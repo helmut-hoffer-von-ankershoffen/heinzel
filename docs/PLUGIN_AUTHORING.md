@@ -366,7 +366,10 @@ It builds each adapter your module provides as Heinzel does, and checks it again
 - **Sign-in and health.** A `@module.sign_in` provider's `status(live=False)` answers within 5 seconds without the
   network, with a `SignInStatus` that lists every declared grant, says `live=False`, and names the account, never a
   token. Offline `@module.health` checks run without the network and return a list of `Check`. Live checks and
-  `sign_in` itself are never called.
+  `sign_in` itself are never called. A grant that what the person uses `needed` and the vendor confirms `missing` is
+  offered in the connector's settings with one button that signs in again asking for it. What no sign-in can change
+  (an app's redirect address, a token only the vendor's page issues) goes in `configure`, with the page in
+  `configure_url`.
 
 A failure lists every problem at once, each with the method and what the contract says. A `ConformanceWarning`
 names what Heinzel tolerates but you should fix, such as one invalid model offer Heinzel skips; with pytest's

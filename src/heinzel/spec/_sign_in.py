@@ -42,6 +42,24 @@ _HTTPS = re.compile(r"^https://[^\s/?#@\\]+(?:[/?#]\S*)?$", re.ASCII)
 """One https address whose authority is a host only: no userinfo (`https://vendor@elsewhere/`) and no backslash."""
 
 
+CONFIGURE_TEXT = 600
+"""Characters kept of what to change at the vendor: a few steps with an address, never a page."""
+
+
+def _https_page(value: str) -> str:
+    """`value` when it is one printable https address with a host only.
+
+    Raises:
+        ValueError: If it is anything else.
+    """
+    # Only printable ASCII: no control, bidi or invisible characters (ESC, BEL, U+202E, U+200B) in a page to open.
+    printable = all("!" <= char <= "~" for char in value)
+    if len(value) > URL_TEXT or not printable or not _HTTPS.fullmatch(value):
+        msg = "A vendor page must be one https address"
+        raise ValueError(msg)
+    return value
+
+
 def _plain(value: str) -> str:
     """One clean line of a tool's words: they are data, and a terminal or a page shows them (ADR 0028)."""
     return " ".join(clean_text(value).split())[:SIGN_IN_TEXT]
@@ -106,11 +124,32 @@ class SignInStatus(BaseModel):
         default="", description="What needs a new sign-in, such as an expired or revoked one; empty if nothing."
     )
     live: bool = Field(default=False, description="Whether the vendor was asked; else it is local evidence only.")
+    configure: str = Field(
+        default="",
+        description=(
+            "What the person must change on the vendor's side that no sign-in can, such as an app's redirect "
+            "address; empty if nothing."
+        ),
+    )
+    configure_url: str = Field(
+        default="", description="The vendor's https page where `configure` is done; empty if there is none."
+    )
 
     @field_validator("account", "install", "problem")
     @classmethod
     def _clean(cls, value: str) -> str:
         return _plain(value)
+
+    @field_validator("configure")
+    @classmethod
+    def _configure(cls, value: str) -> str:
+        return " ".join(clean_text(value).split())[:CONFIGURE_TEXT]
+
+    @field_validator("configure_url")
+    @classmethod
+    def _page(cls, value: str) -> str:
+        value = value.strip()
+        return _https_page(value) if value else ""
 
 
 class SignInProgress(BaseModel):
@@ -123,13 +162,11 @@ class SignInProgress(BaseModel):
     @field_validator("url")
     @classmethod
     def _https(cls, value: str) -> str:
-        value = value.strip()
-        # Only printable ASCII: no control, bidi or invisible characters (ESC, BEL, U+202E, U+200B) in a page to open.
-        printable = all("!" <= char <= "~" for char in value)
-        if len(value) > URL_TEXT or not printable or not _HTTPS.fullmatch(value):
+        try:
+            return _https_page(value.strip())
+        except ValueError:
             msg = "A consent page must be one https address"
-            raise ValueError(msg)
-        return value
+            raise ValueError(msg) from None
 
     @field_validator("code")
     @classmethod

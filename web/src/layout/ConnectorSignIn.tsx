@@ -1,8 +1,11 @@
 import { useIsMutating, useMutation, useMutationState, useQueryClient } from "@tanstack/react-query";
+import { ExternalLink } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, authorityMiddleware, unwrap } from "@/api/client";
+import { keys } from "@/api/keys";
 import { signInFlowMissing, useConnectorAccess, useSignInFlow } from "@/api/queries";
 import { authorityEpoch, subscribeAuthority } from "@/api/token";
+import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { isLocalServer } from "@/lib/browser";
@@ -38,7 +41,8 @@ function SignIn({ name, title, epoch }: Readonly<{ name: string; title: string; 
   const statusRef = useRef<HTMLParagraphElement>(null);
   const focusProgress = useRef(false);
   const client = useQueryClient();
-  const access = useConnectorAccess(google && local ? name : null, epoch);
+  // Others ask the vendor once (live), so permissions a feature needs and lacks are known, not guessed.
+  const access = useConnectorAccess(local ? name : null, epoch, !google);
   const key = ["system", "connector", "connect", name, epoch];
   const pending = useIsMutating({ mutationKey: key, exact: true }) > 0;
   // Both calendar surfaces can reopen a sign-in this browser started under the same authority.
@@ -80,6 +84,7 @@ function SignIn({ name, title, epoch }: Readonly<{ name: string; title: string; 
   useEffect(() => {
     if (state === "succeeded") {
       void client.invalidateQueries({ queryKey: ["system", "connector", "list"] });
+      void client.invalidateQueries({ queryKey: keys.system.connector.accesses });
       void client.invalidateQueries({ queryKey: ["org", "calendar"] });
       void client.invalidateQueries({ queryKey: ["org", "agenda"] });
     }
@@ -91,7 +96,12 @@ function SignIn({ name, title, epoch }: Readonly<{ name: string; title: string; 
   const holdsOrNeeds = grants.some(
     ({ grant, state, needed }) => state === "granted" || needed || (grant.default && state === "unknown"),
   );
-  const toolReady = !google || access.data?.status.tool === "ready";
+  const toolReady = google ? access.data?.status.tool === "ready" : access.data?.status.tool !== "missing";
+  // Signed in, but what is in use now needs a permission the vendor has not given: one click asks for exactly those.
+  const lacking = access.data?.status.signed_in
+    ? grants.filter(({ state, needed }) => needed && state === "missing").map(({ grant }) => grant)
+    : [];
+  const status = access.data?.status;
   const chooseReadWrite = google && !customize;
   const start = (event: { currentTarget: Element }) => {
     focusProgress.current = document.activeElement === event.currentTarget;
@@ -145,8 +155,50 @@ function SignIn({ name, title, epoch }: Readonly<{ name: string; title: string; 
         <>
           {google && access.isPending && <p role="status">{t("signIn.accessLoading")}</p>}
           {google && access.isError && <p role="alert">{t("signIn.accessFailed")}</p>}
-          {google && access.data?.status.problem && <p>{access.data.status.problem}</p>}
-          {google && access.data?.status.install && <p>{access.data.status.install}</p>}
+          {status?.problem && <p>{status.problem}</p>}
+          {status?.install && <p>{status.install}</p>}
+          {status?.configure && (
+            <div className="space-y-1">
+              <p className="font-medium">{t("signIn.configureTitle", { title })}</p>
+              <p className="break-words">{status.configure}</p>
+              {status.configure_url && (
+                <PaneActions>
+                  <PaneAction icon={ExternalLink} href={status.configure_url}>
+                    {t("signIn.configureLink", { title })}
+                  </PaneAction>
+                </PaneActions>
+              )}
+            </div>
+          )}
+          {lacking.length > 0 && (
+            <div className="space-y-2">
+              <p className="font-medium">{t("signIn.missingTitle", { title })}</p>
+              <p className="text-muted-foreground">{t("signIn.missingHint", { title })}</p>
+              <ul className="list-disc space-y-1 pl-5">
+                {lacking.map((grant) => (
+                  <li key={grant.id}>
+                    <span className="font-medium">{grant.title}</span>
+                    {grant.scopes?.length ? (
+                      <span className="text-muted-foreground"> ({grant.scopes.join(", ")})</span>
+                    ) : null}
+                    <span className="block text-muted-foreground">{grant.explanation}</span>
+                  </li>
+                ))}
+              </ul>
+              <Button
+                type="button"
+                className="min-h-11 min-w-11"
+                disabled={pending || !toolReady}
+                onClick={(event) => {
+                  focusProgress.current = document.activeElement === event.currentTarget;
+                  step.reset();
+                  connect.mutate(lacking.map((grant) => grant.id));
+                }}
+              >
+                {t("signIn.allowMissing", { title })}
+              </Button>
+            </div>
+          )}
           {chooseReadWrite && access.data && <p className="text-muted-foreground">{t("signIn.googleReadWriteHint")}</p>}
           {google && customize && access.data && (
             <fieldset disabled={pending} className="space-y-2">
@@ -184,7 +236,10 @@ function SignIn({ name, title, epoch }: Readonly<{ name: string; title: string; 
             <Button
               type="button"
               className="min-h-11 min-w-11"
-              disabled={pending || (google && (!access.data || !toolReady || (chooseReadWrite && !readWriteAvailable)))}
+              disabled={
+                pending ||
+                (google ? !access.data || !toolReady || (chooseReadWrite && !readWriteAvailable) : !toolReady)
+              }
               onClick={start}
             >
               {t(google ? (customize ? "signIn.googleSelected" : "signIn.googleReadWrite") : "signIn.button", {
