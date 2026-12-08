@@ -153,7 +153,8 @@ function AllWork({ window }: Readonly<{ window: ActivityWindow }>) {
           </thead>
           <tbody className="divide-y divide-border @max-xl:block">
             {buckets.map((bucket) => {
-              const [name, kind] = legendWords(bucket);
+              const [name] = legendWords(bucket);
+              const kind = bucket.kind === "other" ? null : t(`processActivity.kind.${bucket.kind}`);
               return (
                 <tr
                   key={`${bucket.kind} ${bucket.name}`}
@@ -200,16 +201,17 @@ function ComputeTable({ compute }: Readonly<{ compute: Compute }>) {
                 <th scope="col" className="p-2">
                   {t("processActivity.column.kind")}
                 </th>
-                <th scope="col" className="p-2 text-right">
+                <th scope="col" className="p-2 text-right whitespace-nowrap">
                   {t("processActivity.column.processes")}
                 </th>
-                <th scope="col" className="p-2 text-right">
+                {/* A narrow column drops the seconds; the percent of one core says the same. */}
+                <th scope="col" className="p-2 text-right whitespace-nowrap @max-md:hidden">
                   {t("processActivity.column.cpuTime")}
                 </th>
-                <th scope="col" className="p-2 text-right">
+                <th scope="col" className="p-2 text-right whitespace-nowrap">
                   {t("processActivity.column.cpu")}
                 </th>
-                <th scope="col" className="p-2 text-right">
+                <th scope="col" className="p-2 text-right whitespace-nowrap">
                   {t("processActivity.column.share")}
                 </th>
               </tr>
@@ -218,10 +220,10 @@ function ComputeTable({ compute }: Readonly<{ compute: Compute }>) {
               {families.map((family) => (
                 <tr key={family.name}>
                   <td className="p-2">{family.name}</td>
-                  <td className="p-2 text-right tabular-nums">{family.processes}</td>
-                  <td className="p-2 text-right tabular-nums">{`${family.cpu_seconds.toFixed(1)} s`}</td>
-                  <td className="p-2 text-right tabular-nums">{percent(family.cpu_percent)}</td>
-                  <td className="p-2 text-right font-semibold tabular-nums">{`${Math.round(family.share * 100)}%`}</td>
+                  <td className="p-2 text-right whitespace-nowrap tabular-nums">{family.processes}</td>
+                  <td className="p-2 text-right whitespace-nowrap tabular-nums @max-md:hidden">{`${family.cpu_seconds.toFixed(1)} s`}</td>
+                  <td className="p-2 text-right whitespace-nowrap tabular-nums">{percent(family.cpu_percent)}</td>
+                  <td className="p-2 text-right font-semibold whitespace-nowrap tabular-nums">{`${Math.round(family.share * 100)}%`}</td>
                 </tr>
               ))}
             </tbody>

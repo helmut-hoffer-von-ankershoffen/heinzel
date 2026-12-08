@@ -151,6 +151,10 @@ describe("Doctor process activity page", () => {
     expect(within(table).getByText("org:calendar-reminders")).toBeInTheDocument();
     expect(within(table).getByText("scheduled job")).toBeInTheDocument();
     expect(within(table).getAllByRole("row")).toHaveLength(6);
+    // The kind is said in words, the plugin in its own column, never one for the other.
+    const github = within(table).getByText("github").closest("tr") as HTMLElement;
+    expect(within(github).getByText("connector")).toBeInTheDocument();
+    expect(within(github).getByText("heinzel-github")).toBeInTheDocument();
     const kinds = screen.getByRole("heading", { name: "Compute by kind" }).closest("section") as HTMLElement;
     expect(kinds).toHaveAttribute("id", "compute");
     expect(within(kinds).getByText("Web content")).toBeInTheDocument();
