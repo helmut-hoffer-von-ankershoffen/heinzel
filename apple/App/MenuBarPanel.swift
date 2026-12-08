@@ -346,8 +346,20 @@ enum MenuBarIconImage {
         let image = (NSImage(named: "MenuBarIconColour") ?? NSImage(contentsOfFile: file) ?? NSImage()).copy() as! NSImage
         image.isTemplate = false
         image.size = NSSize(width: 18, height: 18)
-        return image
+        return isDevVariant ? tinted(image) : image
     }()
+
+    /// "Heinzel Dev" (`make mac-dev`) runs beside the released app; a blue icon tells the two apart in the menu bar.
+    static let isDevVariant = Bundle.main.bundleIdentifier == "team.heinzel.apple.dev"
+
+    static func tinted(_ image: NSImage) -> NSImage {
+        NSImage(size: image.size, flipped: false) { rect in
+            image.draw(in: rect)
+            NSColor.systemBlue.withAlphaComponent(0.75).set()
+            rect.fill(using: .sourceAtop)
+            return true
+        }
+    }
 }
 
 /// The menu bar item: the icon with the time left in the running meeting, or the countdown, beside it.
