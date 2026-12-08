@@ -188,5 +188,10 @@ private func expect(_ condition: Bool, _ message: String) {
             == .notRunning("The owned job has not reported a matching ready web server."), "not ready")
         expect(failure("\u{1B}[1mCan't attach:\u{1B}[0m port 8765 is taken") == .failed("port 8765 is taken"), "plain failure")
         expect(failure("", 1) == .notRunning("hz ui attach exited with status 1 and no message"), "silent exit")
+        let pending = failure("Can't attach: The web launcher transition is incomplete (the port 8737 is still taken); "
+            + "its exact recovery fences and user data were kept. Retry `hz ui install --port 8737`.")
+        let shown = pending.explanation(attempts: 8)
+        expect(shown.contains("hz ui install --port 8737") && !shown.contains("Run hz ui attach"),
+               "an interrupted launcher change names its exact command: \(shown)")
     }
 }
