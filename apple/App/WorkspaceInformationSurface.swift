@@ -109,6 +109,9 @@ struct WorkspaceInformationSurface<Directory: View, Details: View>: View {
                     titleLine
                         .frame(maxWidth: 920)
                         .padding(.horizontal, 8)
+                        #if !os(macOS)
+                        .padding(.top, 16) // clear the sheet grabber; the workspace face starts 16pt in too
+                        #endif
                         .frame(maxWidth: .infinity)
                     ScrollView {
                         details().environment(\.workspaceInformationVisible, showsInformation)
