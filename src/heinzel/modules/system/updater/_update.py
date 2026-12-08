@@ -46,7 +46,7 @@ from heinzel.kernel import (
 )
 from heinzel.kernel._desktop_app import label
 from heinzel.kernel._install_source import missing_kept_copies
-from heinzel.kernel._logging import step
+from heinzel.kernel._logging import log_event, step
 from heinzel.modules.system._models import (
     AnnouncedUpdate,
     KeptPlugin,
@@ -502,6 +502,7 @@ class UpdateService(UpdateChannels):
         desktop: tuple[bool, bool, bool],
         daemon: bool,
     ) -> UpdateResult:
+        self._recover_web_launcher()
         self.prepare(SKIP.get())  # under the update lock, like all of this: it may change the tool folder
         started = self._clock()
         self._handover = None
@@ -538,6 +539,19 @@ class UpdateService(UpdateChannels):
             return result.model_copy(update={"heads": heads, "message": message, "seconds": seconds})
         finally:
             self._steps = None
+
+    def _recover_web_launcher(self) -> None:
+        """Finish a web launcher change a sleep or shutdown interrupted; its fences would hold this update.
+
+        Raises:
+            HeinzelError: If it can't be finished; the message names the command that finishes it. Nothing was
+                installed.
+        """
+        recover = getattr(self._web, "recover", None)
+        if recover is None:
+            return
+        if recover() is not None:
+            log_event(log, "update.web_launcher.recovered", outcome="ok")
 
     def plan(
         self, current: str = __version__, channel: UpdateChannel = "stable", skip: Sequence[str] = ()
