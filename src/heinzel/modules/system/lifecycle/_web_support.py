@@ -161,6 +161,21 @@ def transition_problem(transition: Journal) -> str:
     )
 
 
+def own_pending_migration(transition: Journal, generation: str) -> int | None:
+    """The recorded port of an interrupted migration to the server's own `generation`; None for anything else.
+
+    That server runs the new launcher, so the migration got past its replacement: `hz ui install` finishes it after
+    validating the journal again. A removal, another generation or an unreadable record is left to `hz ui status`.
+    """
+    try:
+        pending = transition.load()
+    except (OSError, ValueError, HeinzelError):
+        return None
+    if pending.kind != "web-launcher-migrate" or pending.new is None or pending.new["generation"] != generation:
+        return None
+    return int(str(pending.old["port"]))
+
+
 def web_finding(record: dict[str, JsonValue] | None, service: Repairable, transition: Journal) -> RepairFinding | None:
     """An unfinished launcher transition (finished by its own command) or a historical launcher (migrated)."""
     if os.path.lexists(transition.path):

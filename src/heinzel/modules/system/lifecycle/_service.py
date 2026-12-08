@@ -10,6 +10,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.lifecycle._user_web",
     "heinzel.modules.system.lifecycle._uv_hint",
     "heinzel.modules.system.lifecycle._web_port",
+    "heinzel.modules.system.lifecycle._web_refresh",
     "heinzel.modules.system.lifecycle._web_removal",
 ]
 
@@ -75,6 +76,7 @@ from heinzel.modules.system.lifecycle._web_models import (
     schedule_of,
 )
 from heinzel.modules.system.lifecycle._web_port import wait_for_port
+from heinzel.modules.system.lifecycle._web_refresh import refresh_after_update
 from heinzel.modules.system.lifecycle._web_registration import MAX_PORT, WEB_SERVICE_LABEL, WebRegistration
 from heinzel.modules.system.lifecycle._web_removal import remove_owned_integration
 from heinzel.ports import ServiceManager
@@ -700,14 +702,11 @@ class WebService(WebRegistration):
     def recover_transition(self) -> WebChange | None:
         """Finish a launcher migration or removal a sleep, shutdown or crash interrupted; None when none is pending.
 
-        It is the transition's own command (`hz ui install --port` with the recorded port, or `hz ui uninstall`),
-        under the same locks and the same journal validation: a record that does not validate is refused as that
-        command refuses it, and nothing is guessed. A removal is finished too: it only removes the definitions the
-        person asked to remove, keeps their data, and a later attach installs the service again.
+        It is the change's own command (`hz ui install --port` with the recorded port, or `hz ui uninstall`) under
+        the same locks and journal validation; nothing is guessed. A removal only removes what the person asked to.
 
         Raises:
-            HeinzelError: If the journal does not validate or the transition cannot finish; the message names the
-                command that finishes it.
+            HeinzelError: If the journal does not validate or the change can't finish, naming what finishes it.
         """
         if not os.path.lexists(LauncherTransition(self.directory, self.prefix, self.executable).path):
             return None
@@ -907,46 +906,7 @@ class WebService(WebRegistration):
         afterwards, so it is reported, never restarted.
         Never raises: ownership, readiness and restart problems are outcomes.
         """
-        before = self.status()
-        if not before.installed:
-            return HeadRefresh(head="web", status="not-installed")
-        if before.ready and before.pid == os.getpid():
-            return HeadRefresh(
-                head="web", status="self", version=before.version, detail="This web server restarts itself next."
-            )
-        try:
-            retiring = self.restart_job().retiring_instance
-        except (OSError, ValueError, HeinzelError, subprocess.SubprocessError) as exc:
-            return HeadRefresh(
-                head="web",
-                status="failed",
-                version=before.version,
-                detail=f"The web server couldn't restart ({exc}). Finish it with `hz ui restart`, then `hz ui status`.",
-            )
-        deadline = self._clock() + READY_SECONDS
-        while True:
-            now = self.status()
-            if now.ready and now.instance not in {None, retiring}:
-                if now.version == target:
-                    return HeadRefresh(
-                        head="web", status="verified", version=target, detail="The web server restarted into it."
-                    )
-                return HeadRefresh(
-                    head="web",
-                    status="failed",
-                    version=now.version,
-                    detail=f"The web server restarted but runs hz {now.version}, not {target}. Run `hz ui restart`.",
-                )
-            remaining = deadline - self._clock()
-            if remaining <= 0:
-                return HeadRefresh(
-                    head="web",
-                    status="pending",
-                    version=before.version,
-                    detail=f"No restarted web server reported ready within {READY_SECONDS:g} seconds. Check "
-                    "`hz ui status`; if it still shows the old version, run `hz ui restart`.",
-                )
-            self._sleep(min(READY_POLL_SECONDS, remaining))
+        return refresh_after_update(self, target, ready_seconds=READY_SECONDS, poll=READY_POLL_SECONDS)
 
     def migrate_from_job(self, generation: str) -> bool:
         """The owned server of `generation` starts `hz ui install` of its historical launcher (`_self_migration`).
@@ -958,7 +918,7 @@ class WebService(WebRegistration):
         record = self._record()
         transition = LauncherTransition(self.directory, self.prefix, self.executable)
         if os.path.lexists(transition.path):
-            port = self._own_pending_migration(transition, generation)
+            port = support.own_pending_migration(transition, generation)
         elif (
             record is None
             or record["generation"] != generation
@@ -973,22 +933,6 @@ class WebService(WebRegistration):
         command = [str(self.executable), "ui", "install", "--port", str(port)]
         self._spawn(self._commands().outside_job(command))
         return True
-
-    @staticmethod
-    def _own_pending_migration(transition: LauncherTransition, generation: str) -> int | None:
-        """The recorded port of an interrupted migration to this server's own generation; None for anything else.
-
-        The server runs the new launcher, so the migration got past its replacement: `hz ui install` finishes it
-        after validating the journal again. A removal, a migration to another generation or an unreadable record
-        is left to `hz ui status`, which names its command.
-        """
-        try:
-            pending = transition.load()
-        except (OSError, ValueError, HeinzelError):
-            return None
-        if pending.kind != "web-launcher-migrate" or pending.new is None or pending.new["generation"] != generation:
-            return None
-        return int(str(pending.old["port"]))
 
     def repair_finding(self) -> RepairFinding | None:
         """`hz system doctor fix`: an unfinished launcher transition or a historical launcher, with its fix."""
