@@ -70,16 +70,32 @@ export type MeetingCards = {
   fix?: string | null;
 };
 
-/** `GET /api/org/meetings`. */
+/** How long the meetings may take before the cards say so instead of "Loading" (owner report of 2026-12-08). */
+export const MEETINGS_TIMEOUT = 20_000;
+
+/** `GET /api/org/meetings`, given up after `MEETINGS_TIMEOUT` with a reason. */
 async function readMeetings(signal: AbortSignal): Promise<MeetingCards> {
-  const response = await fetch(
-    new Request(new URL("/api/org/meetings", window.location.origin), {
-      signal,
-      cache: "no-store",
-      headers: { Authorization: `Bearer ${token() ?? ""}` },
-    }),
-  );
-  if (!response.ok) throw new Error(t("calendar.unavailable"));
+  const late = new AbortController();
+  const timer = window.setTimeout(() => late.abort(), MEETINGS_TIMEOUT);
+  const stop = () => late.abort();
+  signal.addEventListener("abort", stop);
+  let response: Response;
+  try {
+    response = await fetch(
+      new Request(new URL("/api/org/meetings", window.location.origin), {
+        signal: late.signal,
+        cache: "no-store",
+        headers: { Authorization: `Bearer ${token() ?? ""}` },
+      }),
+    );
+  } catch (error) {
+    if (late.signal.aborted && !signal.aborted) throw new Error(t("calendar.meetingsLate"));
+    throw error;
+  } finally {
+    window.clearTimeout(timer);
+    signal.removeEventListener("abort", stop);
+  }
+  if (!response.ok) throw new Error(t("calendar.meetingsFailed", { status: response.status }));
   return normalise((await response.json()) as SchemaMeetingCards);
 }
 

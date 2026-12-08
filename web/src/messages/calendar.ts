@@ -191,6 +191,13 @@ export const calendar = {
     "Reminders are on, but they could not be confirmed running here. Doctor shows the background service.",
   "calendar.loading": "Loading calendar\u2026",
   "calendar.unavailable": "Calendar unavailable. Try again later.",
+  "calendar.meetingsLate": "Meetings unavailable: Heinzel did not answer in time. Trying again.",
+  "calendar.meetingsFailed": "Meetings unavailable: Heinzel answered with error {status}. Trying again.",
+  "calendar.widgetsLoading": "Loading widgets\u2026",
+  "calendar.widgetsLate": "Heinzel did not answer in time. Trying again.",
+  "calendar.widgetsFailed": "Widgets unavailable: {reason}",
+  "calendar.widgetsMissing":
+    "The widgets chosen for the menu bar are not available now: {ids}. Choose others in Settings.",
   "calendar.reminderStatusFailed": "Reminder status unavailable",
   "calendar.status": "Now: {now}. Next: {next}.",
   "calendar.statusNothing": "nothing",
