@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from heinzel import Config, Document, Documents, Kernel, Module, OperationLet
-from heinzel.services.core._activity import activity_report, running, sampling
+from heinzel.services.core._activity import Sampler, activity_report, running, sampling
 from heinzel.services.core._activity_store import snapshot_path, write_snapshot
 from heinzel.spec._activity import ProcessActivity, ProcessFacts, SamplerState
 from heinzel.testing import scaled
@@ -57,6 +57,19 @@ def _kernel(make_kernel: Callable[..., Kernel]) -> Kernel:
     )
 
 
+def _wait_for_the_baseline(sampler: Sampler) -> None:
+    """Return once the sampler thread took its first sample.
+
+    Time a thread burns before that sample is charged to no thread, so it lands in `native/unattributed`. On a loaded
+    runner the sampler thread started late, the connector had spun for most of its time by then, and the native bucket
+    outranked it. A real process starts its sampler before it serves anything.
+    """
+    deadline = time.monotonic() + scaled(30)
+    while not any(window.covered_seconds > 0 for window in sampler.activity().windows):
+        assert time.monotonic() < deadline, "the sampler took no first sample"
+        time.sleep(scaled(0.01))
+
+
 def test_a_busy_connector_is_the_top_bucket_with_its_plugin(make_kernel: Callable[..., Kernel], tmp_path: Path) -> None:
     kernel = _kernel(make_kernel)
     show = next(let for record, let in kernel.lets(OperationLet) if record.qualname == "desk" and let.name == "show")
@@ -64,6 +77,7 @@ def test_a_busy_connector_is_the_top_bucket_with_its_plugin(make_kernel: Callabl
     with sampling("web", tmp_path, enabled=True) as sampler:
         assert sampler is not None
         assert running() is sampler
+        _wait_for_the_baseline(sampler)
         worker = threading.Thread(target=lambda: kernel.invoke(show, ref="a"))
         worker.start()
         worker.join(scaled(30))
