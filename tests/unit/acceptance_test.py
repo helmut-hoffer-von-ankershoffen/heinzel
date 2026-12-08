@@ -1186,13 +1186,28 @@ def test_full_acceptance_quota_window_does_not_change_sharded_budget():
     assert "timeout-minutes: 15" in shard
 
 
+ENOUGH = 12
+"""Anonymous requests left after the probe that let the updater ask: its lookups plus shared-address headroom."""
+
+
+def test_release_quota_reserves_every_updater_lookup_plus_headroom_for_the_shared_address():
+    # The published updater asks the release list in its plan and, when that found none, once more in the update.
+    assert harness.RELEASE_REQUESTS == 2
+    assert harness.RELEASE_QUOTA_HEADROOM >= 10
+    assert harness.RELEASE_REQUESTS + harness.RELEASE_QUOTA_HEADROOM == ENOUGH
+
+
 @pytest.mark.parametrize(
     ("responses", "delays", "refusal"),
     [
-        ([(1, 1010)], [], False),
-        ([(0, 1010), (1, 4610)], [11], False),
+        ([(ENOUGH, 1010)], [], False),
+        ([(0, 1010), (ENOUGH, 4610)], [11], False),
+        # Run 47844955408: 4 left passed a one-request check, then the shared address ran dry before the updater asked.
+        ([(4, 1010), (ENOUGH, 4610)], [11], False),
+        ([(ENOUGH - 1, 1010), (ENOUGH, 4610)], [11], False),
         ([(0, 1120)], [], True),
         ([(0, 998)], [], True),
+        ([(4, 1120)], [], True),
         ([(0, 1010), (0, 4610)], [11], True),
     ],
 )
@@ -1218,12 +1233,14 @@ def test_release_quota_wait_is_bounded(monkeypatch, responses, delays, refusal):
     if refusal:
         with pytest.raises(harness.Refused, match="insufficient anonymous GitHub quota"):
             harness.verify_release_lookup_readiness("0.9.66", evidence=evidence)
-        assert evidence["remaining_after_probe"] == 0
+        assert evidence["remaining_after_probe"] == responses[-1][0]
         assert evidence["reset_epoch"] == responses[-1][1]
         assert evidence["sleep_seconds"] == sum(delays)
     else:
         result = harness.verify_release_lookup_readiness("0.9.66")
-        assert result["required_requests"] == result["remaining_after_probe"] == 1
+        assert result["required_remaining"] == result["remaining_after_probe"] == ENOUGH
+        assert result["required_requests"] == harness.RELEASE_REQUESTS
+        assert result["headroom_requests"] == harness.RELEASE_QUOTA_HEADROOM
         assert result["sleep_seconds"] == result["elapsed_seconds"] == sum(delays)
         assert result["reset_epoch"] == responses[-1][1]
     assert waits == delays
@@ -1323,7 +1340,7 @@ def test_release_quota_long_window_records_only_bounded_sleep_credit(monkeypatch
         nonlocal elapsed
         calls.append(timeout)
         elapsed += 2  # Network work must consume workload time, never sleep credit.
-        return (0, 4602) if len(calls) == 1 else (1, 8202)
+        return (0, 4602) if len(calls) == 1 else (ENOUGH, 8202)
 
     monkeypatch.setattr(
         harness, "time", SimpleNamespace(monotonic=lambda: elapsed, time=lambda: 1000 + elapsed, sleep=sleep)
@@ -1340,7 +1357,7 @@ def test_release_quota_long_window_records_only_bounded_sleep_credit(monkeypatch
     else:
         result = harness.wait_for_release_lookup(case, "0.9.66")
         assert result["reset_epoch"] == 8202
-        assert result["remaining_after_probe"] == 1
+        assert result["remaining_after_probe"] == ENOUGH
         assert result["elapsed_seconds"] == 3605
         assert case.infrastructure_sleep == 3601
         assert len(calls) == 2
@@ -1408,6 +1425,22 @@ def test_a_missed_core_target_names_the_release_the_updater_found():
     case = SimpleNamespace(ctx={"update_target": {"mode": "published", "version": "0.9.70"}}, bin=Path("bin"), run=cli)
     with pytest.raises(
         harness.StepFailed, match=r"installed 0\.9\.66, expected 0\.9\.70 \(newest release it found: None\)"
+    ):
+        harness.run_update(case, "update", previous="0.9.66")
+
+
+def test_a_missed_core_target_says_why_the_updater_stayed():
+    said = "hz 0.9.66 stays installed. The newest stable release could not be checked."
+
+    def cli(_args, _label, _timeout):
+        answer = {"updated": True, "before": "0.9.66", "after": "0.9.66", "latest": None, "message": said}
+        return 0, json.dumps(answer), ""
+
+    case = SimpleNamespace(ctx={"update_target": {"mode": "published", "version": "0.9.70"}}, bin=Path("bin"), run=cli)
+    with pytest.raises(
+        harness.StepFailed,
+        match=r"installed 0\.9\.66, expected 0\.9\.70 \(newest release it found: None\): hz 0\.9\.66 stays installed\. "
+        r"The newest stable release could not be checked\.",
     ):
         harness.run_update(case, "update", previous="0.9.66")
 

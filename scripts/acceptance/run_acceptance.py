@@ -276,12 +276,16 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-# The published updater asks GitHub's release list once, anonymously, for the newest stable release
-# (`highest_version`). Without anonymous quota it keeps the installed Core and still updates the plugins, so the
-# update ends at the starting version. Check its exact first release-list page, and reserve that one request *after*
-# this probe; the wait never supplies credentials or a response to the updater.
+# The published updater asks GitHub's release list anonymously for the newest stable release (`highest_version`):
+# once for its plan and, when the plan found none, once more in the update itself. Without anonymous quota it keeps
+# the installed Core and still updates the plugins, so the update ends at the starting version. The quota belongs to
+# the runner's egress address, which other jobs share: run 47844955408 saw 4 requests left, went ahead, and the
+# updater found none moments later. So reserve both lookups plus headroom for the address's other users *after* this
+# probe, and otherwise wait for the reset; the wait never supplies credentials or a response to the updater.
 RELEASES_API = "https://api.github.com/repos/helmut-hoffer-von-ankershoffen/heinzel/releases?per_page=30&page=1"
-RELEASE_REQUESTS = 1
+RELEASE_REQUESTS = 2
+RELEASE_QUOTA_HEADROOM = 10
+RELEASE_QUOTA_REQUIRED = RELEASE_REQUESTS + RELEASE_QUOTA_HEADROOM
 RELEASE_QUOTA_WAIT = 120
 RELEASE_PROBE_TIMEOUT = 10
 
@@ -335,14 +339,19 @@ def verify_release_lookup_readiness(version, wait_seconds=RELEASE_QUOTA_WAIT, *,
     started = time.monotonic()
     deadline = started + wait_seconds
     slept = 0.0
-    evidence.update(required_requests=RELEASE_REQUESTS, wait_budget_seconds=wait_seconds)
+    evidence.update(
+        required_requests=RELEASE_REQUESTS,
+        headroom_requests=RELEASE_QUOTA_HEADROOM,
+        required_remaining=RELEASE_QUOTA_REQUIRED,
+        wait_budget_seconds=wait_seconds,
+    )
     try:
         while (budget := deadline - time.monotonic()) > 0:
             remaining, reset = _release_quota(min(budget, RELEASE_PROBE_TIMEOUT), version)
             evidence.update(remaining_after_probe=remaining, reset_epoch=reset)
             if time.monotonic() >= deadline:
                 break
-            if remaining >= RELEASE_REQUESTS:
+            if remaining >= RELEASE_QUOTA_REQUIRED:
                 return evidence
             # Wake just after the server reset; stale or out-of-budget resets must not spin.
             delay = reset - time.time() + 1
@@ -1721,7 +1730,7 @@ def run_update(case, label, *, previous=None):
     check(
         result["after"] == target["version"],
         f"The update installed {result['after']}, expected {target['version']}"
-        f" (newest release it found: {result.get('latest')})",
+        f" (newest release it found: {result.get('latest')}): {result.get('message')}",
     )
     return result
 
