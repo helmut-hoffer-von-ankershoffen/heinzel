@@ -57,10 +57,33 @@ defaults write team.heinzel.apple showMenuBarStatusItem -bool true
 
 If the running app does not pick that up at once, open Heinzel again.
 
+**The window's calendar and widgets column** is never left blank. If the page says it is ready but draws nothing, does not answer, or its web process ends, Heinzel loads it again once. After that the column shows the reason, with **Try again** and **Open Heinzel**. Every step is in the system log: the phases, the address without its token, load errors and HTTP status, process ends, and the column's size next to the page's content height. To send them:
+
+```sh
+log show --last 2h --style compact --predicate 'subsystem == "team.heinzel.apple" AND category == "menubar-page"'
+```
+
 On Mac, the app starts and signs in to its local workspace automatically. When the local workspace is not running, is older than the app, or the installer still holds it, the app starts or restarts it itself (`hz ui attach`, then `hz ui restart` for a stale or unresponsive one), shows each attempt and the wait before the next on the start screen, and after 8 attempts names the exact cause. It never needs `hz app install --restart`. To open a remote workspace, choose **Heinzelmännchen → Workspaces…** or open the profile menu and select **Workspaces…** below Settings, then select the workspace. The activity widgets show the local workspace while the app is running. Shared widget data requires an app and extension signed by the same Apple Developer team. For a signed local package, run `HEINZEL_MAC_SIGNING_TEAM=TEAM_ID apple/scripts/package-macos VERSION`. The teamless package supports the workspace and help launchers.
 
 For an iCloud-enabled Mac development package, also set `HEINZEL_ICLOUD_SIGN_IN=YES`, `HEINZEL_MAC_PROFILE` to the installed app profile specifier, and `HEINZEL_MAC_WIDGET_PROFILE` to the separate installed widget profile specifier. The build uses an Apple Development signing identity and requires profiles for the target Mac and corresponding bundle identifiers. Before promoting the package, the script checks both extracted products against
 their signing team, profile, certificate, bundle identifier and required entitlements.
+
+### Heinzel Dev: build, install and launch in one command
+
+`make mac-dev` builds the Mac app in Debug, installs it as `~/Applications/Heinzel Dev.app` beside the released app, quits the previous dev instance and launches the new one. It runs no tests. The derived data is kept per checkout under `~/Library/Caches/heinzel-mac-dev`, so the next build compiles only what changed.
+
+```sh
+make mac-dev                                  # this checkout, showing this Mac's installed hz
+make mac-dev WORKTREE=../another-checkout     # build another checkout; nothing is written into it
+make mac-dev BACKEND=dev                      # the checkout's own `hz ui serve`, in its own HOME, on port 8757
+make mac-dev WEB=vite                         # pages from the checkout's Vite dev server: web changes hot-reload
+apple/scripts/mac-dev status                  # what is installed and running
+apple/scripts/mac-dev stop                    # quit the dev app and end the dev hz and Vite it started
+```
+
+Heinzel Dev has its own bundle identifier, `team.heinzel.apple.dev`, so its settings, web data and privacy grants are separate from the released app's, and a blue Heinzel in the menu bar. It is signed with this Mac's Apple Development certificate when the keychain has one, and ad hoc otherwise; the last line of the output says which. It has no widgets, Share or notification extension, no push, no iCloud sign-in and no `heinzel://` links, and its global shortcut starts switched off. It shares the sound albums and prompt drafts in `~/Library/Application Support` with the released app. macOS asks once whether Heinzel Dev may find devices on the local network; the local workspace works either way.
+
+The dev app never runs the installed `hz`. It runs a stand-in inside its bundle that answers only `ui attach`: with the default `BACKEND=live` the stand-in reads `hz ui status` and `hz ui open --no-browser`, so it never installs, starts, restarts or updates the installed service; with `BACKEND=dev` it names the checkout's own server, which needs `uv sync` and `make web-build` in that checkout. When the backend is not ready the start screen says so instead of starting it.
 
 ### Managed Mac release signing
 

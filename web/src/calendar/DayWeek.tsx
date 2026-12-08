@@ -10,12 +10,11 @@ import {
   CircleCheck,
   ExternalLink,
   type LucideIcon,
-  MapPin,
   Moon,
   Plane,
   Video,
 } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import { keys } from "@/api/keys";
 import { token } from "@/api/token";
 import { PaneAction } from "@/components/PaneActions";
@@ -38,6 +37,7 @@ import { conferenceLink, conferenceProvider } from "@/lib/conferenceLink";
 import { cn } from "@/lib/utils";
 import type { CardEvent } from "./meetings";
 import { httpsOnly, openUrl } from "./meetings";
+import { ColorDot, dayPlaces, PlaceEditor, PlaceMarkers } from "./WorkingLocation";
 
 export type Event = CardEvent & { calendar_id?: string | null };
 export type Week = {
@@ -54,6 +54,8 @@ export type Week = {
   warnings?: string[];
   /** The calendar's own web addresses for this week (contract 2); absent for a connector without them. */
   web?: { label: string; week: string; days: Record<string, string> } | null;
+  /** Whether the connector can set a day's working location; absent or false: the marker is read-only. */
+  working_location_editable?: boolean;
 };
 
 export const eventKey = (event: Event) => JSON.stringify([event.calendar_id ?? null, event.id, event.start]);
@@ -259,6 +261,7 @@ export function DayWeek({
                 selected={selected ?? null}
                 onOpen={onSelect}
                 scroll={view === "week"}
+                editable={!!data.working_location_editable}
               />
             ))}
           </ol>
@@ -275,6 +278,7 @@ function DayGroup({
   selected,
   onOpen,
   scroll,
+  editable = false,
 }: {
   day: Day<Event>;
   now: number;
@@ -282,12 +286,16 @@ function DayGroup({
   selected: string | null;
   onOpen: (event: Event) => void;
   scroll: boolean;
+  editable?: boolean;
 }) {
   const isToday = day.relation === "today";
   const id = `agenda-day-${day.key}`;
   const relation = day.relation && t(`calendar.${day.relation}`);
   const listed = day.events.filter((item) => item.event.kind !== "working_location");
-  const places = day.events.filter((item) => item.event.kind === "working_location");
+  // A working location is a marker in the header, once per place however many calendars list it; never a row.
+  const places = dayPlaces(day.events);
+  const [editing, setEditing] = useState(false);
+  const editor = useId();
   // Whole-day rows (and the middle days of multi-day events) stay pinned under the day header while the timed rows
   // of that day scroll beneath them; the section bounds the sticky block, so it leaves with its day.
   const allDay = listed.filter((item) => rowTimes(item, tz).allDay);
@@ -319,7 +327,8 @@ function DayGroup({
         ref={isToday && scroll ? showToday : undefined}
         className={cn(day.tense === "past" && "text-muted-foreground")}
       >
-        <div data-day-pinned="" className="sticky top-0 z-10 bg-background">
+        {/* The 1px shadow in the background colour seals a fractional bottom edge, so no row peeks out below it. */}
+        <div data-day-pinned="" className="sticky top-0 z-10 bg-background shadow-[0_1px_0_0_var(--color-background)]">
           <h3
             id={id}
             className={cn(
@@ -329,17 +338,24 @@ function DayGroup({
           >
             {isToday && <span className="size-2 rounded-full bg-primary" aria-hidden="true" />}
             {relation ? t("calendar.dayHeader", { relation, date: day.date }) : day.date}
-            {places.map((item) => (
-              <span
-                key={eventKey(item.event)}
-                className="ml-auto inline-flex max-w-[50%] items-center gap-1 truncate rounded-full border px-2 py-0.5 text-[11px] font-normal tracking-normal normal-case"
-              >
-                <MapPin className="size-3 shrink-0" aria-hidden="true" />
-                <span className="sr-only">{`${t("calendar.kind.working_location")}: `}</span>
-                <span className="truncate">{item.event.title}</span>
-              </span>
-            ))}
+            <PlaceMarkers
+              places={places}
+              editable={editable}
+              open={editing}
+              onToggle={() => setEditing(!editing)}
+              date={day.date}
+              editor={editor}
+            />
           </h3>
+          {editable && editing && (
+            <PlaceEditor
+              id={editor}
+              day={day.key}
+              date={day.date}
+              current={places.length === 1 ? (places[0]?.place ?? null) : null}
+              onDone={() => setEditing(false)}
+            />
+          )}
           {allDay.length > 0 && <div className="pb-1">{rows(allDay)}</div>}
         </div>
         {listed.length === 0 ? (
@@ -427,6 +443,7 @@ function EventRow({
             </>
           )}
         </span>
+        <ColorDot color={event.color} label={event.color_label} />
         <span className="min-w-0 flex-1">
           {kindLabel && (
             <span className="flex items-center gap-1 text-[11px] font-medium tracking-wide uppercase">
