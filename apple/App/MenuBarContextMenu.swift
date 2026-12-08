@@ -138,43 +138,4 @@ enum StatusItemSecondaryClick {
         return nil
     }
 }
-
-#if DEBUG
-/// "Heinzel Dev" only (`apple/scripts/mac-dev menu`): opens or closes the menu bar window when the script sends
-/// SIGUSR1, so a script can show it, close it and reopen it without a click. The released app never listens.
-@MainActor
-enum DevMenuBarWindow {
-    /// The script looks for this text in the build before it sends the signal, which would end an older build.
-    static let marker = "HeinzelDevMenuBarWindowSignal"
-    private static var source: (any DispatchSourceSignal)?
-
-    static func install() {
-        guard Bundle.main.bundleIdentifier == "team.heinzel.apple.dev", source == nil else { return }
-        signal(SIGUSR1, SIG_IGN)
-        let requests = DispatchSource.makeSignalSource(signal: SIGUSR1, queue: .main)
-        requests.setEventHandler { MainActor.assumeIsolated { toggle() } }
-        requests.resume()
-        source = requests
-        NSLog("Heinzel Dev: \(marker) listens")
-    }
-
-    static func toggle() {
-        for window in NSApp.windows where NSStringFromClass(type(of: window)) == StatusItemSecondaryClick.statusWindowClass {
-            guard let button = button(in: window.contentView) else { continue }
-            // The window belongs to the active app: opened from the background it would close at once.
-            NSApp.activate(ignoringOtherApps: true)
-            button.performClick(nil)
-            NSLog("Heinzel Dev: toggled the menu bar window on request")
-            return
-        }
-        NSLog("Heinzel Dev: no menu bar button to toggle (the icon is hidden, or macOS hosts it elsewhere)")
-    }
-
-    private static func button(in view: NSView?) -> NSButton? {
-        guard let view else { return nil }
-        if let button = view as? NSButton { return button }
-        return view.subviews.lazy.compactMap { button(in: $0) }.first
-    }
-}
-#endif
 #endif

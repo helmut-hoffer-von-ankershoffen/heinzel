@@ -2,7 +2,7 @@
 # Build the Mac app from a checkout, install it as "Heinzel Dev" beside the released app, and launch it. No tests.
 #
 #   apple/scripts/mac-dev [--worktree DIR] [--backend live|dev] [--web bundle|vite] [--background] [--no-launch]
-#   apple/scripts/mac-dev status | stop | menu
+#   apple/scripts/mac-dev status | stop
 #
 # --worktree DIR   the checkout to build (default: the one this script is in). Nothing is written into it: the
 #                  derived data is kept per checkout under ~/Library/Caches/heinzel-mac-dev, so the next build is
@@ -16,8 +16,7 @@
 # "Heinzel Dev" has its own bundle identifier (team.heinzel.apple.dev), so its settings, web data and privacy
 # grants are its own. It has no widgets, Share or notification extension, no push, no iCloud sign-in and no
 # heinzel:// links, and its global shortcut starts switched off: those belong to the released app. `stop` ends only
-# what this script started. `menu` opens or closes the running dev app's menu bar window without a click (a build
-# that has DevMenuBarWindow), so a reopen can be scripted and captured.
+# what this script started.
 set -euo pipefail
 
 BUNDLE_ID="team.heinzel.apple.dev"
@@ -193,13 +192,6 @@ while [ $# -gt 0 ]; do
         --web) web="${2:-}"; shift ;;
         --no-launch) launch=no ;;
         --background) foreground=no ;;
-        menu)
-            pids="$(dev_app_pids)"
-            [ -n "$pids" ] || die "$APP_NAME is not running"
-            grep -q HeinzelDevMenuBarWindowSignal "$APP/Contents/MacOS/"*.dylib "$APP/Contents/MacOS/Heinzel" 2>/dev/null \
-                || die "this build has no scripted menu bar window (its checkout predates it: merge main)"
-            for pid in $pids; do kill -USR1 "$pid"; done
-            exit 0 ;;
         -h|--help) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 0 ;;
         *) die "unknown argument $1 (see --help)" ;;
     esac

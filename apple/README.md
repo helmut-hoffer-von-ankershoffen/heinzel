@@ -71,7 +71,6 @@ make mac-dev                                  # this checkout, showing this Mac'
 make mac-dev WORKTREE=../another-checkout     # build another checkout; nothing is written into it
 make mac-dev BACKEND=dev                      # the checkout's own `hz ui serve`, in its own HOME, on port 8757
 make mac-dev WEB=vite                         # pages from the checkout's Vite dev server: web changes hot-reload
-apple/scripts/mac-dev menu                    # open or close the dev app's menu bar window without a click
 apple/scripts/mac-dev status                  # what is installed and running
 apple/scripts/mac-dev stop                    # quit the dev app and end the dev hz and Vite it started
 ```
