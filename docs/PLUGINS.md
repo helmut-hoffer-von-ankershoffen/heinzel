@@ -125,7 +125,7 @@ whole divides, with a legend, e.g. where a process spends its CPU time. Up to si
 largest first; the `summary` (up to 160 characters) is the bar's text alternative. Send whole, readable names
 (`Calendar reminders`, not `org:calendar-re…`) and say in `detail` what kind of part it is (`scheduled job`): the app
 shortens a label only when its row runs out of room, in the middle for a dotted name (`hz …daemon`), and keeps the
-whole name in the tooltip and for screen readers. A Heinzel before 0.9.77 refuses a label over 16 characters. The app colours the parts in order from five series colours
+whole name in the tooltip and for screen readers. A Heinzel before 0.9.78 refuses a label over 16 characters. The app colours the parts in order from five series colours
 and draws a part named `N others` and any sixth part in neutral grey, so keep the part that folds the rest last. An
 older Heinzel refuses the unknown field, so pass it only when `"shares" in GraphicWidget.model_fields`.
 
@@ -146,7 +146,7 @@ A widget whose subject has a page of its own names it with `detail`, an in-app p
 card; it is a real button, reached by Tab and named "Open <card title>". A card of several views may send one view
 elsewhere: `WidgetView(id="compute", ..., detail=Navigate(path="/doctor/activity?show=compute"))`; the view showing
 wins over the card's `detail`. A widget without a page leaves `detail` out and shows no Open button. A Heinzel before
-0.9.77 refuses the argument, so a plugin that also runs there passes it only when
+0.9.78 refuses the argument, so a plugin that also runs there passes it only when
 `"detail" in inspect.signature(Module.widget).parameters`; the Example plugin shows how.
 
 To rename or merge a Today widget without losing what the person chose, declare the old names on the new one:
