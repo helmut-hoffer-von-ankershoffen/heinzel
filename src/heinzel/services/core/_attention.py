@@ -24,8 +24,9 @@ ANSWERED = timedelta(seconds=30)  # a joined, declined or ended one is gone this
 FOLLOW_GAP = timedelta(minutes=5)  # a start this soon after an end makes both one boundary
 TAKEOVER = timedelta(minutes=5)  # an upcoming target this close replaces an overdue one
 MISSED = timedelta(minutes=5)
-JOIN_OPENS = timedelta(minutes=1)
-ALONE = timedelta(minutes=1)  # a block without other people is gone this long after its start: nobody waits
+JOIN_OPENS = timedelta(minutes=1)  # Join is offered from this long before the start
+JOIN_CLOSES = timedelta(minutes=2)  # and stays offered at least this long after it, whoever else is invited
+ALONE = timedelta(minutes=1)  # a block without other people or a link is gone this long after its start: nobody waits
 TEXT_LIMIT = 120
 ALERT_OFFSETS = (-5, -2, -1, 0, 2)  # minutes from the target at which a step alerts, as the apps schedule them
 SHORT_TITLE = 40  # a title as a line shows it
@@ -225,8 +226,7 @@ def plan(  # noqa: PLR0913 - the events, the instant, the state and what places 
         held = known.get(boundary.key)
         target = _target(boundary, held)
         opened = held is not None or instant >= target - HORIZON
-        alone = _mode(boundary, held) in {"free", "going"} and not _has_others(boundary.upcoming)
-        if opened and instant < target + (ALONE if alone else LINGER):
+        if opened and instant < target + _lasts(boundary, held):
             objects.append(_object(boundary, held, target, instant, speaker or Speaker(), _Where(events, home)))
     item = _select(objects, instant)
     # Hidden only after the choice, so a finished object still keeps an older overdue one from returning.
@@ -475,6 +475,14 @@ def _mode(boundary: _Boundary, state: State | None) -> Mode:
     return (state.mode if state else None) or "meet-follow"
 
 
+def _lasts(boundary: _Boundary, state: State | None) -> timedelta:
+    """How long after its target an object stays: a block of one's own goes soon, but never before Join closes."""
+    upcoming = boundary.upcoming
+    if _mode(boundary, state) not in {"free", "going"} or _has_others(upcoming):
+        return LINGER
+    return JOIN_CLOSES if upcoming is not None and _link(upcoming) is not None else ALONE
+
+
 def _target(boundary: _Boundary, state: State | None) -> datetime:
     if state is not None and state.target is not None:
         return datetime.fromtimestamp(state.target, UTC)
@@ -513,12 +521,12 @@ def _object(  # noqa: PLR0913, PLR0917 - the boundary, its state and what the ob
 
 def _can(mode: Mode, boundary: _Boundary, now: datetime) -> list[Act]:
     upcoming = boundary.upcoming
-    if mode in {"free", "going"} and not _has_others(upcoming):
-        return ["mute", "skip"]  # a block of one's own: nothing to join, tell or decline before it starts
     acts: list[Act] = []
     joinable = upcoming is not None and _link(upcoming) is not None and now >= upcoming.start - JOIN_OPENS
     if mode in {"free", "going"} and joinable:
         acts.append("join")
+    if mode in {"free", "going"} and not _has_others(upcoming):
+        return [*acts, "mute", "skip"]  # a block of one's own: nobody to tell or decline to, but its link still opens
     # Whoever sent an invitation not yet answered gets no message; without `gonext` a stay-longer tells nobody.
     invited = _unanswered(upcoming)
     if mode == "free":
@@ -535,8 +543,17 @@ def _unanswered(event: Event | None) -> bool:
 
 
 def _has_others(event: Event | None) -> bool:
-    # `response` is set exactly when the user is one of the attendees.
-    return event is not None and len(event.attendees) > (event.response is not None)
+    """Whether someone besides the user takes part: an organizer who is not the user, or another attendee.
+
+    A connector may list the organizer apart from the attendees (Google does when the organizer is no guest), so an
+    invitation whose only listed guest is the user still has its organizer waiting. `response` is set exactly when
+    the user is one of the attendees.
+    """
+    if event is None:
+        return False
+    if event.organizer is not None and not event.organized_by_user:
+        return True
+    return len(event.attendees) > (event.response is not None)
 
 
 def _line(text: str) -> str:
@@ -559,9 +576,10 @@ def _next(event: Event, where: _Where) -> Next:
 
 
 def _select(objects: list[Object], now: datetime) -> Object | None:
-    """Live before done; then a target within `TAKEOVER`, else the latest overdue one, else the earliest ahead.
+    """Live before done; then an open Join, a target within `TAKEOVER`, the latest overdue one, or the earliest ahead.
 
-    A live object whose target lies before a finished one's is over: an old end never returns after a later start.
+    A live object whose target lies before a finished one's is over: an old end never returns after a later start. An
+    overdue start that offers Join keeps it for `JOIN_CLOSES` even when a nearby target would replace it.
     """
     closed = max((item.target for item in objects if item.done is not None), default=None)
     live = [item for item in objects if item.done is None and (closed is None or item.target >= closed)]
@@ -571,6 +589,9 @@ def _select(objects: list[Object], now: datetime) -> Object | None:
     instant = now.timestamp()
     ahead = [item for item in ordered if item.target >= instant]
     overdue = [item for item in ordered if item.target < instant]
+    joining = [item for item in overdue if "join" in item.can and instant < item.target + JOIN_CLOSES.total_seconds()]
+    if joining:
+        return joining[-1]
     if ahead and (not overdue or ahead[0].target - instant <= TAKEOVER.total_seconds()):
         return ahead[0]
     return overdue[-1]
