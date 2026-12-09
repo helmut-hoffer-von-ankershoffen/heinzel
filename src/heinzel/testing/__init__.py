@@ -29,6 +29,11 @@ from typing import TYPE_CHECKING, Any, Protocol, cast
 
 import pytest
 
+# The levels and deadline helpers live in a module without a Heinzelmännchen import: a test that needs only `scaled`
+# then does not depend, for the pre-push test selection (scripts/related_tests.py), on the kernel the fixtures build.
+from heinzel.testing._timing import CATEGORIES, TIMEOUTS, scaled, timeout_scale
+from heinzel.testing._timing import TIMEOUT_SCALE_VARIABLE as TIMEOUT_SCALE_VARIABLE
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -68,25 +73,6 @@ def __getattr__(name: str) -> object:
         return getattr(_testing_fakes, name)
     msg = f"module {__name__!r} has no attribute {name!r}"
     raise AttributeError(msg)
-
-
-CATEGORIES = ("unit", "integration", "e2e")  # also the order they run in: fastest first, so failures show early
-TIMEOUTS = {"unit": 5, "integration": 15, "e2e": 120}  # seconds per test unless a test sets @pytest.mark.timeout
-TIMEOUT_SCALE_VARIABLE = "HZ_TEST_TIMEOUT_SCALE"  # CI sets it (about 3) on slow hosted macOS runners; unset means 1
-
-
-def timeout_scale() -> float:
-    """The factor for every wall-clock limit in tests: the variable's value, or 1 when unset, invalid or below 1."""
-    try:
-        scale = float(os.environ.get(TIMEOUT_SCALE_VARIABLE, "1"))
-    except ValueError:
-        return 1.0
-    return scale if scale >= 1 and scale == scale and scale != float("inf") else 1.0  # noqa: PLR0124 - NaN check
-
-
-def scaled(seconds: float) -> float:
-    """A subprocess or readiness limit multiplied by `timeout_scale()`; use it instead of a bare number of seconds."""
-    return seconds * timeout_scale()
 
 
 ISOLATED = (
