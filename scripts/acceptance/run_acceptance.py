@@ -1021,9 +1021,17 @@ def widget_detail_problems(widgets, navigation, views):
     return problems
 
 
+def names_details(widgets):
+    """Whether the server's listing names detail pages: a Core before this rule (0.9.78 and older, which the public
+    install cases start from) has no `detail` field, and its widgets are not held to it."""
+    return any("detail" in widget for widget in widgets)
+
+
 def verify_widget_details(session):
     # The listing, not the widgets: it names each widget's detail page without running a plugin's source.
     widgets = [item for item in _api(session, "/api/system/ui/list") if item["kind"] == "widget"]
+    if widgets and not names_details(widgets):
+        return {"skipped": "this Core names no detail pages in its listing"}
     problems = widget_detail_problems(
         widgets, _api(session, "/api/system/ui/navigation"), _api(session, "/api/system/ui/views")
     )

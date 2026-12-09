@@ -1900,3 +1900,26 @@ def test_acceptance_fails_a_widget_whose_page_exists_without_an_open_button_or_w
     problems = harness.widget_detail_problems(bad, navigation, views)
     assert len(problems) == 3
     assert "weather:weather-today: its module has a page, but the card has no Open button" in problems
+
+
+def test_a_published_core_without_detail_pages_is_not_held_to_the_rule() -> None:
+    """Run 48254553024: the public cases serve 0.9.78, whose listing has no `detail`; only a Core that names it is."""
+    old = [{"id": "weather:weather-today", "module": "weather", "kind": "widget"}]
+    assert not harness.names_details(old)
+    assert harness.names_details([{**old[0], "detail": None}])
+
+    class Session:
+        def http(self, path):
+            answers = {
+                "/api/system/ui/list": old,
+                "/api/system/ui/navigation": [
+                    {"module": "weather", "sidebar": {"kind": "navigate", "path": "/plugins/weather/forecast"}}
+                ],
+                "/api/system/ui/views": [],
+            }
+            return 200, json.dumps(answers[path]).encode()
+
+    assert harness.verify_widget_details(Session()) == {"skipped": "this Core names no detail pages in its listing"}
+    old[0]["detail"] = None
+    with pytest.raises(harness.StepFailed, match="its module has a page, but the card has no Open button"):
+        harness.verify_widget_details(Session())
