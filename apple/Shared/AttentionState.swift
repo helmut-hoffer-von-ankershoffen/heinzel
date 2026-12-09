@@ -20,8 +20,16 @@ struct AttentionObject: Codable, Equatable, Sendable {
 
     struct Next: Codable, Equatable, Sendable {
         let title: String
+        /// The location in full, as the calendar has it: the tooltip and the accessibility label.
         var place: String? = nil
+        /// Where it is as one short line, from hz's one formatter (`where`); nil from an hz before .79.
+        var placeLine: String? = nil
         var join: String? = nil
+
+        enum CodingKeys: String, CodingKey { case title, place, placeLine = "where", join }
+
+        /// The line under the title: hz's short line; from an older hz its full place, or "Video call" for a link.
+        var shownPlace: String? { placeLine ?? place ?? (joinURL != nil ? "Video call" : nil) }
 
         /// Only a plain https address is ever offered as a link to join.
         var joinURL: URL? {
@@ -85,6 +93,10 @@ struct AttentionRunning: Codable, Equatable, Sendable {
     let title: String
     let start: Int
     let end: Int
+    /// Where it is as one short line, from hz's one formatter; nil when unknown and from an hz before .79.
+    var placeLine: String? = nil
+
+    enum CodingKeys: String, CodingKey { case title, start, end, placeLine = "where" }
 
     /// "1 h 12" or "38 min" (minutes round up), then "9:59" in the last ten minutes; nil once it has ended.
     func timeLeft(at now: Date) -> String? {
@@ -165,6 +177,10 @@ struct AttentionPresentation: Equatable, Sendable {
     /// `line` without what `detail` names, for a surface that shows both. A surface with one line shows `line`.
     let headline: String
     let detail: String
+    /// Where the next meeting is, one short line under `detail`; nil when there is no next one or no place.
+    let place: String?
+    /// `place` in full, for the tooltip and the accessibility label.
+    let placeFull: String?
     let countdown: String
     let colour: AttentionColour
     let macSound: AttentionMacSound
@@ -257,13 +273,15 @@ struct AttentionPresentation: Equatable, Sendable {
             detail = "Next: \(next) · \(clock(start))"
                 + (told ? " · told: you join \(clock(object.target))" : "")
         case .free:
-            let place = object.next?.joinURL != nil ? "video call" : object.next?.place
-            detail = "\(next) · \(clock(start))" + (place.map { " · \($0)" } ?? "") + (told ? " · told" : "")
+            detail = "\(next) · \(clock(start))" + (told ? " · told" : "")
         case .going:
             // The big clock already shows the start.
-            let place = object.next?.joinURL != nil ? "video call" : object.next?.place
-            detail = next + (place.map { " · \($0)" } ?? "")
+            detail = next
         }
+        // Wherever the detail names the next meeting, its place is the line under it.
+        let shownPlace = object.mode == .meetNone ? nil : object.next?.shownPlace
+        place = shownPlace
+        placeFull = shownPlace == nil ? nil : object.next?.place ?? shownPlace
 
         if object.mode == .going {
             countdown = clock(start)

@@ -1044,7 +1044,8 @@ private struct MacStatusMenuView: View {
                 open: { open(.workspace) },
                 settings: { close(); MenuBarSettingsWindow.shared.show() }),
             countdown: menu.countdown.menuBarLine.map { line in
-                MenuBarCountdownRow(line: line, head: menu.countdown.head) {
+                MenuBarCountdownRow(line: line, place: menu.countdown.presentation?.place,
+                                    placeFull: menu.countdown.presentation?.placeFull, head: menu.countdown.head) {
                     Task { await menu.countdown.show() }
                     close()
                 }

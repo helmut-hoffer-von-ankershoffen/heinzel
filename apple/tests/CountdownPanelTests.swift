@@ -155,6 +155,7 @@ struct CountdownPanelTests {
         try await acts()
         await timeLeft()
         await firstClick()
+        placeLine()
         let window = CountdownWindow()
         precondition(!window.canBecomeKey && !window.canBecomeMain && window.styleMask.contains(.nonactivatingPanel))
         if CommandLine.arguments.count > 1 { try await snapshots(URL(fileURLWithPath: CommandLine.arguments[1])) }
@@ -770,6 +771,33 @@ struct CountdownPanelTests {
         return (window, host)
     }
 
+    /// The notice draws where the next meeting is on a line of its own, cut at the panel's width: a very long place
+    /// neither wraps nor widens it. The snapshots show it (`11-top-place`).
+    @MainActor
+    static func placeLine() {
+        let rooms = "Lisbon-5-5.10 Room-X (7) [ZOOM Room], Porto-2-2.04 Room-Y (9) [ZOOM Room]"
+        /// The notice's size and its pixels, for the next meeting at `place` (no link: no "Video call" fallback).
+        func drawn(_ place: String?, _ line: String?) -> (CGSize, Data) {
+            var object = Fixture.object(.meetFollow)
+            object.next = .init(title: "Supplier review", place: place, placeLine: line)
+            let (window, host) = window(CountdownView(model: model(object, at: -2), still: 0), appearance: .aqua)
+            defer { window.close() }
+            let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+            host.cacheDisplay(in: host.bounds, to: rep)
+            return (host.fittingSize, Data(bytes: rep.bitmapData!, count: rep.bytesPerRow * rep.pixelsHigh))
+        }
+        var object = Fixture.object(.meetFollow)
+        object.next = .init(title: "Supplier review", place: rooms, placeLine: "Porto-2-2.04 Room-Y +1")
+        let shown = model(object, at: -2).presentation
+        precondition(shown?.place == "Porto-2-2.04 Room-Y +1" && shown?.placeFull == rooms)
+        let bare = drawn(nil, nil)
+        let placed = drawn(rooms, "Porto-2-2.04 Room-Y +1")
+        precondition(placed.0 == bare.0 && placed.1 != bare.1, "the notice draws no place line")
+        let long = String(repeating: "Hall with a very long name ", count: 4) + "…"
+        let cut = drawn(String(repeating: "Hall with a very long name ", count: 8), long)
+        precondition(cut.0 == placed.0, "a long place wrapped or widened the notice: \(placed.0) \(cut.0)")
+    }
+
     /// One click on x, in a window that is never key and sits far off every screen, opens the two choices.
     @MainActor
     static func firstClick() async {
@@ -834,6 +862,10 @@ struct CountdownPanelTests {
         await waiting.refresh()
         try write("9-setup-getting-ready", waiting)
         try write("10-late-for-next-centre", model(Fixture.object(.meetFollow), at: 1))
+        var placed = Fixture.object(.meetFollow)
+        placed.next = .init(title: "Supplier review", place: "Lisbon-5-5.10 Room-X (7) [ZOOM Room], Porto-2-2.04 Room-Y (9) [ZOOM Room]",
+                            placeLine: "Porto-2-2.04 Room-Y +1")
+        try write("11-top-place", model(placed, at: -2))
 
         // The person's own Heinzel: teal hat, blue shirt, a scarf; the drawing needs the generated script.
         let styled = CountdownLook(name: "Helmi", age: "grown", build: "regular", beard: nil, hat: "teal", shirt: "blue",
