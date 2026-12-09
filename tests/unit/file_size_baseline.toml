@@ -10,7 +10,7 @@
 "src/heinzel/modules/heinzel/_session_crud.py" = 1908
 "src/heinzel/modules/heinzel/_session_operations.py" = 1134
 "src/heinzel/modules/heinzel/_user_chat.py" = 829
-"src/heinzel/modules/system/daemon/_service.py" = 1731
+"src/heinzel/modules/system/daemon/_service.py" = 1730
 "src/heinzel/modules/system/lifecycle/_service.py" = 1114
 "src/heinzel/modules/system/notify/_service.py" = 949
 "src/heinzel/modules/system/plugin/_service.py" = 2535

@@ -166,3 +166,55 @@ def test_the_system_module_lists_the_checks_in_the_order_they_hold_each_other(ma
     repair = lifecycle_repair(make_kernel(builtins=True))
     assert [name for name, _look in repair.checks] == [GATES, CONTINUITY, DAEMON, WEB]
     assert repair.needs == {CONTINUITY: (GATES,), DAEMON: (GATES, CONTINUITY), WEB: (CONTINUITY,)}
+
+
+def test_heal_runs_the_automatic_fixes_in_the_background_and_escalates_the_block_once(notebook, monkeypatch):
+    from dataclasses import replace
+
+    from heinzel.modules.system.doctor import _self_heal
+
+    monkeypatch.setattr(_self_heal, "SETTLE_SECONDS", 0.0)
+    machine = notebook.machine
+    watched = replace(machine.repair(), watch=lambda: [] if machine.loaded else ["The daemon is not loaded."])
+    notebook.kernel.bind(LifecycleRepair, watched)
+    first = operate("cli", notebook.kernel, "system.doctor.heal").payload
+    assert isinstance(first, dict)
+    assert (first["outcome"], first["escalated"]) == ("blocked", True)
+    assert notebook.opened == []  # nothing opens by itself: the status item offers the one button
+    assert machine.done == ["recovered", "migrated"]
+    state = notebook.kernel.settings.state_dir / "daemon" / _self_heal.STATE
+    assert '"blocked": true' in state.read_text()
+    machine.allowed = True
+    monkeypatch.setattr(_self_heal, "RECENT", _self_heal.timedelta(0))
+    second = operate("cli", notebook.kernel, "system.doctor.heal").payload
+    assert isinstance(second, dict)
+    assert second["outcome"] == "repaired"
+    assert machine.done == ["recovered", "migrated", "restarted"]
+
+
+def test_heal_is_offered_only_on_the_command_line(notebook):
+    for head in ("mcp", "api"):
+        with pytest.raises(OperationNotExposedError):
+            operate(head, notebook.kernel, "system.doctor.heal")
+
+
+def test_the_system_module_watches_the_background_services(make_kernel):
+    from heinzel.modules.system._repair import lifecycle_repair
+
+    repair = lifecycle_repair(make_kernel(builtins=True))
+    assert repair.watch is not None
+    assert repair.watch() == []  # a fresh profile has no daemon, no web service and no journal
+
+
+def test_allow_background_is_offered_to_the_person_not_to_agents(make_kernel, monkeypatch):
+    from heinzel.modules.system.daemon import _heal_note
+
+    opened: list[list[str]] = []
+    monkeypatch.setattr(_heal_note.sys, "platform", "linux")
+    kernel = make_kernel(builtins=True)
+    result = operate("cli", kernel, "system.daemon.allow-background")
+    assert isinstance(result.payload, dict)
+    assert result.payload["opened"] is False
+    assert opened == []
+    with pytest.raises(OperationNotExposedError):
+        operate("mcp", kernel, "system.daemon.allow-background")

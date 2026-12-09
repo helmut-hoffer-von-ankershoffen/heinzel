@@ -26,6 +26,38 @@ export const ranked = (window: ActivityWindow): Bucket[] =>
 /** `connector github`; areas, libraries and native time are named as they are. */
 export const bucketName = (bucket: Bucket) => (KINDS.has(bucket.kind) ? `${bucket.kind} ${bucket.name}` : bucket.name);
 
+/** A job's id as words: `org:calendar-reminders` as `Calendar reminders`, `calendar:sync` as `Calendar sync`. */
+export function readable(name: string): string {
+  const at = name.lastIndexOf(":");
+  const module = at < 0 ? "" : name.slice(0, at);
+  const words = name
+    .slice(at + 1)
+    .split(/[-_\s]+/)
+    .filter(Boolean);
+  if (words.length === 1 && module) words.unshift(module.split(".").pop() ?? module);
+  const text = words.join(" ");
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : name;
+}
+
+/** The whole name a legend shows for a bucket, and what kind of work it is (as the Today card says it). */
+export function legendWords(bucket: Bucket): [string, string | null] {
+  switch (bucket.kind) {
+    case "job":
+      return [readable(bucket.name), t("processActivity.kind.job")];
+    case "library":
+      return [bucket.name.replace(/^library /, ""), t("processActivity.kind.library")];
+    case "native":
+      return [t("processActivity.kind.nativeName"), t("processActivity.kind.native")];
+    case "connector":
+    case "internal":
+      return [bucket.name, bucket.plugin ?? t(`processActivity.kind.${bucket.kind}`)];
+    case "operation":
+      return [bucket.name, t("processActivity.kind.operation")];
+    default:
+      return [bucket.name, null];
+  }
+}
+
 /** The stacked bar: the busiest buckets, then one `N others` part; none when no bucket has time. */
 export function sharesOf(window: ActivityWindow): ShareData | null {
   const buckets = ranked(window).filter((bucket) => bucket.share > 0);
@@ -38,10 +70,10 @@ export function sharesOf(window: ActivityWindow): ShareData | null {
   }
   const seen = new Set<string>();
   const segments = named.map((bucket) => {
-    let label = bucket.name.replace(/^library /, "");
-    if (seen.has(label)) label = `${bucket.kind} ${bucket.name}`;
+    let [label, detail] = legendWords(bucket);
+    if (seen.has(label)) label = `${label} (${bucket.kind})`;
     seen.add(label);
-    return { label, share: bucket.share, detail: bucket.plugin ?? bucket.kind };
+    return { label, share: bucket.share, detail };
   });
   if (rest.length > 0) {
     segments.push({
@@ -50,7 +82,7 @@ export function sharesOf(window: ActivityWindow): ShareData | null {
         1,
         rest.reduce((sum, bucket) => sum + bucket.share, 0),
       ),
-      detail: "",
+      detail: t("processActivity.kind.rest"),
     });
   }
   const summary = segments.map((segment) => `${segment.label} ${Math.round(segment.share * 100)}%`).join(", ");

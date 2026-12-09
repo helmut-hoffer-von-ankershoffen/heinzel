@@ -13,6 +13,7 @@ import time
 from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
+from typing import Never
 
 from heinzel import HeinzelError
 from heinzel.kernel import ProcessOutcome
@@ -258,3 +259,46 @@ def require_manager_change(run: Callable[[list[str]], subprocess.CompletedProces
         )
         raise NeedsPersonError(msg, PersonAction(where, LOGIN_ITEMS_PANE))
     raise HeinzelError(msg)
+
+
+def install_incomplete(error: BaseException, detail: str) -> HeinzelError:
+    """The refusal of an install that did not complete, with its cause; a person's step stays one."""
+    msg = f"The daemon installation did not complete: {error} {detail}"
+    return NeedsPersonError(msg, error.person) if isinstance(error, NeedsPersonError) else HeinzelError(msg)
+
+
+def refuse_unconfirmed_load(
+    run: Callable[[list[str]], subprocess.CompletedProcess[str]], platform: str, uid: int
+) -> Never:
+    """Refuse because the manager does not list the daemon after its load was accepted, naming why.
+
+    On macOS it asks `launchctl print` and `print-disabled` and names both answers. A label launchd accepted, does
+    not list and does not keep disabled is what Background Task Management does to a background item macOS or the
+    organization blocks: only the person can allow it, so the error points at the exact settings page.
+
+    Raises:
+        HeinzelError: Always, naming what launchd or systemd answered.
+        NeedsPersonError: When macOS or the organization blocks the background item.
+    """
+    if platform != "darwin":
+        msg = "systemd did not confirm the daemon's timer as enabled and active after loading it."
+        raise HeinzelError(msg)
+    domain = f"gui/{uid}"
+    printed = run([LAUNCHCTL, "print", f"{domain}/{LABEL}"])
+    disabled = run([LAUNCHCTL, "print-disabled", domain])
+    if disabled.returncode == 0 and launchd_disabled(disabled.stdout):
+        msg = (
+            f"launchd accepted the daemon but does not list it (`launchctl print`: {manager_words(printed)}) and "
+            f"keeps its label disabled. Run `launchctl enable {domain}/{LABEL}`, then retry."
+        )
+        raise HeinzelError(msg)
+    state = "enabled" if disabled.returncode == 0 else f"unknown ({manager_words(disabled)})"
+    msg = (
+        f"launchd accepted the daemon's bootstrap but does not list it afterwards (`launchctl print`: "
+        f"{manager_words(printed)}; label {state}). macOS or your organization blocks Heinzel in the background."
+    )
+    where = (
+        f'Open {LOGIN_ITEMS}, find Heinzel (or hz) under "Allow in the Background" and turn it on. If the switch is '
+        "greyed out, your organization manages it: ask your IT administrator to allow it."
+    )
+    raise NeedsPersonError(msg, PersonAction(where, LOGIN_ITEMS_PANE))

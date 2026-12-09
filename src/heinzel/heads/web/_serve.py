@@ -12,6 +12,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import TYPE_CHECKING
 
+from heinzel.heads.web._self_heal import heal_command, healing
 from heinzel.services.core._activity import sampling
 
 if TYPE_CHECKING:
@@ -174,7 +175,10 @@ def serve(  # noqa: PLR0913 - the options of `hz ui serve`, one lifecycle
     updater.start()
     try:
         # A long-lived process: it shows where its CPU time goes, unless that is switched off (ADR 0184).
-        with sampling("web", kernel.settings.state_dir, enabled=kernel.settings.activity_sampling):
+        with (
+            sampling("web", kernel.settings.state_dir, enabled=kernel.settings.activity_sampling),
+            healing(lambda: heal_command(kernel), lambda: bool(server.started)),
+        ):
             server.run(sockets=[sock])
     finally:
         updater.stop()

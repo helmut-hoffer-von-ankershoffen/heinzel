@@ -769,7 +769,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.full_ci == 'true' && ((github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true' || needs.changes.outputs.macos_full == 'true' || needs.changes.outputs.surface_only == 'true') && (needs.changes.outputs.core == 'true' || needs.changes.outputs.surface_only == 'true') && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.lane != 'linux' # Core candidate-only
     runs-on: macos-latest
-    timeout-minutes: 10
+    timeout-minutes: 15 # setup (notifier and Debug app builds: 2 to 5 minutes by runner) plus the 420s session; 10 cancelled green runs
     env:
       HZ_TEST_TIMEOUT_SCALE: "3"
     steps:

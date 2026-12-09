@@ -166,7 +166,7 @@ export function ViewSwitcher({
             data-view={view.id}
             inert={i !== index}
             aria-hidden={i !== index}
-            className="w-full min-w-0 shrink-0 snap-start snap-always pr-10"
+            className="w-full min-w-0 shrink-0 snap-start snap-always"
           >
             <Slide view={view} active={i === index} render={children} />
           </div>

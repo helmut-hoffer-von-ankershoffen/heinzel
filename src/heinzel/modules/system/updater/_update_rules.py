@@ -48,6 +48,8 @@ type UpdateChannel = Literal["stable", "edge", "main", "release"]
 DAEMON_SECONDS = 90.0
 """How long an update waits for the handed-over daemon's first tick to report the version it loaded."""
 DAEMON_POLL_SECONDS = 1.0
+DAEMON_RESTART_SECONDS = 120
+"""How long the new hz's `hz system daemon restart` may take: a bootout that launchd finishes late, then a load."""
 DESKTOP_RECEIPT = Path(".config/heinzel/desktop-installation.json")
 DEFERRED = 75
 """The exit code of `hz app install --restart` when the app was still open after `QUIT_SECONDS` (EX_TEMPFAIL)."""

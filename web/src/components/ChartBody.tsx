@@ -161,7 +161,7 @@ export function ChartBody({ widget }: Readonly<{ widget: ChartData }>) {
     const last = strips.at(-1)?.label ?? "";
     return (
       <figure className={cn("flex flex-col gap-1", LINE[widget.tone])}>
-        <h3 id={`${id}-t`} className="text-xs text-muted-foreground">
+        <h3 id={`${id}-t`} data-widget-head="" className="text-xs text-muted-foreground">
           {widget.title}
         </h3>
         <p id={`${id}-d`} className="text-xs text-foreground">

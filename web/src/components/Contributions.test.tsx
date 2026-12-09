@@ -554,6 +554,49 @@ describe("Contributions", () => {
     });
   }
 
+  it("opens a card's detail page from Open in the corner, and the showing view's own page wins", async () => {
+    const opened = [
+      { ...widgets[0], detail: { kind: "navigate", path: "/doctor" } },
+      {
+        ...widgets[1],
+        id: "acme:views",
+        detail: { kind: "navigate", path: "/doctor" },
+        views: [
+          { id: "one", label: "One", widget: widgets[1]?.widget },
+          {
+            id: "two",
+            label: "Two",
+            widget: { kind: "metric", label: "Second", value: "7" },
+            detail: { kind: "navigate", path: "/doctor/activity?show=compute" },
+          },
+        ],
+      },
+      ...widgets.slice(2),
+    ];
+    mockApi({ ...answers, "/api/system/ui/widgets": opened });
+    const user = userEvent.setup();
+    const { router } = renderAt("/");
+    const card = (await screen.findByText("2/3")).closest("li") as HTMLElement;
+    const open = within(card).getByRole("button", { name: "Open Zones at work now" });
+    // The same corner on every card, left of Hide, and only on cards that have a page.
+    expect(open.closest("[data-pane-chrome]")).toBe(
+      within(card).getByRole("button", { name: "Hide Zones at work now" }).closest("[data-pane-chrome]"),
+    );
+    const weather = screen.getByRole("heading", { name: "Weather" }).closest("li") as HTMLElement;
+    expect(within(weather).queryByRole("button", { name: /^Open / })).not.toBeInTheDocument();
+    assertActionStructure(card);
+    await expectAccessible(card);
+    // The card with views opens the showing view's page once the person flips to it.
+    const views = (await screen.findByText("Commute home")).closest("li") as HTMLElement;
+    await user.click(within(views).getByRole("tab", { name: "Two" }));
+    await user.click(within(views).getByRole("button", { name: "Open Commute home" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/doctor/activity"));
+    expect(router.state.location.search).toBe("?show=compute");
+    await router.navigate("/");
+    await user.click(await screen.findByRole("button", { name: "Open Zones at work now" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/doctor"));
+  });
+
   it("hides a widget with Hide, says so with Undo, and Undo brings it back", async () => {
     const { calls } = stateful();
     const user = userEvent.setup();
