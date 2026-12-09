@@ -2539,6 +2539,12 @@
             "title": "End",
             "type": "string"
           },
+          "free": {
+            "default": false,
+            "description": "Whether the entry shows as free and blocks no time (Google's `transparent`); false when the vendor doesn't say. A free entry is never a meeting.",
+            "title": "Free",
+            "type": "boolean"
+          },
           "id": {
             "description": "Identifier of this occurrence in the adapter's notation.",
             "title": "Id",
@@ -8075,6 +8081,12 @@
             "format": "date-time",
             "title": "End",
             "type": "string"
+          },
+          "free": {
+            "default": false,
+            "description": "Whether the entry shows as free and blocks no time (Google's `transparent`); false when the vendor doesn't say. A free entry is never a meeting.",
+            "title": "Free",
+            "type": "boolean"
           },
           "id": {
             "description": "Identifier of this occurrence in the adapter's notation.",

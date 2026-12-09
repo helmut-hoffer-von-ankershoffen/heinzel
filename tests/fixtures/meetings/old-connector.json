@@ -42,7 +42,8 @@
         "kind": "default",
         "working_location": null,
         "color": null,
-        "color_label": null
+        "color_label": null,
+        "free": false
       },
       "guests": {
         "accepted": [],

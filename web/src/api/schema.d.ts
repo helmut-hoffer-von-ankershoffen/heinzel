@@ -6638,6 +6638,12 @@ export interface components {
              */
             end: string;
             /**
+             * Free
+             * @description Whether the entry shows as free and blocks no time (Google's `transparent`); false when the vendor doesn't say. A free entry is never a meeting.
+             * @default false
+             */
+            free: boolean;
+            /**
              * Id
              * @description Identifier of this occurrence in the adapter's notation.
              */
@@ -9802,6 +9808,12 @@ export interface components {
              * @description When it ends, exclusive; the next midnight for an all-day event.
              */
             end: string;
+            /**
+             * Free
+             * @description Whether the entry shows as free and blocks no time (Google's `transparent`); false when the vendor doesn't say. A free entry is never a meeting.
+             * @default false
+             */
+            free: boolean;
             /**
              * Id
              * @description Identifier of this occurrence in the adapter's notation.
