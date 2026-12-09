@@ -275,3 +275,4 @@ def test_information_is_a_property_list_that_copies_in_full(
     assert result.returncode == 0, result.stderr
     assert "PASS: Information text shortens for display and copies every value in full" in result.stdout
     assert "PASS: Information is one column on iPhone, two from 700 pt, stacked at accessibility sizes" in result.stdout
+    assert "PASS: the first section header has the same space above it as every later one" in result.stdout
