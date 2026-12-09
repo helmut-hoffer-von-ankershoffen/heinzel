@@ -23,13 +23,15 @@ class MeetingSettings(ModuleSettings):
         default=False,
         title="Tell your next meeting on Slack when you extend",
         description="If extending makes you late, Slack-message your next meeting's organizer (yours: its first "
-        "accepted guest); needs the Slack app reinstalled from `hz slack manifest` for the users:read.email scope.",
+        "accepted guest); needs the Slack app reinstalled from its current manifest, which reads people's email.",
+        json_schema_extra={"x-live": True},  # read again with every extend
     )
     extend_updates_calendar: bool = Field(
         default=False,
         title="Move your own meetings when you extend",
         description="Move the end of a meeting you organize, and the start of your next one if you organize it, to "
         "the new end; only that occurrence, and its guests get the calendar's usual update.",
+        json_schema_extra={"x-live": True},  # read again with every extend
     )
 
 
