@@ -5,6 +5,7 @@ or an adapter error (an expired sign-in) comes back as `problem`, with the comma
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.org._calendar_merge",
     "heinzel.modules.org._discovery",
 ]
 
