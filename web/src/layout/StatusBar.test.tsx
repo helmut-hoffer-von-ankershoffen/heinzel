@@ -297,7 +297,9 @@ describe("Footer items are icons with a state and a pane", () => {
     expect(pane.querySelector("section > p svg")).toBeNull(); // the trigger color and accessible state already convey status
     await expectAccessible(container);
     fireEvent.mouseLeave(button.parentElement as HTMLElement);
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    // The pane closes on a 200 ms timer. Wait 250 ms inside act, so the close that timer renders is committed before
+    // the check: on a loaded runner both timers are overdue together and the bare check ran before React rendered.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 250)));
     expect(screen.queryByRole("region", { name: "Thing ok" })).not.toBeInTheDocument();
     button.focus(); // keyboard: tabbing onto the button is the same focus
     expect(await screen.findByRole("region", { name: "Thing ok" })).toBeInTheDocument();
@@ -307,7 +309,7 @@ describe("Footer items are icons with a state and a pane", () => {
     expect(button).toHaveAttribute("aria-expanded", "true");
     await user.unhover(button);
     await user.click(document.body);
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 250)));
     expect(screen.queryByRole("region", { name: "Thing ok" })).not.toBeInTheDocument();
   });
 
