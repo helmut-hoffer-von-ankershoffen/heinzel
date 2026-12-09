@@ -63,9 +63,8 @@ def test_notes_that_show_a_combine_are_refused():
     combined = notes + "- 0.9.78 combine of 1125, 1126 and 1131 ([#1132](u))\n"
     with pytest.raises(ValueError, match="combine instead of one entry per change"):
         release_notes.refuse_combines(combined)
-    late = release_notes.with_missing(notes, ["fix: 0.9.79 Combine of 1140 and 1141 (#1142)"])
     with pytest.raises(ValueError, match="combine"):
-        release_notes.refuse_combines(late)
+        release_notes.with_missing(notes, ["fix: 0.9.79 Combine of 1140 and 1141 (#1142)"])
 
 
 def test_nothing_missing_leaves_the_notes_unchanged():

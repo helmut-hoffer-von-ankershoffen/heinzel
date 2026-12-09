@@ -80,7 +80,8 @@ COMBINE_PR = re.compile(r"\[\x23(\d+)\]\(")
 INTRO_SAYS_COMBINE = re.compile(r"\bcombine of\b", re.IGNORECASE)
 COMBINE = INTRO_SAYS_COMBINE
 # The members a combine names in its title: "combine of 1125, 1126 and 1131", "combine of #1117, #1118".
-TITLE_LIST = re.compile(r"\bcombine of (?P<list>#?\d+(?:(?:,| and|, and) #?\d+)+)\b", re.IGNORECASE)
+# One character class, so the match is linear; `listed_numbers` wants at least two numbers ("combine of 4" is a count).
+TITLE_LIST = re.compile(r"\bcombine of (?P<list>[\d#, and]+)", re.IGNORECASE)
 # A hand-written "Members:" block lists one member per bullet: "- #1125 combine of ...".
 LISTED = re.compile(r"^[-*] #(?P<number>\d+)\b")
 SQUASH_SUFFIX = re.compile(r"\s*\(#\d+\)\s*$")
@@ -185,7 +186,8 @@ def listed_numbers(title: str, body: str) -> list[int]:
             if match := LISTED.match(line):
                 found.append(int(match["number"]))
     if not found and (match := TITLE_LIST.search(SQUASH_SUFFIX.sub("", title))):
-        found = [int(n) for n in re.findall(r"\d+", match["list"])]
+        numbers = [int(n) for n in re.findall(r"\d+", match["list"])]
+        found = numbers if len(numbers) > 1 else []
     return list(dict.fromkeys(found))
 
 
@@ -347,6 +349,17 @@ def _kept(rows: list[Row]) -> set[int]:
     return own
 
 
+def _add_members(groups: dict[str, list[str]], kept: set[int], landed: list[Landed], match: re.Match[str]) -> None:
+    """Add one entry per member to its group; a pull request carried twice, or merged on its own too, once."""
+    for item in landed:
+        number = item.member.number
+        if number in kept:
+            continue
+        if number is not None:
+            kept.add(number)
+        groups.setdefault(item.member.group, []).append(entry(item.member, item.via, match["url"], match["sha"]))
+
+
 def _grouped(rows: list[Row]) -> tuple[dict[str, list[str]], list[list[Member]]]:
     """The entries by group, each combine or integration replaced by its members; and the members of each one."""
     kept = _kept(rows)
@@ -359,14 +372,7 @@ def _grouped(rows: list[Row]) -> tuple[dict[str, list[str]], list[list[Member]]]
             if line:
                 groups[group].append(line)
             continue
-        for item in landed or []:
-            # A pull request two combines carried (or one that also merged on its own) is one change: list it once.
-            number = item.member.number
-            if number in kept:
-                continue
-            if number is not None:
-                kept.add(number)
-            groups.setdefault(item.member.group, []).append(entry(item.member, item.via, match["url"], match["sha"]))
+        _add_members(groups, kept, landed or [], match)
         if counted is not None:
             combine = COMBINE_PR.search(line)
             pr = combine.group(1) if combine else None

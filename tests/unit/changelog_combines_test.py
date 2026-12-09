@@ -317,6 +317,10 @@ def test_a_combine_that_cannot_be_expanded_fails_loudly(table, match):
     bodies = {NESTED_SHA: NESTED, OTHER: "fix(ci): let e2e steps outlast the budget (#1134)\n"}
     with pytest.raises(ValueError, match=match):
         combines.expand(NESTED_SECTION, "0.9.78", bodies.__getitem__, _pulls(table)[0])
+
+
+def test_a_combine_whose_members_need_their_titles_fails_without_a_reader():
+    bodies = {NESTED_SHA: NESTED, OTHER: "fix(ci): let e2e steps outlast the budget (#1134)\n"}
     with pytest.raises(ValueError, match="pull request reader"):
         combines.expand(NESTED_SECTION, "0.9.78", bodies.__getitem__)
 

@@ -70,11 +70,15 @@ def tag_subjects(tag: str) -> list[str]:
 
 
 def with_missing(notes: str, subjects: list[str]) -> str:
-    """The notes plus a list of the commits of the tag they do not mention (unchanged when none)."""
+    """The notes plus a list of the commits of the tag they do not mention (unchanged when none).
+
+    Raises:
+        ValueError: If a line shows a combine instead of its members (see `refuse_combines`).
+    """
     extra = missing(notes, subjects)
     if not extra:
-        return notes
-    return notes + "\n### Also in this release\n\n" + "".join(f"- {subject}\n" for subject in extra)
+        return refuse_combines(notes)
+    return refuse_combines(notes + "\n### Also in this release\n\n" + "".join(f"- {subject}\n" for subject in extra))
 
 
 COMBINE = re.compile(r"\bcombine of\b", re.IGNORECASE)
@@ -96,8 +100,7 @@ def main() -> int:
     """Print the section, or explain why it is missing."""
     version, path = sys.argv[1], Path(sys.argv[2] if len(sys.argv) > 2 else "CHANGELOG.md")  # noqa: PLR2004
     try:
-        notes = with_missing(section(path.read_text(encoding="utf-8"), version), tag_subjects(version))
-        print(refuse_combines(notes), end="")
+        print(with_missing(section(path.read_text(encoding="utf-8"), version), tag_subjects(version)), end="")
     except ValueError as exc:
         print(exc, file=sys.stderr)
         return 1
