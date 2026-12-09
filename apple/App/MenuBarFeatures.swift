@@ -155,10 +155,15 @@ enum MenuBarSections {
         choices.filter { $0.on && self.place(of: $0.id) == place }.map(\.id)
     }
 
-    /// The page's query value for a place: the ids switched on, comma separated, without the app's prefix.
-    static func query(_ choices: [MenuBarSectionChoice], place: MenuBarPlace) -> String {
+    /// The page's ids for a place: the ids switched on, without the app's prefix. The panel event sends this array;
+    /// the page's `heinzel:panel` handler maps over it (a joined string broke the plugins column in 0.9.78).
+    static func pageIDs(_ choices: [MenuBarSectionChoice], place: MenuBarPlace) -> [String] {
         ids(choices, place: place).map { $0.hasPrefix(widgetPrefix) ? String($0.dropFirst(widgetPrefix.count)) : $0 }
-            .joined(separator: ",")
+    }
+
+    /// The page's query value for a place: `pageIDs`, comma separated.
+    static func query(_ choices: [MenuBarSectionChoice], place: MenuBarPlace) -> String {
+        pageIDs(choices, place: place).joined(separator: ",")
     }
 
     /// Moves a choice up (negative) or down inside its own place; the others keep their places.
