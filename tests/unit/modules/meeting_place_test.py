@@ -118,3 +118,8 @@ def test_the_countdown_and_the_menu_bar_carry_the_same_line() -> None:
     upcoming = coming(events, NOON, "Europe/Lisbon")
     assert upcoming is not None
     assert upcoming.where == item.next.where
+
+
+def test_a_place_no_room_names_gives_way_to_the_next_one() -> None:
+    assert place_line(TWO_ROOMS, near=["Remote office", "Porto"]) == "Porto-2-2.04 Room-Y +1"
+    assert place_line(TWO_ROOMS, near=["Madrid", "Oslo"]) == "Lisbon-5-5.10 Room-X +1"
