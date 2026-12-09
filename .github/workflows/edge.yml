@@ -99,7 +99,7 @@ jobs:
     name: Build Heinzel Notifier without publishing credentials
     needs: plan
     if: needs.plan.outputs.version != ''
-    runs-on: macos-latest
+    runs-on: ${{ vars.HZ_MINI_PRO == 'on' && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","mini-pro"]') || 'macos-latest' }} # mini-pro: trusted events only, fork PRs stay hosted
     timeout-minutes: 10
     permissions:
       contents: read

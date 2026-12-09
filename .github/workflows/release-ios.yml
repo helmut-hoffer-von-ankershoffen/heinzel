@@ -25,7 +25,7 @@ jobs:
     name: iOS TestFlight v${{ inputs.version }}
     if: github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && github.ref == 'refs/heads/main'
     environment: app-store-connect
-    runs-on: macos-latest
+    runs-on: ${{ vars.HZ_MINI_PRO == 'on' && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","mini-pro"]') || 'macos-latest' }} # mini-pro: trusted events only, fork PRs stay hosted
     timeout-minutes: 120
     concurrency:
       group: core-release-testflight # build numbers are allocated from App Store Connect one upload at a time
