@@ -622,7 +622,7 @@ def selector_output(log: bytes) -> dict[str, bool]:
         len(found) == len(values)
         and all(value in (b"true", b"false") for _, value in found)
         and keys >= SELECTOR_KEYS
-        and keys <= SELECTOR_KEYS | {"homepage_only", "upgrade", "apple_only", "full_matrix"}
+        and keys <= SELECTOR_KEYS | {"homepage_only", "upgrade", "apple_only", "full_matrix", "apple_build"}
         and values.get("homepage_only", True)
         and values.get("apple_only", True)
         and values.get("full_matrix", True),
@@ -643,7 +643,8 @@ def full_matrix(selected: dict[str, bool]) -> bool:
     require(
         all(selected[key] for key in ("core", "macos_full", "notifier", "contracts", "electron"))
         and not any(selected.get(key, False) for key in narrowed)
-        and selected.get("upgrade", True),
+        and selected.get("upgrade", True)
+        and selected.get("apple_build", True),
         "contradictory full matrix selector output",
     )
     return True
@@ -672,6 +673,7 @@ def selected_pr_inventory(selected: dict[str, bool]) -> dict[str, str]:
     full = not homepage
     tested = full and core and not site
     upgrade = selected.get("upgrade", True)
+    apple_build = selected.get("apple_build", selected["macos_full"])  # printed only when it differs from macos_full
     for name in [n for n in inventory if n.endswith("(macos-latest)") and n.startswith(MAIN_ONLY_MACOS)]:
         del inventory[name]  # a pull request that is not a release candidate runs these on Linux only
 
@@ -703,7 +705,7 @@ def selected_pr_inventory(selected: dict[str, bool]) -> dict[str, str]:
         "Plugin template": full and not site and not apple,
         "Heinzel Notifier (macOS app)": full and selected["notifier"],
         "macOS-specific tests": full and (selected["macos_full"] or surface) and (core or surface) and not site,
-        "macOS Apple build": full and (selected["macos_full"] or surface) and (core or surface) and not site,
+        "macOS Apple build": full and (apple_build or surface) and (core or surface) and not site,
         "Build": full and core,
         "Upgrade in place (published to candidate, Linux)": full and upgrade,
         "Plugin SDK candidate": full,
