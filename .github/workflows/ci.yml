@@ -220,6 +220,14 @@ jobs:
             && ! grep -qE '^(tests/(e2e/.*(install|daemon|update|ui_service)|.*(macos|notifier|supervision|tool_install|session_io|reveal|acceptance))|web/e2e/.*(install|daemon|update|native|electron|desktop|macos|notifier)|docs/.*\.sh$)' <<< "$changed"; then
             macos_full=false
           fi
+          # Hosted macOS runners are scarce: an ordinary pull request runs macOS-specific and Apple build only when a path
+          # can change what they exercise (contexts.toml [select] macos). An answer other than macos=false keeps them; the
+          # Linux Electron lane below keeps the wider macos_full rule.
+          macos_jobs="$macos_full"
+          if [ "$EVENT" = pull_request ] && [ "$full_release" != true ] && [ "$macos_full" = true ] && [ -n "$changed" ] \
+            && [ "$(printf '%s\n' "$changed" | python3 -I scripts/contexts.py macos 2>/dev/null)" = macos=false ]; then
+            macos_jobs=false
+          fi
           # Core upgrade lane: the in-place upgrade (job upgrade) and the macOS unit and integration cells run on a pull
           # Core upgrade lane: request only when it touches update, lifecycle or kernel or an upgrade path (contexts.toml
           # Core upgrade lane: [select] upgrade). Every other run, a release PR and a selector that does not answer keep them.
@@ -227,7 +235,7 @@ jobs:
           upgrade=true # Core upgrade lane
           [ "$EVENT" != pull_request ] || [ "${RELEASE_FULL:-false}" = true ] || [ "${FULL_MATRIX:-false}" = true ] || [[ "${HEAD_REF:-}" == release/* ]] || [ "$selected" != upgrade=false ] || upgrade=false # Core upgrade lane
           echo "upgrade=$upgrade" >> "$GITHUB_OUTPUT" # Core upgrade lane
-          echo "macos_full=$macos_full" >> "$GITHUB_OUTPUT"
+          echo "macos_full=$macos_jobs" >> "$GITHUB_OUTPUT"
           if [ "$full_release" = true ] || [ -n "${BATCH_BASE:-}" ]; then
             prose_push=false
           fi
@@ -484,8 +492,9 @@ jobs:
     if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true') # Core candidate-only
     name: Test (${{ matrix.os }}, Python ${{ matrix.python }}${{ matrix.levels && format(', {0}', matrix.levels) || '' }}${{ matrix.shard && format(' {0}', matrix.shard) || '' }})
     runs-on: ${{ matrix.os }}
-    # Integration runs two 420-second sessions; macOS unit allows 600 seconds plus reporting and setup.
-    timeout-minutes: ${{ (matrix.levels == 'integration' || (contains(matrix.os, 'macos') && matrix.levels == 'unit')) && 15 || 10 }}
+    # Integration runs two 420-second sessions; macOS unit allows 660 seconds plus reporting and setup. A macOS integration
+    # cell needs its Debug app build, one session at its budget and the other at its p95 (tests/fixtures/ci/macos_sessions.toml).
+    timeout-minutes: ${{ contains(matrix.os, 'macos') && matrix.levels == 'integration' && 17 || (matrix.levels == 'integration' || (contains(matrix.os, 'macos') && matrix.levels == 'unit')) && 15 || 10 }}
     strategy:
       # Only the coalesced macOS main lane limits concurrent cells; other runs keep their full matrix. # main lanes
       max-parallel: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.lane == 'macos' && 1 || 256 }} # main lanes
@@ -653,7 +662,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true') # Core candidate-only
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    # macOS: setup and browsers, the README check and the 750 s session budget (tests/fixtures/ci/macos_sessions.toml).
+    timeout-minutes: ${{ contains(matrix.os, 'macos') && 18 || 15 }}
     env:
       HZ_TEST_TIMEOUT_SCALE: "${{ contains(matrix.os, 'macos') && '3' || '1' }}"
     strategy:
@@ -769,7 +779,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.full_ci == 'true' && ((github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true' || needs.changes.outputs.macos_full == 'true' || needs.changes.outputs.surface_only == 'true') && (needs.changes.outputs.core == 'true' || needs.changes.outputs.surface_only == 'true') && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.lane != 'linux' # Core candidate-only
     runs-on: macos-latest
-    timeout-minutes: 15 # setup (notifier and Debug app builds: 2 to 5 minutes by runner) plus the 420s session; 10 cancelled green runs
+    timeout-minutes: 15 # setup (notifier and Debug app builds, p95 222 s) plus the 570 s session (tests/fixtures/ci/macos_sessions.toml)
     env:
       HZ_TEST_TIMEOUT_SCALE: "3"
     steps:

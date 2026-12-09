@@ -25,7 +25,8 @@ def test_all_e2e_lanes_keep_workers_and_deadlines_and_readme_runs_only_once(suit
         assert command[:5] == ["uv", "run", "pytest", "-m", "e2e"]
         workers = "2" if sys.platform == "darwin" else "3"
         assert command[command.index("-n") + 1] == workers
-        assert command.count("--session-timeout=600") == command.count("--maxfail=25") == 1
+        budget = "--session-timeout=" + ("750" if sys.platform == "darwin" else "600")  # ci_macos_budget_test
+        assert command.count(budget) == command.count("--maxfail=25") == 1
     if suite in {"", "cli"}:
         assert commands[0][-1] == README
     assert commands[-1][-1] == f"--deselect={README}"
@@ -52,7 +53,7 @@ def test_supervised_stays_required_in_the_full_ci_matrix():
         "(needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true')"
     )
     assert e2e["strategy"]["fail-fast"] is False
-    assert e2e["timeout-minutes"] == 15
+    assert e2e["timeout-minutes"] == "${{ contains(matrix.os, 'macos') && 18 || 15 }}"  # macOS: ci_macos_budget_test
     assert "continue-on-error" not in e2e
     [run] = [step for step in e2e["steps"] if step.get("run", "").startswith("make test-e2e ")]
     assert run["run"] == "make test-e2e SUITE=${{ matrix.suite }}"

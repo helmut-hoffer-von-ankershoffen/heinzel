@@ -32,7 +32,8 @@ pytestmark = pytest.mark.unit
 
 REPO = Path(__file__).resolve().parents[2]
 TEST_MATRIX_TIMEOUT = (
-    "${{ (matrix.levels == 'integration' || (contains(matrix.os, 'macos') && matrix.levels == 'unit')) && 15 || 10 }}"
+    "${{ contains(matrix.os, 'macos') && matrix.levels == 'integration' && 17 || "
+    "(matrix.levels == 'integration' || (contains(matrix.os, 'macos') && matrix.levels == 'unit')) && 15 || 10 }}"
 )
 
 
@@ -1828,7 +1829,7 @@ def test_matrix_caps_keep_every_workload_and_failure_required():
         assert "concurrency" not in job
         assert name in jobs["ci-ok"]["needs"]
     assert jobs["test"]["timeout-minutes"] == TEST_MATRIX_TIMEOUT
-    assert jobs["e2e"]["timeout-minutes"] == 15
+    assert jobs["e2e"]["timeout-minutes"] == "${{ contains(matrix.os, 'macos') && 18 || 15 }}"
     assert any(step.get("run") == "make test-parallel" for step in jobs["test"]["steps"])
     assert any(step.get("run") == "make test-e2e SUITE=${{ matrix.suite }}" for step in jobs["e2e"]["steps"])
 
@@ -1937,7 +1938,8 @@ def test_e2e_prepares_core_build_before_suite_and_removes_owned_temp(tmp_path, f
         assert second.endswith(f"--maxfail=25 --deselect={node}")
         workers = "-n 2" if sys.platform == "darwin" else "-n 3"  # macOS runs fewer workers on its 3 vCPUs
         assert first.count(workers) == second.count(workers) == 1
-        assert first.count("--session-timeout=600") == second.count("--session-timeout=600") == 1
+        budget = "--session-timeout=" + ("750" if sys.platform == "darwin" else "600")  # ci_macos_budget_test
+        assert first.count(budget) == second.count(budget) == 1
     generated = _template_sync_module().makefile()
     assert "e2e-prepare" not in generated
     assert generated == (REPO / "template/Makefile").read_text(encoding="utf-8")
@@ -2215,7 +2217,7 @@ def test_the_test_matrix_keeps_the_whole_output_of_a_failure():
 @pytest.mark.parametrize(
     ("host", "level", "sessions", "step_timeout"),
     [
-        ("Darwin", "unit", ["600"], "660"),
+        ("Darwin", "unit", ["660"], "720"),
         ("Darwin", "integration", ["420", "420"], None),
         ("Linux", "unit", ["420"], "420"),
         ("Linux", "integration", ["420", "420"], "420"),
@@ -4354,3 +4356,29 @@ def test_renaming_a_build_input_into_apple_keeps_its_original_scope(tmp_path):
         "changes": selected | {"full_ci": "true", "full_release": "false", "full_matrix": "false", "lane": "all"}
     }
     assert _evaluate_job_if(jobs["template"]["if"], "pull_request", outputs, None)
+
+
+@pytest.mark.parametrize(
+    ("path", "native"),
+    [
+        ("src/heinzel/modules/ai/__init__.py\n", False),
+        ("src/heinzel/modules/heinzel/_activity.py\n", False),
+        ("src/heinzel/modules/system/notify/_native.py\n", True),
+        ("src/heinzel/modules/system/daemon/_service.py\n", True),
+        ("apple/App/HeinzelApp.swift\nsrc/heinzel/modules/ai/__init__.py\n", True),
+        ("Makefile\n", True),
+    ],
+)
+@pytest.mark.timeout(10)  # bash subprocesses with their own budget
+def test_an_ordinary_pr_runs_the_macos_jobs_only_for_native_paths(ci_selection, path, native):
+    """Hosted macOS runners are scarce: an app PR that cannot reach macOS behaviour skips macOS-specific and Apple
+    build, keeps the Linux Electron lane, and a release candidate or integration PR keeps everything."""
+    outputs = dict(line.split("=", 1) for line in ci_selection("pull_request", path, release=False))
+    assert outputs["macos_full"] == str(native).lower()
+    assert outputs["electron"] == "true"
+    jobs = _ci_jobs()
+    outputs.update(full_ci="true", lane="all", full_matrix="false")
+    for name in ("macos-specific", "macos-apple"):
+        assert _evaluate_if(jobs[name]["if"], "pull_request", outputs) is native
+    release = dict(line.split("=", 1) for line in ci_selection("pull_request", path, release=True))
+    assert release["macos_full"] == "true"
