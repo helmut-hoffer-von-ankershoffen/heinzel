@@ -38,7 +38,8 @@ TEST_MATRIX_TIMEOUT = (
 
 
 def test_installed_browser_service_journey_keeps_cold_starts_out_of_browser_shards():
-    recipe = "show-browser-allocation:\n\t@printf '%s\\n' '$(E2E_WEB)' '$(E2E_WEB_1)' '$(E2E_WEB_2)' '$(E2E_WEB_3)'"
+    lanes = "'$(E2E_WEB)' '$(E2E_WEB_1)' '$(E2E_WEB_2)' '$(E2E_WEB_3)' '$(E2E_WEB_4)'"
+    recipe = f"show-browser-allocation:\n\t@printf '%s\\n' {lanes}"
     result = subprocess.run(
         ["make", "--no-print-directory", "-f", "Makefile", "-f", "-", "show-browser-allocation"],
         cwd=REPO,
@@ -48,23 +49,25 @@ def test_installed_browser_service_journey_keeps_cold_starts_out_of_browser_shar
         text=True,
         timeout=scaled(30),
     )
-    browser, first, second, third = [set(line.split()) for line in result.stdout.splitlines()]
+    browser, first, second, third, fourth = [set(line.split()) for line in result.stdout.splitlines()]
     journey = "tests/e2e/ui_service_browser_test.py"
     assert journey not in browser
-    assert journey not in first | second | third
+    assert journey not in first | second | third | fourth
     assert "tests/e2e/ui_service_test.py" not in browser
-    assert first.isdisjoint(second | third)
-    assert second.isdisjoint(third)
-    assert first | second | third == browser
+    assert first.isdisjoint(second | third | fourth)
+    assert second.isdisjoint(third | fourth)
+    assert third.isdisjoint(fourth)
+    assert first | second | third | fourth == browser
     assert first == {
         "tests/e2e/web_ui_test.py",
         "tests/e2e/scheduled_notification_review_test.py",
-        "tests/e2e/calendar_event_detail_test.py",  # the 0.9.78 journeys: web-2 hit its macOS budget with them
+        "tests/e2e/calendar_event_detail_test.py",
         "tests/e2e/widget_detail_test.py",
         "tests/e2e/activity_share_test.py",
     }
-    assert third == {"tests/e2e/scheduled_connected_test.py", "tests/e2e/generic_agent_chat_test.py"}
-    assert second == browser - first - third
+    assert third == {"tests/e2e/generic_agent_chat_test.py"}
+    assert "tests/e2e/scheduled_connected_test.py" in fourth  # measured macOS split: tests/unit/ci_e2e_lanes_test.py
+    assert second == browser - first - third - fourth
 
 
 _SANDBOX_SCRIPT = REPO / "desktop" / "ci" / "restore_linux_sandbox.py"
@@ -1814,7 +1817,7 @@ def test_candidate_and_linux_matrices_fit_without_parallel_throttling():
     assert matrix["levels"] == ["unit", "integration"]
     macos = _macos_include(matrix, "pull_request", full_ci=True, lane="all")
     assert macos == _macos_cells()
-    assert e2e["strategy"]["matrix"]["suite"] == ["cli", "supervised", "web-1", "web-2", "web-3"]
+    assert e2e["strategy"]["matrix"]["suite"] == ["cli", "supervised", "web-1", "web-2", "web-3", "web-4"]
     assert '\'["ubuntu-24.04","macos-latest"]\'' in e2e["strategy"]["matrix"]["os"]
     for event, ref, lane in (("pull_request", "refs/pull/1/merge", "all"), ("push", "refs/heads/main", "linux")):
         assert _matrix_parallel_limit(test, event, ref, lane) >= 4
@@ -2774,7 +2777,7 @@ def test_release_candidates_force_the_whole_matrix_for_every_changed_scope(tmp_p
         "ubuntu-24.04",
         "macos-latest",
     ]
-    assert jobs["e2e"]["strategy"]["matrix"]["suite"] == ["cli", "supervised", "web-1", "web-2", "web-3"]
+    assert jobs["e2e"]["strategy"]["matrix"]["suite"] == ["cli", "supervised", "web-1", "web-2", "web-3", "web-4"]
     assert "needs.changes.outputs.full_ci == 'true'" in jobs["notifier"]["if"]
     assert "needs.changes.outputs.full_ci == 'true'" in jobs["macos-specific"]["if"]
     assert "needs.changes.outputs.full_ci != 'true'" in jobs["macos-smoke"]["if"]

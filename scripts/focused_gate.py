@@ -815,7 +815,7 @@ _RECOVERY_STEPS = {
     **{
         f"End-to-end {suite} (macos-latest)": {f"Run make test-e2e SUITE={suite}"}
         | ({"Install browser runtimes and host dependencies"} if suite != "cli" else set())
-        for suite in ("cli", "supervised", "web-1", "web-2", "web-3")
+        for suite in ("cli", "supervised", "web-1", "web-2", "web-3", "web-4")
     },
     "CI OK": {"Fail if any required job failed", "Require the complete direct CI workload"},
     "Build": _NOTIFIER_BUILD_STEPS | {"Run make build", CANDIDATE_UPLOAD_NAME},

@@ -63,7 +63,7 @@ def test_it_waits_for_the_server_then_runs_on_its_interval_until_stopped():
             done.set()
         return 0
 
-    watcher = SelfHealWatcher(lambda: ["hz", "heal"], started.is_set, interval=0.01, run=run)
+    watcher = SelfHealWatcher(lambda: ["hz", "heal"], started.is_set, interval=0.01, first_delay=0.01, run=run)
     watcher.start()
     assert not done.wait(scaled(0.2))
     assert ran == []  # nothing before the server answers
@@ -93,6 +93,20 @@ def test_once_reports_the_exit_code_and_survives_a_child_that_fails():
         raise subprocess.TimeoutExpired(command, 1)
 
     assert SelfHealWatcher(lambda: ["hz"], lambda: True, run=broken).once() is None
+
+
+def test_a_server_that_stops_within_the_first_delay_never_starts_a_child():
+    """A start is often an update's relaunch or recovery: a look at once ran repairs against that change."""
+    ran = []
+    watcher = SelfHealWatcher(lambda: ["hz"], lambda: True, run=lambda command: ran.append(command) or 0)
+    assert watcher.first_delay == _self_heal.FIRST_DELAY_SECONDS >= 30  # past a relaunch and its 15 s settle
+    watcher.start()
+    assert watcher._thread is not None
+    watcher._thread.join(scaled(0.3))
+    watcher.stop()
+    watcher._thread.join(scaled(5))
+    assert not watcher._thread.is_alive()
+    assert ran == []
 
 
 def test_the_child_runs_without_an_update_check(monkeypatch):

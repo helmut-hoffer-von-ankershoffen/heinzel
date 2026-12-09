@@ -52,6 +52,13 @@ before = 163
 # 65 runs; 3 hit the old 600 s budget.
 sessions = [{ name = "e2e", target = "test-e2e", p95 = 597 }]
 
+[job."End-to-end web-4 (macos-latest)"]
+workflow_job = "e2e"
+before = 163
+# New in 0.9.78, split off web-2 and web-3 (tests/fixtures/ci/macos_e2e_files.toml estimates about 500 s); it keeps
+# web-3's before and web-2's p95 until it has runs of its own to measure.
+sessions = [{ name = "e2e", target = "test-e2e", p95 = 576 }]
+
 [job."Test (macos-latest, Python 3.15, unit)"]
 workflow_job = "test"
 levels = "unit"

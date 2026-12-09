@@ -990,7 +990,7 @@ def test_selected_inventory_matches_a_real_path_selected_run(focused_gate):
         "Electron (ubuntu-24.04)",
         "make setup (ubuntu-24.04)",
         "make setup (ubuntu-24.04-arm)",
-        *(f"End-to-end {s} (ubuntu-24.04)" for s in ("supervised", "cli", "web-1", "web-2", "web-3")),
+        *(f"End-to-end {s} (ubuntu-24.04)" for s in ("supervised", "cli", "web-1", "web-2", "web-3", "web-4")),
     }
     assert sum(1 for n in inventory if n.startswith("Test (macos")) == 3
     assert inventory["Upgrade in place (published to candidate, Linux)"] == "success"
