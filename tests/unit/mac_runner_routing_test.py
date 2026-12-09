@@ -13,7 +13,7 @@ pytestmark = pytest.mark.unit
 
 REPO = Path(__file__).resolve().parents[2]
 WORKFLOWS = REPO / ".github" / "workflows"
-SELF_HOSTED = ["self-hosted", "hz-mac"]
+SELF_HOSTED = ["self-hosted", "heinzel-mac"]
 SAME = "helmut-hoffer-von-ankershoffen/heinzel"
 OWNER = "helmut-hoffer-von-ankershoffen"
 
@@ -72,7 +72,7 @@ def test_jobs_with_signing_or_publishing_secrets_stay_hosted():
     """Owner decision 2026-12-09: Developer ID signing, notarization, TestFlight and PyPI publish keep macos-latest."""
     for workflow, job, runs_on in _runs_on():
         if workflow in RELEASE_SECRETS:
-            assert "hz-mac" not in json.dumps(runs_on), (workflow, job)
+            assert "heinzel-mac" not in json.dumps(runs_on), (workflow, job)
     for path in sorted(WORKFLOWS.glob("*.yml")):
         for name, job in (yaml.safe_load(path.read_text(encoding="utf-8")).get("jobs") or {}).items():
             if TRUSTED in str(job.get("runs-on", "")):

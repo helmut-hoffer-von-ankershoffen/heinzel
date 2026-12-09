@@ -45,7 +45,7 @@ defaults:
 jobs:
   focused:
     name: Focused ${{ inputs.kind }} (${{ inputs.os }})
-    runs-on: ${{ inputs.os == 'macos-latest' && vars.SELF_HOSTED_MAC == 'on' && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","hz-mac"]') || inputs.os }} # hz-mac: trusted events only, fork PRs stay hosted
+    runs-on: ${{ inputs.os == 'macos-latest' && vars.SELF_HOSTED_MAC == 'on' && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","heinzel-mac"]') || inputs.os }} # heinzel-mac: trusted events only, fork PRs stay hosted
     timeout-minutes: 20
     permissions:
       contents: read

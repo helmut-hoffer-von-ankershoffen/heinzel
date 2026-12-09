@@ -415,15 +415,15 @@ def _without_macos_integration_shards(text: str) -> str:
 
 
 def _without_self_hosted_mac_routing(text: str) -> str:
-    """The owner's VM runners (label hz-mac) serve the core only: plugin macOS jobs stay hosted."""
+    """The owner's VM runners (label heinzel-mac) serve the core only: plugin macOS jobs stay hosted."""
     text = re.sub(
         r"\$\{\{ (matrix\.os|inputs\.os) == 'macos-latest' && vars\.SELF_HOSTED_MAC == 'on' && "
-        r"[^\n]*? \|\| \1 \}\} # hz-mac: [^\n]*",
+        r"[^\n]*? \|\| \1 \}\} # heinzel-mac: [^\n]*",
         r"${{ \1 }}",
         text,
     )
     return re.sub(
-        r"\$\{\{ vars\.SELF_HOSTED_MAC == 'on' && [^\n]*? \|\| 'macos-latest' \}\} # hz-mac: [^\n]*",
+        r"\$\{\{ vars\.SELF_HOSTED_MAC == 'on' && [^\n]*? \|\| 'macos-latest' \}\} # heinzel-mac: [^\n]*",
         "macos-latest",
         text,
     )
