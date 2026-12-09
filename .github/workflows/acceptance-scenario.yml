@@ -51,7 +51,7 @@ jobs:
   scenario:
     name: Scenario slice 1 (${{ matrix.os }}, plugin gate ${{ matrix.plugin_age_hours }} h)
     if: github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && (github.event_name != 'pull_request' || !startsWith(github.head_ref, 'release/'))
-    runs-on: ${{ matrix.os == 'macos-latest' && vars.MINI_PRO_RUNNER == 'on' && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","mini-pro"]') || matrix.os }} # mini-pro: trusted events only, fork PRs stay hosted
+    runs-on: ${{ matrix.os == 'macos-latest' && vars.SELF_HOSTED_MAC == 'on' && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","hz-mac"]') || matrix.os }} # hz-mac: trusted events only, fork PRs stay hosted
     timeout-minutes: 30
     permissions:
       contents: read

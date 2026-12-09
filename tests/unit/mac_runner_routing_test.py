@@ -7,13 +7,13 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tests._mini_pro import HOSTED_OR_MINI_PRO, TRUSTED, selected
+from tests._mac_runner import HOSTED_OR_SELF_HOSTED, TRUSTED, selected
 
 pytestmark = pytest.mark.unit
 
 REPO = Path(__file__).resolve().parents[2]
 WORKFLOWS = REPO / ".github" / "workflows"
-MINI_PRO = ["self-hosted", "mini-pro"]
+SELF_HOSTED = ["self-hosted", "hz-mac"]
 SAME = "helmut-hoffer-von-ankershoffen/heinzel"
 OWNER = "helmut-hoffer-von-ankershoffen"
 
@@ -32,7 +32,7 @@ def evaluate(expression: str, **case: str):
     event = case.get("event", "pull_request")
     os = case.get("os", "macos-latest")
     names = {
-        "vars.MINI_PRO_RUNNER": case.get("gate", "on"),
+        "vars.SELF_HOSTED_MAC": case.get("gate", "on"),
         "github.event_name": event,
         "github.event.pull_request.head.repo.full_name": case.get("head", SAME) if event == "pull_request" else "",
         "github.repository": SAME,
@@ -58,7 +58,7 @@ def test_no_macos_job_names_a_hosted_or_self_hosted_label_outside_the_routing():
         if workflow in RELEASE_SECRETS:
             assert runs_on == "macos-latest", (workflow, job)
             continue
-        assert runs_on in (HOSTED_OR_MINI_PRO, selected("matrix.os"), selected("inputs.os")), (workflow, job)
+        assert runs_on in (HOSTED_OR_SELF_HOSTED, selected("matrix.os"), selected("inputs.os")), (workflow, job)
 
 
 def test_every_known_macos_job_without_release_secrets_is_routed():
@@ -72,7 +72,7 @@ def test_jobs_with_signing_or_publishing_secrets_stay_hosted():
     """Owner decision 2026-12-09: Developer ID signing, notarization, TestFlight and PyPI publish keep macos-latest."""
     for workflow, job, runs_on in _runs_on():
         if workflow in RELEASE_SECRETS:
-            assert "mini-pro" not in json.dumps(runs_on), (workflow, job)
+            assert "hz-mac" not in json.dumps(runs_on), (workflow, job)
     for path in sorted(WORKFLOWS.glob("*.yml")):
         for name, job in (yaml.safe_load(path.read_text(encoding="utf-8")).get("jobs") or {}).items():
             if TRUSTED in str(job.get("runs-on", "")):
@@ -80,15 +80,15 @@ def test_jobs_with_signing_or_publishing_secrets_stay_hosted():
                 assert (secrets, job.get("environment")) == (set(), None), (path.name, name)
 
 
-@pytest.mark.parametrize("expression", [HOSTED_OR_MINI_PRO, selected("matrix.os")])
+@pytest.mark.parametrize("expression", [HOSTED_OR_SELF_HOSTED, selected("matrix.os")])
 @pytest.mark.parametrize(
     ("case", "expected"),
     [
-        ({"event": "pull_request", "head": SAME}, MINI_PRO),
+        ({"event": "pull_request", "head": SAME}, SELF_HOSTED),
         ({"event": "pull_request", "head": "someone/heinzel"}, "macos-latest"),  # a fork
-        ({"event": "push"}, MINI_PRO),
-        ({"event": "workflow_dispatch", "actor": OWNER}, MINI_PRO),
-        ({"event": "workflow_dispatch", "actor": "github-actions[bot]"}, MINI_PRO),
+        ({"event": "push"}, SELF_HOSTED),
+        ({"event": "workflow_dispatch", "actor": OWNER}, SELF_HOSTED),
+        ({"event": "workflow_dispatch", "actor": "github-actions[bot]"}, SELF_HOSTED),
         ({"event": "workflow_dispatch", "actor": "a-collaborator"}, "macos-latest"),
         ({"event": "schedule"}, "macos-latest"),
         ({"event": "pull_request_target", "head": "someone/heinzel"}, "macos-latest"),

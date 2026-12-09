@@ -25,7 +25,7 @@ import pytest
 import yaml
 
 from heinzel.testing import scaled
-from tests._mini_pro import HOSTED_OR_MINI_PRO
+from tests._mac_runner import HOSTED_OR_SELF_HOSTED
 
 _ISOLATED_GIT = ("git", "-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "core.hooksPath=/dev/null")
 
@@ -2345,7 +2345,7 @@ def test_release_versions_ignore_edge_tags_and_stay_under_plugin_caps():
 def test_macos_specific_tests_are_a_required_serial_job_on_macos():
     jobs = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))["jobs"]
     job = jobs["macos-specific"]
-    assert (job["name"], job["runs-on"]) == ("macOS-specific tests", HOSTED_OR_MINI_PRO)
+    assert (job["name"], job["runs-on"]) == ("macOS-specific tests", HOSTED_OR_SELF_HOSTED)
     assert "macos-specific" in jobs["ci-ok"]["needs"]
     recipe = (REPO / "Makefile").read_text(encoding="utf-8").split("\ntest-macos-specific:", 1)[1].split("\n\n", 1)[0]
     assert "-m macos_specific" in recipe
@@ -2383,7 +2383,7 @@ def test_macos_specific_job_cap_leaves_room_for_setup_before_the_timed_session()
 def test_native_face_compile_has_a_required_serial_job_with_a_real_notifier_build(name, target):
     jobs = yaml.safe_load((REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
     job = jobs[name]
-    assert job["runs-on"] == HOSTED_OR_MINI_PRO
+    assert job["runs-on"] == HOSTED_OR_SELF_HOSTED
     assert name in jobs["ci-ok"]["needs"]
     assert not job.get("continue-on-error", False)
     commands = [step["run"] for step in job["steps"] if "run" in step]
@@ -2618,7 +2618,7 @@ def test_macos_workload_is_reviewed_focused_or_the_unchanged_candidate_matrix():
         "ubuntu-24.04", "ubuntu-24.04-arm", "macos-latest",
     ]  # fmt: skip
     smoke = jobs["macos-smoke"]
-    assert (smoke["name"], smoke["runs-on"]) == ("macOS smoke", HOSTED_OR_MINI_PRO)
+    assert (smoke["name"], smoke["runs-on"]) == ("macOS smoke", HOSTED_OR_SELF_HOSTED)
     assert smoke["timeout-minutes"] <= 10
     assert "needs.changes.outputs.full_ci != 'true'" in smoke["if"]
     runs = {step.get("run"): step.get("if") for step in smoke["steps"] if "run" in step}

@@ -9,11 +9,12 @@
 - Workflows shared with plugins are symlinked into `template/`; the template's `ci.yml` is generated from ours
   (`make fix`).
 
-macOS jobs use Apple-silicon ARM64 runners only: hosted `macos-latest`, or the owner's Mini Pro (labels `self-hosted`,
-`mini-pro`: one ephemeral VM per job). A macOS job's `runs-on` is the routing expression in `tests/_mini_pro.py`: the
-Mini Pro only when the repository variable `MINI_PRO_RUNNER` is `on` and the event is a push, a same-repository pull
-request or a dispatch by the owner or this repository's workflows; fork pull requests and schedules stay hosted.
-`MINI_PRO_RUNNER=off` sends every macOS job back to hosted runners. Jobs holding signing or publishing secrets
+macOS jobs use Apple-silicon ARM64 runners only: hosted `macos-latest`, or the owner's Macs (labels `self-hosted`,
+`hz-mac`: one ephemeral VM per job on whichever host is free; host labels such as `mini-pro` are for diagnostics only).
+A macOS job's `runs-on` is the routing expression in `tests/_mac_runner.py`: the owner's Macs only when the repository
+variable `SELF_HOSTED_MAC` is `on` and the event is a push, a same-repository pull request or a dispatch by the owner
+or this repository's workflows; fork pull requests and schedules stay hosted. `SELF_HOSTED_MAC=off` sends every macOS
+job back to hosted runners. Jobs holding signing or publishing secrets
 (`publish.yml`, `release-ios.yml`: Developer ID, notarization, TestFlight, PyPI) stay on hosted `macos-latest`. Never add Intel macOS runner labels,
 Intel large runners, or Intel self-hosted runners. Keep the shared bootstrap architecture check and the native
 `make ci-macos-arm` check so an unexpected architecture fails closed. Preserve the full ARM Python-version,

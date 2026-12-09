@@ -414,16 +414,16 @@ def _without_macos_integration_shards(text: str) -> str:
     )
 
 
-def _without_mini_pro_routing(text: str) -> str:
-    """The owner's Mini Pro VM runner serves the core repository only: plugin macOS jobs stay on hosted runners."""
+def _without_self_hosted_mac_routing(text: str) -> str:
+    """The owner's VM runners (label hz-mac) serve the core only: plugin macOS jobs stay hosted."""
     text = re.sub(
-        r"\$\{\{ (matrix\.os|inputs\.os) == 'macos-latest' && vars\.MINI_PRO_RUNNER == 'on' && "
-        r"[^\n]*? \|\| \1 \}\} # mini-pro: [^\n]*",
+        r"\$\{\{ (matrix\.os|inputs\.os) == 'macos-latest' && vars\.SELF_HOSTED_MAC == 'on' && "
+        r"[^\n]*? \|\| \1 \}\} # hz-mac: [^\n]*",
         r"${{ \1 }}",
         text,
     )
     return re.sub(
-        r"\$\{\{ vars\.MINI_PRO_RUNNER == 'on' && [^\n]*? \|\| 'macos-latest' \}\} # mini-pro: [^\n]*",
+        r"\$\{\{ vars\.SELF_HOSTED_MAC == 'on' && [^\n]*? \|\| 'macos-latest' \}\} # hz-mac: [^\n]*",
         "macos-latest",
         text,
     )
@@ -436,7 +436,7 @@ def ci_workflow() -> str:
             _without_core_coverage_floor(
                 _without_homepage_routing(
                     _without_macos_integration_shards(
-                        _without_mini_pro_routing(
+                        _without_self_hosted_mac_routing(
                             (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
                         )
                     )
