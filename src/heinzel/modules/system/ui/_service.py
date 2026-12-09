@@ -2,6 +2,7 @@
 
 __lazy_modules__ = [
     "heinzel.modules.system.ui._models",
+    "heinzel.modules.system.ui._pages",
 ]
 
 import inspect
