@@ -398,17 +398,18 @@ E2E_PYTEST := uv run pytest -m e2e -n $(E2E_WORKERS) -q --session-timeout=$(E2E_
 E2E_STEP_TIMEOUT := $(shell expr $(E2E_SESSION_TIMEOUT) + 60)
 # Keep the mounted app sweep in its existing lane when a supervised journey uses a browser helper.
 # Classifying installed-server journeys first keeps their cold starts apart from unrelated browser builds.
-# Rebalance the measured macOS browser work without changing worker counts or deadlines. A 3-CPU hosted runner needed
-# over the 600 s session for web-2 while web-1 and web-3 took about 7 minutes (0.9.62 candidate). The 0.9.78 journeys
-# (calendar event detail, card pages, activity share) landed in web-2 by default: about 1180 s of test time against
-# web-1's 865 s and web-3's 995 s on macOS, so they run in web-1.
+# The browser lanes follow the measured hosted macOS time per file (tests/fixtures/ci/macos_e2e_files.toml, from the
+# 0.9.78 candidate's logs): each lane's estimate stays at or below 70% of its macOS session budget
+# (tests/unit/ci_e2e_lanes_test.py). web-2 takes every file no other lane names, so a new browser file lands there.
 E2E_WEB_1_FILES := tests/e2e/web_ui_test.py tests/e2e/scheduled_notification_review_test.py tests/e2e/calendar_event_detail_test.py tests/e2e/widget_detail_test.py tests/e2e/activity_share_test.py
-E2E_WEB_3_FILES := tests/e2e/scheduled_connected_test.py tests/e2e/generic_agent_chat_test.py
+E2E_WEB_3_FILES := tests/e2e/generic_agent_chat_test.py
 E2E_WEB_3_NODE := tests/e2e/web_ui_test.py::test_mobile_touch_viewports_keep_navigation_settings_and_chat_reachable
+E2E_WEB_4_FILES := tests/e2e/scheduled_connected_test.py tests/e2e/activity_doctor_test.py tests/e2e/daemon_browser_proof_test.py tests/e2e/connector_bindings_test.py tests/e2e/onboarding_team_name_test.py tests/e2e/audio_visualizer_test.py tests/e2e/from_claude_switch_test.py
 E2E_WEB_1 := $(filter $(E2E_WEB_1_FILES),$(E2E_WEB))
 E2E_WEB_3 := $(filter $(E2E_WEB_3_FILES),$(E2E_WEB))
-E2E_WEB_2 := $(filter-out $(E2E_WEB_1) $(E2E_WEB_3),$(E2E_WEB))
-E2E_SELECT := $(if $(filter cli,$(SUITE)),$(foreach f,$(E2E_WEB) $(E2E_SUPERVISED), --ignore=$(f)))$(if $(filter supervised,$(SUITE)), $(E2E_SUPERVISED))$(if $(filter web-1,$(SUITE)),$(foreach f,$(E2E_WEB_1), $(f)) --deselect=$(E2E_WEB_3_NODE))$(if $(filter web-2,$(SUITE)),$(foreach f,$(E2E_WEB_2), $(f)))$(if $(filter web-3,$(SUITE)),$(foreach f,$(E2E_WEB_3), $(f)) $(E2E_WEB_3_NODE))
+E2E_WEB_4 := $(filter $(E2E_WEB_4_FILES),$(E2E_WEB))
+E2E_WEB_2 := $(filter-out $(E2E_WEB_1) $(E2E_WEB_3) $(E2E_WEB_4),$(E2E_WEB))
+E2E_SELECT := $(if $(filter cli,$(SUITE)),$(foreach f,$(E2E_WEB) $(E2E_SUPERVISED), --ignore=$(f)))$(if $(filter supervised,$(SUITE)), $(E2E_SUPERVISED))$(if $(filter web-1,$(SUITE)),$(foreach f,$(E2E_WEB_1), $(f)) --deselect=$(E2E_WEB_3_NODE))$(if $(filter web-2,$(SUITE)),$(foreach f,$(E2E_WEB_2), $(f)))$(if $(filter web-3,$(SUITE)),$(foreach f,$(E2E_WEB_3), $(f)) $(E2E_WEB_3_NODE))$(if $(filter web-4,$(SUITE)),$(foreach f,$(E2E_WEB_4), $(f)))
 
 UPGRADE_RECEIPT := reports/acceptance/upgrade.json
 test-upgrade: ## Lane B: the published release updates itself in place to dist's wheel (network, private home; CI job upgrade)
@@ -421,9 +422,9 @@ test-upgrade: ## Lane B: the published release updates itself in place to dist's
 		exit $$status
 
 test-e2e: export STEP_TIMEOUT := $(E2E_STEP_TIMEOUT)
-test-e2e: e2e-prepare ## Run end-to-end tests (needs network), on 3 workers (2 on macOS); SUITE=cli, supervised, web-1, web-2 or web-3 runs one part
+test-e2e: e2e-prepare ## Run end-to-end tests (needs network), on 3 workers (2 on macOS); SUITE=cli, supervised, web-1, web-2, web-3 or web-4 runs one part
 	@echo "Runner: $$(getconf _NPROCESSORS_ONLN) CPUs"
-	$(STEPS) $(if $(filter supervised web-1 web-2 web-3,$(SUITE)),,"e2e-readme=$(E2E_PYTEST) tests/e2e/docs_test.py::test_readme_instructions") "e2e=$(E2E_PYTEST)$(E2E_SELECT) --deselect=tests/e2e/docs_test.py::test_readme_instructions"
+	$(STEPS) $(if $(filter supervised web-1 web-2 web-3 web-4,$(SUITE)),,"e2e-readme=$(E2E_PYTEST) tests/e2e/docs_test.py::test_readme_instructions") "e2e=$(E2E_PYTEST)$(E2E_SELECT) --deselect=tests/e2e/docs_test.py::test_readme_instructions"
 
 e2e-prepare: ## Prepare the locked controller and current build assets before end-to-end procedure deadlines
 	@uv run --quiet --script scripts/build.py sync
