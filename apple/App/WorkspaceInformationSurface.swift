@@ -316,6 +316,9 @@ struct InformationPalette {
 /// Cards of label/value rows: one column on iPhone, two side by side from 700 pt, label above value at
 /// accessibility sizes. Nothing smaller than `.subheadline`.
 struct InformationList: View {
+    /// The space above every section header, the first one under the title line included.
+    static let sectionSpacing: CGFloat = 16
+
     let sections: [InformationSection]
     var palette = InformationPalette()
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -338,10 +341,11 @@ struct InformationList: View {
             Text("Copy all includes your IP address and file paths.")
                 .font(.subheadline).foregroundStyle(palette.muted)
         }
+        .padding(.top, Self.sectionSpacing)
     }
 
     private func column(_ sections: [InformationSection]) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: Self.sectionSpacing) {
             ForEach(sections) { section in card(section) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

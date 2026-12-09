@@ -58,10 +58,36 @@ import SwiftUI
         return host.fittingSize.height
     }
 
+    /// Render one column with opaque cards and measure, in the middle column of pixels (clear of the header text),
+    /// the empty space above the first header and the empty space between the first card and the second header.
+    @MainActor static func verifyFirstHeaderSpacing() {
+        let width: CGFloat = 375, scale: CGFloat = 2
+        let palette = InformationPalette(ink: .black, muted: .black, rule: .black, panel: .black)
+        let renderer = ImageRenderer(content: InformationList(sections: sections, palette: palette)
+            .frame(width: width).fixedSize(horizontal: false, vertical: true))
+        renderer.scale = scale
+        guard let image = renderer.cgImage, let data = image.dataProvider?.data,
+              let bytes = CFDataGetBytePtr(data) else { preconditionFailure("The list did not render") }
+        let stride = image.bytesPerRow, step = image.bitsPerPixel / 8
+        let alphaOffset = image.alphaInfo == .premultipliedFirst || image.alphaInfo == .first ? 0 : step - 1
+        func ink(_ y: Int, _ x: Int) -> Bool { bytes[y * stride + x * step + alphaOffset] > 0 }
+        func rowHasInk(_ y: Int) -> Bool { (0..<image.width).contains { ink(y, $0) } }
+        let middle = image.width / 2
+        let firstInk = (0..<image.height).first(where: rowHasInk)!
+        let cardTop = (0..<image.height).first { ink($0, middle) }!
+        let cardEnd = (cardTop..<image.height).first { !ink($0, middle) }!
+        let nextHeader = (cardEnd..<image.height).first(where: rowHasInk)!
+        let above = CGFloat(firstInk) / scale, between = CGFloat(nextHeader - cardEnd) / scale
+        precondition(above > 0 && abs(above - between) <= 1,
+                     "The first header has \(above) pt above it, later headers \(between) pt")
+        print("PASS: the first section header has the same space above it as every later one")
+    }
+
     @MainActor static func main() {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
         verifyText()
+        verifyFirstHeaderSpacing()
         let narrow = height(width: 375), wide = height(width: 940), large = height(width: 375, size: .accessibility3)
         precondition(narrow > 0 && wide > 0, "The list did not lay out")
         precondition(wide < narrow, "From 700 pt the cards sit in two columns (\(wide) pt vs \(narrow) pt)")
