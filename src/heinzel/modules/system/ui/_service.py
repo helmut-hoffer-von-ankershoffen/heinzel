@@ -24,6 +24,7 @@ from heinzel import (
     ListWidget,
     LocalWebRuntime,
     ModuleRecord,
+    Navigate,
     NavLet,
     NavSettings,
     OperationLet,
@@ -60,6 +61,7 @@ from heinzel.modules.system.ui._models import (
     ViewEntry,
     WidgetEntry,
 )
+from heinzel.modules.system.ui._pages import own_page, page_problem
 
 HEAD = "web"
 """The head the app calls operations through; a source or an operation effect must be exposed there."""
@@ -274,10 +276,40 @@ class UiService:
                     selected=selected.get(contribution.id) if views else None,
                     menu_bar=let.menu_bar,
                     title=_widget_title(first, let.name),
-                    detail=let.detail,
+                    detail=self.detail(contribution),
                 )
             )
         return entries
+
+    def detail(self, contribution: Contribution) -> Navigate | None:
+        """The page a widget card opens: the one it declares, else its module's own page (`_pages.own_page`).
+
+        A page that does not exist opens nothing: the card shows no Open button and `problems` names it.
+        """
+        let = contribution.let
+        assert isinstance(let, WidgetLet)  # noqa: S101 - only widgets have a detail page
+        page = let.detail or self.own_page(contribution.record)
+        return page if page is not None and self.page_problem(page.path) is None else None
+
+    def missing_page(self, contribution: Contribution) -> str | None:
+        """Why the page a widget declares or its module offers does not exist, or none when it does or there is none."""
+        let = contribution.let
+        assert isinstance(let, WidgetLet)  # noqa: S101 - only widgets have a detail page
+        page = let.detail or self.own_page(contribution.record)
+        return None if page is None else self.page_problem(page.path)
+
+    def own_page(self, record: ModuleRecord) -> Navigate | None:
+        """The module's own page: its sidebar entry's destination, else its page view; none when it has neither."""
+        navs = [let for owner, let in self._kernel.lets(NavLet) if owner.qualname == record.qualname]
+        views = [let for owner, let in self._kernel.lets(ViewLet) if owner.qualname == record.qualname]
+        return own_page(navs, views)
+
+    def page_problem(self, path: str) -> str | None:
+        """Why `path` opens no page of the app (a core page, a module's page view or a panel), or none."""
+        lets = list(self._kernel.lets(ViewLet))
+        routes = [let.route for _, let in lets if let.slot == "page" and let.route]
+        panels = [f"{owner.qualname}:{let.name}" for owner, let in lets if let.slot == "panel"]
+        return page_problem(path, routes, panels)
 
     def _selected(self) -> dict[str, str]:
         """The chosen view of each widget; a retired id's choice counts for the widget that replaced it."""
@@ -476,6 +508,8 @@ class UiService:
                         self.resolve(contribution.record, let.effect)
                 except Unusable as exc:
                     found.append((contribution.id, str(exc)))
+                if isinstance(let, WidgetLet) and (missing := self.missing_page(contribution)):
+                    found.append((contribution.id, missing))
         found.extend((entry.id, entry.problem) for entry in self.navigation() if entry.problem is not None)
         found.extend((entry.id, entry.problem) for entry in self.views() if entry.problem is not None)
         return found
