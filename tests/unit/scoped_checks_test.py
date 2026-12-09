@@ -483,6 +483,29 @@ def test_reading_imports_walks_only_statement_blocks_so_a_cold_graph_stays_cheap
     assert sorted(found) == [(False, "b"), (False, "c"), (False, "d"), (False, "e"), (False, "g"), (True, "a")]
 
 
+def test_an_import_only_type_checkers_read_is_no_dependency_but_its_else_branch_is():
+    text = "if TYPE_CHECKING:\n    import a\nelse:\n    import b\nif typing.TYPE_CHECKING:\n    import c\n"
+    text += "if not TYPE_CHECKING:\n    import d\n"
+    found = sorted(node.names[0].name for _, node in scoped_related.import_statements(text))
+    assert found == ["b", "d"]
+
+
+def test_a_leaf_service_change_selects_its_own_tests_not_the_whole_unit_suite():
+    """Bead ytb6d: an annotation-only import and `scaled` from the fixture plugin selected 380 of 591 test files for
+    a change to `_attention.py`, so the push ran nearly the whole unit suite into its 120 s session limit."""
+    related = scoped_related.related_tests(["src/heinzel/services/core/_attention.py"]) or []
+    assert "tests/unit/modules/attention_plan_test.py" in related
+    assert 0 < len(related) < 40
+    assert "tests/unit/ci_test.py" not in (scoped_related.related_tests(["src/heinzel/kernel/_kernel.py"]) or [])
+
+
+def test_a_test_asking_for_a_plugin_fixture_depends_on_the_plugin_and_a_plugin_change_runs_everything():
+    graph = scoped_related.graph()
+    assert scoped_related.TESTING_PLUGIN in graph.imports["tests/unit/conformance_test.py"]
+    assert scoped_related.TESTING_PLUGIN not in graph.imports["tests/unit/ci_test.py"]
+    assert scoped_related.related_tests([scoped_related.TESTING_PLUGIN]) is None
+
+
 def test_every_import_resolves_to_a_file_of_the_tree_even_on_a_case_insensitive_disk():
     """`from heinzel import Kernel` once resolved to a `heinzel/Kernel` package only a macOS disk claims."""
     graph = scoped_related.graph()
