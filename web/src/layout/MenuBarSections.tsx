@@ -36,10 +36,29 @@ export function menuBarLayout(location: Location = window.location): SectionsLay
   };
 }
 
+const warned = new Set<string>();
+
+/** The ids the host names for a column: an array, or the comma-separated query value that Mac apps up to 0.9.78 send
+ * in the panel event. Anything else (null, an object, a number) is ignored and logged once; non-string items are dropped. */
+export function sectionIds(value: unknown, field: string): string[] | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value === "string")
+    return value
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+  if (Array.isArray(value)) return value.filter((item): item is string => typeof item === "string" && item !== "");
+  if (!warned.has(field)) {
+    warned.add(field);
+    console.warn(`menu bar: ignored the host's ${field} value`, value);
+  }
+  return undefined;
+}
 type PanelDetail = {
   shown?: boolean;
-  meetings?: string[];
-  plugins?: string[];
+  /** string[] from the host; see sectionIds for the shapes older hosts send. */
+  meetings?: unknown;
+  plugins?: unknown;
   refresh?: "meetings";
   decide?: { id: string; approve: boolean };
   key?: string;
@@ -136,11 +155,13 @@ function Page({ layout }: { layout: SectionsLayout }) {
     return httpsOnly(state?.cards?.web_today);
   })();
   usePanelEvents((detail) => {
-    if (typeof detail.shown === "boolean" || detail.meetings || detail.plugins)
+    const meetings = sectionIds(detail.meetings, "meetings");
+    const plugins = sectionIds(detail.plugins, "plugins");
+    if (typeof detail.shown === "boolean" || meetings || plugins)
       setPanel((current) => ({
         shown: detail.shown ?? current.shown,
-        meetings: detail.meetings ?? current.meetings,
-        plugins: detail.plugins ?? current.plugins,
+        meetings: meetings ?? current.meetings,
+        plugins: plugins ?? current.plugins,
       }));
     if (detail.refresh === "meetings") void client.invalidateQueries({ queryKey: keys.org.meetings });
     if (detail.key === "calendar" && url) postToHost({ type: "open-url", url });

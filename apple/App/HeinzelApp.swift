@@ -998,8 +998,8 @@ private struct MacStatusMenuView: View {
         }
         .onChange(of: page.resultsRevision) { _, _ in settle(page.results) }
         .onChange(of: store.choices) { _, _ in
-            page.send(["meetings": MenuBarSections.query(store.choices, place: .meetings),
-                       "plugins": MenuBarSections.query(store.choices, place: .plugins)])
+            page.send(["meetings": MenuBarSections.pageIDs(store.choices, place: .meetings),
+                       "plugins": MenuBarSections.pageIDs(store.choices, place: .plugins)])
         }
     }
 

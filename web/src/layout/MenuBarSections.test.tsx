@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURES } from "@/calendar/fixtures";
 import { mockApi } from "@/test/render";
 import { MenuBarBoundary } from "./MenuBarBoundary";
-import { MenuBarSections, menuBarLayout } from "./MenuBarSections";
+import { MenuBarSections, menuBarLayout, sectionIds } from "./MenuBarSections";
 
 const posted: Record<string, unknown>[] = [];
 const panel = (detail: object) =>
@@ -114,6 +114,64 @@ it("draws the cards, the calendar and the plugin section, and tells the host wha
   });
   const needs = posted.find((message) => message.type === "needs") as { items: { title: string; session: string }[] };
   expect(needs.items).toEqual([expect.objectContaining({ title: "Bruno wants to check in", session: "hz-01" })]);
+});
+
+describe("sectionIds", () => {
+  it("reads every shape a Mac app sends and ignores junk", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    // Mac apps up to 0.9.78 send the query value, comma separated.
+    expect(sectionIds("clock:zones,weather:hourly,weather:weather-today", "plugins")).toEqual([
+      "clock:zones",
+      "weather:hourly",
+      "weather:weather-today",
+    ]);
+    expect(sectionIds("", "plugins")).toEqual([]);
+    expect(sectionIds(["clock:zones", 3, null, ""], "plugins")).toEqual(["clock:zones"]);
+    expect(sectionIds(null, "plugins")).toBeUndefined();
+    expect(sectionIds(undefined, "plugins")).toBeUndefined();
+    expect(sectionIds({ "clock:zones": true }, "junk-a")).toBeUndefined();
+    expect(sectionIds(7, "junk-a")).toBeUndefined();
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+});
+
+const threeWidgets = [
+  ["clock:zones", "heinzel-clock", "World clock"],
+  ["weather:hourly", "heinzel-weather", "Temperature and rain, next 24 hours"],
+  ["weather:weather-today", "heinzel-weather", "Weather today"],
+].map(([id, plugin, title], index) => ({
+  id,
+  module: id?.split(":")[0],
+  plugin,
+  order: 300 + index,
+  refresh: 300,
+  problem: null,
+  menu_bar: "medium",
+  title,
+  slots: { today: false },
+  widget: { kind: "list", title, items: [{ text: "Berlin", tone: "ok", detail: "at work" }] },
+}));
+
+it.each([
+  ["the comma-joined string of a 0.9.78 Mac app", "clock:zones,weather:hourly,weather:weather-today"],
+  ["an array", ["clock:zones", "weather:hourly", "weather:weather-today"]],
+])("draws the three plugin sections when the host sends %s", async (_shape, plugins) => {
+  answers({ "/api/system/ui/widgets": threeWidgets });
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter>
+        <MenuBarSections layout={{ meetings: ["meetings", "calendar"], plugins: ["clock:zones"] }} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await screen.findByRole("region", { name: "World clock" });
+  await panel({ meetings: "meetings,calendar", plugins });
+  expect(await screen.findByRole("region", { name: "Weather today" })).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "Temperature and rain, next 24 hours" })).toBeInTheDocument();
+  expect(screen.queryByText(/could not be shown/)).not.toBeInTheDocument();
+  await panel({ plugins: null });
+  expect(screen.getByRole("region", { name: "Weather today" })).toBeInTheDocument();
 });
 
 it("leaves out a section the host did not ask for", async () => {
