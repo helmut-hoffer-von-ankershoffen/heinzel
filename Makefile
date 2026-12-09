@@ -393,11 +393,16 @@ E2E_HOST_OS := $(shell uname -s)
 # Hosted macOS needs 750 s: 1.25 x its measured p95 (tests/fixtures/ci/macos_sessions.toml); Linux keeps 600 s.
 E2E_SESSION_TIMEOUT := $(if $(filter Darwin,$(E2E_HOST_OS)),750,600)
 E2E_PYTEST := uv run pytest -m e2e -n $(E2E_WORKERS) -q --session-timeout=$(E2E_SESSION_TIMEOUT) --maxfail=25
+# scripts/steps.py kills a step at STEP_TIMEOUT (default 600 s); it must outlast the session budget so pytest's own
+# report ends a slow lane. The 0.9.78 candidate's web-2 was killed at 600 s under the 750 s macOS budget.
+E2E_STEP_TIMEOUT := $(shell expr $(E2E_SESSION_TIMEOUT) + 60)
 # Keep the mounted app sweep in its existing lane when a supervised journey uses a browser helper.
 # Classifying installed-server journeys first keeps their cold starts apart from unrelated browser builds.
 # Rebalance the measured macOS browser work without changing worker counts or deadlines. A 3-CPU hosted runner needed
-# over the 600 s session for web-2 while web-1 and web-3 took about 7 minutes (0.9.62 candidate).
-E2E_WEB_1_FILES := tests/e2e/web_ui_test.py tests/e2e/scheduled_notification_review_test.py
+# over the 600 s session for web-2 while web-1 and web-3 took about 7 minutes (0.9.62 candidate). The 0.9.78 journeys
+# (calendar event detail, card pages, activity share) landed in web-2 by default: about 1180 s of test time against
+# web-1's 865 s and web-3's 995 s on macOS, so they run in web-1.
+E2E_WEB_1_FILES := tests/e2e/web_ui_test.py tests/e2e/scheduled_notification_review_test.py tests/e2e/calendar_event_detail_test.py tests/e2e/widget_detail_test.py tests/e2e/activity_share_test.py
 E2E_WEB_3_FILES := tests/e2e/scheduled_connected_test.py tests/e2e/generic_agent_chat_test.py
 E2E_WEB_3_NODE := tests/e2e/web_ui_test.py::test_mobile_touch_viewports_keep_navigation_settings_and_chat_reachable
 E2E_WEB_1 := $(filter $(E2E_WEB_1_FILES),$(E2E_WEB))
@@ -415,6 +420,7 @@ test-upgrade: ## Lane B: the published release updates itself in place to dist's
 		"$$(uv python find 3.15)" -I scripts/acceptance/scenario.py --summary $(UPGRADE_RECEIPT) >> "$${GITHUB_STEP_SUMMARY:-/dev/stdout}"; \
 		exit $$status
 
+test-e2e: export STEP_TIMEOUT := $(E2E_STEP_TIMEOUT)
 test-e2e: e2e-prepare ## Run end-to-end tests (needs network), on 3 workers (2 on macOS); SUITE=cli, supervised, web-1, web-2 or web-3 runs one part
 	@echo "Runner: $$(getconf _NPROCESSORS_ONLN) CPUs"
 	$(STEPS) $(if $(filter supervised web-1 web-2 web-3,$(SUITE)),,"e2e-readme=$(E2E_PYTEST) tests/e2e/docs_test.py::test_readme_instructions") "e2e=$(E2E_PYTEST)$(E2E_SELECT) --deselect=tests/e2e/docs_test.py::test_readme_instructions"

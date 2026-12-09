@@ -41,6 +41,23 @@ def _e2e_pytest(host: str) -> str:
     return _make("-f", "Makefile", "-f", "-", "print-e2e-pytest", f"E2E_HOST_OS={host}", stdin=rule)
 
 
+def _e2e_step_timeout(host: str, suite: str) -> int:
+    """STEP_TIMEOUT that scripts/steps.py sees when CI's e2e job runs `make test-e2e SUITE=...` on HOST."""
+    [step] = [run for run in JOBS["e2e"]["steps"] if run.get("run", "").startswith("make test-e2e ")]
+    assert step["run"] == "make test-e2e SUITE=${{ matrix.suite }}"  # the path main and the candidate both run
+    env = {key: str(value) for key, value in step.get("env", {}).items()}
+    out = _make(
+        "-o",
+        "e2e-prepare",
+        "test-e2e",
+        f"SUITE={suite}",
+        f"E2E_HOST_OS={host}",
+        "STEPS=@printenv STEP_TIMEOUT; :",
+    )
+    assert "STEP_TIMEOUT" not in env or int(env["STEP_TIMEOUT"]) >= int(out.split()[-1]), env
+    return int(out.split()[-1])
+
+
 def _budgets(target: str, levels: str | None) -> list[int]:
     """The --session-timeout values the target runs on a macOS host, in session order."""
     if target == "test-e2e":
@@ -110,3 +127,20 @@ def test_the_unit_step_deadline_outlasts_its_session_budget():
 
 def test_linux_keeps_its_e2e_budget():
     assert "--session-timeout=600 " in _e2e_pytest("Linux")
+
+
+@pytest.mark.parametrize("suite", ["cli", "supervised", "web-1", "web-2", "web-3"])
+@pytest.mark.parametrize("host", ["Darwin", "Linux"])
+def test_every_e2e_lane_step_deadline_outlasts_its_session_budget(host, suite):
+    """The step wrapper's 600 s default killed the 0.9.78 candidate's macOS web-2 lane under its 750 s budget."""
+    [session] = {int(value) for value in re.findall(r"--session-timeout=(\d+)", _e2e_pytest(host))}
+    assert _e2e_step_timeout(host, suite) >= session + MEASURED["slack"]
+
+
+@pytest.mark.parametrize("name", sorted(name for name in MEASURED["job"] if name.startswith("End-to-end ")))
+def test_macos_e2e_job_caps_hold_setup_the_step_deadline_and_the_other_sessions(name):
+    job = MEASURED["job"][name]
+    suite = name.split()[1]
+    others = sorted(session["p95"] for session in job["sessions"])[:-1]
+    need = job["before"] + _e2e_step_timeout("Darwin", suite) + sum(others)
+    assert _cap(JOBS["e2e"], None) * 60 >= need

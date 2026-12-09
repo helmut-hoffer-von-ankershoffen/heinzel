@@ -56,7 +56,13 @@ def test_installed_browser_service_journey_keeps_cold_starts_out_of_browser_shar
     assert first.isdisjoint(second | third)
     assert second.isdisjoint(third)
     assert first | second | third == browser
-    assert first == {"tests/e2e/web_ui_test.py", "tests/e2e/scheduled_notification_review_test.py"}
+    assert first == {
+        "tests/e2e/web_ui_test.py",
+        "tests/e2e/scheduled_notification_review_test.py",
+        "tests/e2e/calendar_event_detail_test.py",  # the 0.9.78 journeys: web-2 hit its macOS budget with them
+        "tests/e2e/widget_detail_test.py",
+        "tests/e2e/activity_share_test.py",
+    }
     assert third == {"tests/e2e/scheduled_connected_test.py", "tests/e2e/generic_agent_chat_test.py"}
     assert second == browser - first - third
 
