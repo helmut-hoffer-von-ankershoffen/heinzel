@@ -424,6 +424,7 @@ jobs:
 
   ci-ok:
     permissions:
+      actions: read # names a job no hosted runner acquired as abandoned
       contents: read
     name: CI OK
     if: always()
@@ -435,12 +436,35 @@ jobs:
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
           NEEDS: ${{ toJSON(needs) }}
+          GH_TOKEN: ${{ github.token }}
+          JOBS_API: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs
+          ANNOTATIONS_API: repos/${{ github.repository }}/check-runs
         run: |
+          # A skipped job is one the selection did not choose: fine here; the next step checks what was required.
           jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped")
             | "::error::Required job \(.key) ended with \(.value.result)\(if .value.outputs.verdict then ": " + .value.outputs.verdict else "" end)"' <<< "$NEEDS"
           for result in $RESULTS; do
             case "$result" in
               success | skipped) ;;
-              *) echo "A required job ended with: $result"; exit 1 ;;
+              *)
+                # A job GitHub never gave a runner (no runner, no step, "not acquired") is abandoned: an infra
+                # failure a rerun clears, not a test failure. Unreadable job data names nothing and still fails.
+                abandoned=()
+                while IFS=$'\t' read -r id name; do
+                  [ -n "$id" ] || continue
+                  if gh api "$ANNOTATIONS_API/$id/annotations" --jq '.[].message' 2>/dev/null \
+                    | grep -q 'was not acquired by Runner'; then abandoned+=("$name"); fi
+                done < <(gh api --paginate "$JOBS_API?per_page=100" --jq '.jobs[]
+                  | select((.conclusion == "cancelled" or .conclusion == "failure") and (.runner_name // "") == ""
+                    and (.steps | length) == 0) | [.id, .name] | @tsv' 2>/dev/null || true)
+                for name in "${abandoned[@]}"; do
+                  echo "::error::Job $name was abandoned: no hosted runner acquired it (infra failure, not a test failure)"
+                done
+                if [ "${#abandoned[@]}" -gt 0 ]; then
+                  echo "A required job ended with: $result; infra failure: ${#abandoned[@]} job(s) abandoned"
+                else
+                  echo "A required job ended with: $result"
+                fi
+                exit 1 ;;
             esac
           done
