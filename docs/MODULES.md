@@ -15,6 +15,7 @@ mode (`hz system expert on`); every one runs either way, and MCP and REST list t
 | [`graph`](#graph) | Are your team's contracts kept? Artifacts and Heinzelmännchen, and where the flow waits. |
 | [`heinzel`](#heinzel) | Your Heinzelmännchen: durable Heinzels that draft your team's recurring work for your approval. |
 | [`org`](#org) | Your profile, and the team, org and company you work with. |
+| [`org.countdown`](#orgcountdown) | What extending a meeting in the countdown also does: a Slack message, calendar moves. |
 | [`report`](#report) | Telemetry: log what a Heinzelmännchen did, for your team's graph (`hz report published <id> <url>`). |
 | [`system`](#system) | Inspect, configure, diagnose and update Heinzelmännchen itself. |
 | [`system.agent`](#systemagent) | Install the Heinzelmännchen skills for coding agents. |
@@ -224,6 +225,12 @@ Settings: [`[org]`](CONFIGURATION.md#org).
 Health checks: reported by `hz system doctor`.
 
 Setup: `hz setup org` (required), also part of `hz setup`.
+
+## `org.countdown`
+
+What extending a meeting in the countdown also does: a Slack message, calendar moves.
+
+Settings: [`[org.countdown]`](CONFIGURATION.md#orgcountdown).
 
 ## `report`
 

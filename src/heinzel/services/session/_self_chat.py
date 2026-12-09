@@ -27,7 +27,15 @@ from heinzel.services.core._logging import log_event
 from heinzel.services.session import _self_chat_text as _text
 from heinzel.services.session._self_chat_ledger import MAX_LEDGER as _MAX_LEDGER
 from heinzel.services.session._self_chat_ledger import SelfChatLedger as _SelfChatLedger
-from heinzel.spec._chat import SELF_CONTEXT_LENGTH, SELF_OPTION_LENGTH, SELF_OPTIONS, Chat, SelfAnswer, SelfMessage
+from heinzel.spec._chat import (
+    SELF_CONTEXT_LENGTH,
+    SELF_OPTION_LENGTH,
+    SELF_OPTIONS,
+    Chat,
+    PostedMessage,
+    SelfAnswer,
+    SelfMessage,
+)
 from heinzel.spec._errors import HeinzelError, NotSupportedError
 from heinzel.spec._text import clean_text
 
@@ -73,6 +81,8 @@ class SelfChat:
     """Whether it serves `ask_self`."""
     build: Callable[[], object]
     """The adapter itself, built on first use."""
+    people: bool = False
+    """Whether it serves `message_person` (ADR 0185): one core-composed line to one person, found by email."""
 
     def serves(self, use: SelfUse) -> bool:
         """Whether it can carry `use`."""
@@ -94,6 +104,25 @@ class SelfChat:
             msg = f"The chat adapter {self.adapter} answered notify_self with something other than a SelfMessage."
             raise HeinzelError(msg)
         return SelfMessage(id=clean_text(sent.id), thread=clean_text(sent.thread), url=sent.url)
+
+    def message_person(self, email: str, text: str, *, wait: float = NOTIFY_WAIT) -> PostedMessage | None:
+        """Send one line hz composed to the workspace member with address `email`; None when nobody has it (ADR 0185).
+
+        Waits at most `wait` seconds. Trusted core callers only: the text is hz's own, cleaned and made inert here.
+
+        Raises:
+            NotSupportedError: If the adapter doesn't serve `message_person`.
+            HeinzelError: If the adapter refuses, doesn't answer in time, or answers with something else.
+        """
+        if not self.people:
+            raise NotSupportedError(CAPABILITY, "message_person")
+        adapter = cast("Chat", self.build())
+        message = self_text(text)
+        sent = bounded(lambda: adapter.message_person(email.strip(), message), wait, self.adapter)
+        if sent is not None and not isinstance(sent, PostedMessage):
+            msg = f"The chat adapter {self.adapter} answered message_person with something other than a PostedMessage."
+            raise HeinzelError(msg)
+        return sent
 
     def ask(  # noqa: PLR0913 - the question and its keyword-only knobs, as `Chat.ask_self` takes them
         self,

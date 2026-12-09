@@ -732,6 +732,7 @@ def test_with_the_feature_on_a_missing_write_never_degrades(make_kernel, monkeyp
     assert sorted(health) == [
         "calendar:read for org attention-events",
         "calendar:write for org attention-decline",
+        "calendar:write for org attention-move",
         "mail:write for org attention-send",
     ]
     assert {status for status, _ in health.values()} == {"up"}
