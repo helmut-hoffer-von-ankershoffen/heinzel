@@ -375,7 +375,10 @@ function Rail({ titlebar, onToggle, onSearch, onNotifications }: Omit<Props, "co
           <Search aria-hidden />
         </button>
       </div>
-      <nav aria-label={t("nav.label")} className={cn(RAIL_LIST, "relative min-h-0 flex-1 overflow-y-auto overscroll-contain py-2")}>
+      <nav
+        aria-label={t("nav.label")}
+        className={cn(RAIL_LIST, "relative min-h-0 flex-1 overflow-y-auto overscroll-contain py-2")}
+      >
         {railItems(visibleSections(sections, expert.data)).map((item) => (
           <NavLink key={item.to} to={item.to} end className={railLink} aria-label={t(item.label)} title={t(item.label)}>
             <item.icon aria-hidden />
