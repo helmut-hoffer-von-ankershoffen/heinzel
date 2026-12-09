@@ -1145,6 +1145,7 @@ def test_main_exits_with_the_handed_over_runs_code_and_marks_it_delegated(push_c
     def run(command, **kwargs):
         if command[0] == sm:
             calls.append((command, kwargs["env"]))
+            assert kwargs["timeout"] == scoped.GATE_MAX_WAIT + scoped.PUSH_TIMEOUT + scoped.HANDOVER_SETUP
             return subprocess.CompletedProcess(command, 7)
         return configured(command, **kwargs)
 

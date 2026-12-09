@@ -864,6 +864,7 @@ def arguments() -> tuple[argparse.ArgumentParser, argparse.Namespace]:
 
 PUSH_CHECK_KEY = "hz.pushCheck"  # git config: `sm` hands the push check to `sm check --push-hook` (its validation host)
 DELEGATED = "HZ_DEV_VALIDATE_DELEGATED"  # the handed-over run: it runs the checks, it does not hand over again
+HANDOVER_SETUP = 1200  # seconds the handed-over run may spend sending the tree and installing dependencies
 SCOPE_KEYS = (
     "HZ_LOCAL_TEST_SCOPE",
     "HZ_LOCAL_TEST_SCOPE_SHA256",
@@ -928,7 +929,14 @@ def main() -> None:
     """Preserve core checks and common policies while selecting independent owning plugin work."""
     parser, args = arguments()
     if (delegate := delegated_push(parser, args)) is not None:
-        sys.exit(subprocess.run(delegate, check=False, env={**os.environ, DELEGATED: "1"}).returncode)  # noqa: S603 - absolute sm
+        # The handed-over run may first send the tree and install dependencies on the validation host.
+        handed = subprocess.run(  # noqa: S603 - absolute sm, fixed arguments
+            delegate,
+            check=False,
+            env={**os.environ, DELEGATED: "1"},
+            timeout=GATE_MAX_WAIT + PUSH_TIMEOUT + HANDOVER_SETUP,
+        )
+        sys.exit(handed.returncode)
     if args.mode.startswith("early-") and configured_mixed_early_guards(parser):
         return
     base, changed, early = check_inputs(parser, args)
