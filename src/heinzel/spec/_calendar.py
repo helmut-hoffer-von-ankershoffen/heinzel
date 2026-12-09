@@ -39,7 +39,8 @@ CALENDAR_CONTRACT = 2
 """The version of the calendar connector contract (ADR 0028). Version 2 only adds optional fields to `Event` (`rooms`,
 `description`, `private`, `withheld`, a per-guest `response`) and the optional `Calendar.web`; a version 1 connector
 works unchanged and the windows leave out a row whose field is absent. Version 1 has no such name. Later additions stay
-optional and keep the number: `Event.kind`, `Event.working_location`, `Event.color` and `Event.color_label`, and the
+optional and keep the number: `Event.kind`, `Event.working_location`, `Event.color` and `Event.color_label`,
+`Event.ical_uid` and `Event.original_start` (by which Core shows an entry several calendars hold once), and the
 optional `Calendar.set_working_location` (an adapter without it doesn't support it, ADR 0160)."""
 
 MAX_ROOMS = 8
@@ -48,6 +49,8 @@ MAX_NOTES = 2000
 """Longest `Event.description` kept, in characters."""
 MAX_PLACE = 100
 """Longest working-location or color label kept; longer ones are cut."""
+_MAX_UID = 1024
+"""Longest `Event.ical_uid` taken."""
 _HEX = "0123456789abcdef"
 
 Withheld = Literal["description", "attendees", "location", "rooms", "conference"]
@@ -253,6 +256,20 @@ class Event(BaseModel):
     private: bool = Field(
         default=False, description="Whether the vendor marks the event private or confidential (contract 2)."
     )
+    ical_uid: str | None = Field(
+        default=None,
+        exclude=True,
+        description="The entry's iCalendar UID (RFC 5545), the same in every calendar that holds a copy of it; Core "
+        "shows each entry once by it and never passes it on. None when the vendor doesn't say; one that isn't a line "
+        "of at most 1024 characters counts as none.",
+    )
+    original_start: AwareDatetime | None = Field(
+        default=None,
+        exclude=True,
+        description="For an occurrence of a recurring entry, when the series put it before any move (Google's "
+        "`originalStartTime`); with `ical_uid` it names the occurrence in every calendar. None for a single entry; "
+        "never passed on.",
+    )
     kind: EventKind = Field(
         default="default",
         description="What sort of entry it is, in vendor-neutral words: `default` (a meeting or plain event), "
@@ -313,6 +330,8 @@ class Event(BaseModel):
             rooms: Sequence[str] = (),
             description: str | None = None,
             private: bool = False,
+            ical_uid: str | None = None,
+            original_start: datetime | None = None,
             kind: EventKind = "default",
             withheld: Sequence[Withheld] = (),
             working_location: WorkingLocation | None = None,
@@ -385,6 +404,14 @@ class Event(BaseModel):
     def _links_are_https(cls, link: str | None) -> str | None:
         """Only an https address is a link; anything else is dropped, as the windows never open it."""
         return link if link is not None and is_https_url(link) else None
+
+    @field_validator("ical_uid", mode="before")
+    @classmethod
+    def _uid_is_one_line(cls, uid: Any) -> Any:  # noqa: ANN401 - pydantic's raw input
+        """A UID is a non-empty printable line of at most `_MAX_UID` characters; anything else is none."""
+        if not isinstance(uid, str) or not uid or len(uid) > _MAX_UID or not uid.isprintable():
+            return None
+        return uid
 
 
 @published_provider
