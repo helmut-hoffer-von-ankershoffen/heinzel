@@ -50,8 +50,14 @@ def heal_command(kernel: object) -> list[str] | None:
     return installed_hz(installation) if isinstance(installation, Installation) else None
 
 
+QUIET_ENVIRONMENT = {"HZ_UPDATE_CHECK": "false", "PYTHONDONTWRITEBYTECODE": "1"}
+"""The child neither checks for updates nor writes bytecode into the tool: it starts while `uv tool install --force`
+may be replacing that tool, and a `__pycache__` it created mid-removal made uv fail with "Directory not empty" (the
+0.9.78 candidate's supervised e2e lane)."""
+
+
 def _run(command: Sequence[str]) -> int:
-    env = subprocess_environment() | {"HZ_UPDATE_CHECK": "false", "HZ_CALLER": "web-self-heal"}
+    env = subprocess_environment() | QUIET_ENVIRONMENT | {"HZ_CALLER": "web-self-heal"}
     return SYSTEM_RUNNER.run(command, timeout=HEAL_TIMEOUT_SECONDS, env=env).returncode
 
 

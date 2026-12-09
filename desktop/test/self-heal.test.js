@@ -38,6 +38,7 @@ test("it runs the installed hz's heal after start and then every five minutes", 
   assert.deepEqual(run.calls.map((call) => [call.command, call.args]), [["/tool/bin/hz", [...HEAL_ARGUMENTS]]]);
   assert.equal(run.calls[0].options.shell, false);
   assert.equal(run.calls[0].options.env.HZ_UPDATE_CHECK, "false");
+  assert.equal(run.calls[0].options.env.PYTHONDONTWRITEBYTECODE, "1");
   assert.equal(time.timers[0].delay, INTERVAL_MS);
   await time.fire();
   await new Promise((resolve) => setImmediate(resolve));

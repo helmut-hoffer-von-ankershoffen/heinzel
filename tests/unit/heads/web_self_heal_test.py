@@ -95,7 +95,7 @@ def test_once_reports_the_exit_code_and_survives_a_child_that_fails():
     assert SelfHealWatcher(lambda: ["hz"], lambda: True, run=broken).once() is None
 
 
-def test_the_child_runs_without_an_update_check(monkeypatch):
+def test_the_child_runs_without_an_update_check_or_bytecode_writes(monkeypatch):
     seen = {}
 
     def run(command, *, timeout, env):
@@ -105,4 +105,5 @@ def test_the_child_runs_without_an_update_check(monkeypatch):
     monkeypatch.setattr(_self_heal.SYSTEM_RUNNER, "run", run)
     assert _self_heal._run(["hz"]) == 0
     assert seen["env"]["HZ_UPDATE_CHECK"] == "false"
+    assert seen["env"]["PYTHONDONTWRITEBYTECODE"] == "1"  # an update may be removing the tool's lib right now
     assert seen["timeout"] == _self_heal.HEAL_TIMEOUT_SECONDS
