@@ -24,11 +24,14 @@ sys.path.insert(0, str(REPO / "scripts"))
 import related_tests as scoped_related  # noqa: E402 - needs the scripts path above
 import steps as step_runner  # noqa: E402 - the same named-step runner used by the hook
 
+_real_configured_push_check = scoped.configured_push_check
+
 
 @pytest.fixture(autouse=True)
 def _without_host_gate(monkeypatch):
     """Keep mocked dispatch independent of the caller's gate and source-bound hook packet."""
     monkeypatch.setattr(scoped.shutil, "which", lambda _: None)
+    monkeypatch.setattr(scoped, "configured_push_check", lambda: "")  # the clone's opt-in never decides here
     monkeypatch.delenv("HZ_LOCAL_TEST_SCOPE", raising=False)
     monkeypatch.delenv("HZ_LOCAL_TEST_SCOPE_SHA256", raising=False)
     monkeypatch.delenv("HZ_LOCAL_MIXED_SCOPE", raising=False)
@@ -1054,3 +1057,102 @@ def test_sm_check_and_the_push_hook_run_the_same_generated_file_checks():
 @pytest.mark.parametrize("changed", [[], ["README.md"], ["web/src/app.tsx"], ["plugins/demo/x.py"]])
 def test_the_generated_file_checks_stay_out_of_other_lanes(changed):
     assert not any("scripts/steps.py" in command for command in scoped.early_guard_commands(changed))
+
+
+@pytest.fixture
+def push_config(monkeypatch, tmp_path):
+    """A clone whose git config names a push-check value, and an absolute `sm` on PATH."""
+    sm = str(tmp_path / "sm")
+    monkeypatch.setattr(scoped.shutil, "which", lambda name: sm if name == "sm" else None)
+    monkeypatch.delenv(scoped.DELEGATED, raising=False)
+    value = {"config": "sm"}
+    monkeypatch.setattr(scoped, "configured_push_check", lambda: value["config"])
+    return sm, value
+
+
+def test_the_push_check_setting_is_read_from_git_config_without_the_hooks_git_variables(monkeypatch):
+    seen = []
+
+    def run(command, **kwargs):
+        seen.append((command, kwargs["env"]))
+        return subprocess.CompletedProcess(command, 0, " sm\n", "")
+
+    monkeypatch.setattr(scoped.subprocess, "run", run)
+    monkeypatch.setenv("GIT_DIR", "/elsewhere")
+    assert _real_configured_push_check() == "sm"
+    ((command, env),) = seen
+    assert command == ["git", "config", "--get", "hz.pushCheck"]
+    assert "GIT_DIR" not in env
+    unset = subprocess.CompletedProcess(["git"], 1, None, "")
+    monkeypatch.setattr(scoped.subprocess, "run", lambda *_, **__: unset)
+    assert _real_configured_push_check() == ""
+
+
+def push_args(*extra: str):
+    return scoped.argparse.Namespace(
+        mode="push",
+        base="origin/main",
+        show_python_push_plan="--show-python-push-plan" in extra,
+        show_mixed_push_plan=False,
+    )
+
+
+def test_the_push_check_is_handed_to_sm_once_when_the_clone_opts_in(push_config):
+    sm, _ = push_config
+    parser = scoped.argparse.ArgumentParser()
+    assert scoped.delegated_push(parser, push_args()) == [sm, "check", "--push-hook", "--base", "origin/main"]
+
+
+@pytest.mark.parametrize("config", ["", "local"])
+def test_without_the_opt_in_the_push_check_runs_here(push_config, config):
+    _, value = push_config
+    value["config"] = config
+    assert scoped.delegated_push(scoped.argparse.ArgumentParser(), push_args()) is None
+
+
+def test_the_handed_over_run_previews_and_reviewed_scopes_never_hand_over_again(push_config, monkeypatch):
+    parser = scoped.argparse.ArgumentParser()
+    assert scoped.delegated_push(parser, push_args("--show-python-push-plan")) is None
+    other = push_args()
+    other.mode = "fast"
+    assert scoped.delegated_push(parser, other) is None
+    monkeypatch.setenv("HZ_LOCAL_TEST_SCOPE", "packet.json")
+    assert scoped.delegated_push(parser, push_args()) is None
+    monkeypatch.delenv("HZ_LOCAL_TEST_SCOPE")
+    monkeypatch.setenv(scoped.DELEGATED, "1")
+    assert scoped.delegated_push(parser, push_args()) is None
+
+
+def test_an_unknown_push_check_value_is_a_usage_error(push_config):
+    _, value = push_config
+    value["config"] = "elsewhere"
+    with pytest.raises(SystemExit) as stopped:
+        scoped.delegated_push(scoped.argparse.ArgumentParser(), push_args())
+    assert stopped.value.code == 2
+
+
+def test_without_sm_on_path_the_opted_in_push_check_runs_here_and_says_so(push_config, monkeypatch, capsys):
+    monkeypatch.setattr(scoped.shutil, "which", lambda _: None)
+    assert scoped.delegated_push(scoped.argparse.ArgumentParser(), push_args()) is None
+    assert "runs here" in capsys.readouterr().err
+
+
+def test_main_exits_with_the_handed_over_runs_code_and_marks_it_delegated(push_config, monkeypatch):
+    sm, _ = push_config
+    calls = []
+    configured = scoped.subprocess.run
+
+    def run(command, **kwargs):
+        if command[0] == sm:
+            calls.append((command, kwargs["env"]))
+            return subprocess.CompletedProcess(command, 7)
+        return configured(command, **kwargs)
+
+    monkeypatch.setattr(scoped.subprocess, "run", run)
+    monkeypatch.setattr(sys, "argv", ["scoped_checks.py", "push"])
+    with pytest.raises(SystemExit) as stopped:
+        scoped.main()
+    assert stopped.value.code == 7
+    ((command, env),) = calls
+    assert command == [sm, "check", "--push-hook", "--base", "origin/main"]
+    assert env[scoped.DELEGATED] == "1"
