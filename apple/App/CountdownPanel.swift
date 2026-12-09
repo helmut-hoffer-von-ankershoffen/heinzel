@@ -957,7 +957,19 @@ struct CountdownView: View {
             .fixedSize()
         let headline = Text("\(Text(model.look?.name ?? object.speaker.name).bold()) · \(shown.headline)")
             .font(.system(size: 13.5))
-        let detail = Text(shown.detail).font(.system(size: 12)).foregroundStyle(palette.sub)
+        let detail = VStack(alignment: form == .centre ? .center : .leading, spacing: 1) {
+            Text(shown.detail).font(.system(size: 12)).foregroundStyle(palette.sub)
+            if let place = shown.place {
+                // One line cut at the panel's width; the whole location in the tooltip and for VoiceOver.
+                Text(place)
+                    .font(.system(size: 12))
+                    .foregroundStyle(palette.sub)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .help(shown.placeFull ?? place)
+                    .accessibilityLabel("Location: \(shown.placeFull ?? place)")
+            }
+        }
         switch form {
         case .done:
             HStack(spacing: 8) {

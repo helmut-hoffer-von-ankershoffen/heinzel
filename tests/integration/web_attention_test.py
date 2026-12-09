@@ -204,7 +204,7 @@ def test_the_read_names_the_meeting_running_now_for_its_whole_length(world):
     body = world.client.get(READ, headers=world.widget).json()
     assert body["object"] is None
     start, end = (int((BOUNDARY + timedelta(minutes=m)).timestamp()) for m in (-30, 52))
-    assert body["running"] == {"title": "Planning", "start": start, "end": end}
+    assert body["running"] == {"title": "Planning", "start": start, "end": end, "where": "Video call"}
     world.now = BOUNDARY + timedelta(minutes=53)
     assert world.client.get(READ, headers=world.widget).json()["running"] is None
 
@@ -246,7 +246,7 @@ def test_the_title_counts_to_the_next_real_meeting_past_a_colleagues_day_off(wor
     start, end = (
         int(datetime(2026, 12, 9, h, m, tzinfo=ZoneInfo("Europe/Berlin")).timestamp()) for h, m in ((9, 0), (11, 50))
     )
-    assert body["coming"] == {"title": "PRs", "start": start, "end": end}
+    assert body["coming"] == {"title": "PRs", "start": start, "end": end, "where": None}
     assert start - int(world.now.timestamp()) == 4 * 60  # the Mac shows "4 min" (CountdownPanelTests.timeLeft)
 
 

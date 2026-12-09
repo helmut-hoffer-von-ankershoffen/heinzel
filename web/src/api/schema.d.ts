@@ -5848,12 +5848,22 @@ export interface components {
             /** @description The event in progress now, not all-day and not cancelled; the one that started last if several overlap; none if you are free. */
             current?: components["schemas"]["Event"] | null;
             /**
+             * Current Where
+             * @description Where `current` is as one short line, as the Mac's countdown shows it: the room nearest you, "+N" for other rooms, or the video service when it has no room; none when neither is known.
+             */
+            current_where?: string | null;
+            /**
              * Fix
              * @description The command that connects a calendar when none is; none otherwise (`problem` says what to do).
              */
             fix?: string | null;
             /** @description The first event starting after now, not all-day and not cancelled, until the end of tomorrow; none if there is none. */
             next?: components["schemas"]["Event"] | null;
+            /**
+             * Next Where
+             * @description Where `next` is as one short line, as `current_where` says it; none when unknown.
+             */
+            next_where?: string | null;
             /**
              * Now
              * Format: date-time

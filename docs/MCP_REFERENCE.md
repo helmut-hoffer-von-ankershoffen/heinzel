@@ -1553,7 +1553,7 @@ Module `org`. Read-only. Result: `Profile {handle: string \| null, role: string 
 
 Show the meeting you are in now and your next one, from your selected calendars (all by default).
 
-Module `org`. Read-only. Result: `Agenda {now: string, timezone: string \| null, current: Event \| null, next: Event \| null, calendar: string \| null, problem: string \| null, fix: string \| null, writable: boolean \| null, web_label: string \| null, web_today: string \| null}`.
+Module `org`. Read-only. Result: `Agenda {now: string, timezone: string \| null, current: Event \| null, next: Event \| null, current_where: string \| null, next_where: string \| null, calendar: string \| null, problem: string \| null, fix: string \| null, writable: boolean \| null, web_label: string \| null, web_today: string \| null}`.
 
 ```json
 {

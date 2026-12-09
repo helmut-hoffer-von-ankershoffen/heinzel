@@ -122,13 +122,38 @@ struct AttentionStateTests {
         precondition(at(1, make(.free)).cue != at(2, make(.free)).cue)
     }
 
+    /// The next meeting's place is a line of its own under the detail, in every mode that names the next meeting.
+    static func placeLines() {
+        let rooms = "Lisbon-5-5.10 Room-X (7) [ZOOM Room], Porto-2-2.04 Room-Y (9) [ZOOM Room]"
+        let served = #"{"title":"Planning","place":"\#(rooms)","where":"Porto-2-2.04 Room-Y +1","join":"https://meet.example.com/x"}"#
+        let next = try! JSONDecoder().decode(AttentionObject.Next.self, from: Data(served.utf8))
+        precondition(next.placeLine == "Porto-2-2.04 Room-Y +1" && next.place == rooms)
+        for mode in [AttentionMode.meetFollow, .free, .going] {
+            var object = make(mode)
+            object.next = next
+            let shown = at(-2, object)
+            precondition(shown.place == "Porto-2-2.04 Room-Y +1" && shown.placeFull == rooms, "\(mode)")
+            precondition(!shown.detail.contains("Room"), shown.detail)
+        }
+        precondition(at(0, make(.meetNone)).place == nil)
+        // Online only, from an hz before .79 (no `where`): the link says it is a video call.
+        precondition(at(0, make(.free)).place == "Video call")
+        var bare = make(.free)
+        bare.next = .init(title: "Supplier review")
+        precondition(at(0, bare).place == nil && at(0, bare).placeFull == nil)
+        let coming = try! JSONDecoder().decode(
+            AttentionRunning.self, from: Data(#"{"title":"Planning","start":1,"end":2,"where":"Zoom"}"#.utf8))
+        precondition(coming.placeLine == "Zoom")
+    }
+
     static func toldGoingDoneMutedAndSkipped() {
         let later = boundary + 600
         precondition(at(0, make(.free, told: true, target: later)).line == "They know: you join at 11:10.")
         precondition(at(0, make(.meetFollow, told: true)).line == "Time is up. They expect you now.")
         precondition(at(0, make(.meetFollow, told: true)).detail == "Next: Supplier review · 11:00 · told: you join 11:00")
         precondition(at(0, make(.meetNone)).detail == "Roadmap sync · nothing after")
-        precondition(at(0, make(.free)).detail == "Supplier review · 11:00 · video call")
+        precondition(at(0, make(.free)).detail == "Supplier review · 11:00")
+        placeLines()
         headlines()
         let going = at(-2, make(.going))
         precondition(going.line == "You are on your way to Supplier review." && going.countdown == "11:00")
@@ -190,7 +215,7 @@ struct AttentionStateTests {
         precondition(at(-2, invited).headline == "Starts in 2 minutes." && at(-1, invited).headline == "Starts in 1 minute.")
         precondition(at(-2, make(.going)).headline == "You are on your way.")
         precondition(at(0, make(.going)).headline == "It has started.")
-        precondition(at(-2, make(.going)).detail == "Supplier review · video call")
+        precondition(at(-2, make(.going)).detail == "Supplier review" && at(-2, make(.going)).place == "Video call")
         // The one-line surfaces keep the full sentence, which the server's `_spoken` repeats.
         precondition(at(-5, make(.meetFollow)).line == "5 minutes left here. Supplier review is next.")
         precondition(at(-5, make(.meetFollow)).headline != at(-5, make(.meetFollow)).line)
