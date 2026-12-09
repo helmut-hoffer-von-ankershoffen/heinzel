@@ -8679,6 +8679,8 @@ export interface components {
             defaults: {
                 [key: string]: boolean;
             };
+            /** @description A widget's detail page, which its card's Open button goes to; none: no Open button. */
+            detail?: components["schemas"]["Navigate"] | null;
             /**
              * Id
              * @description `<module>:<name>`, e.g. `clock:primary-zone`.

@@ -6124,6 +6124,17 @@
             "title": "Defaults",
             "type": "object"
           },
+          "detail": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Navigate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A widget's detail page, which its card's Open button goes to; none: no Open button."
+          },
           "id": {
             "description": "`<module>:<name>`, e.g. `clock:primary-zone`.",
             "title": "Id",

@@ -964,6 +964,7 @@ def verify_http(case, session):
     status, body = session.http("/api/system/plugin/list")
     check(status == 200, f"Plugin inventory request returned {status}")
     plugins = _plugins_match(case, json.loads(body))
+    opens = verify_widget_details(session)
 
     assets = {}
     with zipfile.ZipFile(core_wheel(case)) as archive:
@@ -985,8 +986,49 @@ def verify_http(case, session):
         "unauthenticated_rejected": True,
         "http_version": info["version"],
         "http_plugins": plugins,
+        "widget_details": opens,
         "frontend_assets_identical": assets,
     }
+
+
+def _api(session, path):
+    status, body = session.http(path)
+    check(status == 200, f"GET {path} returned {status}")
+    return json.loads(body)
+
+
+def widget_detail_problems(widgets, navigation, views):
+    """Every installed widget (Core's and the profile's plugins') whose module has a page opens it, and no Open button
+    goes to a module page or panel that is not there (bead mkzdb: the weather card had no Open button).
+    """
+    routes = {view["route"] for view in views if view.get("slot") == "page" and view.get("route")}
+    panels = {view["id"] for view in views if view.get("slot") == "panel"}
+    paged = {entry["module"] for entry in navigation if (entry.get("sidebar") or {}).get("kind") == "navigate"}
+    paged |= {view["module"] for view in views if view.get("slot") == "page" and view.get("route")}
+    problems = []
+    for widget in widgets:
+        detail = (widget.get("detail") or {}).get("path")
+        if widget["module"] in paged and not detail:
+            problems.append(f"{widget['id']}: its module has a page, but the card has no Open button")
+        if not detail:
+            continue
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(detail).query)
+        page = urllib.parse.urlsplit(detail).path
+        if page.startswith("/plugins/") and page not in routes:
+            problems.append(f"{widget['id']}: its Open button goes to {detail}, which no plugin page serves")
+        if page == "/" and "panel" in query and ":" in query["panel"][0] and query["panel"][0] not in panels:
+            problems.append(f"{widget['id']}: its Open button goes to {detail}, which no plugin panel serves")
+    return problems
+
+
+def verify_widget_details(session):
+    # The listing, not the widgets: it names each widget's detail page without running a plugin's source.
+    widgets = [item for item in _api(session, "/api/system/ui/list") if item["kind"] == "widget"]
+    problems = widget_detail_problems(
+        widgets, _api(session, "/api/system/ui/navigation"), _api(session, "/api/system/ui/views")
+    )
+    check(not problems, "Widget detail pages: " + "; ".join(problems))
+    return {widget["id"]: (widget.get("detail") or {}).get("path") for widget in widgets}
 
 
 CHECKPOINT = """

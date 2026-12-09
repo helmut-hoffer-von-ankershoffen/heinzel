@@ -194,6 +194,7 @@ class UiService:
                             f"{contribution.record.qualname}:{old}"
                             for old in (let.replaces if isinstance(let, WidgetLet) else ())
                         ],
+                        detail=self.detail(contribution) if isinstance(let, WidgetLet) else None,
                     )
                 )
         return found

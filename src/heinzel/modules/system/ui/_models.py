@@ -109,6 +109,9 @@ class ContributionInfo(BaseModel):
         default_factory=list[str],
         description="Ids of earlier widgets this one took over, e.g. `weather:forecast-today`; their choices are its.",
     )
+    detail: Navigate | None = Field(
+        default=None, description="A widget's detail page, which its card's Open button goes to; none: no Open button."
+    )
 
 
 class NavEntry(BaseModel):

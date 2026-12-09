@@ -169,6 +169,8 @@ def test_every_registered_widget_with_a_detail_page_opens_it_and_every_open_butt
             assert ui.page_problem(entry.detail.path) is None, f"{contribution.id}: {entry.detail.path}"
     assert entries["system.doctor:process-activity"].detail == Navigate(path="/doctor/activity")
     assert entries["paged:card"].detail == Navigate(path="/plugins/paged/page")
+    listed = {info.id: info.detail for info in ui.listing() if info.kind == "widget"}
+    assert listed == {key: entry.detail for key, entry in entries.items()}, "the listing names the same pages"
 
 
 def test_the_pages_a_detail_may_open_are_the_web_apps_routes() -> None:

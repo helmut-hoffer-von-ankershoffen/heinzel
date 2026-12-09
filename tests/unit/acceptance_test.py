@@ -1873,3 +1873,30 @@ def test_duplicate_distribution_identity_and_blank_record_are_refused(tmp_path):
     (other / "METADATA").write_text("Name: Same_Package\n")
     with pytest.raises(harness.StepFailed, match="duplicate installed distribution identity"):
         harness.installed_distribution_names(tmp_path)
+
+
+def test_acceptance_fails_a_widget_whose_page_exists_without_an_open_button_or_with_a_dangling_one() -> None:
+    """Bead mkzdb: every installed widget whose module has a page opens it; no Open button goes nowhere."""
+    navigation = [
+        {"module": "weather", "sidebar": {"kind": "navigate", "path": "/plugins/weather/forecast"}},
+        {"module": "clock", "sidebar": {"kind": "navigate", "path": "/?panel=clock:world-clock"}},
+    ]
+    views = [
+        {"id": "weather:forecast", "module": "weather", "slot": "page", "route": "/plugins/weather/forecast"},
+        {"id": "clock:world-clock", "module": "clock", "slot": "panel", "route": None},
+    ]
+    good = [
+        {"id": "weather:weather-today", "module": "weather", "detail": {"path": "/plugins/weather/forecast"}},
+        {"id": "clock:zones", "module": "clock", "detail": {"path": "/?panel=clock:world-clock"}},
+        {"id": "resource:machine", "module": "resource", "detail": {"path": "/doctor"}},
+        {"id": "example:sample", "module": "example", "detail": None},
+    ]
+    assert harness.widget_detail_problems(good, navigation, views) == []
+    bad = [
+        {"id": "weather:weather-today", "module": "weather", "detail": None},
+        {"id": "clock:zones", "module": "clock", "detail": {"path": "/?panel=clock:gone"}},
+        {"id": "issues:today", "module": "issues", "detail": {"path": "/plugins/issues/gone"}},
+    ]
+    problems = harness.widget_detail_problems(bad, navigation, views)
+    assert len(problems) == 3
+    assert "weather:weather-today: its module has a page, but the card has no Open button" in problems
