@@ -84,7 +84,7 @@ TITLE_LIST = re.compile(r"\bcombine of (?P<list>#?\d+(?:(?:,| and|, and) #?\d+)+
 # A hand-written "Members:" block lists one member per bullet: "- #1125 combine of ...".
 LISTED = re.compile(r"^[-*] #(?P<number>\d+)\b")
 SQUASH_SUFFIX = re.compile(r"\s*\(#\d+\)\s*$")
-# A pull request's own entry links it first: "([#1108](...)"; an entry landed by a combine says "via" before it.
+# A pull request's own entry links its number first; an entry landed by a combine says "via" before the combine's.
 OWN_PR = re.compile(r"\(\[\x23(\d+)\]\(")
 MAX_DEPTH = 5
 # An entry this script wrote: it links the combine or integration that landed it. Expanding is idempotent.
