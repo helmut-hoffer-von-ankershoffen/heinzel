@@ -12,6 +12,7 @@ export type NeedItem = {
 };
 export type HostMessage =
   | { type: "ready" }
+  | { type: "failed"; message: string }
   | { type: "height"; value: number }
   | { type: "open-calendar" }
   | { type: "open-chat"; session: string }

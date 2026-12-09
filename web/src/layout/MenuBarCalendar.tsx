@@ -8,6 +8,7 @@ import { Providers, queryClient } from "@/app/providers";
 import { PaneActions } from "@/components/PaneActions";
 import { CalendarPaneBody, useCalendarPane } from "./CalendarPane";
 import { calendarActions } from "./CalendarSummary";
+import { MenuBarBoundary } from "./MenuBarBoundary";
 import { MenuBarSections, menuBarLayout } from "./MenuBarSections";
 import { postToHost } from "./menuBarHost";
 import { QuickEntry } from "./QuickEntry";
@@ -111,10 +112,12 @@ export function MenuBarSurface({ surface = "calendar" }: { surface?: "calendar" 
   // `layout=sections` is the Mac window's meetings and plugins page; without it the old single pane is drawn.
   const layout = surface === "calendar" ? menuBarLayout() : null;
   return (
-    <Providers client={queryClient()}>
-      <MemoryRouter>
-        {layout ? <MenuBarSections layout={layout} /> : surface === "panel" ? <MenuBarPanel /> : <MenuBarCalendar />}
-      </MemoryRouter>
-    </Providers>
+    <MenuBarBoundary name="Heinzel" report main>
+      <Providers client={queryClient()}>
+        <MemoryRouter>
+          {layout ? <MenuBarSections layout={layout} /> : surface === "panel" ? <MenuBarPanel /> : <MenuBarCalendar />}
+        </MemoryRouter>
+      </Providers>
+    </MenuBarBoundary>
   );
 }
