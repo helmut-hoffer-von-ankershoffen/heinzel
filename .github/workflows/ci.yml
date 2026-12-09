@@ -1677,7 +1677,8 @@ jobs:
             required=(admission changes lint secrets audit quarantine-registry site-tests)
             if [ "$EVENT" = pull_request ]; then required+=(commits dependency-review sonar-ratings); fi
           fi
-          for job in "${required[@]}"; do
-            jq -e --arg job "$job" '.[$job].result == "success"' <<< "$RESULTS" >/dev/null \
-              || { echo "::error::Required full CI job did not pass: $job"; exit 1; }
-          done
+          # One jq for the whole list: the first required job, in order, whose result is not success. RESULTS that jq
+          # cannot read fails on the first job.
+          failed="$(jq -r '. as $r | first($ARGS.positional[] | select($r[.].result != "success")) // empty' \
+            --args "${required[@]}" <<< "$RESULTS")" || failed="${required[0]}"
+          if [ -n "$failed" ]; then echo "::error::Required full CI job did not pass: $failed"; exit 1; fi
