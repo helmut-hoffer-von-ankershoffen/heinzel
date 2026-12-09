@@ -7,7 +7,7 @@
     "target": 1796637600,
     "next_start": 1796637600,
     "current": {"title": "Roadmap sync"},
-    "next": {"title": "Supplier review", "place": "Room Linde", "join": "https://meet.example.com/x"},
+    "next": {"title": "Supplier review", "place": "Room Linde", "where": "Room Linde", "join": "https://meet.example.com/x"},
     "speaker": {"name": "Mina", "hat": "#0f766e", "session": "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV"},
     "told": false,
     "muted": false,

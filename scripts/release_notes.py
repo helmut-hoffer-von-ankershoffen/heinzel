@@ -9,6 +9,9 @@ Changes that merged after the changelog was written (during the candidate) are i
 every commit between the previous tag and this tag that the section does not mention is listed under "Also in this
 release". The tag is the truth, not the release pull request's view.
 
+Notes that show a combine ("fix: 0.9.78 combine of 1125, ...") instead of one entry per change are refused (exit 1):
+`scripts/changelog_combines.py` lists the members, so such a line means it did not run or a combine merged late.
+
 Usage: uv run --script scripts/release_notes.py v1.2.3 [CHANGELOG.md]
 """
 
@@ -67,11 +70,30 @@ def tag_subjects(tag: str) -> list[str]:
 
 
 def with_missing(notes: str, subjects: list[str]) -> str:
-    """The notes plus a list of the commits of the tag they do not mention (unchanged when none)."""
+    """The notes plus a list of the commits of the tag they do not mention (unchanged when none).
+
+    Raises:
+        ValueError: If a line shows a combine instead of its members (see `refuse_combines`).
+    """
     extra = missing(notes, subjects)
     if not extra:
-        return notes
-    return notes + "\n### Also in this release\n\n" + "".join(f"- {subject}\n" for subject in extra)
+        return refuse_combines(notes)
+    return refuse_combines(notes + "\n### Also in this release\n\n" + "".join(f"- {subject}\n" for subject in extra))
+
+
+COMBINE = re.compile(r"\bcombine of\b", re.IGNORECASE)
+
+
+def refuse_combines(notes: str) -> str:
+    """`notes` unchanged, if no line shows a combine instead of its members.
+
+    Raises:
+        ValueError: If a line says "combine of".
+    """
+    if combined := [line for line in notes.splitlines() if COMBINE.search(line)]:
+        msg = f"the release notes show a combine instead of one entry per change: {combined[0]}"
+        raise ValueError(msg)
+    return notes
 
 
 def main() -> int:

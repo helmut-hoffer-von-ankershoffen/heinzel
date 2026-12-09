@@ -1191,6 +1191,18 @@
             ],
             "description": "The event in progress now, not all-day and not cancelled; the one that started last if several overlap; none if you are free."
           },
+          "current_where": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where `current` is as one short line, as the Mac's countdown shows it: the room nearest you, \"+N\" for other rooms, or the video service when it has no room; none when neither is known.",
+            "title": "Current Where"
+          },
           "fix": {
             "anyOf": [
               {
@@ -1213,6 +1225,18 @@
               }
             ],
             "description": "The first event starting after now, not all-day and not cancelled, until the end of tomorrow; none if there is none."
+          },
+          "next_where": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where `next` is as one short line, as `current_where` says it; none when unknown.",
+            "title": "Next Where"
           },
           "now": {
             "description": "When the agenda was read, in your time zone.",
@@ -2539,6 +2563,12 @@
             "title": "End",
             "type": "string"
           },
+          "free": {
+            "default": false,
+            "description": "Whether the entry shows as free and blocks no time (Google's `transparent`); false when the vendor doesn't say. A free entry is never a meeting.",
+            "title": "Free",
+            "type": "boolean"
+          },
           "id": {
             "description": "Identifier of this occurrence in the adapter's notation.",
             "title": "Id",
@@ -2632,6 +2662,18 @@
             "description": "State in the vendor's words, e.g. `confirmed`, `cancelled`.",
             "title": "Status",
             "type": "string"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The IANA zone the entry's own times are set in (Google's `start.timeZone`); none when the vendor doesn't say. An entry from 00:00 to 00:00 one or more days later in it is all-day.",
+            "title": "Timezone"
           },
           "title": {
             "description": "Title (summary) of the event.",
@@ -6124,6 +6166,17 @@
             "title": "Defaults",
             "type": "object"
           },
+          "detail": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Navigate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A widget's detail page, which its card's Open button goes to; none: no Open button."
+          },
           "id": {
             "description": "`<module>:<name>`, e.g. `clock:primary-zone`.",
             "title": "Id",
@@ -8076,6 +8129,12 @@
             "title": "End",
             "type": "string"
           },
+          "free": {
+            "default": false,
+            "description": "Whether the entry shows as free and blocks no time (Google's `transparent`); false when the vendor doesn't say. A free entry is never a meeting.",
+            "title": "Free",
+            "type": "boolean"
+          },
           "id": {
             "description": "Identifier of this occurrence in the adapter's notation.",
             "title": "Id",
@@ -8169,6 +8228,18 @@
             "description": "State in the vendor's words, e.g. `confirmed`, `cancelled`.",
             "title": "Status",
             "type": "string"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The IANA zone the entry's own times are set in (Google's `start.timeZone`); none when the vendor doesn't say. An entry from 00:00 to 00:00 one or more days later in it is all-day.",
+            "title": "Timezone"
           },
           "title": {
             "description": "Title (summary) of the event.",

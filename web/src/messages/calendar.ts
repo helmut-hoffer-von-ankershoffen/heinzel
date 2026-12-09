@@ -160,6 +160,7 @@ export const calendar = {
   "calendar.place.home": "Home",
   "calendar.place.office": "Office",
   "calendar.place.custom": "Elsewhere",
+  "calendar.place.from": "{place} from {time}",
   "calendar.place.officeName": "Office name (optional)",
   "calendar.place.customName": "Where",
   "calendar.place.set": "Set location",

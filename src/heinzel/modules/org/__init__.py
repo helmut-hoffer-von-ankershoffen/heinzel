@@ -236,9 +236,12 @@ def calendar_reminders_status(notifications: Notifications, kernel: Kernel) -> C
     optional=True,
     health_feature="attention_countdown",
 )
-def attention_events(calendar: Calendar, view: CapabilityView, choice: CalendarChoice) -> CalendarEvents:
+def attention_events(
+    calendar: Calendar, view: CapabilityView, settings: OrgSettings, choice: CalendarChoice
+) -> CalendarEvents:
     """The events of your selected calendars around now, for the meeting countdown."""
-    return read_events(calendar, view, choice)
+    # The zone set in your profile, else this computer's: its city places a room on a day without a working location.
+    return read_events(calendar, view, choice, getattr(local_now(settings.timezone).tzinfo, "key", None))
 
 
 MAIL_WRITE = Requirement.parse("mail:write")

@@ -109,8 +109,11 @@ def test_a_written_intro_is_kept_and_a_section_without_combines_is_untouched():
     written = SECTION.replace("Combine of 3 web changes.", "Clearer links.")
     out = combines.expand(written, "0.9.33", {SHA: BODY, OTHER: "feat(chat): x\n"}.__getitem__)
     assert "\nClearer links.\n" in out
-    plain = SECTION.replace(SHA, OTHER)
+    plain = SECTION.replace(SHA, OTHER).replace("Combine of 3 web changes", "Search history")
     assert combines.expand(plain, "0.9.33", lambda _: "feat(chat): search conversations\n") == plain
+    shown = SECTION.replace(SHA, OTHER)
+    with pytest.raises(ValueError, match="still show a combine"):
+        combines.expand(shown, "0.9.33", lambda _: "feat(chat): search conversations\n")
     with pytest.raises(ValueError, match=r"no section for 1\.0\.0"):
         combines.expand(SECTION, "1.0.0", lambda _: "")
 
@@ -204,3 +207,130 @@ def test_the_script_reads_commit_bodies_from_the_repository(tmp_path, monkeypatc
     text = changelog.read_text()
     assert "- **web:** Links standard, no text links in chrome ([#659](" in text
     assert "Combine of" not in text
+
+
+# A combine as merged in 0.9.78: the title lists the members, the body a hand-written "Members:" block (wrapped, with
+# a nested combine) and other bullets that name members too. No `Combines #N` lines: the titles come from the PRs.
+NESTED_SHA = "76a53758426ff7c6408246e2482d7a9cf5f2fc50"
+NESTED = """fix: 0.9.78 combine of 1125, 1126 and 1131 (#1132)
+
+One combine of the Core 0.9.78 PRs, so main moves once.
+
+Members:
+- #1125 combine of #1117 (load the daemon on install, restart and
+update; bead 7evts), #1118 (widgets show whole names)
+- #1126 cover the empty calendar state
+- #1131 on extend, tell the next meeting on Slack (bead
+tujwn)
+
+Conflicts resolved:
+- #1999 vs #1125: not a member, only a conflict note.
+"""
+NESTED_SECTION = f"""## [0.9.78]({URL}/releases/tag/v0.9.78) - 2026-12-09
+
+### 🐛 Bug fixes
+
+- 0.9.78 combine of 1125, 1126 and 1131 ([#1132]({URL}/pull/1132)) ([76a5375]({URL}/commit/{NESTED_SHA}))
+- **ci:** Let e2e steps outlast the budget ([#1134]({URL}/pull/1134)) ([09f4776]({URL}/commit/{OTHER}))
+"""
+PULLS = {
+    1125: ("fix: 0.9.78 combine of 1117, 1118 and 1126", "Merges the members' heads.\n"),
+    1117: ("fix(system): load the daemon on install, restart and update", ""),
+    1118: ("feat(web): widgets show whole names and open their detail page", ""),
+    1126: ("test: cover the empty calendar state", ""),
+    1131: ("feat(org): on extend, tell the next meeting on Slack and move own ones", ""),
+}
+
+
+def _pulls(table: dict[int, tuple[str, str]]):
+    asked: list[int] = []
+
+    def pull(repository: str, number: int) -> tuple[str, str]:
+        assert repository == URL
+        asked.append(number)
+        return table[number]
+
+    return pull, asked
+
+
+def test_a_nested_combine_without_member_lines_lists_each_member_once_by_its_own_title():
+    bodies = {NESTED_SHA: NESTED, OTHER: "fix(ci): let e2e steps outlast the budget (#1134)\n"}
+    pull, asked = _pulls(PULLS)
+    out = combines.expand(NESTED_SECTION, "0.9.78", bodies.__getitem__, pull)
+    assert "combine of" not in out.lower()
+    assert 1999 not in asked, "a conflict note is no member"
+    features, fixes, testing = (out.split(f"### {name}")[1].split("###")[0] for name in ("✨", "🐛", "🧪"))
+    commit = f"([76a5375]({URL}/commit/{NESTED_SHA}))"
+    via = f"via [#1125]({URL}/pull/1125), [#1132]({URL}/pull/1132)"
+    assert (
+        f"- **web:** Widgets show whole names and open their detail page ([#1118]({URL}/pull/1118), {via}) {commit}"
+        in features
+    )
+    assert (
+        f"- **org:** On extend, tell the next meeting on Slack and move own ones ([#1131]({URL}/pull/1131), "
+        f"via [#1132]({URL}/pull/1132)) {commit}" in features
+    )
+    assert (
+        f"- **system:** Load the daemon on install, restart and update ([#1117]({URL}/pull/1117), {via}) {commit}"
+        in fixes
+    )
+    assert "- **ci:** Let e2e steps outlast the budget ([#1134]" in fixes
+    assert "- Cover the empty calendar state ([#1126]" in testing
+    for number in (1117, 1118, 1126, 1131, 1134):
+        assert out.count(f"([#{number}]") == 1, f"#{number} is listed once, though #1132 and #1125 both name #1126"
+    for combine in (1125, 1132):
+        assert f"([#{combine}]" not in out, "a combine is never an entry of its own"
+    assert out.index("### ✨ Features") < out.index("### 🐛 Bug fixes") < out.index("### 🧪 Testing")
+    assert out.startswith(NESTED_SECTION.split("\n", 1)[0] + "\n\nWidgets show whole names"), (
+        "the intro names the changes"
+    )
+
+
+def test_expanding_twice_changes_nothing():
+    bodies = {NESTED_SHA: NESTED, OTHER: "fix(ci): let e2e steps outlast the budget (#1134)\n"}
+    once = combines.expand(NESTED_SECTION, "0.9.78", bodies.__getitem__, _pulls(PULLS)[0])
+    assert combines.expand(once, "0.9.78", bodies.__getitem__, _pulls({})[0]) == once
+    integrated = combines.expand(INTEGRATED_SECTION, "0.9.59", {SHA: INTEGRATION}.__getitem__)
+    assert combines.expand(integrated, "0.9.59", {SHA: INTEGRATION}.__getitem__) == integrated
+
+
+def test_a_member_already_listed_on_its_own_is_not_repeated():
+    section = NESTED_SECTION.replace(
+        f"- **ci:** Let e2e steps outlast the budget ([#1134]({URL}/pull/1134))",
+        f"- **org:** Extend tells Slack ([#1131]({URL}/pull/1131))",
+    )
+    bodies = {NESTED_SHA: NESTED, OTHER: "feat(org): extend tells Slack (#1131)\n"}
+    out = combines.expand(section, "0.9.78", bodies.__getitem__, _pulls(PULLS)[0])
+    assert out.count("[#1131](") == 1
+    assert "Extend tells Slack" in out
+
+
+@pytest.mark.parametrize(
+    ("table", "match"),
+    [
+        ({**PULLS, 1126: ("cover the empty calendar", "")}, r"member #1126 of combine #1125 has no conventional title"),
+        ({**PULLS, 1125: ("fix: combine of the open fixes", "")}, r"combine #1125 .* names no members"),
+        ({**PULLS, 1125: ("fix: combine of 1132 and 1117", "")}, "nests too deep"),
+    ],
+)
+def test_a_combine_that_cannot_be_expanded_fails_loudly(table, match):
+    bodies = {NESTED_SHA: NESTED, OTHER: "fix(ci): let e2e steps outlast the budget (#1134)\n"}
+    with pytest.raises(ValueError, match=match):
+        combines.expand(NESTED_SECTION, "0.9.78", bodies.__getitem__, _pulls(table)[0])
+
+
+def test_a_combine_whose_members_need_their_titles_fails_without_a_reader():
+    bodies = {NESTED_SHA: NESTED, OTHER: "fix(ci): let e2e steps outlast the budget (#1134)\n"}
+    with pytest.raises(ValueError, match="pull request reader"):
+        combines.expand(NESTED_SECTION, "0.9.78", bodies.__getitem__)
+
+
+def test_the_member_numbers_come_from_combines_lines_then_the_members_block_then_the_title():
+    assert combines.listed_numbers("x", BODY) == [659, 673, 668]
+    assert combines.listed_numbers(NESTED.split("\n", 1)[0], NESTED) == [1125, 1126, 1131]
+    assert combines.listed_numbers("fix: 0.9.77 combine of 1108, 1110 and 1114 (#1115)", "Bead none.") == [
+        1108,
+        1110,
+        1114,
+    ]
+    assert combines.listed_numbers("fix(web): calendar fixes (combine of 4) (#631)", "") == []

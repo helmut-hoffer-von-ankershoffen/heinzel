@@ -311,6 +311,9 @@ struct MenuBarHeader: View {
 /// The row under the header while the countdown window is put away: the only way back to that window.
 struct MenuBarCountdownRow: View {
     let line: String
+    /// Where the next meeting is, one short line under `line`, and that place in full for the tooltip and VoiceOver.
+    var place: String? = nil
+    var placeFull: String? = nil
     let head: NSImage?
     let show: () -> Void
     @Environment(\.colorScheme) private var scheme
@@ -319,7 +322,15 @@ struct MenuBarCountdownRow: View {
         let palette = MenuBarPalette(scheme)
         HStack(spacing: 10) {
             MenuBarHead(image: head, size: 28)
-            Text(line).font(.system(size: 15, weight: .semibold).monospacedDigit()).foregroundStyle(palette.ink)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(line).font(.system(size: 15, weight: .semibold).monospacedDigit()).foregroundStyle(palette.ink)
+                if let place {
+                    Text(place).font(.system(size: 12)).foregroundStyle(palette.sub)
+                        .lineLimit(1).truncationMode(.tail)
+                        .help(placeFull ?? place)
+                        .accessibilityLabel("Location: \(placeFull ?? place)")
+                }
+            }
             Spacer(minLength: 0)
             Button("Show countdown window", action: show)
                 .buttonStyle(MenuBarButtonStyle(expands: false)).fixedSize()

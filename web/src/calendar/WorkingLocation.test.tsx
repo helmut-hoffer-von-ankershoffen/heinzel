@@ -5,6 +5,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { eventStream, expectAccessible, mockApi } from "@/test/render";
+import copies from "../../../tests/fixtures/calendar/copies-across-calendars.json";
 import shared from "../../../tests/fixtures/calendar/working-location-week.json";
 import { DayWeek, type useWeek, type Week } from "./DayWeek";
 import { dayPlaces, placeOf, placeText } from "./WorkingLocation";
@@ -71,6 +72,27 @@ describe("working location", () => {
         { event: { ...event, kind: "default" }, edge: "only" },
       ]),
     ).toHaveLength(1);
+  });
+
+  it("shows two segments of one day in the header, the later one with its start", () => {
+    // The user's own calendar in the shared fixture: home in the morning, the office from 13:00.
+    const own = copies.events["own@example.com"].filter((e) => e.kind === "working_location");
+    const events = own.map((e) => ({ ...e, all_day: false }));
+    show({
+      ...FIXTURE,
+      timezone: copies.timezone,
+      since: "2026-12-07T00:00:00+01:00",
+      until: "2026-12-14T00:00:00+01:00",
+      working_location_editable: false,
+      events,
+    } as unknown as Week);
+    const wednesday = day(/9 Dec/);
+    expect([...wednesday.querySelectorAll("[data-place]")].map((m) => m.textContent)).toEqual([
+      "Working location: Home",
+      "Working location: Example Office from 13:00",
+    ]);
+    expect(within(wednesday).queryByText("All day")).toBeNull();
+    expect(within(wednesday).queryByRole("listitem")).toBeNull();
   });
 
   it("is edited for one day through the connector when it declares the capability", async () => {

@@ -14,12 +14,14 @@ from heinzel.services.core._attention import (
     Running,
     Speaker,
     State,
+    coming,
+    is_meeting,
     plan,
     running,
     speaker_of,
     stage,
 )
-from heinzel.spec._calendar import Event
+from heinzel.spec._calendar import Event, EventKind
 from heinzel.spec._contacts import Participant
 from heinzel.spec._org import CalendarSpeaker
 
@@ -306,6 +308,76 @@ def test_running_skips_kinds_that_are_not_meetings(kind: str, counted: bool) -> 
     meeting = event("block", -10, 30)
     object.__setattr__(meeting, "kind", kind)  # the field arrives with Event.kind; an event without it is ordinary
     assert (running([meeting], at(0)) is not None) is counted
+
+
+def test_an_all_day_only_day_has_no_title() -> None:
+    days = [event("week", -600, 6000).model_copy(update={"all_day": True}), event("home", -600, 840)]
+    days[1] = days[1].model_copy(update={"all_day": True, "kind": "working_location"})
+    assert running(days, at(0)) is None
+    assert coming(days, at(0)) is None
+
+
+def test_a_running_real_meeting_is_the_title_and_the_next_one_follows() -> None:
+    now, later = event("now", -10, 20, title="Standup"), event("later", 30, 60, title="Review")
+    assert running([later, now], at(0)) == Running(
+        title="Standup", start=int(at(-10).timestamp()), end=int(at(20).timestamp())
+    )
+    assert coming([later, now], at(0)) == Running(
+        title="Review", start=int(at(30).timestamp()), end=int(at(60).timestamp())
+    )
+    assert coming([now], at(0)) is None, "a meeting that has begun is not the next one"
+
+
+@pytest.mark.parametrize(("start", "end"), [(-60, 23 * 60), (-60, 3 * 24 * 60)], ids=["day-long", "multi-day"])
+def test_a_block_of_a_day_or_more_is_never_a_meeting(start: int, end: int) -> None:
+    block = event("block", start, end, title="On call")
+    assert not block.all_day, "from 10:00, not midnight: a long block, not a day"
+    assert not is_meeting(block)
+    assert running([block], at(0)) is None
+    assert coming([event("later", 5, 5 + 1440)], at(0)) is None
+    assert is_meeting(event("short", start, start + 1439)), "a minute short of a day still counts"
+
+
+@pytest.mark.parametrize(
+    ("changes", "countdown"),
+    [
+        ({"response": "declined"}, False),
+        ({"response": "tentative"}, True),
+        ({"response": "pending"}, True),
+        ({"free": True}, False),
+        ({"status": "cancelled"}, False),
+    ],
+    ids=["declined", "tentative", "unanswered", "free", "cancelled"],
+)
+def test_declined_tentative_unanswered_and_free_events_never_make_the_title(
+    changes: dict[str, object], countdown: bool
+) -> None:
+    meeting = event("m", -10, 30).model_copy(update=changes)
+    following = event("n", 5, 30).model_copy(update=changes)
+    assert running([meeting], at(0)) is None
+    assert coming([following], at(0)) is None
+    assert is_meeting(meeting) is countdown, "an invitation still unanswered keeps its quiet countdown"
+
+
+@pytest.mark.parametrize("kind", ["default", "out_of_office"])
+def test_someone_elses_time_off_is_never_the_title(kind: EventKind) -> None:
+    colleague = Participant(email="colleague@example.com")
+    off = Event(
+        id="off", title="Colleague - Time Off", start=at(-60), end=at(120), organizer=colleague, kind=kind
+    )  # on a shared calendar: organized by them, the user not invited
+    assert not is_meeting(off)
+    assert running([off], at(0)) is None
+    assert coming([off.model_copy(update={"start": at(5)})], at(0)) is None
+
+
+def test_an_own_block_without_guests_counts() -> None:
+    mine = Event(id="prs", title="PRs", start=at(4), end=at(170), organizer=Participant(email="me@example.com"))
+    mine = mine.model_copy(update={"organized_by_user": True})
+    plain = Event(id="plain", title="Plain", start=at(-5), end=at(30))  # a connector that names no organizer
+    found = coming([mine], at(0))
+    assert found is not None
+    assert found.title == "PRs"
+    assert running([plain], at(0)) is not None
 
 
 def test_running_needs_an_aware_instant() -> None:

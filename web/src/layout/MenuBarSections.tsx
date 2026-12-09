@@ -260,7 +260,11 @@ function Page({ layout }: { layout: SectionsLayout }) {
         <div className="min-w-0">
           <MenuBarBoundary name={t("calendar.glance.title")}>
             {shownWidgets > 0 ? (
-              <GlanceSections ids={plugins ?? undefined} onOpen={() => postToHost({ type: "open", path: "/" })} />
+              <GlanceSections
+                ids={plugins ?? undefined}
+                onOpen={() => postToHost({ type: "open", path: "/" })}
+                onDetail={(path) => postToHost({ type: "open", path })}
+              />
             ) : (
               <WidgetsReason widgets={widgets} ids={plugins ?? []} />
             )}

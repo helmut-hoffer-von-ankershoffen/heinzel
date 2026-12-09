@@ -20,6 +20,8 @@ export type SummaryEvent = {
   all_day?: boolean;
   conference_url?: string | null;
   location?: string | null;
+  /** Where it is as one short line, from hz's one formatter (the Mac's countdown shows the same). */
+  where?: string | null;
   organizer?: { name?: string | null; email?: string | null } | null;
   attendees?: unknown[] | null;
 };
@@ -98,6 +100,19 @@ function Then({ after, now, zone }: { after: SummaryEvent; now: number; zone?: s
   );
 }
 
+/** Where a meeting is, one line cut to the card's width; the full location in the tooltip and for screen readers. */
+function Place({ event }: { event: SummaryEvent }) {
+  const line = event.where ?? event.location;
+  if (!line) return null;
+  const full = event.location || line;
+  return (
+    <p className="truncate text-[13px]" title={full}>
+      <span className="sr-only">Location: {full}</span>
+      <span aria-hidden="true">{line}</span>
+    </p>
+  );
+}
+
 function details(event: SummaryEvent): string[] {
   const count = event.attendees?.length ?? 0;
   const who = event.organizer?.name?.trim();
@@ -149,7 +164,7 @@ export function CalendarSummary({
               <time dateTime={active.end}>{clock(active.end)}</time>
               {details(active).map((part) => ` · ${part}`)}
             </p>
-            {active.location && <p className="text-[13px] break-words">{active.location}</p>}
+            <Place event={active} />
           </>
         ) : (
           <>
@@ -173,7 +188,7 @@ export function CalendarSummary({
               <time dateTime={upcoming.end}>{clock(upcoming.end)}</time>
               {details(upcoming).map((part) => ` · ${part}`)}
             </p>
-            {upcoming.location && <p className="text-[13px] break-words">{upcoming.location}</p>}
+            <Place event={upcoming} />
           </>
         ) : (
           <p>None through tomorrow</p>

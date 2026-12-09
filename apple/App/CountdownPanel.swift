@@ -268,9 +268,16 @@ final class CountdownModel {
     /// The meeting running now, as hz's last read named it.
     private(set) var running: AttentionRunning?
 
+    /// The meeting that starts next, as hz's last read named it.
+    private(set) var coming: AttentionRunning?
+
     /// Beside the menu bar icon: the countdown while its window is put away, else the time left in the meeting
-    /// running now, for its whole length.
-    var menuBarText: String? { away ? presentation?.countdown : running?.timeLeft(at: now) }
+    /// running now, for its whole length, else the time until the next one. hz names only real meetings for both: no
+    /// all-day or day-long block, nobody else's entry, nothing declined, tentative or free.
+    var menuBarText: String? {
+        if away { return presentation?.countdown }
+        return running?.timeLeft(at: now) ?? coming?.timeUntil(at: now)
+    }
 
     /// The large menu bar window's countdown row ("Planning starts in 12:34") while the window is put away.
     var menuBarLine: String? { away ? presentation?.line : nil }
@@ -539,10 +546,12 @@ final class CountdownModel {
         switch await connection.client.read(token: connection.token, workspaceID: connection.workspaceID) {
         case .received(let response):
             running = response.running
+            coming = response.coming
             apply(response.object)
             await refreshLook()
         case .off, .rejected:
             running = nil
+            coming = nil
             apply(nil)
         case .unavailable: break
         }
@@ -948,7 +957,19 @@ struct CountdownView: View {
             .fixedSize()
         let headline = Text("\(Text(model.look?.name ?? object.speaker.name).bold()) · \(shown.headline)")
             .font(.system(size: 13.5))
-        let detail = Text(shown.detail).font(.system(size: 12)).foregroundStyle(palette.sub)
+        let detail = VStack(alignment: form == .centre ? .center : .leading, spacing: 1) {
+            Text(shown.detail).font(.system(size: 12)).foregroundStyle(palette.sub)
+            if let place = shown.place {
+                // One line cut at the panel's width; the whole location in the tooltip and for VoiceOver.
+                Text(place)
+                    .font(.system(size: 12))
+                    .foregroundStyle(palette.sub)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .help(shown.placeFull ?? place)
+                    .accessibilityLabel("Location: \(shown.placeFull ?? place)")
+            }
+        }
         switch form {
         case .done:
             HStack(spacing: 8) {

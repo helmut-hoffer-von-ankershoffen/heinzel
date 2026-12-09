@@ -1873,3 +1873,53 @@ def test_duplicate_distribution_identity_and_blank_record_are_refused(tmp_path):
     (other / "METADATA").write_text("Name: Same_Package\n")
     with pytest.raises(harness.StepFailed, match="duplicate installed distribution identity"):
         harness.installed_distribution_names(tmp_path)
+
+
+def test_acceptance_fails_a_widget_whose_page_exists_without_an_open_button_or_with_a_dangling_one() -> None:
+    """Bead mkzdb: every installed widget whose module has a page opens it; no Open button goes nowhere."""
+    navigation = [
+        {"module": "weather", "sidebar": {"kind": "navigate", "path": "/plugins/weather/forecast"}},
+        {"module": "clock", "sidebar": {"kind": "navigate", "path": "/?panel=clock:world-clock"}},
+    ]
+    views = [
+        {"id": "weather:forecast", "module": "weather", "slot": "page", "route": "/plugins/weather/forecast"},
+        {"id": "clock:world-clock", "module": "clock", "slot": "panel", "route": None},
+    ]
+    good = [
+        {"id": "weather:weather-today", "module": "weather", "detail": {"path": "/plugins/weather/forecast"}},
+        {"id": "clock:zones", "module": "clock", "detail": {"path": "/?panel=clock:world-clock"}},
+        {"id": "resource:machine", "module": "resource", "detail": {"path": "/doctor"}},
+        {"id": "example:sample", "module": "example", "detail": None},
+    ]
+    assert harness.widget_detail_problems(good, navigation, views) == []
+    bad = [
+        {"id": "weather:weather-today", "module": "weather", "detail": None},
+        {"id": "clock:zones", "module": "clock", "detail": {"path": "/?panel=clock:gone"}},
+        {"id": "issues:today", "module": "issues", "detail": {"path": "/plugins/issues/gone"}},
+    ]
+    problems = harness.widget_detail_problems(bad, navigation, views)
+    assert len(problems) == 3
+    assert "weather:weather-today: its module has a page, but the card has no Open button" in problems
+
+
+def test_a_published_core_without_detail_pages_is_not_held_to_the_rule() -> None:
+    """Run 48254553024: the public cases serve 0.9.78, whose listing has no `detail`; only a Core that names it is."""
+    old = [{"id": "weather:weather-today", "module": "weather", "kind": "widget"}]
+    assert not harness.names_details(old)
+    assert harness.names_details([{**old[0], "detail": None}])
+
+    class Session:
+        def http(self, path):
+            answers = {
+                "/api/system/ui/list": old,
+                "/api/system/ui/navigation": [
+                    {"module": "weather", "sidebar": {"kind": "navigate", "path": "/plugins/weather/forecast"}}
+                ],
+                "/api/system/ui/views": [],
+            }
+            return 200, json.dumps(answers[path]).encode()
+
+    assert harness.verify_widget_details(Session()) == {"skipped": "this Core names no detail pages in its listing"}
+    old[0]["detail"] = None
+    with pytest.raises(harness.StepFailed, match="its module has a page, but the card has no Open button"):
+        harness.verify_widget_details(Session())

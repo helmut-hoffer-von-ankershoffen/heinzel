@@ -1553,7 +1553,7 @@ Module `org`. Read-only. Result: `Profile {handle: string \| null, role: string 
 
 Show the meeting you are in now and your next one, from your selected calendars (all by default).
 
-Module `org`. Read-only. Result: `Agenda {now: string, timezone: string \| null, current: Event \| null, next: Event \| null, calendar: string \| null, problem: string \| null, fix: string \| null, writable: boolean \| null, web_label: string \| null, web_today: string \| null}`.
+Module `org`. Read-only. Result: `Agenda {now: string, timezone: string \| null, current: Event \| null, next: Event \| null, current_where: string \| null, next_where: string \| null, calendar: string \| null, problem: string \| null, fix: string \| null, writable: boolean \| null, web_label: string \| null, web_today: string \| null}`.
 
 ```json
 {
@@ -4368,7 +4368,7 @@ Module `system.ui`. Read-only. Result: `list[NavEntry] {id: string, module: stri
 
 List every contribution to the web app, where it may show and whether it does; nothing runs.
 
-Module `system.ui`. Read-only. Result: `list[ContributionInfo] {id: string, module: string, kind: 'status' \| 'action' \| 'widget', title: string, slots: dict[string, boolean], defaults: dict[string, boolean], replaces: list[string]}`.
+Module `system.ui`. Read-only. Result: `list[ContributionInfo] {id: string, module: string, kind: 'status' \| 'action' \| 'widget', title: string, slots: dict[string, boolean], defaults: dict[string, boolean], replaces: list[string], detail: Navigate \| null}`.
 
 ```json
 {
@@ -4382,7 +4382,7 @@ Module `system.ui`. Read-only. Result: `list[ContributionInfo] {id: string, modu
 
 Show a contribution in a slot of the web app, such as the clock in the sidebar.
 
-Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, module: string, kind: 'status' \| 'action' \| 'widget', title: string, slots: dict[string, boolean], defaults: dict[string, boolean], replaces: list[string]}`.
+Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, module: string, kind: 'status' \| 'action' \| 'widget', title: string, slots: dict[string, boolean], defaults: dict[string, boolean], replaces: list[string], detail: Navigate \| null}`.
 
 ```json
 {
@@ -4418,7 +4418,7 @@ Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, 
 
 Hide a contribution from a slot of the web app, such as the clock from the footer.
 
-Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, module: string, kind: 'status' \| 'action' \| 'widget', title: string, slots: dict[string, boolean], defaults: dict[string, boolean], replaces: list[string]}`.
+Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, module: string, kind: 'status' \| 'action' \| 'widget', title: string, slots: dict[string, boolean], defaults: dict[string, boolean], replaces: list[string], detail: Navigate \| null}`.
 
 ```json
 {
@@ -4454,7 +4454,7 @@ Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, 
 
 Choose which view a Today card with several views shows; the web app remembers it the same way.
 
-Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, module: string, kind: 'status' \| 'action' \| 'widget', title: string, slots: dict[string, boolean], defaults: dict[string, boolean], replaces: list[string]}`.
+Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, module: string, kind: 'status' \| 'action' \| 'widget', title: string, slots: dict[string, boolean], defaults: dict[string, boolean], replaces: list[string], detail: Navigate \| null}`.
 
 ```json
 {
@@ -4483,7 +4483,7 @@ Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, 
 
 Bring back every contribution you hid from a slot, such as the widgets hidden from Today.
 
-Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, module: string, kind: 'status' \| 'action' \| 'widget', title: string, slots: dict[string, boolean], defaults: dict[string, boolean], replaces: list[string]}`.
+Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, module: string, kind: 'status' \| 'action' \| 'widget', title: string, slots: dict[string, boolean], defaults: dict[string, boolean], replaces: list[string], detail: Navigate \| null}`.
 
 ```json
 {

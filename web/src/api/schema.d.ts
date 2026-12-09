@@ -5848,12 +5848,22 @@ export interface components {
             /** @description The event in progress now, not all-day and not cancelled; the one that started last if several overlap; none if you are free. */
             current?: components["schemas"]["Event"] | null;
             /**
+             * Current Where
+             * @description Where `current` is as one short line, as the Mac's countdown shows it: the room nearest you, "+N" for other rooms, or the video service when it has no room; none when neither is known.
+             */
+            current_where?: string | null;
+            /**
              * Fix
              * @description The command that connects a calendar when none is; none otherwise (`problem` says what to do).
              */
             fix?: string | null;
             /** @description The first event starting after now, not all-day and not cancelled, until the end of tomorrow; none if there is none. */
             next?: components["schemas"]["Event"] | null;
+            /**
+             * Next Where
+             * @description Where `next` is as one short line, as `current_where` says it; none when unknown.
+             */
+            next_where?: string | null;
             /**
              * Now
              * Format: date-time
@@ -6638,6 +6648,12 @@ export interface components {
              */
             end: string;
             /**
+             * Free
+             * @description Whether the entry shows as free and blocks no time (Google's `transparent`); false when the vendor doesn't say. A free entry is never a meeting.
+             * @default false
+             */
+            free: boolean;
+            /**
              * Id
              * @description Identifier of this occurrence in the adapter's notation.
              */
@@ -6690,6 +6706,11 @@ export interface components {
              * @default confirmed
              */
             status: string;
+            /**
+             * Timezone
+             * @description The IANA zone the entry's own times are set in (Google's `start.timeZone`); none when the vendor doesn't say. An entry from 00:00 to 00:00 one or more days later in it is all-day.
+             */
+            timezone?: string | null;
             /**
              * Title
              * @description Title (summary) of the event.
@@ -8679,6 +8700,8 @@ export interface components {
             defaults: {
                 [key: string]: boolean;
             };
+            /** @description A widget's detail page, which its card's Open button goes to; none: no Open button. */
+            detail?: components["schemas"]["Navigate"] | null;
             /**
              * Id
              * @description `<module>:<name>`, e.g. `clock:primary-zone`.
@@ -9803,6 +9826,12 @@ export interface components {
              */
             end: string;
             /**
+             * Free
+             * @description Whether the entry shows as free and blocks no time (Google's `transparent`); false when the vendor doesn't say. A free entry is never a meeting.
+             * @default false
+             */
+            free: boolean;
+            /**
              * Id
              * @description Identifier of this occurrence in the adapter's notation.
              */
@@ -9855,6 +9884,11 @@ export interface components {
              * @default confirmed
              */
             status: string;
+            /**
+             * Timezone
+             * @description The IANA zone the entry's own times are set in (Google's `start.timeZone`); none when the vendor doesn't say. An entry from 00:00 to 00:00 one or more days later in it is all-day.
+             */
+            timezone?: string | null;
             /**
              * Title
              * @description Title (summary) of the event.
