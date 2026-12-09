@@ -41,8 +41,7 @@ export function createSelfHeal({
           timeout: HEAL_TIMEOUT_MS,
           shell: false,
           windowsHide: true,
-          // No bytecode writes: an update may be removing the tool's lib while the child imports.
-          env: { ...process.env, HZ_CALLER: "desktop-self-heal", HZ_UPDATE_CHECK: "false", PYTHONDONTWRITEBYTECODE: "1" },
+          env: { ...process.env, HZ_CALLER: "desktop-self-heal", HZ_UPDATE_CHECK: "false" },
         }, (error, stdout) => {
           running = false;
           let outcome = null;

@@ -63,7 +63,7 @@ def test_it_waits_for_the_server_then_runs_on_its_interval_until_stopped():
             done.set()
         return 0
 
-    watcher = SelfHealWatcher(lambda: ["hz", "heal"], started.is_set, interval=0.01, run=run)
+    watcher = SelfHealWatcher(lambda: ["hz", "heal"], started.is_set, interval=0.01, first_delay=0.01, run=run)
     watcher.start()
     assert not done.wait(scaled(0.2))
     assert ran == []  # nothing before the server answers
@@ -95,7 +95,21 @@ def test_once_reports_the_exit_code_and_survives_a_child_that_fails():
     assert SelfHealWatcher(lambda: ["hz"], lambda: True, run=broken).once() is None
 
 
-def test_the_child_runs_without_an_update_check_or_bytecode_writes(monkeypatch):
+def test_a_server_that_stops_within_the_first_delay_never_starts_a_child():
+    """A start is often an update's relaunch or recovery: a look at once ran repairs against that change."""
+    ran = []
+    watcher = SelfHealWatcher(lambda: ["hz"], lambda: True, run=lambda command: ran.append(command) or 0)
+    assert watcher.first_delay == _self_heal.FIRST_DELAY_SECONDS >= 30  # past a relaunch and its 15 s settle
+    watcher.start()
+    assert watcher._thread is not None
+    watcher._thread.join(scaled(0.3))
+    watcher.stop()
+    watcher._thread.join(scaled(5))
+    assert not watcher._thread.is_alive()
+    assert ran == []
+
+
+def test_the_child_runs_without_an_update_check(monkeypatch):
     seen = {}
 
     def run(command, *, timeout, env):
@@ -105,5 +119,4 @@ def test_the_child_runs_without_an_update_check_or_bytecode_writes(monkeypatch):
     monkeypatch.setattr(_self_heal.SYSTEM_RUNNER, "run", run)
     assert _self_heal._run(["hz"]) == 0
     assert seen["env"]["HZ_UPDATE_CHECK"] == "false"
-    assert seen["env"]["PYTHONDONTWRITEBYTECODE"] == "1"  # an update may be removing the tool's lib right now
     assert seen["timeout"] == _self_heal.HEAL_TIMEOUT_SECONDS

@@ -21,6 +21,11 @@ from heinzel.kernel._logging import log_event
 log = logging.getLogger(__name__)
 
 INTERVAL_SECONDS = 300.0
+FIRST_DELAY_SECONDS = 60.0
+"""The first look waits this long after the server answers. A start is often part of a lifecycle change still
+finishing: an update's relaunch, its recovery, a restart. A watcher that looked at once ran its repairs against that
+change (its 15 s settle was too short on a loaded runner), and a server killed within this time leaves no child behind
+(the 0.9.78 candidate's and #1136's supervised e2e lanes). The Mac app waits 30 s for the service it owns."""
 HEAL_TIMEOUT_SECONDS = 900.0
 """A repair may wait for a tick after sleep (3 minutes) and restart both services."""
 HEAL = ("system", "doctor", "heal")
@@ -50,19 +55,13 @@ def heal_command(kernel: object) -> list[str] | None:
     return installed_hz(installation) if isinstance(installation, Installation) else None
 
 
-QUIET_ENVIRONMENT = {"HZ_UPDATE_CHECK": "false", "PYTHONDONTWRITEBYTECODE": "1"}
-"""The child neither checks for updates nor writes bytecode into the tool: it starts while `uv tool install --force`
-may be replacing that tool, and a `__pycache__` it created mid-removal made uv fail with "Directory not empty" (the
-0.9.78 candidate's supervised e2e lane)."""
-
-
 def _run(command: Sequence[str]) -> int:
-    env = subprocess_environment() | QUIET_ENVIRONMENT | {"HZ_CALLER": "web-self-heal"}
+    env = subprocess_environment() | {"HZ_UPDATE_CHECK": "false", "HZ_CALLER": "web-self-heal"}
     return SYSTEM_RUNNER.run(command, timeout=HEAL_TIMEOUT_SECONDS, env=env).returncode
 
 
 class SelfHealWatcher:
-    """Runs the background repair once the server has started, then every `interval` seconds, until stopped."""
+    """Runs the background repair `first_delay` seconds after the server started, then every `interval` seconds."""
 
     def __init__(
         self,
@@ -70,10 +69,12 @@ class SelfHealWatcher:
         started: Callable[[], bool],
         *,
         interval: float = INTERVAL_SECONDS,
+        first_delay: float = FIRST_DELAY_SECONDS,
         run: Callable[[Sequence[str]], int] = _run,
     ) -> None:
         """`command` names the installed hz's heal (None: nothing to watch); `started` says the server answers."""
         self.command, self.started, self.interval, self.run = command, started, interval, run
+        self.first_delay = first_delay
         self._stop = Event()
         self._thread: Thread | None = None
 
@@ -92,6 +93,8 @@ class SelfHealWatcher:
         while not self.started():
             if self._stop.wait(0.5):
                 return
+        if self._stop.wait(self.first_delay):
+            return
         while not self._stop.is_set():
             self.once()
             if self._stop.wait(self.interval):
