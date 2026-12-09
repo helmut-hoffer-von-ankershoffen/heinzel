@@ -43,7 +43,7 @@ import { ICONS, StatusItems, useEffectRunner } from "@/components/Contributions"
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { contributionIsActive, contributionPath } from "@/lib/navigation";
-import { placePopover } from "@/lib/placement";
+import { placePopover, popoverHeight } from "@/lib/placement";
 import { cn } from "@/lib/utils";
 import { ViewSlot } from "@/plugins/Views";
 import { InstallApp } from "@/pwa/InstallApp";
@@ -198,8 +198,12 @@ function Full({ drawer, titlebar, onToggle, onSearch, onNotifications }: Omit<Pr
         {!titlebar && !brand && toggleButton}
       </div>
       {titlebar && brand && <div className={cn(HAIRLINE_BELOW, "h-12")}>{brand}</div>}
-      {/* Sized by its links first (basis auto), so the audio stage below takes only the room they leave. */}
-      <nav aria-label={t("nav.label")} className="mt-2 min-h-0 flex-[1_1_auto] overflow-y-auto">
+      {/* Sized by its links first (basis auto), so the audio stage below takes only the room they leave. Positioned, so
+          its hidden live regions scroll and clip with it instead of overflowing the drawer; it never chains a scroll. */}
+      <nav
+        aria-label={t("nav.label")}
+        className="relative mt-2 min-h-0 flex-[1_1_auto] overflow-y-auto overscroll-contain"
+      >
         <ul className={NAV_LIST}>
           {listedSections.map((section) => (
             <li key={section.label}>
@@ -371,7 +375,10 @@ function Rail({ titlebar, onToggle, onSearch, onNotifications }: Omit<Props, "co
           <Search aria-hidden />
         </button>
       </div>
-      <nav aria-label={t("nav.label")} className={cn(RAIL_LIST, "min-h-0 flex-1 overflow-y-auto py-2")}>
+      <nav
+        aria-label={t("nav.label")}
+        className={cn(RAIL_LIST, "relative min-h-0 flex-1 overflow-y-auto overscroll-contain py-2")}
+      >
         {railItems(visibleSections(sections, expert.data)).map((item) => (
           <NavLink key={item.to} to={item.to} end className={railLink} aria-label={t(item.label)} title={t(item.label)}>
             <item.icon aria-hidden />
@@ -490,10 +497,12 @@ function Footer({ compact = false, closeNavigation }: { compact?: boolean; close
     if (!anchor || !pane) return;
     const place = () => {
       const box = pane.getBoundingClientRect();
-      const maxHeight = Math.max(1, viewportBounds().height - 16);
+      const target = anchor.getBoundingClientRect();
+      // Above the account row it gets only the room above the row, and scrolls within it: never over its own trigger.
+      const maxHeight = compact ? Math.max(1, viewportBounds().height - 16) : popoverHeight(target);
       setAt({
         ...placePopover(
-          anchor.getBoundingClientRect(),
+          target,
           { width: box.width, height: Math.min(box.height, maxHeight) },
           compact ? "right" : "above",
         ),
@@ -548,7 +557,7 @@ function Footer({ compact = false, closeNavigation }: { compact?: boolean; close
             ref={menu}
             role="menu"
             style={at ?? { left: 0, top: 0, visibility: "hidden" }}
-            className="viewport-popover fixed z-(--layer-popover) w-64 max-w-[calc(var(--hz-viewport-width,100vw)-1rem)] overflow-y-auto rounded-xl border border-border bg-popover p-1.5 shadow-xl"
+            className="viewport-popover fixed z-(--layer-popover) w-64 max-w-[calc(var(--hz-viewport-width,100vw)-1rem)] overflow-y-auto overscroll-contain rounded-xl border border-border bg-popover p-1.5 shadow-xl"
           >
             {me?.email && <p className="truncate px-2.5 pt-1 pb-1.5 text-ui-sm text-muted-foreground">{me.email}</p>}
             <MenuLink to="?settings=" icon={Settings} onSelect={close} shortcut="⌘,">

@@ -609,6 +609,15 @@ html[data-sidebar-resizing] :is(iframe, canvas, .xterm) {
   padding-top: var(--hz-viewport-safe-top);
   padding-bottom: var(--hz-viewport-safe-bottom);
   padding-left: var(--hz-viewport-safe-left);
+  /* The drawer never scrolls itself: its navigation list does, the account row stays pinned. A modal dialog scrolls
+     by default, and a swipe or a focus could shift the whole drawer up, leaving an empty band below the account row. */
+  overflow: clip;
+  overscroll-behavior: contain;
+}
+/* One scroller on a phone: the bookmark tree grows inside the drawer's list instead of trapping a swipe in its own box. */
+.mobile-navigation nav [role="tree"] {
+  max-height: none;
+  overflow: visible;
 }
 .mobile-navigation[data-inline] {
   /* Over the top bar, under the docked card and then the popovers. */
