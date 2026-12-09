@@ -45,6 +45,7 @@ from heinzel.services.core._attention import (
     State,
     alerts,
     anchor,
+    coming,
     ending,
     plan,
     running,
@@ -210,7 +211,9 @@ def serve_read(source: Source, writes: Writes | None = None, speaker: Speaker | 
     found = source()
     with _records(now) as (records, folder):
         item = _current(found, records, folder, now, writes or Writes(), speaker)[0]
-    return AttentionRead(object=item, running=None if found.provider is None else running(found.events, now))
+    if found.provider is None:
+        return AttentionRead(object=item)
+    return AttentionRead(object=item, running=running(found.events, now), coming=coming(found.events, now))
 
 
 def push_due(

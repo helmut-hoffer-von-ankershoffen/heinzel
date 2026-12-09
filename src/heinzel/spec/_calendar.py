@@ -242,6 +242,11 @@ class Event(BaseModel):
         description="The name of that color or of the label it stands for, one line of at most 100 characters; none "
         "without one.",
     )
+    free: bool = Field(
+        default=False,
+        description="Whether the entry shows as free and blocks no time (Google's `transparent`); false when the "
+        "vendor doesn't say. A free entry is never a meeting.",
+    )
 
     if TYPE_CHECKING:
         # What a connector passes: `attendees` takes any sequence of `Participant`s (contract 1) or `Invitee`s, which
@@ -271,6 +276,7 @@ class Event(BaseModel):
             working_location: WorkingLocation | None = None,
             color: str | None = None,
             color_label: str | None = None,
+            free: bool = False,
         ) -> None: ...
 
     @field_validator("color", mode="before")

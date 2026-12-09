@@ -39,6 +39,7 @@ from heinzel.kernel import (
     link_problem,
 )
 from heinzel.modules.org._discovery import local_timezone
+from heinzel.services.core._attention import is_meeting
 
 CALENDAR = Requirement.parse("calendar:read")
 CALENDAR_WRITE = Requirement.parse("calendar:write")
@@ -374,15 +375,7 @@ def read_agenda(calendar: Calendar, bindings: Bindings, now: datetime, choice: C
             writable=writable,
         )
     instant = now.astimezone(UTC)
-    meetings = [
-        e
-        for e in events
-        if not e.all_day
-        and e.kind in {"default", "from_gmail"}
-        and e.status.casefold() not in {"cancelled", "canceled"}
-        and e.response != "declined"
-        and e.start.astimezone(UTC) < e.end.astimezone(UTC)
-    ]
+    meetings = [e for e in events if is_meeting(e)]
     running = [e for e in meetings if e.start.astimezone(UTC) <= instant < e.end.astimezone(UTC)]
     upcoming = [e for e in meetings if e.start.astimezone(UTC) > instant]
     web = read_web(calendar, [now.date()])

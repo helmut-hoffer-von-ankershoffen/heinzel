@@ -43,7 +43,7 @@ class Current(_Record):
 
 
 class Running(_Record):
-    """The meeting running now, for the time left in it beside the Mac's menu bar icon."""
+    """A meeting and its span, for the time left in it or until it beside the Mac's menu bar icon."""
 
     title: str = Field(description="Its title.")
     start: int = Field(description="When it began, in epoch seconds.")
@@ -52,6 +52,9 @@ class Running(_Record):
 
 COUNTED_KINDS = frozenset({"default", "from_gmail"})
 """Event kinds that are meetings; focus time, out of office, working location, tasks and birthdays are not."""
+
+DAY = timedelta(days=1)
+"""An entry this long or longer is a day block (time off, a hackathon week), never a meeting."""
 
 
 class Next(_Record):
@@ -137,6 +140,9 @@ class AttentionRead(BaseModel):
     running: Running | None = Field(
         default=None, description="The meeting running now, the one that ends first; null between meetings."
     )
+    coming: Running | None = Field(
+        default=None, description="The meeting that starts next within the read window; null if none does."
+    )
 
 
 class CountdownAlert(_Record):
@@ -214,24 +220,38 @@ def plan(
 def running(events: list[Event], now: datetime) -> Running | None:
     """The real meeting running at an aware instant that ends first, or None.
 
-    All-day, declined and cancelled events don't count, nor does an event whose kind is not a meeting. An event
-    without a kind is an ordinary one.
+    Only an event that `titled` keeps counts: never an all-day or day-long block, someone else's entry, an invitation
+    not accepted, one shown as free, or a kind that is not a meeting.
 
     Raises:
         ValueError: If now is not timezone-aware.
     """
-    if now.tzinfo is None or now.utcoffset() is None:
-        msg = "now must have a timezone"
-        raise ValueError(msg)
-    found = [
-        event
-        for event in _meetings(events)
-        if event.start <= now < event.end and str(getattr(event, "kind", None) or "default") in COUNTED_KINDS
-    ]
+    _aware(now)
+    found = [event for event in events if titled(event) and event.start <= now < event.end]
     if not found:
         return None
     event = min(found, key=lambda event: (event.end, event.start, event.id))
     return Running(title=_title(event), start=int(event.start.timestamp()), end=int(event.end.timestamp()))
+
+
+def coming(events: list[Event], now: datetime) -> Running | None:
+    """The real meeting that starts next after an aware instant, by the same rule as `running`, or None.
+
+    Raises:
+        ValueError: If now is not timezone-aware.
+    """
+    _aware(now)
+    found = [event for event in events if titled(event) and event.start > now]
+    if not found:
+        return None
+    event = min(found, key=lambda event: (event.start, event.end, event.id))
+    return Running(title=_title(event), start=int(event.start.timestamp()), end=int(event.end.timestamp()))
+
+
+def _aware(now: datetime) -> None:
+    if now.tzinfo is None or now.utcoffset() is None:
+        msg = "now must have a timezone"
+        raise ValueError(msg)
 
 
 def upcoming(events: list[Event], now: datetime, key: str, *, provider: str = "") -> Event | None:
@@ -353,17 +373,36 @@ def _spoken(item: Object, offset: int) -> str:
     }[offset]
 
 
-def _meetings(events: list[Event]) -> list[Event]:
-    kept = [
-        event
-        for event in events
-        if not event.all_day
-        and event.kind in {"default", "from_gmail"}
+def is_meeting(event: Event) -> bool:
+    """Whether an event is a meeting the countdown, the agenda and the meeting cards count.
+
+    Not an all-day entry or one that lasts a whole day or longer (a 00:00 to 00:00 block), not a kind that is no
+    meeting, not cancelled or declined, not shown as free, and not someone else's entry the user isn't invited to (an
+    organizer who is not the user, and no answer of the user's: a colleague's shared calendar or a synced block).
+    """
+    span = event.end - event.start
+    foreign = event.response is None and not event.organized_by_user and event.organizer is not None
+    return (
+        not event.all_day
+        and event.kind in COUNTED_KINDS
         and event.status.casefold() not in {"cancelled", "canceled"}
         and event.response != "declined"
-        and event.start < event.end
-    ]
-    return sorted(kept, key=lambda event: (event.start, event.id))
+        and not event.free
+        and not foreign
+        and timedelta(0) < span < DAY
+    )
+
+
+def titled(event: Event) -> bool:
+    """Whether an event may be the Mac menu bar title's meeting: a meeting the user said yes to or holds himself.
+
+    `is_meeting`, and neither tentative nor still unanswered.
+    """
+    return is_meeting(event) and event.response not in {"tentative", "pending"}
+
+
+def _meetings(events: list[Event]) -> list[Event]:
+    return sorted((event for event in events if is_meeting(event)), key=lambda event: (event.start, event.id))
 
 
 def _follows(first: Event, second: Event) -> bool:
