@@ -16483,6 +16483,18 @@ export interface components {
              */
             account: string;
             /**
+             * Configure
+             * @description What the person must change on the vendor's side that no sign-in can, such as an app's redirect address; empty if nothing.
+             * @default
+             */
+            configure: string;
+            /**
+             * Configure Url
+             * @description The vendor's https page where `configure` is done; empty if there is none.
+             * @default
+             */
+            configure_url: string;
+            /**
              * Grants
              * @description Every declared grant and its state.
              */

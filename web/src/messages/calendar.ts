@@ -238,6 +238,11 @@ export const calendar = {
   "signIn.googleSelectHint":
     "Heinzel can’t see all the permissions you previously approved in Google. Select any optional permissions you want to keep.",
   "signIn.permissions": "Permissions for {title}",
+  "signIn.missingTitle": "{title} needs more permission",
+  "signIn.missingHint": "What you use now needs these, and {title} has not allowed them yet:",
+  "signIn.allowMissing": "Allow in {title}",
+  "signIn.configureTitle": "Change this in {title} first",
+  "signIn.configureLink": "Open {title}’s settings",
   "signIn.accessLoading": "Loading sign-in options…",
   "signIn.accessFailed": "Could not load sign-in options.",
   "signIn.couldNotStart": "The sign-in to {title} could not start. Try again.",

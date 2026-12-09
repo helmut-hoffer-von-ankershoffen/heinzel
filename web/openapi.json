@@ -19629,6 +19629,18 @@
             "title": "Account",
             "type": "string"
           },
+          "configure": {
+            "default": "",
+            "description": "What the person must change on the vendor's side that no sign-in can, such as an app's redirect address; empty if nothing.",
+            "title": "Configure",
+            "type": "string"
+          },
+          "configure_url": {
+            "default": "",
+            "description": "The vendor's https page where `configure` is done; empty if there is none.",
+            "title": "Configure Url",
+            "type": "string"
+          },
           "grants": {
             "description": "Every declared grant and its state.",
             "items": {

@@ -76,6 +76,8 @@ def test_a_grant_explains_itself_in_one_clean_line_and_orders_its_modes():
 def test_a_consent_page_is_one_https_address(url):
     with pytest.raises(ValidationError, match="one https address"):
         SignInProgress(url=url, finish_on="host")
+    with pytest.raises(ValidationError, match="one https address"):
+        SignInStatus(signed_in=True, configure="Add the redirect address.", configure_url=url)
 
 
 def test_a_consent_page_keeps_its_query_and_a_code_is_cleaned():
@@ -92,3 +94,16 @@ def test_an_outcome_says_what_happened_in_one_line():
 def test_a_status_keeps_its_words_short():
     status = SignInStatus(signed_in=True, account="a\nb", problem="x" * 400)
     assert (status.account, len(status.problem), status.tool, status.live) == ("a b", 300, "ready", False)
+
+
+def test_what_only_the_vendor_can_change_is_one_clean_paragraph_with_its_page():
+    status = SignInStatus(
+        signed_in=True,
+        configure="Add the Redirect URL\nhttp://localhost:8749/auth/example\u202e " + "y" * 700,
+        configure_url=" https://apps.example/A0APP/oauth ",
+    )
+    assert status.configure.startswith("Add the Redirect URL http://localhost:8749/auth/example ")
+    assert "\u202e" not in status.configure
+    assert len(status.configure) == 600
+    assert status.configure_url == "https://apps.example/A0APP/oauth"
+    assert (SignInStatus(signed_in=None).configure, SignInStatus(signed_in=None).configure_url) == ("", "")
