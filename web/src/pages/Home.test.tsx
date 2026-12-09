@@ -258,7 +258,7 @@ describe("Home", () => {
     expect(within(card).getByRole("link", { name: "Open" })).toHaveAttribute("href", "/doctor");
   });
 
-  it("teases the unread notifications: a count, the latest few and the corner link to all of them", async () => {
+  it("teases the unread notifications: a count, the latest few and a link to all of them", async () => {
     const notice = (n: number) => ({
       id: `20261025T10000${n}000000Z-abc${n}`,
       kind: "failed",
