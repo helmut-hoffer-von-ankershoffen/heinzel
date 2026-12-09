@@ -2020,12 +2020,27 @@ def ci_contexts_paths(tmp_path_factory):
 
 @pytest.fixture(scope="module")
 def ci_selection(tmp_path_factory, ci_contexts_paths):
-    """Run the real selector once per distinct selector input in each worker."""
+    """Run the real selector once per distinct selector input in this session, shared by the xdist workers.
+
+    The workers of one session share their base directory's parent; a run alone keeps the answers in its own base.
+    Each answer is written whole (a rename), so a worker reads a complete one or runs the selector itself.
+    """
+    base = tmp_path_factory.getbasetemp()
+    shared = (base.parent if os.environ.get("PYTEST_XDIST_WORKER") else base) / "ci-selection-answers"
+    shared.mkdir(exist_ok=True)
 
     @cache
     def select(event: str, changed: str, *, release: bool) -> frozenset[str]:
+        key = hashlib.sha256(json.dumps([event, changed, release]).encode()).hexdigest()
+        answer = shared / key
+        if answer.is_file():
+            return frozenset(json.loads(answer.read_text(encoding="utf-8")))
         directory = tmp_path_factory.mktemp("ci-selection")
-        return frozenset(_changes_outputs(directory, ci_contexts_paths, event, changed, release=release))
+        found = _changes_outputs(directory, ci_contexts_paths, event, changed, release=release)
+        partial = directory / "answer.json"
+        partial.write_text(json.dumps(sorted(found)), encoding="utf-8")
+        partial.replace(answer)
+        return frozenset(found)
 
     return select
 
@@ -3846,15 +3861,18 @@ SELECTION_PATHS = [
 ]
 
 
-@pytest.mark.parametrize("plugins", ["True", "False"])
 @pytest.mark.parametrize("release", [False, True])
 @pytest.mark.parametrize("changed", SELECTION_PATHS)
 @pytest.mark.parametrize("event", ["pull_request", "push", "schedule", "workflow_dispatch"])
 @pytest.mark.timeout(10)
-def test_ci_ok_requires_only_jobs_the_selection_runs(ci_selection, event, changed, release, plugins):
-    """CI OK and the job conditions can never disagree: every job it requires is one this selection ran."""
-    run = _selection_run(ci_selection, event, changed, release=release, plugins=plugins)
-    assert run.returncode == 0, run.stderr + run.stdout
+def test_ci_ok_requires_only_jobs_the_selection_runs(ci_selection, event, changed, release):
+    """CI OK and the job conditions can never disagree: every job it requires is one this selection ran.
+
+    Both plugin plans in one case: they share the selector run, the expensive part.
+    """
+    for plugins in ("True", "False"):
+        run = _selection_run(ci_selection, event, changed, release=release, plugins=plugins)
+        assert run.returncode == 0, f"plugins={plugins}: {run.stderr}{run.stdout}"
 
 
 @pytest.mark.parametrize(

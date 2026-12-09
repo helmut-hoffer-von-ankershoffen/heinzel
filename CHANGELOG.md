@@ -6,14 +6,38 @@ All notable changes to Heinzelmännchen, newest first. Versions follow [Semantic
 
 Fixes the menu bar calendar going blank, and now names why when it can't draw. Meetings load faster, widgets and calendar events open their own detail pages, and the daemon reloads itself after an update. Extending a meeting can tell the next meeting's organizer on Slack that you'll be late and move your calendar. Slack can be signed in and given new permissions from Settings. Also: full names in the CPU card, and steadier release CI.
 
+### ✨ Features
+
+- **web:** Widgets show whole names and open their detail page ([#1118](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1118), via [#1125](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1125), [#1132](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1132)) ([76a5375](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/76a53758426ff7c6408246e2482d7a9cf5f2fc50))
+- **system:** Repair the background services by themselves ([#1119](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1119), via [#1125](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1125), [#1132](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1132)) ([76a5375](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/76a53758426ff7c6408246e2482d7a9cf5f2fc50))
+- **web:** Calendar event details on click ([#1120](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1120), via [#1125](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1125), [#1132](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1132)) ([76a5375](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/76a53758426ff7c6408246e2482d7a9cf5f2fc50))
+- **web:** Grant a connector's missing permissions from its settings ([#1127](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1127), via [#1132](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1132)) ([76a5375](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/76a53758426ff7c6408246e2482d7a9cf5f2fc50))
+- **org:** On extend, tell the next meeting on Slack and move own ones ([#1131](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1131), via [#1132](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1132)) ([76a5375](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/76a53758426ff7c6408246e2482d7a9cf5f2fc50))
+
 ### 🐛 Bug fixes
 
-- 0.9.78 combine of 1125, 1126, 1127, 1128, 1129, 1130 and 1131 ([#1132](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1132)) ([76a5375](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/76a53758426ff7c6408246e2482d7a9cf5f2fc50))
+- **system:** Load the daemon on install, restart and update, verified ([#1117](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1117), via [#1125](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1125), [#1132](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1132)) ([76a5375](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/76a53758426ff7c6408246e2482d7a9cf5f2fc50))
+- **org:** Serve meetings from kept calendar reads, refresh behind ([#1121](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1121), via [#1125](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1125), [#1132](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1132)) ([76a5375](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/76a53758426ff7c6408246e2482d7a9cf5f2fc50))
+- **ci:** Size macOS budgets from p95, PR macOS jobs on native paths only ([#1128](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1128), via [#1132](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1132)) ([76a5375](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/76a53758426ff7c6408246e2482d7a9cf5f2fc50))
+- **web:** Activity legend shows whole names and no stray scrollbar ([#1129](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1129), via [#1132](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1132)) ([76a5375](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/76a53758426ff7c6408246e2482d7a9cf5f2fc50))
+- **web:** Name why the Mac menu bar page did not draw ([#1130](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1130), via [#1132](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1132)) ([76a5375](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/76a53758426ff7c6408246e2482d7a9cf5f2fc50))
 - **ci:** Let e2e steps outlast the 750 s macOS session budget ([#1134](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1134)) ([09f4776](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/09f477638e71dc7047b862fd473395804d8ee3fe))
+
+### 🧪 Testing
+
+- Wait on events, not clocks, in four flaky tests ([#1126](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1126), via [#1132](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1132)) ([76a5375](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/76a53758426ff7c6408246e2482d7a9cf5f2fc50))
+
+### 🏗️ Build and CI
+
+- Give the macOS-specific tests job room for its setup ([#1122](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1122), via [#1125](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1125), [#1132](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1132)) ([76a5375](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/76a53758426ff7c6408246e2482d7a9cf5f2fc50))
 
 ## [0.9.77](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/tag/v0.9.77) - 2026-12-08 16:35 UTC
 
 Fixes the blank menu bar calendar and widget column and finishes an interrupted web launcher change by itself. Adds working location and event colors to the calendar, remembers the audio choice across starts, and fixes the iOS Diagnostics title and the calendar's sticky day header.
+
+### ✨ Features
+
+- **org:** Working location and event colors in the calendar contract ([#1112](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1112), via [#1115](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1115)) ([2eb6dc5](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/2eb6dc5bd7bba6245c75fe33c9b8fd2f26357512))
 
 ### 🐛 Bug fixes
 
@@ -22,7 +46,12 @@ Fixes the blank menu bar calendar and widget column and finishes an interrupted 
 - **web:** Finish an interrupted web launcher change on start and update ([#1109](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1109)) ([667e2b1](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/667e2b1dc1da533bdccc2629b595d6001c213029))
 - **web:** Restore the last soundscape and system audio on Mac app start ([#1113](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1113)) ([b99e5de](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/b99e5de000fb0d6c33284e8e23338240acda9983))
 - Inset the iOS Diagnostics title row below the sheet grabber ([#1108](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1108)) ([d22e052](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d22e052df2d9f64d4282583a4093a5d16b8c7819))
-- 0.9.77 combine of 1108, 1110, 1111, 1112 and 1114 ([#1115](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1115)) ([2eb6dc5](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/2eb6dc5bd7bba6245c75fe33c9b8fd2f26357512))
+- **web:** Keep the calendar's sticky day header flush with the list top ([#1110](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1110), via [#1115](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1115)) ([2eb6dc5](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/2eb6dc5bd7bba6245c75fe33c9b8fd2f26357512))
+- **heads:** Never leave the Mac menu bar page column blank ([#1111](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1111), via [#1115](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1115)) ([2eb6dc5](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/2eb6dc5bd7bba6245c75fe33c9b8fd2f26357512))
+
+### 🏗️ Build and CI
+
+- **dx:** Build, install and launch Heinzel Dev with make mac-dev ([#1114](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1114), via [#1115](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1115)) ([2eb6dc5](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/2eb6dc5bd7bba6245c75fe33c9b8fd2f26357512))
 
 ## [0.9.76](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/tag/v0.9.76) - 2026-12-08 02:37 UTC
 
@@ -1924,11 +1953,17 @@ Update steps, audio fixes, title bar and logging; the desktop app on request; tr
 - **plugin:** Install a plugin's sibling plugins in one confirmed run ([#636](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/636)) ([d236e36](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d236e36a5875fe68c28b24844980a599219c97a4))
 - **kernel:** Let the tracker capability write issues ([#572](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/572)) ([545e1a7](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/545e1a72aa72f687420c40bea5ff717fec7aebb0))
 - **cli:** Ask for the desktop app and open it ([#621](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/621)) ([2cb38f1](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/2cb38f169483e2580c57f76bd996d28222c14091))
-- **web:** Update steps, audio fixes, title bar, logging (combine of 6) ([#632](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/632)) ([60023d8](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/60023d87757826d1c626f788096e4af51b702a23))
+- **web:** Show the update's real steps, one per plugin, in the dialog ([#619](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/619), via [#632](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/632)) ([60023d8](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/60023d87757826d1c626f788096e4af51b702a23))
+- **web:** Show a plugin install's steps and what it needs in the dialog ([#620](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/620), via [#632](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/632)) ([60023d8](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/60023d87757826d1c626f788096e4af51b702a23))
+- **web:** Integrated macOS title bar row in the desktop app ([#622](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/622), via [#632](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/632)) ([60023d8](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/60023d87757826d1c626f788096e4af51b702a23))
+- **kernel:** One structured logging standard (ADR 0138) ([#626](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/626), via [#632](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/632)) ([60023d8](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/60023d87757826d1c626f788096e4af51b702a23))
 
 ### 🐛 Bug fixes
 
-- **web:** Daemon restart, Updates copy and chart bars (combine of 2) ([#634](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/634)) ([d2b435e](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d2b435e1111d73632d1e6426c4b208443e52fc35))
+- **web:** Audio pane choices, visible aurora, theme colours ([#616](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/616), via [#632](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/632)) ([60023d8](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/60023d87757826d1c626f788096e4af51b702a23))
+- **web:** Offer shared audio only where the browser can share a tab ([#629](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/629), via [#632](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/632)) ([60023d8](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/60023d87757826d1c626f788096e4af51b702a23))
+- **web:** One-tap daemon restart and plain Updates pane copy ([#590](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/590), via [#634](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/634)) ([d2b435e](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d2b435e1111d73632d1e6426c4b208443e52fc35))
+- **web:** Do not outline chart bars in the line colour ([#617](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/617), via [#634](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/634)) ([d2b435e](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/d2b435e1111d73632d1e6426c4b208443e52fc35))
 - **cli:** Show progress and clear errors during hz app install ([#579](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/579)) ([57a5cd8](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/57a5cd81e71656a80c7856ce1d709457b233635b))
 
 ### 🧪 Testing
@@ -1945,10 +1980,13 @@ Hz app open and recovery, calendar meeting detail, audio pane with visible Auror
 
 - **cli:** Hz app open, and recover when the app was removed by hand ([#618](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/618)) ([69abb55](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/69abb5592d04afdd3c80e59f8f7748613b1b0c15))
 - **kernel:** One structured logging standard (ADR 0138) ([#626](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/626)) ([45e5cf2](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/45e5cf23b7cbdf917286e63034561c69600cb233))
-- **web:** Calendar detail, typed plugin input, sign-ins (combine of 4) ([#631](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/631)) ([ca9aea2](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/ca9aea2dc82be70d41b3cd27326cfb7ac0193139))
+- **web:** Calendar meeting detail and abort of stale refresh reads ([#588](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/588), via [#631](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/631)) ([ca9aea2](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/ca9aea2dc82be70d41b3cd27326cfb7ac0193139))
+- **web:** Plugin views send what the person types to their operation ([#591](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/591), via [#631](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/631)) ([ca9aea2](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/ca9aea2dc82be70d41b3cd27326cfb7ac0193139))
+- **system:** Run connector sign-ins in the app ([#580](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/580), via [#631](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/631)) ([ca9aea2](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/ca9aea2dc82be70d41b3cd27326cfb7ac0193139))
 
 ### 🐛 Bug fixes
 
+- **docs:** Make the three-Heinzel swarm the logo everywhere ([#573](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/573), via [#631](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/631)) ([ca9aea2](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/ca9aea2dc82be70d41b3cd27326cfb7ac0193139))
 - **heads:** Package the Heinzelmännchen icon in the desktop app ([#615](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/615)) ([9bcd271](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/9bcd271bab3ad1d270a9c68465f19f915a68d514))
 - **web:** Audio pane choices, visible aurora, theme colours ([#616](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/616)) ([1b8e3d2](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/1b8e3d282090ee81d95465087bcf96dee8e149dd))
 - **web:** Small UI fixes from the owner's list ([#624](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/624)) ([255d71a](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/commit/255d71ae2bd5cbaaef7825a598e4029520a4cf3a))
