@@ -293,7 +293,7 @@ function DayGroup({
   const relation = day.relation && t(`calendar.${day.relation}`);
   const listed = day.events.filter((item) => item.event.kind !== "working_location");
   // A working location is a marker in the header, once per place however many calendars list it; never a row.
-  const places = dayPlaces(day.events);
+  const places = dayPlaces(day.events, tz);
   const [editing, setEditing] = useState(false);
   const editor = useId();
   // Whole-day rows (and the middle days of multi-day events) stay pinned under the day header while the timed rows
