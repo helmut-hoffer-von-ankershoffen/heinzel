@@ -1,6 +1,8 @@
-"""What the processes Heinzel runs cost, by kind: Python, graphics and media, web content and other.
+"""What the processes Heinzel runs cost, by kind: Python, the Mac app, graphics and media, web content, tools, other.
 
-The hz Python processes, their children, the Heinzel Mac app and the WebKit processes that render its web view. A
+The hz Python processes, their children, the Heinzel Mac app and the WebKit processes that render its web view. Each
+family names its members (`ComputeMember`): what the process is in words, its parent and its CPU time, so "Other"
+holds only what is left over, never the app, WebKit networking or the tools hz starts. A
 WebKit process is counted only when the Heinzel app is responsible for it or is its parent, never Safari's or another
 app's. CPU time over a window is the difference to the oldest process table seen within that window; without one it is
 each process's average since it started, and the breakdown says it is estimated.
@@ -11,20 +13,35 @@ import ctypes
 import sys
 import time
 from collections import deque
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-Family = Literal["Python", "Graphics and media", "Web content", "Other"]
-FAMILIES: tuple[Family, ...] = ("Python", "Graphics and media", "Web content", "Other")
+Family = Literal["Python", "Mac app", "Graphics and media", "Web content", "Tools", "Other"]
+FAMILIES: tuple[Family, ...] = ("Python", "Mac app", "Graphics and media", "Web content", "Tools", "Other")
 APP_MARKER = ".app/Contents/MacOS/"
 APP_PREFIX = "Heinzel"
 """The Heinzel Mac app's bundle name starts with this (`Heinzelmaennchen.app`)."""
 WEBKIT = {
     "com.apple.WebKit.GPU": "Graphics and media",
     "com.apple.WebKit.WebContent": "Web content",
+    "com.apple.WebKit.Networking": "Web content",
 }
+"""The WebKit processes of the app's web view; networking loads the pages, so it counts with web content."""
+KNOWN = {
+    "com.apple.WebKit.GPU": "WebKit graphics",
+    "com.apple.WebKit.WebContent": "WebKit web content",
+    "com.apple.WebKit.Networking": "WebKit networking",
+    "gws": "Google Workspace CLI (gws)",
+    "node": "Node (node)",
+    "git": "Git (git)",
+    "uv": "uv (uv)",
+    "claude": "Claude Code (claude)",
+}
+"""Processes named in words; any other is named as the system names it."""
+MEMBERS = 12
+"""Members a family lists, the busiest first; the count says how many there are."""
 HISTORY = 64
 """Process tables kept: one a minute covers the hour window."""
 
@@ -43,14 +60,29 @@ class Row(BaseModel):
     responsible: int | None = None
 
 
+class ComputeMember(BaseModel):
+    """One process of a family: what it is in words, who started it, and its CPU time in the window."""
+
+    name: str = Field(description="What it is, e.g. `Heinzel app`, `WebKit networking` or `hz daemon`.")
+    process: str = Field(description="The process name as the system shows it, e.g. `com.apple.WebKit.Networking`.")
+    pid: int = Field(gt=0, description="The process id.")
+    parent: str | None = Field(default=None, description="Who started it or is responsible for it, in words.")
+    cpu_seconds: float = Field(ge=0, description="CPU time in the window, in seconds.")
+    cpu_percent: float = Field(ge=0, description="Percent of one core over the window.")
+    share: float = Field(ge=0, le=1, description="Fraction of all Heinzel's CPU time in the window, 0 to 1.")
+
+
 class ComputeFamily(BaseModel):
     """CPU time of one kind of process in the window."""
 
-    name: Family = Field(description="Python, Graphics and media, Web content or Other.")
+    name: Family = Field(description="Python, Mac app, Graphics and media, Web content, Tools or Other.")
     processes: int = Field(ge=0, description="Processes of this kind now.")
     cpu_seconds: float = Field(ge=0, description="CPU time in the window, in seconds.")
     cpu_percent: float = Field(ge=0, description="Percent of one core over the window; can exceed 100.")
     share: float = Field(ge=0, le=1, description="Fraction of all these processes' CPU time, 0 to 1.")
+    members: list[ComputeMember] = Field(
+        default_factory=list[ComputeMember], description="Its busiest processes, up to twelve, the busiest first."
+    )
 
 
 class ComputeBreakdown(BaseModel):
@@ -68,14 +100,35 @@ def _app(row: Row) -> bool:
     return bundle.startswith(APP_PREFIX)
 
 
-def family_of(row: Row) -> Family:
-    """The kind of a process by its name: WebKit's GPU and web content processes, Python, or other."""
+def _python(row: Row) -> bool:
+    base = row.path.rsplit("/", 1)[-1] if row.path else row.name
+    return row.name.lower().startswith("python") or base.lower().startswith("python")
+
+
+def family_of(row: Row, parent: Row | None = None) -> Family:
+    """The kind of a process: WebKit's processes, Python, the Mac app, a tool a Python process started, or other."""
     if row.name in WEBKIT:
         return WEBKIT[row.name]  # type: ignore[return-value]
-    base = row.path.rsplit("/", 1)[-1] if row.path else row.name
-    if row.name.lower().startswith("python") or base.lower().startswith("python"):
+    if _python(row):
         return "Python"
+    if _app(row):
+        return "Mac app"
+    if parent is not None and _python(parent):
+        return "Tools"
     return "Other"
+
+
+def member_name(row: Row, roles: Mapping[int, str]) -> str:
+    """A process in words: `hz daemon` for an hz process, `Heinzel app`, `WebKit networking`, `Node (node)`."""
+    if row.pid in roles:
+        return roles[row.pid]
+    if _app(row):
+        return "Heinzel app"
+    if row.name in KNOWN:
+        return KNOWN[row.name]
+    if _python(row):
+        return f"Python ({row.name})" if row.name else "Python"
+    return row.name or (row.path.rsplit("/", 1)[-1] if row.path else f"pid {row.pid}")
 
 
 def heinzel_rows(table: Iterable[Row], roots: set[int]) -> list[Row]:
@@ -115,16 +168,27 @@ class History:
         return None
 
 
-def breakdown(history: History, table: Iterable[Row], roots: set[int], window: int, now: float) -> ComputeBreakdown:
-    """The CPU time of Heinzel's processes in the window, by family."""
-    rows = heinzel_rows(table, roots)
+def breakdown(
+    history: History, table: Iterable[Row], roots: Mapping[int, str] | set[int], window: int, now: float
+) -> ComputeBreakdown:
+    """The CPU time of Heinzel's processes in the window, by family, each family naming its members.
+
+    `roots` are the hz processes, each with its role in words where known (`{4821: "hz web"}`).
+    """
+    roles = dict(roots) if isinstance(roots, Mapping) else {}
+    rows = heinzel_rows(table, set(roots))
+    by_pid = {row.pid: row for row in rows}
     base = history.baseline(now, window)
     span = (now - base[0]) if base else float(window)
     seconds: dict[Family, float] = dict.fromkeys(FAMILIES, 0.0)
     counts: dict[Family, int] = dict.fromkeys(FAMILIES, 0)
+    used_by: dict[int, float] = {}
+    family_by: dict[int, Family] = {}
     estimated = False
     for row in rows:
-        family = family_of(row)
+        parent = by_pid.get(row.ppid)
+        family = family_of(row, parent)
+        family_by[row.pid] = family
         counts[family] += 1
         previous = base[1].get((row.pid, row.started)) if base else None
         if previous is not None:
@@ -136,8 +200,24 @@ def breakdown(history: History, table: Iterable[Row], roots: set[int], window: i
             used = row.cpu_seconds / lifetime * span
             estimated = True
         seconds[family] += used
+        used_by[row.pid] = used
     history.record(now, rows)
     total = sum(seconds.values())
+
+    def member(row: Row) -> ComputeMember:
+        owner = by_pid.get(row.ppid) or (by_pid.get(row.responsible) if row.responsible else None)
+        used = used_by[row.pid]
+        return ComputeMember(
+            name=member_name(row, roles),
+            process=row.name or f"pid {row.pid}",
+            pid=row.pid,
+            parent=member_name(owner, roles) if owner is not None else None,
+            cpu_seconds=round(used, 3),
+            cpu_percent=used / span * 100 if span > 0 else 0.0,
+            share=min(1.0, used / total) if total > 0 else 0.0,
+        )
+
+    ranked = sorted(rows, key=lambda row: (-used_by[row.pid], row.pid))
     families = [
         ComputeFamily(
             name=family,
@@ -145,6 +225,7 @@ def breakdown(history: History, table: Iterable[Row], roots: set[int], window: i
             cpu_seconds=round(seconds[family], 3),
             cpu_percent=seconds[family] / span * 100 if span > 0 else 0.0,
             share=min(1.0, seconds[family] / total) if total > 0 else 0.0,
+            members=[member(row) for row in ranked if family_by[row.pid] == family][:MEMBERS],
         )
         for family in FAMILIES
     ]
@@ -194,7 +275,7 @@ _history = History()
 """The tables this process has seen: the web app's widget refresh keeps a baseline for each window."""
 
 
-def current(roots: set[int], window: int) -> ComputeBreakdown | None:
+def current(roots: Mapping[int, str] | set[int], window: int) -> ComputeBreakdown | None:
     """The breakdown for the window from the live table; none when the table can't be read."""
     import psutil  # noqa: PLC0415 - boot and the web head never import psutil (startup_imports_test)
 

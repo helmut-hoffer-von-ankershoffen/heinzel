@@ -704,7 +704,7 @@ class NotifyService(DeviceActionPort):
             problem = None
         except HeinzelError as exc:
             channel, problem = None, str(exc)
-        if channel is None:
+        if channel is None or not (channel.notifies or channel.asks):  # one that only messages others: ADR 0185
             detail = problem or (
                 "No chat connector that can message you is set up: install one that can, such as heinzel-slack, "
                 "and bind it under Connectors."

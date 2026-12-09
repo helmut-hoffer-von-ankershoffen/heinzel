@@ -14,6 +14,7 @@ __lazy_modules__ = [
     "heinzel.modules.org._reminder_service",
 ]
 
+import contextlib
 import json
 import os
 import secrets
@@ -31,6 +32,7 @@ from heinzel import Calendar, Config, Event, HeinzelError, Notifications, Settin
 from heinzel.kernel import KERNEL_SECTION, CapabilityView, MaintenanceLocks, feature_enabled
 from heinzel.modules.org._agenda import CALENDAR, Chosen, effective_selection, read_selected
 from heinzel.modules.org._attention_drafts import Draft, Writes, compose, needs_draft, offerable
+from heinzel.modules.org._extend_followup import Extension
 from heinzel.modules.org._reminder_service import Profile
 from heinzel.services.core._attention import (
     Act,
@@ -43,6 +45,7 @@ from heinzel.services.core._attention import (
     State,
     alerts,
     anchor,
+    ending,
     plan,
     running,
     upcoming,
@@ -77,6 +80,8 @@ Via = Literal["device", "web"]
 """Who asked for an action: a paired device with its signature, or a signed-in web session (ADR 0181)."""
 Deliver = Callable[[Draft], bool]
 """Carry out an approved draft; True only when the adapter confirmed it. Raises `HeinzelError` when it refused."""
+Extended = Callable[[Extension], None]
+"""Told once the person extended a running meeting, after the answer is settled; must return at once (ADR 0185)."""
 
 
 def clock() -> datetime:
@@ -242,11 +247,13 @@ def serve_act(  # noqa: PLR0913, PLR0917 - the request's parts, who speaks and w
     deliver: Deliver | None = None,
     speaker: Speaker | None = None,
     via: Via = "device",
+    extended: Extended | None = None,
 ) -> AttentionAnswer:
     """Apply one action to the object it names, at the revision it saw; tell someone only on an approved draft.
 
     `via` says who asked and is kept in the history line of an object the action finished: a paired device's signed
-    request, or a signed-in web session (ADR 0181). Everything else behaves the same either way.
+    request, or a signed-in web session (ADR 0181). Everything else behaves the same either way. `extended` hears of
+    each running meeting the action lengthened, directly or by an approved stay-longer draft, outside the store's lock.
 
     Raises:
         HeinzelError: If the calendar or the stored state can't be read or written.
@@ -258,12 +265,33 @@ def serve_act(  # noqa: PLR0913, PLR0917 - the request's parts, who speaks and w
     except ValidationError:
         return AttentionAnswer(status=HTTPStatus.BAD_REQUEST, body={"error": "The action is malformed"})
     found = source()
+    made: list[Extension] = []
     with _records(clock()) as (records, folder):
-        decided = _decide(found, records, folder, request, writes or Writes(), speaker, via)
+        decided = _decide(found, records, folder, request, writes or Writes(), speaker, via, made)
     if isinstance(decided, AttentionAnswer):
-        return decided
-    item, taken = decided
-    return _carry(found, item, taken, deliver, writes, speaker, via)
+        answer = decided
+    else:
+        item, taken = decided
+        answer = _carry(found, item, taken, deliver, writes, speaker, via, made)
+    for extension in made:
+        _announce(extended, extension)
+    return answer
+
+
+def _announce(extended: Extended | None, extension: Extension) -> None:
+    """Tell `extended` of one extension; whatever it does, the answer stands."""
+    if extended is None:
+        return
+    with contextlib.suppress(Exception):  # what follows an extend never fails it; the follow-up logs its own outcome
+        extended(extension)
+
+
+def _extension(found: CalendarEvents, item: Object, until: int, now: datetime) -> Extension | None:
+    """The running meeting `item` ends and its new end `until`, or None when `item` is no meeting's end."""
+    running = ending(found.events, now, item.id, provider=found.provider or "")
+    if running is None:
+        return None
+    return Extension(running=running, until=datetime.fromtimestamp(until, UTC), events=list(found.events))
 
 
 def _decide(  # noqa: PLR0913, PLR0917 - the request's parts and who speaks
@@ -274,8 +302,12 @@ def _decide(  # noqa: PLR0913, PLR0917 - the request's parts and who speaks
     writes: Writes,
     speaker: Speaker | None,
     via: Via = "device",
+    made: list[Extension] | None = None,
 ) -> AttentionAnswer | tuple[Object, Draft]:
-    """Answer `request` under the store's lock, or take out the approved draft it names to be carried out."""
+    """Answer `request` under the store's lock, or take out the approved draft it names to be carried out.
+
+    A direct extend adds the meeting it lengthened to `made`.
+    """
     now = clock()
     item, event = _current(found, records, folder, now, writes, speaker)
     if item is None or item.id != request.id:
@@ -303,7 +335,12 @@ def _decide(  # noqa: PLR0913, PLR0917 - the request's parts and who speaks
         draft = compose(request.act, request.minutes, item, event, now)
         records[item.id] = record.model_copy(update={"draft": draft})
         return AttentionAnswer(status=HTTPStatus.OK, body={**conflict.body, "draft": draft.shown()})
-    _change(records, folder, item, _applied(item, record.state, request, now), via)
+    applied = _applied(item, record.state, request, now)
+    _change(records, folder, item, applied, via)
+    if request.act == "extend" and made is not None and applied.target is not None:
+        extension = _extension(found, item, applied.target, now)
+        if extension is not None:
+            made.append(extension)
     return AttentionAnswer(status=HTTPStatus.OK, body=_body(found, records, folder, now, writes, speaker))
 
 
@@ -315,8 +352,12 @@ def _carry(  # noqa: PLR0913, PLR0917 - the approved draft's parts and who speak
     writes: Writes | None,
     speaker: Speaker | None,
     via: Via = "device",
+    made: list[Extension] | None = None,
 ) -> AttentionAnswer:
-    """Carry out an approved draft, then record what became of it; claim it done only when the adapter said so."""
+    """Carry out an approved draft, then record what became of it; claim it done only when the adapter said so.
+
+    An approved stay-longer that was carried out adds the meeting it lengthened to `made`.
+    """
     done, error = False, "Not done: this machine can't carry out the draft."
     if deliver is not None:
         try:
@@ -330,7 +371,12 @@ def _carry(  # noqa: PLR0913, PLR0917 - the approved draft's parts and who speak
     with _records(now) as (records, folder):
         record = records.get(item.id)
         if record is not None and done:
-            _change(records, folder, item, _approved(item, record.state, draft, now), via)
+            approved = _approved(item, record.state, draft, now)
+            _change(records, folder, item, approved, via)
+            if draft.act == "extend" and made is not None and approved.target is not None:
+                extension = _extension(found, item, approved.target, now)
+                if extension is not None:
+                    made.append(extension)
         elif record is not None and record.draft is None:
             records[item.id] = record.model_copy(update={"draft": draft})
         body = {**_body(found, records, folder, now, writes, speaker), outcome: done}

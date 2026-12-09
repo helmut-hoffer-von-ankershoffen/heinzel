@@ -237,6 +237,42 @@ upgrade_paths = [
     "tests/e2e/_candidate_wheel.py",
 ]
 
+# The jobs "macOS-specific tests" and "macOS Apple build" run on an ordinary pull request only when it touches what they
+# exercise: these contexts (their source or their tests), the paths below, or a test file that applies the marker
+# (pytest.mark.macos_specific). Main, the nightly, release candidates and integration PRs always run them. An empty
+# change and a selector that does not answer keep them (fail closed). Hosted macOS runners
+# are the scarce resource (bead: macOS CI jobs time out or are never acquired); every other app PR skips them.
+macos = ["apple", "daemon", "runtime-update", "runtime-lifecycle", "spec", "services", "testing", "head-kit", "system-core"]
+macos_marker = "macos_specific"
+macos_paths = [
+    "src/heinzel/modules/system/notify/**",
+    "src/heinzel/**/*notif*",
+    "src/heinzel/modules/system/config/**",
+    "src/heinzel/modules/org/_attention_service.py",
+    "src/heinzel/heads/_tool_install.py",
+    "src/heinzel/heads/_desktop_*.py",
+    "src/heinzel/heads/cli/_update.py",
+    "Makefile",
+    "pyproject.toml",
+    "uv.lock",
+    "contexts.toml",
+    "scripts/contexts.py",
+    "scripts/notifier.py",
+    "scripts/tools.toml",
+    "scripts/bootstrap-pyyaml.sh",
+    "scripts/ci_node.py",
+    "scripts/check_apple_ci.py",
+    ".github/actions/**",
+    "tests/conftest.py",
+    "tests/fixtures/apple_debug_build.py",
+    "tests/fixtures/local_http.py",
+    "tests/fixtures/daemon_manager.py",
+    "tests/fixtures/daemon/**",
+    "tests/**/*macos*",
+    "tests/**/*notif*",
+    "tests/**/apple_*",
+]
+
 # Today's violations of the generated contracts. Each list may only shrink: a new entry fails review.
 [allow]
 contexts = [

@@ -90,6 +90,71 @@ enum MenuBarPageReopen {
         precondition(!MenuBarPageHealth.keepsPage(sameKey: true, ready: true, hosted: true, drawnHeight: 500, age: 4000))
         second.close()
         print("PASS page reopen")
+        failures()
+    }
+
+    private static func dataURL(_ html: String) -> URL {
+        URL(string: "data:text/html;charset=utf-8," + html.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!)!
+    }
+
+    /// Owner report of 2026-12-08 on 0.9.77: the column said only "did not draw", and Try again did not recover.
+    /// Each failure is named with its kind, and Try again asks for the address afresh and draws again.
+    @MainActor
+    static func failures() {
+        let settled = { (page: MenuBarSectionsPage) in page.phase == .unavailable || (page.phase == .ready && page.drawnHeight > 0) }
+        // A script error after "ready" unmounts the page: no <main> is left. Named "not-started" after one reload.
+        let unmounts = dataURL("""
+            <html><body><main><section>Calendar</section></main><script>
+            webkit.messageHandlers.heinzelMenuBar.postMessage({type: 'ready'});
+            document.querySelector('main').remove();</script></body></html>
+            """)
+        // The page's root error boundary tells the host the error.
+        let reports = dataURL("""
+            <html><body><main><section>Heinzel could not be shown</section></main><script>
+            webkit.messageHandlers.heinzelMenuBar.postMessage({type: 'ready'});
+            webkit.messageHandlers.heinzelMenuBar.postMessage({type: 'failed', message: 'TypeError: null is not an object'});
+            </script></body></html>
+            """)
+        let good = dataURL("""
+            <html><body><main><section>Calendar</section></main><script>
+            webkit.messageHandlers.heinzelMenuBar.postMessage({type: 'ready'});</script></body></html>
+            """)
+        for (bad, kind) in [(unmounts, "(not-started)"), (reports, "(script-error)")] {
+            var asked = 0
+            let page = MenuBarSectionsPage()
+            let window = host(page)
+            // The first two asks give the failing page (the load and its one reload); later asks, a working one,
+            // as a restarted Heinzel's new address would.
+            page.load(scope: "s", mode: "light", meetings: "meetings", plugins: "") {
+                asked += 1
+                return asked <= 2 ? bad : good
+            }
+            spin(20) { page.phase == .unavailable }
+            precondition(page.phase == .unavailable && page.reason?.hasSuffix(kind) == true,
+                         "\(kind): \(page.phase) \(page.reason ?? "")")
+            precondition(asked == 2, "\(kind): loaded once and reloaded once, asked \(asked)")
+            if kind == "(script-error)" {
+                precondition(page.reason?.contains("TypeError: null is not an object") == true, page.reason ?? "")
+            }
+            // Try again asks for the address again and draws.
+            page.retry()
+            spin(15) { settled(page) && page.phase == .ready }
+            precondition(asked == 3, "\(kind): Try again did not ask for the address again (\(asked))")
+            precondition(page.phase == .ready && page.drawnHeight > 0, "\(kind): Try again did not recover: \(page.phase)")
+            window.close()
+        }
+
+        // A load that never says ready is named "no-ready", never left loading.
+        let silent = dataURL("<html><body><main><section>Old page</section></main></body></html>")
+        let page = MenuBarSectionsPage()
+        page.readySeconds = 1
+        let window = host(page)
+        page.load(scope: "s", mode: "light", meetings: "meetings", plugins: "") { silent }
+        spin(15) { page.phase == .unavailable }
+        precondition(page.phase == .unavailable && page.reason?.hasSuffix("(no-ready)") == true,
+                     "no ready: \(page.phase) \(page.reason ?? "")")
+        window.close()
+        print("PASS page failures named")
     }
 }
 #endif

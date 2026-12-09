@@ -4,7 +4,7 @@ from typing import ClassVar, Literal
 
 from pydantic import BaseModel, Field
 
-from heinzel import Icon, ModuleSettings, NavSettings, Slot, StatusItem, Widget, WidgetView
+from heinzel import Icon, ModuleSettings, Navigate, NavSettings, Slot, StatusItem, Widget, WidgetView
 from heinzel.kernel import Badge, Effect, OperationCall, ViewSlot
 
 Kind = Literal["status", "action", "widget"]
@@ -90,6 +90,10 @@ class WidgetEntry(Entry):
         default=None, description="The room it asks in the Mac's menu bar window; none: not offered there."
     )
     title: str = Field(default="", description="What people know it by: its own title, else its name in words.")
+    detail: Navigate | None = Field(
+        default=None,
+        description="The page the card's Open button goes to; none: no Open button. A view's own `detail` wins.",
+    )
 
 
 class ContributionInfo(BaseModel):

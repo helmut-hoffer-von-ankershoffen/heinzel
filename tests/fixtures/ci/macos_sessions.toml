@@ -1,0 +1,77 @@
+# Timed pytest sessions on hosted macos-latest runners (Apple silicon, 3 vCPU), measured from the job logs of every
+# completed run of 2026-12-06 to 2026-12-08 (PRs, main's macOS lane, candidates, the nightly): the step wrapper's
+# wall time per session, a session that hit its budget counted at that budget. `before` is the p95 time from the job's
+# start to the first timed session (checkout, dependencies, notifier and Debug app builds, browser installs).
+#
+# The rules (tests/unit/ci_macos_budget_test.py):
+# - budget = 1.25 x p95, rounded up to 30 s: a normal slow runner passes, so a red job means a real failure.
+# - budget <= 2 x p95: a hung session still ends, with pytest's own report, well before the job cap.
+# - job cap >= before + the largest budget + the p95 of every other session in the job + 60 s: the session budget,
+#   not the runner's cancellation, ends a slow job.
+# Re-measure when a budget is hit more often than about one run in twenty.
+
+margin = 1.25
+hang = 2.0
+slack = 60
+
+[job."macOS-specific tests"]
+workflow_job = "macos-specific"
+before = 222
+# 150 runs; 13 hit the old 420 s budget (one in twelve).
+sessions = [{ name = "macos", target = "test-macos-specific", p95 = 436 }]
+
+[job."End-to-end cli (macos-latest)"]
+workflow_job = "e2e"
+before = 123
+# The README check is a single test under the lane's shared budget; the hang rule applies to the lane session.
+sessions = [
+    { name = "e2e-readme", target = "test-e2e", p95 = 94, shared = true },
+    { name = "e2e", target = "test-e2e", p95 = 476 },
+]
+
+[job."End-to-end supervised (macos-latest)"]
+workflow_job = "e2e"
+before = 140
+sessions = [{ name = "e2e", target = "test-e2e", p95 = 424 }]
+
+[job."End-to-end web-1 (macos-latest)"]
+workflow_job = "e2e"
+before = 156
+# 70 runs; 2 hit the old 600 s budget.
+sessions = [{ name = "e2e", target = "test-e2e", p95 = 572 }]
+
+[job."End-to-end web-2 (macos-latest)"]
+workflow_job = "e2e"
+before = 140
+# 71 runs; 2 hit the old 600 s budget.
+sessions = [{ name = "e2e", target = "test-e2e", p95 = 576 }]
+
+[job."End-to-end web-3 (macos-latest)"]
+workflow_job = "e2e"
+before = 163
+# 65 runs; 3 hit the old 600 s budget.
+sessions = [{ name = "e2e", target = "test-e2e", p95 = 597 }]
+
+[job."Test (macos-latest, Python 3.15, unit)"]
+workflow_job = "test"
+levels = "unit"
+before = 22
+sessions = [{ name = "tests", target = "test-parallel", p95 = 511 }]
+
+[job."Test (macos-latest, Python 3.15, integration 1)"]
+workflow_job = "test"
+levels = "integration"
+before = 186
+sessions = [
+    { name = "integration-1", target = "test-parallel", p95 = 324 },
+    { name = "integration-2", target = "test-parallel", p95 = 302 },
+]
+
+[job."Test (macos-latest, Python 3.15, integration 2)"]
+workflow_job = "test"
+levels = "integration"
+before = 202
+sessions = [
+    { name = "integration-3", target = "test-parallel", p95 = 320 },
+    { name = "integration-4", target = "test-parallel", p95 = 237 },
+]

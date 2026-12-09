@@ -283,10 +283,19 @@ def _without_release_candidate(text: str) -> str:
         text,
     )
     text = text.replace(
-        "    # Integration runs two 420-second sessions; macOS unit allows 600 seconds plus reporting and setup.\n"
-        "    timeout-minutes: ${{ (matrix.levels == 'integration' || "
-        "(contains(matrix.os, 'macos') && matrix.levels == 'unit')) && 15 || 10 }}",
+        "    # Integration runs two 420-second sessions; macOS unit allows 660 seconds plus reporting and setup. "
+        "A macOS integration\n    # cell needs its Debug app build, one session at its budget and the other at its p95 "
+        "(tests/fixtures/ci/macos_sessions.toml).\n"
+        "    timeout-minutes: ${{ contains(matrix.os, 'macos') && matrix.levels == 'integration' && 17 || "
+        "(matrix.levels == 'integration' || (contains(matrix.os, 'macos') && matrix.levels == 'unit')) && 15 || 10 }}",
         "    timeout-minutes: 10",
+    )
+    # Core's measured macOS e2e budget (tests/fixtures/ci/macos_sessions.toml); a plugin's suite keeps 15 minutes.
+    text = text.replace(
+        "    # macOS: setup and browsers, the README check and the 750 s session budget "
+        "(tests/fixtures/ci/macos_sessions.toml).\n"
+        "    timeout-minutes: ${{ contains(matrix.os, 'macos') && 18 || 15 }}",
+        "    timeout-minutes: 15",
     )
     text = text.replace(" && needs.changes.outputs.full_ci != 'true'", "")
     text = text.replace(" && needs.changes.outputs.macos_full != 'true'", "")

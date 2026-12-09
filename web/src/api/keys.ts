@@ -101,7 +101,10 @@ export const keys = {
     changelog: (newer: boolean) => ["system", "changelog", newer] as const,
     config: { show: ["system", "config", "show"] },
     connector: {
-      access: (name: string | null, epoch: number) => ["system", "connector", "access", name, epoch] as const,
+      access: (name: string | null, epoch: number, live = false) =>
+        ["system", "connector", "access", name, epoch, live] as const,
+      /** Every connector's access, to refetch after a sign-in changed what it holds. */
+      accesses: ["system", "connector", "access"],
       flow: (flow: string | null, epoch: number) => ["system", "connector", "flow", flow, epoch] as const,
       list: ["system", "connector", "list"],
     },

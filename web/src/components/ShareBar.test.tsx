@@ -34,3 +34,13 @@ it("shows a part under one percent as less than 1%", () => {
   render(<ShareBar shares={{ summary: "s", segments: [{ label: "tiny", share: 0.002, detail: null }] }} />);
   expect(screen.getByText("<1%")).toBeInTheDocument();
 });
+
+it("shows a long name whole, wrapping instead of cutting it, with the whole name in its tooltip", () => {
+  const name = "hz modules.system.daemon";
+  render(<ShareBar shares={{ summary: "s", segments: [{ label: name, share: 0.64, detail: "internal" }] }} />);
+  const label = screen.getByText(name);
+  expect(label).toHaveAttribute("title", name);
+  // `truncate` cut names at one line even with room to spare; the name may wrap onto a second line instead.
+  expect(label).not.toHaveClass("truncate");
+  expect(label).toHaveClass("line-clamp-2");
+});

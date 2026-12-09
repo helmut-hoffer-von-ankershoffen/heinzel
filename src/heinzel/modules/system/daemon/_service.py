@@ -92,6 +92,7 @@ from heinzel.modules.system.daemon._handover_request import heartbeat_covers as 
 from heinzel.modules.system.daemon._jobs import Due, Job
 from heinzel.modules.system.daemon._ledger import Ledger
 from heinzel.modules.system.daemon._lifecycle_repair import LifecycleRepair as _LifecycleRepair
+from heinzel.modules.system.daemon._manager_commands import install_incomplete, refuse_unconfirmed_load
 from heinzel.modules.system.daemon._manager_commands import linux_user_manager_identity as _linux_user_manager_identity
 from heinzel.modules.system.daemon._manager_commands import quiescence_command as _quiescence_command
 from heinzel.modules.system.daemon._models import (
@@ -437,10 +438,11 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
         operation: str = "system.daemon",
         mode: str = "tick",
     ) -> Installed:
-        """Replace only an exact owned profile, retaining existing activation and truthful recovery.
+        """Replace only an exact owned profile and load it, with truthful recovery: installed means loaded.
 
         Raises:
             HeinzelError: If identity is foreign, changes, or loading/recovery cannot be verified.
+            install_incomplete: The same, with the cause; a step only the person can take stays one.
             OSError: If the private files cannot be observed or written.
         """
         minutes = RESIDENT_INTERVAL_MINUTES if mode == "resident" else self._minutes(interval)
@@ -465,8 +467,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
         if previous.pid is not None and self._mode() != "resident":  # a resident supervisor drains when stopped
             msg = "An owned daemon tick is still running; nothing was replaced. Inspect status after it finishes."
             raise HeinzelError(msg)
-        existing = any(content is not None for content in original.values())
-        wanted = previous if existing else ManagerState(registered=True, active=True, enabled=True)
+        wanted = ManagerState(registered=True, active=True, enabled=True)
         commands = self._install_commands(previous, wanted, mode)
         darwin = self._platform == "darwin"
         phases = Phases(
@@ -517,8 +518,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
                 if restored
                 else "Recovery is uncertain; its pending gate was retained. Inspect the user service before retrying."
             )
-            msg = f"The daemon installation did not complete. {detail}"
-            raise HeinzelError(msg) from exc
+            raise install_incomplete(exc, detail) from exc
         if not self._mutation_token_matches(token, "handover-pending.json"):
             msg = "The daemon installation writer changed; explicit recovery is required."
             raise HeinzelError(msg)
@@ -591,8 +591,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
                 wanted.active,
                 wanted.enabled,
             ):
-                msg = "The manager did not confirm the selected daemon registration and profile."
-                raise HeinzelError(msg)
+                refuse_unconfirmed_load(self.owned_manager_command, self._platform, self._uid())
 
     def _recover_install(
         self,

@@ -79,6 +79,8 @@ set of modules truly needs a restart.
 | `org.coding_agent` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `org.name` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `org.email` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
+| `org.countdown.extend_notify_slack` | no | Read again with every extend. |
+| `org.countdown.extend_updates_calendar` | no | Read again with every extend. |
 | `report.user` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `system.agent.skill_dirs` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `system.changelog.github_token` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |

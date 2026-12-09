@@ -1806,30 +1806,22 @@ def test_admission_guard_blocks_another_process_lifecycle_writer(make, bin_dir):
 
 
 def test_external_mutation_lock_prevents_tick_jobs(make, jobs, calls, bin_dir):
+    """Another writer holds the lifecycle lock: a tick runs nothing.
+
+    The writer is a second open file description of the lock in this process, which `flock` treats as another
+    holder; no child interpreter has to start, so a loaded machine can't make it miss the unit timeout.
+    """
+    import fcntl
 
     service = make(jobs, runner=Runner(bin_dir))
     lock_path = service.state_dir / "lifecycle.lock"
     lock_path.parent.mkdir(parents=True)
-    script = (
-        "import fcntl,sys; f=open(sys.argv[1], 'a'); "
-        "fcntl.flock(f,fcntl.LOCK_EX); print('ready',flush=True); sys.stdin.read(1)"
-    )
-    child = subprocess.Popen(
-        [sys.executable, "-c", script, str(lock_path)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
-    )
-    try:
-        assert child.stdout is not None
-        assert child.stdout.readline().strip() == "ready"
+    with lock_path.open("a") as writer:
+        fcntl.flock(writer, fcntl.LOCK_EX | fcntl.LOCK_NB)
         report = service.tick()
-        assert report.locked
-        assert not report.runs
-        assert not calls
-    finally:
-        if child.stdin is not None:
-            child.stdin.close()
-        child.wait(timeout=scaled(5))
-        if child.stdout is not None:
-            child.stdout.close()
+    assert report.locked
+    assert not report.runs
+    assert not calls
 
 
 def test_tick_blocks_mutation_and_pause_remains_available(make, jobs, bin_dir, monkeypatch, tmp_path):
@@ -2973,7 +2965,8 @@ def test_a_foreign_loaded_label_without_local_files_is_never_booted_out(make, bi
 
 
 @pytest.mark.parametrize("platform", ["darwin", "linux"])
-def test_reinstall_preserves_an_owned_inactive_and_paused_profile(make, bin_dir, platform):
+def test_reinstall_loads_an_owned_unloaded_profile_and_keeps_it_paused(make, bin_dir, platform):
+    """Installed means loaded (owner, 2026-12-08): a plist launchd does not list was the notebook's silent stop."""
     runner = Runner(bin_dir)
     service = make(platform=platform, runner=runner)
     service.install(FIVE_MINUTES)
@@ -2982,15 +2975,60 @@ def test_reinstall_preserves_an_owned_inactive_and_paused_profile(make, bin_dir,
         runner.registered = False
     else:
         runner.active = runner.enabled = False
-    before = service.owned_manager_state(bin_dir)
+    assert not service.status().loaded
     runner.commands.clear()
     service.install(TEN_MINUTES)
-    assert service.owned_manager_state(bin_dir) == before
     assert service.paused
-    assert not service.status().loaded
+    assert service.status().loaded
     assert service.status().owned
-    assert "daemon uninstall" in service.health()[0].fix
-    assert all(not {"bootstrap", "start", "restart"}.intersection(command) for command in runner.commands)
+    loads = {"bootstrap"} if platform == "darwin" else {"restart"}
+    assert any(loads.intersection(command) for command in runner.commands)
+
+
+@pytest.mark.parametrize("operation", ["install", "restart"])
+def test_a_plist_launchd_does_not_list_is_bootstrapped_and_verified(make, bin_dir, tmp_path, operation):
+    """The company notebook: plist present, label enabled, service absent; install and restart load it again."""
+    runner = Runner(bin_dir)
+    service = make(runner=runner)
+    service.install(FIVE_MINUTES)
+    runner.registered = False  # launchd lost the job; the definition stays on disk
+    assert (tmp_path / "units" / f"{LABEL}.plist").exists()
+    assert not service.status().loaded
+    runner.commands.clear()
+    if operation == "install":
+        service.install(FIVE_MINUTES)
+    else:
+        assert service.restart().restarted
+    assert [verb for verb in runner.verbs() if verb.startswith(("bootstrap", "bootout"))] == [
+        f"bootstrap gui/501 {tmp_path / 'units' / f'{LABEL}.plist'}"
+    ]
+    assert ["/bin/launchctl", "print", f"gui/501/{LABEL}"] in runner.commands  # proof, not the exit code alone
+    assert service.status().loaded
+
+
+class SilentlyDropped(Runner):
+    """Background Task Management: launchd accepts the bootstrap, then does not list the job; the label is enabled."""
+
+    def _effect(self, verb, command):
+        if verb != "bootstrap":
+            super()._effect(verb, command)
+
+
+def test_an_accepted_bootstrap_that_launchd_does_not_list_is_never_claimed_installed(make, bin_dir, tmp_path):
+    from heinzel.kernel._lifecycle_repair import NeedsPersonError
+
+    runner = SilentlyDropped(bin_dir)
+    runner.registered = False
+    service = make(runner=runner)
+    with pytest.raises(NeedsPersonError) as refused:
+        service.install(FIVE_MINUTES)
+    message = str(refused.value)
+    assert "does not list it afterwards" in message
+    assert "print failed, exit 113" in message
+    assert "label enabled" in message
+    assert "Allow in the Background" in refused.value.person.instructions
+    assert (refused.value.person.open_url or "").startswith("x-apple.systempreferences:")
+    assert not (tmp_path / "units" / f"{LABEL}.plist").exists()  # nothing claims to run at login
 
 
 @pytest.mark.parametrize("platform", ["darwin", "linux"])

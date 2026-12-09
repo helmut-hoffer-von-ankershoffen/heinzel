@@ -73,6 +73,7 @@ export const chat = {
   "today.askHeinzel": "Ask {name}",
   "today.dismiss": "Dismiss {title}",
   "today.hide": "Hide {title}",
+  "today.openDetail": "Open {title}",
   "today.hidden": "Hidden.",
   "today.undo": "Undo",
   "today.hiddenWidgets": "Hidden widgets",

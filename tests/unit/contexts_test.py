@@ -288,3 +288,56 @@ def test_ci_asks_the_upgrade_selector_and_fails_closed():
     workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
     assert "python3 -I scripts/contexts.py upgrade" in workflow
     assert "upgrade=true" in workflow  # no answer from the selector keeps the lane
+
+
+def _macos(*changed):
+    return contexts.macos_needed(CONFIG, list(changed), ROOT)[0]
+
+
+def test_native_macos_paths_select_the_macos_specific_and_apple_jobs():
+    for path in (
+        "apple/App/HeinzelApp.swift",
+        "src/heinzel/modules/system/notify/_native.py",
+        "src/heinzel/modules/system/daemon/_service.py",
+        "src/heinzel/modules/system/config/_reveal.py",
+        "src/heinzel/modules/system/updater/_update_channels.py",
+        "src/heinzel/kernel/_kernel.py",
+        "src/heinzel/testing/__init__.py",
+        "Makefile",
+        "pyproject.toml",
+        "uv.lock",
+        "tests/integration/apple_meeting_cards_test.py",
+        "tests/e2e/notifier_instances_test.py",
+        "tests/fixtures/apple_debug_build.py",
+    ):
+        assert _macos("docs/guide/start.md", path), path
+    assert _macos("tests/unit/modules/config_reveal_test.py"), "a test that applies the marker"
+    assert _macos(), "an empty change fails closed"
+
+
+def test_changes_that_cannot_reach_macos_behaviour_skip_the_macos_jobs():
+    for path in (
+        "src/heinzel/modules/ai/__init__.py",
+        "src/heinzel/modules/heinzel/_activity.py",
+        "web/src/App.tsx",
+        "tests/integration/chat_test.py",
+        "tests/unit/ci_test.py",  # names the marker in strings but does not apply it
+    ):
+        assert not _macos(path), path
+
+
+def test_every_macos_specific_test_and_native_source_selects_the_macos_jobs():
+    # Independent inventory probe: the files that apply the marker, and the sources named after native behaviour.
+    tracked = subprocess.run(
+        ["git", "ls-files", "tests", "src"], cwd=ROOT, capture_output=True, text=True, check=True, timeout=scaled(30)
+    ).stdout.split()
+    marked = [p for p in tracked if p.endswith(".py") and "mark.macos_specific" in (ROOT / p).read_text("utf-8")]
+    native = [p for p in tracked if re.search(r"macos|notif|launchd|daemon|reveal|apple", p) and p.startswith("src/")]
+    assert marked
+    assert native
+    assert [p for p in marked + native if not _macos(p)] == []
+
+
+def test_ci_asks_the_macos_selector_for_ordinary_pull_requests_only():
+    workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    assert 'python3 -I scripts/contexts.py macos 2>/dev/null)" = macos=false ]' in workflow
