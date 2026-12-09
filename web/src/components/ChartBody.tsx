@@ -198,7 +198,9 @@ export function ChartBody({ widget }: Readonly<{ widget: ChartData }>) {
   }
   return (
     <figure className="flex flex-col gap-1">
-      <h3 className="text-xs text-muted-foreground">{widget.title}</h3>
+      <h3 data-widget-head="" className="text-xs text-muted-foreground">
+        {widget.title}
+      </h3>
       <svg
         viewBox={`0 0 ${W} ${H}`}
         role="img"
