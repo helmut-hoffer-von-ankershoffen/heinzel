@@ -59,11 +59,11 @@ function answers(extra: Record<string, unknown> = {}) {
   });
 }
 
-function mount() {
+function mount(plugins = ["clock:zones"]) {
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MemoryRouter>
-        <MenuBarSections layout={{ meetings: ["meetings", "calendar"], plugins: ["clock:zones"] }} />
+        <MenuBarSections layout={{ meetings: ["meetings", "calendar"], plugins }} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -172,6 +172,38 @@ it.each([
   expect(screen.queryByText(/could not be shown/)).not.toBeInTheDocument();
   await panel({ plugins: null });
   expect(screen.getByRole("region", { name: "Weather today" })).toBeInTheDocument();
+});
+
+it("opens a widget's detail page in the app from the section's Open button; one without a page has none", async () => {
+  const widget = (id: string, title: string, detail: object | null) => ({
+    id,
+    module: id.split(":")[0],
+    plugin: `heinzel-${id.split(":")[0]}`,
+    order: 300,
+    refresh: 300,
+    problem: null,
+    menu_bar: "medium",
+    title,
+    detail,
+    slots: { today: false },
+    widget: { kind: "list", title, items: [{ text: "Berlin", tone: "ok" }] },
+  });
+  answers({
+    "/api/system/ui/widgets": [
+      widget("weather:weather-today", "Weather", { kind: "navigate", path: "/plugins/weather/forecast" }),
+      widget("clock:zones", "World clock", null),
+    ],
+  });
+  mount(["weather:weather-today", "clock:zones"]);
+  const weather = await screen.findByRole("region", { name: "Weather" });
+  within(weather).getByRole("button", { name: "Open Weather" }).click();
+  await waitFor(() =>
+    expect(posted.filter((message) => message.type === "open")).toEqual([
+      { type: "open", path: "/plugins/weather/forecast" },
+    ]),
+  );
+  const clock = screen.getByRole("region", { name: "World clock" });
+  expect(clock.querySelector("[data-widget-open]")).toBeNull();
 });
 
 it("leaves out a section the host did not ask for", async () => {

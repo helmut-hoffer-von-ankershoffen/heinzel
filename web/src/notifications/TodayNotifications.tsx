@@ -1,9 +1,9 @@
 // Today's tease of the notification center (ADR 0043): how many notices you haven't seen, the latest few, and the way
 // to all of them. Nothing unread, nothing shown: the center itself is a click away on the bell.
-import { Bell, ChevronRight, ListChecks } from "lucide-react";
+import { ArrowUpRight, Bell, ChevronRight } from "lucide-react";
 import { Link } from "react-router";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
-import { PaneAction, PaneActions } from "@/components/PaneActions";
+import { PaneAction, PaneChrome } from "@/components/PaneActions";
 import { useNoticeLook } from "@/heinzel/useNoticeLook";
 import { t } from "@/i18n";
 import { useLiveNotices, useSeen, when } from "@/layout/NotificationCenter";
@@ -25,9 +25,15 @@ export function TodayNotifications() {
   return (
     <li
       data-widget="notifications"
-      className="flex min-w-0 flex-col gap-2 rounded-lg border-l-4 border-l-primary bg-card p-3 text-sm shadow-sm @[31rem]:col-span-2"
+      className="relative flex min-w-0 flex-col gap-2 rounded-lg border-l-4 border-l-primary bg-card p-3 text-sm shadow-sm @[31rem]:col-span-2"
     >
-      <div className="flex items-center gap-2">
+      {/* Its page is the notification center: opened from the corner, as on every card with a page. */}
+      <PaneChrome>
+        <PaneAction ghost icon={ArrowUpRight} data-widget-open="" to="/?panel=notifications">
+          {t("today.notifications.all")}
+        </PaneAction>
+      </PaneChrome>
+      <div className="flex items-center gap-2 pr-9 pointer-coarse:pr-12">
         <h3 className="flex min-w-0 flex-1 items-center gap-2 font-semibold">
           <Bell aria-hidden className="size-4 shrink-0" />
           <span className="truncate">{heading}</span>
@@ -56,11 +62,6 @@ export function TodayNotifications() {
           </li>
         ))}
       </ul>
-      <PaneActions>
-        <PaneAction icon={ListChecks} to="/?panel=notifications">
-          {t("today.notifications.all")}
-        </PaneAction>
-      </PaneActions>
     </li>
   );
 }

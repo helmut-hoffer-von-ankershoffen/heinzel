@@ -31,6 +31,7 @@ import { PaneAction, PaneActions, PaneTitle } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { isLocalServer } from "@/lib/browser";
+import { contributionPath } from "@/lib/navigation";
 import { requestOperation } from "@/lib/operationRun";
 import { clock, groupWeek, nextEvent, rowState } from "./agendaModel";
 import { selectionText } from "./CalendarSummary";
@@ -249,7 +250,11 @@ function Panel({ onClose }: { onClose: () => void }) {
                 selected={detail.event ? eventKey(detail.event) : null}
                 onSelect={detail.open}
               />
-              <GlanceGroup onOpen={() => void navigate("/")} phone={phone} />
+              <GlanceGroup
+                onOpen={() => void navigate("/")}
+                onDetail={(path) => void navigate(contributionPath(path, window.location))}
+                phone={phone}
+              />
             </>
           )}
         </div>

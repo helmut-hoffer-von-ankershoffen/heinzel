@@ -875,6 +875,26 @@ describe("Chart widget", () => {
     expect([...labels].map((label) => label.textContent)).toEqual(["12:00", "14:00"]);
   });
 
+  it("keeps its title clear of the corner's Open and Hide (the weather forecast card, bead mkzdb)", async () => {
+    mockApi({
+      ...answers,
+      "/api/system/ui/widgets": [
+        {
+          ...entry,
+          id: "acme:temp",
+          slots: { today: true },
+          refresh: 300,
+          widget: chart,
+          detail: { kind: "navigate", path: "/plugins/acme/forecast" },
+        },
+      ],
+    });
+    renderAt("/");
+    const card = (await screen.findByRole("img", { name: "Temperature today" })).closest("li") as HTMLElement;
+    expect(within(card).getByRole("button", { name: "Open Temperature today" })).toBeInTheDocument();
+    expect(within(card).getByRole("heading", { name: "Temperature today" })).toHaveAttribute("data-widget-head");
+  });
+
   it("reads as its title and summary when asked about", () => {
     expect(widgetText(chart)).toBe(`Temperature today: ${chart.summary}`);
   });
