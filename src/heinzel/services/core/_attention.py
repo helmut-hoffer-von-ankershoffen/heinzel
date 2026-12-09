@@ -13,6 +13,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
+from heinzel.services.core._meeting_place import meeting_place, near_places
 from heinzel.spec._calendar import Event
 from heinzel.spec._org import CalendarSpeaker
 from heinzel.spec._text import clean_text
@@ -48,6 +49,11 @@ class Running(_Record):
     title: str = Field(description="Its title.")
     start: int = Field(description="When it began, in epoch seconds.")
     end: int = Field(description="When it ends, in epoch seconds.")
+    where: str | None = Field(
+        default=None,
+        description='Where it is as one short line (the room nearest you, "+N" for other rooms, or the video '
+        "service when it has no room); null when the calendar says neither.",
+    )
 
 
 COUNTED_KINDS = frozenset({"default", "from_gmail"})
@@ -60,6 +66,11 @@ DAY = timedelta(days=1)
 class Next(_Record):
     title: str = Field(description="The next meeting's title.")
     place: str | None = Field(default=None, description="Where it is, if the calendar says.")
+    where: str | None = Field(
+        default=None,
+        description='`place` as one short line to show (the room nearest you, "+N" for other rooms, or the video '
+        "service when it has no room); `place` stays the full text for a tooltip. Null when neither is known.",
+    )
     join: str | None = Field(default=None, description="Its https video link, if any.")
 
 
@@ -168,6 +179,11 @@ class CalendarEvents(BaseModel):
 
     provider: str | None = Field(default=None, description="The calendar adapter read; null while none is connected.")
     events: list[Event] = Field(default_factory=list[Event], description="The events around now.")
+    home: str | None = Field(
+        default=None,
+        description="Your IANA time zone, whose city places a meeting's room on a day without a working "
+        "location; null when not set.",
+    )
 
 
 @dataclass(frozen=True)
@@ -180,18 +196,20 @@ class _Boundary:
     target: datetime
 
 
-def plan(
+def plan(  # noqa: PLR0913 - the events, the instant, the state and what places and voices the object
     events: list[Event],
     now: datetime,
     state: State | Iterable[State] | None = None,
     *,
     provider: str = "",
     speaker: Speaker | None = None,
+    home: str | None = None,
 ) -> Object | None:
     """The one countdown object to show at an aware instant, or None.
 
     `events` must include the meetings that ended within the last `LINGER`. All-day, declined and cancelled events
-    count as absent. `state` is one record or several, each for its own object.
+    count as absent. `state` is one record or several, each for its own object. `home` is the user's IANA time zone,
+    whose city is where they are on a day without a working location (see `near_places`).
 
     Raises:
         ValueError: If now is not timezone-aware.
@@ -209,7 +227,7 @@ def plan(
         opened = held is not None or instant >= target - HORIZON
         alone = _mode(boundary, held) in {"free", "going"} and not _has_others(boundary.upcoming)
         if opened and instant < target + (ALONE if alone else LINGER):
-            objects.append(_object(boundary, held, target, instant, speaker or Speaker()))
+            objects.append(_object(boundary, held, target, instant, speaker or Speaker(), _Where(events, home)))
     item = _select(objects, instant)
     # Hidden only after the choice, so a finished object still keeps an older overdue one from returning.
     if item and item.done and item.done.kind != "missed" and instant.timestamp() >= item.done.at + ANSWERED.seconds:
@@ -217,7 +235,7 @@ def plan(
     return item
 
 
-def running(events: list[Event], now: datetime) -> Running | None:
+def running(events: list[Event], now: datetime, home: str | None = None) -> Running | None:
     """The real meeting running at an aware instant that ends first, or None.
 
     Only an event that `titled` keeps counts: never an all-day or day-long block, someone else's entry, an invitation
@@ -231,10 +249,10 @@ def running(events: list[Event], now: datetime) -> Running | None:
     if not found:
         return None
     event = min(found, key=lambda event: (event.end, event.start, event.id))
-    return Running(title=_title(event), start=int(event.start.timestamp()), end=int(event.end.timestamp()))
+    return _running(event, _Where(events, home))
 
 
-def coming(events: list[Event], now: datetime) -> Running | None:
+def coming(events: list[Event], now: datetime, home: str | None = None) -> Running | None:
     """The real meeting that starts next after an aware instant, by the same rule as `running`, or None.
 
     Raises:
@@ -245,7 +263,27 @@ def coming(events: list[Event], now: datetime) -> Running | None:
     if not found:
         return None
     event = min(found, key=lambda event: (event.start, event.end, event.id))
-    return Running(title=_title(event), start=int(event.start.timestamp()), end=int(event.end.timestamp()))
+    return _running(event, _Where(events, home))
+
+
+@dataclass(frozen=True)
+class _Where:
+    """What places a meeting's location line: the events (for the day's working location) and the home zone."""
+
+    events: list[Event]
+    home: str | None
+
+    def of(self, event: Event) -> str | None:
+        return meeting_place(event, near_places(self.events, event.start, self.home))
+
+
+def _running(event: Event, where: _Where) -> Running:
+    return Running(
+        title=_title(event),
+        start=int(event.start.timestamp()),
+        end=int(event.end.timestamp()),
+        where=where.of(event),
+    )
 
 
 def _aware(now: datetime) -> None:
@@ -445,7 +483,9 @@ def _target(boundary: _Boundary, state: State | None) -> datetime:
     return boundary.target
 
 
-def _object(boundary: _Boundary, state: State | None, target: datetime, now: datetime, speaker: Speaker) -> Object:
+def _object(  # noqa: PLR0913, PLR0917 - the boundary, its state and what the object shows
+    boundary: _Boundary, state: State | None, target: datetime, now: datetime, speaker: Speaker, where: _Where
+) -> Object:
     held = state or State(id=boundary.key)
     mode = _mode(boundary, state)
     current = boundary.current if mode in {"meet-none", "meet-follow"} else None
@@ -460,7 +500,7 @@ def _object(boundary: _Boundary, state: State | None, target: datetime, now: dat
         target=int(target.timestamp()),
         next_start=None if upcoming is None else int(upcoming.start.timestamp()),
         current=None if current is None else Current(title=_title(current)),
-        next=None if upcoming is None else _next(upcoming),
+        next=None if upcoming is None else _next(upcoming, where),
         speaker=speaker,
         told=held.told,
         muted=held.muted,
@@ -512,8 +552,10 @@ def _link(event: Event) -> str | None:
     return url if url and url.startswith("https://") else None
 
 
-def _next(event: Event) -> Next:
-    return Next(title=_title(event), place=_line(event.location or "") or None, join=_link(event))
+def _next(event: Event, where: _Where) -> Next:
+    return Next(
+        title=_title(event), place=_line(event.location or "") or None, where=where.of(event), join=_link(event)
+    )
 
 
 def _select(objects: list[Object], now: datetime) -> Object | None:

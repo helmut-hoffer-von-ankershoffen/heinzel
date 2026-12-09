@@ -90,7 +90,9 @@ def clock() -> datetime:
     return datetime.now(UTC)
 
 
-def read_events(calendar: Calendar, view: CapabilityView, choice: Chosen | None = None) -> CalendarEvents:
+def read_events(
+    calendar: Calendar, view: CapabilityView, choice: Chosen | None = None, home: str | None = None
+) -> CalendarEvents:
     """Read the connected calendar around `now`.
 
     Raises:
@@ -110,7 +112,7 @@ def read_events(calendar: Calendar, view: CapabilityView, choice: Chosen | None 
         raise HeinzelError(msg) from None
     if warnings and not events and chosen:
         raise HeinzelError(warnings[0])
-    return CalendarEvents(provider=adapter, events=events)
+    return CalendarEvents(provider=adapter, events=events, home=home)
 
 
 class _Request(BaseModel):
@@ -213,7 +215,11 @@ def serve_read(source: Source, writes: Writes | None = None, speaker: Speaker | 
         item = _current(found, records, folder, now, writes or Writes(), speaker)[0]
     if found.provider is None:
         return AttentionRead(object=item)
-    return AttentionRead(object=item, running=running(found.events, now), coming=coming(found.events, now))
+    return AttentionRead(
+        object=item,
+        running=running(found.events, now, found.home),
+        coming=coming(found.events, now, found.home),
+    )
 
 
 def push_due(
@@ -432,7 +438,7 @@ def _current(  # noqa: PLR0913, PLR0917 - the planner's inputs and who speaks
     if found.provider is None:
         return None, None
     held = [record.state for record in records.values() if _acted(record.state)]
-    item = plan(found.events, now, held, provider=found.provider, speaker=speaker)
+    item = plan(found.events, now, held, provider=found.provider, speaker=speaker, home=found.home)
     if item is None:
         return None, None
     seen = _seen(item)

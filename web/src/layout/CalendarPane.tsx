@@ -33,12 +33,17 @@ export function useCalendarPane(now: number): CalendarPaneState {
   }, [agenda.refetch, boundary.length]);
   const model = glyphModel({ agenda: agenda.data, failed: agenda.isError, pending: agenda.isPending, now });
   const events = [agenda.data?.current, agenda.data?.next].filter((e): e is Meeting => Boolean(e));
+  const where = (event: Meeting): SummaryEvent => ({
+    ...event,
+    where: event === agenda.data?.current ? agenda.data.current_where : agenda.data?.next_where,
+  });
   const active =
     events
       .filter((e) => Date.parse(e.start) <= now && now < Date.parse(e.end))
-      .sort((a, b) => Date.parse(b.start) - Date.parse(a.start))[0] ?? null;
+      .sort((a, b) => Date.parse(b.start) - Date.parse(a.start))
+      .map(where)[0] ?? null;
   const next = agenda.data?.next;
-  const upcoming = next && Date.parse(next.start) > now ? next : null;
+  const upcoming = next && Date.parse(next.start) > now ? where(next) : null;
   const full = !agenda.isPending && !agenda.isError && !agenda.data?.problem;
   return { agenda, model, active, upcoming, zone: agenda.data?.timezone, full };
 }

@@ -1191,6 +1191,18 @@
             ],
             "description": "The event in progress now, not all-day and not cancelled; the one that started last if several overlap; none if you are free."
           },
+          "current_where": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where `current` is as one short line, as the Mac's countdown shows it: the room nearest you, \"+N\" for other rooms, or the video service when it has no room; none when neither is known.",
+            "title": "Current Where"
+          },
           "fix": {
             "anyOf": [
               {
@@ -1213,6 +1225,18 @@
               }
             ],
             "description": "The first event starting after now, not all-day and not cancelled, until the end of tomorrow; none if there is none."
+          },
+          "next_where": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where `next` is as one short line, as `current_where` says it; none when unknown.",
+            "title": "Next Where"
           },
           "now": {
             "description": "When the agenda was read, in your time zone.",

@@ -40,6 +40,7 @@ from heinzel.kernel import (
 )
 from heinzel.modules.org._discovery import local_timezone
 from heinzel.services.core._attention import is_meeting
+from heinzel.services.core._meeting_place import meeting_place, near_places
 
 CALENDAR = Requirement.parse("calendar:read")
 CALENDAR_WRITE = Requirement.parse("calendar:write")
@@ -91,6 +92,14 @@ class Agenda(BaseModel):
         default=None,
         description="The first event starting after now, not all-day and not cancelled, until the end of tomorrow; "
         "none if there is none.",
+    )
+    current_where: str | None = Field(
+        default=None,
+        description="Where `current` is as one short line, as the Mac's countdown shows it: the room nearest you, "
+        '"+N" for other rooms, or the video service when it has no room; none when neither is known.',
+    )
+    next_where: str | None = Field(
+        default=None, description="Where `next` is as one short line, as `current_where` says it; none when unknown."
     )
     calendar: str | None = Field(
         default=None,
@@ -379,13 +388,22 @@ def read_agenda(calendar: Calendar, bindings: Bindings, now: datetime, choice: C
     running = [e for e in meetings if e.start.astimezone(UTC) <= instant < e.end.astimezone(UTC)]
     upcoming = [e for e in meetings if e.start.astimezone(UTC) > instant]
     web = read_web(calendar, [now.date()])
+    current = max(running, key=lambda e: (e.start.astimezone(UTC), e.id), default=None)
+    following = min(upcoming, key=lambda e: (e.start.astimezone(UTC), e.id), default=None)
+    zone = getattr(now.tzinfo, "key", None)
+
+    def where(event: Event | None) -> str | None:
+        return None if event is None else meeting_place(event, near_places(events, event.start, zone))
+
     return Agenda(
         now=now,
         web_label=None if web is None else web.label,
         web_today=None if web is None else web.days.get(now.date()),
-        current=max(running, key=lambda e: (e.start.astimezone(UTC), e.id), default=None),
-        next=min(upcoming, key=lambda e: (e.start.astimezone(UTC), e.id), default=None),
-        timezone=getattr(now.tzinfo, "key", None),
+        current=current,
+        next=following,
+        current_where=where(current),
+        next_where=where(following),
+        timezone=zone,
         calendar=adapter,
         writable=writable,
     )
