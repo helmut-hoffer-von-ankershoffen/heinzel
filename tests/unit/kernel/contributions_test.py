@@ -473,3 +473,7 @@ def test_a_share_bar_needs_distinct_labels_and_no_more_than_the_whole():
         ShareBar(summary="s", segments=[ShareSegment(label=str(n), share=0.1) for n in range(7)])
     with pytest.raises(ValidationError):
         ShareSegment(label="a", share=1.5)
+    whole = "hz modules.system.daemon.refresh-the-insights"
+    assert ShareSegment(label=whole, share=0.1, detail="heinzel-weather plugin").label == whole
+    with pytest.raises(ValidationError):
+        ShareSegment(label="x" * 81, share=0.1)

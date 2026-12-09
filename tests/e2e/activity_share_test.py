@@ -30,16 +30,26 @@ BUCKETS = [
 ]
 
 
-def _report(scale: float) -> ActivityReport:
+# The names the owner saw cut after 15 characters, and enough small parts to fold into "12 others".
+LONG_BUCKETS = [
+    ("internal", "hz services.insights.refresh", None, 23.0),
+    ("job", "heinzel-weather:watch-forecast", "heinzel-weather", 16.0),
+    ("native", "native/unattributed", None, 9.0),
+    ("job", "org:calendar-reminders", "org", 8.0),
+    *[("job", f"system.state:publish-snapshot-{n}", None, 1.0) for n in range(13)],
+]
+
+
+def _report(scale: float, buckets: list[tuple[str, str, str | None, float]] = BUCKETS) -> ActivityReport:
     """The fixture's first process with the buckets of a busy background service, scaled by `scale`."""
     raw = json.loads(FIXTURE.read_text(encoding="utf-8"))
     process = raw["processes"][0]
-    total = sum(cpu for *_, cpu in BUCKETS) * scale
+    total = sum(cpu for *_, cpu in buckets) * scale
     for window in process["windows"]:
         window["cpu_percent"] = total
         window["buckets"] = [
             {"kind": kind, "name": name, "plugin": plugin, "cpu_percent": cpu * scale, "share": cpu / (total / scale)}
-            for kind, name, plugin, cpu in BUCKETS
+            for kind, name, plugin, cpu in buckets
         ]
     raw["processes"] = [process]
     raw["problems"] = []
@@ -53,10 +63,10 @@ def test_the_activity_card_renders_its_share_bar_in_both_engines_and_both_modes(
             "name": name,
             "views": [
                 view.model_dump(mode="json")
-                for view in _activity.widget_for(_activity.overview(_report(scale), 300, None)).views  # ty: ignore[possibly-missing-attribute]
+                for view in _activity.widget_for(_activity.overview(_report(scale, buckets), 300, None)).views  # ty: ignore[possibly-missing-attribute]
             ],
         }
-        for name, scale in (("busy", 1.0), ("over", 2.0))
+        for name, scale, buckets in (("busy", 1.0, BUCKETS), ("over", 2.0, BUCKETS), ("long", 1.0, LONG_BUCKETS))
     ]
     views = tmp_path / "views.json"
     views.write_text(json.dumps(scenarios), encoding="utf-8")

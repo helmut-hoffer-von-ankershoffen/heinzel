@@ -16377,7 +16377,7 @@ export interface components {
         };
         /**
          * ShareSegment
-         * @description One part of a share bar: its whole name (the app shortens it only where its row runs out of room), its share.
+         * @description One part of a share bar: its whole name (the app wraps it where its row runs out of room), its share.
          */
         ShareSegment: {
             /**

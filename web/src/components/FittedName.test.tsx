@@ -46,6 +46,17 @@ describe("FittedName", () => {
     expect(name.closest("[data-fitted-name]")).toHaveAttribute("title", "hz modules.system.daemon");
     await expectAccessible(container);
   });
+
+  it("with wrap, keeps a long name whole on up to two lines instead of shortening it", async () => {
+    const whole = "hz modules.system.doctor.activity.sampler.reader";
+    const { container } = render(<FittedName wrap text={whole} />);
+    const name = screen.getByText(whole);
+    expect(name).toHaveAttribute("title", whole);
+    expect(name).toHaveClass("line-clamp-2");
+    expect(name.closest("[data-fitted-name]")).not.toHaveClass("truncate");
+    expect(container.textContent).toBe(whole);
+    await expectAccessible(container);
+  });
 });
 
 describe("legendWords", () => {

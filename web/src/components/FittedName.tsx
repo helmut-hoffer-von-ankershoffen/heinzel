@@ -1,6 +1,8 @@
 // A name that uses all the room its row gives it, and is shortened only when it really does not fit: a dotted name
 // (`hz modules.system.daemon`) loses its middle first (`hz …system.daemon`, then `hz …daemon`), keeping the part that
 // tells names apart; anything else ends in an ellipsis. The whole name stays in the tooltip and for screen readers.
+// With `wrap`, the name is never shortened: it wraps onto a second line and only a name past two lines ends in an
+// ellipsis (a share bar's legend, where a cut name was the bug).
 import { useLayoutEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 
@@ -35,12 +37,16 @@ function measurer(element: HTMLElement): ((text: string) => number) | null {
   return (text) => ctx.measureText(text).width;
 }
 
-export function FittedName({ text, className }: Readonly<{ text: string; className?: string }>) {
+export function FittedName({
+  text,
+  className,
+  wrap = false,
+}: Readonly<{ text: string; className?: string; wrap?: boolean }>) {
   const ref = useRef<HTMLSpanElement>(null);
   const [shown, setShown] = useState(text);
   useLayoutEffect(() => {
     const element = ref.current;
-    if (!element) return;
+    if (!element || wrap) return;
     const forms = [text, ...shorterForms(text)];
     const refit = () => {
       // Nothing to fit before layout (or in a test page without one).
@@ -53,7 +59,15 @@ export function FittedName({ text, className }: Readonly<{ text: string; classNa
     const observer = new ResizeObserver(refit);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [text]);
+  }, [text, wrap]);
+  if (wrap)
+    return (
+      <span ref={ref} title={text} data-fitted-name="" className={cn("block min-w-0", className)}>
+        <span title={text} className="line-clamp-2 [overflow-wrap:anywhere]">
+          {text}
+        </span>
+      </span>
+    );
   const short = shown !== text;
   return (
     <span ref={ref} title={text} data-fitted-name="" className={cn("block min-w-0 truncate", className)}>

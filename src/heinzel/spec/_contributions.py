@@ -525,7 +525,7 @@ class GraphicRow(_Data):
 
 @_published_data
 class ShareSegment(_Data):
-    """One part of a share bar: its whole name (the app shortens it only where its row runs out of room), its share."""
+    """One part of a share bar: its whole name (the app wraps it where its row runs out of room), its share."""
 
     label: Text = Field(description="What the part is, its whole name, e.g. `Calendar reminders`.")
     share: Share = Field(description="Its fraction of the whole, 0 to 1.")
