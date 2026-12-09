@@ -102,7 +102,7 @@ jobs:
     name: Build Heinzel Notifier (macOS app) for ${{ inputs.tag || github.ref_name }}
     needs: promote
     if: ${{ !cancelled() && github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && needs.promote.outputs.promoted != 'true' }}
-    runs-on: ${{ vars.MINI_PRO_RUNNER == 'on' && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","mini-pro"]') || 'macos-latest' }} # mini-pro: trusted events only, fork PRs stay hosted
+    runs-on: macos-latest
     timeout-minutes: 10
     permissions:
       contents: read
@@ -135,7 +135,7 @@ jobs:
     name: Build Heinzel desktop (macOS ARM64) for ${{ inputs.tag || github.ref_name }}
     needs: promote
     if: ${{ !cancelled() && github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && needs.promote.outputs.promoted != 'true' }}
-    runs-on: ${{ vars.MINI_PRO_RUNNER == 'on' && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","mini-pro"]') || 'macos-latest' }} # mini-pro: trusted events only, fork PRs stay hosted
+    runs-on: macos-latest
     timeout-minutes: 10
     permissions:
       contents: read
@@ -189,7 +189,7 @@ jobs:
            (needs.promote.outputs.promoted == 'false' &&
             needs.notifier.result == 'success' && needs.desktop.result == 'success')) }}
     environment: macos-developer-id
-    runs-on: ${{ vars.MINI_PRO_RUNNER == 'on' && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","mini-pro"]') || 'macos-latest' }} # mini-pro: trusted events only, fork PRs stay hosted
+    runs-on: macos-latest
     timeout-minutes: 75
     permissions:
       contents: read
@@ -278,7 +278,7 @@ jobs:
           needs.swift-developer-id.result == 'success' && needs.swift-developer-id.outputs.pending == 'true' &&
           needs.promote.outputs.reviewed == github.sha }}
     environment: macos-developer-id
-    runs-on: ${{ vars.MINI_PRO_RUNNER == 'on' && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","mini-pro"]') || 'macos-latest' }} # mini-pro: trusted events only, fork PRs stay hosted
+    runs-on: macos-latest
     timeout-minutes: 100
     permissions:
       contents: read
@@ -356,7 +356,7 @@ jobs:
           (needs.promote.outputs.promoted == 'true' ||
            (needs.promote.outputs.promoted == 'false' && needs.desktop.result == 'success')) }}
     environment: macos-developer-id
-    runs-on: ${{ vars.MINI_PRO_RUNNER == 'on' && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","mini-pro"]') || 'macos-latest' }} # mini-pro: trusted events only, fork PRs stay hosted
+    runs-on: macos-latest
     timeout-minutes: 75
     permissions:
       contents: read
@@ -442,7 +442,7 @@ jobs:
           needs.electron-developer-id.result == 'success' && needs.electron-developer-id.outputs.pending == 'true' &&
           needs.promote.outputs.reviewed == github.sha }}
     environment: macos-developer-id
-    runs-on: ${{ vars.MINI_PRO_RUNNER == 'on' && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","mini-pro"]') || 'macos-latest' }} # mini-pro: trusted events only, fork PRs stay hosted
+    runs-on: macos-latest
     timeout-minutes: 100
     permissions:
       contents: read

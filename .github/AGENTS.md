@@ -13,7 +13,8 @@ macOS jobs use Apple-silicon ARM64 runners only: hosted `macos-latest`, or the o
 `mini-pro`: one ephemeral VM per job). A macOS job's `runs-on` is the routing expression in `tests/_mini_pro.py`: the
 Mini Pro only when the repository variable `MINI_PRO_RUNNER` is `on` and the event is a push, a same-repository pull
 request or a dispatch by the owner or this repository's workflows; fork pull requests and schedules stay hosted.
-`MINI_PRO_RUNNER=off` sends every macOS job back to hosted runners. Never add Intel macOS runner labels,
+`MINI_PRO_RUNNER=off` sends every macOS job back to hosted runners. Jobs holding signing or publishing secrets
+(`publish.yml`, `release-ios.yml`: Developer ID, notarization, TestFlight, PyPI) stay on hosted `macos-latest`. Never add Intel macOS runner labels,
 Intel large runners, or Intel self-hosted runners. Keep the shared bootstrap architecture check and the native
 `make ci-macos-arm` check so an unexpected architecture fails closed. Preserve the full ARM Python-version,
 native, browser, Electron and release-acceptance coverage and its limits. Linux coverage is unchanged.
