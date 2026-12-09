@@ -99,7 +99,10 @@ describe("Home", () => {
     renderAt("/");
     const tile = (await screen.findByRole("region", { name: /^Now/ })).closest("li") as HTMLElement;
     expect(tile.parentElement?.firstElementChild).toBe(tile);
-    await user.click(within(tile).getByRole("button", { name: "Open calendar" }));
+    const open = within(tile).getByRole("button", { name: "Open calendar" });
+    // The calendar is the tile's page: it opens from the corner, as on every card with a page (bead mkzdb).
+    expect(open.closest("[data-pane-chrome]")).not.toBeNull();
+    await user.click(open);
     expect(await screen.findByRole("region", { name: "Calendar" })).toBeInTheDocument();
     expect(document.querySelector('[data-widget="meeting-tile"]')).toBeNull();
   });
@@ -255,7 +258,7 @@ describe("Home", () => {
     expect(within(card).getByRole("link", { name: "Open" })).toHaveAttribute("href", "/doctor");
   });
 
-  it("teases the unread notifications: a count, the latest few and a link to all of them", async () => {
+  it("teases the unread notifications: a count, the latest few and the corner link to all of them", async () => {
     const notice = (n: number) => ({
       id: `20261025T10000${n}000000Z-abc${n}`,
       kind: "failed",
@@ -279,7 +282,9 @@ describe("Home", () => {
     expect(within(card).getAllByRole("link", { name: /^Run \d failed/ })).toHaveLength(3);
     const all = within(card).getByRole("link", { name: "All notifications" });
     expect(all).toHaveAttribute("href", "/?panel=notifications");
-    expect(all).toHaveTextContent("All notifications");
+    // Its page opens from the corner, as on every card with a page (bead mkzdb).
+    expect(all.closest("[data-pane-chrome]")).not.toBeNull();
+    expect(all).toHaveAttribute("data-widget-open");
     assertActionStructure(card);
     await expectAccessible(container);
   });
