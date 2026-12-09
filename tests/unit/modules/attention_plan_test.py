@@ -328,17 +328,14 @@ def test_a_running_real_meeting_is_the_title_and_the_next_one_follows() -> None:
     assert coming([now], at(0)) is None, "a meeting that has begun is not the next one"
 
 
-@pytest.mark.parametrize(
-    ("start", "end"),
-    [(-60, 23 * 60), (-60, 3 * 24 * 60), (-600, 1440 - 600)],
-    ids=["day-long", "multi-day", "midnight-to-midnight"],
-)
+@pytest.mark.parametrize(("start", "end"), [(-60, 23 * 60), (-60, 3 * 24 * 60)], ids=["day-long", "multi-day"])
 def test_a_block_of_a_day_or_more_is_never_a_meeting(start: int, end: int) -> None:
-    block = event("block", start, end, title="Conference")
+    block = event("block", start, end, title="On call")
+    assert not block.all_day, "from 10:00, not midnight: a long block, not a day"
     assert not is_meeting(block)
     assert running([block], at(0)) is None
-    assert coming([block.model_copy(update={"start": at(5), "end": at(5 + 1440)})], at(0)) is None
-    assert is_meeting(block.model_copy(update={"end": at(start + 1439)})), "a minute short of a day still counts"
+    assert coming([event("later", 5, 5 + 1440)], at(0)) is None
+    assert is_meeting(event("short", start, start + 1439)), "a minute short of a day still counts"
 
 
 @pytest.mark.parametrize(

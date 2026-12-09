@@ -6697,6 +6697,11 @@ export interface components {
              */
             status: string;
             /**
+             * Timezone
+             * @description The IANA zone the entry's own times are set in (Google's `start.timeZone`); none when the vendor doesn't say. An entry from 00:00 to 00:00 one or more days later in it is all-day.
+             */
+            timezone?: string | null;
+            /**
              * Title
              * @description Title (summary) of the event.
              */
@@ -9867,6 +9872,11 @@ export interface components {
              * @default confirmed
              */
             status: string;
+            /**
+             * Timezone
+             * @description The IANA zone the entry's own times are set in (Google's `start.timeZone`); none when the vendor doesn't say. An entry from 00:00 to 00:00 one or more days later in it is all-day.
+             */
+            timezone?: string | null;
             /**
              * Title
              * @description Title (summary) of the event.

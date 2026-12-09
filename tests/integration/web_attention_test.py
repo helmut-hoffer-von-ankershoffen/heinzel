@@ -238,6 +238,8 @@ def _day_of_blocks() -> list[Event]:
 
 def test_the_title_counts_to_the_next_real_meeting_past_a_colleagues_day_off(world):
     world.events = _day_of_blocks()
+    off = next(event for event in world.events if event.id == "off")
+    assert off.all_day, "00:00 to 00:00 in its own zone lists under All day, never as hours that run NOW"
     world.now = datetime(2026, 12, 9, 8, 56, tzinfo=ZoneInfo("Europe/Berlin"))
     body = world.client.get(READ, headers=world.widget).json()
     assert body["running"] is None, "no day block, colleague's time off or calendar block runs as a meeting"

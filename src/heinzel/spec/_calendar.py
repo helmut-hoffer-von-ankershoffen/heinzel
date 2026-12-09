@@ -1,9 +1,10 @@
 """Calendar provider contracts (ADR 0028)."""
 
 from collections.abc import Sequence
-from datetime import date, datetime
+from datetime import date, datetime, time, timedelta, tzinfo
 from typing import TYPE_CHECKING, Annotated, Any, Literal, Protocol, Self, cast
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -156,6 +157,42 @@ class WorkingLocation(BaseModel):
         return self
 
 
+def _zone(name: object) -> ZoneInfo | None:
+    if not isinstance(name, str) or not name:
+        return None
+    try:
+        return ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError):
+        return None
+
+
+DST_SLACK = timedelta(hours=1)
+"""How far the two ends' offsets may differ when an entry carries only offsets: a daylight saving change."""
+
+
+def own_dates(start: datetime, end: datetime, timezone: str | None = None) -> tuple[date, date] | None:
+    """The dates an entry covers, the end exclusive, when it runs from 00:00 to 00:00 one or more days later.
+
+    In `timezone` (an IANA name), else the zone its start carries, else each end's own offset (at most an hour
+    apart). None for anything else: a 09:00 to 09:00 shift, a 23 hour block, midnight in some other zone.
+    """
+    zone: tzinfo | None = _zone(timezone) or (start.tzinfo if isinstance(start.tzinfo, ZoneInfo) else None)
+    first, last = (start.astimezone(zone), end.astimezone(zone)) if zone is not None else (start, end)
+    if zone is None:
+        offsets = (first.utcoffset(), last.utcoffset())
+        if None in offsets or abs(cast("timedelta", offsets[0]) - cast("timedelta", offsets[1])) > DST_SLACK:
+            return None
+    if first.timetz().replace(tzinfo=None) != time() or last.timetz().replace(tzinfo=None) != time():
+        return None
+    if last.date() <= first.date():
+        return None
+    return first.date(), last.date()
+
+
+def _midnight(day: date, zone: tzinfo | None) -> datetime:
+    return datetime.combine(day, time(), tzinfo=zone)
+
+
 def _hex_color(color: Any) -> Any:  # noqa: ANN401 - pydantic's raw input
     """`#rrggbb` in lower case, from `#RRGGBB` or `#rgb`; anything else is no color (none)."""
     if not isinstance(color, str):
@@ -247,6 +284,11 @@ class Event(BaseModel):
         description="Whether the entry shows as free and blocks no time (Google's `transparent`); false when the "
         "vendor doesn't say. A free entry is never a meeting.",
     )
+    timezone: str | None = Field(
+        default=None,
+        description="The IANA zone the entry's own times are set in (Google's `start.timeZone`); none when the vendor "
+        "doesn't say. An entry from 00:00 to 00:00 one or more days later in it is all-day.",
+    )
 
     if TYPE_CHECKING:
         # What a connector passes: `attendees` takes any sequence of `Participant`s (contract 1) or `Invitee`s, which
@@ -277,12 +319,38 @@ class Event(BaseModel):
             color: str | None = None,
             color_label: str | None = None,
             free: bool = False,
+            timezone: str | None = None,
         ) -> None: ...
 
     @field_validator("color", mode="before")
     @classmethod
     def _color_is_hex(cls, color: Any) -> Any:  # noqa: ANN401 - pydantic's raw input
         return _hex_color(color)
+
+    @field_validator("timezone", mode="before")
+    @classmethod
+    def _timezone_is_known(cls, name: Any) -> Any:  # noqa: ANN401 - pydantic's raw input
+        """An IANA name this machine knows, else none: a zone that can't be read decides nothing."""
+        return name if _zone(name) is not None else None
+
+    @model_validator(mode="after")
+    def _midnight_to_midnight_is_all_day(self) -> Self:
+        """An entry from 00:00 to 00:00 one or more days later in its own zone is all-day, on its own dates.
+
+        Its own zone is `timezone`, else the zone its times carry (the calendar's, as the vendor stamps them; across a
+        daylight saving change each end keeps its own offset). Its times become midnight of those dates in the zone
+        its start carries, as for any all-day entry, so every reader lists it under the day and never as hours.
+        """
+        if self.all_day:
+            return self
+        days = own_dates(self.start, self.end, self.timezone)
+        if days is None:
+            return self
+        carried = self.start.tzinfo
+        self.all_day = True
+        self.start = _midnight(days[0], carried)
+        self.end = _midnight(days[1], carried)
+        return self
 
     @field_validator("color_label", mode="before")
     @classmethod

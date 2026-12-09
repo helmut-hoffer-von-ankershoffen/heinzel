@@ -77,7 +77,8 @@
         "working_location": null,
         "color": null,
         "color_label": null,
-        "free": false
+        "free": false,
+        "timezone": null
       },
       "guests": {
         "accepted": [
@@ -171,7 +172,8 @@
         "working_location": null,
         "color": null,
         "color_label": null,
-        "free": false
+        "free": false,
+        "timezone": null
       },
       "guests": {
         "accepted": [
