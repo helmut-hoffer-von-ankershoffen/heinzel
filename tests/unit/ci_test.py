@@ -4491,7 +4491,8 @@ def test_ci_ok_names_an_abandoned_job_as_an_infra_failure(tmp_path):
     code, out = _ci_ok_verdicts(tmp_path, {"lint": "success", "macos-apple": "cancelled"}, jobs, notice)
     assert code == 1
     assert "Job macOS Apple build was abandoned: no hosted runner acquired it (infra failure" in out
-    assert "infra failure: 1 job(s) abandoned" in out
+    assert "Infra failure: 1 job(s) abandoned" in out
+    assert "A required job ended with: cancelled" in out
     assert "Lint was abandoned" not in out
 
 
