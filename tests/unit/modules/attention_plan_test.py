@@ -110,8 +110,12 @@ def test_nothing_outside_the_window() -> None:
         plan([], datetime(2026, 12, 7, 10, 0))  # noqa: DTZ001 - the refused input
 
 
+def unlinked(**fields: object) -> Event:
+    return following(**fields).model_copy(update={"conference_url": None})  # type: ignore[arg-type]
+
+
 def test_a_block_without_other_people_is_never_ended_late_or_missed() -> None:
-    block = [following(end=120, others=False)]
+    block = [unlinked(end=120, others=False)]
     for minute in (-10, -5, -1, 0):
         item = plan(block, at(minute))
         assert item is not None
@@ -121,15 +125,15 @@ def test_a_block_without_other_people_is_never_ended_late_or_missed() -> None:
     ending = plan(block, at(115))
     assert ending is not None
     assert (ending.mode, ending.can, ending.quiet) == ("meet-none", ["ended", "extend", "mute", "skip"], False)
-    after = plan([current(), following(others=False)], at(-2))
+    after = plan([current(), unlinked(others=False)], at(-2))
     assert after is not None
     assert (after.mode, after.can) == ("meet-follow", ["ended", "extend", "mute", "skip"]), "no organiser to tell"
     assert not after.quiet, "the running meeting's end still counts aloud"
-    going = plan([current(), following(others=False)], at(-2), State(id=after.id, mode="free"))
+    going = plan([current(), unlinked(others=False)], at(-2), State(id=after.id, mode="free"))
     assert going is not None
     assert (going.mode, going.quiet, going.can) == ("free", True, ["mute", "skip"])
     ended = [State(id=after.id, mode="free")]
-    assert plan([current(), following(others=False)], at(1), ended) is None, "ended before a block: never late for it"
+    assert plan([current(), unlinked(others=False)], at(1), ended) is None, "ended before a block: never late for it"
 
 
 def test_state_applies_to_its_own_object_only() -> None:
@@ -383,3 +387,69 @@ def test_an_own_block_without_guests_counts() -> None:
 def test_running_needs_an_aware_instant() -> None:
     with pytest.raises(ValueError, match="timezone"):
         running([], datetime(2026, 12, 7, 10, 0))  # noqa: DTZ001 - naive on purpose
+
+
+def boss_invite(start: int = 0) -> Event:
+    """An invitation whose organizer is listed apart from the attendees, as Google sends it; the user: one guest."""
+    return Event(
+        id="boss",
+        title="Supplier review",
+        start=at(start),
+        end=at(start + 30),
+        organizer=Participant(email="boss@example.com"),
+        attendees=[Participant(email="me@example.com")],
+        response="accepted",
+        conference_url="https://meet.example.com/x",
+    )
+
+
+def test_an_organizer_who_is_someone_else_counts_as_others_and_join_stays_two_minutes() -> None:
+    for seconds in (-60, 0, 60, 119):
+        item = plan([boss_invite()], ELEVEN + timedelta(seconds=seconds))
+        assert item is not None, seconds
+        assert (item.mode, item.can, item.quiet) == ("free", FREE_JOIN, False), seconds
+    late = plan([boss_invite()], at(4))
+    assert late is not None
+    assert "join" in late.can, "someone waits: Join stays until the meeting counts as missed"
+
+
+def test_a_block_of_ones_own_with_a_link_keeps_join_for_two_minutes() -> None:
+    block = [following(end=120, others=False)]
+    early = plan(block, at(-2))
+    assert early is not None
+    assert (early.can, early.quiet) == (["mute", "skip"], True)
+    for seconds in (-60, 0, 60, 119):
+        item = plan(block, ELEVEN + timedelta(seconds=seconds))
+        assert item is not None, seconds
+        assert (item.mode, item.can, item.done) == ("free", ["join", "mute", "skip"], None), seconds
+    assert plan(block, at(2)) is None, "nobody waits: gone once Join closes"
+
+
+def test_a_block_of_ones_own_without_a_link_is_gone_after_one_minute() -> None:
+    block = [unlinked(end=120, others=False)]
+    item = plan(block, ELEVEN + timedelta(seconds=59))
+    assert item is not None
+    assert item.can == ["mute", "skip"]
+    assert plan(block, at(1)) is None
+
+
+def test_a_normal_meeting_offers_join_from_one_minute_before_until_it_is_missed() -> None:
+    meeting = [following()]
+    assert plan(meeting, ELEVEN - timedelta(seconds=61)).can == FREE_EARLY  # type: ignore[union-attr]
+    for seconds in (-60, 0, 119, 299):
+        assert plan(meeting, ELEVEN + timedelta(seconds=seconds)).can == FREE_JOIN, seconds  # type: ignore[union-attr]
+    missed = plan(meeting, at(5))
+    assert missed is not None
+    assert (missed.can, missed.done) == ([], Done(kind="missed", at=int(at(5).timestamp())))
+
+
+def test_an_open_join_is_not_replaced_by_a_nearby_target_for_two_minutes() -> None:
+    short = event("short", 0, 3)
+    events = [short.model_copy(update={"conference_url": "https://meet.example.com/s"}), event("later", 4, 30)]
+    for seconds in (1, 60, 119):
+        item = plan(events, ELEVEN + timedelta(seconds=seconds))
+        assert item is not None
+        assert (item.mode, item.target, "join" in item.can) == ("free", int(ELEVEN.timestamp()), True), seconds
+    after = plan(events, at(2))
+    assert after is not None
+    assert after.mode == "meet-follow", "the nearby end takes over once Join closes"
