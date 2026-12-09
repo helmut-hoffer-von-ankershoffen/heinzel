@@ -5,6 +5,7 @@ or an adapter error (an expired sign-in) comes back as `problem`, with the comma
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.org._calendar_merge",
     "heinzel.modules.org._discovery",
 ]
 
@@ -38,6 +39,7 @@ from heinzel.kernel import (
     declared_unsupported,
     link_problem,
 )
+from heinzel.modules.org._calendar_merge import Copy, merge_copies
 from heinzel.modules.org._discovery import local_timezone
 from heinzel.services.core._attention import is_meeting
 
@@ -161,26 +163,32 @@ def _week_sources(
             raise
         sources = None
     if sources is None:
-        return [CalendarWeekEvent.model_validate(event.model_dump()) for event in calendar.events(window)], None, []
+        return _labeled(merge_copies((None, True, event) for event in calendar.events(window))), None, []
     if len(sources) > MAX_CALENDARS or len({source.id for source in sources}) != len(sources):
         msg = "The calendar connector returned too many or duplicate calendars."
         raise HeinzelError(msg)
     ignored: set[str] = set(selection.excluded) if adapter == selection.adapter else set()
-    events: list[CalendarWeekEvent] = []
+    copies: list[Copy] = []
     warnings: list[str] = []
     for source in sources:
         if source.id in ignored:
             continue
         try:
-            found = source_reader.events_for(source.id, window)
-            events.extend(
-                CalendarWeekEvent.model_validate(event.model_dump() | {"calendar_id": source.id}) for event in found
-            )
+            copies.extend((source.id, source.primary, event) for event in source_reader.events_for(source.id, window))
         except HeinzelError as exc:
             warnings.append(f"{clean_text(source.title)}: {exc}")
         except Exception as exc:  # noqa: BLE001 - keep other calendars visible when one adapter read fails
             warnings.append(f"{clean_text(source.title)}: {type(exc).__name__}")
-    return events, sources, warnings
+    # The one merge point of every surface: an entry several calendars hold is shown once (`_calendar_merge`).
+    own = any(source.primary for source in sources)
+    return _labeled(merge_copies(copies, own=own)), sources, warnings
+
+
+def _labeled(merged: list[tuple[str | None, Event]]) -> list[CalendarWeekEvent]:
+    return [
+        CalendarWeekEvent.model_validate(event.model_dump() | ({} if source is None else {"calendar_id": source}))
+        for source, event in merged
+    ]
 
 
 class CalendarWeek(BaseModel):
