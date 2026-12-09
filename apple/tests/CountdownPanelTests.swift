@@ -28,6 +28,8 @@ final class Host: @unchecked Sendable {
     var closed = false
     /// The meeting running now, as hz's read names it.
     var running: AttentionRunning?
+    /// The meeting that starts next, as hz's read names it.
+    var coming: AttentionRunning?
     /// hz is unreachable: every request fails in transport.
     var reachable = true
     /// Every signed act is answered with this status and nothing else.
@@ -75,7 +77,7 @@ final class Host: @unchecked Sendable {
         let status = approving ? approval.status : actStatus
         let asks = ["late", "decline", "extend"].contains(act) || (approving && status != 200)
         let data = try JSONEncoder().encode(AttentionResponse(
-            v: 1, object: object, running: running, draft: asks ? draft : nil, sent: approving ? approval.sent : nil,
+            v: 1, object: object, running: running, coming: coming, draft: asks ? draft : nil, sent: approving ? approval.sent : nil,
             error: status == 502 ? "Not done: invented refusal." : nil))
         return (data, HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
     }
@@ -623,6 +625,22 @@ struct CountdownPanelTests {
         // Between meetings hz names none: nothing beside the icon.
         host.running = nil
         time.at(-38); model.tick()
+        await model.refresh()
+        precondition(model.menuBarText == nil)
+        // Before the next real meeting: the time until it, in whole minutes rounded up, gone once it begins.
+        let next = AttentionRunning(title: "PRs", start: end + 4 * 60, end: end + 170 * 60)
+        precondition(next.timeUntil(at: at(0)) == "4 min" && next.timeUntil(at: at(-30)) == "4 min")
+        precondition(next.timeUntil(at: at(91 * 60)) == "1 h 35")
+        precondition(next.timeUntil(at: at(-4 * 60)) == nil, "nothing once it has begun")
+        host.coming = next
+        time.at(0); model.tick()
+        await model.refresh()
+        precondition(model.menuBarText == "4 min", "\(model.menuBarText ?? "nil")")
+        // A running meeting wins over the next one.
+        host.running = AttentionRunning(title: "Standup", start: end - 600, end: end + 120)
+        await model.refresh()
+        precondition(model.menuBarText == "2:00", "\(model.menuBarText ?? "nil")")
+        (host.running, host.coming) = (nil, nil)
         await model.refresh()
         precondition(model.menuBarText == nil)
         // A countdown window put away still shows its own countdown.

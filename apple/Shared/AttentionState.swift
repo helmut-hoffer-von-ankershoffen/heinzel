@@ -95,6 +95,15 @@ struct AttentionRunning: Codable, Equatable, Sendable {
         if minutes < 60 { return "\(minutes) min" }
         return "\(minutes / 60) h " + String(format: "%02d", minutes % 60)
     }
+
+    /// Until it starts: "4 min" or "1 h 05" (minutes round up); nil once it has begun.
+    func timeUntil(at now: Date) -> String? {
+        let seconds = start - Int(now.timeIntervalSince1970.rounded(.down))
+        guard seconds > 0 else { return nil }
+        let minutes = (seconds + 59) / 60
+        if minutes < 60 { return "\(minutes) min" }
+        return "\(minutes / 60) h " + String(format: "%02d", minutes % 60)
+    }
 }
 
 struct AttentionResponse: Codable, Equatable, Sendable {
@@ -102,6 +111,8 @@ struct AttentionResponse: Codable, Equatable, Sendable {
     var object: AttentionObject? = nil
     /// The meeting running now; nil between meetings and from an hz that doesn't send it.
     var running: AttentionRunning? = nil
+    /// The meeting that starts next within hz's read window; nil if none does and from an hz that doesn't send it.
+    var coming: AttentionRunning? = nil
     var draft: AttentionDraft? = nil
     /// Answers to `approve`: true only once the adapter confirmed the message or the decline.
     var sent: Bool? = nil
