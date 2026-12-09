@@ -80,6 +80,8 @@ NOT_RELEASABLE = re.compile(r"^(chore\(release\)|docs|test|ci|style)(\([^)]*\))?
 USER_FACING = re.compile(r"^(feat|fix|perf|revert)(\([^)]*\))?!?:\s*")
 COMBINES = re.compile(r"^Combines #(?P<number>\d+) (?P<subject>\S.*)$")
 INTEGRATES = re.compile(r"^(?:[-*] )?Integrates (?P<subject>[a-z]+(?:\([^)]+\))?!?: \S.*?)(?: \[bead [^\]]+\])*$")
+# A combine's own subject; the notes list its members instead (scripts/changelog_combines.py).
+COMBINE_LINE = re.compile(r"\bcombine of\b", re.IGNORECASE)
 MEMBERS = re.compile(r"^(?:Combines #(\d+)\b.*|Merged via this PR:\s*(.*))$", re.MULTILINE)
 TAIL = "release-tail.yml"
 DEFER_LATEST_TRAILER = "Heinzel-Release-Tail"
@@ -1078,10 +1080,10 @@ def missing_from_notes(commits: list[tuple[str, str]], notes: str) -> list[str]:
 
 
 def audit_notes(cwd: Path, previous: str, base: str, version: str) -> None:
-    """Every commit from the previous tag to the cut base is in the new section.
+    """Every commit from the previous tag to the cut base is in the new section, and no combine line is.
 
     Raises:
-        ChainError: Some are not.
+        ChainError: Some are not, or a line says "combine of".
     """
     log = git("log", "--format=%H%x1f%B%x1e", f"v{previous}..{base}", cwd=cwd)
     commits = [tuple(entry.strip().split("\x1f", 1)) for entry in log.split("\x1e") if entry.strip()]
@@ -1089,6 +1091,9 @@ def audit_notes(cwd: Path, previous: str, base: str, version: str) -> None:
     absent = missing_from_notes([(c[0], c[1] if len(c) > 1 else "") for c in commits], notes)
     if absent:
         msg = "the release notes do not name: " + "; ".join(absent)
+        raise ChainError(msg)
+    if combined := [line for line in notes.splitlines() if COMBINE_LINE.search(line)]:
+        msg = f"the release notes show a combine instead of one entry per change: {combined[0]}"
         raise ChainError(msg)
 
 
