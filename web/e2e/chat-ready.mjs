@@ -239,6 +239,16 @@ export async function openAppWithSetupClosed(page, url) {
   await appTakesInput(page);
 }
 
+/**
+ * Tick a checkbox by keyboard and wait until it is checked. After a reload the panels above it still load and move it:
+ * a click's mousedown can land on the box and its mouseup on what moved under the pointer, so the click goes to their
+ * common parent and the box stays unticked (bead v0d9w). Space toggles the focused box wherever it is.
+ */
+export async function tick(box) {
+  if (!(await box.isChecked())) await box.press("Space");
+  await box.and(box.page().locator(":checked")).waitFor();
+}
+
 /** Neither the splash nor a dialog holds the app inert. */
 export async function appTakesInput(page) {
   await page.waitForFunction(
