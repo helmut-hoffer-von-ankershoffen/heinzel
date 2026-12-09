@@ -219,7 +219,7 @@ One combine of the Core 0.9.78 PRs, so main moves once.
 Members:
 - #1125 combine of #1117 (load the daemon on install, restart and
 update; bead 7evts), #1118 (widgets show whole names)
-- #1126 wait on events, not clocks, in four flaky tests
+- #1126 cover the empty calendar state
 - #1131 on extend, tell the next meeting on Slack (bead
 tujwn)
 
@@ -237,7 +237,7 @@ PULLS = {
     1125: ("fix: 0.9.78 combine of 1117, 1118 and 1126", "Merges the members' heads.\n"),
     1117: ("fix(system): load the daemon on install, restart and update", ""),
     1118: ("feat(web): widgets show whole names and open their detail page", ""),
-    1126: ("test: wait on events, not clocks, in four flaky tests", ""),
+    1126: ("test: cover the empty calendar state", ""),
     1131: ("feat(org): on extend, tell the next meeting on Slack and move own ones", ""),
 }
 
@@ -275,7 +275,7 @@ def test_a_nested_combine_without_member_lines_lists_each_member_once_by_its_own
         in fixes
     )
     assert "- **ci:** Let e2e steps outlast the budget ([#1134]" in fixes
-    assert "- Wait on events, not clocks, in four flaky tests ([#1126]" in testing
+    assert "- Cover the empty calendar state ([#1126]" in testing
     for number in (1117, 1118, 1126, 1131, 1134):
         assert out.count(f"([#{number}]") == 1, f"#{number} is listed once, though #1132 and #1125 both name #1126"
     for combine in (1125, 1132):
@@ -308,7 +308,7 @@ def test_a_member_already_listed_on_its_own_is_not_repeated():
 @pytest.mark.parametrize(
     ("table", "match"),
     [
-        ({**PULLS, 1126: ("wait on events", "")}, r"member #1126 of combine #1125 has no conventional title"),
+        ({**PULLS, 1126: ("cover the empty calendar", "")}, r"member #1126 of combine #1125 has no conventional title"),
         ({**PULLS, 1125: ("fix: combine of the open fixes", "")}, r"combine #1125 .* names no members"),
         ({**PULLS, 1125: ("fix: combine of 1132 and 1117", "")}, "nests too deep"),
     ],
