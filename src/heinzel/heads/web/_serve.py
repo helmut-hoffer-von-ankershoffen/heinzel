@@ -7,10 +7,10 @@ Every collaborator resolves through the `heinzel.heads.web` facade at call time,
 
 import socket
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, MutableMapping
 from pathlib import Path
 from types import ModuleType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 from heinzel.heads.web._self_heal import heal_command, healing
 from heinzel.services.core._activity import sampling
@@ -77,6 +77,30 @@ def _publish(
 def session_url(port: int, token: str, base: str | None) -> str:
     """The URL that opens the app with its token in the fragment, which browsers never send to a server."""
     return f"{base or f'http://{_head().HOST}:{port}'}/#token={token}"
+
+
+class _Bytecode(Protocol):
+    """Where an interpreter writes compiled modules: `sys` itself, or a fake in tests."""
+
+    pycache_prefix: str | None
+
+
+PYCACHE = "PYTHONPYCACHEPREFIX"
+"""Where Python keeps compiled modules; the service's restart exec and the children it starts inherit it."""
+
+
+def keep_bytecode_in_cache(cache_dir: Path, process: _Bytecode, environ: MutableMapping[str, str]) -> Path:
+    """Write this process's compiled modules under `cache_dir`, never into the installed tool (qqnoi).
+
+    The supervised server keeps running while the tool is replaced. Its first import of a module writes that module's
+    `__pycache__` into the tool's `lib`, and `uv tool install --force` then failed to remove the folder ("Directory not
+    empty"). From here on this process writes its bytecode under the cache folder; the restart exec and every child
+    take the folder from the environment (the launcher's isolated `-I` start ignores it, so this sets it itself).
+    """
+    folder = cache_dir.expanduser().absolute() / "pycache"
+    process.pycache_prefix = str(folder)
+    environ[PYCACHE] = str(folder)
+    return folder
 
 
 def serve(  # noqa: PLR0913 - the options of `hz ui serve`, one lifecycle

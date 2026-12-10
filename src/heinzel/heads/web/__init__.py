@@ -325,6 +325,8 @@ def serve(  # noqa: PLR0913 - all but the kernel by keyword
     Raises:
         HeinzelError: If the app isn't built.
     """
+    if supervised is not None:  # the OS service outlives a replacement of the tool it runs from (qqnoi)
+        _serve.keep_bytecode_in_cache(kernel.settings.cache_dir, sys, os.environ)
     _serve.serve(
         kernel,
         port=port,
