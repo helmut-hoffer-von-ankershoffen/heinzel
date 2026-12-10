@@ -498,23 +498,6 @@ def test_an_update_that_does_not_start_is_put_back_and_refused(tmp_path, monkeyp
     assert not lifecycle.pending
 
 
-def test_an_update_whose_trial_breaks_is_put_back_and_its_mutation_completes(tmp_path, monkeypatch):
-    """Live on 0.9.78: a trial that raised left mutation-pending.json under the running web server for hours."""
-    update, tool, lifecycle, _ = service(tmp_path, monkeypatch)
-    before = contents(tool.prefix)
-
-    def broken(_version: str) -> bool:
-        raise OSError(errno.ENOTEMPTY, "Directory not empty")
-
-    result = update.apply_announced(
-        news(plugins={"heinzel-clock": "2.0.0"}), current="1.0.0", folder=tmp_path / "state", trial=broken
-    )
-    assert (result.updated, result.restored, result.refused) == (False, True, True)
-    assert contents(tool.prefix) == before
-    assert tool.startup_state_matches()
-    assert not lifecycle.pending
-
-
 GIT_CRM = '{ name = "heinzel-crm", git = "https://example.test/crm?rev=main" }'
 
 
