@@ -223,11 +223,26 @@ class NeedsNewerPython(ReleaseSource):
         return f">={NEWER}" if version == "2.0.0" else None
 
 
+@pytest.fixture(scope="session")
+def python_downloads(tmp_path_factory) -> Path:
+    """One download cache of Python builds for the whole run, shared by the xdist workers.
+
+    Without it every test below downloaded the same Python build again (5 to 6 seconds of network each, more when
+    the four ran in parallel), past the 15 second level on the Mini (bead l91vu). From the cache uv installs in 0.4 s.
+    """
+    base = tmp_path_factory.getbasetemp()
+    shared = base.parent if "PYTEST_XDIST_WORKER" in os.environ else base
+    folder = shared / "python-downloads"
+    folder.mkdir(exist_ok=True)
+    return folder
+
+
 @pytest.fixture
-def newer_release(tool, tmp_path, monkeypatch):
+def newer_release(tool, tmp_path, monkeypatch, python_downloads):
     """2.0.0 of hz needs the next Python; uv manages Pythons only in a temporary folder, with no executables linked."""
     wheel(tmp_path / "wheels", "heinzel", "2.0.0", requires=("fakedep>=1",), script="hz", python=f">={NEWER}")
     monkeypatch.setenv("UV_PYTHON_INSTALL_DIR", str(tmp_path / "managed"))
+    monkeypatch.setenv("UV_PYTHON_CACHE_DIR", str(python_downloads))
     monkeypatch.setenv("UV_PYTHON_BIN_DIR", str(tmp_path / "python-bin"))
     monkeypatch.delenv("UV_PYTHON_DOWNLOADS", raising=False)
     return tool
@@ -246,14 +261,19 @@ def test_real_uv_moves_to_a_managed_newer_python_the_release_needs(newer_release
 
 
 def managed_python_or_skip() -> None:
-    """A uv-managed Python of the next minor version in the temporary folder, downloaded once if uv has one."""
-    found = subprocess.run(
-        [shutil.which("uv") or "uv", "python", "install", "--managed-python", "--no-bin", NEWER],
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=scaled(300),  # one download of a Python build, into the temporary folder
-    )
+    """A uv-managed Python of the next minor version in the temporary folder, downloaded once per run if uv has one.
+
+    The lock lets one worker download into the shared cache (`python_downloads`) while the others wait for it.
+    """
+    with Path(os.environ["UV_PYTHON_CACHE_DIR"] + ".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        found = subprocess.run(
+            [shutil.which("uv") or "uv", "python", "install", "--managed-python", "--no-bin", NEWER],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=scaled(300),  # one download of a Python build per run, then an install from the cache
+        )
     if found.returncode != 0:
         if "no download" in found.stderr.lower():
             pytest.skip(f"uv has no Python {NEWER} to download yet")
