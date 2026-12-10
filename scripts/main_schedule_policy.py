@@ -264,6 +264,7 @@ def schedule_context(jobs: dict[str, Any]) -> dict[str, Any]:
         "upgrade": "true",
         "focused_matrix": '{"include":[]}',
         "macos_full": "true",
+        "apple_build": "true",
         "notifier": "true",
         "contracts": "true",
         "plugins": "false",

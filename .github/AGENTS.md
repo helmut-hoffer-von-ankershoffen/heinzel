@@ -19,8 +19,10 @@ macOS e2e, Electron and setup lanes run on push to main, schedule and dispatch, 
 non-blocking Browser journey, but records no candidate source (`full_matrix`), so a green integration PR predicts a
 green candidate. An ordinary PR runs the Linux in-place upgrade and both macOS unit and integration cells only when the
 upgrade selector picks update, lifecycle, kernel/spec or upgrade paths. Main and release commits retain them.
-The existing path rules select macOS-specific, macOS Apple build and notifier jobs; on an ordinary PR the first two
-also need a path that can reach macOS behaviour (`contexts.toml` `[select] macos`). Hosted macOS session budgets and
+The existing path rules select macOS-specific, macOS Apple build and notifier jobs. On an ordinary PR macOS-specific
+also needs a path that can reach macOS behaviour (`contexts.toml` `[select] macos`), and the Apple build a path of the
+native apps or their CI files (`[select] apple_paths`). `CI OK` accepts an unselected job's skip and names a job no
+hosted runner acquired as abandoned, an infra failure. Hosted macOS session budgets and
 job caps follow the measured p95 in `tests/fixtures/ci/macos_sessions.toml` (`tests/unit/ci_macos_budget_test.py`).
 Narrow by matrix, never by a job-level `if` on a required job. The nightly requires the full matrix (`CI OK`
 checks it), and a red nightly or main macOS lane blocks the next release. PR matrices use `fail-fast: false`, and the

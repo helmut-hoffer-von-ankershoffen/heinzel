@@ -3331,7 +3331,10 @@ def test_release_prs_keep_diagnostics_and_apple_ci_is_required():
         step.get("run") == "make build-apple-ios-ci" for step in steps
     )  # TestFlight compiles iOS only after the tag
     assert {"macos-specific", "macos-apple"} <= set(jobs["ci-ok"]["needs"])
-    assert jobs["macos-apple"]["if"] == jobs["macos-specific"]["if"]  # split for the time cap, never narrowed
+    # Split for the time cap; the Apple build has its own, narrower selector (contexts.toml [select] apple_paths).
+    assert jobs["macos-apple"]["if"] == jobs["macos-specific"]["if"].replace(
+        "needs.changes.outputs.macos_full == 'true'", "needs.changes.outputs.apple_build == 'true'"
+    )
     recipe = (REPO / "Makefile").read_text()
     assert "CODE_SIGNING_ALLOWED=NO" in recipe
     assert "-destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO" in recipe
@@ -3564,7 +3567,14 @@ def _ci_ok_run(run: str, **env: str) -> tuple[int, str]:
     return result.returncode, result.stdout
 
 
-_OFF = {"NOTIFIER": "false", "ELECTRON": "false", "MACOS_FULL": "false", "CONTRACTS": "false", "PLUGIN_PATHS": "false"}
+_OFF = {
+    "NOTIFIER": "false",
+    "ELECTRON": "false",
+    "MACOS_FULL": "false",
+    "APPLE_BUILD": "false",
+    "CONTRACTS": "false",
+    "PLUGIN_PATHS": "false",
+}
 _PROSE = {**_OFF, "SITE_ONLY": "true", "CORE": "true", "PLUGINS": "False"}
 _PROSE_JOBS = [
     "admission",
@@ -3833,6 +3843,7 @@ def _selection_run(  # noqa: PLR0913 - independent event, path and job fixture i
         "NOTIFIER": changes["notifier"],
         "ELECTRON": changes["electron"],
         "MACOS_FULL": changes["macos_full"],
+        "APPLE_BUILD": changes["apple_build"],
         "UPGRADE": changes["upgrade"],
         "CONTRACTS": changes["contracts"],
         "PLUGIN_PATHS": changes["plugins"],
@@ -4385,27 +4396,117 @@ def test_renaming_a_build_input_into_apple_keeps_its_original_scope(tmp_path):
     assert _evaluate_job_if(jobs["template"]["if"], "pull_request", outputs, None)
 
 
+# PR #1148 changed an attention service and its test only, yet ran every macOS job: the services context was in the
+# macOS and upgrade lists whole. The Apple build answers to its own selector (contexts.toml [select] apple_paths).
+PR_1148 = "src/heinzel/services/core/_attention.py\ntests/unit/modules/attention_plan_test.py\n"
+
+
 @pytest.mark.parametrize(
-    ("path", "native"),
+    ("path", "native", "apple"),
     [
-        ("src/heinzel/modules/ai/__init__.py\n", False),
-        ("src/heinzel/modules/heinzel/_activity.py\n", False),
-        ("src/heinzel/modules/system/notify/_native.py\n", True),
-        ("src/heinzel/modules/system/daemon/_service.py\n", True),
-        ("apple/App/HeinzelApp.swift\nsrc/heinzel/modules/ai/__init__.py\n", True),
-        ("Makefile\n", True),
+        ("src/heinzel/modules/ai/__init__.py\n", False, False),
+        ("src/heinzel/modules/heinzel/_activity.py\n", False, False),
+        (PR_1148, False, False),
+        ("src/heinzel/modules/system/notify/_native.py\n", True, False),
+        ("src/heinzel/modules/system/daemon/_service.py\n", True, False),
+        ("src/heinzel/services/core/_desktop_app.py\n", True, False),
+        ("apple/App/HeinzelApp.swift\nsrc/heinzel/modules/ai/__init__.py\n", True, True),
+        ("src/heinzel/modules/system/notify/macos/Info.plist\n", True, True),
+        ("desktop/src/album-audio.js\n", False, True),
+        ("Makefile\n", True, True),
     ],
 )
 @pytest.mark.timeout(10)  # bash subprocesses with their own budget
-def test_an_ordinary_pr_runs_the_macos_jobs_only_for_native_paths(ci_selection, path, native):
-    """Hosted macOS runners are scarce: an app PR that cannot reach macOS behaviour skips macOS-specific and Apple
-    build, keeps the Linux Electron lane, and a release candidate or integration PR keeps everything."""
+def test_an_ordinary_pr_runs_the_macos_jobs_only_for_native_paths(ci_selection, path, native, apple):
+    """Hosted macOS runners are scarce: an app PR that cannot reach macOS behaviour skips macOS-specific, a PR outside
+    the native apps skips the Apple build, the Linux Electron lane stays, and a release candidate or integration PR
+    keeps everything."""
     outputs = dict(line.split("=", 1) for line in ci_selection("pull_request", path, release=False))
     assert outputs["macos_full"] == str(native).lower()
+    assert outputs["apple_build"] == str(apple).lower()
     assert outputs["electron"] == "true"
     jobs = _ci_jobs()
     outputs.update(full_ci="true", lane="all", full_matrix="false")
-    for name in ("macos-specific", "macos-apple"):
-        assert _evaluate_if(jobs[name]["if"], "pull_request", outputs) is native
+    assert _evaluate_if(jobs["macos-specific"]["if"], "pull_request", outputs) is native
+    assert _evaluate_if(jobs["macos-apple"]["if"], "pull_request", outputs) is apple
     release = dict(line.split("=", 1) for line in ci_selection("pull_request", path, release=True))
     assert release["macos_full"] == "true"
+    assert release["apple_build"] == "true"
+
+
+@pytest.mark.timeout(15)  # bash subprocesses with their own budget
+def test_pr_1148_runs_no_macos_job_and_ci_ok_accepts_the_skips(ci_selection):
+    outputs = dict(line.split("=", 1) for line in ci_selection("pull_request", PR_1148, release=False))
+    assert (outputs["macos_full"], outputs["apple_build"], outputs["upgrade"]) == ("false", "false", "false")
+    jobs = _ci_jobs()
+    outputs.update(full_ci="true", lane="all", full_matrix="false")
+    for name in ("macos-specific", "macos-apple", "macos-smoke", "notifier"):
+        assert not _evaluate_if(jobs[name]["if"], "pull_request", outputs), name
+    assert _macos_include(jobs["test"]["strategy"]["matrix"], "pull_request", upgrade=False) == []
+    run = _selection_run(ci_selection, "pull_request", PR_1148)
+    assert run.returncode == 0, run.stdout + run.stderr
+
+
+def _ci_ok_verdicts(tmp_path, results: dict[str, str], jobs_json: str, annotations: str) -> tuple[int, str]:
+    """Run CI OK's first step with a stub `gh` that answers the run's jobs and one job's annotations."""
+    step = next(s for s in _ci_jobs()["ci-ok"]["steps"] if s.get("name", "").startswith("Fail if any required job"))
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    (tmp_path / "jobs.json").write_text(jobs_json)
+    (tmp_path / "annotations.txt").write_text(annotations)
+    gh = stubs / "gh"
+    gh.write_text(
+        "#!/bin/sh\n"
+        f'case "$*" in *annotations*) cat {tmp_path}/annotations.txt ;; '
+        f'*jobs*) jq -r "$(printf "%s" "$*" | sed "s/.*--jq //")" {tmp_path}/jobs.json ;; *) exit 2 ;; esac\n'
+    )
+    gh.chmod(0o700)
+    needs = {name: {"result": result, "outputs": {}} for name, result in results.items()}
+    env = {
+        "PATH": f"{stubs}:{os.environ['PATH']}",
+        "RESULTS": " ".join(results.values()),
+        "NEEDS": json.dumps(needs),
+        "JOBS_API": "repos/o/r/actions/runs/1/attempts/1/jobs",
+        "ANNOTATIONS_API": "repos/o/r/check-runs",
+    }
+    run = subprocess.run(
+        ["bash", "-e", "-c", step["run"]], env=env, capture_output=True, text=True, check=False, timeout=scaled(30)
+    )
+    return run.returncode, run.stdout
+
+
+_UNACQUIRED = {"id": 7, "name": "macOS Apple build", "conclusion": "cancelled", "runner_name": "", "steps": []}
+
+
+@pytest.mark.timeout(15)  # bash subprocesses with their own budget
+def test_ci_ok_passes_a_skipped_unselected_job(tmp_path):
+    code, out = _ci_ok_verdicts(tmp_path, {"lint": "success", "macos-apple": "skipped"}, '{"jobs": []}', "")
+    assert code == 0, out
+
+
+@pytest.mark.timeout(15)  # bash subprocesses with their own budget
+def test_ci_ok_names_an_abandoned_job_as_an_infra_failure(tmp_path):
+    jobs = json.dumps({"jobs": [_UNACQUIRED, {**_UNACQUIRED, "id": 8, "name": "Lint", "conclusion": "success"}]})
+    notice = "The job was not acquired by Runner of type hosted even after multiple attempts\n"
+    code, out = _ci_ok_verdicts(tmp_path, {"lint": "success", "macos-apple": "cancelled"}, jobs, notice)
+    assert code == 1
+    assert "Job macOS Apple build was abandoned: no hosted runner acquired it (infra failure" in out
+    assert "Infra failure: 1 job(s) abandoned" in out
+    assert "A required job ended with: cancelled" in out
+    assert "Lint was abandoned" not in out
+
+
+@pytest.mark.timeout(15)  # bash subprocesses with their own budget
+def test_ci_ok_does_not_call_a_cancelled_or_failed_job_abandoned(tmp_path):
+    ran = {**_UNACQUIRED, "runner_name": "GitHub Actions 1", "steps": [{"name": "Set up job"}], "conclusion": "failure"}
+    for jobs, notice in (
+        (json.dumps({"jobs": [_UNACQUIRED]}), "The run was canceled by @someone.\n"),  # cancelled before a runner
+        (json.dumps({"jobs": [ran]}), ""),  # a real failure
+        ("not json", ""),  # unreadable job data names nothing and still fails
+    ):
+        case = tmp_path / str(len(notice) + len(jobs))
+        case.mkdir()
+        code, out = _ci_ok_verdicts(case, {"macos-apple": "failure"}, jobs, notice)
+        assert code == 1
+        assert "abandoned" not in out
+        assert "A required job ended with: failure" in out
