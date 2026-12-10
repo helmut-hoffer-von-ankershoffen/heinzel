@@ -3,7 +3,7 @@
 // stays unsaid (no attendee count, organizer or teaser is invented).
 
 import { useQuery } from "@tanstack/react-query";
-import { PanelRight, ShieldCheck, Video } from "lucide-react";
+import { ExternalLink, PanelRight, ShieldCheck, Video } from "lucide-react";
 import { token } from "@/api/token";
 import { PaneAction } from "@/components/PaneActions";
 import { t } from "@/i18n";
@@ -20,25 +20,49 @@ export type SummaryEvent = {
   all_day?: boolean;
   conference_url?: string | null;
   location?: string | null;
+  /** Where it is as one short line, from hz's one formatter (the Mac's countdown shows the same). */
+  where?: string | null;
   organizer?: { name?: string | null; email?: string | null } | null;
   attendees?: unknown[] | null;
 };
 
 const LEVEL = { calm: "text-foreground", warn: "text-warn", bad: "text-bad" } as const;
 
-/** A few lines after the next meeting; reads the week the sidebar calendar already reads (shared cache key). */
-function Then({ after, now, zone }: { after: SummaryEvent; now: number; zone?: string | null }) {
-  const week = useQuery({
+type CalendarWeek = {
+  events: SummaryEvent[];
+  calendars?: { id: string }[] | null;
+  excluded?: string[] | null;
+};
+
+/** The week the sidebar calendar reads (shared cache key); also tells which calendars are read. */
+export function useCalendarWeek() {
+  return useQuery({
     queryKey: ["org", "calendar", 0],
     queryFn: async () => {
       const url = new URL("/api/org/calendar", window.location.origin);
       url.searchParams.set("offset", "0");
       const response = await fetch(new Request(url, { headers: { Authorization: `Bearer ${token() ?? ""}` } }));
       if (!response.ok) throw new Error("Calendar unavailable");
-      return (await response.json()) as { events: SummaryEvent[] };
+      return (await response.json()) as CalendarWeek;
     },
     retry: false,
   });
+}
+
+/** "All 5 calendars" or "3 of 5 calendars"; null while the week does not say. */
+export function selectionText(week: CalendarWeek | undefined): string | null {
+  const all = week?.calendars;
+  if (!all || all.length === 0) return null;
+  const off = new Set(week.excluded ?? []);
+  const read = all.filter((calendar) => !off.has(calendar.id)).length;
+  if (read === all.length)
+    return all.length === 1 ? t("calendar.chooser.one") : t("calendar.chooser.all", { count: all.length });
+  return t("calendar.chooser.some", { read, total: all.length });
+}
+
+/** A few lines after the next meeting; reads the week the sidebar calendar already reads (shared cache key). */
+function Then({ after, now, zone }: { after: SummaryEvent; now: number; zone?: string | null }) {
+  const week = useCalendarWeek();
   const later = (week.data?.events ?? [])
     .filter(
       (event) =>
@@ -76,6 +100,19 @@ function Then({ after, now, zone }: { after: SummaryEvent; now: number; zone?: s
   );
 }
 
+/** Where a meeting is, one line cut to the card's width; the full location in the tooltip and for screen readers. */
+function Place({ event }: { event: SummaryEvent }) {
+  const line = event.where ?? event.location;
+  if (!line) return null;
+  const full = event.location || line;
+  return (
+    <p className="truncate text-[13px]" title={full}>
+      <span className="sr-only">Location: {full}</span>
+      <span aria-hidden="true">{line}</span>
+    </p>
+  );
+}
+
 function details(event: SummaryEvent): string[] {
   const count = event.attendees?.length ?? 0;
   const who = event.organizer?.name?.trim();
@@ -89,7 +126,13 @@ export function CalendarSummary({
   now,
   zone,
   clock,
+  heading = true,
+  selection = false,
 }: {
+  /** False leaves out the "Calendar" title (the Mac panel draws its own header). */
+  heading?: boolean;
+  /** True adds the line saying how many calendars are read. */
+  selection?: boolean;
   model: GlyphModel;
   active: SummaryEvent | null;
   upcoming: SummaryEvent | null;
@@ -99,9 +142,10 @@ export function CalendarSummary({
 }) {
   const level = model.kind === "meeting" || model.kind === "free" ? model.level : "calm";
   const startsIn = upcoming ? Math.max(1, Math.ceil((Date.parse(upcoming.start) - now) / 60_000)) : null;
+  const chosen = selectionText(useCalendarWeek().data);
   return (
     <div className="space-y-3.5 p-3 text-[14px] leading-snug">
-      <p className="text-[17px] font-semibold">Calendar</p>
+      {heading && <p className="text-[17px] font-semibold">Calendar</p>}
       <p className="sr-only" role="status">
         {model.description}
       </p>
@@ -120,7 +164,7 @@ export function CalendarSummary({
               <time dateTime={active.end}>{clock(active.end)}</time>
               {details(active).map((part) => ` · ${part}`)}
             </p>
-            {active.location && <p className="text-[13px] break-words">{active.location}</p>}
+            <Place event={active} />
           </>
         ) : (
           <>
@@ -144,13 +188,14 @@ export function CalendarSummary({
               <time dateTime={upcoming.end}>{clock(upcoming.end)}</time>
               {details(upcoming).map((part) => ` · ${part}`)}
             </p>
-            {upcoming.location && <p className="text-[13px] break-words">{upcoming.location}</p>}
+            <Place event={upcoming} />
           </>
         ) : (
           <p>None through tomorrow</p>
         )}
       </section>
       {upcoming && <Then after={upcoming} now={now} zone={zone} />}
+      {selection && chosen && <p className="text-[13px] text-muted-foreground">{chosen}</p>}
     </div>
   );
 }
@@ -173,7 +218,10 @@ export function calendarActions({
   full,
   writable,
   writeActions = CALENDAR_WRITE_ACTIONS,
+  link = null,
 }: {
+  /** The meeting's own page in the calendar's web app ("Open in Google Calendar"); null leaves the action out. */
+  link?: { label: string; url: string } | null;
   active: SummaryEvent | null;
   upcoming: SummaryEvent | null;
   onOpen: () => void;
@@ -195,6 +243,11 @@ export function calendarActions({
       <PaneAction key="open" icon={PanelRight} onClick={onOpen} leaves>
         Open calendar
       </PaneAction>
+      {link && (
+        <PaneAction key="web" icon={ExternalLink} href={link.url}>
+          {t("calendar.card.openIn", { label: link.label })}
+        </PaneAction>
+      )}
       {full && writeActions.length > 0 && writable === false && (
         <PaneAction key="allow" icon={ShieldCheck} to={`?settings=${CONNECTORS}&calendarIntent=write`}>
           {t("calendar.writeAction")}

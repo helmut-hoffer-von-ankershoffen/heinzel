@@ -108,5 +108,28 @@ class TeamPromises:
         raise NotImplementedError
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class CalendarSpeaker:
+    """The personal Heinzel that keeps the owner's calendar: who speaks the countdown, and how it looks."""
+
+    session: str
+    """Its stable session id, `hz-` and 26 characters."""
+    name: str
+    hat: str | None = None
+    """The hat's name from the closed list, or None when the hat is left on the theme's default."""
+
+
+class CalendarHeinzel:
+    """The Heinzel that manages the owner's calendar: a module provides a subclass (`heinzel` in the core)."""
+
+    def speaker(self) -> CalendarSpeaker | None:
+        """The one Heinzel to speak for the calendar, or None when there is none.
+
+        Raises:
+            NotImplementedError: Always; subclasses read the roster.
+        """
+        raise NotImplementedError
+
+
 # The kernel path stays the home of every class and function (pickles, resident processes).
 _publish_namespace(globals(), "heinzel.kernel._org")

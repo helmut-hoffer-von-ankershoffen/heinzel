@@ -15,7 +15,8 @@ BROWSER_CACHE = Path.home() / ("Library/Caches/ms-playwright" if sys.platform ==
 
 
 @pytest.mark.parametrize(
-    "script", ["daemon-restart-proof.mjs", "plugin-recovery-proof.mjs", "settings-restart-batch.mjs"]
+    "script",
+    ["daemon-restart-proof.mjs", "plugin-recovery-proof.mjs", "settings-restart-batch.mjs", "sidebar-brand-mark.mjs"],
 )
 @pytest.mark.timeout(180)
 def test_daemon_restart_and_plugin_recovery_browser_contract(script, tmp_path):

@@ -107,13 +107,14 @@ def test_an_opener_that_fails_to_start_says_so(config_file):
     assert "Permission denied" in done.message
 
 
-def test_launch_starts_the_command_detached(monkeypatch):
+def test_launch_starts_the_command_detached_with_its_cleanup_reserved(monkeypatch):
     started = []
-    monkeypatch.setattr("subprocess.Popen", lambda command, **options: started.append((command, options)))
+    monkeypatch.setattr(
+        "heinzel.modules.system.config._reveal.launch_desktop_opener",
+        lambda command, **options: started.append((command, options)),
+    )
     launch(("/usr/bin/open", "-R", "config.toml"))
-    command, options = started[0]
-    assert command == ["/usr/bin/open", "-R", "config.toml"]
-    assert options["start_new_session"] is True
+    assert started == [(("/usr/bin/open", "-R", "config.toml"), {"detached": True})]
 
 
 def service(make_kernel, files, rev: Revealer) -> ConfigService:

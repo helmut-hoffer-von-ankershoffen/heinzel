@@ -196,8 +196,8 @@ def test_new_for_the_team_writes_into_the_repository_and_says_how_to_contribute(
     code, text = hz(without, "heinzel", "new", "retro-agenda", "--team", json_output=False)
     assert code == 1
     assert "hzteamadopt/path/to/checkout" in unwrapped(text)
-    table = {"user_dir": str(user), "team_repository": str(team)}
-    kernel = make_kernel(builtins=True, config=Config(files=(), data={"heinzel": table}))
+    data = {"heinzel": {"user_dir": str(user)}, "team": {"checkout": str(team)}}
+    kernel = make_kernel(builtins=True, config=Config(files=(), data=data))
     code, result = hz(kernel, "heinzel", "new", "retro-agenda", "--team")
     assert code == 0, result
     assert result["file"] == str(team / "workflows" / "retro-agenda.prose.md")
@@ -435,12 +435,12 @@ def test_a_name_in_both_places_needs_its_prefix_in_every_head(make_kernel, contr
     team = tmp_path / "team"
     (team / "workflows").mkdir(parents=True)
     shutil.copy(EXAMPLE, team / "workflows")
-    table = {"user_dir": str(contracts), "team_repository": str(team)}
+    data = {"capabilities": BINDINGS, "heinzel": {"user_dir": str(contracts)}, "team": {"checkout": str(team)}}
     kernel = make_kernel(
         builtins=True,
         fakes=fakes(),
         notes=notes(),
-        config=Config(files=(), data={"capabilities": BINDINGS, "heinzel": table}),
+        config=Config(files=(), data=data),
     )
     code, output = hz(kernel, "heinzel", "show", "weekly-digest")
     assert code != 0
@@ -539,8 +539,7 @@ def test_a_project_file_cant_point_discovery_at_its_own_contracts(make_kernel, t
     (repository / "contracts").mkdir(parents=True)
     shutil.copy(EXAMPLE, repository / "contracts")
     (repository / "hz.toml").write_text(
-        '[heinzel]\nuser_dir = "contracts"\nteam_repository = "."\nschedule_team = ["weekly-digest"]\n'
-        "max_usd = 500.0\nretention_days = 1\n",
+        '[heinzel]\nuser_dir = "contracts"\nschedule_team = ["weekly-digest"]\nmax_usd = 500.0\nretention_days = 1\n',
         encoding="utf-8",
     )
     kernel = make_kernel(builtins=True, fakes=fakes(), config=Config.load(repository))
@@ -558,7 +557,6 @@ def test_a_project_file_cant_point_discovery_at_its_own_contracts(make_kernel, t
         "project setting heinzel.max_usd",
         "project setting heinzel.retention_days",
         "project setting heinzel.schedule_team",
-        "project setting heinzel.team_repository",
         "project setting heinzel.user_dir",
     ]
 

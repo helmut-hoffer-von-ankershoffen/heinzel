@@ -6,6 +6,7 @@ import { MENU_EVENT } from "@/about/menu";
 import { AudioVisualizer, spectrumLevel } from "./AudioVisualizer";
 import { captureAudio, captureMicrophone, systemAudioAvailable } from "./capture";
 import { publishOwnAudio } from "./own";
+import { LOST_GRACE_MS } from "./viz/lost";
 import { reloadSettings, setMaster, setStyle } from "./viz/settings";
 import { setVizStage } from "./viz/stage";
 
@@ -143,6 +144,19 @@ function paintable() {
     else delete (document as { visibilityState?: DocumentVisibilityState }).visibilityState;
   };
   return { draw, frames, restore };
+}
+
+/**
+ * The lost-context grace time runs on a test clock, so a replacement is the grace timer's own event, not a race of a
+ * real 1 s timer against a 3 s wait on a starved runner (PR #1118 CI). Only `setTimeout` is faked, and only between
+ * waits: `waitFor` itself needs a real one. `elapse` fires the timers due within `ms` and commits what they render.
+ */
+function graceClock() {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  return {
+    elapse: (ms: number) => act(() => vi.advanceTimersByTime(ms)),
+    restore: () => vi.useRealTimers(),
+  };
 }
 
 describe("AudioVisualizer", () => {
@@ -376,6 +390,7 @@ describe("AudioVisualizer", () => {
     let lost = false;
     Object.assign(draw, { isContextLost: () => lost });
     const getContext = vi.mocked(HTMLCanvasElement.prototype.getContext);
+    let clock: ReturnType<typeof graceClock> | undefined;
     try {
       render(<AudioVisualizer />);
       open();
@@ -383,18 +398,22 @@ describe("AudioVisualizer", () => {
       const first = await screen.findByTestId("audio-aurora");
       const rail = screen.getByRole("img", { name: "Shared audio spectrum" });
       await waitFor(() => expect(frames.length).toBeGreaterThan(0));
+      clock = graceClock();
       act(() => frames.at(-1)?.(1000));
       // Lost and restored within the grace time: the browser recovered, the same canvases stay.
       lost = true;
       act(() => first.dispatchEvent(new Event("contextlost")));
       lost = false;
       act(() => first.dispatchEvent(new Event("contextrestored")));
-      await new Promise((resolve) => setTimeout(resolve, 1100));
+      clock.elapse(LOST_GRACE_MS + 100);
       expect(screen.getByTestId("audio-aurora")).toBe(first);
       // Lost for good, announced by no event: the frame notices, and after the grace time new canvases replace them.
       lost = true;
       act(() => frames.at(-1)?.(1100));
-      await waitFor(() => expect(screen.getByTestId("audio-aurora")).not.toBe(first), { timeout: 3000 });
+      clock.elapse(LOST_GRACE_MS - 1);
+      expect(screen.getByTestId("audio-aurora")).toBe(first);
+      clock.elapse(1);
+      expect(screen.getByTestId("audio-aurora")).not.toBe(first);
       lost = false;
       const second = screen.getByTestId("audio-aurora");
       expect(second.dataset.vizGeneration).toBe("1");
@@ -403,10 +422,12 @@ describe("AudioVisualizer", () => {
       // Lost again: the GPU keeps failing, so the next canvases draw in memory and say so.
       lost = true;
       act(() => second.dispatchEvent(new Event("contextlost")));
-      await waitFor(() => expect(screen.getByTestId("audio-aurora")).not.toBe(second), { timeout: 3000 });
+      clock.elapse(LOST_GRACE_MS);
+      expect(screen.getByTestId("audio-aurora")).not.toBe(second);
       lost = false;
       const third = screen.getByTestId("audio-aurora");
       expect(third.dataset.vizRender).toBe("memory");
+      clock.restore();
       await waitFor(() => {
         const calls = getContext.mock.calls.filter((_, index) => getContext.mock.contexts[index] === third);
         expect(calls).toContainEqual(["2d", { willReadFrequently: true }]);
@@ -417,6 +438,7 @@ describe("AudioVisualizer", () => {
       act(() => frames.at(-1)?.(5000));
       expect(draw.fill.mock.calls.length).toBeGreaterThan(filled);
     } finally {
+      clock?.restore();
       restore();
     }
   });
@@ -432,22 +454,27 @@ describe("AudioVisualizer", () => {
     const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1920);
     const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(1080);
     const ratio = vi.spyOn(window, "devicePixelRatio", "get").mockReturnValue(2);
+    let clock: ReturnType<typeof graceClock> | undefined;
     try {
       render(<AudioVisualizer />);
       open();
       fireEvent.click(source("Shared audio"));
       await waitFor(() => expect(frames.length).toBeGreaterThan(0));
+      clock = graceClock();
       for (let generation = 1; generation <= 4; generation += 1) {
         const before = screen.getByTestId("audio-aurora");
         lost = true;
         act(() => before.dispatchEvent(new Event("contextlost")));
-        await waitFor(() => expect(screen.getByTestId("audio-aurora")).not.toBe(before), { timeout: 3000 });
+        clock.elapse(LOST_GRACE_MS);
+        expect(screen.getByTestId("audio-aurora")).not.toBe(before);
         lost = false;
         expect(screen.getByTestId("audio-aurora").dataset.vizGeneration).toBe(String(generation));
       }
       const last = screen.getByTestId("audio-aurora");
       expect(last.dataset.vizRender).toBe("memory");
+      clock.restore();
       await waitFor(() => expect(frames.length).toBeGreaterThan(0));
+      clock = graceClock();
       act(() => frames.at(-1)?.(9000));
       const sized = last as HTMLCanvasElement;
       expect(sized.width * sized.height).toBeGreaterThan(1);
@@ -455,10 +482,11 @@ describe("AudioVisualizer", () => {
       // Lost once more: the canvases stay instead of remounting without end.
       lost = true;
       act(() => last.dispatchEvent(new Event("contextlost")));
-      await new Promise((resolve) => setTimeout(resolve, 1300));
+      clock.elapse(LOST_GRACE_MS + 300);
       expect(screen.getByTestId("audio-aurora")).toBe(last);
       expect(last.dataset.vizGeneration).toBe("4");
     } finally {
+      clock?.restore();
       ratio.mockRestore();
       height.mockRestore();
       width.mockRestore();
@@ -766,11 +794,73 @@ describe("AudioVisualizer", () => {
     try {
       render(<AudioVisualizer />);
       open();
-      fireEvent.click(await waitFor(() => pane().getByRole("radio", { name: "System audio" })));
+      // A remembered system choice is restored on start without a click (5325r); any other needs the click.
+      if (saved !== "system") fireEvent.click(await waitFor(() => pane().getByRole("radio", { name: "System audio" })));
       await waitFor(() => expect(pane().getByText(/System audio does not work on this computer/)).toBeInTheDocument());
       expect(localStorage.getItem("hz.audio.source")).toBe(expected);
-      expect(captureAudio).toHaveBeenCalledExactlyOnceWith(expect.any(AbortSignal), true);
+      expect(captureAudio).toHaveBeenCalledExactlyOnceWith(
+        expect.any(AbortSignal),
+        ...(saved === "system" ? [true, true] : [true]),
+      );
       expect(captureMicrophone).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("restores system audio chosen before when the app starts, without a click (5325r)", async () => {
+    localStorage.setItem("hz.audio.source", "system");
+    vi.stubGlobal("heinzelDesktop", { workspaceAudio: false, systemAudio: vi.fn() });
+    vi.mocked(systemAudioAvailable).mockResolvedValue(true);
+    vi.mocked(captureAudio).mockResolvedValueOnce({ ...captured, label: "System audio" });
+    try {
+      render(<AudioVisualizer />);
+      await waitFor(() => expect(captureAudio).toHaveBeenCalledExactlyOnceWith(expect.any(AbortSignal), true, true));
+      open();
+      await waitFor(() => expect(source("System audio")).toHaveAttribute("aria-checked", "true"));
+      expect(screen.getByRole("status")).toHaveTextContent("system audio");
+      expect(captureMicrophone).not.toHaveBeenCalled();
+      expect(localStorage.getItem("hz.audio.source")).toBe("system");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("shows why a restored system audio was refused, once, and keeps the choice for the next click", async () => {
+    localStorage.setItem("hz.audio.source", "system");
+    vi.stubGlobal("heinzelDesktop", { workspaceAudio: false, systemAudio: vi.fn() });
+    vi.mocked(systemAudioAvailable).mockResolvedValue(true);
+    vi.mocked(captureAudio).mockRejectedValueOnce(new DOMException("Denied", "NotAllowedError"));
+    try {
+      render(<AudioVisualizer />);
+      open();
+      await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("System audio was not allowed."));
+      // Never a loop of prompts: one try per start.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+      expect(captureAudio).toHaveBeenCalledOnce();
+      expect(localStorage.getItem("hz.audio.source")).toBe("system");
+      expect(pane().getByRole("radio", { name: "System audio" })).toBeVisible();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps a remembered system audio choice quietly when the app needs a click first", async () => {
+    localStorage.setItem("hz.audio.source", "system");
+    vi.stubGlobal("heinzelDesktop", { workspaceAudio: false, systemAudio: vi.fn() });
+    vi.mocked(systemAudioAvailable).mockResolvedValue(true);
+    vi.mocked(captureAudio).mockRejectedValueOnce(new Error("System audio starts after you choose it."));
+    try {
+      render(<AudioVisualizer />);
+      open();
+      await waitFor(() => expect(captureAudio).toHaveBeenCalledOnce());
+      await waitFor(() => expect(screen.getByRole("status")).not.toHaveTextContent(/Waiting/));
+      expect(screen.getByRole("status")).not.toHaveTextContent(/not allowed|starts after/);
+      expect(localStorage.getItem("hz.audio.source")).toBe("system");
+      expect(sessionStorage.getItem("hz.audio.nosystem")).toBeNull();
+      expect(pane().getByRole("radio", { name: "System audio" })).toBeVisible();
     } finally {
       vi.unstubAllGlobals();
     }

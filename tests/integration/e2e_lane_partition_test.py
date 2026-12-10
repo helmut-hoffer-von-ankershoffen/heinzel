@@ -8,6 +8,8 @@ import pytest
 from tests._e2e_lanes import lane_commands
 
 pytestmark = pytest.mark.integration
+# The e2e session budget: 750 s on macOS hosts (tests/unit/ci_macos_budget_test.py), 600 s elsewhere.
+SESSION_BUDGET = "--session-timeout=" + ("750" if sys.platform == "darwin" else "600")
 
 
 def selected(nodes: Counter[str], commands: list[list[str]]) -> Counter[str]:
@@ -24,8 +26,8 @@ def selected(nodes: Counter[str], commands: list[list[str]]) -> Counter[str]:
             "-n",
             "2" if sys.platform == "darwin" else "3",
             "-q",
-            "--session-timeout=600",
-            "-x",
+            SESSION_BUDGET,
+            "--maxfail=25",
         ]
         arguments = command[10:]
         assert len(arguments) == len(set(arguments))  # repeated file arguments must not hide duplicate collection
@@ -61,7 +63,7 @@ def selected(nodes: Counter[str], commands: list[list[str]]) -> Counter[str]:
 
 
 def test_ci_lanes_preserve_every_original_node_once_including_supervised_parameterizations(collected_e2e_nodes):
-    groups = {suite: lane_commands(suite) for suite in ("", "cli", "supervised", "web-1", "web-2", "web-3")}
+    groups = {suite: lane_commands(suite) for suite in ("", "cli", "supervised", "web-1", "web-2", "web-3", "web-4")}
     # Before the split, CLI ignored only browser files. Reconstruct that exact original selection.
     groups["original-cli"] = [
         [
@@ -157,8 +159,8 @@ def test_partition_rejects_unmodeled_or_duplicate_collection(arguments):
         "-n",
         "2" if sys.platform == "darwin" else "3",
         "-q",
-        "--session-timeout=600",
-        "-x",
+        SESSION_BUDGET,
+        "--maxfail=25",
     ]
     with pytest.raises(AssertionError):
         selected(Counter({"tests/e2e/sample_test.py::test_one": 1}), [prefix + arguments])
@@ -174,8 +176,8 @@ def test_partition_matches_pytest_deselection_prefix_semantics():
         "-n",
         "2" if sys.platform == "darwin" else "3",
         "-q",
-        "--session-timeout=600",
-        "-x",
+        SESSION_BUDGET,
+        "--maxfail=25",
     ]
     nodes = Counter(
         {

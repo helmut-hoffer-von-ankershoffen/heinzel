@@ -177,6 +177,7 @@ def test_version_two_conditional_snapshot_is_bound_to_the_authorized_projection(
     empty = client.get(path, headers=widget)
     assert empty.status_code == 200
     assert empty.json()["roster_count"] == 0
+    assert empty.json()["calendar_heinzel"] is None
     check = {**widget, "If-None-Match": empty.headers["etag"]}
     unchanged = client.get(path, headers=check)
     assert unchanged.status_code == 304
@@ -202,10 +203,12 @@ def test_version_two_conditional_snapshot_is_bound_to_the_authorized_projection(
     assert (result["version"], result["roster_count"], result["open_asks"]) == (2, 1, 0)
     row = result["roster"][0]
     assert row["id"] == created.json()["session_id"]
+    assert result["calendar_heinzel"] == row["id"]
     assert datetime.fromisoformat(row["updated_at"]).tzinfo
     assert row["artwork"]["age"]
     assert row["last_approved_at"] is None
     assert row["next_wake_at"] is None
+    assert "calendar_heinzel" not in client.get("/api/_web/widget-snapshot", headers=check).json()
     assert client.get("/api/_web/widget-snapshot", headers=check).json()["version"] == 1
     assert client.get("/api/_web/widget-snapshot?version=3", headers=widget).status_code == 400
     assert client.delete("/api/_web/widget-credential", headers=device).status_code == 200

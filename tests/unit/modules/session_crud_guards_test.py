@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from pydantic import ValidationError
 
-from heinzel import CurrentUser, HeinzelError, SessionEvent
+from heinzel import CurrentUser, HeinzelError
 from heinzel.modules.heinzel import _session_crud as crud
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -58,75 +58,6 @@ def test_impossible_check_in_checkpoints_are_refused(fields, message):
         values["pending"] = _intent()
     with pytest.raises(ValidationError, match=message):
         crud._CheckInCheckpoint(version=1, **values)
-
-
-def _legacy(seq: int, kind: str, key: str | None, data: dict) -> SessionEvent:
-    return SessionEvent(seq=seq, ts=AT, prev=None, kind=kind, key=key, data=data)
-
-
-def _intent_data(slot: str = "2026-10-25T00:00:00+00:00", notice: str = "notice-1") -> dict:
-    return {
-        "dedup_version": 1,
-        "slot": slot,
-        "contract_version": 1,
-        "notice_key": notice,
-        "title": "Checked in",
-        "body": "Due.",
-        "route": "/heinzel",
-        "command": "hz heinzel sessions",
-    }
-
-
-@pytest.mark.parametrize(
-    ("events", "message"),
-    [
-        ([_legacy(1, "check-in.intent", "a", {**_intent_data(), "title": 3})], "invalid field types"),
-        ([_legacy(1, "check-in.intent", "a", {**_intent_data(), "dedup_version": 2})], "ambiguous"),
-        ([_legacy(1, "check-in.intent", "a", {**_intent_data(), "slot": 5})], "invalid field types"),
-        ([_legacy(1, "check-in.intent", "a", _intent_data(slot="not a time"))], "ambiguous"),
-        ([_legacy(1, "check-in.recorded", None, {})], "no identity"),
-        ([_legacy(1, "check-in.recorded", "a", {"notice_key": "notice-1"})], "no matching intent"),
-        (
-            [
-                _legacy(1, "check-in.intent", "a", _intent_data()),
-                _legacy(2, "check-in.recorded", "a", {"notice_key": "other"}),
-            ],
-            "does not match its intent",
-        ),
-        (
-            [
-                _legacy(1, "check-in.intent", "a", _intent_data()),
-                _legacy(2, "check-in.intent", "b", _intent_data(notice="notice-2")),
-            ],
-            "Several legacy check-in intents",
-        ),
-    ],
-)
-def test_ambiguous_legacy_check_in_history_is_refused(events, message):
-    with pytest.raises(HeinzelError, match=message):
-        crud._reconcile_legacy_check_in_events(crud._CheckInCheckpoint(version=1), events, 9, 1)
-
-
-def test_a_legacy_completion_cannot_overlap_a_different_pending_intent():
-    checkpoint = crud._CheckInCheckpoint(version=1, pending=_intent(AT + timedelta(hours=1), "notice-9"))
-    events = [
-        _legacy(1, "check-in.intent", "a", _intent_data()),
-        _legacy(2, "check-in.recorded", "a", {"notice_key": "notice-1"}),
-    ]
-    with pytest.raises(HeinzelError, match="overlaps an unresolved"):
-        crud._reconcile_legacy_check_in_events(checkpoint, events, 9, 1)
-
-
-def test_a_legacy_intent_cannot_overlap_the_bounded_outbox():
-    checkpoint = crud._CheckInCheckpoint(version=1, pending=_intent(AT + timedelta(hours=1), "notice-9"))
-    with pytest.raises(HeinzelError, match="overlaps the bounded outbox"):
-        crud._reconcile_legacy_check_in_events(checkpoint, [_legacy(1, "check-in.intent", "a", _intent_data())], 9, 1)
-
-
-def test_a_legacy_intent_cannot_predate_its_watermark():
-    checkpoint = crud._CheckInCheckpoint(version=1, last_completed=AT + timedelta(hours=1))
-    with pytest.raises(HeinzelError, match="predates its completion watermark"):
-        crud._reconcile_legacy_check_in_events(checkpoint, [_legacy(1, "check-in.intent", "a", _intent_data())], 9, 1)
 
 
 def test_a_saved_schedule_must_be_the_check_in_and_name_a_known_contract():

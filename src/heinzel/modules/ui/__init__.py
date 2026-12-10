@@ -1,10 +1,8 @@
 """Keep the authenticated web workspace available through the user's own service manager."""
 
-__lazy_modules__ = [
-    "heinzel.modules.system.lifecycle._runtime",
-    "heinzel.modules.system.lifecycle._strays",
-]
+__lazy_modules__ = ["heinzel.modules.system.lifecycle._runtime"]
 
+import os
 from pathlib import Path
 from typing import Annotated
 
@@ -12,10 +10,9 @@ from pydantic import Field
 
 from heinzel import Check, Config, Kernel, Module, Progress, Settings, Status, __version__
 from heinzel import HeinzelError as HeinzelError
-from heinzel.kernel import HeadRefresh, Installation, OwnedWebFacts, PersistentWeb, WebHeadRefresh, WebOverview
+from heinzel.kernel import HeadRefresh, OwnedWebFacts, PersistentWeb, WebHeadRefresh, WebOverview
 from heinzel.modules.system.lifecycle._runtime import runtime_checks
 from heinzel.modules.system.lifecycle._service import WebService
-from heinzel.modules.system.lifecycle._strays import retire_strays
 from heinzel.modules.system.lifecycle._web_models import WebChange, WebRestart
 from heinzel.modules.ui._clients import UiStatus, read_status, render_status
 from heinzel.modules.ui._overview import WebOverviewService
@@ -37,12 +34,7 @@ def _persistent_web(kernel: Kernel) -> PersistentWeb:
     def attach(port: int, bridge: str | None) -> str:
         return kernel.resolve(WebService).attach(port, bridge=bridge)
 
-    def retire() -> tuple[list[int], list[int]]:
-        installation = kernel.resolve(Installation)
-        # Only the owned uv tool: a dev checkout's servers are its developer's business.
-        return retire_strays(installation.prefix) if installation.is_tool else ([], [])
-
-    return PersistentWeb(open_local=open_local, attach=attach, retire_strays=retire)
+    return PersistentWeb(open_local=open_local, attach=attach)
 
 
 module.service(PersistentWeb, _persistent_web)
@@ -73,6 +65,8 @@ def _web_head_refresh(kernel: Kernel) -> WebHeadRefresh:
     try:
         record.lstat()
     except FileNotFoundError:
+        if os.path.lexists(settings.state_dir / "ui/launcher-transition.json"):
+            return _resolved_web_head(kernel)  # an interrupted removal: the update finishes it first
 
         def absent(_target: str) -> HeadRefresh:
             try:
@@ -91,6 +85,10 @@ def _web_head_refresh(kernel: Kernel) -> WebHeadRefresh:
     except Exception as exc:  # noqa: BLE001 - a failed head must not prevent the core update
         result = HeadRefresh(head="web", status="failed", detail=f"The web service record can't be read ({exc}).")
         return WebHeadRefresh(refresh=lambda _target: result)
+    return _resolved_web_head(kernel)
+
+
+def _resolved_web_head(kernel: Kernel) -> WebHeadRefresh:
     try:
         service = kernel.resolve(WebService)
     except Exception as exc:  # noqa: BLE001 - a failed head must not prevent the core update
@@ -100,9 +98,10 @@ def _web_head_refresh(kernel: Kernel) -> WebHeadRefresh:
         return WebHeadRefresh(refresh=lambda _target: result)
 
     # A launcher service resolved from the previous generation can refresh but cannot attest recovery.
-    if (recovery_ready := getattr(service, "recovery_ready", None)) is None:
-        return WebHeadRefresh(refresh=service.refresh)
-    return WebHeadRefresh(refresh=service.refresh, recovery_ready=recovery_ready)
+    recovery_ready = getattr(service, "recovery_ready", None)
+    return WebHeadRefresh(
+        refresh=service.refresh, recovery_ready=recovery_ready, recover=getattr(service, "recover_transition", None)
+    )
 
 
 module.service(WebHeadRefresh, _web_head_refresh)
@@ -110,14 +109,12 @@ module.service(WebHeadRefresh, _web_head_refresh)
 
 @module.health
 def runtime(kernel: Kernel) -> list[Check]:
-    """One owned web backend per user: it serves the installed version, and no app-spawned server is left."""
+    """One owned web backend per user: it serves the installed version."""
     try:
         service = kernel.resolve(WebService)
-        installation = kernel.resolve(Installation)
     except HeinzelError as exc:
         return [Check(name="runtime: one backend", status=Status.UP, detail=f"no owned web service here ({exc})")]
-    prefix = installation.prefix if installation.is_tool else None
-    return runtime_checks(service.status, prefix, __version__)
+    return runtime_checks(service.status, __version__)
 
 
 @module.operation(read_only=False, heads={"cli"}, audience="everyday")
@@ -144,6 +141,6 @@ def restart(service: WebService) -> WebRestart:
 
 
 @module.operation(read_only=False, heads={"cli"}, audience="everyday")
-def uninstall(service: WebService) -> WebChange:
+def uninstall(service: WebService, progress: Progress) -> WebChange:
     """Remove only the owned web login service, preserving your data and paired devices."""
-    return service.uninstall()
+    return service.uninstall(progress=progress)

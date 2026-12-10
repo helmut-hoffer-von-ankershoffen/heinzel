@@ -1,10 +1,17 @@
 """Authenticated, explicitly observed workspace versions; never infer a running daemon from its registration."""
 
+import functools
+import os
+import platform
+import plistlib
+import shutil
+import sys
 import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from math import isfinite
+from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, Field
@@ -73,6 +80,24 @@ class WorkspaceDaemonVersion(BaseModel):
     status_observed_at: datetime | None = Field(default=None, description="When this daemon status was obtained.")
 
 
+class WorkspaceMachine(BaseModel):
+    """The computer the answering server runs on; no host name, user name or hardware identifier."""
+
+    os_name: str | None = Field(default=None, description="Operating system; on Linux the distribution's pretty name.")
+    os_version: str | None = Field(default=None, description="Operating system version; null on Linux.")
+    os_build: str | None = Field(default=None, description="macOS build, or the kernel release elsewhere.")
+    architecture: str | None = Field(default=None, description="Processor architecture.")
+    cpu_cores: int | None = Field(default=None, description="Physical cores, else the logical count.")
+    memory_total: int | None = Field(default=None, description="Bytes of memory.")
+    memory_available: int | None = Field(default=None, description="Bytes of memory available now.")
+    disk_total: int | None = Field(default=None, description="Bytes on the volume Heinzel is installed on.")
+    disk_free: int | None = Field(default=None, description="Bytes free on that volume.")
+    load_1m: float | None = Field(default=None, description="Load average over one minute.")
+    install_dir: str | None = Field(
+        default=None, description="Where the running Heinzel is installed, the home folder written as `~`."
+    )
+
+
 class WorkspaceVersion(BaseModel):
     """Version facts read on this request, with missing evidence represented as null."""
 
@@ -80,6 +105,67 @@ class WorkspaceVersion(BaseModel):
     web: WorkspaceWebVersion
     installed: WorkspaceInstalledVersion
     daemon: WorkspaceDaemonVersion
+    machine: WorkspaceMachine | None = Field(default=None, description="Facts about the server's computer.")
+
+
+_SYSTEM_VERSION = Path("/System/Library/CoreServices/SystemVersion.plist")
+
+
+def _fact[T](read: Callable[[], T]) -> T | None:
+    """One machine fact, or null: a fact this system can't give is unknown, never a failed request."""
+    try:
+        return read() or None
+    except Exception:  # noqa: BLE001 - each fact stands alone
+        return None
+
+
+def _home_shortened(path: str) -> str:
+    home = str(Path.home())
+    if path == home or path.startswith(home.rstrip(os.sep) + os.sep):
+        return "~" + path[len(home.rstrip(os.sep)) :]
+    return path
+
+
+def _system() -> tuple[str | None, str | None, str | None]:
+    """Name, version and build from files and system calls only, never a subprocess."""
+    if platform.system() == "Darwin":
+        build = _fact(lambda: str(plistlib.loads(_SYSTEM_VERSION.read_bytes())["ProductBuildVersion"]))
+        return "macOS", _fact(lambda: platform.mac_ver()[0]), build
+    pretty = _fact(lambda: platform.freedesktop_os_release()["PRETTY_NAME"])
+    return pretty or _fact(platform.system), None, _fact(platform.release)
+
+
+@functools.cache
+def _fixed_machine() -> WorkspaceMachine:
+    """What can't change while this process runs."""
+    import psutil  # noqa: PLC0415 - only when workspace facts are requested
+
+    name, version, build = _system()
+    return WorkspaceMachine(
+        os_name=name,
+        os_version=version,
+        os_build=build,
+        architecture=_fact(platform.machine),
+        cpu_cores=_fact(lambda: psutil.cpu_count(logical=False) or os.cpu_count()),
+        install_dir=_fact(lambda: _home_shortened(sys.prefix)),
+    )
+
+
+def _machine() -> WorkspaceMachine:
+    """The fixed facts, with memory, disk and load read on this request."""
+    import psutil  # noqa: PLC0415 - only when workspace facts are requested
+
+    memory = _fact(psutil.virtual_memory)
+    disk = _fact(lambda: shutil.disk_usage(sys.prefix))
+    return _fixed_machine().model_copy(
+        update={
+            "memory_total": memory.total if memory else None,
+            "memory_available": memory.available if memory else None,
+            "disk_total": disk.total if disk else None,
+            "disk_free": disk.free if disk else None,
+            "load_1m": _fact(lambda: round(os.getloadavg()[0], 2)),
+        }
+    )
 
 
 _SOURCES: dict[str, Literal["pypi", "release", "url", "git", "local"]] = {
@@ -263,4 +349,5 @@ def observe(
         web=WorkspaceWebVersion(version=__version__, observed_since=initialized, running_since=_process_started(now)),
         installed=installed,
         daemon=daemon,
+        machine=_machine(),
     )

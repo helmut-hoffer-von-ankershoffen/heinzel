@@ -1,9 +1,10 @@
 ---
-status: proposed
-date: 2026-11-04
+status: superseded
+date: 2026-12-05
 implementation: partial
 decision-makers: maintainer
 related: 0003, 0006, 0020, 0117
+superseded-by: 0180
 ---
 
 # 0132: Retire legacy daemon definitions only through an explicit bound recovery plan

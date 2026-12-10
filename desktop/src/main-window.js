@@ -6,7 +6,7 @@ import { isOwnedMainFrame } from "./public-media.js";
 import { release } from "node:os";
 import { fileURLToPath } from "node:url";
 import { BrowserWindow, app, dialog, session, shell, webContents } from "electron";
-import { installLegacyWorkspaceMenu, menuScript } from "./app-menu.js";
+import { menuScript } from "./app-menu.js";
 import { lifecycle } from "./connection.js";
 import { attachClientHeader, machineName } from "./client-identity.js";
 import { createInstanceLifecycle } from "./instance-lifecycle.js";
@@ -73,9 +73,6 @@ export function createWindowLifecycle() {
         if (server?.version) ctx.windowVersions.set(window, server.version);
         productWindows.add(window);
         if (!connection.remote) window.webContents.setUserAgent(`${window.webContents.getUserAgent()} HeinzelAlbum/1`);
-        window.webContents.on("dom-ready", () => {
-          void window.webContents.executeJavaScript(`(${installLegacyWorkspaceMenu})(${JSON.stringify(connection.origin)})`).catch(() => {});
-        });
         const workspaceSession = window.webContents.session;
         // With the menu bar item on, closing the window keeps the workspace running behind the item, without a
         // Dock icon; Quit still closes everything.

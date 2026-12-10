@@ -506,7 +506,7 @@ def test_notifier_permission_and_delivery_are_not_inferred_from_installation(cap
 
 
 @pytest.mark.parametrize("modern", [False, True])
-def test_offline_command_discovery_preserves_published_older_app_launches(monkeypatch, tmp_path, modern):
+def test_offline_command_discovery_launches_only_an_app_with_the_web_commands(monkeypatch, tmp_path, modern):
     discover = WORKSPACE_COMMAND
     commands = [{"command": "hz ui open"}, {"command": "hz ui serve"}] if modern else []
     document = {"schema_version": 1, "root": {"commands": [{"command": "hz ui", "commands": commands}]}}
@@ -518,10 +518,11 @@ def test_offline_command_discovery_preserves_published_older_app_launches(monkey
 
     monkeypatch.setattr(bootstrap.subprocess, "run", run)
     executable = tmp_path / "persistent/bin/hz"
-    assert discover(executable, {}, []) == (["ui", "open"] if modern else ["ui"])
-    if not modern:
+    if modern:
+        assert discover(executable, {}) == ["ui", "open"]
+    else:
         with pytest.raises(HeinzelError, match="predates"):
-            discover(executable, {}, [("system", "daemon")])
+            discover(executable, {})
     assert all(command[-1] == "--command-tree" for command in calls)
 
 

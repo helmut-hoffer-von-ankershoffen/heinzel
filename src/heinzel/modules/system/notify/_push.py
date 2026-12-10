@@ -1,14 +1,24 @@
 """Notices also as pushes to your iPhone, iPad and Mac, end-to-end encrypted, through the Heinzel relay (ADR 0176).
 
-Dark behind the feature `push_notices`. A device registers over the paired connection with its APNs token and an
-X25519 public key; hz keeps it here, in `state_dir/notify/push/` (0700, files 0600), and registers a random route for
-it at the relay. Each due notice is sealed with HPKE (RFC 9180: DHKEM(X25519, HKDF-SHA256), HKDF-SHA256,
-ChaCha20-Poly1305) for each device alone and sent to the relay, which sees the route, the ciphertext and an opaque
-collapse id, never a title, body, kind or notice id. A notice shown in the web app is cleared on every device it went
-to. Every relay request is signed with this install's Ed25519 key.
+Dark behind the feature `push_notices`, and the relay is contacted only while the person also has `[system.notify]
+push` on (off by default). A device registers over the paired connection with its APNs token and an X25519 public key;
+hz keeps it here, in `state_dir/notify/push/` (0700, files 0600), with a random route id. While the relay is on, hz
+registers that route there (`sync` catches up on devices that registered while it was off); switched off, `sync`
+removes the routes it registered and nothing else is sent. Each due notice is sealed with HPKE (RFC 9180:
+DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, ChaCha20-Poly1305) for each device alone and sent to the relay, which sees
+the route, the ciphertext and an opaque collapse id, never a title, body, kind or notice id. A notice shown in the web
+app is cleared on every device it went to. Every relay request is signed with this install's Ed25519 key.
 
 Each notice is pushed at most once: claimed in the ledger before the relay is called. A failure is logged, not
 retried; a device the relay says is gone is dropped.
+
+The meeting countdown's steps go the same way to iPhones and iPads only (`send_countdown`), once each and at most
+`COUNTDOWN_PER_HOUR`. The phone may have scheduled the same step itself; its notification extension then shows the
+push silently.
+
+A device registered by a paired device may add an Ed25519 action key with its scopes (ADR 0181): it signs the few
+background actions under `/api/_web/device-action/`, checked in `_device_action`. The key lives on the device's
+record, so forgetting the device forgets the key.
 """
 
 import base64
@@ -33,25 +43,31 @@ from cryptography.hazmat.primitives import hpke
 from cryptography.hazmat.primitives.asymmetric import ed25519, x25519
 from pydantic import BaseModel, Field, ValidationError
 
-from heinzel import Config, HeinzelError, Notice, NoticeKind, Settings
-from heinzel.kernel import KERNEL_SECTION, feature_enabled
+from heinzel import HeinzelError, Notice, NoticeKind
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.kernel.session._self_chat import SelfChatLedger
+from heinzel.modules.system.notify._push_payload import (
+    GrantOffer,
+    clear_payload,
+    countdown_payload,
+    device_plaintext,
+    no_offer,
+)
 
 if TYPE_CHECKING:
     from heinzel.modules.system.notify._models import NotifySettings
+    from heinzel.services.core._attention import CountdownAlert
 
 _EVENTS = get_logger("system.notify")
 
 FEATURE = "push_notices"
 RELAY_URL = "https://push.heinzel.team"
 INFO = b"heinzel-push-v1"
-MAX_PAYLOAD = 2600
-"""Bytes of a payload before sealing: sealed and in base64url it stays under the relay's 3,600 and APNs' 4 KB."""
 WINDOW = timedelta(hours=1)
 """Only notices that became due this recently are pushed, so switching push on doesn't replay a backlog."""
-CHAT_ROUTE = "/heinzel?chat="
 TIMEOUT = 10.0
+COUNTDOWN_PER_HOUR = 20
+"""Countdown steps pushed in any hour, at most: four countdowns of five steps."""
 SUITE = hpke.Suite(hpke.KEM.X25519, hpke.KDF.HKDF_SHA256, hpke.AEAD.CHACHA20_POLY1305)
 NEEDS_FEATURE = (
     f"Push notifications need the preview feature {FEATURE}: add it to `features` under [hz] in your user "
@@ -63,6 +79,9 @@ TOKEN = re.compile(r"^[0-9a-f]{64,200}$")
 TOPIC = re.compile(r"^[A-Za-z0-9.-]{3,155}$")
 Platform = Literal["ios", "macos"]
 Environment = Literal["production", "sandbox"]
+ActionScope = Literal["notice.reply", "notice.decide", "share.send", "attention"]
+"""What a device's action key may do, each a separate switch in its registration (ADR 0181)."""
+ACTION_KEY = r"^[A-Za-z0-9_-]{43}$"
 
 
 class RelayAnswer(StrEnum):
@@ -222,12 +241,36 @@ class PushDevice(BaseModel):
     device: str = Field(pattern=DEVICE.pattern)
     name: str = Field(max_length=100)
     platform: Platform
-    environment: Environment
-    topic: str = Field(pattern=TOPIC.pattern)
-    token: str = Field(pattern=TOKEN.pattern)
-    public_key: str = Field(min_length=43, max_length=43, pattern=r"^[A-Za-z0-9_-]+$")
+    environment: Environment | None = None
+    topic: str | None = Field(default=None, pattern=TOPIC.pattern)
+    token: str | None = Field(default=None, pattern=TOKEN.pattern)
+    """The APNs token; None with the other three push fields: a key-only device, nothing is ever pushed to it."""
+    public_key: str | None = Field(default=None, min_length=43, max_length=43, pattern=r"^[A-Za-z0-9_-]+$")
     route: str = Field(pattern=r"^[A-Za-z0-9_-]{16,64}$")
     registered: datetime
+    action_key: str | None = Field(default=None, pattern=ACTION_KEY)
+    """The device's Ed25519 public key for signed background actions (ADR 0181); None: it has none."""
+    action_scopes: list[ActionScope] = Field(default_factory=list[ActionScope], max_length=4)
+    parent: str | None = Field(default=None, max_length=64)
+    """The paired device (ADR 0046) that registered the action key: unpaired, the key stops working."""
+    action_used: datetime | None = None
+    """When the action key last signed an accepted request, to the hour."""
+
+    def relay_fields(self) -> tuple[str, str, str]:
+        """The token, environment and topic the relay's route holds.
+
+        Raises:
+            ValueError: If the device is key-only.
+        """
+        if self.token is None or self.environment is None or self.topic is None:
+            msg = "A key-only device has no push route"
+            raise ValueError(msg)
+        return self.token, self.environment, self.topic
+
+    @property
+    def pushable(self) -> bool:
+        """Whether a push can reach it: a key-only device (ADR 0181) has no token, public key, topic or environment."""
+        return None not in (self.token, self.public_key, self.topic, self.environment)
 
 
 class PushDeviceView(BaseModel):
@@ -237,6 +280,21 @@ class PushDeviceView(BaseModel):
     name: str = Field(description="What the app calls the device, such as `iPhone`.")
     platform: Platform = Field(description="`ios` (iPhone and iPad) or `macos`.")
     registered: datetime = Field(description="When it last registered.")
+    actions: list[ActionScope] = Field(
+        default_factory=list[ActionScope],
+        description="What it may do from a notification with its action key; empty: nothing.",
+    )
+
+
+class RemovedDevice(BaseModel):
+    """A device removed from the list: its registrations are refused until it is allowed again."""
+
+    device: str = Field(description="The device's own id.")
+    name: str = Field(description="What the app called it.")
+    platform: Platform = Field(description="`ios` (iPhone and iPad) or `macos`.")
+
+
+REMOVED = "This device was removed from the push list: choose Allow again in Settings > Notifications first"
 
 
 class PushStatus(BaseModel):
@@ -246,49 +304,11 @@ class PushStatus(BaseModel):
     on: bool = Field(description="Whether `[system.notify] push` is on.")
     kinds: dict[str, bool] = Field(description="Each kind of notice and whether it is pushed.")
     devices: list[PushDeviceView] = Field(description="The devices registered for pushes.")
+    removed: list[RemovedDevice] = Field(
+        default_factory=list[RemovedDevice], description="Devices removed from the list, refused until allowed again."
+    )
     detail: str = Field(description="How it stands, in words.")
-
-
-def actions(notice: Notice) -> list[str]:
-    """What a notification offers: `reply` in a Heinzel chat, `decide` for a draft to approve; nothing else."""
-    if notice.route.startswith(CHAT_ROUTE):
-        return ["reply"]
-    if notice.kind is NoticeKind.DRAFT:
-        return ["decide"]
-    return []
-
-
-def payload(notice: Notice, route: str, now: datetime) -> bytes:
-    """A notice as the device reads it, at most `MAX_PAYLOAD` bytes: the body is cut to fit.
-
-    `at` (Unix seconds) lets the device drop a stale or replayed notice: older than APNs' 12-hour expiry.
-    """
-    value: dict[str, object] = {
-        "v": 1,
-        "type": "notice",
-        "at": int(now.timestamp()),
-        "id": notice.id,
-        "kind": notice.kind.value,
-        "title": notice.title[:200],
-        "body": notice.body,
-        "route": route[:1000],
-        "heinzel": notice.helper.name if notice.helper is not None else None,
-        "actions": actions(notice),
-    }
-    body = notice.body
-    while True:
-        data = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()
-        over = len(data) - MAX_PAYLOAD
-        if over <= 0:
-            return data
-        body = body[: max(0, len(body) - max(over // 2, 1) - 1)]
-        value["body"] = body + "…"
-
-
-def clear_payload(ids: Sequence[str], now: datetime) -> bytes:
-    """A request to remove these notices from Notification Center."""
-    value = {"v": 1, "type": "clear", "at": int(now.timestamp()), "ids": list(ids)}
-    return json.dumps(value, separators=(",", ":")).encode()
+    share: bool = Field(default=False, description="Whether Send to Heinzel (`share_to_heinzel`) is on here.")
 
 
 def key_hint(public_key: str) -> str:
@@ -296,21 +316,55 @@ def key_hint(public_key: str) -> str:
     return b64(hashlib.sha256(unb64(public_key)).digest()[:12])
 
 
+def _check_action(action_key: str | None, scopes: Sequence[str], parent: str | None) -> None:
+    """Refuse an action key that isn't an Ed25519 key, comes without scopes, or not from a paired device.
+
+    Raises:
+        HeinzelError: If the action key or its scopes are malformed, or no paired device registers it.
+    """
+    if action_key is None:
+        if scopes:
+            msg = "Action scopes need an action key"
+            raise HeinzelError(msg)
+        return
+    try:
+        ed25519.Ed25519PublicKey.from_public_bytes(unb64(action_key))
+    except ValueError:
+        msg = "The device's action key isn't an Ed25519 key"
+        raise HeinzelError(msg) from None
+    if not scopes:
+        msg = "An action key needs at least one scope"
+        raise HeinzelError(msg)
+    if parent is None:
+        msg = "Only a paired device can register an action key: pair this app with the workspace first"
+        raise HeinzelError(msg)
+
+
+PUSH_FIELDS = ("token", "public_key", "topic", "environment")
+"""What only a push registration carries: all four or none (a key-only registration, ADR 0181)."""
+
+
 def _check(values: dict[str, str]) -> None:
     """Refuse a registration that isn't what an app sends.
 
     Raises:
-        HeinzelError: If a value is malformed.
+        HeinzelError: If a value is malformed, or only some of the push fields are there.
     """
+    if not DEVICE.match(values["device"]):
+        msg = "The device id isn't a UUID"
+        raise HeinzelError(msg)
+    given = [name for name in PUSH_FIELDS if name in values]
+    if not given:
+        return
+    if len(given) != len(PUSH_FIELDS):
+        msg = "A push registration needs the token, public key, topic and environment together"
+        raise HeinzelError(msg)
     try:
         key = unb64(values["public_key"])
         x25519.X25519PublicKey.from_public_bytes(key)
     except ValueError:
         msg = "The device's public key isn't an X25519 key"
         raise HeinzelError(msg) from None
-    if not DEVICE.match(values["device"]):
-        msg = "The device id isn't a UUID"
-        raise HeinzelError(msg)
     if not TOKEN.match(values["token"]):
         msg = "The APNs token isn't hexadecimal"
         raise HeinzelError(msg)
@@ -322,14 +376,25 @@ def _check(values: dict[str, str]) -> None:
         raise HeinzelError(msg)
 
 
+def _keep_push(values: dict[str, str], held: PushDevice | None) -> dict[str, str]:
+    """`values`, with a held device's push fields when they have none: a key-only registration never takes a route."""
+    if held is None or not held.pushable or "token" in values:
+        return values
+    return {**values, **{name: str(getattr(held, name)) for name in PUSH_FIELDS}}
+
+
 class Pusher:
     """The devices, this install's relay key, and which notices went to which devices; all in one private directory."""
 
     def __init__(self, directory: Path, relay_url: str = RELAY_URL) -> None:
         """Keep the push state under `directory`; nothing is written until something registers."""
         self.directory = directory
-        self.ledger = SelfChatLedger(directory, "push", ("devices", "sent", "cleared", "install"))
+        self.ledger = SelfChatLedger(
+            directory, "push", ("devices", "sent", "cleared", "install", "routes", "removed", "countdown")
+        )
         self.relay_url = relay_url
+        self.on: Callable[[], bool] = lambda: False
+        """Whether the person switched the relay on; the service sets it. Closed until then."""
         self.relay: Callable[[], Relay] = lambda: HttpRelay(
             self.relay_url, self.install_key(), self._enrolled, self._enrol, self._forget
         )
@@ -345,6 +410,18 @@ class Pusher:
     def _forget(self) -> None:
         with self.ledger.locked() as state:
             state["install"].pop("enrolled", None)
+            state["install"]["tracked"] = "1"
+            state["routes"].clear()  # the relay doesn't know this install: it holds no route of it
+
+    def _track(self) -> None:
+        """Once: hz before the relay switch kept no list of its routes, so an enrolled install had one per device."""
+        with self.ledger.locked() as state:
+            if "tracked" in state["install"]:
+                return
+            state["install"]["tracked"] = "1"
+            if state["install"].get("enrolled") == self.relay_url:
+                for device in self.devices_in(state):
+                    state["routes"][device.route] = ""
 
     def install_key(self) -> ed25519.Ed25519PrivateKey:
         """This install's Ed25519 key for the relay, made once, kept 0600."""
@@ -383,50 +460,190 @@ class Pusher:
         if not self.ledger.path.exists():
             return []
         with self.ledger.locked() as state:
-            stored = list(state["devices"].values())
+            return self.devices_in(state)
+
+    def pushable(self) -> list[PushDevice]:
+        """The registered devices a push can reach: not the key-only ones (ADR 0181)."""
+        return [d for d in self.devices() if d.pushable]
+
+    @staticmethod
+    def devices_in(state: dict[str, dict[str, str]]) -> list[PushDevice]:
+        """The devices in a locked ledger; a damaged entry is skipped."""
         found: list[PushDevice] = []
-        for text in stored:
+        for text in state["devices"].values():
             try:
                 found.append(PushDevice.model_validate_json(text))
             except ValidationError:
                 continue
         return found
 
-    def register(self, values: dict[str, str], now: datetime) -> PushDevice:
+    def register(  # noqa: PLR0913, PLR0917 - a registration and who sends it
+        self,
+        values: dict[str, str],
+        now: datetime,
+        action_key: str | None = None,
+        action_scopes: Sequence[str] = (),
+        parent: str | None = None,
+        replaceable: Callable[[PushDevice], bool] = lambda _: False,
+        *,
+        relay: bool = True,
+    ) -> PushDevice:
         """Register a device, or rotate its token: the same device keeps its route.
 
+        With the relay off, or `relay` False, the device and its action key are only kept here: nothing is sent to the
+        relay, and `sync` registers the route later, once it is on.
+
+        Each registration replaces the action key: one without it leaves the device without one. `parent` is the
+        paired device that sends the registration, None for any other caller (ADR 0181). A key another caller
+        registered is replaced only when `replaceable` says its parent no longer stands.
+
         Raises:
-            HeinzelError: If the registration is malformed or the relay refused it.
+            HeinzelError: If the registration is malformed, would take another paired device's key, or the relay
+                refused it.
         """
         _check(values)
+        _check_action(action_key, action_scopes, parent)
+        if any(d.device == values["device"] for d in self.removed()):
+            raise HeinzelError(REMOVED)
         known = {d.device: d for d in self.devices()}
+        held = known.get(values["device"])
+        if held is not None and held.action_key is not None and held.parent != parent and not replaceable(held):
+            msg = "Another paired device holds this device's action key: register from that device, or unpair it first"
+            raise HeinzelError(msg)
         route = known[values["device"]].route if values["device"] in known else b64(secrets.token_bytes(18))
+        values = _keep_push(values, held)
+        action: dict[str, object] = {}
+        if action_key is not None:
+            action = {
+                "action_key": action_key,
+                "action_scopes": sorted(set(action_scopes)),
+                "parent": parent,
+                "action_used": None,
+            }
         try:
-            device = PushDevice.model_validate({**values, "route": route, "registered": now})
+            device = PushDevice.model_validate({**values, **action, "route": route, "registered": now})
         except ValidationError as error:
             msg = f"The registration is invalid: {error.errors()[0]['loc'][0]}"
             raise HeinzelError(msg) from None
-        answer = self.relay().put_route(route, device.token, device.environment, device.topic)
-        if answer is not RelayAnswer.SENT:
-            msg = f"The push relay refused the device ({answer.value}); try again later"
-            raise HeinzelError(msg)
+        self._track()
+        on = relay and self.on() and device.pushable
+        if on:
+            answer = self.relay().put_route(route, *device.relay_fields())
+            if answer is not RelayAnswer.SENT:
+                msg = f"The push relay refused the device ({answer.value}); try again later"
+                raise HeinzelError(msg)
         with self.ledger.locked() as state:
-            state["devices"].pop(device.device, None)
-            state["devices"][device.device] = device.model_dump_json()
+            if on:
+                state["routes"][route] = _route_digest(device)
+            removed = device.device in state["removed"]  # removed while the relay was asked: `sync` takes the route
+            if not removed:
+                state["devices"].pop(device.device, None)
+                state["devices"][device.device] = device.model_dump_json()
+        if removed:
+            raise HeinzelError(REMOVED)
         return device
 
-    def unregister(self, device: str) -> bool:
-        """Forget a device here and at the relay; whether it was registered."""
+    def removed(self) -> list[RemovedDevice]:
+        """The devices whose registrations are refused."""
+        if not self.ledger.path.exists():
+            return []
+        with self.ledger.locked() as state:
+            return [RemovedDevice.model_validate_json(text) for text in state["removed"].values()]
+
+    def allow(self, device: str) -> None:
+        """Let a removed device register again; it appears in the list once its app does."""
+        if self.ledger.path.exists():
+            with self.ledger.locked() as state:
+                state["removed"].pop(device, None)
+
+    def sync(self) -> None:
+        """Run `_sync`; never raises, since a push never costs a notice."""
+        try:
+            self._sync()
+        except Exception as exc:  # noqa: BLE001 - isolation boundary: a push never costs a notice
+            log_event(_EVENTS, "notify.push.failed", level=logging.WARNING, problem=type(exc).__name__)
+
+    def _sync(self) -> None:
+        """Make the relay hold a route for every device while it is on, and none of this install's while it is off.
+
+        Calls the relay only when something differs. A failure stays for the next call.
+        """
+        if not self.ledger.path.exists():
+            return
+        self._track()
+        on = self.on()
+        with self.ledger.locked() as state:
+            held = dict(state["routes"])
+            wanted = {d.route: d for d in self.devices_in(state) if d.pushable} if on else {}
+        stale = [route for route in held if route not in wanted]
+        missing = [d for route, d in wanted.items() if held.get(route) != _route_digest(d)]
+        if not stale and not missing:
+            return
+        relay = self.relay()
+        for route in stale:
+            if not self._delete_route(relay, route):
+                break
+        for device in missing:
+            answer = relay.put_route(device.route, *device.relay_fields())
+            if answer is RelayAnswer.GONE:
+                self._drop(device)
+            elif answer is RelayAnswer.SENT:
+                with self.ledger.locked() as state:
+                    state["routes"][device.route] = _route_digest(device)
+            else:
+                break
+
+    def _delete_route(self, relay: Relay, route: str) -> bool:
+        """Remove a route at the relay; whether it is gone. Kept on the list until it is."""
+        if relay.delete_route(route) is not RelayAnswer.SENT:
+            return False
+        with self.ledger.locked() as state:
+            state["routes"].pop(route, None)
+        return True
+
+    def unregister(self, device: str, *, own: bool = False) -> bool:
+        """Forget a device here and, if it has a route there, at the relay; whether it was registered.
+
+        Unless `own` (the device switched itself off, and its app dropped this id), its id is refused from now on.
+        """
         found = next((d for d in self.devices() if d.device == device), None)
         if found is None:
             return False
-        self._drop(found)
-        self.relay().delete_route(found.route)
+        self._track()
+        with self.ledger.locked() as state:
+            state["devices"].pop(found.device, None)
+            if not own:
+                entry = RemovedDevice(device=found.device, name=found.name, platform=found.platform)
+                state["removed"][found.device] = entry.model_dump_json()
+            routed = found.route in state["routes"]
+        if routed:
+            self._delete_route(self.relay(), found.route)
         return True
 
     def _drop(self, device: PushDevice) -> None:
+        """Forget a device the relay says is gone: it removed the route itself."""
         with self.ledger.locked() as state:
             state["devices"].pop(device.device, None)
+            state["routes"].pop(device.route, None)
+
+    def action_device(self, device: str) -> PushDevice | None:
+        """The registered device `device` if it has an action key; None otherwise."""
+        found = next((d for d in self.devices() if d.device == device), None)
+        return found if found is not None and found.action_key is not None else None
+
+    def update_action(self, device: PushDevice, used: datetime | None) -> None:
+        """Note when `device`'s action key was used; with `used` None, drop its key (expired or orphaned).
+
+        Only the record `device` was read from changes: a registration since then wins.
+        """
+        update: dict[str, object] = (
+            {"action_used": used}
+            if used is not None
+            else {"action_key": None, "action_scopes": [], "parent": None, "action_used": None}
+        )
+        with self.ledger.locked() as state:
+            if state["devices"].get(device.device) == device.model_dump_json():
+                state["devices"][device.device] = device.model_copy(update=update).model_dump_json()
 
     def send(
         self,
@@ -434,16 +651,19 @@ class Pusher:
         wanted: Callable[[NoticeKind], bool],
         route: Callable[[Notice], str],
         now: datetime,
+        offer: Callable[[Notice, PushDevice], GrantOffer | None] | None = None,
     ) -> tuple[int, list[str]]:
         """Push the due, recent notices not pushed yet to every device: how many pushes, and the ids a Mac took.
 
+        `offer` gives a device's copy its one-use grant (ADR 0181), so each device's payload is its own.
         Never raises for the relay: a failure is logged and the rest wait for the next notice.
         """
-        devices = self.devices()
+        devices = self.pushable()
         if not devices:
             return 0, []
         relay = self.relay()
         pushed, to_mac = 0, list[str]()
+        offers: Callable[[Notice, PushDevice], GrantOffer | None] = offer or no_offer
         for notice in notices:
             if not (
                 notice.popup
@@ -458,15 +678,56 @@ class Pusher:
                 if notice.id in state["sent"]:
                     continue
                 state["sent"][notice.id] = json.dumps({"at": now.isoformat(), "devices": [d.device for d in devices]})
-            plaintext, collapse = payload(notice, route(notice), now), self._collapse(notice.id)
+            collapse = self._collapse(notice.id)
             for device in devices:
                 kind = "background" if device.platform == "macos" else "alert"
+                plaintext = device_plaintext(notice, route(notice), now, offers(notice, device))
+                if plaintext is None:
+                    continue
                 answer = self._push(relay, device, plaintext, collapse, kind)
                 if answer is RelayAnswer.SENT:
                     pushed += 1
                     if device.platform == "macos":
                         to_mac.append(notice.id)
         return pushed, sorted(set(to_mac))
+
+    def send_countdown(self, alert: "CountdownAlert", now: datetime) -> int:
+        """Push one countdown step to every iPhone and iPad; how many took it.
+
+        Claimed before the relay is called, like a notice, by object, step and time, so a moved target alerts again.
+        All steps of one countdown share an opaque collapse id. Never raises for the relay.
+        """
+        devices = [d for d in self.pushable() if d.platform == "ios"]
+        if not devices:
+            return 0
+        key = f"{alert.object}:{alert.offset}:{alert.due}"
+        with self.ledger.locked() as state:
+            sent = state["countdown"]
+            for old in [k for k, at in sent.items() if now - datetime.fromisoformat(at) > WINDOW]:
+                del sent[old]
+            if key in sent or len(sent) >= COUNTDOWN_PER_HOUR:
+                return 0
+            sent[key] = now.isoformat()
+        relay, collapse = self.relay(), self._collapse(f"countdown:{alert.object}")
+        plaintext = countdown_payload(alert, now)
+        return sum(self._push(relay, d, plaintext, collapse, "alert") is RelayAnswer.SENT for d in devices)
+
+    def clear_acted(self, notice_id: str, by: str, now: datetime) -> int:
+        """Remove a notice a device acted on from the other devices it went to, once; how many clears were sent."""
+        if not self.ledger.path.exists():
+            return 0
+        with self.ledger.locked() as state:
+            if notice_id not in state["sent"] or notice_id in state["cleared"]:
+                return 0
+            state["cleared"][notice_id] = "1"
+            targets = set(json.loads(state["sent"][notice_id]).get("devices", [])) - {by}
+        relay, sent = self.relay(), 0
+        for device in self.pushable():
+            if device.device in targets and (
+                self._push(relay, device, clear_payload([notice_id], now), None, "background") is RelayAnswer.SENT
+            ):
+                sent += 1
+        return sent
 
     def clear(self, notices: Sequence[Notice], seen: Callable[[Notice], bool], now: datetime) -> int:
         """Remove notices `seen` elsewhere from every device they went to, once; how many clears were sent."""
@@ -483,13 +744,15 @@ class Pusher:
         if not pending:
             return 0
         relay, sent = self.relay(), 0
-        for device in self.devices():
+        for device in self.pushable():
             ids = sorted(i for i, targets in pending.items() if device.device in targets)
             if ids and self._push(relay, device, clear_payload(ids, now), None, "background") is RelayAnswer.SENT:
                 sent += 1
         return sent
 
     def _push(self, relay: Relay, device: PushDevice, plaintext: bytes, collapse: str | None, kind: str) -> RelayAnswer:
+        if device.public_key is None:
+            return RelayAnswer.FAILED
         try:
             sealed = seal(device.public_key, device.device, plaintext)
             answer = relay.push(device.route, sealed, collapse, kind, hint=key_hint(device.public_key))
@@ -502,11 +765,21 @@ class Pusher:
         return answer
 
 
-def status(feature: bool, settings: "NotifySettings", registered: Sequence[PushDevice]) -> PushStatus:
+def status(
+    feature: bool, settings: "NotifySettings", registered: Sequence[PushDevice], removed: Sequence[RemovedDevice] = ()
+) -> PushStatus:
     """Whether notices are pushed, which kinds, to which devices; never a token or key."""
     kinds = {kind.value: settings.pushes(kind) for kind in NoticeKind if kind is not NoticeKind.TEST}
     devices = [
-        PushDeviceView(device=d.device, name=d.name, platform=d.platform, registered=d.registered) for d in registered
+        PushDeviceView(
+            device=d.device,
+            name=d.name,
+            platform=d.platform,
+            registered=d.registered,
+            actions=d.action_scopes if d.action_key is not None else [],
+        )
+        for d in registered
+        if d.pushable
     ]
     if not feature:
         detail = NEEDS_FEATURE
@@ -516,13 +789,11 @@ def status(feature: bool, settings: "NotifySettings", registered: Sequence[PushD
         detail = "No device is registered: turn on push in the Heinzel app on your iPhone, iPad or Mac."
     else:
         detail = f"Notices are pushed to {len(devices)} device{'s' if len(devices) != 1 else ''}."
-    return PushStatus(feature=feature, on=settings.push, kinds=kinds, devices=devices, detail=detail)
+    return PushStatus(
+        feature=feature, on=settings.push, kinds=kinds, devices=devices, removed=list(removed), detail=detail
+    )
 
 
-def user_feature() -> bool:
-    """Whether the person's own files switch `push_notices` on; a project's hz.toml can't. Off when unreadable."""
-    try:
-        settings = Config.load(Path.home()).settings(Settings, KERNEL_SECTION)
-    except (HeinzelError, OSError, ValueError):
-        return False
-    return feature_enabled(settings, FEATURE)
+def _route_digest(device: PushDevice) -> str:
+    """What the relay holds for a device's route: a change means the route has to be registered again."""
+    return hashlib.sha256(f"{device.token} {device.environment} {device.topic}".encode()).hexdigest()

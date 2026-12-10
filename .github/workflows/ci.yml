@@ -111,6 +111,7 @@ jobs:
       upgrade: ${{ steps.paths.outputs.upgrade }} # Core upgrade lane
       apple_only: ${{ steps.paths.outputs.apple_only }}
       macos_full: ${{ steps.paths.outputs.macos_full }}
+      apple_build: ${{ steps.paths.outputs.apple_build }}
       scheduled_maintenance: ${{ steps.maintenance.outputs.selected }}
       full_release: ${{ steps.release.outputs.full_release }}
       # The full candidate matrix: a release candidate, or an integration PR (`integrate/*`) that predicts it (L10).
@@ -220,6 +221,14 @@ jobs:
             && ! grep -qE '^(tests/(e2e/.*(install|daemon|update|ui_service)|.*(macos|notifier|supervision|tool_install|session_io|reveal|acceptance))|web/e2e/.*(install|daemon|update|native|electron|desktop|macos|notifier)|docs/.*\.sh$)' <<< "$changed"; then
             macos_full=false
           fi
+          # Hosted macOS runners are scarce: an ordinary pull request runs macOS-specific only when a path can change what
+          # it exercises (contexts.toml [select] macos). An answer other than macos=false keeps it; the Linux Electron lane
+          # below keeps the wider macos_full rule.
+          macos_jobs="$macos_full"
+          if [ "$EVENT" = pull_request ] && [ "$full_release" != true ] && [ "$macos_full" = true ] && [ -n "$changed" ] \
+            && [ "$(printf '%s\n' "$changed" | python3 -I scripts/contexts.py macos 2>/dev/null)" = macos=false ]; then
+            macos_jobs=false
+          fi
           # Core upgrade lane: the in-place upgrade (job upgrade) and the macOS unit and integration cells run on a pull
           # Core upgrade lane: request only when it touches update, lifecycle or kernel or an upgrade path (contexts.toml
           # Core upgrade lane: [select] upgrade). Every other run, a release PR and a selector that does not answer keep them.
@@ -227,7 +236,16 @@ jobs:
           upgrade=true # Core upgrade lane
           [ "$EVENT" != pull_request ] || [ "${RELEASE_FULL:-false}" = true ] || [ "${FULL_MATRIX:-false}" = true ] || [[ "${HEAD_REF:-}" == release/* ]] || [ "$selected" != upgrade=false ] || upgrade=false # Core upgrade lane
           echo "upgrade=$upgrade" >> "$GITHUB_OUTPUT" # Core upgrade lane
-          echo "macos_full=$macos_full" >> "$GITHUB_OUTPUT"
+          echo "macos_full=$macos_jobs" >> "$GITHUB_OUTPUT"
+          # The Apple build (Swift Mac and iOS compiles) has its own, narrower selector: on an ordinary pull request only
+          # the native apps and their CI files select it (contexts.toml [select] apple_paths). An answer other than
+          # apple=false keeps it.
+          apple_build=true
+          if [ "$EVENT" = pull_request ] && [ "$full_release" != true ] && [ -n "$changed" ] \
+            && [ "$(printf '%s\n' "$changed" | python3 -I scripts/contexts.py apple 2>/dev/null)" = apple=false ]; then
+            apple_build=false
+          fi
+          echo "apple_build=$apple_build" >> "$GITHUB_OUTPUT"
           if [ "$full_release" = true ] || [ -n "${BATCH_BASE:-}" ]; then
             prose_push=false
           fi
@@ -299,6 +317,8 @@ jobs:
           if [ "$homepage_only" = true ]; then echo "selector-output: homepage_only=true"; fi
           if [ "${FULL_MATRIX:-false}" = true ]; then echo "selector-output: full_matrix=true"; fi
           if [ "$apple_only" = true ]; then echo "selector-output: apple_only=true"; fi
+          # Printed only when the Apple build differs from macos_full, so earlier verifiers read unchanged evidence.
+          if [ "$apple_build" != "$macos_jobs" ]; then echo "selector-output: apple_build=$apple_build"; fi
 
   macos-main: # main lanes
     permissions:
@@ -484,8 +504,9 @@ jobs:
     if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true') # Core candidate-only
     name: Test (${{ matrix.os }}, Python ${{ matrix.python }}${{ matrix.levels && format(', {0}', matrix.levels) || '' }}${{ matrix.shard && format(' {0}', matrix.shard) || '' }})
     runs-on: ${{ matrix.os }}
-    # Integration runs two 420-second sessions; macOS unit allows 600 seconds plus reporting and setup.
-    timeout-minutes: ${{ (matrix.levels == 'integration' || (contains(matrix.os, 'macos') && matrix.levels == 'unit')) && 15 || 10 }}
+    # Integration runs two 420-second sessions; macOS unit allows 660 seconds plus reporting and setup. A macOS integration
+    # cell needs its Debug app build, one session at its budget and the other at its p95 (tests/fixtures/ci/macos_sessions.toml).
+    timeout-minutes: ${{ contains(matrix.os, 'macos') && matrix.levels == 'integration' && 17 || (matrix.levels == 'integration' || (contains(matrix.os, 'macos') && matrix.levels == 'unit')) && 15 || 10 }}
     strategy:
       # Only the coalesced macOS main lane limits concurrent cells; other runs keep their full matrix. # main lanes
       max-parallel: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.lane == 'macos' && 1 || 256 }} # main lanes
@@ -653,7 +674,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true') # Core candidate-only
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    # macOS: setup and browsers, the README check and the 750 s session budget (tests/fixtures/ci/macos_sessions.toml).
+    timeout-minutes: ${{ contains(matrix.os, 'macos') && 18 || 15 }}
     env:
       HZ_TEST_TIMEOUT_SCALE: "${{ contains(matrix.os, 'macos') && '3' || '1' }}"
     strategy:
@@ -662,8 +684,8 @@ jobs:
       matrix:
         exclude: ${{ fromJSON(needs.changes.outputs.lane_exclude || '[]') }} # main lanes
         os: ${{ fromJSON(github.event_name == 'pull_request' && needs.changes.outputs.full_matrix != 'true' && '["ubuntu-24.04"]' || '["ubuntu-24.04","macos-latest"]') }}
-        # Core E2E lanes: supervised cold starts, tool-install/CLI, and three browser shards; every lane blocks CI OK.
-        suite: [cli, supervised, web-1, web-2, web-3]
+        # Core E2E lanes: supervised cold starts, tool-install/CLI, and four browser shards; every lane blocks CI OK.
+        suite: [cli, supervised, web-1, web-2, web-3, web-4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -769,7 +791,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.full_ci == 'true' && ((github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true' || needs.changes.outputs.macos_full == 'true' || needs.changes.outputs.surface_only == 'true') && (needs.changes.outputs.core == 'true' || needs.changes.outputs.surface_only == 'true') && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.lane != 'linux' # Core candidate-only
     runs-on: macos-latest
-    timeout-minutes: 10
+    timeout-minutes: 15 # setup (notifier and Debug app builds, p95 222 s) plus the 570 s session (tests/fixtures/ci/macos_sessions.toml)
     env:
       HZ_TEST_TIMEOUT_SCALE: "3"
     steps:
@@ -792,9 +814,17 @@ jobs:
           DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -version
           DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun --sdk macosx --show-sdk-version
       - run: make notifier # the real-launch tests skip without the built app
+      # The workspace navigation probe needs the Debug Mac app; building it inside the timed session cost 55-205s.
+      - name: Prepare the Debug Mac app outside the timed integration sessions
+        env:
+          UV_NO_SYNC: "1"
+          APPLE_DEBUG_BUILD: ${{ runner.temp }}/heinzel-apple-debug
+        run: make apple-integration-prepare APPLE_DEBUG_BUILD="$APPLE_DEBUG_BUILD"
       # Serial on purpose (no -n): the notifier tests share one machine-wide bundle id, and contention must not hit them.
       - name: Tests that only exercise macOS behaviour (marker macos_specific)
         env:
+          # The fixture reuses the prepared Debug app only after verifying it; it never rebuilds it in the session.
+          HZ_TEST_APPLE_DEBUG_BUILD: ${{ runner.temp }}/heinzel-apple-debug
           UV_NO_SYNC: "1"
           VERBOSE: "1"
         run: make test-macos-specific
@@ -804,9 +834,9 @@ jobs:
       contents: read
     name: macOS Apple build
     needs: changes
-    if: needs.changes.outputs.full_ci == 'true' && ((github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true' || needs.changes.outputs.macos_full == 'true' || needs.changes.outputs.surface_only == 'true') && (needs.changes.outputs.core == 'true' || needs.changes.outputs.surface_only == 'true') && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.lane != 'linux' # Core candidate-only
+    if: needs.changes.outputs.full_ci == 'true' && ((github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true' || needs.changes.outputs.apple_build == 'true' || needs.changes.outputs.surface_only == 'true') && (needs.changes.outputs.core == 'true' || needs.changes.outputs.surface_only == 'true') && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.lane != 'linux' # Core candidate-only
     runs-on: macos-latest
-    timeout-minutes: 10 # apart from macOS-specific tests: together they outran one 10-minute cap
+    timeout-minutes: 15 # apart from macOS-specific tests: together they outran one 10-minute cap; the iOS compile adds minutes
     env:
       HZ_TEST_TIMEOUT_SCALE: "3"
     steps:
@@ -832,6 +862,9 @@ jobs:
         run: make test-apple-ci
       - name: Compile the unsigned Swift Mac Release target
         run: make build-apple-ci
+      # TestFlight archives iOS only after the tag; this catches macOS-only code outside #if os(macOS) on the PR.
+      - name: Compile the unsigned Swift iOS Release target
+        run: make build-apple-ios-ci
 
   macos-smoke:
     permissions:
@@ -1171,7 +1204,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: helmut-hoffer-von-ankershoffen/heinzel-plugins
-          ref: 0e1f7b1f315173fe416d606e0da577ca9acdb439 # heinzel-plugins main at #141: Beads create fields (#144), both CLI error shapes
+          ref: 2c25b2f6d77a149369ecb044cdc753ef3cf0f36c # heinzel-plugins main: menu bar sections (#156), clock work left (#159), Google kinds (#157), working location (#160), tool set (#162)
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -1208,7 +1241,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: helmut-hoffer-von-ankershoffen/heinzel-plugins
-          ref: 0e1f7b1f315173fe416d606e0da577ca9acdb439 # heinzel-plugins main at #141: Beads create fields (#144), both CLI error shapes
+          ref: 2c25b2f6d77a149369ecb044cdc753ef3cf0f36c # heinzel-plugins main: menu bar sections (#156), clock work left (#159), Google kinds (#157), working location (#160), tool set (#162)
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -1553,6 +1586,7 @@ jobs:
 
   ci-ok:
     permissions:
+      actions: read # names a job no hosted runner acquired as abandoned
       contents: read
     name: CI OK
     if: always() && (github.event_name != 'push' || needs.admission.outputs.full != 'false')
@@ -1564,9 +1598,31 @@ jobs:
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
           NEEDS: ${{ toJSON(needs) }}
+          GH_TOKEN: ${{ github.token }}
+          JOBS_API: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs
+          ANNOTATIONS_API: repos/${{ github.repository }}/check-runs
         run: |
+          # A skipped job is one the selection did not choose: fine here; the next step checks what was required.
           jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped")
             | "::error::Required job \(.key) ended with \(.value.result)\(if .value.outputs.verdict then ": " + .value.outputs.verdict else "" end)"' <<< "$NEEDS"
+          # A job GitHub never gave a runner (no runner, no step, "not acquired") is abandoned: an infra failure a rerun
+          # clears, not a test failure. Unreadable job data names nothing; the loop below fails the run either way.
+          failed=false
+          for result in $RESULTS; do case "$result" in success | skipped) ;; *) failed=true ;; esac; done
+          if [ "$failed" = true ]; then
+            abandoned=()
+            while IFS=$'\t' read -r id name; do
+              [ -n "$id" ] || continue
+              if gh api "$ANNOTATIONS_API/$id/annotations" --jq '.[].message' 2>/dev/null \
+                | grep -q 'was not acquired by Runner'; then abandoned+=("$name"); fi
+            done < <(gh api --paginate "$JOBS_API?per_page=100" --jq '.jobs[]
+              | select((.conclusion == "cancelled" or .conclusion == "failure") and (.runner_name // "") == ""
+                and (.steps | length) == 0) | [.id, .name] | @tsv' 2>/dev/null || true)
+            for name in "${abandoned[@]}"; do
+              echo "::error::Job $name was abandoned: no hosted runner acquired it (infra failure, not a test failure)"
+            done
+            if [ "${#abandoned[@]}" -gt 0 ]; then echo "Infra failure: ${#abandoned[@]} job(s) abandoned"; fi
+          fi
           for result in $RESULTS; do
             case "$result" in
               success | skipped) ;;
@@ -1610,6 +1666,7 @@ jobs:
           ELECTRON: ${{ needs.changes.outputs.electron }}
           UPGRADE: ${{ needs.changes.outputs.upgrade }} # Core upgrade lane
           MACOS_FULL: ${{ needs.changes.outputs.macos_full }}
+          APPLE_BUILD: ${{ needs.changes.outputs.apple_build }}
           CONTRACTS: ${{ needs.changes.outputs.contracts }}
           PLUGIN_PATHS: ${{ needs.changes.outputs.plugins }}
           LANE: ${{ needs.changes.outputs.lane }} # main lanes
@@ -1643,7 +1700,8 @@ jobs:
             if [ "${SITE_ONLY:-false}" = true ]; then drop test coverage perf e2e template; required+=(site-tests); fi
             [ "${NOTIFIER:-true}" = true ] || drop notifier
             [ "${ELECTRON:-true}" = true ] || drop electron
-            [ "${MACOS_FULL:-true}" = true ] || drop macos-specific macos-apple
+            [ "${MACOS_FULL:-true}" = true ] || drop macos-specific
+            [ "${APPLE_BUILD:-true}" = true ] || drop macos-apple
             [ "${CONTRACTS:-true}" = true ] || drop consumer-plan consumer-check
             [ "${PLUGIN_PATHS:-true}" = true ] || [ "${CONTRACTS:-true}" = true ] || drop local-plugin-plan
           fi
@@ -1656,7 +1714,8 @@ jobs:
             required=(admission changes lint secrets audit quarantine-registry site-tests)
             if [ "$EVENT" = pull_request ]; then required+=(commits dependency-review sonar-ratings); fi
           fi
-          for job in "${required[@]}"; do
-            jq -e --arg job "$job" '.[$job].result == "success"' <<< "$RESULTS" >/dev/null \
-              || { echo "::error::Required full CI job did not pass: $job"; exit 1; }
-          done
+          # One jq for the whole list: the first required job, in order, whose result is not success. RESULTS that jq
+          # cannot read fails on the first job.
+          failed="$(jq -r '. as $r | first($ARGS.positional[] | select($r[.].result != "success")) // empty' \
+            --args "${required[@]}" <<< "$RESULTS")" || failed="${required[0]}"
+          if [ -n "$failed" ]; then echo "::error::Required full CI job did not pass: $failed"; exit 1; fi

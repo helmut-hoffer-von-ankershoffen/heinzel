@@ -27,7 +27,6 @@ REAL_SYSTEM_FILES = {
     "tests/e2e/auto_update_test.py",
     "tests/e2e/daemon_browser_proof_test.py",
     "tests/e2e/daemon_install_ui_test.py",
-    "tests/e2e/daemon_legacy_recovery_test.py",
     "tests/e2e/isolated_build_cache_test.py",
     "tests/e2e/ui_service_browser_test.py",
     "tests/e2e/ui_service_test.py",

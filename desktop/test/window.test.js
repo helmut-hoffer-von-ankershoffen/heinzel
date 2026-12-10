@@ -109,7 +109,7 @@ function quitHarness(result, rejects = false) {
     createInstanceLifecycle: () => ({ acquire: () => true }),
     createMiniBrowser: () => ({ handle() {}, closeAll() {}, agents: { listen() {} } }),
     createMediaPlayer: () => ({ handle() {}, closeAll() {} }),
-    createLifecycleHandler: () => () => {}, createMcpOwner: () => ({ start: async () => false, quit: async () => ({ state: "owned-server-closed" }) }), createOwnedCli: () => owned,
+    createLifecycleHandler: () => () => {}, createMcpOwner: () => ({ start: async () => false, quit: async () => ({ state: "owned-server-closed" }) }), createSelfHeal: () => ({ start() {}, stop() {} }), installedCli: () => "/fixture/hz", createOwnedCli: () => owned,
     createPublicMediaHandler, stopWithReport, shouldRefresh, hideWindows, showWindows, quitLogLine,
     installSignalQuit: (options) => installSignalQuit({ ...options, setTimer: () => ({ unref() {} }) }),
   });

@@ -832,6 +832,185 @@
         "title": "ActionProposal",
         "type": "object"
       },
+      "ActivityBucket": {
+        "additionalProperties": false,
+        "description": "CPU time of one kind of work in a window.",
+        "properties": {
+          "cpu_percent": {
+            "description": "Percent of one core over the window; can exceed 100.",
+            "minimum": 0.0,
+            "title": "Cpu Percent",
+            "type": "number"
+          },
+          "kind": {
+            "description": "What the bucket counts.",
+            "enum": [
+              "connector",
+              "job",
+              "operation",
+              "internal",
+              "library",
+              "native",
+              "other"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "description": "The connector, job (`<module>:<job>`), operation, core area, library package, or `native/unattributed`, `diagnostics (this view)` or `other`.",
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "plugin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The plugin distribution that owns it; none for the core.",
+            "title": "Plugin"
+          },
+          "share": {
+            "description": "Fraction of the process's CPU time in the window, 0 to 1.",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Share",
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "cpu_percent",
+          "share"
+        ],
+        "title": "ActivityBucket",
+        "type": "object"
+      },
+      "ActivityOverview": {
+        "description": "Where the long-lived hz processes spend their CPU time in one window, with a sentence saying so.",
+        "properties": {
+          "compute": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComputeBreakdown"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "CPU time of everything Heinzel runs, by kind: Python, Mac app, graphics and media, web content, tools and other, each kind naming its processes."
+          },
+          "report": {
+            "$ref": "#/components/schemas/ActivityReport",
+            "description": "The processes, each with the chosen window only."
+          },
+          "verdict": {
+            "description": "One plain sentence about the busiest process.",
+            "title": "Verdict",
+            "type": "string"
+          },
+          "window": {
+            "description": "Which window the buckets and heads show, in seconds.",
+            "enum": [
+              60,
+              300,
+              3600
+            ],
+            "title": "Window",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "verdict",
+          "window",
+          "report"
+        ],
+        "title": "ActivityOverview",
+        "type": "object"
+      },
+      "ActivityReport": {
+        "additionalProperties": false,
+        "description": "Every long-lived hz process on this computer, and what kept the report from being complete.",
+        "properties": {
+          "problems": {
+            "description": "What could not be read, in plain words (a stale snapshot, a clock that failed).",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Problems",
+            "type": "array"
+          },
+          "processes": {
+            "description": "The reporting hz processes.",
+            "items": {
+              "$ref": "#/components/schemas/ProcessActivity"
+            },
+            "title": "Processes",
+            "type": "array"
+          }
+        },
+        "title": "ActivityReport",
+        "type": "object"
+      },
+      "ActivityWindow": {
+        "additionalProperties": false,
+        "description": "One window of a process: its CPU time and how it splits, the busiest first.",
+        "properties": {
+          "buckets": {
+            "description": "The busiest kinds of work, largest first.",
+            "items": {
+              "$ref": "#/components/schemas/ActivityBucket"
+            },
+            "maxItems": 32,
+            "title": "Buckets",
+            "type": "array"
+          },
+          "covered_seconds": {
+            "description": "How much of the window the sampler saw; less than `seconds` right after the process started.",
+            "minimum": 0.0,
+            "title": "Covered Seconds",
+            "type": "number"
+          },
+          "cpu_percent": {
+            "description": "The process's CPU, percent of one core over what was covered.",
+            "minimum": 0.0,
+            "title": "Cpu Percent",
+            "type": "number"
+          },
+          "heads": {
+            "description": "Who asked: the share per head.",
+            "items": {
+              "$ref": "#/components/schemas/HeadShare"
+            },
+            "maxItems": 5,
+            "title": "Heads",
+            "type": "array"
+          },
+          "seconds": {
+            "description": "How far the window reaches back.",
+            "enum": [
+              60,
+              300,
+              3600
+            ],
+            "title": "Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seconds",
+          "covered_seconds",
+          "cpu_percent"
+        ],
+        "title": "ActivityWindow",
+        "type": "object"
+      },
       "AdapterCandidate": {
         "description": "An adapter that can serve a capability, and the state of its connector.",
         "properties": {
@@ -1012,6 +1191,18 @@
             ],
             "description": "The event in progress now, not all-day and not cancelled; the one that started last if several overlap; none if you are free."
           },
+          "current_where": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where `current` is as one short line, as the Mac's countdown shows it: the room nearest you, \"+N\" for other rooms, or the video service when it has no room; none when neither is known.",
+            "title": "Current Where"
+          },
           "fix": {
             "anyOf": [
               {
@@ -1034,6 +1225,18 @@
               }
             ],
             "description": "The first event starting after now, not all-day and not cancelled, until the end of tomorrow; none if there is none."
+          },
+          "next_where": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where `next` is as one short line, as `current_where` says it; none when unknown.",
+            "title": "Next Where"
           },
           "now": {
             "description": "When the agenda was read, in your time zone.",
@@ -1064,6 +1267,30 @@
             ],
             "description": "Your IANA time zone when known.",
             "title": "Timezone"
+          },
+          "web_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The calendar's name for \"Open in ...\", e.g. Google Calendar; none without one.",
+            "title": "Web Label"
+          },
+          "web_today": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The https address of today's day view in the calendar's web app; none without one.",
+            "title": "Web Today"
           },
           "writable": {
             "anyOf": [
@@ -1453,6 +1680,30 @@
         "title": "AttachmentRef",
         "type": "object"
       },
+      "AttentionAnswer": {
+        "description": "The HTTP status and body that answer one action.",
+        "properties": {
+          "body": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "description": "The JSON body.",
+            "title": "Body",
+            "type": "object"
+          },
+          "status": {
+            "description": "The HTTP status.",
+            "title": "Status",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status",
+          "body"
+        ],
+        "title": "AttentionAnswer",
+        "type": "object"
+      },
       "AutomaticUpdates": {
         "description": "The automatic-updates setting, as an update run by hand reports it.",
         "properties": {
@@ -1736,6 +1987,27 @@
         "title": "BackendBinding",
         "type": "object"
       },
+      "BackgroundSettings": {
+        "description": "What `allow-background` opened.",
+        "properties": {
+          "message": {
+            "description": "Where to allow Heinzel in the background.",
+            "title": "Message",
+            "type": "string"
+          },
+          "opened": {
+            "description": "Whether System Settings was opened at the page.",
+            "title": "Opened",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "opened",
+          "message"
+        ],
+        "title": "BackgroundSettings",
+        "type": "object"
+      },
       "BindingResult": {
         "description": "One capability a playbook recommends a connector for, and what setup did about it.",
         "properties": {
@@ -1905,6 +2177,30 @@
         "title": "BookmarkList",
         "type": "object"
       },
+      "CalendarChosen": {
+        "description": "The calendars switched off for one adapter, as now kept.",
+        "properties": {
+          "adapter": {
+            "description": "The adapter whose calendar ids these are.",
+            "title": "Adapter",
+            "type": "string"
+          },
+          "excluded": {
+            "description": "Ids of the calendars that are not read; all others are.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Excluded",
+            "type": "array"
+          }
+        },
+        "required": [
+          "adapter",
+          "excluded"
+        ],
+        "title": "CalendarChosen",
+        "type": "object"
+      },
       "CalendarReminderStatus": {
         "description": "Whether calendar reads are enabled and what the supervisor reports.",
         "properties": {
@@ -1981,6 +2277,69 @@
         "title": "CalendarSource",
         "type": "object"
       },
+      "CalendarSpeaker": {
+        "description": "The personal Heinzel that keeps the owner's calendar: who speaks the countdown, and how it looks.",
+        "properties": {
+          "hat": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hat"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "session": {
+            "title": "Session",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session",
+          "name"
+        ],
+        "title": "CalendarSpeaker",
+        "type": "object"
+      },
+      "CalendarWeb": {
+        "description": "Where the calendar's own web app shows the days of a week, for \"Open in <Calendar>\".",
+        "properties": {
+          "days": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The https address of the day view for each day asked about.",
+            "propertyNames": {
+              "format": "date"
+            },
+            "title": "Days",
+            "type": "object"
+          },
+          "label": {
+            "description": "The calendar's name, e.g. `Google Calendar`; the button reads `Open in <label>`.",
+            "title": "Label",
+            "type": "string"
+          },
+          "week": {
+            "description": "The https address of the week view for the week asked about.",
+            "title": "Week",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "week",
+          "days"
+        ],
+        "title": "CalendarWeb",
+        "type": "object"
+      },
       "CalendarWeek": {
         "description": "A bounded week of calendar events or an explanation why it could not be read.",
         "properties": {
@@ -2017,6 +2376,14 @@
               "$ref": "#/components/schemas/CalendarWeekEvent"
             },
             "title": "Events",
+            "type": "array"
+          },
+          "excluded": {
+            "description": "Ids of the calendars switched off for this adapter; the rest are read.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Excluded",
             "type": "array"
           },
           "fix": {
@@ -2074,6 +2441,23 @@
             },
             "title": "Warnings",
             "type": "array"
+          },
+          "web": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CalendarWeb"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the calendar's own web app shows this week and each of its days; none when the adapter has no web app or doesn't say."
+          },
+          "working_location_editable": {
+            "default": false,
+            "description": "Whether the working location of a day can be set here: the bound adapter defines `set_working_location` and may write the calendar. Says nothing about the granted sign-in scope.",
+            "title": "Working Location Editable",
+            "type": "boolean"
           }
         },
         "required": [
@@ -2093,9 +2477,9 @@
             "type": "boolean"
           },
           "attendees": {
-            "description": "Who is invited, the user included.",
+            "description": "Who is invited, the user included, rooms not; a plain `Participant` is a guest whose answer is not known.",
             "items": {
-              "$ref": "#/components/schemas/Participant"
+              "$ref": "#/components/schemas/Invitee"
             },
             "title": "Attendees",
             "type": "array"
@@ -2111,6 +2495,30 @@
             ],
             "description": "Source calendar id, when reading several calendars.",
             "title": "Calendar Id"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The color the user gave this entry, as sRGB hex `#rrggbb` in lower case; the connector resolves the vendor's color ids. None keeps the calendar's own look; anything that isn't such a color counts as none.",
+            "title": "Color"
+          },
+          "color_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name of that color or of the label it stands for, one line of at most 100 characters; none without one.",
+            "title": "Color Label"
           },
           "conference_id": {
             "anyOf": [
@@ -2136,15 +2544,49 @@
             "description": "Link to join the conference; none without one.",
             "title": "Conference Url"
           },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The invitation's notes as plain text, up to 2000 characters; none if there are none, and always none when `private` is set. Written by whoever sent the invitation (contract 2).",
+            "title": "Description"
+          },
           "end": {
             "description": "When it ends, exclusive; the next midnight for an all-day event.",
             "format": "date-time",
             "title": "End",
             "type": "string"
           },
+          "free": {
+            "default": false,
+            "description": "Whether the entry shows as free and blocks no time (Google's `transparent`); false when the vendor doesn't say. A free entry is never a meeting.",
+            "title": "Free",
+            "type": "boolean"
+          },
           "id": {
             "description": "Identifier of this occurrence in the adapter's notation.",
             "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "default": "default",
+            "description": "What sort of entry it is, in vendor-neutral words: `default` (a meeting or plain event), `focus_time`, `out_of_office`, `working_location` (where the user works that day), `task` (a to-do with a due time), `birthday`, or `from_gmail` (created from a mail). Only `default` and `from_gmail` count as meetings.",
+            "enum": [
+              "default",
+              "focus_time",
+              "out_of_office",
+              "working_location",
+              "task",
+              "birthday",
+              "from_gmail"
+            ],
+            "title": "Kind",
             "type": "string"
           },
           "location": {
@@ -2176,6 +2618,12 @@
             ],
             "description": "Who organizes it; none if the vendor doesn't say."
           },
+          "private": {
+            "default": false,
+            "description": "Whether the vendor marks the event private or confidential (contract 2).",
+            "title": "Private",
+            "type": "boolean"
+          },
           "response": {
             "anyOf": [
               {
@@ -2194,6 +2642,15 @@
             "description": "The user's own answer to the invitation: one of `RESPONSES`, or `pending` while unanswered; none when the user is not among the attendees.",
             "title": "Response"
           },
+          "rooms": {
+            "description": "Booked rooms and other resources, by display name; none if there are none or the vendor doesn't say (contract 2).",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Rooms",
+            "type": "array"
+          },
           "start": {
             "description": "When it starts; midnight in the calendar's zone for an all-day event.",
             "format": "date-time",
@@ -2205,6 +2662,18 @@
             "description": "State in the vendor's words, e.g. `confirmed`, `cancelled`.",
             "title": "Status",
             "type": "string"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The IANA zone the entry's own times are set in (Google's `start.timeZone`); none when the vendor doesn't say. An entry from 00:00 to 00:00 one or more days later in it is all-day.",
+            "title": "Timezone"
           },
           "title": {
             "description": "Title (summary) of the event.",
@@ -2222,6 +2691,32 @@
             ],
             "description": "Where people open it; none if it has no web address.",
             "title": "Url"
+          },
+          "withheld": {
+            "description": "Fields the connector left out on purpose, so a window can say so (contract 2).",
+            "items": {
+              "enum": [
+                "description",
+                "attendees",
+                "location",
+                "rooms",
+                "conference"
+              ],
+              "type": "string"
+            },
+            "title": "Withheld",
+            "type": "array"
+          },
+          "working_location": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkingLocation"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the user works during this entry's span (home, office or a named place); only on kind `working_location`, and none when the vendor doesn't say."
           }
         },
         "required": [
@@ -2985,9 +3480,16 @@
             "type": "string"
           },
           "value": {
-            "description": "The value at that point, in the chart's unit.",
-            "title": "Value",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The value at that point, in the chart's unit; none is a gap.",
+            "title": "Value"
           }
         },
         "required": [
@@ -3017,6 +3519,43 @@
           "high"
         ],
         "title": "ChartRange",
+        "type": "object"
+      },
+      "ChartStrip": {
+        "additionalProperties": false,
+        "description": "One row of a heat strip: how busy one thing was at each point of the chart, e.g. one processor core.",
+        "properties": {
+          "label": {
+            "description": "What the row is, up to 16 characters, e.g. `Core 1`.",
+            "maxLength": 16,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "values": {
+            "description": "One value from 0 to 1 per point of `series`; none is a gap.",
+            "items": {
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "maxItems": 60,
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "label",
+          "values"
+        ],
+        "title": "ChartStrip",
         "type": "object"
       },
       "ChartWidget": {
@@ -3091,7 +3630,7 @@
             "items": {
               "$ref": "#/components/schemas/ChartPoint"
             },
-            "maxItems": 48,
+            "maxItems": 60,
             "minItems": 2,
             "title": "Series",
             "type": "array"
@@ -3112,6 +3651,23 @@
             ],
             "description": "Room in the Today grid; each kind has a default.",
             "title": "Size"
+          },
+          "strips": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ChartStrip"
+                },
+                "maxItems": 64,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Rows of a heat strip over the same points, e.g. one per core; the app draws them in place of the line, and `series` stays the overall figure.",
+            "title": "Strips"
           },
           "summary": {
             "description": "The chart in words for people who can't see it, e.g. `Warms to 18° by 15:00`.",
@@ -4526,6 +5082,157 @@
         "title": "CompiledContract",
         "type": "object"
       },
+      "ComputeBreakdown": {
+        "description": "Where the CPU time of everything Heinzel runs went in one window, by kind of process.",
+        "properties": {
+          "estimated": {
+            "default": false,
+            "description": "True when some figures are averages since process start.",
+            "title": "Estimated",
+            "type": "boolean"
+          },
+          "families": {
+            "description": "Each kind, fixed order.",
+            "items": {
+              "$ref": "#/components/schemas/ComputeFamily"
+            },
+            "title": "Families",
+            "type": "array"
+          },
+          "window": {
+            "description": "The window, in seconds.",
+            "title": "Window",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "window"
+        ],
+        "title": "ComputeBreakdown",
+        "type": "object"
+      },
+      "ComputeFamily": {
+        "description": "CPU time of one kind of process in the window.",
+        "properties": {
+          "cpu_percent": {
+            "description": "Percent of one core over the window; can exceed 100.",
+            "minimum": 0.0,
+            "title": "Cpu Percent",
+            "type": "number"
+          },
+          "cpu_seconds": {
+            "description": "CPU time in the window, in seconds.",
+            "minimum": 0.0,
+            "title": "Cpu Seconds",
+            "type": "number"
+          },
+          "members": {
+            "description": "Its busiest processes, up to twelve, the busiest first.",
+            "items": {
+              "$ref": "#/components/schemas/ComputeMember"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "name": {
+            "description": "Python, Mac app, Graphics and media, Web content, Tools or Other.",
+            "enum": [
+              "Python",
+              "Mac app",
+              "Graphics and media",
+              "Web content",
+              "Tools",
+              "Other"
+            ],
+            "title": "Name",
+            "type": "string"
+          },
+          "processes": {
+            "description": "Processes of this kind now.",
+            "minimum": 0.0,
+            "title": "Processes",
+            "type": "integer"
+          },
+          "share": {
+            "description": "Fraction of all these processes' CPU time, 0 to 1.",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Share",
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "processes",
+          "cpu_seconds",
+          "cpu_percent",
+          "share"
+        ],
+        "title": "ComputeFamily",
+        "type": "object"
+      },
+      "ComputeMember": {
+        "description": "One process of a family: what it is in words, who started it, and its CPU time in the window.",
+        "properties": {
+          "cpu_percent": {
+            "description": "Percent of one core over the window.",
+            "minimum": 0.0,
+            "title": "Cpu Percent",
+            "type": "number"
+          },
+          "cpu_seconds": {
+            "description": "CPU time in the window, in seconds.",
+            "minimum": 0.0,
+            "title": "Cpu Seconds",
+            "type": "number"
+          },
+          "name": {
+            "description": "What it is, e.g. `Heinzel app`, `WebKit networking` or `hz daemon`.",
+            "title": "Name",
+            "type": "string"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who started it or is responsible for it, in words.",
+            "title": "Parent"
+          },
+          "pid": {
+            "description": "The process id.",
+            "exclusiveMinimum": 0.0,
+            "title": "Pid",
+            "type": "integer"
+          },
+          "process": {
+            "description": "The process name as the system shows it, e.g. `com.apple.WebKit.Networking`.",
+            "title": "Process",
+            "type": "string"
+          },
+          "share": {
+            "description": "Fraction of all Heinzel's CPU time in the window, 0 to 1.",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Share",
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "process",
+          "pid",
+          "cpu_seconds",
+          "cpu_percent",
+          "share"
+        ],
+        "title": "ComputeMember",
+        "type": "object"
+      },
       "ConfigFileInfo": {
         "description": "A configuration file in precedence order.",
         "properties": {
@@ -5459,6 +6166,17 @@
             "title": "Defaults",
             "type": "object"
           },
+          "detail": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Navigate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A widget's detail page, which its card's Open button goes to; none: no Open button."
+          },
           "id": {
             "description": "`<module>:<name>`, e.g. `clock:primary-zone`.",
             "title": "Id",
@@ -5650,6 +6368,39 @@
           "profile"
         ],
         "title": "CookieSites",
+        "type": "object"
+      },
+      "CountdownRef": {
+        "description": "The meeting countdown's object a web action names (`attention-web-act`): its id, revision and switches.",
+        "properties": {
+          "id": {
+            "description": "The countdown object's id.",
+            "title": "Id",
+            "type": "string"
+          },
+          "muted": {
+            "description": "Whether sounds are off for it.",
+            "title": "Muted",
+            "type": "boolean"
+          },
+          "rev": {
+            "description": "Its revision; an action names the one it saw.",
+            "title": "Rev",
+            "type": "integer"
+          },
+          "skip": {
+            "description": "Whether it shows no window and makes no sound.",
+            "title": "Skip",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "rev",
+          "muted",
+          "skip"
+        ],
+        "title": "CountdownRef",
         "type": "object"
       },
       "CredentialDoc": {
@@ -5861,6 +6612,18 @@
             "title": "Alarming",
             "type": "array"
           },
+          "blocked_page": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "While macOS or the organization blocks Heinzel in the background: the settings page where the person allows it.",
+            "title": "Blocked Page"
+          },
           "executable": {
             "anyOf": [
               {
@@ -6002,6 +6765,19 @@
             "description": "The platform's service manager: darwin (launchd) or linux (systemd).",
             "title": "Platform",
             "type": "string"
+          },
+          "repaired_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the background repair (`hz system doctor heal`) last repaired it by itself.",
+            "title": "Repaired At"
           },
           "supervisor": {
             "anyOf": [
@@ -7279,12 +8055,36 @@
             "type": "boolean"
           },
           "attendees": {
-            "description": "Who is invited, the user included.",
+            "description": "Who is invited, the user included, rooms not; a plain `Participant` is a guest whose answer is not known.",
             "items": {
-              "$ref": "#/components/schemas/Participant"
+              "$ref": "#/components/schemas/Invitee"
             },
             "title": "Attendees",
             "type": "array"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The color the user gave this entry, as sRGB hex `#rrggbb` in lower case; the connector resolves the vendor's color ids. None keeps the calendar's own look; anything that isn't such a color counts as none.",
+            "title": "Color"
+          },
+          "color_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name of that color or of the label it stands for, one line of at most 100 characters; none without one.",
+            "title": "Color Label"
           },
           "conference_id": {
             "anyOf": [
@@ -7310,15 +8110,49 @@
             "description": "Link to join the conference; none without one.",
             "title": "Conference Url"
           },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The invitation's notes as plain text, up to 2000 characters; none if there are none, and always none when `private` is set. Written by whoever sent the invitation (contract 2).",
+            "title": "Description"
+          },
           "end": {
             "description": "When it ends, exclusive; the next midnight for an all-day event.",
             "format": "date-time",
             "title": "End",
             "type": "string"
           },
+          "free": {
+            "default": false,
+            "description": "Whether the entry shows as free and blocks no time (Google's `transparent`); false when the vendor doesn't say. A free entry is never a meeting.",
+            "title": "Free",
+            "type": "boolean"
+          },
           "id": {
             "description": "Identifier of this occurrence in the adapter's notation.",
             "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "default": "default",
+            "description": "What sort of entry it is, in vendor-neutral words: `default` (a meeting or plain event), `focus_time`, `out_of_office`, `working_location` (where the user works that day), `task` (a to-do with a due time), `birthday`, or `from_gmail` (created from a mail). Only `default` and `from_gmail` count as meetings.",
+            "enum": [
+              "default",
+              "focus_time",
+              "out_of_office",
+              "working_location",
+              "task",
+              "birthday",
+              "from_gmail"
+            ],
+            "title": "Kind",
             "type": "string"
           },
           "location": {
@@ -7350,6 +8184,12 @@
             ],
             "description": "Who organizes it; none if the vendor doesn't say."
           },
+          "private": {
+            "default": false,
+            "description": "Whether the vendor marks the event private or confidential (contract 2).",
+            "title": "Private",
+            "type": "boolean"
+          },
           "response": {
             "anyOf": [
               {
@@ -7368,6 +8208,15 @@
             "description": "The user's own answer to the invitation: one of `RESPONSES`, or `pending` while unanswered; none when the user is not among the attendees.",
             "title": "Response"
           },
+          "rooms": {
+            "description": "Booked rooms and other resources, by display name; none if there are none or the vendor doesn't say (contract 2).",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Rooms",
+            "type": "array"
+          },
           "start": {
             "description": "When it starts; midnight in the calendar's zone for an all-day event.",
             "format": "date-time",
@@ -7379,6 +8228,18 @@
             "description": "State in the vendor's words, e.g. `confirmed`, `cancelled`.",
             "title": "Status",
             "type": "string"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The IANA zone the entry's own times are set in (Google's `start.timeZone`); none when the vendor doesn't say. An entry from 00:00 to 00:00 one or more days later in it is all-day.",
+            "title": "Timezone"
           },
           "title": {
             "description": "Title (summary) of the event.",
@@ -7396,6 +8257,32 @@
             ],
             "description": "Where people open it; none if it has no web address.",
             "title": "Url"
+          },
+          "withheld": {
+            "description": "Fields the connector left out on purpose, so a window can say so (contract 2).",
+            "items": {
+              "enum": [
+                "description",
+                "attendees",
+                "location",
+                "rooms",
+                "conference"
+              ],
+              "type": "string"
+            },
+            "title": "Withheld",
+            "type": "array"
+          },
+          "working_location": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkingLocation"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the user works during this entry's span (home, office or a named place); only on kind `working_location`, and none when the vendor doesn't say."
           }
         },
         "required": [
@@ -8205,6 +9092,17 @@
             "title": "Label",
             "type": "string"
           },
+          "spark": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Sparkline"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A sparkline under the value; the entry is then drawn as a tile with a big value."
+          },
           "timeline": {
             "anyOf": [
               {
@@ -8355,6 +9253,16 @@
             "title": "Label",
             "type": "string"
           },
+          "row_layout": {
+            "default": "columns",
+            "description": "How the rows sit: `columns` side by side, or `stacked` one below the other, each with its text on one line and its timeline or sparkline below at full card width, so all strips share both edges.",
+            "enum": [
+              "columns",
+              "stacked"
+            ],
+            "title": "Row Layout",
+            "type": "string"
+          },
           "rows": {
             "description": "Up to five compact entries under the value, e.g. the next days of a forecast; each label once.",
             "items": {
@@ -8363,6 +9271,17 @@
             "maxItems": 5,
             "title": "Rows",
             "type": "array"
+          },
+          "shares": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShareBar"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A stacked bar with a legend under the rows."
           },
           "size": {
             "anyOf": [
@@ -8406,6 +9325,65 @@
           "value"
         ],
         "title": "GraphicWidget",
+        "type": "object"
+      },
+      "GuestGroups": {
+        "description": "The guests of an event by their answer, as display names; the owner is first in their group, as `You`.",
+        "properties": {
+          "accepted": {
+            "description": "Who said yes.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Accepted",
+            "type": "array"
+          },
+          "declined": {
+            "description": "Who said no; the windows show the count, the names are a tooltip.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Declined",
+            "type": "array"
+          },
+          "pending": {
+            "description": "Who has not answered.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Pending",
+            "type": "array"
+          },
+          "tentative": {
+            "description": "Who said maybe.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Tentative",
+            "type": "array"
+          },
+          "unknown": {
+            "description": "Everyone, filled instead of the four when no guest has an answer.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Unknown",
+            "type": "array"
+          },
+          "you": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the owner is in their group: 0, as they come first there (named `You`); none when the owner is not among the guests.",
+            "title": "You"
+          }
+        },
+        "title": "GuestGroups",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -8535,6 +9513,44 @@
           "status"
         ],
         "title": "HeadRefresh",
+        "type": "object"
+      },
+      "HeadShare": {
+        "additionalProperties": false,
+        "description": "CPU time of the work one head asked for in a window.",
+        "properties": {
+          "cpu_percent": {
+            "description": "Percent of one core over the window; can exceed 100.",
+            "minimum": 0.0,
+            "title": "Cpu Percent",
+            "type": "number"
+          },
+          "head": {
+            "description": "The head the work came through.",
+            "enum": [
+              "mcp",
+              "rest",
+              "scheduler",
+              "cli",
+              "other"
+            ],
+            "title": "Head",
+            "type": "string"
+          },
+          "share": {
+            "description": "Fraction of the process's CPU time in the window, 0 to 1.",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Share",
+            "type": "number"
+          }
+        },
+        "required": [
+          "head",
+          "cpu_percent",
+          "share"
+        ],
+        "title": "HeadShare",
         "type": "object"
       },
       "HealthReport": {
@@ -9407,6 +10423,61 @@
           "target"
         ],
         "title": "InstalledSkill",
+        "type": "object"
+      },
+      "Invitee": {
+        "description": "A guest of an event: who they are and, when the vendor says, how they answered.",
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Email address, the key a directory of record joins on; none if the vendor hides it.",
+            "title": "Email"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Display name as the vendor shows it; none if it doesn't.",
+            "title": "Name"
+          },
+          "optional": {
+            "default": false,
+            "description": "Whether they are invited as optional.",
+            "title": "Optional",
+            "type": "boolean"
+          },
+          "response": {
+            "anyOf": [
+              {
+                "enum": [
+                  "accepted",
+                  "declined",
+                  "tentative",
+                  "pending"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "This guest's answer: one of `RESPONSES`; none when the vendor doesn't say.",
+            "title": "Response"
+          }
+        },
+        "title": "Invitee",
         "type": "object"
       },
       "ItemNotificationPolicy": {
@@ -10301,6 +11372,36 @@
             "description": "What a click does.",
             "title": "Effect"
           },
+          "live": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "clock": "#/components/schemas/LiveClock",
+                    "time": "#/components/schemas/LiveTime",
+                    "until": "#/components/schemas/LiveUntil"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/LiveClock"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LiveTime"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LiveUntil"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A time the app renders after `text` and keeps current.",
+            "title": "Live"
+          },
           "text": {
             "description": "The line, e.g. `Review the Acme roadmap`.",
             "maxLength": 80,
@@ -10641,6 +11742,207 @@
           "recent"
         ],
         "title": "Measurements",
+        "type": "object"
+      },
+      "MeetingCard": {
+        "description": "One card: a meeting, how it stands now and what may be done about it.",
+        "properties": {
+          "can": {
+            "description": "What the meeting countdown offers for this meeting now: join, late, decline, extend, ended, gonext. Empty when the countdown is off.",
+            "items": {
+              "enum": [
+                "join",
+                "late",
+                "decline",
+                "ended",
+                "gonext",
+                "extend",
+                "mute",
+                "skip"
+              ],
+              "type": "string"
+            },
+            "title": "Can",
+            "type": "array"
+          },
+          "event": {
+            "$ref": "#/components/schemas/Event",
+            "description": "The meeting, as the calendar connector gave it."
+          },
+          "guests": {
+            "$ref": "#/components/schemas/GuestGroups",
+            "description": "Its guests by answer."
+          },
+          "kind": {
+            "description": "`now` while it runs, `ended` just after, `next` before it, `then` for the second.",
+            "enum": [
+              "now",
+              "next",
+              "ended",
+              "then"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "late": {
+            "default": false,
+            "description": "`now` only: it started under 15 minutes ago and join is offered.",
+            "title": "Late",
+            "type": "boolean"
+          },
+          "relation": {
+            "anyOf": [
+              {
+                "enum": [
+                  "back_to_back",
+                  "overlap"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`then` only: `back_to_back` when it starts within a minute of the first card's end, `overlap` when it starts before that.",
+            "title": "Relation"
+          }
+        },
+        "required": [
+          "kind",
+          "event",
+          "guests"
+        ],
+        "title": "MeetingCard",
+        "type": "object"
+      },
+      "MeetingCards": {
+        "description": "The cards of every surface, and what they need to say so in words.",
+        "properties": {
+          "countdown": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CountdownRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The countdown object to act on; none when the countdown is off or finished."
+          },
+          "countdown_target": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The epoch second the countdown counts to, while one runs.",
+            "title": "Countdown Target"
+          },
+          "first": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MeetingCard"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "NOW, ENDED or NEXT; none when nothing is running or coming."
+          },
+          "fix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The command that connects a calendar, when none is.",
+            "title": "Fix"
+          },
+          "now": {
+            "description": "When it was read.",
+            "format": "date-time",
+            "title": "Now",
+            "type": "string"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there are no cards: no calendar, or it can't be read.",
+            "title": "Problem"
+          },
+          "then": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MeetingCard"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "THEN: the meeting after the first, until the end of tomorrow."
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Your IANA time zone when known.",
+            "title": "Timezone"
+          },
+          "v": {
+            "const": 1,
+            "default": 1,
+            "description": "The body's version.",
+            "title": "V",
+            "type": "integer"
+          },
+          "web_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The calendar's name for `Open in ...`, e.g. Google Calendar.",
+            "title": "Web Label"
+          },
+          "web_today": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The https address of today in the calendar's web app.",
+            "title": "Web Today"
+          }
+        },
+        "required": [
+          "now",
+          "first",
+          "then"
+        ],
+        "title": "MeetingCards",
         "type": "object"
       },
       "MemberView": {
@@ -13861,6 +15163,104 @@
         "title": "PluginPlan",
         "type": "object"
       },
+      "PluginRefresh": {
+        "description": "What updating one plugin from its checkout or folder would do, or did (ADR 0116, amended).",
+        "properties": {
+          "available": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The commit installed now or ready to install, shortened.",
+            "title": "Available"
+          },
+          "distribution": {
+            "description": "The installed distribution.",
+            "title": "Distribution",
+            "type": "string"
+          },
+          "fix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What to do about that, when blocked.",
+            "title": "Fix"
+          },
+          "installed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The commit installed before, shortened.",
+            "title": "Installed"
+          },
+          "message": {
+            "description": "One plain sentence about the state.",
+            "title": "Message",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it can't be updated, when blocked.",
+            "title": "Reason"
+          },
+          "restart_required": {
+            "default": false,
+            "description": "Whether running servers load it after a restart.",
+            "title": "Restart Required",
+            "type": "boolean"
+          },
+          "source": {
+            "description": "Where it is installed from: a git checkout on this machine, a folder, or something else.",
+            "enum": [
+              "git",
+              "folder",
+              "other"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "state": {
+            "description": "ready: an update would run (preview); blocked: it can't, see reason and fix; current: the checkout has nothing newer; updated: installed again from the checkout.",
+            "enum": [
+              "ready",
+              "blocked",
+              "current",
+              "updated"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "distribution",
+          "state",
+          "source",
+          "message"
+        ],
+        "title": "PluginRefresh",
+        "type": "object"
+      },
       "PluginRepair": {
         "description": "What a repair of the installed plugins' requirements found and did, one entry per missing plugin.",
         "properties": {
@@ -14570,6 +15970,173 @@
         "title": "PrerequisiteReport",
         "type": "object"
       },
+      "ProcessActivity": {
+        "additionalProperties": false,
+        "description": "One long-lived hz process: its facts, its three windows and its sampler.",
+        "properties": {
+          "facts": {
+            "$ref": "#/components/schemas/ProcessFacts",
+            "description": "Process id, role, memory and children."
+          },
+          "sampled_at": {
+            "description": "When the process last wrote its snapshot.",
+            "format": "date-time",
+            "title": "Sampled At",
+            "type": "string"
+          },
+          "sampler": {
+            "$ref": "#/components/schemas/SamplerState",
+            "description": "How the sampler is doing."
+          },
+          "windows": {
+            "description": "One entry per kept time window.",
+            "items": {
+              "$ref": "#/components/schemas/ActivityWindow"
+            },
+            "maxItems": 3,
+            "title": "Windows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "facts",
+          "sampler",
+          "sampled_at"
+        ],
+        "title": "ProcessActivity",
+        "type": "object"
+      },
+      "ProcessFacts": {
+        "additionalProperties": false,
+        "description": "What the operating system says about the process; read on request, not by the sampler.",
+        "properties": {
+          "children": {
+            "description": "Child processes, all levels.",
+            "minimum": 0.0,
+            "title": "Children",
+            "type": "integer"
+          },
+          "name": {
+            "description": "The process name as the operating system shows it.",
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "open_files": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Open file descriptors, where the system says.",
+            "title": "Open Files"
+          },
+          "parent_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The parent's process name only.",
+            "title": "Parent Name"
+          },
+          "parent_pid": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The parent process id, if known.",
+            "title": "Parent Pid"
+          },
+          "peak_rss_mb": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Peak resident memory, where the system says.",
+            "title": "Peak Rss Mb"
+          },
+          "pid": {
+            "description": "The process id.",
+            "exclusiveMinimum": 0.0,
+            "title": "Pid",
+            "type": "integer"
+          },
+          "role": {
+            "description": "Which hz process this is.",
+            "enum": [
+              "web",
+              "daemon",
+              "mcp",
+              "job"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "rss_mb": {
+            "description": "Resident memory now, in megabytes.",
+            "minimum": 0.0,
+            "title": "Rss Mb",
+            "type": "number"
+          },
+          "started_at": {
+            "description": "When the process started.",
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "threads": {
+            "description": "Threads in the process.",
+            "minimum": 0.0,
+            "title": "Threads",
+            "type": "integer"
+          },
+          "top_children": {
+            "description": "Names of the busiest children, never commands.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5,
+            "title": "Top Children",
+            "type": "array"
+          },
+          "uptime_seconds": {
+            "description": "Seconds since the process started.",
+            "minimum": 0.0,
+            "title": "Uptime Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "role",
+          "name",
+          "pid",
+          "started_at",
+          "uptime_seconds",
+          "threads",
+          "children",
+          "rss_mb"
+        ],
+        "title": "ProcessFacts",
+        "type": "object"
+      },
       "Profile": {
         "description": "Your profile as hz knows it, and what is still missing.",
         "properties": {
@@ -14883,6 +16450,20 @@
       "PushDeviceView": {
         "description": "A registered device as listed: no token, no key.",
         "properties": {
+          "actions": {
+            "description": "What it may do from a notification with its action key; empty: nothing.",
+            "items": {
+              "enum": [
+                "notice.reply",
+                "notice.decide",
+                "share.send",
+                "attention"
+              ],
+              "type": "string"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
           "device": {
             "description": "The device's own id, random, made by the app.",
             "title": "Device",
@@ -14950,6 +16531,20 @@
           "on": {
             "description": "Whether `[system.notify] push` is on.",
             "title": "On",
+            "type": "boolean"
+          },
+          "removed": {
+            "description": "Devices removed from the list, refused until allowed again.",
+            "items": {
+              "$ref": "#/components/schemas/RemovedDevice"
+            },
+            "title": "Removed",
+            "type": "array"
+          },
+          "share": {
+            "default": false,
+            "description": "Whether Send to Heinzel (`share_to_heinzel`) is on here.",
+            "title": "Share",
             "type": "boolean"
           }
         },
@@ -15747,6 +17342,37 @@
         "title": "ReleaseTime",
         "type": "object"
       },
+      "RemovedDevice": {
+        "description": "A device removed from the list: its registrations are refused until it is allowed again.",
+        "properties": {
+          "device": {
+            "description": "The device's own id.",
+            "title": "Device",
+            "type": "string"
+          },
+          "name": {
+            "description": "What the app called it.",
+            "title": "Name",
+            "type": "string"
+          },
+          "platform": {
+            "description": "`ios` (iPhone and iPad) or `macos`.",
+            "enum": [
+              "ios",
+              "macos"
+            ],
+            "title": "Platform",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device",
+          "name",
+          "platform"
+        ],
+        "title": "RemovedDevice",
+        "type": "object"
+      },
       "RendererBlock": {
         "description": "Validated data for an installed renderer; executable markup is never a message block.",
         "properties": {
@@ -16307,6 +17933,52 @@
           "operation"
         ],
         "title": "RunOperation",
+        "type": "object"
+      },
+      "SamplerState": {
+        "additionalProperties": false,
+        "description": "How the sampler runs: its rate, its own cost and how exact its shares are.",
+        "properties": {
+          "interval_ms": {
+            "description": "Time between samples; 0 when paused or off.",
+            "minimum": 0.0,
+            "title": "Interval Ms",
+            "type": "integer"
+          },
+          "overhead_percent": {
+            "description": "The sampler's own CPU, percent of one core over 60 seconds.",
+            "minimum": 0.0,
+            "title": "Overhead Percent",
+            "type": "number"
+          },
+          "precision": {
+            "description": "Whether per-thread CPU is measured or estimated.",
+            "enum": [
+              "exact",
+              "estimated"
+            ],
+            "title": "Precision",
+            "type": "string"
+          },
+          "state": {
+            "description": "Whether the sampler is running, paused or off.",
+            "enum": [
+              "running",
+              "slowed",
+              "paused",
+              "off"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "interval_ms",
+          "overhead_percent",
+          "precision"
+        ],
+        "title": "SamplerState",
         "type": "object"
       },
       "Scene": {
@@ -17832,6 +19504,75 @@
         "title": "SetupDoc",
         "type": "object"
       },
+      "ShareBar": {
+        "additionalProperties": false,
+        "description": "One full-width stacked bar of how a whole divides, with a legend; `summary` says it in words.",
+        "properties": {
+          "segments": {
+            "description": "Up to six parts.",
+            "items": {
+              "$ref": "#/components/schemas/ShareSegment"
+            },
+            "maxItems": 6,
+            "minItems": 1,
+            "title": "Segments",
+            "type": "array"
+          },
+          "summary": {
+            "description": "The bar in words for people who can't see it, up to 160 characters, e.g. `mail 61%, 3 others 39%`.",
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "summary",
+          "segments"
+        ],
+        "title": "ShareBar",
+        "type": "object"
+      },
+      "ShareSegment": {
+        "additionalProperties": false,
+        "description": "One part of a share bar: its whole name (the app wraps it where its row runs out of room), its share.",
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What kind of part it is, e.g. `scheduled job`.",
+            "title": "Detail"
+          },
+          "label": {
+            "description": "What the part is, its whole name, e.g. `Calendar reminders`.",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "share": {
+            "description": "Its fraction of the whole, 0 to 1.",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Share",
+            "type": "number"
+          }
+        },
+        "required": [
+          "label",
+          "share"
+        ],
+        "title": "ShareSegment",
+        "type": "object"
+      },
       "SignInFlow": {
         "description": "A sign-in hz runs for the person through the vendor's tool; the consent click on the vendor's page is theirs.",
         "properties": {
@@ -17957,6 +19698,18 @@
             "default": "",
             "description": "Who, as the tool names them; never a secret. Empty if unsaid.",
             "title": "Account",
+            "type": "string"
+          },
+          "configure": {
+            "default": "",
+            "description": "What the person must change on the vendor's side that no sign-in can, such as an app's redirect address; empty if nothing.",
+            "title": "Configure",
+            "type": "string"
+          },
+          "configure_url": {
+            "default": "",
+            "description": "The vendor's https page where `configure` is done; empty if there is none.",
+            "title": "Configure Url",
             "type": "string"
           },
           "grants": {
@@ -18903,7 +20656,7 @@
             "type": "string"
           },
           "tracks": {
-            "description": "Tracks to play in order, before the stream; empty while the feature `native_audio` is off.",
+            "description": "Tracks to play in order, before the stream.",
             "items": {
               "$ref": "#/components/schemas/SoundTrackView"
             },
@@ -19099,6 +20852,53 @@
           "fixed_arguments"
         ],
         "title": "SourceSuggestion",
+        "type": "object"
+      },
+      "Sparkline": {
+        "additionalProperties": false,
+        "description": "A small line without axes, with a dot on its latest value; `summary` is its text alternative.",
+        "properties": {
+          "scale": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChartRange"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The bottom and top of the line, e.g. 0 and 100; left out, its own extremes."
+          },
+          "summary": {
+            "description": "The line in words for people who can't see it, e.g. `12 to 85 % in an hour, now 40 %`.",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Summary",
+            "type": "string"
+          },
+          "values": {
+            "description": "Left to right, oldest first; none is a gap.",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "maxItems": 60,
+            "minItems": 1,
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "summary",
+          "values"
+        ],
+        "title": "Sparkline",
         "type": "object"
       },
       "StackView": {
@@ -20395,6 +22195,12 @@
             ],
             "description": "The logo the theme ships (`[logo]` in its file), SVG files beside it; none if not."
           },
+          "mark_beside_team_name": {
+            "default": false,
+            "description": "Show the logo's square `mark` beside the team name in the sidebar. Nothing without a `mark`.",
+            "title": "Mark Beside Team Name",
+            "type": "boolean"
+          },
           "name": {
             "description": "Lowercase words joined by dashes, e.g. `acme`.",
             "maxLength": 64,
@@ -21565,6 +23371,12 @@
               }
             ],
             "description": "The theme's logo; none if it ships none."
+          },
+          "mark_beside_team_name": {
+            "default": false,
+            "description": "Whether to show the logo's square mark beside the team name in the sidebar.",
+            "title": "Mark Beside Team Name",
+            "type": "boolean"
           },
           "module": {
             "anyOf": [
@@ -23269,10 +25081,38 @@
       "WidgetEntry": {
         "description": "A widget, or the problem that keeps it from showing.",
         "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Navigate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page the card's Open button goes to; none: no Open button. A view's own `detail` wins."
+          },
           "id": {
             "description": "`<module>:<name>`, what `--item` takes, e.g. `clock:primary-zone`.",
             "title": "Id",
             "type": "string"
+          },
+          "menu_bar": {
+            "anyOf": [
+              {
+                "enum": [
+                  "small",
+                  "medium",
+                  "wide"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The room it asks in the Mac's menu bar window; none: not offered there.",
+            "title": "Menu Bar"
           },
           "module": {
             "description": "The qualified name of the contributing module, e.g. `clock`.",
@@ -23313,6 +25153,18 @@
             "title": "Refresh",
             "type": "integer"
           },
+          "selected": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `id` of the view the person last chose.",
+            "title": "Selected"
+          },
           "slots": {
             "additionalProperties": {
               "type": "boolean"
@@ -23328,6 +25180,27 @@
             },
             "title": "Slots",
             "type": "object"
+          },
+          "title": {
+            "default": "",
+            "description": "What people know it by: its own title, else its name in words.",
+            "title": "Title",
+            "type": "string"
+          },
+          "views": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/WidgetView"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Every view of a card with several, the first one's widget being `widget`.",
+            "title": "Views"
           },
           "widget": {
             "anyOf": [
@@ -23368,7 +25241,7 @@
                 "type": "null"
               }
             ],
-            "description": "What to show; none when there is nothing to show.",
+            "description": "What to show, the first view of a card with several; none when there is nothing.",
             "title": "Widget"
           }
         },
@@ -23381,6 +25254,111 @@
           "slots"
         ],
         "title": "WidgetEntry",
+        "type": "object"
+      },
+      "WidgetView": {
+        "additionalProperties": false,
+        "description": "One view of a widget card: a widget with a name for its dot.",
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Navigate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page this view opens from the card's Open button, when it differs from the widget's `detail`, e.g. `Navigate(path=\"/doctor/activity\")`."
+          },
+          "id": {
+            "description": "Stable name of the view, e.g. `cores`; the person's choice is remembered by it.",
+            "maxLength": 32,
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "description": "What the view is called, e.g. `Cores, last hour`.",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "widget": {
+            "description": "What it shows.",
+            "discriminator": {
+              "mapping": {
+                "card": "#/components/schemas/CardWidget",
+                "chart": "#/components/schemas/ChartWidget",
+                "graphic": "#/components/schemas/GraphicWidget",
+                "list": "#/components/schemas/ListWidget",
+                "metric": "#/components/schemas/MetricWidget",
+                "progress": "#/components/schemas/ProgressWidget"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CardWidget"
+              },
+              {
+                "$ref": "#/components/schemas/ListWidget"
+              },
+              {
+                "$ref": "#/components/schemas/MetricWidget"
+              },
+              {
+                "$ref": "#/components/schemas/ProgressWidget"
+              },
+              {
+                "$ref": "#/components/schemas/GraphicWidget"
+              },
+              {
+                "$ref": "#/components/schemas/ChartWidget"
+              }
+            ],
+            "title": "Widget"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "widget"
+        ],
+        "title": "WidgetView",
+        "type": "object"
+      },
+      "WorkingLocation": {
+        "description": "Where the user works for a span of time: at home, in an office, or somewhere else they name.\n\nOn an `Event` of kind `working_location` its span is the event's `start` and `end`; at most one applies at a time.\n`Calendar.set_working_location` takes one for a whole day.",
+        "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The office's or the place's name as the user sees it, one line of at most 100 characters; none for home, and optional for an office.",
+            "title": "Label"
+          },
+          "type": {
+            "description": "`home`, `office` (a building the organization knows) or `custom` (a place the user names).",
+            "enum": [
+              "home",
+              "office",
+              "custom"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "WorkingLocation",
         "type": "object"
       },
       "WorkspaceDaemonVersion": {
@@ -23571,6 +25549,145 @@
         "title": "WorkspaceInstalledVersion",
         "type": "object"
       },
+      "WorkspaceMachine": {
+        "description": "The computer the answering server runs on; no host name, user name or hardware identifier.",
+        "properties": {
+          "architecture": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Processor architecture.",
+            "title": "Architecture"
+          },
+          "cpu_cores": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Physical cores, else the logical count.",
+            "title": "Cpu Cores"
+          },
+          "disk_free": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Bytes free on that volume.",
+            "title": "Disk Free"
+          },
+          "disk_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Bytes on the volume Heinzel is installed on.",
+            "title": "Disk Total"
+          },
+          "install_dir": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the running Heinzel is installed, the home folder written as `~`.",
+            "title": "Install Dir"
+          },
+          "load_1m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Load average over one minute.",
+            "title": "Load 1M"
+          },
+          "memory_available": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Bytes of memory available now.",
+            "title": "Memory Available"
+          },
+          "memory_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Bytes of memory.",
+            "title": "Memory Total"
+          },
+          "os_build": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "macOS build, or the kernel release elsewhere.",
+            "title": "Os Build"
+          },
+          "os_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Operating system; on Linux the distribution's pretty name.",
+            "title": "Os Name"
+          },
+          "os_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Operating system version; null on Linux.",
+            "title": "Os Version"
+          }
+        },
+        "title": "WorkspaceMachine",
+        "type": "object"
+      },
       "WorkspaceVersion": {
         "description": "Version facts read on this request, with missing evidence represented as null.",
         "properties": {
@@ -23579,6 +25696,17 @@
           },
           "installed": {
             "$ref": "#/components/schemas/WorkspaceInstalledVersion"
+          },
+          "machine": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkspaceMachine"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Facts about the server's computer."
           },
           "observed_at": {
             "description": "When this response's observations started.",
@@ -24009,6 +26137,26 @@
           "ref"
         ],
         "title": "heinzel_associate_artifact_Input",
+        "type": "object"
+      },
+      "heinzel_calendar_heinzel_choose_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "session_id": {
+            "anyOf": [
+              {
+                "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The personal Heinzel that keeps your calendar; none returns to the first one created.",
+            "title": "Session Id"
+          }
+        },
+        "title": "heinzel_calendar_heinzel_choose_Input",
         "type": "object"
       },
       "heinzel_chat_Input": {
@@ -25148,6 +27296,51 @@
         "title": "heinzel_share_draft_link_Input",
         "type": "object"
       },
+      "org_attention_web_act_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "description": "The action, JSON, as the signed route takes it.",
+            "maxLength": 2048,
+            "title": "Body",
+            "type": "string"
+          }
+        },
+        "required": [
+          "body"
+        ],
+        "title": "org_attention_web_act_Input",
+        "type": "object"
+      },
+      "org_calendar_choose_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "adapter": {
+            "description": "The calendar adapter.",
+            "maxLength": 100,
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "title": "Adapter",
+            "type": "string"
+          },
+          "excluded": {
+            "description": "Ids of the calendars to leave out; an empty list reads every calendar.",
+            "items": {
+              "maxLength": 1024,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Excluded",
+            "type": "array"
+          }
+        },
+        "required": [
+          "adapter",
+          "excluded"
+        ],
+        "title": "org_calendar_choose_Input",
+        "type": "object"
+      },
       "org_calendar_selection_Input": {
         "additionalProperties": false,
         "properties": {
@@ -25159,6 +27352,46 @@
           "selection"
         ],
         "title": "org_calendar_selection_Input",
+        "type": "object"
+      },
+      "org_calendar_working_location_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "day": {
+            "description": "The day, in your time zone.",
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The office's or the place's name; none for home.",
+            "title": "Label"
+          },
+          "type": {
+            "description": "Home, an office, or a place you name.",
+            "enum": [
+              "home",
+              "office",
+              "custom"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "day",
+          "type"
+        ],
+        "title": "org_calendar_working_location_Input",
         "type": "object"
       },
       "system_claude_acknowledge_Input": {
@@ -25297,6 +27530,41 @@
       "system_notify_push_register_Input": {
         "additionalProperties": false,
         "properties": {
+          "action_key": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{43}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The device's Ed25519 public key for this workspace, base64url: it signs background actions from a notification (ADR 0181). Only a paired device may register one; leaving it out removes it.",
+            "title": "Action Key"
+          },
+          "action_scopes": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "notice.reply",
+                    "notice.decide",
+                    "share.send",
+                    "attention"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 4,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the action key may do, each switched on separately.",
+            "title": "Action Scopes"
+          },
           "device": {
             "description": "The device's own id, a UUID the app made.",
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
@@ -25304,13 +27572,20 @@
             "type": "string"
           },
           "environment": {
-            "description": "The APNs environment of the app's build.",
-            "enum": [
-              "production",
-              "sandbox"
+            "anyOf": [
+              {
+                "enum": [
+                  "production",
+                  "sandbox"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Environment",
-            "type": "string"
+            "description": "The APNs environment of the app's build.",
+            "title": "Environment"
           },
           "name": {
             "description": "What the device is called, such as `iPhone`.",
@@ -25328,32 +27603,49 @@
             "type": "string"
           },
           "public_key": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{43}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "description": "The device's X25519 public key, base64url.",
-            "pattern": "^[A-Za-z0-9_-]{43}$",
-            "title": "Public Key",
-            "type": "string"
+            "title": "Public Key"
           },
           "token": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64,200}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "description": "The device's APNs token, hexadecimal.",
-            "pattern": "^[0-9a-f]{64,200}$",
-            "title": "Token",
-            "type": "string"
+            "title": "Token"
           },
           "topic": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9.-]{3,155}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "description": "The app's bundle id.",
-            "pattern": "^[A-Za-z0-9.-]{3,155}$",
-            "title": "Topic",
-            "type": "string"
+            "title": "Topic"
           }
         },
         "required": [
           "device",
           "name",
-          "platform",
-          "environment",
-          "topic",
-          "token",
-          "public_key"
+          "platform"
         ],
         "title": "system_notify_push_register_Input",
         "type": "object"
@@ -26570,6 +28862,56 @@
           }
         },
         "summary": "Associate a Google file locally; no access, provider ownership or permission is verified.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/calendar-heinzel-choose": {
+      "post": {
+        "description": "Choose which personal Heinzel speaks for your calendar: countdown, push and menu bar head.\n\nRaises:\n    HeinzelError: If the choice is not a Heinzel that can speak.",
+        "operationId": "heinzel_calendar_heinzel_choose",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_calendar_heinzel_choose_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CalendarSpeaker"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Heinzel Calendar Heinzel Choose"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Choose which personal Heinzel speaks for your calendar: countdown, push and menu bar head.",
         "tags": [
           "heinzel"
         ]
@@ -29932,7 +32274,7 @@
     },
     "/org/agenda": {
       "get": {
-        "description": "Show the meeting you are in now and your next one, from your calendar, or how to connect one.",
+        "description": "Show the meeting you are in now and your next one, from your selected calendars (all by default).",
         "operationId": "org_agenda",
         "responses": {
           "200": {
@@ -29946,7 +32288,49 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Show the meeting you are in now and your next one, from your calendar, or how to connect one.",
+        "summary": "Show the meeting you are in now and your next one, from your selected calendars (all by default).",
+        "tags": [
+          "org"
+        ]
+      }
+    },
+    "/org/attention-web-act": {
+      "post": {
+        "description": "Answer the meeting countdown from a signed-in web session, under a paired device's rules.",
+        "operationId": "org_attention_web_act",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/org_attention_web_act_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttentionAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Answer the meeting countdown from a signed-in web session, under a paired device's rules.",
         "tags": [
           "org"
         ]
@@ -29954,7 +32338,7 @@
     },
     "/org/calendar": {
       "get": {
-        "description": "Show a week from your connected calendar.\n\nRaises:\n    HeinzelError: If the calendar selection is invalid.",
+        "description": "Show a week from your selected calendars (all by default; `selection` overrides for this read).\n\nRaises:\n    HeinzelError: If the calendar selection is invalid.",
         "operationId": "org_calendar",
         "parameters": [
           {
@@ -30004,7 +32388,49 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Show a week from your connected calendar.",
+        "summary": "Show a week from your selected calendars (all by default; `selection` overrides for this read).",
+        "tags": [
+          "org"
+        ]
+      }
+    },
+    "/org/calendar-choose": {
+      "post": {
+        "description": "Choose which calendars every surface reads; calendars not listed, also later ones, are read.",
+        "operationId": "org_calendar_choose",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/org_calendar_choose_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarChosen"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Choose which calendars every surface reads; calendars not listed, also later ones, are read.",
         "tags": [
           "org"
         ]
@@ -30081,7 +32507,7 @@
     },
     "/org/calendar-selection": {
       "post": {
-        "description": "Read a calendar week with the browser's current calendar exclusions.",
+        "description": "Read a calendar week; exclusions in the request win, else the selection kept on the server applies.",
         "operationId": "org_calendar_selection",
         "requestBody": {
           "content": {
@@ -30115,7 +32541,71 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Read a calendar week with the browser's current calendar exclusions.",
+        "summary": "Read a calendar week; exclusions in the request win, else the selection kept on the server applies.",
+        "tags": [
+          "org"
+        ]
+      }
+    },
+    "/org/calendar-working-location": {
+      "post": {
+        "description": "Set where you work on one day: at home, in an office or at a place you name.\n\nRaises:\n    HeinzelError: If a custom place has no name.",
+        "operationId": "org_calendar_working_location",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/org_calendar_working_location_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Event"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set where you work on one day: at home, in an office or at a place you name.",
+        "tags": [
+          "org"
+        ]
+      }
+    },
+    "/org/meetings": {
+      "get": {
+        "description": "Show the meeting cards: what runs now or comes next, what follows, and what may be done.",
+        "operationId": "org_meetings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingCards"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Show the meeting cards: what runs now or comes next, what follows, and what may be done.",
         "tags": [
           "org"
         ]
@@ -31945,6 +34435,28 @@
         ]
       }
     },
+    "/system/daemon/allow-background": {
+      "post": {
+        "description": "Open System Settings where you allow Heinzel in the background.",
+        "operationId": "system_daemon_allow_background",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackgroundSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Open System Settings where you allow Heinzel in the background.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
     "/system/daemon/install": {
       "post": {
         "description": "Install and load the background service for scheduled Heinzels; the notifier is a separate choice.",
@@ -32299,6 +34811,70 @@
           }
         },
         "summary": "Run every module's health checks; exits with 1 if anything is down.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/doctor/activity": {
+      "get": {
+        "description": "Show where the long-lived hz processes spend their CPU time, by connector, job, area and head.\n\nRaises:\n    HeinzelError: If the window is not 60, 300 or 3600 seconds.",
+        "operationId": "system_doctor_activity",
+        "parameters": [
+          {
+            "description": "How far back to look, in seconds: 60, 300 or 3600.",
+            "in": "query",
+            "name": "window",
+            "required": false,
+            "schema": {
+              "default": 300,
+              "description": "How far back to look, in seconds: 60, 300 or 3600.",
+              "title": "Window",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Show only the hz process with this process id.",
+            "in": "query",
+            "name": "pid",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Show only the hz process with this process id.",
+              "title": "Pid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityOverview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show where the long-lived hz processes spend their CPU time, by connector, job, area and head.",
         "tags": [
           "system"
         ]
@@ -32721,9 +35297,54 @@
         ]
       }
     },
+    "/system/notify/push-allow": {
+      "post": {
+        "description": "Let a removed device register for pushes again.",
+        "operationId": "system_notify_push_allow",
+        "parameters": [
+          {
+            "description": "The removed device's id, from `push`.",
+            "in": "query",
+            "name": "device",
+            "required": true,
+            "schema": {
+              "description": "The removed device's id, from `push`.",
+              "title": "Device",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Let a removed device register for pushes again.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
     "/system/notify/push-register": {
       "post": {
-        "description": "Register this device for pushes, or give it a new APNs token; the same device keeps its route.\n\nRaises:\n    HeinzelError: If the feature is off, or the relay refused the device.",
+        "description": "Register this device for pushes, or give it a new APNs token; the same device keeps its route.\n\nWithout `token`, `public_key`, `topic` and `environment` it is a key-only registration (ADR 0181): the device\ngets an action key for the countdown, never a push, and nothing goes to the relay.\n\nRaises:\n    HeinzelError: If the feature is off, the action key is invalid or not from a paired device, or the relay\n        refused the device.",
         "operationId": "system_notify_push_register",
         "requestBody": {
           "content": {
@@ -32765,7 +35386,7 @@
     },
     "/system/notify/push-unregister": {
       "post": {
-        "description": "Stop pushing to a device: forget it here and at the relay.",
+        "description": "Remove a device: forget it here and at the relay, and refuse it until `push-allow`.",
         "operationId": "system_notify_push_unregister",
         "parameters": [
           {
@@ -32777,6 +35398,18 @@
               "description": "The device's id, from `push`.",
               "title": "Device",
               "type": "string"
+            }
+          },
+          {
+            "description": "The device switched itself off: forget it without refusing its id later.",
+            "in": "query",
+            "name": "own",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "The device switched itself off: forget it without refusing its id later.",
+              "title": "Own",
+              "type": "boolean"
             }
           }
         ],
@@ -32802,7 +35435,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Stop pushing to a device: forget it here and at the relay.",
+        "summary": "Remove a device: forget it here and at the relay, and refuse it until `push-allow`.",
         "tags": [
           "system"
         ]
@@ -33548,6 +36181,63 @@
           }
         },
         "summary": "List plugins changed on this machine since this server started: what a restart would load.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/plugin/refresh": {
+      "post": {
+        "description": "Update a plugin from its local checkout or folder; automatic updates never do.\n\nA git checkout is fetched and fast-forwarded only when its tree is clean and its branch tracks a remote branch;\notherwise this refuses and says why and what to do. Then the plugin is installed again from the checkout. A folder\nis installed again as it is. Restart hz afterwards to load the new code.\n\nRaises:\n    HeinzelError: If the plugin is not installed from such a source, or the update is blocked.",
+        "operationId": "system_plugin_refresh",
+        "parameters": [
+          {
+            "description": "Distribution name, as `hz system plugin list` shows it.",
+            "in": "query",
+            "name": "distribution",
+            "required": true,
+            "schema": {
+              "description": "Distribution name, as `hz system plugin list` shows it.",
+              "title": "Distribution",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only say whether the update would work; change nothing.",
+            "in": "query",
+            "name": "preview",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only say whether the update would work; change nothing.",
+              "title": "Preview",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginRefresh"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update a plugin from its local checkout or folder; automatic updates never do.",
         "tags": [
           "system"
         ]
@@ -35917,6 +38607,66 @@
           }
         },
         "summary": "Bring back every contribution you hid from a slot, such as the widgets hidden from Today.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/ui/select": {
+      "post": {
+        "description": "Choose which view a Today card with several views shows; the web app remembers it the same way.\n\nRaises:\n    HeinzelError: If no widget has that id, or `view` is no view's name.",
+        "operationId": "system_ui_select",
+        "parameters": [
+          {
+            "description": "The contribution, by id (`<module>:<name>`), e.g. `clock:primary-zone`.",
+            "in": "query",
+            "name": "item",
+            "required": true,
+            "schema": {
+              "description": "The contribution, by id (`<module>:<name>`), e.g. `clock:primary-zone`.",
+              "title": "Item",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The view, by its `id` in `hz system ui widgets`, e.g. `cores`.",
+            "in": "query",
+            "name": "view",
+            "required": true,
+            "schema": {
+              "description": "The view, by its `id` in `hz system ui widgets`, e.g. `cores`.",
+              "title": "View",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ContributionInfo"
+                  },
+                  "title": "Response System Ui Select",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Choose which view a Today card with several views shows; the web app remembers it the same way.",
         "tags": [
           "system"
         ]

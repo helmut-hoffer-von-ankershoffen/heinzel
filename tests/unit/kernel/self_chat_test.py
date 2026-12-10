@@ -85,10 +85,12 @@ def test_chat_has_optional_self_methods_that_write():
     spec = CAPABILITIES["chat"]
     assert spec.methods["notify_self"] == "write"
     assert spec.methods["ask_self"] == "write"
-    assert spec.optional == {"notify_self", "ask_self"}
-    assert spec.core_only == {"notify_self", "ask_self"}
+    assert spec.methods["message_person"] == "write"
+    assert spec.optional == {"notify_self", "ask_self", "message_person"}
+    assert spec.core_only == {"notify_self", "ask_self", "message_person"}  # ADR 0185: hz composes the text itself
     assert callable(Chat.notify_self)
     assert callable(Chat.ask_self)
+    assert callable(Chat.message_person)
 
 
 def test_optional_methods_must_be_methods_of_the_capability():
@@ -98,8 +100,38 @@ def test_optional_methods_must_be_methods_of_the_capability():
 
 def test_an_adapter_without_the_new_methods_still_loads_and_declares_them_unsupported(make_kernel):
     kernel = _kernel(make_kernel, ChannelsOnly)
-    assert declared_unsupported(ChannelsOnly, CAPABILITIES["chat"]) == {"notify_self", "ask_self"}
-    assert kernel.self_chat() is None, "it serves neither"
+    assert declared_unsupported(ChannelsOnly, CAPABILITIES["chat"]) == {"notify_self", "ask_self", "message_person"}
+    assert kernel.self_chat() is None, "it serves none of them"
+
+
+class PeopleOnly:
+    """A chat adapter that only messages people by address (ADR 0185)."""
+
+    unsupported = ("messages", "post", "notify_self", "ask_self")
+    sent: ClassVar[list[tuple[str, str]]] = []
+
+    def message_person(self, email: str, text: str) -> PostedMessage | None:
+        if email == "nobody@example.com":
+            return None
+        PeopleOnly.sent.append((email, text))
+        return PostedMessage(channel="D1", id="1.1")
+
+
+def test_a_people_only_adapter_messages_people_with_cleaned_inert_text(make_kernel):
+    PeopleOnly.sent.clear()
+    channel = _kernel(make_kernel, PeopleOnly).self_chat()
+    assert channel is not None
+    assert (channel.notifies, channel.asks, channel.people) == (False, False, True)
+
+    assert channel.message_person(" ada@example.com ", "I'm late\x07 @here") is not None
+    assert channel.message_person("nobody@example.com", "hi") is None
+    assert PeopleOnly.sent == [("ada@example.com", f"I'm late {INERT_AT}here")]
+
+
+def test_message_person_is_refused_where_the_adapter_lacks_it():
+    channel = SelfChat(adapter="acmechat", notifies=True, asks=False, build=SelfOnly)
+    with pytest.raises(NotSupportedError):
+        channel.message_person("ada@example.com", "hi")
 
 
 def test_a_self_only_adapter_serves_the_self_channel(make_kernel):
@@ -109,7 +141,8 @@ def test_a_self_only_adapter_serves_the_self_channel(make_kernel):
     assert (channel.adapter, channel.notifies, channel.asks) == ("acmechat", True, True)
     assert channel.serves("notifications")
     assert channel.serves("questions")
-    assert declared_unsupported(SelfOnly, CAPABILITIES["chat"]) == {"messages", "post"}
+    assert declared_unsupported(SelfOnly, CAPABILITIES["chat"]) == {"messages", "post", "message_person"}
+    assert not channel.people, "it doesn't define message_person"
 
 
 def test_a_read_only_chat_adapter_has_no_self_channel(make_kernel):

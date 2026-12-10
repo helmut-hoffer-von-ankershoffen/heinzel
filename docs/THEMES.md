@@ -9,6 +9,15 @@ use <name>` picks one. Every value passes a grammar at import, so a theme can't 
 or run `hz system theme use paper`. A theme can set `show_branding_bar = false` in its TOML to hide its
 branding row. **Show team name in sidebar**, on by default, uses the configured team name in that row.
 
+A theme can show its square mark beside that team name. Put the key at the top level of the TOML file, above the first
+table; it is off by default and does nothing without a `mark` in `[logo]`:
+
+```toml
+mark_beside_team_name = true
+```
+
+The collapsed sidebar shows the mark alone, as before, and the phone's navigation drawer matches the expanded sidebar.
+
 Paper bundles [Adobe Source Serif 4](https://github.com/adobe-fonts/source-serif/tree/80d3f8894c09c937bebfa9011247d2e1c79fd6f4)
 under the [SIL Open Font License](../web/public/licenses/source-serif-4.txt).
 

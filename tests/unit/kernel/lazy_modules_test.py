@@ -31,7 +31,6 @@ LAZY = "__lazy_modules__"
 UNLOADED_AT_START = (
     "heinzel.modules.org._reminder_service",
     "heinzel.modules.org._reminder_worker",
-    "heinzel.modules.system.daemon._legacy_retirement",
     "heinzel.modules.system.plugin._sources",
     "heinzel.modules.system.updater._schedule",
     "heinzel.modules.heinzel._interactive_turn",
@@ -144,6 +143,9 @@ def test_the_check_reads_function_bodies_as_later_and_declarations_as_now() -> N
     assert sorted(m for m, bound in imports.items() if not bound & immediate) == ["heinzel.modules.a._render"]
 
 
+PROBE_SECONDS = 60  # one probe boots Python and imports every built-in module
+
+
 def _probe(code: str) -> dict[str, list[str]]:
     environment = {key: value for key, value in os.environ.items() if not key.startswith("HZ_")}
     result = subprocess.run(
@@ -152,13 +154,14 @@ def _probe(code: str) -> dict[str, list[str]]:
         text=True,
         check=False,
         env=environment,
-        timeout=scaled(60),
+        timeout=scaled(PROBE_SECONDS),
     )
     assert result.returncode == 0, result.stderr[-4000:]
     found: dict[str, list[str]] = json.loads(result.stdout.splitlines()[-1])
     return found
 
 
+@pytest.mark.timeout(PROBE_SECONDS + 10)  # outlast the probe, or the 5 s unit limit kills the test first
 def test_the_cli_start_declares_every_module_without_loading_the_implementations() -> None:
     probe = _probe(
         "import json, sys\n"
@@ -173,6 +176,7 @@ def test_the_cli_start_declares_every_module_without_loading_the_implementations
     assert {"system", "org", "heinzel", "system.daemon"} <= set(probe["modules"])
 
 
+@pytest.mark.timeout(PROBE_SECONDS + 10)  # outlast the probe, or the 5 s unit limit kills the test first
 def test_every_lazy_binding_of_a_built_in_module_resolves() -> None:
     """A lazy name that names nothing fails at its first call; resolve them all here instead."""
     probe = _probe(
@@ -194,6 +198,7 @@ def test_every_lazy_binding_of_a_built_in_module_resolves() -> None:
     assert int(probe["resolved"][0]) > 0
 
 
+@pytest.mark.timeout(PROBE_SECONDS + 10)  # outlast the probe, or the 5 s unit limit kills the test first
 def test_the_resident_manifest_records_the_lazy_bindings_a_booted_process_still_holds() -> None:
     """After an in-place update, a pending binding loads the new file: the manifest lists it like a function import."""
     record = REPO / "tests/fixtures/published_resident/record.py"

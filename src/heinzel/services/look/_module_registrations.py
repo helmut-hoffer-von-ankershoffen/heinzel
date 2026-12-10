@@ -28,6 +28,7 @@ from heinzel.spec._contributions import (
     OpenUrl,
     RunCommand,
     RunOperation,
+    Size,
     Slot,
 )
 from heinzel.spec._duration import parse_duration
@@ -195,7 +196,7 @@ class LookRegistrations:
 
         return decorate
 
-    def widget[F: View](
+    def widget[F: View](  # noqa: PLR0913 - keyword-only data of one widget
         self,
         *,
         source: str,
@@ -203,6 +204,9 @@ class LookRegistrations:
         order: int = ORDER_DEFAULT,
         refresh: str | timedelta = "5m",
         replaces: Sequence[str] = (),
+        menu_bar: Size | None = None,
+        today: bool = True,
+        detail: str | Navigate | None = None,
     ) -> Callable[[F], F]:
         """Add a widget to the web app's Today screen (ADR 0056): a pure view over one of this module's operations.
 
@@ -215,10 +219,16 @@ class LookRegistrations:
             refresh: How often the app asks again, 60s to 1d; `5m` by default.
             replaces: Earlier names of this module's widgets this one takes over, up to four, e.g.
                 `("forecast-today",)`: whether the person hid the old one carries over, and the old id still works.
+            menu_bar: The room a section of the Mac's menu bar window gives it, `small`, `medium` or `wide`; none by
+                default: the widget is not offered there. The person turns each section on or off on that Mac.
+            today: Whether it shows on Today unless the person hides it; `False` for a widget made for the menu bar.
+            detail: The page with the whole story, an in-app path such as `/doctor` or `/?panel=example:inspector`:
+                the card shows an Open button in its corner that goes there. None (the default): no Open button. A
+                view of a card with several may name its own page (`WidgetView.detail`).
 
         Raises:
-            ValueError: If the name, source, order, refresh or a replaced name is invalid, or the module offers four
-                widgets already.
+            ValueError: If the name, source, order, refresh, menu bar size, detail page or a replaced name is
+                invalid, or the module offers four widgets already.
         """
         interval = _published("parse_duration", parse_duration)(refresh)
 
@@ -229,8 +239,10 @@ class LookRegistrations:
                 view=view,
                 order=order,
                 refresh=interval,
-                slots={"today": True},
+                slots={"today": today},
                 replaces=tuple(replaces) if not isinstance(replaces, str) else (replaces,),
+                menu_bar=menu_bar,
+                detail=cast("Navigate | None", detail),
             )
             self._contribute("widget", let)
             return view

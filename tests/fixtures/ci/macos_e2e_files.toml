@@ -1,0 +1,53 @@
+# Hosted macos-latest time per browser E2E file, in seconds: the sum of its tests' call times ("E2E end ...
+# seconds=") in the 0.9.78 candidate's first attempt (CI run 48220065109: web-1, web-2 and web-3, 2 xdist workers).
+# A file listed with a node id holds that node apart: the file's own entry is the rest of the file.
+#
+# The rule (tests/unit/ci_e2e_lanes_test.py): a lane's estimate, its files' sum / workers + overhead, stays at or
+# below `share` of its macOS session budget. The estimate covered the candidate's lanes (web-1 486 s for 481 s of wall
+# time, web-3 582 s for 561 s); web-2 hit its 750 s budget with 7 tests not started. A file without an entry counts
+# as `unmeasured` seconds. Re-measure from a candidate's logs when a lane comes close to its budget.
+
+workers = 2
+overhead = 30
+share = 0.7
+unmeasured = 90
+
+[seconds]
+"tests/e2e/about_plugins_test.py" = 26
+"tests/e2e/activity_doctor_test.py" = 167
+"tests/e2e/activity_share_test.py" = 40
+"tests/e2e/ai_access_install_ownership_test.py" = 69
+"tests/e2e/audio_visualizer_test.py" = 83
+"tests/e2e/auto_update_test.py" = 52
+"tests/e2e/calendar_event_detail_test.py" = 28
+"tests/e2e/chat_only_workshop_test.py" = 48
+"tests/e2e/chat_profile_color_test.py" = 23
+"tests/e2e/chrome_cookie_import_test.py" = 14
+"tests/e2e/connected_read_test.py" = 46
+"tests/e2e/connector_bindings_test.py" = 128
+"tests/e2e/daemon_browser_proof_test.py" = 162
+"tests/e2e/daemon_install_ui_test.py" = 56
+"tests/e2e/doctor_notice_recovery_test.py" = 23
+"tests/e2e/durable_five_minute_journey_test.py" = 57
+"tests/e2e/footer_panes_mobile_test.py" = 22
+"tests/e2e/from_claude_switch_test.py" = 83
+"tests/e2e/generic_agent_chat_test.py" = 253
+"tests/e2e/graphic_rows_test.py" = 71
+"tests/e2e/multi_documents_test.py" = 41
+"tests/e2e/onboarding_team_name_test.py" = 83
+"tests/e2e/private_skill_mobile_test.py" = 50
+"tests/e2e/read_set_approval_prototype_test.py" = 58
+"tests/e2e/scheduled_connected_test.py" = 236
+"tests/e2e/scheduled_notification_review_test.py" = 74
+"tests/e2e/settings_unlisted_test.py" = 44
+"tests/e2e/source_suggestion_test.py" = 47
+"tests/e2e/sw_activation_bound_test.py" = 9
+"tests/e2e/template_scheduled_test.py" = 34
+# Never started on macOS (web-2 hit its budget first): twice the same run's Linux time.
+"tests/e2e/view_form_submit_test.py" = 56
+"tests/e2e/web_chat_page_test.py" = 21
+"tests/e2e/web_durable_composer_test.py" = 34
+"tests/e2e/web_one_chat_test.py" = 20
+"tests/e2e/web_ui_test.py" = 709
+"tests/e2e/web_ui_test.py::test_mobile_touch_viewports_keep_navigation_settings_and_chat_reachable" = 614
+"tests/e2e/widget_detail_test.py" = 61

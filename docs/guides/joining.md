@@ -134,7 +134,7 @@ Your configuration files stay; `hz system config show` lists them. Leaving the r
 | `gh` isn't signed in, or as someone else | `gh auth login`, then run the line again; `hz team join <url> --login <your GitHub login>` says who you are without `gh` |
 | The clone fails: no access | Ask the team's owner for read access |
 | "You are in the team at ... already; one team for now" | Leave it first (above), then join |
-| A checkout from `[heinzel] team_repository` | `hz team adopt <path>` makes it your team |
+| A checkout you already have | `hz team adopt <path>` makes it your team |
 | "Not joined: nothing was changed" | You answered no, or ran without a terminal: run the line again and say yes, or pass `--yes` |
 | `hz system doctor` is red | Each check names its fix; `hz setup` runs the steps still missing |
 

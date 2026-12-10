@@ -1,7 +1,8 @@
 """The daemon in the web app's status bar: starting, running, paused, failing, stale or not installed (ADR 0056).
 
 A view over `hz system daemon status`, in plain words: a daemon that was just installed says it is starting and when its
-first check comes, and only a real version mismatch asks for a restart. Installing and uninstalling change what runs at
+first check comes, and only a real version mismatch or a service its manager does not run offers the restart (which
+also loads it). Installing and uninstalling change what runs at
 every login, so they are operations the app runs after the person confirms the exact call, with the steps shown as
 they happen (the CLI and the web app are the heads that install, ADR 0020); pausing, resuming and restarting are
 operations the same way.
@@ -31,6 +32,10 @@ RESTART = WidgetAction(label="Restart background service", icon="zap", effect=Ru
 PAUSE = WidgetAction(label="Pause", icon="timer", effect=RunOperation(operation="pause"))
 RESUME = WidgetAction(label="Resume", icon="play", effect=RunOperation(operation="resume"))
 LOGS = WidgetAction(label="Logs", icon="file-text", effect=RunCommand(command="hz system daemon logs"))
+ALLOW = WidgetAction(label="Allow in the Background", icon="play", effect=RunOperation(operation="allow-background"))
+"""The one button while macOS or the organization blocks the service: it opens the exact System Settings page."""
+REPAIRED_SHOWN = timedelta(hours=24)
+"""How long the quiet line of an automatic repair stays in the status item."""
 
 
 def _ago(moment: datetime, now: datetime) -> str:
@@ -53,6 +58,38 @@ def _keeping(status: DaemonStatus) -> list[DetailLine]:
     return lines
 
 
+def _repaired(status: DaemonStatus, now: datetime) -> list[DetailLine]:
+    """One quiet line for an automatic repair of the last day, at the local time it happened; never an instruction."""
+    at = status.repaired_at
+    if at is None or not timedelta(0) <= now - at.astimezone(UTC) <= REPAIRED_SHOWN:
+        return []
+    return [DetailLine(text=f"Background service repaired at {at.astimezone():%H:%M}")]
+
+
+def _not_running(status: DaemonStatus) -> StatusItem:
+    """Not installed, with its button; or blocked by macOS or the organization, with the one button that allows it."""
+    if status.blocked_page is not None:
+        return StatusItem(
+            text="Background service blocked by macOS",
+            tone="warn",
+            icon="bot",
+            detail=[
+                DetailLine(text="macOS or your organization keeps Heinzel from running in the background"),
+                DetailLine(text="Heinzel retries by itself once it is allowed"),
+            ],
+            actions=[ALLOW],
+        )
+    return StatusItem(
+        text="Background service not installed",
+        icon="bot",
+        detail=[
+            DetailLine(text="Keeps your Heinzelmännchen working while the app is closed"),
+            DetailLine(text=f"Jobs that would run on their schedule: {status.jobs}"),
+        ],
+        actions=[INSTALL],
+    )
+
+
 def status_item(status: DaemonStatus, now: datetime | None = None) -> StatusItem:
     """What the status bar says about the daemon, with the buttons that change it."""
     now = now or datetime.now(UTC)
@@ -60,16 +97,8 @@ def status_item(status: DaemonStatus, now: datetime | None = None) -> StatusItem
         return StatusItem(
             text="Background service unsupported here", icon="bot", detail=[DetailLine(text="Needs launchd or systemd")]
         )
-    if not status.installed:
-        return StatusItem(
-            text="Background service not installed",
-            icon="bot",
-            detail=[
-                DetailLine(text="Keeps your Heinzelmännchen working while the app is closed"),
-                DetailLine(text=f"Jobs that would run on their schedule: {status.jobs}"),
-            ],
-            actions=[INSTALL],
-        )
+    if not status.installed or status.blocked_page is not None:
+        return _not_running(status)
     last = status.last_tick.astimezone(UTC) if status.last_tick else None  # a naive one is local time
     minutes = status.interval_minutes or DEFAULT_INTERVAL
     interval = timedelta(minutes=status.interval_minutes or 0)
@@ -80,20 +109,19 @@ def status_item(status: DaemonStatus, now: datetime | None = None) -> StatusItem
         DetailLine(text=f"Jobs: {status.jobs}"),
         *(DetailLine(text=f"Failing: {job}", tone="bad") for job in status.failing[:5]),
         *_keeping(status),
+        *_repaired(status, now),
     ]
     if status.version_mismatch:
         detail.append(
             DetailLine(
-                text=(
-                    f"The background service still runs hz {status.version or status.installed_version or 'unknown'}; "
-                    f"restart it to use {__version__}."
-                ),
+                text=f"Runs hz {status.version or status.installed_version or 'unknown'}; "
+                f"hz {__version__} is installed",
                 tone="bad",
             )
         )
     elif status.version:
         detail.append(DetailLine(text=f"Running hz {status.version}"))
-    restart = [RESTART] if status.version_mismatch else []
+    restart = [RESTART] if status.version_mismatch or not status.loaded else []
     stale = bool(last and interval and now - last > STALE_INTERVALS * interval)
     if status.paused:
         return StatusItem(

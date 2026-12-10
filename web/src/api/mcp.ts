@@ -82,7 +82,7 @@ export const useAgentWrites = () =>
       return ((body as { callers?: AgentActivity[] } | null)?.callers ?? []) as AgentActivity[];
     },
     refetchInterval: 30_000,
-    // An older hz has no record of agents' writes: the tokens show without that line.
+    // A failed read shows the tokens without that line; the next interval asks again.
     retry: false,
   });
 
@@ -157,7 +157,7 @@ export type OwnedReceipt =
 export type OwnedAnswer = {
   op: OwnedOp;
   state: "unavailable" | "unverified" | "refused" | "ready" | "stopped";
-  reason?: "failed" | "busy" | "not-running" | "invalid" | "preview-off";
+  reason?: "failed" | "busy" | "not-running" | "invalid";
   receipt?: OwnedReceipt;
 };
 

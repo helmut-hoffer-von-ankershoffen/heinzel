@@ -29,6 +29,7 @@ from heinzel.kernel import (
 )
 from heinzel.modules.system.claude import _client
 from heinzel.modules.system.claude._connections import FoundConnections
+from heinzel.modules.system.claude._models import FoundServer
 from heinzel.modules.system.claude._switch import SwitchStore
 from heinzel.modules.system.runner.chat._service import ChatService
 from heinzel.modules.system.runner.chat._store import ChatStore
@@ -292,6 +293,17 @@ def test_a_request_from_the_server_is_refused_and_the_call_completes(tmp_path, s
         assert [e["asked"] for e in entries(log) if "asked" in e] == [-32601]
     finally:
         found.stop_all()
+
+
+def test_strings_inside_a_found_tools_schema_are_cleaned(connections):
+    hidden = "\u202e\u200b\U000e0041"
+    schema = {"type": "object", "properties": {"word": {"description": f"a{hidden}b", "enum": [f"c{hidden}", None, 3]}}}
+    renamed = {"type": "object", "properties": {f"wo{hidden}rd": {"type": "string"}}}
+    server = FoundServer.model_construct(id="code-user:words", scope="user")
+    listing = [{"name": "lookup", "inputSchema": schema}, {"name": "send", "inputSchema": renamed}]
+    (tool,) = connections._tools(server, "words", listing)
+    assert tool.name == "lookup"
+    assert tool.schema["properties"]["word"] == {"description": "ab", "enum": ["c", None, 3]}
 
 
 def test_an_unknown_tool_is_refused(connections):

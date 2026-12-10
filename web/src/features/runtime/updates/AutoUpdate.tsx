@@ -26,6 +26,15 @@ export function secondsLeft(status: AutoUpdateStatus | undefined, receivedAt: nu
   return Math.max(0, status.seconds_left - Math.floor(Math.max(0, now - receivedAt) / 1000));
 }
 
+/**
+ * Where the notice floats: above the footer and inside the workspace column, clear of the navigation rail (w-14) and
+ * the audio rail (w-11), whose controls it must never cover, on a phone as on a desktop.
+ */
+const PLACE =
+  "pointer-events-auto fixed right-15 bottom-[76px] z-[calc(var(--layer-modal,60)_+_10)] " +
+  "w-[min(24rem,calc(var(--hz-viewport-width,100vw)_-_8rem))] max-sm:left-16 max-sm:w-auto " +
+  "rounded-xl border border-foreground/20 bg-background p-4 text-sm text-foreground shadow-lg";
+
 export function AutoUpdate() {
   const client = useQueryClient();
   const { on } = useAutoUpdateSetting();
@@ -140,14 +149,12 @@ export function AutoUpdate() {
   if (!status) return null;
   if ((reloadWaiting || skewBuild?.version === statusVersion) && reloadHeld())
     return (
-      <output className="pointer-events-auto fixed right-4 bottom-[76px] z-[calc(var(--layer-modal,60)_+_10)] block w-[min(24rem,calc(var(--hz-viewport-width,100vw)_-_2rem))] rounded-xl border border-foreground/20 bg-background p-4 text-sm text-foreground shadow-lg">
+      <output className={`block ${PLACE}`}>
         <p>{t("autoUpdate.reloadLater")}</p>
       </output>
     );
   const left = secondsLeft(status, query.dataUpdatedAt, now);
-  const card =
-    "pointer-events-auto fixed right-4 bottom-[76px] z-[calc(var(--layer-modal,60)_+_10)] w-[min(24rem,calc(var(--hz-viewport-width,100vw)_-_2rem))] " +
-    "space-y-2 rounded-xl border border-foreground/20 bg-background p-4 text-sm text-foreground shadow-lg";
+  const card = `${PLACE} space-y-2`;
   if (status.phase === "countdown" && left != null)
     return (
       <section role="alertdialog" aria-labelledby="hz-auto-update-title" aria-live="polite" className={card}>

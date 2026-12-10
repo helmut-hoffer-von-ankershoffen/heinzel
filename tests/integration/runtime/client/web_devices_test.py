@@ -262,6 +262,7 @@ def test_concurrent_pairing_cannot_exceed_capacity(tmp_path):
 
 
 @pytest.mark.parametrize("lookup", ["real", "historical"])
+@pytest.mark.timeout(45)  # a fresh interpreter boots the whole app; both the outer test and the probe carry it
 def test_assembled_app_uses_live_origin_and_device_hooks(make_kernel, monkeypatch, tmp_path, lookup):
     # Only this disposable interpreter may patch the default factory lookup.
     if os.environ.get("WEB_FACTORY_PROBE") != lookup:
@@ -280,7 +281,7 @@ def test_assembled_app_uses_live_origin_and_device_hooks(make_kernel, monkeypatc
             env=env,
             capture_output=True,
             text=True,
-            timeout=scaled(15),
+            timeout=scaled(40),
             check=False,
         )
         assert result.returncode == 0, result.stdout + result.stderr

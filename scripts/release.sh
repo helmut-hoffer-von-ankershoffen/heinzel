@@ -73,7 +73,8 @@ if [[ -f CHANGELOG.md ]]; then cp CHANGELOG.md "$work/previous.md"; fi
 uv run --frozen --no-sync --no-build git-cliff --offline --tag "$tag" --output CHANGELOG.md
 uv run --frozen --no-sync --no-build python scripts/changelog_intros.py "$work/previous.md" CHANGELOG.md --version "$next" \
   --intro "${INTRO:-}"
-# A combine's squash commit lists its members in the body; give each its own entry, and the intro their titles.
+# A combine becomes its members, one entry each under its own type (nested combines too, titles via gh); the intro
+# their titles. It fails rather than leave a "combine of" line in the notes.
 uv run --frozen --no-sync --no-build python scripts/changelog_combines.py CHANGELOG.md --version "$next"
 git add --update
 git commit --quiet --message "chore(release): $tag"

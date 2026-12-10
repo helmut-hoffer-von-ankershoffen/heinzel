@@ -7,6 +7,7 @@ import {
   Activity,
   AlarmClock,
   ArrowRight,
+  ArrowUpRight,
   Bell,
   BriefcaseBusiness,
   Calendar,
@@ -62,10 +63,11 @@ import {
   type SchemaWidgetEntry,
   unwrap,
 } from "@/api/client";
+import { keys } from "@/api/keys";
 import { token } from "@/api/token";
 import type { AskHeinzel } from "@/chat/askHeinzel";
 import { AnchoredPopover } from "@/components/AnchoredPopover";
-import { ChartBody } from "@/components/ChartBody";
+import { ChartBody, Sparkline } from "@/components/ChartBody";
 import { CommandDialog } from "@/components/CommandDialog";
 import { ContributionToggle } from "@/components/ContributionToggle";
 import { FooterItem, stateOf } from "@/components/FooterItem";
@@ -76,7 +78,9 @@ import { HideToast, useWidgetVisibility } from "@/components/HiddenWidgets";
 import { OperationDialog } from "@/components/OperationDialog";
 import { PaneAction, PaneActions, PaneChrome } from "@/components/PaneActions";
 import { Progress } from "@/components/Progress";
+import { ShareBar } from "@/components/ShareBar";
 import { Button } from "@/components/ui/button";
+import { useViewChoice, ViewSwitcher } from "@/components/WidgetViews";
 import { restartAndApply } from "@/features/runtime/lifecycle/controller";
 import { type MessageKey, t } from "@/i18n";
 import { contributionPath } from "@/lib/navigation";
@@ -201,6 +205,12 @@ export function useNow(every = 1000): Date {
 }
 
 const hhmm = (date: Date) => zoneTime(date);
+
+/** A list row's value that ticks on its own (`ListEntry.live`): a zone's clock, a time, how soon. */
+function ListLive({ live }: { live?: Live | null }) {
+  const now = useNow(live?.kind === "clock" ? 1000 : 15_000);
+  return live ? <span className="shrink-0 font-mono tabular-nums">{liveText(live, now)}</span> : null;
+}
 
 /** A live value in the person's locale: the time in a zone, a moment's time, or how soon it is. */
 export function liveText(live: Live, now: Date): string {
@@ -864,9 +874,10 @@ export function widgetText(widget: Widget): string {
       const lines = [widget.caption, widget.detail].filter(Boolean).join("; ");
       const rows = (widget.rows ?? []).map(
         (row) =>
-          `${row.label}: ${[row.icon_label, row.value, row.detail && `(${row.detail})`, row.timeline && `[${row.timeline.summary}]`].filter(Boolean).join(" ")}`,
+          `${row.label}: ${[row.icon_label, row.value, row.detail && `(${row.detail})`, row.timeline && `[${row.timeline.summary}]`, row.spark && `[${row.spark.summary}]`].filter(Boolean).join(" ")}`,
       );
-      return `${widget.label}: ${widget.value}${lines ? ` (${lines})` : ""}${rows.length ? `. ${rows.join("; ")}` : ""}`;
+      const bars = widget.shares ? `. ${widget.shares.summary}` : "";
+      return `${widget.label}: ${widget.value}${lines ? ` (${lines})` : ""}${rows.length ? `. ${rows.join("; ")}` : ""}${bars}`;
     }
   }
 }
@@ -915,23 +926,64 @@ function TimelineStrip({ timeline }: { timeline: TimelineData }) {
   );
 }
 
-/** The compact entries under a graphic, e.g. the next days: side by side while they fit, wrapping on a phone. */
-function GraphicRows({ rows }: { rows: NonNullable<GraphicData["rows"]> }) {
-  if (!rows.length) return null;
+type RowData = NonNullable<GraphicData["rows"]>[number];
+
+/** One compact entry. Stacked, its text is one line and its strip or sparkline spans the card below it. */
+function GraphicEntry({ row, stacked }: Readonly<{ row: RowData; stacked: boolean }>) {
+  const name = (
+    <span className={cn("flex items-center gap-1 text-xs text-muted-foreground", stacked && "min-w-0 flex-1")}>
+      <span className="truncate">{row.label}</span>
+      <IconOf icon={row.icon} className="size-4" />
+      {row.icon_label && <span className="sr-only">{row.icon_label}</span>}
+    </span>
+  );
+  const figures = (
+    <>
+      <span
+        className={cn(
+          "font-medium tabular-nums",
+          row.spark && !stacked ? "text-2xl font-semibold" : "text-sm",
+          TONE_TEXT[row.tone ?? "neutral"],
+        )}
+      >
+        {row.value}
+      </span>
+      {row.detail && <span className="text-xs text-muted-foreground tabular-nums">{row.detail}</span>}
+    </>
+  );
   return (
-    <ul data-graphic-rows="" className="grid grid-cols-[repeat(auto-fit,minmax(5rem,1fr))] gap-x-3 gap-y-2 pt-2">
+    <li title={row.hint ?? undefined} className="relative flex min-w-0 flex-col gap-0.5">
+      {stacked ? (
+        <span data-row-text="" className="flex min-w-0 items-baseline gap-2 whitespace-nowrap">
+          {name}
+          {figures}
+        </span>
+      ) : (
+        <>
+          {name}
+          {figures}
+        </>
+      )}
+      {row.hint && <span className="sr-only">{row.hint}</span>}
+      {row.timeline && <TimelineStrip timeline={row.timeline} />}
+      {row.spark && <Sparkline spark={row.spark} />}
+    </li>
+  );
+}
+
+/** The compact entries under a graphic, e.g. the next days: side by side while they fit, wrapping on a phone, or
+ *  stacked so every row's strip starts and ends at the same edges. */
+function GraphicRows({ rows, layout }: Readonly<{ rows: RowData[]; layout: GraphicData["row_layout"] }>) {
+  if (!rows.length) return null;
+  const stacked = layout === "stacked";
+  const columns = rows.some((row) => row.spark) ? "grid-cols-2" : "grid-cols-[repeat(auto-fit,minmax(5rem,1fr))]";
+  return (
+    <ul
+      data-graphic-rows={stacked ? "stacked" : "columns"}
+      className={cn("grid gap-x-3 pt-2", stacked ? "grid-cols-1 gap-y-3" : cn("gap-y-2", columns))}
+    >
       {rows.map((row) => (
-        <li key={row.label} title={row.hint ?? undefined} className="flex min-w-0 flex-col gap-0.5">
-          <span className="flex items-center gap-1 text-xs text-muted-foreground">
-            <span className="truncate">{row.label}</span>
-            <IconOf icon={row.icon} className="size-4" />
-            {row.icon_label && <span className="sr-only">{row.icon_label}</span>}
-          </span>
-          <span className={cn("text-sm font-medium tabular-nums", TONE_TEXT[row.tone ?? "neutral"])}>{row.value}</span>
-          {row.detail && <span className="text-xs text-muted-foreground tabular-nums">{row.detail}</span>}
-          {row.hint && <span className="sr-only">{row.hint}</span>}
-          {row.timeline && <TimelineStrip timeline={row.timeline} />}
-        </li>
+        <GraphicEntry key={row.label} row={row} stacked={stacked} />
       ))}
     </ul>
   );
@@ -942,7 +994,7 @@ function WidgetBody({ widget, run }: { widget: Widget; run: (effect: Effect) => 
     case "card":
       return (
         <>
-          <h3 className="flex items-center gap-2 font-semibold">
+          <h3 data-widget-head="" className="flex items-center gap-2 font-semibold">
             <IconOf icon={widget.icon} />
             {widget.title}
           </h3>
@@ -954,13 +1006,18 @@ function WidgetBody({ widget, run }: { widget: Widget; run: (effect: Effect) => 
     case "list":
       return (
         <>
-          <h3 className="font-semibold">{widget.title}</h3>
+          <h3 data-widget-head="" className="font-semibold">
+            {widget.title}
+          </h3>
           <ul className="flex flex-col gap-1 text-xs">
             {widget.items.map((item) => {
               const effect = item.effect;
               const text = (
                 <>
-                  <span className={cn("block truncate", TONE_TEXT[item.tone])}>{item.text}</span>
+                  <span className={cn("flex justify-between gap-2", TONE_TEXT[item.tone])}>
+                    <span className="truncate">{item.text}</span>
+                    <ListLive live={(item as { live?: Live | null }).live} />
+                  </span>
                   {item.detail && <span className="block truncate text-muted-foreground">{item.detail}</span>}
                 </>
               );
@@ -986,7 +1043,9 @@ function WidgetBody({ widget, run }: { widget: Widget; run: (effect: Effect) => 
     case "metric":
       return (
         <>
-          <h3 className="text-xs text-muted-foreground">{widget.label}</h3>
+          <h3 data-widget-head="" className="text-xs text-muted-foreground">
+            {widget.label}
+          </h3>
           <p className={cn("text-2xl font-semibold tabular-nums", TONE_TEXT[widget.tone])}>{widget.value}</p>
           {widget.delta && <p className="text-xs text-muted-foreground">{widget.delta}</p>}
         </>
@@ -994,7 +1053,9 @@ function WidgetBody({ widget, run }: { widget: Widget; run: (effect: Effect) => 
     case "progress":
       return (
         <>
-          <h3 className="text-xs text-muted-foreground">{widget.label}</h3>
+          <h3 data-widget-head="" className="text-xs text-muted-foreground">
+            {widget.label}
+          </h3>
           <Progress label={widget.label} value={widget.done} max={widget.total} />
           <p className="text-xs tabular-nums">{t("contrib.progress", { done: widget.done, total: widget.total })}</p>
         </>
@@ -1005,7 +1066,7 @@ function WidgetBody({ widget, run }: { widget: Widget; run: (effect: Effect) => 
       // Data only: a big value beside an icon or a Heinzelmännchen dressed by the closed list of accessories.
       return (
         <div className="flex flex-col gap-3">
-          <div className="flex items-center gap-4">
+          <div data-widget-head="" className="flex items-center gap-4">
             {widget.avatar ? (
               <HeinzelAvatar
                 view="full"
@@ -1023,7 +1084,8 @@ function WidgetBody({ widget, run }: { widget: Widget; run: (effect: Effect) => 
               {widget.detail && <p className="text-xs text-muted-foreground">{widget.detail}</p>}
             </div>
           </div>
-          <GraphicRows rows={widget.rows ?? []} />
+          <GraphicRows rows={widget.rows ?? []} layout={widget.row_layout} />
+          {widget.shares && <ShareBar shares={widget.shares} />}
         </div>
       );
   }
@@ -1046,6 +1108,11 @@ const DEFAULT_SIZE: Record<Widget["kind"], keyof typeof SIZES> = {
 };
 export const sizeOf = (widget: Widget): keyof typeof SIZES => widget.size ?? DEFAULT_SIZE[widget.kind];
 
+/** The page a card opens: the view showing names its own, else the card's (`WidgetLet.detail`); none, no button. */
+export function detailOf(entry: SchemaWidgetEntry, index: number): Effect | null {
+  return entry.views?.[index]?.detail ?? entry.detail ?? null;
+}
+
 function WidgetCard({
   entry,
   updatedAt,
@@ -1060,15 +1127,26 @@ function WidgetCard({
   onHide: (id: string, title: string) => void;
 }) {
   const current = useEntry("widgets", entry, updatedAt);
+  const choice = useViewChoice(current);
   const widget = current.widget;
   if (!widget) return null;
-  const tone = "tone" in widget ? widget.tone : "neutral";
+  // The card is named and sized by its first view; its colour, buttons and "Ask" follow the view showing.
+  const views = current.views ?? [];
+  const shown = views[choice.index]?.widget ?? widget;
+  const tone = "tone" in shown ? shown.tone : "neutral";
   const title = "title" in widget ? widget.title : widget.label;
-  const cardActions = widget.kind === "card" ? (widget.actions ?? []) : [];
+  const cardActions = shown.kind === "card" ? (shown.actions ?? []) : [];
+  // The page with the whole story: the showing view's own, else the card's; none, no Open button (detailOf).
+  const detail = detailOf(current, choice.index);
   return (
     <li
       className={cn(
-        "relative flex min-w-0 flex-col gap-2 rounded-lg border-l-4 bg-card p-3 text-sm shadow-sm",
+        // Only the head line leaves room for the buttons in the corner; the rest of the card uses its full width.
+        "group/card relative flex min-w-0 flex-col gap-2 rounded-lg border-l-4 bg-card p-3 text-sm shadow-sm",
+        // The corner holds Hide, and Open before it when the card has a page; touch buttons are 44 px wide.
+        detail
+          ? "[&_[data-widget-head]]:pr-18 pointer-coarse:[&_[data-widget-head]]:pr-24"
+          : "[&_[data-widget-head]]:pr-10 pointer-coarse:[&_[data-widget-head]]:pr-12",
         TONE_BORDER[tone],
         SIZES[sizeOf(widget)],
       )}
@@ -1076,13 +1154,25 @@ function WidgetCard({
       data-size={sizeOf(widget)}
     >
       <PaneChrome>
+        {detail && (
+          // Every card that has a page opens it from here, the same corner on every card, left of Hide.
+          <PaneAction ghost icon={ArrowUpRight} data-widget-open="" onClick={() => run(detail)}>
+            {t("today.openDetail", { title })}
+          </PaneAction>
+        )}
         <PaneAction ghost icon={X} onClick={() => onHide(current.id, title)}>
           {t("today.hide", { title })}
         </PaneAction>
       </PaneChrome>
-      <div className="min-w-0 pr-10">
-        <WidgetBody widget={widget} run={run} />
-      </div>
+      {views.length > 1 ? (
+        <ViewSwitcher title={title} views={views} index={choice.index} choose={choice.choose}>
+          {(view) => <WidgetBody widget={view} run={run} />}
+        </ViewSwitcher>
+      ) : (
+        <div className="min-w-0">
+          <WidgetBody widget={shown} run={run} />
+        </div>
+      )}
       {(cardActions.length > 0 || ask) && (
         <PaneActions className="mt-auto">
           {ordered(cardActions).map((action) => (
@@ -1099,7 +1189,7 @@ function WidgetCard({
             <PaneAction
               key="ask"
               icon={MessageSquare}
-              onClick={() => ask.ask(t("contrib.says", { module: current.module, text: widgetText(widget) }))}
+              onClick={() => ask.ask(t("contrib.says", { module: current.module, text: widgetText(shown) }))}
             >
               {t("today.askHeinzel", { name: ask.name })}
             </PaneAction>
@@ -1271,5 +1361,78 @@ export function ContributionToggles({ module }: { module: string }) {
         )}
       </ul>
     </section>
+  );
+}
+
+/** A widget that declares a place in the menu bar window and the app's "At a glance" group (`menu_bar`, design v3 5.4). */
+export type MenuBarWidget = SchemaWidgetEntry & {
+  menu_bar?: "small" | "medium" | "wide" | null;
+  title?: string | null;
+};
+
+/** Every widget that declares `menu_bar`, in the order the workspace gives; `updatedAt` is the list's read time. */
+/** How long the widget list may take before the menu bar says so instead of waiting (owner report of 2026-12-08). */
+export const WIDGETS_TIMEOUT = 20_000;
+
+/** The widget list, or an error once it took longer than `WIDGETS_TIMEOUT`. */
+function widgetsInTime(): Promise<ContributionEntries> {
+  return new Promise((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error(t("calendar.widgetsLate"))), WIDGETS_TIMEOUT);
+    fetchers.widgets().then(
+      (entries) => {
+        window.clearTimeout(timer);
+        resolve(entries);
+      },
+      (error: unknown) => {
+        window.clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
+export function useMenuBarWidgets(): {
+  entries: MenuBarWidget[];
+  updatedAt: number;
+  /** pending until the first answer; error with `error` when the list could not be read (or was late). */
+  status: "pending" | "error" | "success";
+  error: string | null;
+} {
+  const list = useQuery<ContributionEntries>({
+    queryKey: keys.ui.widgets,
+    queryFn: widgetsInTime,
+    refetchInterval: LIST,
+    retry: false,
+  });
+  const all = (list.data ?? []) as MenuBarWidget[];
+  return {
+    entries: all.filter((entry) => Boolean(entry.menu_bar)),
+    updatedAt: list.dataUpdatedAt,
+    status: list.data ? "success" : list.status,
+    error: list.error ? list.error.message || String(list.error) : null,
+  };
+}
+
+/** One menu bar widget's body, asked again at its own refresh, with its view switcher and buttons as on Today. */
+export function MenuBarWidgetBody({ entry, updatedAt }: { entry: MenuBarWidget; updatedAt: number }) {
+  const current = useEntry("widgets", entry, updatedAt) as MenuBarWidget;
+  const choice = useViewChoice(current);
+  const { run, dialog } = useEffectRunner();
+  const widget = current.widget;
+  if (!widget) return null;
+  const views = current.views ?? [];
+  const shown = views[choice.index]?.widget ?? widget;
+  const title = "title" in widget ? widget.title : widget.label;
+  return (
+    <div className="min-w-0 space-y-2 text-sm">
+      {views.length > 1 ? (
+        <ViewSwitcher title={title} views={views} index={choice.index} choose={choice.choose}>
+          {(view) => <WidgetBody widget={view} run={run} />}
+        </ViewSwitcher>
+      ) : (
+        <WidgetBody widget={shown} run={run} />
+      )}
+      {createPortal(dialog, document.body)}
+    </div>
   );
 }

@@ -10,10 +10,14 @@ import selectors
 import stat
 import subprocess
 import time
+from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
+from typing import Never
 
+from heinzel import HeinzelError
 from heinzel.kernel import ProcessOutcome
+from heinzel.kernel._lifecycle_repair import NeedsPersonError, PersonAction
 from heinzel.modules.system.daemon._units import LABEL
 
 MAX_SERVICE_MANAGER_OUTPUT = 1_000_000
@@ -174,3 +178,127 @@ def systemd_quiescent_unit(output: str, name: str) -> bool:
 def launchctl_records(output: str) -> dict[str, str] | None:
     """Parse the same complete service-manager listing used by normal lifecycle checks."""
     return _launchctl_records(output)
+
+
+LAUNCHCTL = "/bin/launchctl"
+LOGIN_ITEMS = "System Settings > General > Login Items & Extensions"
+LOGIN_ITEMS_PANE = "x-apple.systempreferences:com.apple.LoginItems-Settings.extension"
+
+
+def manager_words(result: subprocess.CompletedProcess[str]) -> str:
+    """The last line the manager said, with its exit status."""
+    detail = (result.stderr or result.stdout).strip().splitlines()
+    return f"{detail[-1][:300]}, exit {result.returncode}" if detail else f"exit {result.returncode}"
+
+
+def launchd_disabled(output: str) -> bool:
+    """Whether `launchctl print-disabled DOMAIN` lists the daemon's label as disabled (`=> disabled` or `=> true`)."""
+    return re.search(rf'(?m)^\s*"{re.escape(LABEL)}" => (disabled|true)\s*$', output) is not None
+
+
+BOOTOUT_SECONDS = 10.0
+"""How long a bootout may take to finish: launchd returns before the job has gone."""
+BOOTOUT_POLL_SECONDS = 0.2
+
+
+def booted_out(
+    run: Callable[[list[str]], subprocess.CompletedProcess[str]],
+    service: str,
+    *,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
+) -> bool:
+    """Wait until launchd no longer lists `service` (`launchctl print` fails); False if it still does in time."""
+    deadline = clock() + BOOTOUT_SECONDS
+    while run([LAUNCHCTL, "print", service]).returncode == 0:
+        if clock() >= deadline:
+            return False
+        sleep(BOOTOUT_POLL_SECONDS)
+    return True
+
+
+def require_manager_change(run: Callable[[list[str]], subprocess.CompletedProcess[str]], command: list[str]) -> None:
+    """Run one change of the daemon's registration; a refusal names the manager's own words and the fix.
+
+    A launchd `bootstrap` of a label that is still loaded (its bootout had not finished) is booted out, awaited until
+    launchd no longer lists it, and asked once more. A label launchd keeps disabled names `launchctl enable`; another
+    refusal names the Login Items switch, where macOS blocks a background item by policy.
+
+    Raises:
+        HeinzelError: If the manager refuses the change.
+        NeedsPersonError: If launchd refuses a load in a way only the person can fix (Login Items).
+    """
+    result = run(command)
+    if result.returncode == 0:
+        return
+    words = manager_words(result)
+    if command[:2] != [LAUNCHCTL, "bootstrap"]:
+        msg = f"The verified user manager refused the daemon change ({words})."
+        raise HeinzelError(msg)
+    domain = command[2]
+    service = f"{domain}/{LABEL}"
+    if run([LAUNCHCTL, "print", service]).returncode == 0:
+        stopped = run([LAUNCHCTL, "bootout", service])
+        if stopped.returncode == 0 and not booted_out(run, service):
+            msg = f"launchd still lists the daemon {BOOTOUT_SECONDS:g} seconds after its bootout ({words})."
+            raise HeinzelError(msg)
+        retry = run(command) if stopped.returncode == 0 else stopped
+        if retry.returncode == 0:
+            return
+        msg = f"launchd still had the daemon loaded and would not replace it ({words}; then {manager_words(retry)})."
+    elif launchd_disabled(run([LAUNCHCTL, "print-disabled", domain]).stdout):
+        msg = f"launchd keeps the daemon disabled ({words}). Run `launchctl enable {service}`, then retry."
+    else:
+        msg = (
+            f"launchd refused to load the daemon ({words}). If {LOGIN_ITEMS} does not allow Heinzel in the "
+            "background, allow it there (macOS blocks a background item by policy), then retry."
+        )
+        where = (
+            f'Open {LOGIN_ITEMS}, find Heinzel (or hz) under "Allow in the Background" and turn it on. If the '
+            "switch is greyed out, your organization manages it: ask your IT administrator to allow it."
+        )
+        raise NeedsPersonError(msg, PersonAction(where, LOGIN_ITEMS_PANE))
+    raise HeinzelError(msg)
+
+
+def install_incomplete(error: BaseException, detail: str) -> HeinzelError:
+    """The refusal of an install that did not complete, with its cause; a person's step stays one."""
+    msg = f"The daemon installation did not complete: {error} {detail}"
+    return NeedsPersonError(msg, error.person) if isinstance(error, NeedsPersonError) else HeinzelError(msg)
+
+
+def refuse_unconfirmed_load(
+    run: Callable[[list[str]], subprocess.CompletedProcess[str]], platform: str, uid: int
+) -> Never:
+    """Refuse because the manager does not list the daemon after its load was accepted, naming why.
+
+    On macOS it asks `launchctl print` and `print-disabled` and names both answers. A label launchd accepted, does
+    not list and does not keep disabled is what Background Task Management does to a background item macOS or the
+    organization blocks: only the person can allow it, so the error points at the exact settings page.
+
+    Raises:
+        HeinzelError: Always, naming what launchd or systemd answered.
+        NeedsPersonError: When macOS or the organization blocks the background item.
+    """
+    if platform != "darwin":
+        msg = "systemd did not confirm the daemon's timer as enabled and active after loading it."
+        raise HeinzelError(msg)
+    domain = f"gui/{uid}"
+    printed = run([LAUNCHCTL, "print", f"{domain}/{LABEL}"])
+    disabled = run([LAUNCHCTL, "print-disabled", domain])
+    if disabled.returncode == 0 and launchd_disabled(disabled.stdout):
+        msg = (
+            f"launchd accepted the daemon but does not list it (`launchctl print`: {manager_words(printed)}) and "
+            f"keeps its label disabled. Run `launchctl enable {domain}/{LABEL}`, then retry."
+        )
+        raise HeinzelError(msg)
+    state = "enabled" if disabled.returncode == 0 else f"unknown ({manager_words(disabled)})"
+    msg = (
+        f"launchd accepted the daemon's bootstrap but does not list it afterwards (`launchctl print`: "
+        f"{manager_words(printed)}; label {state}). macOS or your organization blocks Heinzel in the background."
+    )
+    where = (
+        f'Open {LOGIN_ITEMS}, find Heinzel (or hz) under "Allow in the Background" and turn it on. If the switch is '
+        "greyed out, your organization manages it: ask your IT administrator to allow it."
+    )
+    raise NeedsPersonError(msg, PersonAction(where, LOGIN_ITEMS_PANE))

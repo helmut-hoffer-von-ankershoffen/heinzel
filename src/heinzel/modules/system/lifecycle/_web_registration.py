@@ -1,7 +1,6 @@
 """Render and validate the exact web service registration and launcher payloads."""
 
 __lazy_modules__ = [
-    "heinzel.modules.system.lifecycle._historical_launcher",
     "heinzel.modules.system.lifecycle._profile",
     "heinzel.modules.system.lifecycle._recovery_launcher",
 ]
@@ -15,12 +14,14 @@ from typing import TYPE_CHECKING
 from pydantic import JsonValue
 
 from heinzel.kernel import installation_mutation_paths
-from heinzel.modules.system.lifecycle._historical_launcher import HistoricalLauncher
 from heinzel.modules.system.lifecycle._profile import environment_command, validated_profile
 from heinzel.modules.system.lifecycle._recovery_launcher import recover_config, render
 
 WEB_SERVICE_LABEL = "io.github.helmut-hoffer-von-ankershoffen.heinzel.web"
 MAX_PORT = 65535
+# launchd runs a "Background" job at a throttled priority; under load the web server stalled for tens of seconds.
+PROCESS_TYPE = "Standard"
+SUPERSEDED_PROCESS_TYPE = "Background"
 
 
 class WebRegistration:
@@ -43,7 +44,6 @@ class WebRegistration:
         generation: str,
         profile: dict[str, str] | None = None,
         *,
-        legacy: bool = False,
         recovery: tuple[str, str] | None = None,
     ) -> str:
         guards = "".join(
@@ -65,7 +65,7 @@ class WebRegistration:
             [
                 str(self.executable),
                 "ui",
-                *([] if legacy else ["serve"]),
+                "serve",
                 "--no-browser",
                 "--port",
                 str(port),
@@ -82,7 +82,7 @@ class WebRegistration:
             + f'exec "$@" PATH={path} {arguments}\n'
         )
 
-    def _content(self) -> str:
+    def _content(self, process_type: str = PROCESS_TYPE) -> str:
         arguments = ["/bin/sh", str(self.launcher)]
         if self.platform == "darwin":
             return plistlib.dumps(
@@ -93,7 +93,7 @@ class WebRegistration:
                     "RunAtLoad": True,
                     "KeepAlive": True,
                     "ThrottleInterval": 10,
-                    "ProcessType": "Background",
+                    "ProcessType": process_type,
                     # No session URL or arbitrary startup/plugin error reaches an unrotated OS log.
                     "StandardOutPath": "/dev/null",
                     "StandardErrorPath": "/dev/null",
@@ -113,8 +113,12 @@ class WebRegistration:
             "[Install]\nWantedBy=default.target\n"
         )
 
+    def outdated_content(self, value: dict[str, JsonValue]) -> bool:
+        """The unit of releases up to 0.9.73 (a throttled Background job): valid, but to be rewritten by migration."""
+        return self.platform == "darwin" and value.get("content") == self._content(SUPERSEDED_PROCESS_TYPE)
+
     def valid_record_value(self, value: dict[str, JsonValue]) -> bool:
-        """Validate only exact current or historical tuples; this does not authorize files, a manager or effects."""
+        """Validate only exact tuples of the current grammar; this does not authorize files, a manager or effects."""
         if set(value) != {
             "port",
             "generation",
@@ -140,19 +144,14 @@ class WebRegistration:
             or value["executable"] != str(self.executable)
             or value["prefix"] != str(self.prefix)
             or value["unit"] != str(self.unit)
-            or value["content"] != self._content()
+            or (value["content"] != self._content() and not self.outdated_content(value))
             or not isinstance(uv, str)
             or not Path(uv).is_absolute()
             or len(uv) > 4 * 1024
             or "\x00" in uv
         ):
             return False
-        historical = HistoricalLauncher(self.prefix, self.directory, self.executable, Path(uv), profile)
         recovery = recover_config(str(value["launcher"]))
-        return (
-            value["uv"] == str(self.uv)
-            and value["launcher"] == self._launch_content(port, generation, profile, recovery=recovery)
-        ) or value["launcher"] in {
-            historical.render(port, generation),
-            historical.render(port, generation, legacy=True),
-        }
+        return value["uv"] == str(self.uv) and value["launcher"] == self._launch_content(
+            port, generation, profile, recovery=recovery
+        )

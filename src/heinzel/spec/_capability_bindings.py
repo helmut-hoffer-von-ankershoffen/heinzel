@@ -218,6 +218,8 @@ class Requester:
     optional: bool = False
     """Whether it does without its own requirements when nothing serves them (an optional operation): an unmet one
     is no doctor finding, and its injected handle refuses only when called."""
+    health_feature: str = ""
+    """Health-only metadata: the preview feature the requester's own requirements belong to."""
     serves: tuple[tuple[str, str], ...] = ()
     """For a module that only provides adapters, the (capability, adapter) pairs it provides: its requirements are
     needed only while one of them serves someone."""

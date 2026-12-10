@@ -101,6 +101,21 @@ struct PushPayloadTests {
         precondition(PushKeyStore.Identity(encoded: identity.encoded.prefix(68)) == nil, "no workspace, no identity")
     }
 
+    static func testAKeyWithoutPushCarriesNoPushFieldAndNoNoticeScope() {
+        let identity = PushKeyStore.Identity(
+            device: UUID().uuidString.lowercased(), agreement: Curve25519.KeyAgreement.PrivateKey(), workspace: "https://a.example")
+        let key = Curve25519.Signing.PrivateKey()
+        let plain = PushKeyStore.keyOnlyRegistration(identity: identity, actionKey: key, name: "Mac", platform: "macos", shares: false)
+        precondition(plain["device"] as? String == identity.device && plain["platform"] as? String == "macos")
+        precondition(plain["action_key"] as? String == key.publicKey.rawRepresentation.base64URL)
+        precondition(plain["action_scopes"] as? [String] == ["attention"])
+        for field in ["token", "public_key", "topic", "environment"] {
+            precondition(plain[field] == nil, "\(field): nothing is pushed to a key-only device")
+        }
+        let shared = PushKeyStore.keyOnlyRegistration(identity: identity, actionKey: key, name: "Mac", platform: "macos", shares: true)
+        precondition(shared["action_scopes"] as? [String] == ["attention", "share.send"])
+    }
+
     static func testAReplyReachesOnlyTheWorkspaceItAnswers() {
         // A notice from workspace A's older install, answered while workspace B is open: B's page gets nothing.
         var queue = PushReplyQueue()
@@ -110,8 +125,131 @@ struct PushPayloadTests {
         precondition(queue.take(scope: "https://a.example") == nil, "once")
     }
 
-    static func main() {
+    static func notice(_ extra: String, actions: String) -> PushNotice {
+        let text = #"{"v":1,"type":"notice","at":0,"id":"n","title":"t","body":"short","route":"/x","actions":["\#(actions)"]\#(extra)}"#
+        guard case .notice(let notice) = try! PushPayload.decode(Data(text.utf8), now: epoch) else { preconditionFailure() }
+        return notice
+    }
+
+    static let grant = String(repeating: "g", count: 32)
+    static let digest = String(repeating: "a", count: 64)
+
+    static func testTheGrantChoosesTheCategory() {
+        let sent = #","grant":"\#(grant)""#
+        let bound = sent + #","digest":"\#(digest)""#
+        precondition(notice(sent, actions: "reply").category == PushCategory.replyDirect)
+        precondition(notice("", actions: "reply").category == PushCategory.reply)
+        precondition(notice(#","grant":"short""#, actions: "reply").category == PushCategory.reply)
+        let direct = notice(bound + #","direct":true,"terms":"Pay 5""#, actions: "decide")
+        precondition(direct.category == PushCategory.decideDirect)
+        precondition(direct.content(workspace: "w").body == "Pay 5", "Approve shows the terms it acts on")
+        precondition(direct.userInfo(workspace: "w")["direct"] == "1")
+        let long = String(repeating: "x", count: PushGrant.maxTerms + 1)
+        for extra in [#","direct":false"#, #","direct":true"#, #","direct":false,"terms":"Pay 5""#,
+                      #","direct":true,"terms":"\#(long)""#] {
+            let review = notice(bound + extra, actions: "decide")
+            precondition(review.category == PushCategory.decideReview, extra)
+            precondition(review.userInfo(workspace: "w")["direct"] == nil && review.content(workspace: "w").body == "short")
+        }
+        precondition(notice(sent, actions: "decide").category == PushCategory.decide, "no digest, no grant")
+    }
+
+    static func testResponsesActOnlyAsAllowed() {
+        let info = ["grant": grant, "digest": digest]
+        func step(_ action: String, _ info: [String: String], text: String? = nil, unlocked: Bool = true) -> PushStep {
+            PushStep.of(action: action, info: info, text: text, unlocked: unlocked, tap: "tap", newID: { "id-1" })
+        }
+        precondition(step(PushCategory.approveAction, info) == .open, "Approve needs direct")
+        let direct = info.merging(["direct": "1"]) { $1 }
+        precondition(step(PushCategory.approveAction, direct) == .decide(grant: grant, digest: digest, approve: true))
+        precondition(step(PushCategory.approveAction, direct, unlocked: false) == .open)
+        precondition(step(PushCategory.rejectAction, info) == .decide(grant: grant, digest: digest, approve: false))
+        precondition(step(PushCategory.rejectAction, [:]) == .open)
+        precondition(step(PushCategory.reviewAction, direct) == .open)
+        precondition(step(PushCategory.replyAction, info, text: " ok ") == .reply(grant: grant, text: "ok", id: "id-1"))
+        precondition(step(PushCategory.replyAction, [:], text: "ok") == .compose("ok"))
+        precondition(step(PushCategory.replyAction, info, text: "  ") == .ignore)
+        let unsent = PushFollowUp.unsent(info: ["notice": "n", "path": "/x", "workspace": "w", "direct": "1"],
+                                         grant: grant, text: "ok", id: "id-1")
+        precondition(unsent.title == PushFollowUp.notSent && unsent.userInfo["direct"] == nil)
+        precondition(step("tap", unsent.userInfo as! [String: String]) == .retryReply(grant: grant, text: "ok", id: "id-1"))
+        precondition(step("tap", direct) == .open)
+    }
+
+    /// A client whose hz gives these answers in turn (the last one again), keeping what was sent.
+    static func client(_ answers: [(Int, String)?], seen: Seen) -> DeviceActionClient {
+        let signer = DeviceActionSigner(device: "device", signing: .init())
+        return DeviceActionClient(origin: URL(string: "https://a.example")!, signer: signer) { request in
+            let index = seen.add(request)
+            guard let (code, body) = answers[min(index, answers.count - 1)] else { throw URLError(.timedOut) }
+            return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: nil, headerFields: nil)!)
+        }!
+    }
+
+    final class Seen: @unchecked Sendable {
+        private let lock = NSLock()
+        private var requests: [URLRequest] = []
+        func add(_ request: URLRequest) -> Int {
+            lock.withLock { requests.append(request); return requests.count - 1 }
+        }
+        var all: [URLRequest] { lock.withLock { requests } }
+    }
+
+    static func testAReplyIsRetriedWithTheSameIdAndSucceedsOnlyWhenHzSaysSo() async {
+        let seen = Seen()
+        let hz = client([nil, (503, "{}"), (200, #"{"status":"sent"}"#)], seen: seen)
+        let sent = await hz.reply(grant: grant, text: "ok", id: "id-1", pause: .zero)
+        precondition(sent == .sent && seen.all.count == 3)
+        precondition(Set(seen.all.map { $0.httpBody! }).count == 1, "same id and text")
+        precondition(Set(seen.all.map { $0.value(forHTTPHeaderField: "Heinzel-Nonce")! }).count == 3)
+        let first = seen.all[0]
+        precondition(first.url!.absoluteString == "https://a.example/api/_web/device-action/reply")
+        precondition(first.value(forHTTPHeaderField: "Authorization") == nil)
+        let message = DeviceActionSigner.canonical(
+            device: "device", method: "POST", path: "/api/_web/device-action/reply",
+            timestamp: Int(first.value(forHTTPHeaderField: "Heinzel-Timestamp")!)!,
+            nonce: first.value(forHTTPHeaderField: "Heinzel-Nonce")!, body: first.httpBody!)
+        precondition(hz.signer.signing.publicKey.isValidSignature(
+            Data(base64URL: first.value(forHTTPHeaderField: "Heinzel-Signature")!)!, for: message))
+        for code in [400, 403, 409] {
+            let once = Seen()
+            let refused = await client([(code, "{}")], seen: once).reply(grant: grant, text: "ok", id: "i", pause: .zero)
+            precondition(refused == .refused && once.all.count == 1)
+        }
+        let silent = await client([(200, "{}")], seen: Seen()).reply(grant: grant, text: "ok", id: "i", window: 0)
+        precondition(silent == .unconfirmed)
+        let over = Seen()
+        let long = await client([nil], seen: over).reply(grant: grant, text: String(repeating: "x", count: 4001), id: "i")
+        precondition(long == .refused && over.all.isEmpty)
+        precondition(DeviceActionClient(origin: URL(string: "http://a.example")!, signer: hz.signer) == nil)
+    }
+
+    static func testADecisionIsNeverShownAsDoneUnlessHzSaysSo() async {
+        func decide(_ answer: (Int, String)?, approve: Bool = true) async -> NoticeDecisionOutcome {
+            let seen = Seen()
+            let outcome = await client([answer], seen: seen).decide(grant: grant, digest: digest, approve: approve)
+            precondition(seen.all.count == 1, "a grant is spent by its first use")
+            return outcome
+        }
+        let approved = await decide((200, #"{"status":"approved","text":"Approved: Pay"}"#))
+        precondition(approved == .done("Approved: Pay"))
+        let rejected = await decide((200, #"{"status":"rejected"}"#), approve: false)
+        precondition(rejected == .done("Rejected"))
+        let changed = await decide((409, #"{"status":"refused"}"#))
+        precondition(changed == .failed("This changed. Open Heinzel to review."))
+        for answer in [(200, #"{"status":"rejected"}"#), (200, "{}"), (403, "{}"), (503, "{}"), (400, "{}")] {
+            if case .done = await decide(answer) { preconditionFailure(answer.1) }
+        }
+        if case .done = await decide(nil) { preconditionFailure("unreachable") }
+    }
+
+    static func main() async {
+        testTheGrantChoosesTheCategory()
+        testResponsesActOnlyAsAllowed()
+        await testAReplyIsRetriedWithTheSameIdAndSucceedsOnlyWhenHzSaysSo()
+        await testADecisionIsNeverShownAsDoneUnlessHzSaysSo()
         testIdentitiesAreBoundToTheirWorkspace()
+        testAKeyWithoutPushCarriesNoPushFieldAndNoNoticeScope()
         testAReplyReachesOnlyTheWorkspaceItAnswers()
         testThePythonSealedFixtureOpens()
         testMalformedPayloadsAreRefused()
@@ -119,6 +257,39 @@ struct PushPayloadTests {
         testDraftsOfferDecideAndOthersNothing()
         testReplyBecomesTheComposeEnvelope()
         testChatSlugMatchesThePage()
+        testACountdownStepRingsOnlyWhenNothingElseDoes()
         print("push payload probe passed")
+    }
+
+    final class Claims: CountdownClaimStore, @unchecked Sendable {
+        var held: [String: String] = [:]
+        func add(_ key: String, _ value: String) -> Bool {
+            guard held[key] == nil else { return false }
+            held[key] = value
+            return true
+        }
+        func value(_ key: String) -> String? { held[key] }
+        func set(_ key: String, _ value: String) { held[key] = value }
+        func remove(_ key: String) { held[key] = nil }
+        func keys() -> [String] { Array(held.keys) }
+    }
+
+    static func testACountdownStepRingsOnlyWhenNothingElseDoes() {
+        let now = Date()
+        let at = Int(now.timeIntervalSince1970)
+        let wire = """
+        {"v":1,"type":"notice","at":\(at),"id":"countdown-a1--5","kind":"calendar","title":"Mina","body":"Now.",\
+        "route":"/","actions":[],"countdown":{"object":"a1","offset":-5,"due":\(at),"sound":"standard"}}
+        """
+        guard case .notice(let notice)? = try? PushPayload.decode(Data(wire.utf8), now: now),
+              let step = notice.countdown else { preconditionFailure("a countdown step decodes") }
+        precondition(step.identifier == "heinzel.attention.a1.-5")
+        let claims = Claims()
+        let first = notice.content(workspace: "local")
+        step.apply(to: first, claims: claims, now: now)
+        precondition(first.sound != nil && first.body == "Now.")
+        let again = notice.content(workspace: "local", sound: .default)
+        step.apply(to: again, claims: claims, now: now)
+        precondition(again.sound == nil && again.interruptionLevel == .passive)
     }
 }

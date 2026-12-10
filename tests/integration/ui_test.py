@@ -130,14 +130,29 @@ def test_explicit_serve_never_attaches_to_an_existing_service(make_kernel, monke
     assert calls[0]["port"] == 0
 
 
-@pytest.mark.parametrize("arguments", [["ui", "--port", "0", "--no-browser"], ["ui", "--browser"]])
-def test_published_updater_vectors_keep_foreground_socket_handoff(make_kernel, monkeypatch, arguments):
+@pytest.mark.parametrize("arguments", [["ui", "--port", "0", "--no-browser"], ["ui", "--no-browser", "--port", "0"]])
+def test_the_plugin_tools_capture_vector_keeps_foreground_serving(make_kernel, monkeypatch, arguments):
+    """heinzel-plugin-tools' screenshot capture starts the app with `hz ui --no-browser --port 0`."""
     calls = []
-    monkeypatch.setenv("HEINZEL_UI_RESUME", "fixture-inherited-socket")
     monkeypatch.setattr(web, "serve", lambda *_args, **kwargs: calls.append(kwargs))
     result = CliRunner().invoke(build(make_kernel(builtins=True)), arguments)
     assert result.exit_code == 0, result.output
     assert len(calls) == 1
+    assert calls[0]["port"] == 0
+
+
+def test_the_foreground_flags_never_combine_with_a_subcommand(make_kernel, monkeypatch):
+    monkeypatch.setattr(web, "serve", lambda *_args, **_kwargs: pytest.fail("Must not serve"))
+    result = CliRunner().invoke(build(make_kernel(builtins=True)), ["ui", "--port", "0", "attach"])
+    assert result.exit_code != 0
+
+
+def test_supervised_is_no_flag_of_bare_ui(make_kernel, monkeypatch):
+    monkeypatch.setattr(web, "serve", lambda *_args, **_kwargs: pytest.fail("Must not serve"))
+    result = CliRunner().invoke(
+        build(make_kernel(builtins=True)), ["ui", "--no-browser", "--port", "0", "--supervised", "0" * 32]
+    )
+    assert result.exit_code != 0
 
 
 def test_bare_ui_stays_inert_even_with_a_resume_environment(make_kernel, monkeypatch):

@@ -32,12 +32,58 @@ The Swift shell uses the same title-bar layout and Browser panel as Electron. Th
 
 Add **Workspace**, **Active Heinzels**, **Heinzel Status**, **Heinzel Picker**, or **Heinzel Roster** from the **Heinzelmännchen** entry in the widget gallery. Edit the Status widget to pin a Heinzel. Its status always includes the snapshot age; open asks and future scheduled wakes appear only while the snapshot is fresh. Launcher widgets name the action rather than repeating app branding. Tap a roster entry to open its chat. Activity and roster widgets put Heinzels needing attention first, show the snapshot age, and label expired statuses as last known. Tap a row to open its chat and refresh through the app. On the iPhone and iPad Lock Screen, add **Workspace** or **Connection Help**. In Shortcuts, use **Open Workspace**, **Open Connection Help**, or **Ask Heinzel**, including with the Action Button on supported iPhones. **Ask Heinzel** opens Write a Prompt, where you choose a Heinzel, enter your question, and tap **Send Prompt**.
 
-On Mac, the Heinzel in the menu bar opens a panel with a quick entry, the calendar and your Heinzels. Type into **What can I help you with?** and press Return to send it to the Heinzel shown beside it: the last one you sent to from this Mac, otherwise the most recently approved one. Choose another from its menu. Shift-Return adds a line and Escape closes the panel. **Sent** appears once the Heinzel's inbox has your message; **Open chat** shows the reply. The calendar is the same pane as the footer calendar and needs the workspace on Heinzel 0.9.59 or later. While the menu bar item is on, closing the window keeps Heinzel running without a Dock icon. Turn the item off under **Heinzelmännchen → Show in Menu Bar** or in the panel's **Menu bar settings**, which also set the global shortcut that opens the panel (⌥Space by default; you can change it or turn it off).
+**Live Activities** (iPhone and iPad, [ADR 0182](../docs/adr/0182-live-activities-show-the-next-meeting-and-a-heinzel-at-work-sealed.md)) are dark behind the feature `live_activities`: the views exist, and no release build starts one. To see them from a Debug build, launch it with `-HeinzelDemoActivity meeting` or `work`; add `-HeinzelDemoPhase now`, `generic`, `done`, `waiting` or `end` for another state, and `-HeinzelDemoStartIn 60` to schedule the start on iOS 26 or newer.
 
-On Mac, the app starts and signs in to its local workspace automatically. To open a remote workspace, choose **Heinzelmännchen → Workspaces…** or open the profile menu and select **Workspaces…** below Settings, then select the workspace. The activity widgets show the local workspace while the app is running. Shared widget data requires an app and extension signed by the same Apple Developer team. For a signed local package, run `HEINZEL_MAC_SIGNING_TEAM=TEAM_ID apple/scripts/package-macos VERSION`. The teamless package supports the workspace and help launchers.
+On Mac, the Heinzel in the menu bar has a large window and a short menu.
+
+**Click the icon** for the window: 1000 pt wide with three columns on a normal screen. At the left, **Chat with** names the Heinzel your message goes to (its portrait, name and state; click to choose another, or click a row of the list below), then the message field (Return sends, Shift-Return adds a line, Escape closes), **Needs you** and the Heinzels. A check-in schedule a Heinzel proposes, and a countdown message waiting for your approval, show under **Needs you** with Approve and Not now; a question a Heinzel asks stays in its chat. In the middle, the meeting now or next and the one after it (room and place first, a big Join, who accepted, "Open in Google Calendar"), and your day or week. At the right, one section for each plugin widget that offers one (the world clock, the weather). The middle and right columns are one page of the workspace in one web view, so they need the workspace on Heinzel 0.9.73 or later (an older one shows its calendar pane). Under 1040 pt of screen width, or with no plugin section on, the window has two columns (760 pt); under 800 pt it has one (440 pt). It is one solid surface in the Mac's light or dark appearance. While the countdown window is put away, a row under the header shows its time and **Show countdown window**.
+
+| Key | Does |
+| --- | --- |
+| ⌘O, or a click on the Heinzel at the top left | Open Heinzel (the main window) |
+| ⌘G | Open the shown day or week in Google Calendar |
+| ⌘, | Settings |
+| Return, Shift-Return, Escape | Send, new line, close |
+
+**Right-click the icon** (also Control-click or a two-finger tap) for the menu: Open Heinzel with the state of the workspace, the workspaces, Add or remove workspaces…, Settings… and Quit Heinzel. If a right click does nothing on some macOS version, Settings is also in the window's header.
+
+**Settings** (one window; ⌘, or the menu or the Dock menu) holds the icon in the menu bar, the time beside the icon, the order and switches of the window's sections (drag a row, or use Move Up and Move Down), the global shortcut that opens the window (⌥Space by default; you can change it or turn it off), starting Heinzel at login, and **Open Workspace Settings…** for the workspace's own settings. It works while the workspace is offline. While the menu bar item is on, closing the window keeps Heinzel running without a Dock icon.
+
+**Getting a hidden icon back.** Hiding the icon asks first; Heinzel then shows in the Dock. Right-click Heinzel in the Dock and choose **Show Icon in Menu Bar**, or open Settings (⌘,) and switch it on, or choose Heinzelmännchen > **Show Icon in Menu Bar**. Starting Heinzel from Finder with the icon hidden opens Settings once with the switch marked. From Terminal:
+
+```sh
+defaults write team.heinzel.apple showMenuBarStatusItem -bool true
+```
+
+If the running app does not pick that up at once, open Heinzel again.
+
+**The window's calendar and widgets column** is never left blank. If the page says it is ready but draws nothing, does not answer, or its web process ends, Heinzel loads it again once. After that the column shows the reason, with **Try again** and **Open Heinzel**. Every step is in the system log: the phases, the address without its token, load errors and HTTP status, process ends, and the column's size next to the page's content height. To send them:
+
+```sh
+log show --last 2h --style compact --predicate 'subsystem == "team.heinzel.apple" AND category == "menubar-page"'
+```
+
+On Mac, the app starts and signs in to its local workspace automatically. When the local workspace is not running, is older than the app, or the installer still holds it, the app starts or restarts it itself (`hz ui attach`, then `hz ui restart` for a stale or unresponsive one), shows each attempt and the wait before the next on the start screen, and after 8 attempts names the exact cause. It never needs `hz app install --restart`. To open a remote workspace, choose **Heinzelmännchen → Workspaces…** or open the profile menu and select **Workspaces…** below Settings, then select the workspace. The activity widgets show the local workspace while the app is running. Shared widget data requires an app and extension signed by the same Apple Developer team. For a signed local package, run `HEINZEL_MAC_SIGNING_TEAM=TEAM_ID apple/scripts/package-macos VERSION`. The teamless package supports the workspace and help launchers.
 
 For an iCloud-enabled Mac development package, also set `HEINZEL_ICLOUD_SIGN_IN=YES`, `HEINZEL_MAC_PROFILE` to the installed app profile specifier, and `HEINZEL_MAC_WIDGET_PROFILE` to the separate installed widget profile specifier. The build uses an Apple Development signing identity and requires profiles for the target Mac and corresponding bundle identifiers. Before promoting the package, the script checks both extracted products against
 their signing team, profile, certificate, bundle identifier and required entitlements.
+
+### Heinzel Dev: build, install and launch in one command
+
+`make mac-dev` builds the Mac app in Debug, installs it as `~/Applications/Heinzel Dev.app` beside the released app, quits the previous dev instance and launches the new one. It runs no tests. The derived data is kept per checkout under `~/Library/Caches/heinzel-mac-dev`, so the next build compiles only what changed.
+
+```sh
+make mac-dev                                  # this checkout, showing this Mac's installed hz
+make mac-dev WORKTREE=../another-checkout     # build another checkout; nothing is written into it
+make mac-dev BACKEND=dev                      # the checkout's own `hz ui serve`, in its own HOME, on port 8757
+make mac-dev WEB=vite                         # pages from the checkout's Vite dev server: web changes hot-reload
+apple/scripts/mac-dev status                  # what is installed and running
+apple/scripts/mac-dev stop                    # quit the dev app and end the dev hz and Vite it started
+```
+
+Heinzel Dev has its own bundle identifier, `team.heinzel.apple.dev`, so its settings, web data and privacy grants are separate from the released app's, and a blue Heinzel in the menu bar. It is signed with this Mac's Apple Development certificate when the keychain has one, and ad hoc otherwise; the last line of the output says which. It has no widgets, Share or notification extension, no push, no iCloud sign-in and no `heinzel://` links, and its global shortcut starts switched off. It shares the sound albums and prompt drafts in `~/Library/Application Support` with the released app. macOS asks once whether Heinzel Dev may find devices on the local network; the local workspace works either way.
+
+The dev app never runs the installed `hz`. It runs a stand-in inside its bundle that answers only `ui attach`: with the default `BACKEND=live` the stand-in reads `hz ui status` and `hz ui open --no-browser`, so it never installs, starts, restarts or updates the installed service; with `BACKEND=dev` it names the checkout's own server, which needs `uv sync` and `make web-build` in that checkout. When the backend is not ready the start screen says so instead of starting it.
 
 ### Managed Mac release signing
 
@@ -66,6 +112,80 @@ iCloud-capable Mac app adds `com.apple.developer.aps-environment` and the push g
 the Mac verifiers require both. Nothing is pushed until the workspace switches on `push_notices` and the relay is live.
 Create the App IDs, the Push capability and the App Store profiles with `scripts/apple_push_profiles.py`, then refresh
 the Developer ID profiles with `scripts/apple_devid_profiles.py`.
+
+### Share extension provisioning (Send to Heinzel)
+
+`scripts/apple_push_profiles.py OUT --only team.heinzel.apple.share` registers the App ID, switches App Groups on and
+makes its App Store profile; `scripts/apple_devid_profiles.py OUT --only team.heinzel.apple.share` makes its Developer
+ID profile. Assigning `group.team.heinzel.apple.activity` to the App ID is manual (developer account). The secrets are
+`HEINZEL_IOS_SHARE_PROFILE_B64` and `HEINZEL_MAC_SHARE_PROFILE_B64`.
+
+The target `HeinzelShare` (`apple/Share`) takes one link or text; files, PDFs and images are refused. Debug builds
+embed it. Signed Release builds leave it out while `apple/distribution/ShareExtension.xcconfig` says
+`HEINZEL_SHARE_IN_RELEASE = NO`: it is then neither signed nor embedded, and the verifiers don't ask for it. To ship it:
+
+1. Assign the app group to the App ID in the developer account.
+2. Regenerate both share profiles with the two scripts above and store the two secrets.
+3. Pass `HEINZEL_MAC_SHARE_PROFILE_B64` to the Mac signer: `release-tag.yml`, `publish.yml` and the named list in
+   `tests/unit/macos_signer_admission_test.py` (the packaging scripts already take it; iOS passes its secret already).
+4. Set `HEINZEL_SHARE_IN_RELEASE = YES` in that file.
+
+With YES the verifiers require the extension (`Share/Info.plist`, `Share/Share.entitlements`, embedded without a
+platform filter; on Mac `Share/MacShareCloud.entitlements`, sandboxed with network client access). The Mac Services
+entry is in `App/Info.plist` regardless of the switch; it refuses while the workspace's hz has `share_to_heinzel` off.
+
+### Meeting countdown (preview, `attention_countdown`)
+
+Off by default. Switch it on in Settings under the feature flags (`[hz] features`), like every preview feature; hz
+reads it afresh, so no restart is needed. A calendar must be connected.
+
+- **Mac:** the window and the menu bar time need the local or selected workspace open in the app. The app asks hz,
+  without a credential, whether the feature is on (404 off, 401 on). Only then the paired page issues the widget
+  read credential, which the app keeps in memory.
+- **iPhone:** the countdown is read with the widgets' credential (a signed build and an https workspace), on
+  foreground, on each poll, on leaving the app and on a background push. Without a relay it can lag until the app
+  runs.
+- **Buttons** are signed with the device's action key (ADR 0181). With `attention_countdown` on, a paired page asks
+  the app for the key alone (bridge action `key`) and registers it with its paired device token: no push build,
+  `push_notices`, notification permission, APNs token or **Push to this device** is needed, and nothing goes to the
+  push relay. The key carries only the countdown scope (`attention`, and `share.send` while sharing is on), never a
+  notice scope. It ends with the paired device, after 30 days unused, or when the feature is switched off. It
+  needs the build's push keychain group; a build without it shows the countdown but cannot answer it. The Mac window
+  works out before any click whether it can answer. While the page has not registered the key yet it says
+  "Getting ready to answer…"; if the key is still missing after a few seconds, or hz refuses it (401 or 403), one
+  line and a **Reload workspace** button replace the buttons. A build without the push keychain group says so and
+  has no button. Choices that only affect this Mac work at once without a key and stay in effect for that countdown: the sound icon (it appears only where
+  this Mac sounds, before a meeting, or where a key lets hz silence the iPhone; without a key the line says
+  "Muted on this Mac only."), Meeting ended, Hide for now and Hide for this meeting. hz is told too where a key
+  exists. Choices that need hz (running late, can't attend, stay longer, send) stay blocked until it can answer.
+- **Wording:** the window's first line leaves out what the second line names ("5 minutes left here." above
+  "Next: Test 2 · 14:30"); the notification, push and the small done pill keep the full sentence. The small line
+  under the buttons goes after 8 seconds or when the countdown changes. In a meeting with a next one, the first
+  late minute moves the window to the middle of the screen and rings once on this Mac (not when muted, quiet,
+  skipped, done, in a call or with the Mac locked); the iPhone keeps its tap.
+- **Mac window, size and place:** the Heinzel grows with the minutes. Quiet, going and the done pill show the bust (22
+  pt). 5 minutes before: the full body, small (56 pt, grown window). 2 minutes: bigger (96 pt, at the top, hand
+  raised). From 1 minute before, in the middle of the screen in free and meet-follow modes (180 pt, the body above the
+  timer and text, wiggling and hopping unless Reduce Motion is on; worried from the time on). A meeting with nothing
+  after it stays at the top with a 120 pt body and no worried face.
+- **Whose Heinzel:** the person's own personal Heinzel as styled in Settings. The drawing is the web app's
+  (`HeinzelArtwork.js`, made into the app by the build, drawn with JavaScriptCore and the system's SVG reader and kept
+  as bitmaps). Name and look come from hz's widget snapshot (version 2) with the credential the countdown already
+  holds: the Heinzel named like the countdown's speaker, else the first one created. Read once per countdown and every
+  5 minutes. Without a look, an old hz or a failed read: the default look and hz's speaker name; without the script:
+  the small drawn head. A hat or shirt left on "theme default" is drawn in the default colours.
+- Running late, Can't attend and Stay longer before a next meeting first show a draft; only Send or Decline under
+  its exact text approves it. hz offers them only while the connected mail (message) or calendar (decline) serves
+  writes. "Sent" and "declined" are taken from hz's answer alone; if it failed, the draft stays.
+
+- **Pushed steps:** with `push_notices`, `[system.notify] push` and this iPhone's **Push to this device** also on,
+  the computer whose hz holds the calendar pushes the same steps (background service, never early, nothing for muted,
+  skipped, quiet or finished countdowns, at most 20 an hour). The scheduled notification and the push claim each step in
+  the shared Keychain; the extension shows a step already claimed, or one more than 90 seconds late, without sound, so
+  it rings once. Such a silent entry stays in Notification Center beside the scheduled one.
+
+Its probes are `tests/AttentionStateTests.swift` and `tests/CountdownPanelTests.swift`, run with the flag check by
+`tests/integration/apple_attention_test.py`.
 
 In the local macOS workspace, system audio uses a private Core Audio tap and macOS audio recording permission. On iOS/iPadOS 27 or later, it uses the system ScreenCaptureKit picker where available. iOS Simulator builds omit system audio because their SDK does not expose ScreenCaptureKit. The microphone uses WebKit’s permission prompt in the workspace.
 

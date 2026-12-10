@@ -234,6 +234,8 @@ class UpdateHeads(UpdateCore):
     def _daemon_head(self, result: UpdateResult, ran: str | None, *, daemon: bool) -> HeadRefresh:
         """The daemon after the update: restarted into it, already running it, or still on older code."""
         target = result.after
+        if daemon and (loaded := self._load_unloaded(target, ran)) is not None:
+            return loaded
         if ran is None and not result.updated:
             return HeadRefresh(head="daemon", status="not-installed", detail="No daemon is running.")
         if not result.updated and ran == target:
@@ -246,6 +248,50 @@ class UpdateHeads(UpdateCore):
             return failed
         head = self._handed_over(target)
         return head.model_copy(update={"before": ran, "restarted": head.status == "verified"})
+
+    def _load_unloaded(self, target: str, ran: str | None) -> HeadRefresh | None:
+        """An installed daemon its service manager does not run is loaded by the new hz, then observed; else None.
+
+        A handover asks only a running daemon, so an installed one launchd or systemd lost stayed on its old code.
+        """
+        if self._daemon is None:
+            return None
+        try:
+            status = self._daemon.status()
+        except Exception:  # noqa: BLE001 - an unreadable status claims nothing and loads nothing
+            return None
+        if not status.installed or getattr(status, "loaded", True):
+            return None
+        code, said = self._daemon_restart()
+        log_event(log, "update.daemon_load", version=target, exit_code=code)
+        if code:
+            reason = said.splitlines()[-1][:REASON_LENGTH] if said else f"exit {code}"
+            return HeadRefresh(
+                head="daemon",
+                status="failed",
+                before=ran,
+                restarted=False,
+                detail=f"not loaded, and loading it failed: {reason}",
+            )
+        deadline = self._clock() + DAEMON_SECONDS
+        while (version := self._daemon_version()) != target and self._clock() < deadline:
+            self._sleep(DAEMON_POLL_SECONDS)
+        if version == target:
+            return HeadRefresh(
+                head="daemon",
+                status="verified",
+                version=target,
+                before=ran,
+                restarted=True,
+                detail="Loaded again; it runs it.",
+            )
+        return HeadRefresh(
+            head="daemon",
+            status="pending",
+            before=ran,
+            restarted=True,
+            detail="Loaded again; its first check reports the version it runs (`hz system daemon status`).",
+        )
 
     @staticmethod
     def _still_runs(ran: str | None) -> HeadRefresh:

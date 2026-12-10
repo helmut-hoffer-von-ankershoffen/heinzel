@@ -1,6 +1,8 @@
-"""Push provisioning (ADR 0176) against a fake App Store Connect API; nothing reaches Apple."""
+"""App ID and App Store profile provisioning (ADR 0176) against a fake App Store Connect API; nothing reaches Apple."""
 
+import base64
 import importlib.util
+import plistlib
 import stat
 from datetime import UTC, datetime
 from pathlib import Path
@@ -18,16 +20,34 @@ NOW = datetime(2026, 11, 28, 20, 0, tzinfo=UTC)
 VALID = "2030-01-01T00:00:00.000+00:00"
 
 
+def share_profile(groups):
+    body = plistlib.dumps({"Entitlements": {"com.apple.security.application-groups": groups}})
+    return base64.b64encode(b"signed envelope" + body + b"trailer").decode()
+
+
 class FakeAPI:
     """Bundle ids, capabilities, certificates and profiles as App Store Connect answers them."""
 
-    def __init__(self, *, notifications=False, push=False, certificates=None, out=None, refuse_create=False):
+    def __init__(  # noqa: PLR0913 - one switch per account state
+        self,
+        *,
+        notifications=False,
+        push=False,
+        certificates=None,
+        out=None,
+        refuse_create=False,
+        groups=None,
+        share=False,
+    ):
         self.calls = []
         self.out = out
         self.refuse_create = refuse_create
         self.bundles = {"team.heinzel.apple": "B-APP"}
+        self.groups = [subject.APP_GROUP] if groups is None else groups
         if notifications:
             self.bundles["team.heinzel.apple.notifications"] = "B-NOT"
+        if share:
+            self.bundles[subject.SHARE] = "B-SHA"
         self.capabilities = {"B-APP": [{"attributes": {"capabilityType": "APP_GROUPS"}}]}
         if push:
             self.capabilities["B-APP"].append({"attributes": {"capabilityType": "PUSH_NOTIFICATIONS"}})
@@ -44,6 +64,7 @@ class FakeAPI:
                 {"id": "P-HAND", "attributes": {"name": "Made by hand", "profileType": "IOS_APP_STORE"}},
             ],
             "B-NOT": [],
+            "B-SHA": [],
         }
 
     def __call__(self, method, path, body):  # noqa: C901, PLR0911 - one answer per endpoint, as Apple gives them
@@ -58,8 +79,9 @@ class FakeAPI:
         if method == "POST" and path == "/v1/bundleIds":
             attributes = body["data"]["attributes"]
             assert attributes["platform"] == "IOS"
-            self.bundles[attributes["identifier"]] = "B-NOT"
-            return {"data": {"id": "B-NOT"}}
+            created = {subject.NOTIFICATIONS: "B-NOT", subject.SHARE: "B-SHA"}[attributes["identifier"]]
+            self.bundles[attributes["identifier"]] = created
+            return {"data": {"id": created}}
         if method == "GET" and path.endswith("/bundleIdCapabilities"):
             return {"data": self.capabilities.get(path.split("/")[3], [])}
         if method == "POST" and path == "/v1/bundleIdCapabilities":
@@ -78,7 +100,8 @@ class FakeAPI:
                 assert any(
                     c["attributes"]["capabilityType"] == "PUSH_NOTIFICATIONS" for c in self.capabilities["B-APP"]
                 )
-            return {"data": {"id": f"NEW-{bundle}", "attributes": {"profileContent": f"Q09OVEVOVC0{bundle}"}}}
+            content = share_profile(self.groups) if bundle == "B-SHA" else f"Q09OVEVOVC0{bundle}"
+            return {"data": {"id": f"NEW-{bundle}", "attributes": {"profileContent": content}}}
         if method == "DELETE":
             if self.out is not None:
                 # The replacement is written before the old profile goes.
@@ -95,6 +118,7 @@ def test_registers_the_extension_enables_push_and_makes_both_profiles(tmp_path):
     assert lines == [
         f"HEINZEL_IOS_PROFILE_B64={app}",
         f"HEINZEL_IOS_NOTIFICATIONS_PROFILE_B64={service}",
+        f"HEINZEL_IOS_SHARE_PROFILE_B64={tmp_path / 'out/team.heinzel.apple.share.mobileprovision.b64'}",
         "Push was enabled now: refresh the Developer ID profiles with scripts/apple_devid_profiles.py.",
     ]
     assert app.read_text() == "Q09OVEVOVC0B-APP"
@@ -102,16 +126,21 @@ def test_registers_the_extension_enables_push_and_makes_both_profiles(tmp_path):
         assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert stat.S_IMODE((tmp_path / "out").stat().st_mode) == 0o700
     posted = [body["data"]["attributes"]["name"] for method, path, body in api.calls if path == "/v1/profiles"]
-    assert posted == ["Heinzel iOS App Store Mini", "Heinzel iOS Notifications App Store Mini"]
+    assert posted == [
+        "Heinzel iOS App Store Mini",
+        "Heinzel iOS Notifications App Store Mini",
+        "Heinzel iOS Share App Store Mini",
+    ]
     deleted = [path for method, path, _ in api.calls if method == "DELETE"]
     assert deleted == ["/v1/profiles/P-OLD"], "only the same-named App Store profile is replaced"
     assert all("Q09OVEVOVC0" not in line for line in lines)
 
 
 def test_is_idempotent_when_everything_exists(tmp_path):
-    api = FakeAPI(notifications=True, push=True)
+    api = FakeAPI(notifications=True, push=True, share=True)
+    api.capabilities["B-SHA"] = [{"attributes": {"capabilityType": "APP_GROUPS"}}]
     lines = subject.run(api, tmp_path / "out", now=NOW)
-    assert len(lines) == 2
+    assert len(lines) == 3
     assert not [call for call in api.calls if call[1] in {"/v1/bundleIds", "/v1/bundleIdCapabilities"}]
 
 
@@ -159,3 +188,26 @@ def test_a_refused_replacement_keeps_the_old_profile(tmp_path):
     with pytest.raises(subject.ProfileError, match="409"):
         subject.run(api, tmp_path / "out", now=NOW)
     assert not [path for method, path, _ in api.calls if method == "DELETE"]
+
+
+def test_only_the_share_extension_leaves_the_other_app_ids_and_profiles_alone(tmp_path):
+    api = FakeAPI()
+    lines = subject.run(api, tmp_path / "out", now=NOW, only=subject.SHARE)
+    assert [line.split("=")[0] for line in lines] == ["HEINZEL_IOS_SHARE_PROFILE_B64"]
+    changes = [(method, path, body) for method, path, body in api.calls if method != "GET"]
+    assert [path for _, path, _ in changes] == ["/v1/bundleIds", "/v1/bundleIdCapabilities", "/v1/profiles"]
+    assert changes[0][2]["data"]["attributes"]["identifier"] == "team.heinzel.apple.share"
+    assert changes[1][2]["data"]["attributes"] == {"capabilityType": "APP_GROUPS"}
+
+
+@pytest.mark.parametrize("groups", [[], ["group.other"]])
+def test_a_share_profile_without_the_app_group_is_removed_and_refused(tmp_path, groups):
+    api = FakeAPI(groups=groups)
+    with pytest.raises(subject.ProfileError, match="assign that App Group"):
+        subject.run(api, tmp_path / "out", now=NOW, only=subject.SHARE)
+    assert [path for method, path, _ in api.calls if method == "DELETE"] == ["/v1/profiles/NEW-B-SHA"]
+    assert not list((tmp_path / "out").iterdir())
+
+
+def test_unreadable_profile_content_authorizes_no_group():
+    assert subject.app_groups("not base64!") == []

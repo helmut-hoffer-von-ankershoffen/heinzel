@@ -37,7 +37,11 @@ def probe_github(url: str, runner: ProcessRunner = SYSTEM_RUNNER) -> str | None:
     """Why the github.com repository at `url` can't be read; None when it can. Other hosts are not asked."""
     if urlsplit(url).hostname != "github.com":
         return None
-    environment = git_credentials(subprocess_environment()) | {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
+    # The runner takes a complete environment: git needs HOME (its config, ssh keys) and PATH (git, gh, ssh).
+    inherited = subprocess_environment()
+    # An inherited askpass helper could open a GUI prompt; empty values turn every prompt off.
+    quiet = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "GIT_ASKPASS": "", "SSH_ASKPASS": ""}
+    environment = inherited | git_credentials(inherited) | quiet
     environment.setdefault("GIT_SSH_COMMAND", "ssh -oBatchMode=yes")
     try:
         result = runner.run(["git", "ls-remote", "--quiet", url, "HEAD"], timeout=PROBE_SECONDS, env=environment)

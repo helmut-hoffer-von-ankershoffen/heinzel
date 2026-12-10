@@ -2,7 +2,7 @@
 
 A soundscape is data a plugin offers with `module.soundscape(...)`: licensed audio files the web app mixes live, each
 layer following a signal such as the part of the day, a stream in the official player of an allowed host, or ordered
-tracks on an allowed media host (ADR 0166, dark behind `native_audio`).
+tracks on an allowed media host (ADR 0166).
 Installed plugins own the soundscape content. Sound is off until the person picks a soundscape and presses Play;
 `hz system sound use <name>` picks one, `off` is none.
 """

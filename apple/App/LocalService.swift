@@ -16,6 +16,12 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
     // Keep only the owned loopback session in memory when the client leaves its workspace.
     @Published private(set) var localSession: Endpoint?
     private var pending: Task<Endpoint, Error>?
+    /// What the person sees while the workspace starts or restarts, and why it gave up.
+    @Published private(set) var startState = WorkspaceStartState.idle
+    var startPolicy = WorkspaceStartPolicy.standard
+    var startWait: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    /// The version this app was built with; a running service older than it is restarted.
+    var expectedBackendVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
 
     func runningBackend() async -> Endpoint.Lifecycle? {
         guard let localSession else { return nil }
@@ -59,6 +65,8 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
 
     /// The exact arguments: the app only ever attaches. Tests check that `serve` never appears.
     static let attachArguments = ["ui", "attach"]
+    /// The supported restart of the owned service; never `serve`.
+    static let restartArguments = ["ui", "restart"]
 
     /// Attach, or wait for the attach already running (a re-attach and the person's click share one).
     func start(monitoring: Bool = true) async throws -> Endpoint {
@@ -71,7 +79,7 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
                     return localSession
                 }
                 // Explicit reattachment obtains a verified native token when only the tab is signed in.
-                let endpoint = try await attach()
+                let endpoint = try await startWorkspace()
                 localSession = endpoint
                 pageAuthenticatedSession = nil
                 return endpoint
@@ -85,29 +93,120 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
         return endpoint
     }
 
-    private func attach() async throws -> Endpoint {
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        let executable: String
-        if Bundle.main.object(forInfoDictionaryKey: "HeinzelManagedInstall") as? String == "YES" {
-            let binding = try installation ?? ManagedInstallation(home: home)
-            executable = binding.executable
-            installation = binding
-        } else {
-            executable = try developmentCLI(home: home)
-        }
+    /// Attach until the workspace is ready: start it when it is not running, restart it when it is stale or
+    /// unresponsive, wait out an installer, and say what is happening (`startState`) and why it gave up.
+    private func startWorkspace() async throws -> Endpoint {
+        let starter = WorkspaceStarter<Endpoint>(
+            driver: .init(
+                attach: { [unowned self] in await attemptAttach() },
+                restart: { [unowned self] in await restartService() }),
+            policy: startPolicy)
+        starter.wait = startWait
+        starter.onState = { [weak self] state in self?.startState = state }
+        defer { if startState != .ready, !startState.isFailure { startState = .idle } }
+        return try await starter.run()
+    }
 
-        let child = Process()
-        let stdout = Pipe()
-        child.executableURL = URL(fileURLWithPath: executable)
-        child.arguments = Self.attachArguments
-        child.standardInput = FileHandle.nullDevice
-        child.standardOutput = stdout
-        child.standardError = FileHandle.nullDevice
+    private func attemptAttach() async -> Result<Endpoint, WorkspaceStartFailure> {
+        do {
+            let endpoint = try await attach()
+            if let expected = expectedBackendVersion, let running = ClientIdentity.backendVersion,
+               WorkspaceVersion.isOlder(running, than: expected) {
+                return .failure(.stale(running: running, expected: expected))
+            }
+            return .success(endpoint)
+        } catch let failure as WorkspaceStartFailure {
+            return .failure(failure)
+        } catch ConnectionError.missingCLI {
+            return .failure(.missingCLI)
+        } catch ConnectionError.startup {
+            return .failure(.notRunning("no answer from hz ui attach within 60 seconds"))
+        } catch is CancellationError {
+            return .failure(.notRunning(nil))
+        } catch {
+            return .failure(.failed(error.localizedDescription))
+        }
+    }
+
+    private nonisolated static func readReason(_ file: URL) -> Data {
+        guard let handle = try? FileHandle(forReadingFrom: file) else { return Data() }
+        defer { try? handle.close() }
+        return (try? handle.read(upToCount: 2048)) ?? Data()
+    }
+
+    private func cliEnvironment(home: URL) -> [String: String] {
         var environment = ProcessInfo.processInfo.environment
         environment["PATH"] = [
             home.appending(path: ".local/bin").path, "/opt/homebrew/bin", "/usr/local/bin",
             environment["PATH"] ?? "/usr/bin:/bin",
         ].joined(separator: ":")
+        return environment
+    }
+
+    private func resolveExecutable(home: URL) throws -> String {
+        if Bundle.main.object(forInfoDictionaryKey: "HeinzelManagedInstall") as? String == "YES" {
+            let binding = try installation ?? ManagedInstallation(home: home)
+            installation = binding
+            return binding.executable
+        }
+        return try developmentCLI(home: home)
+    }
+
+    /// The supported restart of the owned service, the same one `hz ui restart` gives a person.
+    private func restartService() async -> Result<Void, WorkspaceStartFailure> {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let executable: String
+        do { executable = try resolveExecutable(home: home) } catch {
+            return .failure((error as? WorkspaceStartFailure) ?? .missingCLI)
+        }
+        let child = Process()
+        child.executableURL = URL(fileURLWithPath: executable)
+        child.arguments = Self.restartArguments
+        child.standardInput = FileHandle.nullDevice
+        child.standardOutput = FileHandle.nullDevice
+        child.standardError = FileHandle.nullDevice
+        child.environment = cliEnvironment(home: home)
+        let exited = AsyncStream<Int32>.makeStream()
+        child.terminationHandler = { process in
+            exited.continuation.yield(process.terminationReason == .exit ? process.terminationStatus : -1)
+            exited.continuation.finish()
+        }
+        do { try child.run() } catch { return .failure(.failed(error.localizedDescription)) }
+        let status = await withTaskGroup(of: Int32?.self) { group in
+            group.addTask {
+                var iterator = exited.stream.makeAsyncIterator()
+                return await iterator.next()
+            }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(30))
+                return nil
+            }
+            defer { group.cancelAll() }
+            return await group.next() ?? nil
+        }
+        if status == nil, child.isRunning { child.interrupt() }
+        return status == 0 ? .success(()) : .failure(.failed("hz ui restart did not finish"))
+    }
+
+    private func attach() async throws -> Endpoint {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let executable = try resolveExecutable(home: home)
+
+        let child = Process()
+        let stdout = Pipe()
+        // A file, not a pipe: a service this command leaves behind may still write to its stderr after it exits.
+        let reasonFile = FileManager.default.temporaryDirectory.appending(path: "heinzel-attach-\(UUID().uuidString).log")
+        guard FileManager.default.createFile(atPath: reasonFile.path, contents: nil, attributes: [.posixPermissions: 0o600]),
+              let reasonHandle = try? FileHandle(forWritingTo: reasonFile) else {
+            throw WorkspaceStartFailure.failed("a temporary file for hz's messages could not be created")
+        }
+        defer { try? reasonHandle.close(); try? FileManager.default.removeItem(at: reasonFile) }
+        child.executableURL = URL(fileURLWithPath: executable)
+        child.arguments = Self.attachArguments
+        child.standardInput = FileHandle.nullDevice
+        child.standardOutput = stdout
+        child.standardError = reasonHandle
+        let environment = cliEnvironment(home: home)
         child.environment = environment
         let exited = AsyncStream<Int32>.makeStream()
         child.terminationHandler = { process in
@@ -129,12 +228,10 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
                     var statuses = exited.stream.makeAsyncIterator()
                     let line = await lines.next()
                     let status = await statuses.next()
-                    // An older hz has no `ui attach` (a usage error, exit 2): say that an update fixes it.
-                    if status == 2 && line == nil { throw ConnectionError.outdatedCLI }
                     guard status == 0, let line,
                           let value = String(data: line, encoding: .utf8),
                           let endpoint = Endpoint(value, loopback: true) else {
-                        throw ConnectionError.startup
+                        throw WorkspaceStartFailure.fromAttach(status: status, stderr: Self.readReason(reasonFile))
                     }
                     // The workspaces this app connects to list it with this backend version.
                     ClientIdentity.backendVersion = endpoint.token == nil ? nil : try await endpoint.readLifecycle().version
@@ -313,6 +410,8 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
             }
             return path
         }
+        // "Heinzel Dev" (`make mac-dev`) only reads the backend its stand-in CLI names; it never runs the installed hz.
+        if Bundle.main.bundleIdentifier == "team.heinzel.apple.dev" { throw ConnectionError.missingCLI }
         #endif
         let candidates = [home.appending(path: ".local/bin/hz").path, "/opt/homebrew/bin/hz", "/usr/local/bin/hz"]
         guard let executable = candidates.first(where: FileManager.default.isExecutableFile(atPath:)) else {
@@ -376,11 +475,11 @@ final class ManagedInstallation {
         let directoryFlags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC
         for component in [home.path, ".config", "heinzel"] {
             let descriptor = openat(directories.last ?? AT_FDCWD, component, directoryFlags)
-            guard descriptor >= 0 else { throw ConnectionError.managedInstall }
+            guard descriptor >= 0 else { throw WorkspaceStartFailure.installationUnreadable }
             directories.append(descriptor)
             var info = stat()
             guard fstat(descriptor, &info) == 0, info.st_uid == getuid(), info.st_mode & 0o022 == 0 else {
-                throw ConnectionError.managedInstall
+                throw WorkspaceStartFailure.installationUnreadable
             }
         }
 
@@ -388,10 +487,10 @@ final class ManagedInstallation {
         let gate = try Self.openPrivate("desktop-use.lock", in: directory)
         var keepGate = false
         defer { if !keepGate { Darwin.close(gate) } }
-        guard flock(gate, LOCK_EX | LOCK_NB) == 0 else { throw ConnectionError.managedInstall }
+        guard flock(gate, LOCK_EX | LOCK_NB) == 0 else { throw WorkspaceStartFailure.installationBusy }
         var journal = stat()
         guard fstatat(directory, "desktop-installation-journal.json", &journal, AT_SYMLINK_NOFOLLOW) < 0,
-              errno == ENOENT else { throw ConnectionError.managedInstall }
+              errno == ENOENT else { throw WorkspaceStartFailure.installationPending }
 
         let receipt = try Self.openPrivate("desktop-owned-cli.json", in: directory)
         defer { Darwin.close(receipt) }
@@ -401,16 +500,16 @@ final class ManagedInstallation {
             let count = read(receipt, &buffer, buffer.count)
             if count == 0 { break }
             if count < 0 && errno == EINTR { continue }
-            guard count > 0 else { throw ConnectionError.managedInstall }
+            guard count > 0 else { throw WorkspaceStartFailure.installationUnreadable }
             data.append(contentsOf: buffer.prefix(count))
         }
         guard data.count <= 4096, let binding = try? JSONDecoder().decode(Binding.self, from: data),
               binding.version == 1, binding.executable.hasPrefix("/"),
-              !binding.executable.contains("\0") else { throw ConnectionError.managedInstall }
+              !binding.executable.contains("\0") else { throw WorkspaceStartFailure.installationUnreadable }
         var executableInfo = stat()
         guard stat(binding.executable, &executableInfo) == 0,
               executableInfo.st_mode & S_IFMT == S_IFREG,
-              access(binding.executable, X_OK) == 0 else { throw ConnectionError.managedInstall }
+              access(binding.executable, X_OK) == 0 else { throw WorkspaceStartFailure.installationUnreadable }
 
         executable = binding.executable
         lock = gate
@@ -421,12 +520,12 @@ final class ManagedInstallation {
 
     private static func openPrivate(_ name: String, in directory: Int32) throws -> Int32 {
         let descriptor = openat(directory, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
-        guard descriptor >= 0 else { throw ConnectionError.managedInstall }
+        guard descriptor >= 0 else { throw WorkspaceStartFailure.installationUnreadable }
         var info = stat()
         guard fstat(descriptor, &info) == 0, info.st_uid == getuid(), info.st_nlink == 1,
               info.st_mode & S_IFMT == S_IFREG, info.st_mode & 0o077 == 0, info.st_size <= 4096 else {
             Darwin.close(descriptor)
-            throw ConnectionError.managedInstall
+            throw WorkspaceStartFailure.installationUnreadable
         }
         return descriptor
     }

@@ -64,6 +64,24 @@ test("player diagnostics report native visibility without video identity", async
   assert.deepEqual(await f.play({ action: "diagnostics" }), { focused: true, visible: null, status: "loading", reason: "unknown" });
 });
 
+test("the player's art stays visible while its window is unfocused or covered (8n26m)", async () => {
+  const f = fixture();
+  const layout = { action: "layout", bounds: { x: 10, y: 10, width: 200, height: 200 } };
+  await f.play({ action: "open", video: VIDEO });
+  await f.play(layout);
+  const [view] = f.views;
+  f.owner.isFocused = () => false;
+  f.owner.emit("blur");
+  assert.equal(view.getVisible(), true);
+  // The page's periodic refresh lays the guest out again while the window is still in the background.
+  await f.play(layout);
+  assert.equal(view.getVisible(), true);
+  // A product overlay or a hidden page still takes the guest away.
+  await f.play({ action: "hide" });
+  assert.equal(view.getVisible(), false);
+  f.player.closeAll();
+});
+
 test("concurrent opens of the same video share one guest", async () => {
   const f = fixture();
   await Promise.all([f.play({ action: "open", video: VIDEO }), f.play({ action: "open", video: VIDEO })]);

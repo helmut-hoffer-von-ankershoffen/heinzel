@@ -44,6 +44,13 @@ const routes = (remote) => (req, res) => {
       const menu = document.createElement("div");
       menu.setAttribute("role","menu");
       menu.innerHTML='<a role="menuitem" href="?settings=">Settings</a><a role="menuitem" href="/profile">Profile</a><button role="menuitem" aria-haspopup="dialog">About</button>';
+      const workspaces = document.createElement("button");
+      workspaces.setAttribute("role","menuitem"); workspaces.setAttribute("aria-haspopup","dialog");
+      workspaces.setAttribute("aria-label","Workspaces…"); workspaces.textContent="Workspaces…";
+      menu.querySelector('a[href="/profile"]').before(workspaces);
+      const bridge = window.heinzelDesktop?.workspaces;
+      bridge?.currentName().then(name => { if(name) workspaces.setAttribute("aria-label","Workspaces… "+name); });
+      workspaces.onclick=async()=>{ if(await bridge?.open()) window.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape"})); };
       document.body.append(menu);
     };
     window.addEventListener("keydown", event => {
@@ -173,16 +180,6 @@ try {
   await other.locator("#profile").click();
   const remoteItem = other.getByRole("menuitem", { name: /Workspaces….*127\.0\.0\.1/ });
   await remoteItem.waitFor();
-  await remoteItem.focus();
-  await other.evaluate(() => {
-    const item = document.createElement("button");
-    item.setAttribute("role", "menuitem"); item.setAttribute("aria-haspopup", "dialog");
-    item.setAttribute("aria-label", "Workspaces… 127.0.0.1"); item.textContent = "Workspaces…";
-    document.querySelector('[role="menu"]').append(item);
-  });
-  await other.locator("[data-hz-legacy-workspaces]").waitFor({ state: "detached" });
-  assert.equal(await remoteItem.count(), 1);
-  assert.ok(await remoteItem.evaluate(item => document.activeElement === item));
   await other.keyboard.press("Escape");
   await other.locator("#profile").click();
   await remoteItem.click(); picker = await pageAt(pickerURL, picker);

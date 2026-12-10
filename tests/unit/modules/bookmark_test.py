@@ -128,6 +128,22 @@ def test_move_reorders_and_changes_folder(service):
     assert service.move(a, None, a).changed == a
 
 
+def test_a_step_up_or_down_inside_a_folder_keeps_the_folder_and_the_contents_of_folders(service):
+    """The sidebar steps an entry with `before`; a folder moves with its contents."""
+    folder = service.folder("F", None, None).changed
+    a = service.add("https://example.com/a", "A", folder, None).changed
+    service.add("https://example.com/b", "B", folder, None)
+    c = service.add("https://example.com/c", "C", folder, None).changed
+    sub = service.folder("Sub", None, None).changed
+    service.add("https://example.com/d", "D", sub, None)
+    service.move(a, folder, c)  # down one step
+    assert titles(service) == [(0, "F"), (1, "B"), (1, "A"), (1, "C"), (0, "Sub"), (1, "D")]
+    service.move(c, folder, a)  # up one step
+    assert titles(service) == [(0, "F"), (1, "B"), (1, "C"), (1, "A"), (0, "Sub"), (1, "D")]
+    service.move(folder, None, None)  # a folder down one step (to the end) moves with its contents
+    assert titles(service) == [(0, "Sub"), (1, "D"), (0, "F"), (1, "B"), (1, "C"), (1, "A")]
+
+
 def test_refused_moves_change_nothing(service):
     a = service.add("https://example.com/a", "A", None, None).changed
     outer = service.folder("Outer", None, None).changed

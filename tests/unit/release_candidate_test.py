@@ -128,10 +128,10 @@ def test_complete_genuine_full_candidate_preserves_event_source_and_wall_clock(e
     assert result["workflow_wall_seconds"] == 900
     assert result["event"] == event
     assert value == original
-    assert len(value["jobs"]) == 67
+    assert len(value["jobs"]) == 69
     assert next(job for job in value["jobs"] if job["name"].startswith("Focused tests ("))["conclusion"] == "skipped"
     assert len([j for j in value["jobs"] if j["name"].startswith("Test (")]) == 5
-    assert len([j for j in value["jobs"] if j["name"].startswith("End-to-end ")]) == 10
+    assert len([j for j in value["jobs"] if j["name"].startswith("End-to-end ")]) == 12
 
 
 @pytest.mark.parametrize("event", ["pull_request", "workflow_dispatch"])
@@ -390,7 +390,7 @@ def test_verification_uses_unique_same_run_artifact_reviewed_sources_and_termina
             candidate.verify(get, lambda _: archive.getvalue(), candidate.ExpectedCandidate(RUN, PR, HEAD, TREE), pins)
         return
     result = candidate.verify(get, lambda _: archive.getvalue(), candidate.ExpectedCandidate(RUN, PR, HEAD, TREE), pins)
-    assert result["job_count"] == 67
+    assert result["job_count"] == 69
     assert calls.count(f"actions/runs/{RUN}") == 2
 
 
@@ -706,7 +706,7 @@ def test_a_green_rerun_attempt_of_the_same_run_is_accepted_with_its_provenance()
         {"job": "CI OK", "attempt": 2, "first_conclusion": "failure"},
         {"job": FLAKY, "attempt": 2, "first_conclusion": "failure"},
     ]
-    assert result["job_count"] == 67
+    assert result["job_count"] == 69
     assert validate(evidence())["reruns"] == []
 
 

@@ -48,6 +48,10 @@ try {
       </script>`,
       }),
     );
+    // A phone starts attached to the drawer; this journey drives the floating card, as a viewer who detached it.
+    await context.addInitScript(() =>
+      localStorage.setItem("hz.sound.player", JSON.stringify({ phone: false, phoneChosen: true })),
+    );
     await context.addInitScript(() => {
       // Same catalog/snapshot as AlbumControls.test.tsx; only the trusted host boundary is synthetic.
       window.albumCalls = [];

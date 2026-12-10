@@ -48,6 +48,13 @@ def theme(**overrides: object) -> dict[str, object]:
     return data | overrides
 
 
+def test_the_mark_beside_the_team_name_is_off_unless_a_theme_asks_with_a_boolean():
+    assert Theme.model_validate(theme()).mark_beside_team_name is False
+    assert Theme.model_validate(theme(mark_beside_team_name=True)).mark_beside_team_name is True
+    with pytest.raises(ValidationError, match="mark_beside_team_name"):
+        Theme.model_validate(theme(mark_beside_team_name="yes"))
+
+
 TOKENS = json.loads((Path(__file__).resolve().parents[3] / "design" / "tokens.json").read_text(encoding="utf-8"))
 TOML = """name = "acme"
 title = "Acme"

@@ -39,6 +39,33 @@ struct WidgetRosterTests {
                                               visibleCount: 3)
             precondition(short.total == 125 && short.remaining == 122)
         }
+        func testDownloadPhasesReadAsWords() {
+            for phase in ["idle", "downloading", "paused", "cancelled", "ready", "failed"] {
+                let words = SoundscapeDownload.status(phase)
+                precondition(words.first?.isUppercase == true && words != "Download status unknown")
+            }
+            precondition(SoundscapeDownload.status("idle") == "Incomplete")
+            precondition(SoundscapeDownload.status("unavailable") == "Download status unknown")
+            precondition(SoundscapeDownload.status(nil) == "Download status unknown")
+        }
+        func testOnlyAWakeStillAheadIsScheduled() {
+            let now = Date(timeIntervalSince1970: 1_800_000_000)
+            func item(_ wake: Double?) -> WidgetHeinzel {
+                WidgetHeinzel(id: "fixture", name: "Example", state: "active", activity: "asleep", asks: nil,
+                              lastApproved: nil, nextWake: wake, portrait: nil)
+            }
+            precondition(item(now.timeIntervalSince1970 + 60).upcomingWake(after: now) == now.addingTimeInterval(60))
+            for wake in [nil, now.timeIntervalSince1970, now.timeIntervalSince1970 - 60, .infinity, .nan] as [Double?] {
+                precondition(item(wake).upcomingWake(after: now) == nil)
+            }
+            let today = WidgetHeinzel.scheduleText(now, now: now)
+            let later = WidgetHeinzel.scheduleText(now.addingTimeInterval(172_800), now: now)
+            precondition(today.hasPrefix("Scheduled ") && later.hasPrefix("Scheduled ") && later.count > today.count)
+        }
+        testOnlyAWakeStillAheadIsScheduled()
+        testDownloadPhasesReadAsWords()
+        precondition(ActivityWidgetData.attentionSummary(1) == "1 needs attention")
+        precondition(ActivityWidgetData.attentionSummary(2) == "2 need attention")
         testLowerThanDeliveredTotalAcrossFittingAlternatives()
         testExtraLargeBoundsAndOverflow()
         testFallbackCountsActualVisibleRows()

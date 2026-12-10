@@ -24,35 +24,6 @@ const answers = {
 };
 
 describe("Shell", () => {
-  it("reserves the workspace slot and adds the home inset only after the native handoff", async () => {
-    let bottom = 0;
-    const reportSlot = vi.fn().mockResolvedValue(true);
-    vi.stubGlobal("heinzelDesktop", { nativeFooter: { metrics: () => ({ width: 112, bottom }), reportSlot } });
-    try {
-      mockApi({ ...answers, "/api/system/info": { version: "0.7.12", modules: [] } });
-      renderAt("/doctor");
-      const footer = await screen.findByRole("contentinfo");
-      const handoff = [
-        [0, 48],
-        [34, 82],
-        [0, 48],
-      ] as const;
-      for (const [inset, height] of handoff) {
-        act(() => {
-          bottom = inset;
-          window.dispatchEvent(new Event("heinzel-native-footer-metrics"));
-        });
-        expect(footer).toHaveStyle({ height: `${height}px`, paddingBottom: `${inset}px`, paddingLeft: "112px" });
-        expect(footer.querySelector("[data-native-footer-slot]")).toHaveStyle({ width: "112px" });
-      }
-      expect(within(footer).queryByRole("button", { name: /^v\d/ })).not.toBeInTheDocument();
-      expect(screen.getByTestId("app-shell").className).not.toContain("pb-[var(--hz-safe-area-bottom");
-      await waitFor(() => expect(reportSlot).toHaveBeenCalled());
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-
   it("keeps the audio visualizer off unless the System setting is enabled", async () => {
     const first = mockApi({ ...answers, "/api/system/config/show": config });
     const { unmount } = renderAt("/doctor");
@@ -79,6 +50,27 @@ describe("Shell", () => {
     renderAt("/doctor");
     const visualizer = await screen.findByRole("region", { name: "Audio visualizer" });
     expect(visualizer).toHaveClass("self-stretch", "min-h-0");
+  });
+
+  it("puts the visualizer into the top bar on a narrow screen instead of giving it a column", async () => {
+    const setting = {
+      section: "system.ui",
+      key: "audio_visualizer",
+      value: true,
+      default: false,
+      source: "user" as const,
+      env: "HZ_SYSTEM_UI__AUDIO_VISUALIZER",
+      description: "Show the optional audio sharing visualizer.",
+    };
+    vi.stubGlobal("innerWidth", 375);
+    try {
+      mockApi({ ...answers, "/api/system/config/show": { ...config, settings: [...config.settings, setting] } });
+      renderAt("/doctor");
+      await screen.findByRole("button", { name: /^Audio visualizer/ });
+      expect(screen.queryByRole("region", { name: "Audio visualizer" })).not.toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("keeps one mounted footer and its focus when the side panel moves below and back", async () => {

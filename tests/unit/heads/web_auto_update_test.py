@@ -1657,3 +1657,23 @@ def test_the_same_or_an_unreadable_installed_version_keeps_the_normal_update(mak
         advance(made, clock, 5 * 60)
         advance(made, clock, 30)
         assert calls == {"restart": 1, "update": 1}
+
+
+@pytest.mark.parametrize(
+    ("message", "kept"),
+    [
+        ("hz is up to date: 0.9.66, updated automatically.", None),
+        ("hz is up to date: 0.9.67, updated automatically.", "hz is up to date: 0.9.67, updated automatically."),
+        ("A plugin needs your choice.", "A plugin needs your choice."),
+    ],
+)
+def test_a_server_start_drops_a_success_notice_that_names_another_version(message, kept):
+    plan = Plan(message=message)
+    auto_plan.settle(plan, "0.9.67", datetime(2026, 12, 5, tzinfo=UTC))
+    assert plan.message == kept
+
+
+def test_the_success_notice_is_the_one_settling_recognises():
+    plan = Plan(message=auto_plan.success_message("1.0.0"))
+    auto_plan.settle(plan, "1.0.1", datetime(2026, 12, 5, tzinfo=UTC))
+    assert plan.message is None

@@ -6,9 +6,6 @@ the inputs to fetch through them, the agent's limits and where the draft is mean
 schedule: inputs are fetched before the agent starts, the agent gets no hz tools, and the draft is saved locally.
 Nothing is published automatically; drafts wait for you (`hz heinzel drafts`).
 
-Renamed from `workflow` (ADR 0051): `hz workflow <op>`, the `workflow_<op>` tools, `[workflow]`, `HZ_WORKFLOW__*` and
-the `workflow:<job>` ids still work for one minor release, and name the new ones.
-
 `hz system serve daemon` doesn't re-read declared jobs while it runs, but contracts are read afresh on every tick: the
 kernel calls `CompiledJobs`' factory each time the daemon lists its jobs, so an edited contract counts at the next tick.
 `wake` is a publish-style operation (`read_only=False`: it spends money and writes a local draft) that declares no
@@ -30,9 +27,20 @@ from typing import Annotated, Any
 from pydantic import Field, JsonValue
 from rich.console import RenderableType
 
-from heinzel import ByArguments, Check, Config, ConfigEditor, HeinzelError, Module, Prompter
+from heinzel import (
+    ByArguments,
+    CalendarHeinzel,
+    CalendarSpeaker,
+    Check,
+    Config,
+    ConfigEditor,
+    HeinzelError,
+    Module,
+    Prompter,
+)
 from heinzel.kernel import CompiledJobs, PlaybookLet, PlaybookSetup, TeamPromises
 from heinzel.modules.heinzel._autonomous_schedule import AutonomousSchedules
+from heinzel.modules.heinzel._calendar_heinzel import ChosenCalendarHeinzel
 from heinzel.modules.heinzel._measure import Measurements, Sent
 from heinzel.modules.heinzel._models import Frontmatter, HeinzelSettings
 from heinzel.modules.heinzel._playbooks import Discovery, PlaybookList
@@ -135,7 +143,6 @@ def render_show(contract: CompiledContract) -> RenderableType:
 module = Module(
     "heinzel",
     "Your Heinzelmännchen: durable Heinzels that draft your team's recurring work for your approval.",
-    renamed_from="workflow",
 )
 module.settings(HeinzelSettings)
 module.service(HeinzelService, HeinzelService.for_user)
@@ -153,7 +160,31 @@ def _compiled(service: HeinzelService, sessions: SessionCrud, schedules: Autonom
 
 module.service(CompiledJobs, _compiled)
 module.service(TeamPromises, ContractPromises)
+module.service(CalendarHeinzel, ChosenCalendarHeinzel)
 register_session_operations(module)
+
+
+@module.operation(name="calendar-heinzel-choose", private=True, read_only=False, heads={"cli", "web"}, agents="never")
+def calendar_heinzel_choose(
+    choice: CalendarHeinzel,
+    session_id: Annotated[
+        str | None,
+        Field(
+            pattern=r"^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            description="The personal Heinzel that keeps your calendar; none returns to the first one created.",
+        ),
+    ] = None,
+) -> CalendarSpeaker | None:
+    """Choose which personal Heinzel speaks for your calendar: countdown, push and menu bar head.
+
+    Raises:
+        HeinzelError: If the choice is not a Heinzel that can speak.
+    """
+    if not isinstance(choice, ChosenCalendarHeinzel):
+        msg = "The calendar Heinzel can't be chosen here."
+        raise HeinzelError(msg)
+    return choice.choose(session_id)
+
 
 Name = Annotated[
     str,
@@ -171,7 +202,7 @@ def _prune_exit_code(report: PruneReport) -> int:
 
 # Your contracts, your systems' readiness and your drafts' times: the CLI, MCP and the web app behind its token get it,
 # never the unauthenticated REST head; the HTTP API of this module exists only for the UI (ADR 0051).
-@module.operation(render=render_list, heads={"cli", "mcp", "web"}, audience="everyday", aliases=["workflow list"])
+@module.operation(render=render_list, heads={"cli", "mcp", "web"}, audience="everyday")
 def list_(
     service: HeinzelService,
     state: Annotated[
@@ -204,7 +235,6 @@ def _into_team(arguments: Mapping[str, Any]) -> bool:
     render=render_new,
     heads={"cli", "mcp"},
     audience="everyday",
-    aliases=["workflow new"],
     agents=ByArguments("direct", "approve", _into_team, "when it writes into the team repository"),
 )
 def new(
@@ -253,7 +283,7 @@ def _assets(pairs: list[str]) -> dict[str, str]:
     return found
 
 
-@module.operation(render=render_playbooks, heads={"cli", "mcp", "web"}, aliases=["workflow playbooks"])
+@module.operation(render=render_playbooks, heads={"cli", "mcp", "web"})
 def playbooks(service: HeinzelService) -> PlaybookList:
     """List the playbooks plugins contribute: artifact types, template contracts and recommended settings."""
     return service.playbooks()
@@ -261,7 +291,7 @@ def playbooks(service: HeinzelService) -> PlaybookList:
 
 # Hints read your systems; like `drafts`, the CLI, MCP and the web head (behind its session token) get it, not a web
 # page that can reach a local REST server.
-@module.operation(render=render_discovery, heads={"cli", "mcp", "web"}, aliases=["workflow discover"])
+@module.operation(render=render_discovery, heads={"cli", "mcp", "web"})
 def discover(
     service: HeinzelService,
     playbook: Annotated[
@@ -286,7 +316,7 @@ class _PlaybookSetup(PlaybookSetup):
 module.service(PlaybookSetup, _PlaybookSetup)
 
 
-@module.operation(render=render_show, heads={"cli", "mcp", "web"}, audience="everyday", aliases=["workflow show"])
+@module.operation(render=render_show, heads={"cli", "mcp", "web"}, audience="everyday")
 def show(service: HeinzelService, name: Name) -> CompiledContract:
     """Show a contract as the daemon runs it: schedule, requirements, adapters, readiness, next steps."""
     return service.show(name)
@@ -295,7 +325,7 @@ def show(service: HeinzelService, name: Name) -> CompiledContract:
 # Drafts hold data fetched from your systems; a web page can reach a local REST server, so the CLI and MCP list them.
 # ADR 0051 moves this to a top-level `hz drafts` module; that waits for a home for `HeinzelService`'s type outside this
 # module, since top-level modules don't import each other.
-@module.operation(render=render_drafts, heads={"cli", "mcp"}, audience="everyday", aliases=["workflow drafts"])
+@module.operation(render=render_drafts, heads={"cli", "mcp"}, audience="everyday")
 def drafts(
     service: HeinzelService,
     name: Annotated[str | None, Field(description="Only this contract's drafts; every contract's if omitted.")] = None,
@@ -306,9 +336,7 @@ def drafts(
 
 
 # It reads a file you name and writes a small record next to the draft; like `drafts`, only the CLI and MCP get it.
-@module.operation(
-    read_only=False, render=render_sent, heads={"cli", "mcp"}, aliases=["workflow sent"], agents="approve"
-)
+@module.operation(read_only=False, render=render_sent, heads={"cli", "mcp"}, agents="approve")
 def sent(  # noqa: PLR0913, PLR0917 - one option per place the approved text can be, and the draft
     service: HeinzelService,
     name: Name,
@@ -330,7 +358,7 @@ def sent(  # noqa: PLR0913, PLR0917 - one option per place the approved text can
     return service.sent(name, file, ref=ref, draft=draft, edit_minutes=edit_minutes)
 
 
-@module.operation(render=render_graph, heads={"cli", "mcp", "web"}, aliases=["workflow graph"])
+@module.operation(render=render_graph, heads={"cli", "mcp", "web"})
 def graph(
     service: HeinzelService,
     mermaid: Annotated[
@@ -341,9 +369,7 @@ def graph(
     return service.graph().model_copy(update={"mermaid_only": mermaid})
 
 
-@module.operation(
-    render=render_check, exit_code=_check_exit_code, heads={"cli", "mcp", "web"}, aliases=["workflow check"]
-)
+@module.operation(render=render_check, exit_code=_check_exit_code, heads={"cli", "mcp", "web"})
 def check(
     service: HeinzelService,
     path: Annotated[
@@ -361,7 +387,6 @@ def check(
     render=render_run,
     heads={"cli", "mcp"},
     audience="everyday",
-    aliases=["workflow run"],
     agents="approve",
 )
 def wake(
@@ -380,7 +405,6 @@ def wake(
     render=render_prune,
     exit_code=_prune_exit_code,
     heads={"cli", "mcp"},
-    aliases=["workflow prune"],
     agents="approve",
 )
 def prune(
@@ -408,14 +432,15 @@ def prune_expired(service: HeinzelService) -> JsonValue:
 
 
 @module.health
-def health(service: HeinzelService, config: Config) -> list[Check]:
-    """Contracts with errors, scheduled contracts whose capabilities no adapter serves, and settings still to move."""
-    return [*service.health(), *service.renamed_settings(config)]
+def health(service: HeinzelService) -> list[Check]:
+    """Contracts with errors and scheduled contracts whose capabilities no adapter serves."""
+    return service.health()
 
 
 __all__ = [
     "CheckReport",
     "CompiledContract",
+    "Config",
     "ContractGraph",
     "ContractPromises",
     "ContractSummary",

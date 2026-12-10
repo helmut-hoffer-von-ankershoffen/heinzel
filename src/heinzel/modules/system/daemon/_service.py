@@ -91,6 +91,8 @@ from heinzel.modules.system.daemon._handover_request import HandoverRequests as 
 from heinzel.modules.system.daemon._handover_request import heartbeat_covers as _heartbeat_covers
 from heinzel.modules.system.daemon._jobs import Due, Job
 from heinzel.modules.system.daemon._ledger import Ledger
+from heinzel.modules.system.daemon._lifecycle_repair import LifecycleRepair as _LifecycleRepair
+from heinzel.modules.system.daemon._manager_commands import install_incomplete, refuse_unconfirmed_load
 from heinzel.modules.system.daemon._manager_commands import linux_user_manager_identity as _linux_user_manager_identity
 from heinzel.modules.system.daemon._manager_commands import quiescence_command as _quiescence_command
 from heinzel.modules.system.daemon._models import (
@@ -198,7 +200,7 @@ def _budget(seconds: float) -> str:
     return f"{seconds:g} s" if seconds < _SECONDS_SHOWN_BELOW else f"{round(seconds / 60)} min"
 
 
-class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPlan):
+class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPlan, _LifecycleRepair):
     """Installs, inspects and pauses the daemon, and runs ticks."""
 
     def __init__(  # noqa: PLR0913, PLR0917 - the seams tests replace, all defaulted
@@ -436,10 +438,11 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
         operation: str = "system.daemon",
         mode: str = "tick",
     ) -> Installed:
-        """Replace only an exact owned profile, retaining existing activation and truthful recovery.
+        """Replace only an exact owned profile and load it, with truthful recovery: installed means loaded.
 
         Raises:
             HeinzelError: If identity is foreign, changes, or loading/recovery cannot be verified.
+            install_incomplete: The same, with the cause; a step only the person can take stays one.
             OSError: If the private files cannot be observed or written.
         """
         minutes = RESIDENT_INTERVAL_MINUTES if mode == "resident" else self._minutes(interval)
@@ -464,8 +467,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
         if previous.pid is not None and self._mode() != "resident":  # a resident supervisor drains when stopped
             msg = "An owned daemon tick is still running; nothing was replaced. Inspect status after it finishes."
             raise HeinzelError(msg)
-        existing = any(content is not None for content in original.values())
-        wanted = previous if existing else ManagerState(registered=True, active=True, enabled=True)
+        wanted = ManagerState(registered=True, active=True, enabled=True)
         commands = self._install_commands(previous, wanted, mode)
         darwin = self._platform == "darwin"
         phases = Phases(
@@ -516,8 +518,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
                 if restored
                 else "Recovery is uncertain; its pending gate was retained. Inspect the user service before retrying."
             )
-            msg = f"The daemon installation did not complete. {detail}"
-            raise HeinzelError(msg) from exc
+            raise install_incomplete(exc, detail) from exc
         if not self._mutation_token_matches(token, "handover-pending.json"):
             msg = "The daemon installation writer changed; explicit recovery is required."
             raise HeinzelError(msg)
@@ -582,10 +583,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
         with phases.step("load", "Loading the owned service definition"):
             for command in commands:
                 self.owned_manager_state(executable.parent)
-                result = self.owned_manager_command(command)
-                if result.returncode != 0:
-                    msg = "The verified user manager refused the daemon change."
-                    raise HeinzelError(msg)
+                self._load_one(command)
         with phases.step("verify", "Checking the owned loaded identity"):
             observed = self.owned_manager_state(executable.parent)
             if (observed.registered, observed.active, observed.enabled) != (
@@ -593,8 +591,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
                 wanted.active,
                 wanted.enabled,
             ):
-                msg = "The manager did not confirm the selected daemon registration and profile."
-                raise HeinzelError(msg)
+                refuse_unconfirmed_load(self.owned_manager_command, self._platform, self._uid())
 
     def _recover_install(
         self,
@@ -1041,7 +1038,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
                     name="daemon",
                     status=Status.DEGRADED,
                     detail="the service files or manager identity are not verified for this selected profile",
-                    fix="Inspect the user service manager and selected profile before changing the existing files",
+                    fix="Run `hz system doctor fix`; `--dry-run` shows its plan first",
                 )
             ]
         elif not status.loaded:
@@ -1050,8 +1047,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
                     name="daemon",
                     status=Status.DEGRADED,
                     detail="installed but not loaded, so no ticks run",
-                    fix="Run `hz system daemon uninstall`, then `hz system daemon install` to activate this owned "
-                    "profile; pause state is retained",
+                    fix=self.load_advice(paused=status.paused),
                 )
             ]
         else:
@@ -1202,7 +1198,6 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
                         heartbeat["version"] = __version__
                         self._settle_handover_locked(handover, now)
                     self._write_state("heartbeat.json", heartbeat)
-                    self._request_migration(log, scheduled=manager_bound and job is None)
                     self._post_notices(log)
                     log.write(logging.INFO, f"tick done: {len(runs)} run(s)")
                 finally:
@@ -1587,7 +1582,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
         outcome = Outcome()
         for _ in range(job.let.retries + 1):
             outcome = self._time_limit(
-                lambda: job.let.run_for_slot(slot) if job.let.run_for_slot else self._kernel.call(job.let.func),
+                lambda: job.run(self._kernel.call, slot),
                 job.let.timeout.total_seconds(),
             )
             if outcome.abandoned is not None:

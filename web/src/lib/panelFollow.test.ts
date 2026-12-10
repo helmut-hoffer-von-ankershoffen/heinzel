@@ -1,0 +1,72 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { followPanel } from "./panelFollow";
+
+let resized: () => void;
+const disconnected = vi.fn();
+class Observer {
+  constructor(callback: () => void) {
+    resized = callback;
+  }
+  observe() {}
+  disconnect = disconnected;
+}
+
+beforeEach(() => vi.stubGlobal("ResizeObserver", Observer));
+afterEach(() => {
+  document.body.replaceChildren();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+function layout() {
+  const scroller = document.createElement("div");
+  const page = document.createElement("div");
+  const panel = document.createElement("section");
+  let height = 5000;
+  Object.defineProperty(page, "offsetHeight", { get: () => height });
+  Object.defineProperty(panel, "offsetTop", { get: () => height });
+  const scrollTo = vi.fn();
+  scroller.scrollTo = scrollTo as typeof scroller.scrollTo;
+  scroller.append(page, panel);
+  document.body.append(scroller);
+  const stop = followPanel(scroller, page, panel, "smooth");
+  return { scroller, panel, scrollTo, stop, grow: (change: number) => (height += change) };
+}
+
+it("moves the scroll to the panel's new top when the page above it finishes loading", () => {
+  const view = layout();
+  // The Doctor page's process activity arrives after the header action already scrolled to the panel.
+  view.grow(950);
+  resized();
+  expect(view.scrollTo).toHaveBeenLastCalledWith({ top: 5950, behavior: "smooth" });
+  view.grow(-50);
+  resized();
+  expect(view.scrollTo).toHaveBeenLastCalledWith({ top: 5900, behavior: "smooth" });
+  view.stop();
+  expect(disconnected).toHaveBeenCalled();
+});
+
+it("leaves the scroll alone when the page did not change height", () => {
+  const view = layout();
+  resized();
+  expect(view.scrollTo).not.toHaveBeenCalled();
+  view.stop();
+});
+
+it.each(["wheel", "touchstart", "pointerdown", "keydown"])("stops following once the person scrolls (%s)", (name) => {
+  const view = layout();
+  document.body.dispatchEvent(new Event(name, { bubbles: true }));
+  view.grow(950);
+  resized();
+  expect(view.scrollTo).not.toHaveBeenCalled();
+  expect(disconnected).toHaveBeenCalled();
+});
+
+it("does nothing once the panel left the scroller", () => {
+  const view = layout();
+  view.panel.remove();
+  view.grow(950);
+  resized();
+  expect(view.scrollTo).not.toHaveBeenCalled();
+  view.stop();
+});

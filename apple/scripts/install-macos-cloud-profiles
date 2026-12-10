@@ -37,4 +37,9 @@ install_profile() {
 }
 app_uuid=$(install_profile "$app_profile" app)
 widget_uuid=$(install_profile "$widget_profile" widget)
+# The share extension's profile is used only once apple/distribution/ShareExtension.xcconfig says YES.
+if [[ -n ${HEINZEL_MAC_SHARE_PROFILE_B64:-} ]]; then
+    share_uuid=$(install_profile "$HEINZEL_MAC_SHARE_PROFILE_B64" share)
+    printf '%s\n' "HEINZEL_MAC_SHARE_PROFILE=$share_uuid"
+fi
 printf '%s\n' HEINZEL_ICLOUD_SIGN_IN=YES "HEINZEL_MAC_PROFILE=$app_uuid" "HEINZEL_MAC_WIDGET_PROFILE=$widget_uuid"

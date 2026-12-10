@@ -284,7 +284,7 @@ export function PaneChrome({ children }: { children: ReactNode }) {
   );
 }
 
-/** Buttons and links a container may show only in its action row or chrome; switches, the radios of a segmented choice and form fields are content. */
+/** Buttons and links a container may show only in its action row, chrome or a list row's own `data-row-actions`; switches, the radios of a segmented choice and form fields are content. */
 const ACTION =
   'button:not([role="switch"]):not([role="radio"]), a[href]:not([data-prose-link]):not([data-nav-row]), [role="button"], [role="link"]:not([data-prose-link]):not([data-nav-row]), [role="menuitem"]';
 
@@ -300,7 +300,11 @@ export function actionStructureProblems(container: Element): string[] {
   const row = rows[0];
   const chromes = [...container.querySelectorAll("[data-pane-chrome]")];
   for (const element of container.querySelectorAll(ACTION))
-    if (!row?.contains(element) && !chromes.some((chrome) => chrome.contains(element)))
+    if (
+      !row?.contains(element) &&
+      !chromes.some((chrome) => chrome.contains(element)) &&
+      !element.closest("[data-row-actions]")
+    )
       problems.push(`"${element.getAttribute("aria-label") ?? element.textContent?.trim()}" is outside the action row`);
   const all = container.querySelectorAll("*");
   const last = all[all.length - 1];

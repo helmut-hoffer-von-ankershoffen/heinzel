@@ -55,18 +55,8 @@ manager, owner profile or installed service was touched. Fresh cross-OS, compose
 acceptance remain separate requirements.
 
 
-## Explicit candidate recovery is separate from ordinary lifecycle operations
+## Explicit candidate recovery was removed
 
-[ADR 0132](../docs/adr/0132-explicit-legacy-daemon-retirement.md) adds a dedicated, digest-confirmed module console.
-It retains unknown historical profile ownership, verifies the current default scope and exact registration, and
-synchronizes private backups before any unload or removal. Verified completed 0.9.15 handover requests are archived
-as an explicitly disclosed separate effect; observation and heartbeat remain data with preserved copies.
-
-The [installed regression](../tests/e2e/daemon_legacy_recovery_test.py) uses published 0.9.14, its genuine automatic
-0.9.15 update and real child tick, explicit retirement, the installed 0.9.15 normal updater and ordinary installation
-of a versioned copy of candidate source. Its isolated composition adds a declared manager fixture, and its native
-manager boundary is a protocol double. This is not the complete public standard composition, native launchd
-acceptance, or an accepted published 0.9.16 release. Linux legacy recovery and unknown evidence still refuse.
-
-The [recovery guide](../docs/DAEMON_RECOVERY.md) explains explicit planning, confirmation and journal-bound restore.
-Ordinary installation, update and removal never invoke retirement automatically.
+[ADR 0132](../docs/adr/0132-explicit-legacy-daemon-retirement.md) added a dedicated console for daemon definitions
+of releases before the profile-bound format. [ADR 0180](../docs/adr/0180-updates-start-from-0-9-66-or-later.md)
+removed it: every installation is on 0.9.66 or later.

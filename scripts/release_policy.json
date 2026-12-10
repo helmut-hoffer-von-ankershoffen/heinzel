@@ -50,6 +50,8 @@
         "End-to-end web-2 (ubuntu-24.04)",
         "End-to-end web-3 (macos-latest)",
         "End-to-end web-3 (ubuntu-24.04)",
+        "End-to-end web-4 (macos-latest)",
+        "End-to-end web-4 (ubuntu-24.04)",
         "Heinzel Notifier (macOS app)",
         "Lint, contracts and types",
         "Main batch admission",
@@ -124,6 +126,8 @@
         "End-to-end web-2 (ubuntu-24.04)",
         "End-to-end web-3 (macos-latest)",
         "End-to-end web-3 (ubuntu-24.04)",
+        "End-to-end web-4 (macos-latest)",
+        "End-to-end web-4 (ubuntu-24.04)",
         "Heinzel Notifier (macOS app)",
         "Lint, contracts and types",
         "Main batch admission",
@@ -197,8 +201,7 @@
       "tests/unit/modules/connected_read_set_key_test.py",
       "tests/unit/modules/connected_read_set_preview_test.py",
       "tests/unit/modules/connected_read_set_review_test.py",
-      "tests/unit/modules/connected_read_set_turn_test.py",
-      "tests/unit/modules/daemon_legacy_retirement_test.py"
+      "tests/unit/modules/connected_read_set_turn_test.py"
     ],
     "match": [
       "docs/*.md",

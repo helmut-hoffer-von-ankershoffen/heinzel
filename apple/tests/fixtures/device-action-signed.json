@@ -1,0 +1,19 @@
+{
+  "comment": "Python signs, the Swift and Python tests verify (ADR 0181). The test key's Ed25519 seed is SHA-256 of the label, so no key is stored. Ed25519 in Python is deterministic: the same inputs give this signature.",
+  "label": "heinzel-device-action-fixture-v1",
+  "public_key": "cUTXbZvWrFe7GrxP7O-V-DNU5RDu0qwlJ9GWUWnnbPA",
+  "device": "0f8c4f5e-1d2b-4c3a-9e8f-7a6b5c4d3e2f",
+  "method": "POST",
+  "path": "/api/_web/device-action/reply",
+  "timestamp": 1795867200,
+  "nonce": "AAECAwQFBgcICQoLDA0ODw",
+  "body": "{\"grant\":\"g-1\",\"text\":\"Thanks, go ahead. ü\",\"id\":\"r-1\"}",
+  "body_sha256": "243a7779615adaae3bb72acdb024a04abbe4a63fa5da9c9729d9ab7c84279217",
+  "canonical": "heinzel-device-action-v1\n0f8c4f5e-1d2b-4c3a-9e8f-7a6b5c4d3e2f\nPOST\n/api/_web/device-action/reply\n1795867200\nAAECAwQFBgcICQoLDA0ODw\n243a7779615adaae3bb72acdb024a04abbe4a63fa5da9c9729d9ab7c84279217",
+  "headers": {
+    "Heinzel-Device": "0f8c4f5e-1d2b-4c3a-9e8f-7a6b5c4d3e2f",
+    "Heinzel-Timestamp": "1795867200",
+    "Heinzel-Nonce": "AAECAwQFBgcICQoLDA0ODw",
+    "Heinzel-Signature": "QMUigIuGDBBfTRvckVtYdgvnpj_eAqUppS6vL6xBRSUzM3pPOcm2N3JUm5wFAJD9MLHoVA_5t7hmgSacdPmjAg"
+  }
+}

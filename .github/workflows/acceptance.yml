@@ -187,7 +187,7 @@ jobs:
           --candidate-wheel-sha256 "$CANDIDATE_WHEEL_SHA256"
           --candidate-profile-url "$CANDIDATE_PROFILE_URL"
           --chrome-no-sandbox "$NO_SANDBOX"
-          --bridge-quota-wait-seconds 3900
+          --release-quota-wait-seconds 3900
           --shard "$SHARD"
       - name: Summarize the shard
         if: always()

@@ -102,7 +102,7 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
     never named for refresh or reinstall, so what is installed satisfies it and nothing is built. Afterwards its
     version, the hashes of all its files (`RECORD`) and its source (`direct_url.json`) must be exactly as before, or
     everything is put back. If a new hz doesn't fit the range such a plugin declares for `heinzel`, nothing is
-    installed and one line says to update the plugin first. The Updates pane names them: "Update by hand: …".
+    installed and one line says to update the plugin first. The Updates pane lists each of them with its own Update action (see the amendment at the end).
   - It verifies by reading the new environment's metadata, never by running it: exactly these versions, and hz from
     git at the recorded commit.
   - It starts the newly installed hz as a trial: `hz ui --port 0` with its own token, on a throwaway copy of the
@@ -169,6 +169,26 @@ its stream or its operation has ended. Vitest
 covers both switches, live save and the disabled state with its line. An end-to-end test with a fake newer release,
 run with `HEINZEL_AUTO_UPDATE_TEST=1`, checks in a real browser that both switches show each other's change, then the
 countdown, postpone, trial start and apply.
+
+**Amendment: a person can update a plugin from a local checkout or folder.**
+
+Leaving these plugins alone is for *automatic* updates only. `hz system plugin refresh DISTRIBUTION` (CLI, MCP over
+stdio, and the Updates pane's per-plugin Update button on the web head; never the unauthenticated REST head, like
+`add` and `remove`) updates one on a person's request. It never runs from the schedule, and `hz system update` still
+leaves them as they are.
+
+- **A git checkout on this machine** (a plugin added from a local repository): the checkout is fetched and
+  fast-forwarded only when its tracked files are clean, HEAD is on a branch, and that branch tracks a remote branch.
+  Otherwise nothing changes and the answer gives the reason and the fix (uncommitted changes, detached HEAD, no
+  remote branch, a diverged branch, a failed fetch, a missing checkout). Then the plugin is installed again from the
+  new HEAD commit through the same path as `hz system plugin add` (uv, the daemon mutation scope and its
+  verification). If HEAD is the commit already installed, nothing is installed.
+- **A folder**: installed again as it is through the path of `hz system plugin develop`. An editable install, a
+  missing folder or one without `pyproject.toml` is refused with the reason.
+- **Other sources** (a repository on the network, a link, the index) are refused with the command that moves them.
+- `--preview` (the web head's first request) changes nothing and says whether the update would run; the Updates pane
+  shows the reason and the fix instead of a button when it would not. A failed install leaves the previous one in
+  place, as for `add`.
 
 ## More Information
 

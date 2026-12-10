@@ -99,3 +99,11 @@ def test_mac_cold_launch_uses_local_attach_and_iphone_launch_lists_workspaces() 
     assert "await startLocal(initialStartup: true)" in mac
     assert "refreshSyncedWorkspaces()" in iphone
     assert "startLocal(" not in iphone
+
+
+def test_menu_bar_rows_show_a_scheduled_time_only_for_a_wake_still_ahead() -> None:
+    panel = (ROOT / "apple/App/MenuBarPanel.swift").read_text(encoding="utf-8")
+    rows = panel.split("struct MenuBarRoster: View {", 1)[1].split("/// The Chat column:", 1)[0]
+    assert "item.upcomingWake(after: .now)" in rows
+    assert "WidgetHeinzel.scheduleText(wake, now: .now)" in rows
+    assert "style: .relative" not in rows

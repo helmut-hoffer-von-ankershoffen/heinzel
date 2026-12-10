@@ -53,6 +53,9 @@ class WebHeadRefresh:
 
     refresh: Callable[[str], HeadRefresh]
     recovery_ready: Callable[[Path], bool] | None = None
+    recover: Callable[[], object] | None = None
+    """Finish a launcher change a sleep or shutdown interrupted, before the update changes anything; it raises with
+    the command that finishes it when it can't."""
 
 
 # The kernel path stays the home of every class and function (pickles, resident processes).

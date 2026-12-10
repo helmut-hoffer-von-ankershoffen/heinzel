@@ -37,3 +37,17 @@ enum SoundscapeRepeat {
         return mode == "Album" ? 0 : nil
     }
 }
+
+/// The album download's state in words, shared by the Sound sheet and the widget; never the journal's phase names.
+enum SoundscapeDownload {
+    static func status(_ phase: String?) -> String {
+        switch phase {
+        case "downloading": "Downloading"
+        case "paused": "Paused"
+        case "cancelled": "Cancelled"
+        case "failed": "Failed"
+        case "idle", "ready": "Incomplete"
+        default: "Download status unknown"
+        }
+    }
+}

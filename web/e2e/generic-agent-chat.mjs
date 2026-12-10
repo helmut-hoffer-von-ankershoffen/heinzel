@@ -10,6 +10,7 @@ import {
   revealChat,
 } from "./chat-ready.mjs";
 import { disclosureDiagnostics, watchDisclosure } from "./disclosure-diagnostics.mjs";
+import { scrollSettled } from "./settle.mjs";
 
 const { browser, context, page, token, url } = await openChatJourney();
 const latePage = process.argv[4] === "late-page";
@@ -333,6 +334,10 @@ try {
   await openDetails(page);
   const terms = page.getByRole("region", { name: "Proposed Heinzel terms" });
   await watchDisclosure(terms.getByText("Review proposed terms"), "proposed-terms");
+  // Opening the page grows it while the chat smooth-scrolls the shared workspace to its composer. A press during that
+  // scroll goes down on the summary and up on the text below it, so the click toggles nothing (candidate #1123,
+  // bead njfnz). Press only once the summary has stopped moving.
+  await scrollSettled(terms.getByText("Review proposed terms"));
   await terms.getByText("Review proposed terms").click();
   await terms.getByText("Prepare a private draft from my context.").waitFor();
   await terms.getByRole("button", { name: "Review these terms" }).click();
@@ -340,6 +345,7 @@ try {
   await terms.getByText("These exact terms were accepted.").waitFor();
   const schedules = recurringTurns(page);
   await watchDisclosure(schedules.locator("summary").first(), "recurring-turns");
+  await scrollSettled(schedules.locator("summary").first());
   await schedules.locator("summary").first().click();
   await schedules.getByRole("button", { name: "Propose recurring turns" }).click();
   await schedules.getByRole("button", { name: "Review this schedule" }).click();

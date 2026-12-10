@@ -4,7 +4,7 @@ from typing import ClassVar, Literal
 
 from pydantic import BaseModel, Field
 
-from heinzel import Icon, ModuleSettings, NavSettings, Slot, StatusItem, Widget
+from heinzel import Icon, ModuleSettings, Navigate, NavSettings, Slot, StatusItem, Widget, WidgetView
 from heinzel.kernel import Badge, Effect, OperationCall, ViewSlot
 
 Kind = Literal["status", "action", "widget"]
@@ -17,7 +17,7 @@ class UiSettings(ModuleSettings):
     person's app shows.
     """
 
-    ignored_in_project: ClassVar[frozenset[str]] = frozenset({"contributions", "audio_visualizer"})
+    ignored_in_project: ClassVar[frozenset[str]] = frozenset({"contributions", "views", "audio_visualizer"})
 
     contributions: dict[str, dict[Slot, bool]] = Field(
         default_factory=dict[str, dict[Slot, bool]],
@@ -26,6 +26,12 @@ class UiSettings(ModuleSettings):
         "keeps the place its module chose.",
         json_schema_extra={"x-expert": True},
     )
+    views: dict[str, str] = Field(
+        default_factory=dict[str, str],
+        title="Chosen card views",
+        description="Which view each Today card with several views shows, as you last left it.",
+        json_schema_extra={"x-expert": True, "x-hidden": True, "x-live": True},  # the card is its control
+    )
     audio_visualizer: bool = Field(
         default=True,
         title="Audio visualizer",
@@ -33,6 +39,10 @@ class UiSettings(ModuleSettings):
         "itself need no permission, and nothing is captured from other audio until you share a tab or use "
         "the microphone. Styles are chosen in Appearance.",
     )
+
+
+MenuBarSize = Literal["small", "medium", "wide"]
+"""The room a widget asks in the menu bar window, as `Size` in the contribution contract."""
 
 
 class Entry(BaseModel):
@@ -69,7 +79,21 @@ class ActionEntry(Entry):
 class WidgetEntry(Entry):
     """A widget, or the problem that keeps it from showing."""
 
-    widget: Widget | None = Field(default=None, description="What to show; none when there is nothing to show.")
+    widget: Widget | None = Field(
+        default=None, description="What to show, the first view of a card with several; none when there is nothing."
+    )
+    views: list[WidgetView] | None = Field(
+        default=None, description="Every view of a card with several, the first one's widget being `widget`."
+    )
+    selected: str | None = Field(default=None, description="The `id` of the view the person last chose.")
+    menu_bar: MenuBarSize | None = Field(
+        default=None, description="The room it asks in the Mac's menu bar window; none: not offered there."
+    )
+    title: str = Field(default="", description="What people know it by: its own title, else its name in words.")
+    detail: Navigate | None = Field(
+        default=None,
+        description="The page the card's Open button goes to; none: no Open button. A view's own `detail` wins.",
+    )
 
 
 class ContributionInfo(BaseModel):
@@ -84,6 +108,9 @@ class ContributionInfo(BaseModel):
     replaces: list[str] = Field(
         default_factory=list[str],
         description="Ids of earlier widgets this one took over, e.g. `weather:forecast-today`; their choices are its.",
+    )
+    detail: Navigate | None = Field(
+        default=None, description="A widget's detail page, which its card's Open button goes to; none: no Open button."
     )
 
 

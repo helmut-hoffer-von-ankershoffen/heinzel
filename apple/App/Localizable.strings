@@ -1,0 +1,11 @@
+/* The fixed alerts of a Live Activity the push relay starts (ADR 0182): the relay names the key, never text. */
+"LIVE_MEETING_ALERT" = "A meeting is starting soon";
+"LIVE_WORK_ALERT" = "A Heinzel is at work";
+
+/* Buttons behind a long press on the meeting countdown's local notifications. */
+"ATTENTION_JOIN" = "Join";
+"ATTENTION_LATE" = "Running late";
+"ATTENTION_DECLINE" = "Can't attend";
+"ATTENTION_GONEXT" = "Go to next";
+"ATTENTION_STAY" = "Stay longer";
+"ATTENTION_MUTE" = "Mute";

@@ -12,6 +12,7 @@ import type { MessageKey } from "@/i18n";
 import { t } from "@/i18n";
 import { refreshIcon, refreshName } from "@/lib/refreshFeedback";
 import { cn } from "@/lib/utils";
+import { useViews } from "@/plugins/Views";
 import type { BrowserAgents } from "./browserAgents";
 
 /** Each screen's title and the `hz` command that shows the same thing in a terminal. */
@@ -26,19 +27,24 @@ const screens: { path: string; title: MessageKey; command: string }[] = [
   { path: "/inventory/types", title: "nav.assetTypes", command: "hz heinzel playbooks" },
   { path: "/inventory/assets", title: "nav.assets", command: "hz heinzel discover" },
   { path: "/doctor", title: "nav.doctor", command: "hz system doctor" },
+  { path: "/doctor/activity", title: "processActivity.title", command: "hz system doctor activity" },
   { path: "/bookmarks", title: "bookmarks.title", command: "hz system bookmark list" },
   { path: "/profile", title: "nav.profile", command: "hz org show" },
 ];
 
 function useScreen(): { title: string; command: string } {
   const { pathname } = useLocation();
+  const views = useViews();
   const contract = matchPath("/contracts/:name", pathname);
   if (contract?.params.name) {
     const name = decodeURIComponent(contract.params.name);
     return { title: name, command: `hz heinzel show ${name}` };
   }
   const screen = screens.find((s) => matchPath({ path: s.path, end: true }, pathname));
-  return screen ? { title: t(screen.title), command: screen.command } : { title: "", command: "hz --help" };
+  if (screen) return { title: t(screen.title), command: screen.command };
+  // A plugin's page is named by its own declaration.
+  const page = views.data?.find((view) => view.slot === "page" && view.route === pathname);
+  return { title: page?.title ?? "", command: "hz --help" };
 }
 
 type Props = {
@@ -322,9 +328,9 @@ export function TopBar({
             )}
           />
         </Button>
+        {audioSlot && <div ref={audioSlot} className="relative size-11 shrink-0" />}
         {compact && (
           <>
-            {audioSlot && <div ref={audioSlot} className="relative size-11 shrink-0" />}
             <div ref={toolsRef}>
               <Button
                 variant="ghost"

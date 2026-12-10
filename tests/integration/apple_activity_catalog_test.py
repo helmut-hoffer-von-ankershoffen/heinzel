@@ -32,6 +32,7 @@ def test_mac_extra_large_roster_bounds_order_fallback_and_overflow(tmp_path: Pat
             str(ROOT / "apple/Shared/ActivityCatalog.swift"),
             str(ROOT / "apple/Shared/ActivityWidgetData.swift"),
             str(ROOT / "apple/Shared/NativeRoute.swift"),
+            str(ROOT / "apple/Shared/SoundscapeRepeat.swift"),
             str(ROOT / "tests/fixtures/apple-widget-roster.swift"),
             "-o",
             str(probe),

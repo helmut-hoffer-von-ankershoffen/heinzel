@@ -88,8 +88,30 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     }
 
     #if os(macOS)
-    /// The calendar surface of this workspace with its current session, for the menu bar panel's own view.
-    func menuBarCalendarURL() async -> URL? {
+    /// Runs a countdown button the page asked for (`late`, `extend`, `ended`, `gonext`); set by the app at start.
+    static var attentionAct: (@MainActor (String) -> Void)?
+
+    /// Tells the workspace's page about the countdown (`heinzel:panel { countdown }`) so its sidebar can show the strip.
+    func sendPanel(_ detail: [String: Any]) {
+        guard isSelected(), let workspace, let script = MenuBarPageScript.dispatch(detail) else { return }
+        workspace.evaluateJavaScript(script, completionHandler: nil)
+    }
+
+    /// The sections surface of this workspace with its current session, for the menu bar window's one web view.
+    /// `mode` is the window's appearance (`light` or `dark`); `meetings` and `plugins` are the ids switched on.
+    func menuBarSectionsURL(mode: String, meetings: String, plugins: String) async -> URL? {
+        guard let base = await menuBarCalendarURL(mode: mode),
+              var url = URLComponents(url: base, resolvingAgainstBaseURL: false) else { return nil }
+        url.queryItems = (url.queryItems ?? []) + [
+            URLQueryItem(name: "layout", value: "sections"),
+            URLQueryItem(name: "meetings", value: meetings),
+            URLQueryItem(name: "plugins", value: plugins),
+        ]
+        return url.url
+    }
+
+    /// The calendar surface of this workspace with its current session. `mode` is the window's appearance.
+    func menuBarCalendarURL(mode: String) async -> URL? {
         guard let workspace, isWidgetWorkspaceCurrent(), widgetContextCurrent, hasCommittedWorkspace,
               case .idle = provisionalLoad, workspace.url.map(endpoint.owns) == true,
               let token = try? await inspectWorkspace(in: workspace, body: "return token;") as? String,
@@ -97,10 +119,64 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
               workspace.url.map(endpoint.owns) == true,
               var url = URLComponents(url: endpoint.origin, resolvingAgainstBaseURL: false) else { return nil }
         url.path = "/"
-        url.queryItems = [URLQueryItem(name: "surface", value: "menubar-calendar")]
+        url.queryItems = [URLQueryItem(name: "surface", value: "menubar-calendar"),
+                          URLQueryItem(name: "mode", value: mode == "dark" ? "dark" : "light")]
         url.fragment = "token=" + token
         return url.url
     }
+    #endif
+
+    #if os(macOS)
+    /// The read credential of this Mac's countdown, issued over the page's paired connection by the route widgets
+    /// use. The device token stays in the page; only the widget credential crosses, and the app keeps it in memory.
+    func countdownCredential() async -> (token: String, workspaceID: String)? {
+        guard isSelected(), let workspace, workspace.url.map(endpoint.owns) == true else { return nil }
+        let value = try? await workspace.callAsyncJavaScript("""
+            if (location.origin !== new URL(origin).origin) return null;
+            const device = localStorage.getItem('hz.device');
+            if (!device) return null;
+            const response = await fetch('/api/_web/widget-credential', {
+                method: 'POST', headers: { Authorization: `Bearer ${device}` }, redirect: 'error',
+                credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(5000)
+            });
+            if (!response.ok) return null;
+            const { token, workspace_id } = await response.json();
+            return [token, workspace_id];
+            """, arguments: ["origin": endpoint.origin.absoluteString], in: nil, contentWorld: .defaultClient)
+        guard self.workspace === workspace, let pair = value as? [String], pair.count == 2,
+              pair[0].wholeMatch(of: /hzw_[A-Za-z0-9_-]{32,128}/) != nil,
+              pair[1].wholeMatch(of: /[a-f0-9]{64}/) != nil else { return nil }
+        return (pair[0], pair[1])
+    }
+
+    /// One countdown act through this page's signed-in session (`attention-web-act`, what the web app sends): the
+    /// status and body the signed device route would answer; a nil body when the web head itself refused with that
+    /// status; nil when the page could not ask. The session token stays in the page.
+    func countdownWebAct(_ body: String, timeout: Int) async -> (Int, Data?)? {
+        guard isSelected(), let workspace, workspace.url.map(endpoint.owns) == true,
+              let value = try? await inspectWorkspace(in: workspace, arguments: ["act": body, "timeout": timeout * 1000],
+                                                      body: Self.countdownWebActScript)
+        else { return nil }
+        guard self.workspace === workspace, let pair = value as? [Any], pair.count == 2,
+              let status = (pair[0] as? NSNumber)?.intValue else { return nil }
+        guard let text = pair[1] as? String else { return (status, nil) }
+        guard text.utf8.count <= AttentionClient.maxBody else { return nil }
+        return (status, Data(text.utf8))
+    }
+
+    /// Runs inside `inspectWorkspace`, after its origin and token checks.
+    static let countdownWebActScript = """
+        const response = await fetch('/api/org/attention-web-act', {
+            ...options, method: 'POST', signal: AbortSignal.timeout(timeout),
+            headers: { ...options.headers, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ body: act })
+        });
+        if (!response.ok) return [response.status, null];
+        const answer = await response.json();
+        return [answer.status, JSON.stringify(answer.body ?? {})];
+        """
+
+    var countdownEndpoint: Endpoint { endpoint }
     #endif
 
     func openChat(_ request: HeinzelChatRequest) {
@@ -776,6 +852,16 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             }
             return (["instance": state.instance, "version": state.version, "restartable": state.restartable == true], nil)
         }
+        if message.name == "heinzelAttention" {
+            // A card's button in the app's calendar sidebar: the act is one the countdown offers, run by the Mac's model.
+            let body = message.body
+            let act = (body as? [String: Any])?["act"] as? String ?? body as? String
+            guard isSelected(), self.workspace === workspace, let act, MenuBarPageMessage.acts.contains(act) else {
+                return (nil, "Not available")
+            }
+            Self.attentionAct?(act)
+            return (true, nil)
+        }
         if message.name == "heinzelDrag" {
             observeWindow(workspace.window)
             dragLayout = TitleBarDragLayout(message.body)
@@ -793,17 +879,28 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             #endif
             switch action {
             case "available": return (SystemAudio.available, nil)
-            case "start":
+            case "start", "resume":
+                // "resume": the page restores system audio chosen before, at start, without a click (5325r).
+                let resume = action == "resume"
+                #if os(iOS)
+                // The iOS picker needs the person's tap every time.
+                if resume { return ("click", nil) }
+                #endif
                 guard SystemAudio.available, nativeAudio == nil,
-                      let window = workspace.window, window.isKeyWindow else { return (false, nil) }
+                      let window = workspace.window, resume || window.isKeyWindow else { return (false, nil) }
                 #if os(iOS)
                 guard window.windowScene?.activationState == .foregroundActive else { return (false, nil) }
+                #endif
+                #if os(macOS)
+                let consent = SystemAudioConsent()
+                let step = consent.step(resume: resume)
+                if step == .awaitClick { return ("click", nil) }
                 #endif
                 let capture = SystemAudio()
                 nativeAudio = capture
                 #if os(macOS)
-                guard await capture.confirm(in: window),
-                      isSelected(), revision == documentRevision, nativeAudio === capture else {
+                let confirmed = step == .capture ? true : await capture.confirm(in: window)
+                guard confirmed, isSelected(), revision == documentRevision, nativeAudio === capture else {
                     if nativeAudio === capture { nativeAudio = nil }
                     return (false, nil)
                 }
@@ -814,6 +911,9 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                     if nativeAudio === capture { nativeAudio = nil }
                     return (false, nil)
                 }
+                #if os(macOS)
+                consent.record()
+                #endif
                 return (capture.sampleRate, nil)
             case "read":
                 return ((nativeAudio as? SystemAudio)?.read() as Any? ?? NSNull(), nil)
@@ -852,8 +952,15 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         case "take": return notices.takeOpenedPath(for: endpoint)
         case "push-enable":
             guard current() else { return ["problem": "Open this workspace first."] }
-            return await PushNotifications.shared.enable(scope: notices.scope(for: endpoint))
-        case "push-status": return PushNotifications.shared.status(scope: notices.scope(for: endpoint))
+            return await PushNotifications.shared.enable(
+                scope: notices.scope(for: endpoint), paired: request["paired"] as? Bool == true)
+        case "push-status":
+            if let on = request["share"] as? Bool { PushNotifications.shared.setShares(on, scope: notices.scope(for: endpoint)) }
+            return PushNotifications.shared.status(
+                scope: notices.scope(for: endpoint), paired: request["paired"] as? Bool == true)
+        case "push-key":
+            return PushNotifications.shared.keyOnly(
+                scope: notices.scope(for: endpoint), paired: request["paired"] as? Bool == true)
         case "push-disable":
             guard current() else { return ["problem": "Open this workspace first."] }
             return PushNotifications.shared.disable(scope: notices.scope(for: endpoint))

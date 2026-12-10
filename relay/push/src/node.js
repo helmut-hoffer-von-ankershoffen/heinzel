@@ -1,6 +1,5 @@
-// The relay as a small Node service (ADR 0176), for when a Cloudflare Worker can't reach APNs: Cloudflare documents
-// Worker subrequests over HTTP/1.1, and APNs takes HTTP/2 only. The same `handle` and `createApns` run here; only
-// the platform differs: a private JSON file for routing and limits, and node:http2 for APNs.
+// The relay as a small Node service (ADR 0176), the fallback to the Cloudflare Worker: the same `handle` and
+// `createApns` run here; only the platform differs: a private JSON file for routing and limits, and node:http2 for APNs.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { connect } from "node:http2";

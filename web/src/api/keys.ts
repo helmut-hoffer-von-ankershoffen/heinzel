@@ -88,14 +88,23 @@ export const keys = {
     },
   },
   org: {
+    all: ["org"],
     show: ["org", "show"],
+    meetings: ["org", "meetings"],
+    reminders: ["org", "calendar-reminders-status"],
+    calendar: (offset: number) => ["org", "calendar", offset] as const,
+    agenda: ["org", "agenda"],
   },
   system: {
+    bookmark: { list: ["system", "bookmark", "list"] },
     capability: { list: ["system", "capability", "list"] },
     changelog: (newer: boolean) => ["system", "changelog", newer] as const,
     config: { show: ["system", "config", "show"] },
     connector: {
-      access: (name: string | null, epoch: number) => ["system", "connector", "access", name, epoch] as const,
+      access: (name: string | null, epoch: number, live = false) =>
+        ["system", "connector", "access", name, epoch, live] as const,
+      /** Every connector's access, to refetch after a sign-in changed what it holds. */
+      accesses: ["system", "connector", "access"],
       flow: (flow: string | null, epoch: number) => ["system", "connector", "flow", flow, epoch] as const,
       list: ["system", "connector", "list"],
     },
@@ -104,6 +113,7 @@ export const keys = {
       status: ["system", "daemon", "status"],
     },
     doctor: ["system", "doctor"],
+    doctorActivity: (window: number) => ["system", "doctor", "activity", window] as const,
     expert: ["system", "expert"],
     info: ["system", "info"],
     notify: {
@@ -141,6 +151,9 @@ export const keys = {
   team: {
     show: ["team", "show"],
   },
+  menubar: {
+    needs: ["menubar", "needs"],
+  },
   ui: {
     all: ["ui"],
     browserCookies: {
@@ -150,10 +163,13 @@ export const keys = {
     },
     navigation: ["ui", "navigation"],
     status: ["ui", "status"],
+    widget: (id: string) => ["ui", "widgets", id] as const,
+    widgets: ["ui", "widgets"],
   },
   web: {
     autoUpdate: ["web", "auto-update"],
     autoUpdateLog: ["web", "auto-update", "log"],
+    pluginRefresh: (name: string) => ["web", "plugin-refresh", name] as const,
   },
   "workspace-version": ["workspace-version"],
 } as const;
