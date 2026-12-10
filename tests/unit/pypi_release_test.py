@@ -17,6 +17,7 @@ import pytest
 import yaml
 
 from heinzel.testing import scaled
+from tests._mac_runner import RELEASE_HOSTED_OR_SELF_HOSTED
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
@@ -537,7 +538,7 @@ def test_desktop_release_assets_share_the_official_core_attestation():
     assert f"github.repository == '{release.REPOSITORY}'" in desktop["if"]
     assert "needs.promote.outputs.promoted != 'true'" in desktop["if"]  # built here only when not promoted
     assert desktop["permissions"] == {"contents": "read"}
-    assert desktop["runs-on"] == "macos-latest"
+    assert desktop["runs-on"] == RELEASE_HOSTED_OR_SELF_HOSTED
     assert desktop["steps"][0]["with"] == {
         "ref": "refs/tags/${{ inputs.tag || github.ref_name }}",
         "fetch-depth": 0,
@@ -595,7 +596,7 @@ def test_developer_id_signer_waits_for_reviewed_source_and_authorized_artifacts(
     assert "needs.notifier.result == 'success' && needs.desktop.result == 'success'" in swift["if"]
     assert jobs["promote"]["outputs"]["reviewed"] == "${{ steps.signing-source.outputs.commit }}"
     assert swift["environment"] == "macos-developer-id"
-    assert swift["runs-on"] == "macos-latest"
+    assert swift["runs-on"] == RELEASE_HOSTED_OR_SELF_HOSTED
     assert swift["permissions"] == {"contents": "read", "statuses": "write"}  # the release/<stage> ledger (ADR 0172)
     assert swift["steps"][0]["with"] == desktop["steps"][0]["with"]
     assert swift["steps"][1]["run"] == guard

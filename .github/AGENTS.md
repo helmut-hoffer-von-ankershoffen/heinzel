@@ -15,7 +15,9 @@ diagnostics only). A macOS job's `runs-on` is the routing expression in `tests/_
 when the repository variable `SELF_HOSTED_MAC` is `on` and the event is a push, a same-repository pull request or a
 dispatch by the owner or this repository's workflows; fork pull requests and schedules stay hosted.
 `SELF_HOSTED_MAC=off` sends every macOS job back to hosted runners. Jobs holding signing or publishing secrets
-(`publish.yml`, `release-ios.yml`: Developer ID, notarization, TestFlight, PyPI) stay on hosted `macos-latest`.
+(`publish.yml`, `release-ios.yml`: Developer ID, notarization, TestFlight) use the same VMs, but only for a push or
+an owner dispatch on `main` or a `v*` tag of this repository, never for any pull request; their secrets stay in the
+protected environments, the signing identity goes into a temporary keychain, and the VM is destroyed after the job.
 Never add Intel macOS runner labels,
 Intel large runners, or Intel self-hosted runners. Keep the shared bootstrap architecture check and the native
 `make ci-macos-arm` check so an unexpected architecture fails closed. Preserve the full ARM Python-version,

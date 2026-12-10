@@ -1,4 +1,4 @@
-"""Every macOS job routes to the Mini Pro VM runner only on trusted events; fork pull requests stay hosted."""
+"""Every macOS job routes to the VM runners only on trusted events; fork pull requests stay hosted."""
 
 import json
 import re
@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tests._mac_runner import HOSTED_OR_SELF_HOSTED, TRUSTED, selected
+from tests._mac_runner import HOSTED_OR_SELF_HOSTED, RELEASE, RELEASE_HOSTED_OR_SELF_HOSTED, TRUSTED, selected
 
 pytestmark = pytest.mark.unit
 
@@ -35,19 +35,21 @@ def evaluate(expression: str, **case: str):
         "vars.SELF_HOSTED_MAC": case.get("gate", "on"),
         "github.event_name": event,
         "github.event.pull_request.head.repo.full_name": case.get("head", SAME) if event == "pull_request" else "",
-        "github.repository": SAME,
+        "github.repository": case.get("repo", SAME),
+        "github.ref": case.get("ref", "refs/heads/main"),
         "github.repository_owner": OWNER,
         "github.triggering_actor": case.get("actor", OWNER),
         "matrix.os": os,
         "inputs.os": os,
     }
     body = re.sub(r"fromJSON\('([^']*)'\)", lambda m: repr(json.loads(m.group(1))), body)
+    body = re.sub(r"startsWith\(([^,]+), ('[^']*')\)", r"\1.startswith(\2)", body)
     for name in sorted(names, key=len, reverse=True):
         body = body.replace(name, repr(names[name]))
     return eval(body.replace("&&", " and ").replace("||", " or "), {"__builtins__": {}})  # noqa: S307 - test-only
 
 
-RELEASE_SECRETS = ("publish.yml", "release-ios.yml")  # signing and publishing: hosted only
+RELEASE_SECRETS = ("publish.yml", "release-ios.yml")  # signing and publishing: main or a release tag only
 
 
 def test_no_macos_job_names_a_hosted_or_self_hosted_label_outside_the_routing():
@@ -56,7 +58,7 @@ def test_no_macos_job_names_a_hosted_or_self_hosted_label_outside_the_routing():
         if "macos" not in text and "matrix.os" not in text and "inputs.os" not in text:
             continue
         if workflow in RELEASE_SECRETS:
-            assert runs_on == "macos-latest", (workflow, job)
+            assert runs_on == RELEASE_HOSTED_OR_SELF_HOSTED, (workflow, job)
             continue
         assert runs_on in (HOSTED_OR_SELF_HOSTED, selected("matrix.os"), selected("inputs.os")), (workflow, job)
 
@@ -68,16 +70,40 @@ def test_every_known_macos_job_without_release_secrets_is_routed():
     assert {("acceptance.yml", "shard"), ("focused-job.yml", "focused")} <= routed
 
 
-def test_jobs_with_signing_or_publishing_secrets_stay_hosted():
-    """Owner decision 2026-12-09: Developer ID signing, notarization, TestFlight and PyPI publish keep macos-latest."""
-    for workflow, job, runs_on in _runs_on():
-        if workflow in RELEASE_SECRETS:
-            assert "heinzel-mac" not in json.dumps(runs_on), (workflow, job)
+def test_jobs_with_signing_or_publishing_secrets_use_only_the_release_routing():
+    """Owner rule 2026-12-10: signing, notarization and TestFlight run on the VMs too, only on main or a release tag."""
+    release = {(w, j) for w, j, r in _runs_on() if isinstance(r, str) and RELEASE in r}
+    assert {w for w, _ in release} == set(RELEASE_SECRETS)
+    assert len(release) == 7
+    assert {("publish.yml", "swift-developer-id"), ("release-ios.yml", "testflight")} <= release
     for path in sorted(WORKFLOWS.glob("*.yml")):
         for name, job in (yaml.safe_load(path.read_text(encoding="utf-8")).get("jobs") or {}).items():
-            if TRUSTED in str(job.get("runs-on", "")):
+            if TRUSTED in str(job.get("runs-on", "")):  # the pull-request routing never holds a secret
                 secrets = set(re.findall(r"secrets\.(\w+)", json.dumps(job))) - {"GITHUB_TOKEN"}
                 assert (secrets, job.get("environment")) == (set(), None), (path.name, name)
+
+
+@pytest.mark.parametrize(
+    ("case", "expected"),
+    [
+        ({"event": "push"}, SELF_HOSTED),  # release-tag.yml on main calls publish.yml
+        ({"event": "push", "ref": "refs/tags/v1.2.3"}, SELF_HOSTED),
+        ({"event": "workflow_dispatch", "actor": OWNER}, SELF_HOSTED),
+        ({"event": "workflow_dispatch", "actor": "github-actions[bot]"}, SELF_HOSTED),  # release-tail dispatches iOS
+        ({"event": "workflow_dispatch", "actor": "a-collaborator"}, "macos-latest"),
+        ({"event": "push", "ref": "refs/heads/feature"}, "macos-latest"),
+        ({"event": "workflow_dispatch", "actor": OWNER, "ref": "refs/heads/feature"}, "macos-latest"),
+        ({"event": "pull_request", "head": SAME}, "macos-latest"),
+        ({"event": "pull_request", "head": "someone/heinzel"}, "macos-latest"),
+        ({"event": "pull_request_target", "head": "someone/heinzel"}, "macos-latest"),
+        ({"event": "schedule"}, "macos-latest"),
+        ({"event": "push", "repo": "someone/heinzel"}, "macos-latest"),  # a fork's own Actions
+        ({"event": "push", "gate": "off"}, "macos-latest"),  # the offline fallback
+        ({"event": "push", "gate": ""}, "macos-latest"),
+    ],
+)
+def test_release_routing_by_event(case, expected):
+    assert evaluate(RELEASE_HOSTED_OR_SELF_HOSTED, **case) == expected
 
 
 @pytest.mark.parametrize("expression", [HOSTED_OR_SELF_HOSTED, selected("matrix.os")])
