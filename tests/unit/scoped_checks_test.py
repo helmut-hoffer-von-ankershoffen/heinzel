@@ -1097,10 +1097,21 @@ def push_args(*extra: str):
     )
 
 
-def test_the_push_check_is_handed_to_sm_once_when_the_clone_opts_in(push_config):
+def test_the_push_check_is_handed_to_sm_once_when_the_clone_opts_in(push_config, monkeypatch):
     sm, _ = push_config
+    sha = "a" * 40
+    monkeypatch.setattr(scoped, "resolve_base", lambda base: sha)
     parser = scoped.argparse.ArgumentParser()
-    assert scoped.delegated_push(parser, push_args()) == [sm, "check", "--push-hook", "--base", "origin/main"]
+    assert scoped.delegated_push(parser, push_args()) == [sm, "check", "--push-hook", "--base", sha]
+
+
+def test_the_handed_over_base_must_be_a_real_revision(push_config, monkeypatch):
+    def refuse(base):
+        raise ValueError(base)
+
+    monkeypatch.setattr(scoped, "resolve_base", refuse)
+    with pytest.raises(SystemExit):
+        scoped.delegated_push(scoped.argparse.ArgumentParser(), push_args())
 
 
 @pytest.mark.parametrize("config", ["", "local"])
@@ -1150,10 +1161,11 @@ def test_main_exits_with_the_handed_over_runs_code_and_marks_it_delegated(push_c
         return configured(command, **kwargs)
 
     monkeypatch.setattr(scoped.subprocess, "run", run)
+    monkeypatch.setattr(scoped, "resolve_base", lambda base: "b" * 40)
     monkeypatch.setattr(sys, "argv", ["scoped_checks.py", "push"])
     with pytest.raises(SystemExit) as stopped:
         scoped.main()
     assert stopped.value.code == 7
     ((command, env),) = calls
-    assert command == [sm, "check", "--push-hook", "--base", "origin/main"]
+    assert command == [sm, "check", "--push-hook", "--base", "b" * 40]
     assert env[scoped.DELEGATED] == "1"

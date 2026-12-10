@@ -909,7 +909,11 @@ def delegated_push(parser: argparse.ArgumentParser, args: argparse.Namespace) ->
     if sm is None or not Path(sm).is_absolute():
         print(f"git config {PUSH_CHECK_KEY} is sm but `sm` is not on PATH: the push check runs here", file=sys.stderr)
         return None
-    return [sm, "check", "--push-hook", "--base", args.base]
+    try:
+        base = resolve_base(args.base)  # only a canonical commit id reaches the handed-over command line
+    except (ValueError, subprocess.CalledProcessError):
+        parser.error("Use a valid commit revision for --base")
+    return [sm, "check", "--push-hook", "--base", base]
 
 
 def check_inputs(parser: argparse.ArgumentParser, args: argparse.Namespace) -> tuple[str, list[str], bool]:
