@@ -45,7 +45,7 @@ it.each(["succeeded", "failed", "cancelled", "timed-out", "starting", "missing"]
     const { client } = setup();
     const user = userEvent.setup();
     expect(screen.queryByText(code)).not.toBeInTheDocument();
-    expect(calls).toHaveLength(0);
+    expect(calls.filter((call) => call.method === "POST")).toHaveLength(0);
     await user.click(screen.getByRole("button", { name: "Sign in to Example" }));
     expect(await screen.findByText(code)).toBeVisible();
     expect(screen.getByText(/Enter this code on Example’s sign-in page/)).toBeVisible();
@@ -171,5 +171,91 @@ it("does not offer one-click Google access when a read or write permission is mi
   const { client } = setup("google");
   await screen.findByText(/Google Docs, Sheets/);
   expect(screen.getByRole("button", { name: "Sign in to Google with read and write access" })).toBeDisabled();
+  client.clear();
+});
+
+const chatGrant = (id: string, title: string, state: string, needed: boolean, scopes: string[]) => ({
+  grant: {
+    id,
+    title,
+    explanation: `${title}, explained.`,
+    capability: "chat",
+    modes: ["write"],
+    scopes,
+    default: false,
+  },
+  state,
+  needed,
+});
+const exampleAccess = (status: Record<string, unknown>) => ({
+  name: "example",
+  title: "example",
+  status: {
+    signed_in: true,
+    account: "Fictional Co",
+    grants: [
+      chatGrant("chat-write", "Message you", "granted", true, ["chat:write"]),
+      chatGrant("people-email", "Find people by email address", "missing", true, ["users:read.email"]),
+      chatGrant("extra", "Something optional", "missing", false, ["extra:read"]),
+    ],
+    tool: "ready",
+    install: "",
+    problem: "",
+    live: true,
+    configure: "",
+    configure_url: "",
+    ...status,
+  },
+  flow: null,
+  message: "",
+});
+
+it("names the permission a feature needs and asks the vendor for exactly it in one click", async () => {
+  const { calls } = mockApi({
+    "/api/system/connector/access": exampleAccess({}),
+    "/api/system/connector/connect": waiting,
+    "/api/system/connector/flow": waiting,
+  });
+  const { client } = setup("example");
+  expect(await screen.findByText("example needs more permission")).toBeVisible();
+  expect(screen.getByText("Find people by email address")).toBeVisible();
+  expect(screen.getByText(/users:read\.email/)).toBeVisible();
+  expect(screen.getByText("Find people by email address, explained.")).toBeVisible();
+  expect(screen.queryByText("Something optional")).not.toBeInTheDocument();
+  const reads = calls.filter((call) => call.method === "GET" && call.url.includes("/connector/access"));
+  expect(new URL(reads[0]?.url ?? "http://x").searchParams.get("live")).toBe("true");
+  await userEvent.setup().click(screen.getByRole("button", { name: "Allow in example" }));
+  await screen.findByRole("button", { name: "Open example’s sign-in page" });
+  const writes = calls.filter((call) => call.method === "POST");
+  expect(await writes[0]?.json()).toEqual({ name: "example", allow: ["people-email"], wait: false });
+  client.clear();
+});
+
+it("offers no extra permission before a sign-in or when nothing needed is missing", async () => {
+  mockApi({ "/api/system/connector/access": exampleAccess({ signed_in: false }) });
+  const { client } = setup("example");
+  expect(await screen.findByRole("button", { name: "Sign in to example" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Allow in example" })).not.toBeInTheDocument();
+  client.clear();
+});
+
+it("says what only the vendor's settings can change, links there, and holds a sign-in that can't run", async () => {
+  mockApi({
+    "/api/system/connector/access": exampleAccess({
+      tool: "missing",
+      install: "Store the app's Client Secret first.",
+      configure: "Add the Redirect URL http://localhost:8749/auth/slack and save.",
+      configure_url: "https://example.invalid/apps/A0APP0001/oauth",
+    }),
+  });
+  const { client } = setup("example");
+  expect(await screen.findByText("Change this in example first")).toBeVisible();
+  expect(screen.getByText(/http:\/\/localhost:8749\/auth\/slack/)).toBeVisible();
+  expect(screen.getByText("Store the app's Client Secret first.")).toBeVisible();
+  const link = screen.getByRole("link", { name: "Open example’s settings" });
+  expect(link).toHaveAttribute("href", "https://example.invalid/apps/A0APP0001/oauth");
+  expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  expect(screen.getByRole("button", { name: "Sign in to example" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Allow in example" })).toBeDisabled();
   client.clear();
 });

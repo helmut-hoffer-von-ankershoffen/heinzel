@@ -27,12 +27,21 @@ from heinzel.modules.system.notify._models import (
     NoticeList,
     NotifySettings,
     Opened,
-    Recovered,
+    Resolved,
     SelfChatStatus,
     Tested,
 )
 from heinzel.modules.system.notify._native import SESSION
-from heinzel.modules.system.notify._push import DEVICE, TOKEN, TOPIC, Environment, Platform, PushStatus
+from heinzel.modules.system.notify._push import (
+    ACTION_KEY,
+    DEVICE,
+    TOKEN,
+    TOPIC,
+    ActionScope,
+    Environment,
+    Platform,
+    PushStatus,
+)
 from heinzel.modules.system.notify._service import NotifyService
 
 
@@ -167,26 +176,19 @@ def clean(service: NotifyService) -> Cleaned:
     return service.clean()
 
 
-def _recovered_exit_code(result: Recovered) -> int:
-    return 1 if result.state == "refused" else 0
-
-
-# Replaces the notification store after archiving it: for the person at the terminal who read doctor's finding.
-@module.operation(read_only=False, exit_code=_recovered_exit_code, heads={"cli"})
-def recover(
+# Marks notices as resolved: for the person at the terminal, who sees the count first.
+@module.operation(name="resolve", read_only=False, heads={"cli"})
+def resolve(
     service: NotifyService,
     apply: Annotated[
-        bool, Field(description="Archive the store and start a new replay-key set; without it only report.")
+        bool, Field(description="Resolve the notices whose condition holds; without it only report how many.")
     ] = False,
-) -> Recovered:
-    """Recover a durable notification store whose replay keys a legacy notice list replaced.
+) -> Resolved:
+    """Resolve shown notices whose condition holds, such as "hz X is available" once X is installed.
 
-    Without --apply it only reports. With it, it archives every original file (SHA-256, mode and time kept) and a
-    receipt under the state directory's `notify-recovery`, keeps the old notices without popping them up again, and
-    starts a new replay-key set from their own keys; lost keys are never rebuilt. Any other damage is refused untouched
-    and exits 1: restore a trusted backup instead.
+    Without --apply it only reports. With it, each such notice is marked resolved with its reason and disappears.
     """
-    return service.recover(apply=apply)
+    return service.resolve_stale(apply=apply)
 
 
 # Opens a window on the machine hz runs on, for the person who clicked: the CLI and the web app, not agents.
@@ -225,26 +227,46 @@ def push_register(  # noqa: PLR0913, PLR0917 - what a device registers, as the a
     device: Annotated[str, Field(description="The device's own id, a UUID the app made.", pattern=DEVICE.pattern)],
     name: Annotated[str, Field(description="What the device is called, such as `iPhone`.", max_length=100)],
     platform: Annotated[Platform, Field(description="`ios` (iPhone and iPad) or `macos`.")],
-    environment: Annotated[Environment, Field(description="The APNs environment of the app's build.")],
-    topic: Annotated[str, Field(description="The app's bundle id.", pattern=TOPIC.pattern)],
-    token: Annotated[str, Field(description="The device's APNs token, hexadecimal.", pattern=TOKEN.pattern)],
+    environment: Annotated[Environment | None, Field(description="The APNs environment of the app's build.")] = None,
+    topic: Annotated[str | None, Field(description="The app's bundle id.", pattern=TOPIC.pattern)] = None,
+    token: Annotated[
+        str | None, Field(description="The device's APNs token, hexadecimal.", pattern=TOKEN.pattern)
+    ] = None,
     public_key: Annotated[
-        str, Field(description="The device's X25519 public key, base64url.", pattern=r"^[A-Za-z0-9_-]{43}$")
-    ],
+        str | None, Field(description="The device's X25519 public key, base64url.", pattern=r"^[A-Za-z0-9_-]{43}$")
+    ] = None,
+    action_key: Annotated[
+        str | None,
+        Field(
+            description=(
+                "The device's Ed25519 public key for this workspace, base64url: it signs background actions from a "
+                "notification (ADR 0181). Only a paired device may register one; leaving it out removes it."
+            ),
+            pattern=ACTION_KEY,
+        ),
+    ] = None,
+    action_scopes: Annotated[
+        list[ActionScope] | None,
+        Field(description="What the action key may do, each switched on separately.", max_length=4),
+    ] = None,
 ) -> PushStatus:
     """Register this device for pushes, or give it a new APNs token; the same device keeps its route.
 
+    Without `token`, `public_key`, `topic` and `environment` it is a key-only registration (ADR 0181): the device
+    gets an action key for the countdown, never a push, and nothing goes to the relay.
+
     Raises:
-        HeinzelError: If the feature is off, or the relay refused the device.
+        HeinzelError: If the feature is off, the action key is invalid or not from a paired device, or the relay
+            refused the device.
     """
+    push = {"environment": environment, "topic": topic, "token": token, "public_key": public_key}
     return service.push_register(
+        action_key=action_key,
+        action_scopes=action_scopes or (),
         device=device,
         name=name,
         platform=platform,
-        environment=environment,
-        topic=topic,
-        token=token,
-        public_key=public_key,
+        **{key: value for key, value in push.items() if value is not None},
     )
 
 
@@ -252,9 +274,23 @@ def push_register(  # noqa: PLR0913, PLR0917 - what a device registers, as the a
 def push_unregister(
     service: NotifyService,
     device: Annotated[str, Field(description="The device's id, from `push`.", pattern=DEVICE.pattern)],
+    own: Annotated[
+        bool,
+        Field(description="The device switched itself off: forget it without refusing its id later."),
+    ] = False,
 ) -> PushStatus:
-    """Stop pushing to a device: forget it here and at the relay."""
-    return service.push_unregister(device)
+    """Remove a device: forget it here and at the relay, and refuse it until `push-allow`."""
+    return service.push_unregister(device, own=own)
+
+
+@module.operation(name="push-allow", read_only=False, heads={"cli", "web"}, agents="never")
+def push_allow(
+    service: NotifyService,
+    device: Annotated[str, Field(description="The removed device's id, from `push`.", pattern=DEVICE.pattern)],
+) -> PushStatus:
+    """Let a removed device register for pushes again."""
+    service.pusher.allow(device)
+    return service.push_status()
 
 
 @module.health
@@ -273,7 +309,7 @@ __all__ = [
     "NotifySettings",
     "Opened",
     "PushStatus",
-    "Recovered",
+    "Resolved",
     "SelfChatStatus",
     "Tested",
     "module",

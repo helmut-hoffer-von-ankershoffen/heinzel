@@ -14,6 +14,7 @@ import { t } from "@/i18n";
 import { clearChatLink, isDurableSession, OPEN_CHAT, OPEN_NEW_CHAT, requestComposerFocus } from "@/lib/chatIntent";
 import { useOperationRun } from "@/lib/operationRun";
 import { OverlayTarget } from "@/lib/overlayTarget";
+import { followPanel } from "@/lib/panelFollow";
 import { anchorPress } from "@/lib/pressAnchor";
 import { clampSidebar, readSidebarWidth, sidebarMax, writeSidebarWidth } from "@/lib/sidebarWidth";
 import { OPEN_TERMINAL } from "@/lib/terminal";
@@ -34,12 +35,12 @@ import { CalendarPanel } from "./CalendarPanel";
 import { ChatPanel } from "./ChatPanel";
 import { InfoDialog, type Panel } from "./InfoDialog";
 import { NotificationPanel } from "./NotificationCenter";
-import { useNativeFooter } from "./nativeFooter";
 import { SearchPalette } from "./SearchPalette";
 import { SettingsDialog } from "./SettingsDialog";
 import { Sidebar, VizStageSlot } from "./Sidebar";
 import { SidebarResizer } from "./SidebarResizer";
 import { StatusBar } from "./StatusBar";
+import type { ShellContext } from "./shellContext";
 import { TerminalPanel } from "./TerminalPanel";
 import { ThemeTokens } from "./ThemeTokens";
 import { TopBar } from "./TopBar";
@@ -114,7 +115,6 @@ function CloseNavigationOnOperation({ close }: { close: () => void }) {
 }
 
 function Layout() {
-  const nativeFooter = useNativeFooter();
   const config = useConfig();
   const audioVisualizer = config.data?.settings.find(
     (setting) => setting.section === "system.ui" && setting.key === "audio_visualizer",
@@ -171,10 +171,22 @@ function Layout() {
   const pageContent = useRef<HTMLDivElement>(null);
   const workspace = useRef<HTMLDivElement>(null);
   const pageScroll = useRef<(() => void) | null>(null);
+  // Stops keeping the panel just scrolled to in view while the page above it loads (lib/panelFollow).
+  const panelFollow = useRef<(() => void) | null>(null);
+  const stopFollow = useCallback(() => {
+    panelFollow.current?.();
+    panelFollow.current = null;
+  }, []);
   const [scrollTarget, setScrollTarget] = useState<{ id: string } | null>(null);
   const [pageHold, setPageHold] = useState<number | null>(null);
   const requestScroll = useCallback((id: string) => setScrollTarget({ id }), []);
-  useEffect(() => () => pageScroll.current?.(), []);
+  useEffect(
+    () => () => {
+      pageScroll.current?.();
+      stopFollow();
+    },
+    [stopFollow],
+  );
   // Keep a focused composer visible when a phone's on-screen keyboard resizes the visual viewport.
   useEffect(() => {
     let frame: number | null = null;
@@ -206,6 +218,8 @@ function Layout() {
   const windowWidth = useWidth(WINDOW);
   // Window width covers phone rotation and iPad multitasking without reacting to the keyboard.
   const compact = mobile && windowWidth < 960;
+  // A phone browser has no width to spare for the visualiser rail either: it moves into the top bar (8h41).
+  const audioInBar = compact || windowWidth < 640;
   const youtubeDock = useYoutubeDock();
   const youtubeDrawer = useYoutubeDrawer();
   // A 356px frame fits YouTube's 200px minimum height at 16:9. The sidebar border takes one more pixel.
@@ -270,10 +284,10 @@ function Layout() {
   );
   useLayoutEffect(() => {
     if (!showAudioVisualizer) return;
-    const slot = compact ? audioCompactSlot.current : audioRailSlot.current;
+    const slot = audioInBar ? audioCompactSlot.current : audioRailSlot.current;
     if (slot && audioHost.parentElement !== slot) slot.appendChild(audioHost);
     audioHost.className = "h-full";
-  }, [compact, showAudioVisualizer, audioHost]);
+  }, [audioInBar, showAudioVisualizer, audioHost]);
   useLayoutEffect(() => () => audioHost.remove(), [audioHost]);
   const sidebarLimit = sidebarMax(windowWidth, areaWidth);
   const sidebarShown = clampSidebar(sidebarWidth, windowWidth, areaWidth);
@@ -404,6 +418,7 @@ function Layout() {
     if (changed) ownNavigation.current = null;
     if (beside || (changed && !own)) {
       pageScroll.current?.();
+      stopFollow();
       setScrollTarget(null);
       setPageHold(null);
     }
@@ -419,7 +434,7 @@ function Layout() {
       pageScroll.current?.();
       requestScroll(requestedId ?? "page");
     }
-  }, [beside, viewOpen, location, requestScroll, requestedId]);
+  }, [beside, viewOpen, location, requestScroll, requestedId, stopFollow]);
   // A link to one conversation (?chat=) on a narrow screen opens its Chat tab instead of leaving the person on the page.
   // Declared after the navigation effect above, which drops any scroll request when the address changes.
   const chatParam = params.get("chat");
@@ -441,6 +456,7 @@ function Layout() {
   useLayoutEffect(() => {
     if (!scrollTarget) return;
     if (beside || full) {
+      stopFollow();
       setScrollTarget(null);
       setPageHold(null);
       return;
@@ -473,19 +489,22 @@ function Layout() {
         box.addEventListener("scrollend", onScrollEnd);
         timer = window.setTimeout(finish, 1200);
       } else if (pageHold !== null) setPageHold(null);
-      box.scrollTo?.({
-        top: scrollTarget.id === "page" ? 0 : (panel?.offsetTop ?? 0),
-        behavior: reduced ? "auto" : "smooth",
-      });
+      const behavior = reduced ? "auto" : "smooth";
+      stopFollow();
+      box.scrollTo?.({ top: scrollTarget.id === "page" ? 0 : (panel?.offsetTop ?? 0), behavior });
+      // The page above can still be loading (Doctor's process activity): keep the chosen panel's top in view.
+      if (scrollTarget.id !== "page" && panel && pageContent.current)
+        panelFollow.current = followPanel(box, pageContent.current, panel, behavior);
       setScrollTarget(null);
     });
     return () => cancelAnimationFrame(frame);
-  }, [beside, full, pageHold, scrollTarget, selectedPanel]);
+  }, [beside, full, pageHold, scrollTarget, selectedPanel, stopFollow]);
 
   const hasChatLink = params.has("chat") || params.has("chat-context");
   const selectPanel = useCallback(
     (id: string, newChat = false) => {
       pageScroll.current?.();
+      stopFollow();
       setScrollTarget(null);
       // Preserve the old panel height while Page scrolls up so selecting its tab cannot clamp the scroll instantly.
       const hold =
@@ -517,7 +536,18 @@ function Layout() {
       }
       if (!beside) requestScroll(id);
     },
-    [beside, full, hasChatLink, location.pathname, requestScroll, requestedId, selectedPanel, setParams, panelViews],
+    [
+      beside,
+      full,
+      hasChatLink,
+      location.pathname,
+      requestScroll,
+      requestedId,
+      selectedPanel,
+      setParams,
+      panelViews,
+      stopFollow,
+    ],
   );
   const closeView = (id: string) => {
     pageScroll.current?.();
@@ -677,10 +707,7 @@ function Layout() {
     <div
       data-testid="app-shell"
       style={{ "--nav-expanded-width": wideNavigation ? "357px" : "16rem" } as CSSProperties}
-      className={cn(
-        "relative box-border flex h-[min(100dvh,var(--hz-layout-height,100dvh))] overflow-clip pt-[var(--hz-safe-area-top,env(safe-area-inset-top,0px))] pr-[var(--hz-safe-area-right,env(safe-area-inset-right,0px))] pl-[var(--hz-safe-area-left,env(safe-area-inset-left,0px))]",
-        !nativeFooter && "pb-[var(--hz-safe-area-bottom,env(safe-area-inset-bottom,0px))]",
-      )}
+      className="relative box-border flex h-[min(100dvh,var(--hz-layout-height,100dvh))] overflow-clip pt-[var(--hz-safe-area-top,env(safe-area-inset-top,0px))] pr-[var(--hz-safe-area-right,env(safe-area-inset-right,0px))] pb-[var(--hz-safe-area-bottom,env(safe-area-inset-bottom,0px))] pl-[var(--hz-safe-area-left,env(safe-area-inset-left,0px))]"
     >
       <a
         href="#content"
@@ -769,7 +796,7 @@ function Layout() {
                 !flowingWorkspace && "min-h-0 overflow-y-auto",
               )}
             >
-              <Outlet />
+              <Outlet context={{ calendarOpen, openCalendar } satisfies ShellContext} />
             </main>
             <div ref={besideFooter} hidden={!beside} className="shrink-0" />
           </div>
@@ -905,12 +932,12 @@ function Layout() {
           hidden={beside || (selectedPanel !== "page" && !flowingWorkspace)}
           className="shrink-0"
         />
-        {compact && <VizStageSlot narrow />}
+        {audioInBar && <VizStageSlot narrow />}
         {createPortal(
           <TopBar
             navigationMode={!beside}
             onOpenNavigation={compact ? openNavigation : undefined}
-            audioSlot={compact && showAudioVisualizer ? audioSlot : undefined}
+            audioSlot={audioInBar && showAudioVisualizer ? audioSlot : undefined}
             calendarOpen={calendarOpen && selectedPanel === "calendar"}
             onOpenCalendar={openCalendar}
             chatOpen={chatOpen && selectedPanel === "chat"}
@@ -926,14 +953,14 @@ function Layout() {
         {/* Moving the mounted controls preserves their state when the side panel moves below. */}
         {createPortal(<StatusBar onOpenCalendar={openCalendar} />, footerHost)}
       </div>
-      {showAudioVisualizer && !compact && (
+      {showAudioVisualizer && !audioInBar && (
         <section
           ref={audioRailSlot}
           aria-label="Audio visualizer"
           className="min-h-0 w-11 shrink-0 self-stretch border-l border-border"
         />
       )}
-      {showAudioVisualizer && createPortal(<AudioVisualizer compact={compact} />, audioHost)}
+      {showAudioVisualizer && createPortal(<AudioVisualizer compact={audioInBar} />, audioHost)}
       {params.get("panel") === "notifications" && (
         <NotificationPanel
           navOpen={!compact && navOpen}

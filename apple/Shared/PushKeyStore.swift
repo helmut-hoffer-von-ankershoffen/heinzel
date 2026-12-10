@@ -8,6 +8,8 @@ import Security
 /// unlock, so the extension can open a push that arrives while the device is locked.
 struct PushKeyStore {
     static let service = "team.heinzel.push"
+    /// The action keys (ADR 0181) go by their own service, so `all()` stays the push identities only.
+    static let actionService = "team.heinzel.action-key"
     let accessGroup: String
 
     /// The store of this build, from `HeinzelPushKeychainGroup`; nil when the build has no push keychain group.
@@ -52,9 +54,9 @@ struct PushKeyStore {
         "identity:" + SHA256.hash(data: Data(workspace.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
-    private func query(_ account: String? = nil) -> [String: Any] {
+    private func query(_ account: String? = nil, service: String = PushKeyStore.service) -> [String: Any] {
         var query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Self.service,
+            kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
             kSecAttrAccessGroup as String: accessGroup, kSecAttrSynchronizable as String: false,
         ]
         if let account { query[kSecAttrAccount as String] = account }
@@ -100,9 +102,100 @@ struct PushKeyStore {
         return status == errSecSuccess ? identity : nil
     }
 
-    /// Forget a workspace's identity: pushes sealed for it can no longer be opened.
-    func delete(workspace: String) { SecItemDelete(query(Self.account(for: workspace)) as CFDictionary) }
+    /// The workspace's Ed25519 action key (ADR 0181), if one was made.
+    func actionKey(workspace: String) -> Curve25519.Signing.PrivateKey? {
+        var request = query(Self.account(for: workspace), service: Self.actionService)
+        request[kSecReturnData as String] = true
+        request[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(request as CFDictionary, &item) == errSecSuccess, let data = item as? Data
+        else { return nil }
+        return try? Curve25519.Signing.PrivateKey(rawRepresentation: data)
+    }
 
-    /// Forget every identity; after a reinstall (the Keychain outlives the app) so each key is made anew.
-    func deleteAll() { SecItemDelete(query() as CFDictionary) }
+    /// The workspace's action key, made once; never synced and never on another device, like the identity.
+    func loadOrCreateActionKey(workspace: String) -> Curve25519.Signing.PrivateKey? {
+        if let key = actionKey(workspace: workspace) { return key }
+        let key = Curve25519.Signing.PrivateKey()
+        var attributes = query(Self.account(for: workspace), service: Self.actionService)
+        attributes[kSecValueData as String] = key.rawRepresentation
+        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        let status = SecItemAdd(attributes as CFDictionary, nil)
+        if status == errSecDuplicateItem { return actionKey(workspace: workspace) }
+        return status == errSecSuccess ? key : nil
+    }
+
+    /// What a paired page registers for a key without push (ADR 0181): the device, its action key and the scope the
+    /// countdown needs (`share.send` only when asked). Never a token, public key, topic or environment, and never a
+    /// notice scope: nothing is pushed to such a device.
+    static func keyOnlyRegistration(
+        identity: Identity, actionKey: Curve25519.Signing.PrivateKey, name: String, platform: String, shares: Bool
+    ) -> [String: Any] {
+        [
+            "device": identity.device, "name": name, "platform": platform,
+            "action_key": actionKey.publicKey.rawRepresentation.base64URL,
+            "action_scopes": shares ? ["attention", "share.send"] : ["attention"],
+        ]
+    }
+
+    /// Forget a workspace's keys: pushes sealed for it can no longer be opened, and nothing signs for it.
+    func delete(workspace: String) {
+        SecItemDelete(query(Self.account(for: workspace)) as CFDictionary)
+        SecItemDelete(query(Self.account(for: workspace), service: Self.actionService) as CFDictionary)
+    }
+
+    /// Forget every key; after a reinstall (the Keychain outlives the app) so each key is made anew.
+    func deleteAll() {
+        SecItemDelete(query() as CFDictionary)
+        SecItemDelete(query(service: Self.actionService) as CFDictionary)
+    }
+}
+
+/// The countdown steps' claims, in the group the app shares with its extension; adding an item is atomic.
+extension PushKeyStore: CountdownClaimStore {
+    private static let claimService = "team.heinzel.countdown"
+
+    private func attributes(_ value: String) -> [String: Any] {
+        [kSecValueData as String: Data(value.utf8),
+         kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
+    }
+
+    private func claim(_ key: String? = nil) -> [String: Any] {
+        var query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Self.claimService,
+            kSecAttrAccessGroup as String: accessGroup, kSecAttrSynchronizable as String: false,
+        ]
+        if let key { query[kSecAttrAccount as String] = key }
+        return query
+    }
+
+    func add(_ key: String, _ value: String) -> Bool {
+        SecItemAdd(claim(key).merging(attributes(value)) { $1 } as CFDictionary, nil) == errSecSuccess
+    }
+
+    func value(_ key: String) -> String? {
+        var request = claim(key)
+        request[kSecReturnData as String] = true
+        request[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(request as CFDictionary, &item) == errSecSuccess, let data = item as? Data
+        else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    func set(_ key: String, _ value: String) {
+        SecItemUpdate(claim(key) as CFDictionary, attributes(value) as CFDictionary)
+    }
+
+    func remove(_ key: String) { SecItemDelete(claim(key) as CFDictionary) }
+
+    func keys() -> [String] {
+        var request = claim()
+        request[kSecReturnAttributes as String] = true
+        request[kSecMatchLimit as String] = kSecMatchLimitAll
+        var items: CFTypeRef?
+        guard SecItemCopyMatching(request as CFDictionary, &items) == errSecSuccess,
+              let found = items as? [[String: Any]] else { return [] }
+        return found.compactMap { $0[kSecAttrAccount as String] as? String }
+    }
 }

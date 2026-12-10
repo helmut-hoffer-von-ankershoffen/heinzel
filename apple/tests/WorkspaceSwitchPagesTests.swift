@@ -120,54 +120,6 @@ import WebKit
             probe: { active = false; return nil }, report: { _ in preconditionFailure("Stale completion accepted") })
     }
 
-    @MainActor static func verifyLegacyProfileMenu() async throws {
-        let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = .nonPersistent()
-        let view = WKWebView(frame: .zero, configuration: configuration)
-        let navigation = ScriptOnlyNavigation()
-        view.navigationDelegate = navigation
-        defer { withExtendedLifetime(navigation) {} }
-        _ = try await view.evaluateJavaScript("""
-            window.calls = 0;
-            window.allowOpen = false;
-            window.heinzelDesktop = {workspaces: {
-                currentName: async () => 'Studio',
-                open: async () => { calls++; return allowOpen; }
-            }};
-            document.body.innerHTML = '<dialog open><button aria-haspopup="menu" aria-expanded="false">Profile</button></dialog>';
-            window.trigger = document.querySelector('button');
-            trigger.onclick = () => {
-                const shown = trigger.getAttribute('aria-expanded') === 'true';
-                trigger.setAttribute('aria-expanded', String(!shown));
-                if (shown) document.querySelector('[role=menu]').remove();
-                else trigger.insertAdjacentHTML('afterend',
-                    '<div role="menu"><a role="menuitem" href="https://test.invalid/?settings=">Settings</a>' +
-                    (window.modern ? '<button role="menuitem">Workspaces</button>' : '') +
-                    '<a role="menuitem" href="https://test.invalid/profile">Profile</a></div>');
-            };
-            void 0;
-            """)
-        _ = try await view.evaluateJavaScript(WorkspaceLegacyProfileMenu.script)
-        let result: Any? = try await view.callAsyncJavaScript("""
-            const tick = () => new Promise(resolve => setTimeout(resolve, 10));
-            trigger.click();
-            await tick();
-            const item = document.querySelector('[role=menu] button');
-            if (item?.textContent !== 'Workspaces · Studio' || item.getAttribute('aria-haspopup') !== 'dialog') return document.body.innerHTML;
-            item.click(); item.click();
-            await tick();
-            if (calls !== 1 || item.disabled || !item.isConnected) return 'Denied open calls: ' + calls;
-            allowOpen = true;
-            item.click(); await tick();
-            if (calls !== 2 || trigger.getAttribute('aria-expanded') !== 'false') return 'Accepted open calls: ' + calls;
-            window.modern = true;
-            trigger.click(); await tick();
-            return document.querySelectorAll('[role=menu] button').length === 1 &&
-                document.querySelector('[role=menu] button').textContent === 'Workspaces';
-            """, arguments: [:], in: nil, contentWorld: .page)
-        precondition(result as? Bool == true, "Invalid profile menu: \(String(describing: result))")
-    }
-
     @MainActor static func verifySupersededLifecycle(in view: WKWebView, for endpoint: Endpoint) async throws {
         for status in [401, 403, 404, 410, 503, 200, 0] {
             _ = try await view.callAsyncJavaScript("""
@@ -200,10 +152,6 @@ import WebKit
         }
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
-        if CommandLine.arguments[1] == "legacy-menu" {
-            try await verifyLegacyProfileMenu()
-            return
-        }
         let emptyShell = CommandLine.arguments[1] == "empty-shell"
         let pages = CommandLine.arguments.dropFirst(2).enumerated().map { index, address in
             WorkspacePage(endpoint: Endpoint(address + "/#token=" + String(repeating: "x", count: 40), loopback: true)!, id: index)

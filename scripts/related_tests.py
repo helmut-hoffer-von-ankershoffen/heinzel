@@ -6,11 +6,13 @@
 
 A test is related when it is itself changed, when a changed file is one of the modules it imports directly or through
 other modules (`from heinzel.a import b` follows `b` to the module that defines it, not to everything `heinzel`
-re-exports), when it is named after a changed module (`tests/unit/<module>_test.py`), or, for a changed script, when
-it mentions the script by name (tests load scripts by path). Only `tests/unit` is selected: that is what the fast gate
-runs. `None` means "cannot tell, run everything": a changed
-file that is neither Python under `src/heinzel`, `tests` or `scripts` nor a document (configuration, lockfile,
-`conftest.py`, packaged data, the template). CI runs the whole suite either way.
+re-exports; an `if TYPE_CHECKING:` block never runs and is not an import), when it asks for a fixture of the
+`heinzel.testing` plugin (which builds a kernel), when it is named after a changed module
+(`tests/unit/<module>_test.py`), or, for a changed script, when it mentions the script by name (tests load scripts by
+path). Only `tests/unit` is selected: that is what the fast gate runs. `None` means "cannot tell, run everything": a
+changed file that is neither Python under `src/heinzel`, `tests` or `scripts` nor a document (configuration, lockfile,
+packaged data, the template), a `conftest.py`, or the `heinzel.testing` plugin, which every test loads. CI runs the
+whole suite either way.
 """
 
 import ast
@@ -39,7 +41,12 @@ def module_file(dotted: str, files: frozenset[str]) -> str | None:
 
 
 def import_statements(text: str) -> list[tuple[bool, ast.Import | ast.ImportFrom]]:
-    """Parse the whole file so valid Python syntax cannot hide an import from the graph."""
+    """Parse the whole file so valid Python syntax cannot hide an import from the graph.
+
+    The body of `if TYPE_CHECKING:` is left out: it never runs, so no test can reach a module through it (its `else`
+    branch runs and is kept). Counting it made `kernel -> services.core._notifications -> _attention`, an annotation
+    only, select nine tenths of the unit suite for a change to `_attention.py`.
+    """
     try:
         tree = ast.parse(text)
     except SyntaxError:
@@ -49,11 +56,20 @@ def import_statements(text: str) -> list[tuple[bool, ast.Import | ast.ImportFrom
     while stack:
         parent, top_level = stack.pop()
         for child in _block_children(parent):
+            if isinstance(child, ast.If) and _type_checking_only(child.test):
+                stack.append((ast.Module(body=child.orelse, type_ignores=[]), False))  # the `else` runs
+                continue
             if isinstance(child, ast.Import | ast.ImportFrom):
                 found.append((top_level, child))
             elif isinstance(child, ast.stmt | ast.ExceptHandler | ast.match_case):
                 stack.append((child, False))
     return found
+
+
+def _type_checking_only(test: ast.expr) -> bool:
+    """`if TYPE_CHECKING:` or `if typing.TYPE_CHECKING:`: a block only type checkers read."""
+    name = test.attr if isinstance(test, ast.Attribute) else getattr(test, "id", None)
+    return name == "TYPE_CHECKING"
 
 
 _BLOCKS = ("body", "orelse", "finalbody", "handlers", "cases")
@@ -67,6 +83,11 @@ def _block_children(node: ast.AST) -> list[ast.AST]:
         if isinstance(value, list):
             children.extend(item for item in value if isinstance(item, ast.AST))
     return children
+
+
+TESTING_PLUGIN = "src/heinzel/testing/__init__.py"
+PLUGIN_FIXTURE = re.compile(r"\bhz_(?:kernel|credentials|prompter|head|conformance)\b|\bdef \w+\([^)]*\bhz\b")
+"""A test asking for a fixture of the `heinzel.testing` plugin depends on it (and the kernel the fixture builds)."""
 
 
 @functools.cache
@@ -90,6 +111,10 @@ class Graph:
         self.statements = {file: import_statements(_text(file)) for file in self.files}
         self._resolved: dict[tuple[str, str], str | None] = {}
         self.imports = {file: self._imports(file) for file in self.files}
+        if TESTING_PLUGIN in self.known:  # its fixtures reach a test by name, not by an import
+            for file in self.files:
+                if file.startswith("tests/") and PLUGIN_FIXTURE.search(_text(file)):
+                    self.imports[file].add(TESTING_PLUGIN)
 
     def package(self, file: str) -> str:
         """The dotted package a file's relative imports start from."""
@@ -169,7 +194,7 @@ def related_tests(changed: list[str]) -> list[str] | None:
     """Test files for the changed paths, or None when only the whole suite is a safe answer."""
     code = [path for path in changed if MAPPABLE.fullmatch(path)]
     others = [path for path in changed if path not in code and not DOCUMENT.fullmatch(path)]
-    if others or any(path.endswith("conftest.py") for path in code):
+    if others or any(path.endswith("conftest.py") or path == TESTING_PLUGIN for path in code):
         return None
     tree = graph()
     existing = [path for path in code if path in tree.known]  # a deleted file leaves its importers to the graph's

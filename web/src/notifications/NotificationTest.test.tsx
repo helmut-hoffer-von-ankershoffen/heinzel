@@ -42,6 +42,11 @@ const answers = {
   ...base,
   "/api/system/notify/list": { notices: [], waiting: 0, native: "through Heinzel Notifier" },
   "/api/system/notify/settings": { opened: true, message: "open" },
+  "/api/system/doctor/activity": {
+    verdict: "No hz process is reporting yet.",
+    window: 300,
+    report: { processes: [], problems: [] },
+  },
 };
 
 afterEach(() => vi.restoreAllMocks());

@@ -129,7 +129,7 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0129](0129-explicit-web-serving-and-separate-service-consent.md) Explicit web serving and separate service consent | proposed · 4 Nov<br>partial |  |
 | [0130](0130-on-demand-health-preserves-runtime-requirements.md) On-demand health preserves runtime requirements | proposed · 4 Nov<br>partial |  |
 | [0131](0131-offline-uninstall-has-private-installer-authority.md) Offline uninstall keeps private installer and recovery authority | proposed · 4 Nov<br>partial |  |
-| [0132](0132-explicit-legacy-daemon-retirement.md) Retire legacy daemon definitions only through an explicit bound recovery plan | proposed · 4 Nov<br>partial |  |
+| [0132](0132-explicit-legacy-daemon-retirement.md) Retire legacy daemon definitions only through an explicit bound recovery plan | superseded · 5 Dec<br>partial |  |
 | [0133](0133-owned-host-integrations-join-maintenance.md) Owned host integrations join one maintenance inventory | proposed · 4 Nov<br>partial |  |
 | [0134](0134-promote-signed-core-release-artifacts-to-pypi.md) Promote signed core release artifacts to PyPI | proposed · 5 Nov<br>partial |  |
 | [0135](0135-distribute-a-managed-macos-desktop-app.md) Distribute a managed macOS desktop app | proposed · 6 Nov<br>planned |  |
@@ -150,7 +150,7 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0162](0162-agents-control-the-built-in-browser.md) Agents control the built-in browser | proposed · 15 Nov<br>built |  |
 | [0164](0164-discover-external-chat-tools-on-demand.md) Discover external chat tools on demand | proposed · 15 Nov<br>built |  |
 | [0165](0165-electron-workspace-switching-and-remote-isolation.md) Electron workspace switching and remote isolation | accepted · 15 Nov<br>partial |  |
-| [0166](0166-soundscapes-may-play-native-tracks-from-an-allowlisted-media-host.md) Soundscapes may play native tracks from an allowlisted media host | proposed · 22 Nov<br>partial | [#950](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/950) |
+| [0166](0166-soundscapes-may-play-native-tracks-from-an-allowlisted-media-host.md) Soundscapes may play native tracks from an allowlisted media host | proposed · 22 Nov<br>built | [#950](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/950), [#1085](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1085) |
 | [0167](0167-sonar-ratings-judge-pr-new-code-main-carries-the-overall-bar.md) Sonar ratings judge a pull request's new code; main carries the overall bar | proposed · 28 Nov<br>built |  |
 | [0168](0168-tagged-plugins-install-their-attested-release-wheel.md) Tagged plugins install their attested release wheel | proposed · 28 Nov<br>planned |  |
 | [0169](0169-the-background-service-is-a-resident-scheduler.md) The background service is a resident scheduler | accepted · 28 Nov<br>partial |  |
@@ -159,10 +159,17 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0172](0172-releases-run-end-to-end-in-ci.md) Releases run end to end in CI | proposed · 28 Nov<br>partial |  |
 | [0173](0173-the-person-imports-chrome-sign-ins-into-the-built-in-browser.md) The person imports Chrome sign-ins into the built-in browser, one chosen site at a time | accepted · 28 Nov<br>partial |  |
 | [0174](0174-built-in-module-implementations-load-on-first-use.md) Built-in module implementations load on first use | accepted · 28 Nov<br>built |  |
-| [0175](0175-the-native-mcp-controller-is-the-one-owner-cli-and-web-ask-it.md) The native MCP controller is the one owner of the managed MCP server; CLI and web ask it | proposed · 28 Nov<br>partial |  |
+| [0175](0175-the-native-mcp-controller-is-the-one-owner-cli-and-web-ask-it.md) The native MCP controller is the one owner of the managed MCP server; CLI and web ask it | proposed · 28 Nov<br>partial | [#1085](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1085) |
 | [0176](0176-push-notices-through-a-heinzel-relay-end-to-end-encrypted.md) Notices also reach your Apple devices as pushes, end-to-end encrypted, through a Heinzel relay | proposed · 28 Nov<br>partial |  |
 | [0177](0177-modules-offer-the-known-values-of-a-setting-looked-up-when-settings-shows-it.md) Modules offer the known values of a setting, looked up when Settings shows it | proposed · 28 Nov<br>built |  |
 | [0178](0178-a-tracker-issue-is-created-with-its-fields-in-one-call.md) A tracker issue is created with its fields in one call | proposed · 29 Nov<br>built |  |
+| [0179](0179-the-shared-link-is-shown-with-its-token-masked.md) The shared link is shown with its token masked | proposed · 5 Dec<br>built |  |
+| [0180](0180-updates-start-from-0-9-66-or-later.md) Updates start from 0.9.66 or later | accepted · 5 Dec<br>built |  |
+| [0181](0181-a-paired-devices-action-key-signs-background-actions.md) A paired device's action key signs background actions | proposed · 5 Dec<br>partial |  |
+| [0182](0182-live-activities-show-the-next-meeting-and-a-heinzel-at-work-sealed.md) Live Activities show the next meeting and a Heinzel at work, sealed, started by hz through the relay | proposed · 5 Dec<br>partial |  |
+| [0183](0183-send-to-heinzel-a-share-extension-writes-into-a-heinzels-inbox-with-the-action-key.md) Send to Heinzel: a share extension writes into a Heinzel's inbox with the device action key | proposed · 5 Dec<br>partial |  |
+| [0184](0184-the-process-shows-where-its-time-goes.md) The process shows where its time goes | proposed · 6 Dec<br>partial |  |
+| [0185](0185-extending-a-meeting-tells-the-next-one-and-moves-your-own.md) Extending a meeting tells the next one and moves your own | proposed · 8 Dec<br>built |  |
 
 </div>
 <!-- adr-index:end -->

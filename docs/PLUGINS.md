@@ -114,6 +114,40 @@ row has a `label` and `value` of up to 16 characters, an optional `detail` and `
 ordered `TimelineSegment`s (`start_minute`, `end_minute`, `kind` of `work`, `off` or `night`), an optional
 `now_minute` and a required `summary`, its text alternative. Kinds differ in shape as well as colour. The rows sit
 side by side while they fit and wrap on a phone; the CLI, MCP and the web head return the same data.
+With `GraphicWidget(row_layout="stacked")` the rows sit one below the other: each row's text is one line and its
+timeline or sparkline spans the card below it, so the strips of all rows share the same left and right edges. The
+default is `columns`. An older Heinzel refuses the unknown field, so a plugin that also runs there passes it only when
+`"row_layout" in GraphicWidget.model_fields`.
+
+A `GraphicWidget` may also carry `shares=ShareBar(summary=..., segments=[...])`: one full-width stacked bar of how a
+whole divides, with a legend, e.g. where a process spends its CPU time. Up to six `ShareSegment(label, share, detail)`
+(`label` and `detail` up to 80 characters, `share` 0 to 1, the shares adding up to at most 1, each label once), the
+largest first; the `summary` (up to 160 characters) is the bar's text alternative. Send whole, readable names
+(`Calendar reminders`, not `org:calendar-re…`) and say in `detail` what kind of part it is (`scheduled job`): the legend
+wraps a long name onto a second line and keeps it whole in the tooltip. A Heinzel before 0.9.78 refuses a label over 16
+characters. The app colours the parts in order from five series colours
+and draws a part named `N others` and any sixth part in neutral grey, so keep the part that folds the rest last. An
+older Heinzel refuses the unknown field, so pass it only when `"shares" in GraphicWidget.model_fields`.
+
+A card may offer several views the person flips between (swipe, dots, arrow keys). Return `WidgetViews` instead of a
+single widget: up to six `WidgetView(id=..., label=..., widget=...)`, each any widget shape, each `id` once. Older
+apps show only the first, so make it the one that stands alone. The choice is remembered per card
+(`hz system ui select`). All views come from one call of the source, and the app redraws only the one showing.
+A `GraphicRow(spark=Sparkline(summary=..., values=[...]))` is drawn as a tile with a big value and a sparkline.
+`ChartWidget(strips=[ChartStrip(label=..., values=[...])])` draws a heat strip (values 0 to 1, one per point of
+`series`, up to 64 rows) in place of the line. `None` in a series, strip or sparkline is a gap. Summaries are required,
+and say in words what a tone shows in colour. A plugin that also runs on an older Heinzel imports `WidgetViews` only
+if it is there (`getattr(heinzel, "WidgetViews", None)`) and otherwise returns the plain widget, without `spark`,
+`strips` or `None` values.
+
+A widget whose subject has a page of its own names it with `detail`, an in-app path:
+`@module.widget(source="sample", detail="/?panel=example:inspector")` (a panel) or `detail="/plugins/weather/forecast"`
+(a page). The card then shows an Open button (an arrow) in its top-right corner, left of Hide, the same place on every
+card; it is a real button, reached by Tab and named "Open <card title>". A card of several views may send one view
+elsewhere: `WidgetView(id="compute", ..., detail=Navigate(path="/doctor/activity?show=compute"))`; the view showing
+wins over the card's `detail`. A widget without a page leaves `detail` out and shows no Open button. A Heinzel before
+0.9.78 refuses the argument, so a plugin that also runs there passes it only when
+`"detail" in inspect.signature(Module.widget).parameters`; the Example plugin shows how.
 
 To rename or merge a Today widget without losing what the person chose, declare the old names on the new one:
 `@module.widget(source="forecast", replaces=("forecast-today",))`. A choice stored under `weather:forecast-today`

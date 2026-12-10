@@ -20,7 +20,6 @@ import json
 import logging
 import os
 import signal
-import subprocess
 import sys
 import threading
 import time
@@ -56,6 +55,8 @@ from heinzel.modules.system.daemon._scheduler import (
     Spawner,
     Task,
 )
+from heinzel.services.core import _activity_recorder as activity
+from heinzel.services.core._activity import sampling
 
 if TYPE_CHECKING:
     from datetime import tzinfo
@@ -68,7 +69,6 @@ logger = logging.getLogger(__name__)
 RESIDENT_INTERVAL_MINUTES = 1
 """The cadence a resident install records: its loop runs at least every 30 s, so jobs' `max_tick_interval` holds."""
 SUPERVISOR_LOCK = "supervisor.lock"
-MIGRATION = "migration.json"
 RESUME_REQUESTS = "resume-requests.json"
 KEEPING_LABELS = {"org:calendar-reminders": "Calendar reminders"}
 """Plain words for why the service keeps running, by resident task (e9g0); others show their id."""
@@ -145,7 +145,7 @@ class ResidentService:
 
     def _run_resident(self, job: Job, now: datetime) -> JobRun:
         try:
-            value = self._kernel.call(job.let.func)
+            value = job.run(self._kernel.call)
         except Exception as exc:  # noqa: BLE001 - a resident job's failure is recorded and logged, never raised
             error = describe(exc)
             log_event(logger, "daemon.resident.failed", level=logging.ERROR, exc_info=True, job=job.id)
@@ -189,94 +189,10 @@ class ResidentService:
                 scheduler.resume(job)
             (self.state_dir / RESUME_REQUESTS).unlink(missing_ok=True)
 
-    # Migration from the tick (ADR 0169) ------------------------------------------------------------------------------
-
     def task_running(self, task: str) -> bool:
         """Whether a live resident supervisor runs `task` now, from its heartbeat."""
         view = resident_view(self._read_state("heartbeat.json"), self._clock())
         return view.supervisor is not None and any(item.id == task and item.running for item in view.tasks)
-
-    def migration_due(self) -> bool:
-        """Whether this tick install should move to the resident service, once per version.
-
-        Only a 0.9.58-or-older install (no recorded mode) with the resident setting, whose unit and record are
-        exactly what this version renders for its profile, after this version's update handover completed. A changed
-        unit is never replaced; status shows it as not owned.
-        """
-        marker = self._read_state("install.json")
-        if (
-            self._daemon.mode != "resident"
-            or "mode" in marker
-            or marker.get("version") != __version__
-            or self.paused
-            or self._handover_pending()
-            or not self._handover_marker_valid(marker)
-            or self._read_state(MIGRATION).get("version") == __version__
-        ):
-            return False
-        try:
-            return self.owned_unit_state(self._shim(dry_run=False).parent)
-        except (OSError, HeinzelError):
-            return False
-
-    def _request_migration(self, log: TickLog, *, scheduled: bool) -> None:
-        """From a scheduled manager-bound tick: start the detached migration that waits for this tick to end."""
-        try:
-            if not scheduled or not self.migration_due():
-                return
-            write_private(
-                self.state_dir / MIGRATION,
-                json.dumps({"version": __version__, "requested_at": self._clock().isoformat()}) + "\n",
-            )
-            argv = [sys.executable, "-m", "heinzel", "system", "daemon", "migrate", "--after-pid", str(os.getpid())]
-            self._detach(argv)
-            log.write(logging.INFO, "moving to the resident background service after this tick")
-        except Exception as exc:  # noqa: BLE001 - a migration never fails a tick; the next version tries again
-            log.write(logging.WARNING, f"could not start the move to the resident service: {describe(exc)}")
-
-    def _detach(self, argv: list[str]) -> None:
-        """Start `argv` so that it outlives this tick: its own session on macOS, a transient user unit on Linux.
-
-        launchd kills only the job's process group when the tick ends; systemd kills its whole cgroup, so there the
-        migration runs as its own unit with the tick's profile.
-        """
-        if self._platform == "linux":
-            keep = {key: value for key, value in os.environ.items() if key.startswith("HZ_") or key in {"HOME", "PATH"}}
-            argv = [
-                "/usr/bin/systemd-run",
-                "--user",
-                "--collect",
-                "--quiet",
-                f"--unit=hz-daemon-migrate-{os.getpid()}",
-                *(f"--setenv={key}={value}" for key, value in sorted(keep.items())),
-                *argv,
-            ]
-        subprocess.Popen(  # noqa: S603 - this interpreter's hz with fixed arguments, no shell
-            argv,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
-            close_fds=True,
-        )
-
-    def migrate(
-        self, after_pid: int | None = None, *, wait_seconds: float = 600, sleep: Callable[[float], None] = time.sleep
-    ) -> Restarted:
-        """Wait for `after_pid` to end, then restart into the wanted mode through the verified install.
-
-        Raises:
-            HeinzelError: If the process does not end in time, or the install refuses.
-        """
-        deadline = time.monotonic() + wait_seconds
-        while after_pid is not None and _alive(after_pid):
-            if time.monotonic() > deadline:
-                msg = f"Process {after_pid} did not end; the background service was not moved."
-                raise HeinzelError(msg)
-            sleep(1)
-        if self._mode() == self._wanted_mode():
-            return Restarted(restarted=False, version=__version__, interval_minutes=None, mode=self._mode())
-        return self.restart()
 
     # The supervisor ---------------------------------------------------------------------------------------------------
 
@@ -331,7 +247,9 @@ class ResidentService:
                     "To run the background service in this terminal, add --foreground."
                 )
                 raise HeinzelError(msg)
-            return self._supervise(started, manager_bound, spawner, monotonic, sleep, loops, drain_seconds)
+            # The supervisor is long-lived: it shows where its CPU time goes, unless that is switched off (ADR 0184).
+            with sampling("daemon", self.state_dir.parent, enabled=self._kernel.settings.activity_sampling):
+                return self._supervise(started, manager_bound, spawner, monotonic, sleep, loops, drain_seconds)
         finally:
             release(mine)
 
@@ -425,7 +343,8 @@ class ResidentService:
     def _loop_once(self, scheduler: Scheduler, started: datetime, *, manager_bound: bool) -> float:
         scheduler.paused = self.paused
         self._consume_resume_requests(scheduler)
-        delay = scheduler.step()
+        with activity.head("scheduler"):
+            delay = scheduler.step()
         self._write_heartbeat(scheduler, started, manager_bound=manager_bound)
         return delay
 
@@ -504,16 +423,6 @@ def resident_view(heartbeat: Mapping[str, object], now: datetime) -> ResidentVie
     ]
     overdue = [task.id for task in tasks if task.overdue or (not alive and task.trigger == "resident")]
     return ResidentView(supervisor if alive else None, tasks, keeping, overdue)
-
-
-def _alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
 
 
 def _rss() -> float | None:

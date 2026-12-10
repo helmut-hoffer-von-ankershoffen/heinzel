@@ -122,7 +122,7 @@ agencies, no advertising networks and no social plug-ins.
 ## 9. The hz app (Heinzelmännchen)
 
 The `hz` app is free software that you install and run on your own computer. We operate no service the app sends data
-to; a media host is planned for a preview feature (see "Music tracks" below). Having reviewed the source code (the Python package, the web interface and the desktop shell):
+to; the music player contacts the band host after you press Play (see "Music tracks" below). Having reviewed the source code (the Python package, the web interface and the desktop shell):
 
 - **No telemetry.** The app contains no code that sends usage data, crash reports or metrics to us or to third parties; this is a
   project rule ([ADR 0027](adr/0027-nothing-is-sent-home.md)). The `hz report` command writes a local log in your state directory and copies it into your own team's repository only
@@ -161,13 +161,15 @@ to; a media host is planned for a preview feature (see "Music tracks" below). Ha
   and are subject to its terms.
 - **Soundscapes.** The local web interface embeds YouTube only after you press Play on a streamed soundscape (by default
   through `youtube-nocookie.com`).
-- **Music tracks (preview, off by default; the media host does not exist yet).** If you switch on `native_audio`, a
-  soundscape can play tracks from `media.heinzel.team`, only after you press Play. We plan to run that host on
-  Cloudflare. Until then the name only redirects through Cloudflare, and the app refuses the redirect. We will update
-  this notice before the host serves audio.
+- **Music tracks (the album "Dreaming of Electric Snow" by Latent Heinzels).** Nothing is requested from the music host
+  before you press Play. After Play, the app loads the album's catalog from
+  `https://latent-heinzels.heinzel.team/media/catalog.json` and the tracks from
+  `https://latent-heinzels.heinzel.team/media/sha256/<hash>.mp4`, where `<hash>` is the file's SHA-256. The host is on
+  Cloudflare. A soundscape from a plugin may also name tracks on `media.heinzel.team`, only after Play; that host does
+  not serve audio yet, and the app refuses the redirect it gives today.
   - *What it receives:* your IP address, browser and system details (the desktop app adds its name and version),
-    language, which tracks and parts of them load and when, and any cookie that host or `heinzel.team` had set. It
-    gets no referrer and not the app's address.
+    language, which catalog and track files and parts of them load and when, and any cookie that host or
+    `heinzel.team` had set. In the web page it gets no referrer and not the app's address.
   - *Purpose:* delivering the music you asked to play.
   - *Legal basis:* Art. 6(1)(f) GDPR. <!-- LAWYER: legal basis is a proposal -->
   - *Recipient and third country:* Cloudflare, Inc., USA, as described in section 4.

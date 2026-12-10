@@ -174,12 +174,10 @@ def test_only_x_y_z_is_a_final_version(version, final):
 @pytest.mark.parametrize(
     ("version", "command"),
     [
-        *[(f"0.9.{patch}", ["ui"]) for patch in range(8, 16)],
-        ("0.9.16", ["ui", "serve"]),
-        ("0.9.17", ["ui", "serve"]),
-        ("0.9.18", ["ui", "serve"]),
-        ("0.9.19", ["ui", "serve"]),
-        ("0.9.20", ["ui", "serve"]),
+        ("0.9.66", ["ui", "serve"]),
+        ("0.9.67", ["ui", "serve"]),
+        ("0.9.68", ["ui", "serve"]),
+        ("0.9.69", ["ui", "serve"]),
     ],
 )
 def test_installed_metadata_selects_the_canonical_foreground_command(version, command, tmp_path):
@@ -220,36 +218,33 @@ def test_installed_metadata_selects_the_canonical_foreground_command(version, co
 @pytest.mark.parametrize(
     ("installed", "expected"),
     [
-        ("0.9.15", "0.9.16"),
-        ("0.9.16", "0.9.15"),
-        ("0.9.17", "0.9.16"),
-        ("0.9.16", "0.9.17"),
+        ("0.9.65", "0.9.66"),
+        ("0.9.66", "0.9.65"),
         *[
             (installed, expected)
-            for installed in ("0.9.17", "0.9.18", "0.9.19", "0.9.20")
-            for expected in ("0.9.17", "0.9.18", "0.9.19", "0.9.20")
+            for installed in ("0.9.66", "0.9.67", "0.9.68", "0.9.69")
+            for expected in ("0.9.66", "0.9.67", "0.9.68", "0.9.69")
             if installed != expected
         ],
         (UNKNOWN_FOREGROUND_VERSION, UNKNOWN_FOREGROUND_VERSION),
         *[
             (f"0.9.{patch}{suffix}", f"0.9.{patch}{suffix}")
-            for patch in (17, 18, 19, 20)
+            for patch in (66, 67, 68, 69)
             for suffix in ("+local", ".dev1", "rc1")
         ],
-        ("0.9.018", "0.9.018"),
-        ("v0.9.19", "v0.9.19"),
-        ("0.9.19 ", "0.9.19"),
-        ("0.9.7", "0.9.7"),
-        ("0.9.16.dev1", "0.9.16.dev1"),
-        ("0.9.16rc1", "0.9.16rc1"),
-        ("0.9.016", "0.9.016"),
-        ("v0.9.16", "v0.9.16"),
-        (" 0.9.16", "0.9.16"),
-        ("0.9.16 ", "0.9.16"),
-        ("0.9.16\n", "0.9.16"),
-        ("0.9.16\n0.9.15", "0.9.16"),
-        ("", "0.9.16"),
-        ("help", "0.9.16"),
+        # ADR 0180: an app older than 0.9.66 is no starting point, so the harness knows no command for it.
+        *[(old, old) for old in ("0.9.7", "0.9.8", "0.9.15", "0.9.16", "0.9.43", "0.9.58", "0.9.65")],
+        ("0.9.068", "0.9.068"),
+        ("v0.9.69", "v0.9.69"),
+        ("0.9.69 ", "0.9.69"),
+        ("0.9.066", "0.9.066"),
+        ("v0.9.66", "v0.9.66"),
+        (" 0.9.66", "0.9.66"),
+        ("0.9.66 ", "0.9.66"),
+        ("0.9.66\n", "0.9.66"),
+        ("0.9.66\n0.9.65", "0.9.66"),
+        ("", "0.9.66"),
+        ("help", "0.9.66"),
     ],
 )
 def test_unrecognized_or_wrong_installed_version_never_starts_foreground(installed, expected, tmp_path):
@@ -736,33 +731,34 @@ VERSION = re.compile(r"(?<![0-9.])[0-9]+\.[0-9]+\.[0-9]+(?![0-9.])")
 
 
 @pytest.mark.parametrize(
-    ("target", "versions", "python", "error"),
+    ("target", "versions", "updated", "error"),
     [
-        (("published", "0.9.49"), ("0.9.8", "0.9.8", "0.9.43"), "python3.12", None),
-        (("published", "0.9.49"), ("0.9.43", "0.9.43", "0.9.49"), "python3.12", None),
-        (("candidate", "0.9.49"), ("0.9.8", "0.9.8", "0.9.43"), "python3.12", "installed"),
-        (("published", "0.9.49"), ("0.9.9", "0.9.9", "0.9.43"), "python3.12", "installed"),
-        (("published", "0.9.49"), ("0.9.8", "0.9.8", "0.9.42"), "python3.12", "installed"),
-        (("published", "0.9.49"), ("0.9.8", "0.9.8", "0.9.43"), "python3.15", "installed"),
-        (("published", "0.9.42"), ("0.9.8", "0.9.8", "0.9.43"), "python3.12", "installed"),
-        (("published", "0.9.49"), ("0.9.8", "0.9.9", "0.9.43"), "python3.12", "started"),
-        (("published", "0.9.49"), ("0.9.43", "0.9.43", "0.9.43"), "python3.12", "installed"),
-        (("published", "0.9.49"), (None, "0.9.8", "0.9.43"), "python3.12", "installed"),
+        (("published", "0.9.70"), ("0.9.66", "0.9.66", "0.9.70"), True, None),
+        (("candidate", "0.9.70"), ("0.9.66", "0.9.66", "0.9.70"), True, None),
+        (("published", "0.9.70"), (None, "0.9.66", "0.9.70"), True, None),
+        # One update reaches the target: no intermediate release is accepted as its result.
+        (("published", "0.9.70"), ("0.9.66", "0.9.66", "0.9.69"), True, "installed"),
+        (("published", "0.9.70"), ("0.9.8", "0.9.8", "0.9.43"), True, "installed"),
+        (("candidate", "0.9.70"), ("0.9.66", "0.9.66", "0.9.66"), True, "installed"),
+        (("published", "0.9.70"), ("0.9.66", "0.9.67", "0.9.70"), True, "started"),
+        (("published", "0.9.70"), ("0.9.66", "0.9.66", "0.9.66"), False, "updated=False"),
     ],
 )
-def test_update_allows_only_the_published_legacy_bridge(target, versions, python, error):
+def test_update_must_reach_the_target_in_one_step(target, versions, updated, error):
     mode, target_version = target
     previous, before, after = versions
+    calls = []
 
-    def cli(args, _label, _timeout):
+    def cli(args, label, _timeout):
         assert args == ["bin/hz", "system", "update", "--json"] + (
             ["--source", "candidate.whl"] if mode == "candidate" else []
         )
-        return 0, json.dumps({"before": before, "after": after, "updated": True}), ""
+        calls.append(label)
+        return 0, json.dumps({"before": before, "after": after, "updated": updated}), ""
 
     case = SimpleNamespace(
         ctx={"update_target": {"mode": mode, "version": target_version, "wheel": "candidate.whl"}},
-        notes={"python_before": f"/managed/bin/{python}"},
+        notes={},
         bin=Path("bin"),
         run=cli,
     )
@@ -771,135 +767,22 @@ def test_update_allows_only_the_published_legacy_bridge(target, versions, python
             harness.run_update(case, "update", previous=previous)
     else:
         assert harness.run_update(case, "update", previous=previous)["after"] == after
+    assert calls == ["update"]
+    assert case.notes == {}
 
 
-@pytest.mark.parametrize(
-    ("responses", "delays", "refusal"),
-    [
-        ([(1, 1010)], [], False),
-        ([(0, 1010), (1, 4610)], [11], False),
-        ([(0, 1120)], [], True),
-        ([(0, 998)], [], True),
-        ([(0, 1010), (0, 4610)], [11], True),
-    ],
-)
-def test_bridge_quota_wait_is_bounded(monkeypatch, responses, delays, refusal):
-    elapsed = 0
-    waits = []
-    results = iter(responses)
-
-    def sleep(delay):
-        nonlocal elapsed
-        waits.append(delay)
-        elapsed += delay
-
-    def probe(timeout):
-        assert 0 < timeout <= harness.BRIDGE_PROBE_TIMEOUT
-        return next(results)
-
-    clock = SimpleNamespace(monotonic=lambda: elapsed, time=lambda: 1000 + elapsed, sleep=sleep)
-    monkeypatch.setattr(harness, "time", clock)
-    monkeypatch.setattr(harness, "_bridge_quota", probe)
-    evidence = {}
-    if refusal:
-        with pytest.raises(harness.Refused, match="insufficient anonymous GitHub quota"):
-            harness.verify_legacy_bridge_readiness(evidence=evidence)
-        assert evidence["remaining_after_probe"] == 0
-        assert evidence["reset_epoch"] == responses[-1][1]
-        assert evidence["sleep_seconds"] == sum(delays)
-    else:
-        result = harness.verify_legacy_bridge_readiness()
-        assert result["required_requests"] == result["remaining_after_probe"] == 1
-        assert result["sleep_seconds"] == result["elapsed_seconds"] == sum(delays)
-        assert result["reset_epoch"] == responses[-1][1]
-    assert waits == delays
-    assert next(results, None) is None
-
-
-@pytest.mark.parametrize(
-    ("status", "remaining", "content_type", "refusal"),
-    [
-        (200, "1", "application/json; charset=utf-8", None),
-        (200, "0", "application/json", None),
-        (200, "1", "application/vnd.github+json", None),
-        (200, "9", "text/html", "unexpected GitHub release response"),
-        (200, "unknown", "application/json", "quota could not be verified"),
-        (403, "0", "application/json", None),
-        (429, "0", "application/json", None),
-        (403, "9", "application/json", "rejected the anonymous probe"),
-        (302, "9", "application/json", "rejected the anonymous probe"),
-        (None, "9", "application/json", "endpoint unavailable"),
-    ],
-)
-def test_bridge_quota_probes_only_the_real_anonymous_release_endpoint(
-    monkeypatch, status, remaining, content_type, refusal
-):
-    headers = Message()
-    headers["Content-Type"] = content_type
-    headers["X-RateLimit-Remaining"] = remaining
-    headers["X-RateLimit-Reset"] = "1010"
-    headers["X-RateLimit-Resource"] = "core"
-
-    def open_probe(request, *, timeout):
-        assert request.full_url == (
-            "https://api.github.com/repos/helmut-hoffer-von-ankershoffen/heinzel/releases?per_page=30&page=1"
-        )
-        assert request.get_method() == "GET"
-        assert dict(request.header_items()) == {
-            "Accept": "application/vnd.github+json",
-            "Cache-control": "no-cache",
-            "User-agent": "heinzel/0.9.43",
-        }
-        assert timeout == 5
-        if status is None:
-            message = "private network diagnostic"
-            raise TimeoutError(message)
-        if status != 200:
-            raise urllib.error.HTTPError(request.full_url, status, "private response", headers, None)
-        return contextlib.nullcontext(SimpleNamespace(status=status, headers=headers))
-
-    def build_opener(proxy, redirect):
-        assert proxy.proxies == {}
-        assert redirect.redirect_request(None) is None
-        return SimpleNamespace(open=open_probe)
-
-    monkeypatch.setattr(harness.urllib.request, "build_opener", build_opener)
-    if refusal:
-        with pytest.raises(harness.Refused, match=refusal) as failure:
-            harness._bridge_quota(5)
-        assert "private" not in str(failure.value)
-    else:
-        assert harness._bridge_quota(5) == (int(remaining), 1010)
-
-
-@pytest.mark.parametrize("quota_ready", [False, True])
-def test_bridge_readiness_precedes_literal_update_and_does_not_mask_its_failure(monkeypatch, quota_ready):
+def test_update_case_runs_one_update_and_stops_when_it_misses_the_target(monkeypatch):
     calls = []
-
-    def step(_name, action):
-        return action()
-
-    def verify_bridge(_case, profile):
-        assert profile == "published profile"
-        calls.append("verified bridge")
-
-    def quota(_case):
-        calls.append("quota")
-        if not quota_ready:
-            message = "infrastructure deadline"
-            raise harness.Refused(message)
 
     def cli(args, label, _timeout):
         assert args == ["bin/hz", "system", "update", "--json"]
         calls.append(label)
-        if label == "hz-system-update":
-            return 0, '{"updated": true, "before": "0.9.8", "after": "0.9.43"}', ""
-        return 0, '{"updated": false, "before": "0.9.43", "after": "0.9.43"}', ""
+        return 0, '{"updated": true, "before": "0.9.66", "after": "0.9.69"}', ""
 
     case = SimpleNamespace(
         ctx={
-            "from_app": {"profile": "published profile", "accepted": {}, "version": "0.9.8", "url": "published URL"},
-            "update_target": {"mode": "published", "version": "0.9.50"},
+            "from_app": {"profile": "published profile", "accepted": {}, "version": "0.9.66", "url": "published URL"},
+            "update_target": {"mode": "published", "version": "0.9.70"},
         },
         env={},
         bin=Path("bin"),
@@ -907,7 +790,7 @@ def test_bridge_readiness_precedes_literal_update_and_does_not_mask_its_failure(
         notes={},
         plugins_expected={},
         provide_uv=lambda: None,
-        step=step,
+        step=lambda _name, action: action(),
         run=cli,
     )
     monkeypatch.setattr(harness, "app_cycle", lambda *_args: None)
@@ -918,35 +801,16 @@ def test_bridge_readiness_precedes_literal_update_and_does_not_mask_its_failure(
         "check_installed_version",
         lambda _case, name, version, label: calls.append((name, version, label)),
     )
-    monkeypatch.setattr(harness, "plugin_map", lambda *_args: {})
     monkeypatch.setattr(harness, "expect_plugins", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(harness, "installed_interpreter", lambda _case: "/managed/bin/python3.12")
+    monkeypatch.setattr(harness, "installed_interpreter", lambda _case: "/managed/bin/python3.15")
     monkeypatch.setattr(harness, "snapshot_files", lambda _path: {"config": b"preserved"})
     monkeypatch.setattr(harness, "verify_state", lambda *_args: None)
-    monkeypatch.setattr(harness, "verify_legacy_bridge", verify_bridge)
-    monkeypatch.setattr(harness, "wait_for_legacy_bridge", quota)
-    monkeypatch.setattr(harness, "bridge_post_interpreter", lambda _case: "python3.12")
-    monkeypatch.setattr(harness, "bridge_python_need", lambda _case: None)
-
-    if quota_ready:
-        with pytest.raises(harness.StepFailed, match="updated=False"):
-            harness.case_update(case)
-        assert calls == [
-            ("heinzel-example", "0.5.2", "user-plugin-version"),
-            "hz-system-update",
-            "verified bridge",
-            "quota",
-            "hz-system-update-from-bridge",
-        ]
-    else:
-        with pytest.raises(harness.Refused, match="infrastructure deadline"):
-            harness.case_update(case)
-        assert calls == [
-            ("heinzel-example", "0.5.2", "user-plugin-version"),
-            "hz-system-update",
-            "verified bridge",
-            "quota",
-        ]
+    monkeypatch.setattr(harness, "historical_plugin_target", lambda _case: {"version": "0.5.3"})
+    monkeypatch.setattr(harness, "wait_for_release_lookup", lambda _case, version: calls.append(("quota", version)))
+    monkeypatch.setattr(harness, "plugin_map", lambda *_args: {"heinzel-example": {"version": "0.5.2"}})
+    with pytest.raises(harness.StepFailed, match=r"installed 0\.9\.69, expected 0\.9\.70"):
+        harness.case_update(case)
+    assert calls == [("heinzel-example", "0.5.2", "user-plugin-version"), ("quota", "0.9.66"), "hz-system-update"]
     assert user_commands == [
         ("system", "plugin", "add", "heinzel-example==0.5.2", "--confirm"),
         ("system", "plugin", "disable", "heinzel-resource"),
@@ -958,7 +822,7 @@ def test_bridge_readiness_precedes_literal_update_and_does_not_mask_its_failure(
 def test_update_fixture_checks_the_installed_pin_before_updating(monkeypatch, installed):
     case = SimpleNamespace(
         ctx={
-            "from_app": {"profile": {}, "accepted": {}, "version": "0.9.8", "url": "published URL"},
+            "from_app": {"profile": {}, "accepted": {}, "version": "0.9.66", "url": "published URL"},
             "update_target": {"version": "target"},
         },
         env={},
@@ -976,7 +840,7 @@ def test_update_fixture_checks_the_installed_pin_before_updating(monkeypatch, in
     monkeypatch.setattr(harness, "app_cycle", lambda *_args: None)
     monkeypatch.setattr(harness, "hz", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(harness, "plugin_map", lambda *_args: {"heinzel-example": {"version": installed}})
-    monkeypatch.setattr(harness, "installed_interpreter", lambda _case: "/managed/bin/python3.12")
+    monkeypatch.setattr(harness, "installed_interpreter", lambda _case: "/managed/bin/python3.15")
     monkeypatch.setattr(harness, "snapshot_files", lambda _path: {"config": b"preserved"})
     if installed == "0.5.2":
         with pytest.raises(StopIteration):
@@ -993,144 +857,22 @@ def test_update_fixture_checks_the_installed_pin_before_updating(monkeypatch, in
     }
 
 
-def test_legacy_bridge_rejects_wrong_wheel_before_creating_proof(tmp_path, monkeypatch):
-    monkeypatch.setattr(harness, "fetch", lambda _url: b"wrong wheel")
-    with pytest.raises(harness.StepFailed, match="bridge wheel fails its digest"):
-        harness.verify_legacy_bridge(SimpleNamespace(root=tmp_path), {})
-    assert not list(tmp_path.iterdir())
-
-
-def test_bridge_receipt_diagnostics_do_not_expose_private_sources():
-    facts = harness.bridge_receipt_facts(b"""[tool]
-requirements = [
-  { name = "heinzel", specifier = ">=0.9.43" },
-  { name = "heinzel-clock", url = "https://example.invalid/private?token=secret" },
-  { name = "private-package", path = "/secret" },
-]
-constraints = [{ path = "/secret/constraints.txt" }]
-""")
-    assert facts == {
-        "requirements": [
-            {"name": "heinzel", "specifier": ">=0.9.43", "source": "index"},
-            {"name": "heinzel-clock", "specifier": None, "source": "other"},
-            {"source": "other"},
-        ],
-        "constraints": [{"source": "other"}],
-        "overrides": [],
-    }
-    assert "secret" not in json.dumps(facts)
-    with pytest.raises(ValueError, match="receipt exceeds limit"):
-        harness.bridge_receipt_facts(b"x" * 65537)
-
-
-def test_failed_legacy_bridge_update_keeps_bounded_outcome():
-    def cli(_args, _label, _timeout):
-        return 0, json.dumps({"before": "0.9.43", "after": "0.9.43", "latest": "secret-token", "updated": False}), ""
-
-    case = SimpleNamespace(
-        ctx={"update_target": {"mode": "published", "version": "0.9.49"}}, notes={}, bin=Path("bin"), run=cli
-    )
-    with pytest.raises(harness.StepFailed, match="updated=False"):
-        harness.run_update(case, "update", previous="0.9.43")
-    assert case.notes["legacy_bridge_update"] == {
-        "before": "0.9.43",
-        "after": "0.9.43",
-        "latest": None,
-        "updated": False,
-        "post_interpreter": None,
-        "python_need": None,
-        "stderr_python_unknown_event_seen": False,
-        "stderr_python_managed_event_seen": False,
-        "phases": {},
-    }
-
-
-def test_bridge_diagnostics_never_follow_receipt_symlinks(tmp_path):
-    sensitive = tmp_path / "private"
-    sensitive.write_text('private = "secret"')
-    prefix = tmp_path / "tool"
-    prefix.mkdir()
-    (prefix / "uv-receipt.toml").symlink_to(sensitive)
-    case = SimpleNamespace(prefix=prefix, notes={})
-    harness.record_legacy_bridge_diagnostics(case)
-    assert case.notes["legacy_bridge_diagnostics"]["unavailable"] == "OSError"
-    assert "secret" not in json.dumps(case.notes)
-
-
-def test_bridge_diagnostics_do_not_suppress_guard_refusal(tmp_path, monkeypatch):
-    (tmp_path / "uv-receipt.toml").write_text("[tool]\nrequirements = []\n")
-
-    def refused(*_args):
-        message = "guard"
-        raise harness.Refused(message)
-
-    monkeypatch.setattr(harness, "plugin_map", refused)
-    with pytest.raises(harness.Refused, match="guard"):
-        harness.record_legacy_bridge_diagnostics(SimpleNamespace(prefix=tmp_path, notes={}))
-
-
-def test_bridge_post_update_facts_are_bounded_and_redacted(tmp_path):
-    managed = tmp_path / "uv-python"
-    managed.mkdir()
-    python = managed / "python3.12"
-    python.touch()
-    prefix = tmp_path / "tool"
-    (prefix / "bin").mkdir(parents=True)
-    (prefix / "bin/python").symlink_to(python)
-    cache = tmp_path / "cache_dir"
-    cache.mkdir()
-    (cache / "python-need.json").write_text(json.dumps({"release": "0.9.49", "python": "3.15", "held": "secret"}))
-    case = SimpleNamespace(root=tmp_path, prefix=prefix)
-    assert harness.bridge_post_interpreter(case) == "python3.12"
-    assert harness.bridge_python_need(case) == {"release": "0.9.49", "python": "3.15", "held": True}
-    stderr = "\n".join(
-        [
-            json.dumps({"event": "phase", "id": "check", "state": "warning", "detail": "secret"}),
-            json.dumps({"event": "phase", "id": "secret", "state": "done"}),
-        ]
-    )
-    assert harness.bridge_update_phases(stderr) == {"check": "warning"}
-
-
-def test_bridge_diagnostics_reject_non_ascii_digits(tmp_path):
-    assert harness.safe_version("\uff10.9.43") is None
-    cache = tmp_path / "cache_dir"
-    cache.mkdir()
-    (cache / "python-need.json").write_text(
-        json.dumps({"release": "\uff10.9.49", "python": "3.\uff11\uff15", "held": None})
-    )
-    assert harness.bridge_python_need(SimpleNamespace(root=tmp_path)) == {
-        "release": None,
-        "python": None,
-        "held": False,
-    }
-    managed = tmp_path / "uv-python"
-    managed.mkdir()
-    python = managed / "python\uff13.12"
-    python.touch()
-    prefix = tmp_path / "tool"
-    (prefix / "bin").mkdir(parents=True)
-    (prefix / "bin/python").symlink_to(python)
-    assert harness.bridge_post_interpreter(SimpleNamespace(root=tmp_path, prefix=prefix)) is None
-    facts = harness.bridge_receipt_facts(
-        '[tool]\nrequirements = [{name = "heinzel", specifier = ">=\uff10.9.43"}]'.encode()
-    )
-    assert facts["requirements"][0]["specifier"] is None
-
-
 @pytest.mark.parametrize(
-    ("actual", "version", "error"),
+    ("actual", "version", "supported", "error"),
     [
-        ("python3.15", "3.15", None),
-        ("python3.14", "3.14", "must migrate to managed Python 3.15"),
-        ("python3.12", "3.12", "did not migrate"),
-        ("outside", "3.15", "Not the case's managed Python"),
+        ("python3.15", "3.15", "3.15", None),
+        ("python3.15", "3.15", None, None),
+        ("python3.14", "3.14", None, None),
+        ("python3.14", "3.14", "3.15", "must run on managed Python 3.15"),
+        ("python3.16", "3.15", "3.15", "changed the managed interpreter"),
+        ("python3.16", "3.15", None, "changed the managed interpreter"),
+        ("outside", "3.15", "3.15", "Not the case's managed Python"),
     ],
 )
-def test_legacy_migration_requires_a_different_private_python315(tmp_path, actual, version, error):
+def test_update_keeps_the_private_managed_interpreter(tmp_path, actual, version, supported, error):
     managed = tmp_path / "uv-python"
     managed.mkdir()
-    previous = managed / "python3.12"
+    previous = managed / ("python3.14" if actual == "python3.14" else "python3.15")
     previous.touch()
     interpreter = tmp_path / "outside" if actual == "outside" else managed / actual
     interpreter.touch()
@@ -1145,13 +887,29 @@ def test_legacy_migration_requires_a_different_private_python315(tmp_path, actua
     )
     if error:
         with pytest.raises(harness.StepFailed, match=error):
-            harness.verify_update_interpreter(case, migrated=True)
+            harness.verify_update_interpreter(case, supported=supported)
     else:
-        assert harness.verify_update_interpreter(case, migrated=True) == str(interpreter.resolve())
+        assert harness.verify_update_interpreter(case, supported=supported) == str(interpreter.resolve())
 
 
-VERSION_TABLES = {"FOREGROUND_UI", "UPGRADES_PLUGINS_ON_ADD", "LEGACY_BRIDGE_START", "LEGACY_BRIDGE_VERSION"}
-ALLOWED_VERSIONS = {"0.9.2", "heinzel-clock==0.9.2", "0.9.8"}  # the deliberate older clock pin; the default old app
+def test_update_case_requires_managed_python_315_after_the_update():
+    source = (Path(harness.__file__).read_text()).split("def case_update(case):")[1].split("\ndef ")[0]
+    assert 'verify_update_interpreter(case, supported="3.15")' in source
+
+
+def test_the_update_starts_from_the_oldest_supported_app_and_no_older_command_is_known():
+    """ADR 0180: 0.9.66 is the oldest app that can update, so it is the default start and the table's floor."""
+    args = harness.parse_args(["--expect-version", "published", "--expect-app-version", "published"])
+    assert args.from_app_version == "0.9.66"
+    assert min(harness.FOREGROUND_UI, key=harness.release_key) == "0.9.66"
+    assert set(harness.FOREGROUND_UI.values()) == {("ui", "serve")}
+    source = Path(harness.__file__).read_text()
+    for removed in ("LEGACY_BRIDGE", "UPGRADES_PLUGINS_ON_ADD", "bridge"):
+        assert removed not in source
+
+
+VERSION_TABLES = {"FOREGROUND_UI"}
+ALLOWED_VERSIONS = {"0.9.2", "heinzel-clock==0.9.2", "0.9.66"}  # the deliberate older clock pin; the default old app
 
 
 def written_versions(source):
@@ -1390,72 +1148,19 @@ def test_plugin_apply_requires_one_confirmation_new_document_and_success(action,
     assert 'data-stage=\\"failed\\"' in browser.waits[1]
 
 
-@pytest.mark.parametrize("value", ["0", "-1", "3901", "1.5", "nan"])
-def test_bridge_quota_cli_rejects_unbounded_wait(value):
+def test_removed_bridge_quota_option_is_refused():
     with pytest.raises(SystemExit):
         harness.parse_args(
-            ["--expect-version", "published", "--expect-app-version", "published", "--bridge-quota-wait-seconds", value]
+            ["--expect-version", "published", "--expect-app-version", "published", "--bridge-quota-wait-seconds", "120"]
         )
 
 
-@pytest.mark.parametrize("value", [None, "1", "3900"])
-def test_bridge_quota_cli_budget(value):
-    argv = ["--expect-version", "published", "--expect-app-version", "published"]
-    if value is not None:
-        argv += ["--bridge-quota-wait-seconds", value]
-    assert harness.parse_args(argv).bridge_quota_wait_seconds == (int(value) if value else 120)
-
-
-@pytest.mark.parametrize("oversleep", [False, True])
-def test_bridge_quota_long_window_records_only_bounded_sleep_credit(monkeypatch, oversleep):
-    elapsed = 0.0
-    calls = []
-
-    def sleep(delay):
-        nonlocal elapsed
-        assert delay == 3601
-        elapsed += 5000 if oversleep else delay
-
-    def probe(timeout):
-        nonlocal elapsed
-        calls.append(timeout)
-        elapsed += 2  # Network work must consume workload time, never sleep credit.
-        return (0, 4602) if len(calls) == 1 else (1, 8202)
-
-    monkeypatch.setattr(
-        harness, "time", SimpleNamespace(monotonic=lambda: elapsed, time=lambda: 1000 + elapsed, sleep=sleep)
-    )
-    monkeypatch.setattr(harness, "_bridge_quota", probe)
-    case = SimpleNamespace(
-        ctx={"args": SimpleNamespace(bridge_quota_wait_seconds=3900)}, notes={}, infrastructure_sleep=0.0
-    )
-    if oversleep:
-        with pytest.raises(harness.Refused):
-            harness.wait_for_legacy_bridge(case)
-        assert case.infrastructure_sleep == 3900
-        assert len(calls) == 1
-    else:
-        result = harness.wait_for_legacy_bridge(case)
-        assert result["reset_epoch"] == 8202
-        assert result["remaining_after_probe"] == 1
-        assert result["elapsed_seconds"] == 3605
-        assert case.infrastructure_sleep == 3601
-        assert len(calls) == 2
-    assert case.notes["legacy_bridge_quota"]["sleep_seconds"] == case.infrastructure_sleep
-    assert elapsed - case.infrastructure_sleep >= 2
-
-
 @pytest.mark.parametrize("work_seconds", [2400, 2401])
-def test_bridge_sleep_credit_keeps_original_workload_deadline(monkeypatch, work_seconds):
-    monkeypatch.setattr(harness.time, "monotonic", lambda: 3601 + work_seconds)
+def test_case_deadline_counts_all_elapsed_time(monkeypatch, work_seconds):
+    monkeypatch.setattr(harness.time, "monotonic", lambda: work_seconds)
     monkeypatch.setattr(harness, "manager_gate", lambda: None)
     case = SimpleNamespace(
-        started=0,
-        infrastructure_sleep=3601,
-        steps=[],
-        first_failure=None,
-        check_denied=lambda: None,
-        notes={"legacy_bridge_quota": {"sleep_seconds": 999999}},
+        started=0, infrastructure_sleep=0.0, steps=[], first_failure=None, check_denied=lambda: None, notes={}
     )
     if work_seconds > harness.CASE_DEADLINE:
         with pytest.raises(harness.StepFailed, match="case deadline"):
@@ -1474,10 +1179,270 @@ def test_acceptance_dry_run_is_skipped_on_release_pull_requests_and_dispatch_sti
 def test_full_acceptance_quota_window_does_not_change_sharded_budget():
     workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/acceptance.yml").read_text()
     shard = (Path(__file__).resolve().parents[2] / ".github/workflows/acceptance-sharded.yml").read_text()
-    assert "--bridge-quota-wait-seconds 3900" in workflow
+    assert "--bridge-quota-wait-seconds" not in workflow
+    assert "--release-quota-wait-seconds 3900" in workflow
     assert "timeout-minutes: 240" in workflow
-    assert "--bridge-quota-wait-seconds" not in shard
+    assert "--release-quota-wait-seconds" not in shard
     assert "timeout-minutes: 15" in shard
+
+
+ENOUGH = 12
+"""Anonymous requests left after the probe that let the updater ask: its lookups plus shared-address headroom."""
+
+
+def test_release_quota_reserves_every_updater_lookup_plus_headroom_for_the_shared_address():
+    # The published updater asks the release list in its plan and, when that found none, once more in the update.
+    assert harness.RELEASE_REQUESTS == 2
+    assert harness.RELEASE_QUOTA_HEADROOM >= 10
+    assert harness.RELEASE_REQUESTS + harness.RELEASE_QUOTA_HEADROOM == ENOUGH
+
+
+@pytest.mark.parametrize(
+    ("responses", "delays", "refusal"),
+    [
+        ([(ENOUGH, 1010)], [], False),
+        ([(0, 1010), (ENOUGH, 4610)], [11], False),
+        # Run 47844955408: 4 left passed a one-request check, then the shared address ran dry before the updater asked.
+        ([(4, 1010), (ENOUGH, 4610)], [11], False),
+        ([(ENOUGH - 1, 1010), (ENOUGH, 4610)], [11], False),
+        ([(0, 1120)], [], True),
+        ([(0, 998)], [], True),
+        ([(4, 1120)], [], True),
+        ([(0, 1010), (0, 4610)], [11], True),
+    ],
+)
+def test_release_quota_wait_is_bounded(monkeypatch, responses, delays, refusal):
+    elapsed = 0
+    waits = []
+    results = iter(responses)
+
+    def sleep(delay):
+        nonlocal elapsed
+        waits.append(delay)
+        elapsed += delay
+
+    def probe(timeout, version):
+        assert 0 < timeout <= harness.RELEASE_PROBE_TIMEOUT
+        assert version == "0.9.66"
+        return next(results)
+
+    clock = SimpleNamespace(monotonic=lambda: elapsed, time=lambda: 1000 + elapsed, sleep=sleep)
+    monkeypatch.setattr(harness, "time", clock)
+    monkeypatch.setattr(harness, "_release_quota", probe)
+    evidence = {}
+    if refusal:
+        with pytest.raises(harness.Refused, match="insufficient anonymous GitHub quota"):
+            harness.verify_release_lookup_readiness("0.9.66", evidence=evidence)
+        assert evidence["remaining_after_probe"] == responses[-1][0]
+        assert evidence["reset_epoch"] == responses[-1][1]
+        assert evidence["sleep_seconds"] == sum(delays)
+    else:
+        result = harness.verify_release_lookup_readiness("0.9.66")
+        assert result["required_remaining"] == result["remaining_after_probe"] == ENOUGH
+        assert result["required_requests"] == harness.RELEASE_REQUESTS
+        assert result["headroom_requests"] == harness.RELEASE_QUOTA_HEADROOM
+        assert result["sleep_seconds"] == result["elapsed_seconds"] == sum(delays)
+        assert result["reset_epoch"] == responses[-1][1]
+    assert waits == delays
+    assert next(results, None) is None
+
+
+@pytest.mark.parametrize(
+    ("status", "remaining", "content_type", "refusal"),
+    [
+        (200, "1", "application/json; charset=utf-8", None),
+        (200, "0", "application/json", None),
+        (200, "1", "application/vnd.github+json", None),
+        (200, "9", "text/html", "unexpected GitHub release response"),
+        (200, "unknown", "application/json", "quota could not be verified"),
+        (403, "0", "application/json", None),
+        (429, "0", "application/json", None),
+        (403, "9", "application/json", "rejected the anonymous probe"),
+        (302, "9", "application/json", "rejected the anonymous probe"),
+        (None, "9", "application/json", "endpoint unavailable"),
+    ],
+)
+def test_release_quota_probes_only_the_real_anonymous_release_endpoint(
+    monkeypatch, status, remaining, content_type, refusal
+):
+    headers = Message()
+    headers["Content-Type"] = content_type
+    headers["X-RateLimit-Remaining"] = remaining
+    headers["X-RateLimit-Reset"] = "1010"
+    headers["X-RateLimit-Resource"] = "core"
+
+    def open_probe(request, *, timeout):
+        assert request.full_url == (
+            "https://api.github.com/repos/helmut-hoffer-von-ankershoffen/heinzel/releases?per_page=30&page=1"
+        )
+        assert request.get_method() == "GET"
+        assert dict(request.header_items()) == {
+            "Accept": "application/vnd.github+json",
+            "Cache-control": "no-cache",
+            "User-agent": "heinzel/0.9.66",
+        }
+        assert timeout == 5
+        if status is None:
+            message = "private network diagnostic"
+            raise TimeoutError(message)
+        if status != 200:
+            raise urllib.error.HTTPError(request.full_url, status, "private response", headers, None)
+        return contextlib.nullcontext(SimpleNamespace(status=status, headers=headers))
+
+    def build_opener(proxy, redirect):
+        assert proxy.proxies == {}
+        assert redirect.redirect_request(None) is None
+        return SimpleNamespace(open=open_probe)
+
+    monkeypatch.setattr(harness.urllib.request, "build_opener", build_opener)
+    if refusal:
+        with pytest.raises(harness.Refused, match=refusal) as failure:
+            harness._release_quota(5, "0.9.66")
+        assert "private" not in str(failure.value)
+    else:
+        assert harness._release_quota(5, "0.9.66") == (int(remaining), 1010)
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "3901", "1.5", "nan"])
+def test_release_quota_cli_rejects_unbounded_wait(value):
+    with pytest.raises(SystemExit):
+        harness.parse_args(
+            [
+                "--expect-version",
+                "published",
+                "--expect-app-version",
+                "published",
+                "--release-quota-wait-seconds",
+                value,
+            ]
+        )
+
+
+@pytest.mark.parametrize("value", [None, "1", "3900"])
+def test_release_quota_cli_budget(value):
+    argv = ["--expect-version", "published", "--expect-app-version", "published"]
+    if value is not None:
+        argv += ["--release-quota-wait-seconds", value]
+    assert harness.parse_args(argv).release_quota_wait_seconds == (int(value) if value else 120)
+
+
+@pytest.mark.parametrize("oversleep", [False, True])
+def test_release_quota_long_window_records_only_bounded_sleep_credit(monkeypatch, oversleep):
+    elapsed = 0.0
+    calls = []
+
+    def sleep(delay):
+        nonlocal elapsed
+        assert delay == 3601
+        elapsed += 5000 if oversleep else delay
+
+    def probe(timeout, _version):
+        nonlocal elapsed
+        calls.append(timeout)
+        elapsed += 2  # Network work must consume workload time, never sleep credit.
+        return (0, 4602) if len(calls) == 1 else (ENOUGH, 8202)
+
+    monkeypatch.setattr(
+        harness, "time", SimpleNamespace(monotonic=lambda: elapsed, time=lambda: 1000 + elapsed, sleep=sleep)
+    )
+    monkeypatch.setattr(harness, "_release_quota", probe)
+    case = SimpleNamespace(
+        ctx={"args": SimpleNamespace(release_quota_wait_seconds=3900)}, notes={}, infrastructure_sleep=0.0
+    )
+    if oversleep:
+        with pytest.raises(harness.Refused):
+            harness.wait_for_release_lookup(case, "0.9.66")
+        assert case.infrastructure_sleep == 3900
+        assert len(calls) == 1
+    else:
+        result = harness.wait_for_release_lookup(case, "0.9.66")
+        assert result["reset_epoch"] == 8202
+        assert result["remaining_after_probe"] == ENOUGH
+        assert result["elapsed_seconds"] == 3605
+        assert case.infrastructure_sleep == 3601
+        assert len(calls) == 2
+    assert case.notes["release_lookup_quota"]["sleep_seconds"] == case.infrastructure_sleep
+    assert elapsed - case.infrastructure_sleep >= 2
+
+
+@pytest.mark.parametrize("work_seconds", [2400, 2401])
+def test_release_quota_sleep_credit_keeps_original_workload_deadline(monkeypatch, work_seconds):
+    monkeypatch.setattr(harness.time, "monotonic", lambda: 3601 + work_seconds)
+    monkeypatch.setattr(harness, "manager_gate", lambda: None)
+    case = SimpleNamespace(
+        started=0,
+        infrastructure_sleep=3601,
+        steps=[],
+        first_failure=None,
+        check_denied=lambda: None,
+        notes={"release_lookup_quota": {"sleep_seconds": 999999}},
+    )
+    if work_seconds > harness.CASE_DEADLINE:
+        with pytest.raises(harness.StepFailed, match="case deadline"):
+            harness.Case.step(case, "published updater", lambda: pytest.fail("must not execute"))
+    else:
+        assert harness.Case.step(case, "published updater", lambda: "executed") == "executed"
+
+
+@pytest.mark.parametrize(("mode", "waits"), [("published", True), ("candidate", False)])
+def test_release_quota_precedes_only_the_published_update_and_does_not_mask_its_failure(monkeypatch, mode, waits):
+    steps = []
+
+    def step(name, action):
+        steps.append(name)
+        if name == "anonymous GitHub quota for the updater's release lookup":
+            return action()
+        if name == "the update the user runs":
+            message = "the update"
+            raise harness.StepFailed(message)
+        return {}
+
+    case = SimpleNamespace(
+        ctx={
+            "from_app": {"version": "0.9.66", "profile": {}, "accepted": {}, "url": "public"},
+            "update_target": {"mode": mode, "version": "0.9.70"},
+        },
+        env={},
+        provide_uv=lambda: None,
+        step=step,
+    )
+    quota = []
+    monkeypatch.setattr(harness, "app_cycle", lambda *args: None)
+    monkeypatch.setattr(harness, "wait_for_release_lookup", lambda _case, version: quota.append(version))
+    with pytest.raises(harness.StepFailed, match="the update"):
+        harness.case_update(case)
+    assert quota == (["0.9.66"] if waits else [])
+    named = "anonymous GitHub quota for the updater's release lookup"
+    assert (named in steps) is waits
+    if waits:
+        assert steps.index(named) == steps.index("the update the user runs") - 1
+
+
+def test_a_missed_core_target_names_the_release_the_updater_found():
+    def cli(_args, _label, _timeout):
+        return 0, json.dumps({"updated": True, "before": "0.9.66", "after": "0.9.66", "latest": None}), ""
+
+    case = SimpleNamespace(ctx={"update_target": {"mode": "published", "version": "0.9.70"}}, bin=Path("bin"), run=cli)
+    with pytest.raises(
+        harness.StepFailed, match=r"installed 0\.9\.66, expected 0\.9\.70 \(newest release it found: None\)"
+    ):
+        harness.run_update(case, "update", previous="0.9.66")
+
+
+def test_a_missed_core_target_says_why_the_updater_stayed():
+    said = "hz 0.9.66 stays installed. The newest stable release could not be checked."
+
+    def cli(_args, _label, _timeout):
+        answer = {"updated": True, "before": "0.9.66", "after": "0.9.66", "latest": None, "message": said}
+        return 0, json.dumps(answer), ""
+
+    case = SimpleNamespace(ctx={"update_target": {"mode": "published", "version": "0.9.70"}}, bin=Path("bin"), run=cli)
+    with pytest.raises(
+        harness.StepFailed,
+        match=r"installed 0\.9\.66, expected 0\.9\.70 \(newest release it found: None\): hz 0\.9\.66 stays installed\. "
+        r"The newest stable release could not be checked\.",
+    ):
+        harness.run_update(case, "update", previous="0.9.66")
 
 
 @pytest.mark.parametrize("current", [False, True])
@@ -1795,7 +1760,7 @@ def test_distribution_records_use_metadata_identity_not_directory_spelling(tmp_p
     assert set(harness.unchanged_distribution_files(prefix, {"jaraco-classes"})) == {"jaraco-classes"}
 
 
-def test_migration_serves_and_runs_offline_before_reconciliation_and_strict_noop(monkeypatch):
+def test_update_serves_and_runs_offline_before_reconciliation_and_strict_noop(monkeypatch):
     steps = []
 
     def step(name, action):
@@ -1804,8 +1769,8 @@ def test_migration_serves_and_runs_offline_before_reconciliation_and_strict_noop
 
     case = SimpleNamespace(
         ctx={
-            "from_app": {"version": "0.9.8", "profile": {}, "accepted": {}, "url": "public"},
-            "update_target": {"version": "0.9.55"},
+            "from_app": {"version": "0.9.66", "profile": {}, "accepted": {}, "url": "public"},
+            "update_target": {"mode": "published", "version": "0.9.55"},
         },
         env={},
         provide_uv=lambda: None,
@@ -1814,14 +1779,85 @@ def test_migration_serves_and_runs_offline_before_reconciliation_and_strict_noop
     monkeypatch.setattr(harness, "app_cycle", lambda *args: None)
     harness.case_update(case)
     expected = [
+        "state before the update verified",
+        "bind the current user-plugin release independently",
+        "anonymous GitHub quota for the updater's release lookup",
+        "the update the user runs",
         "installed Core bytes, interpreter, configuration and inventory after the update",
         "updated app serves the target Core's identity and frontend",
         "updated app runs offline without any profile",
-        "bind the current user-plugin release independently",
+        "the current CLI pins the user plugin to its historical version again",
         "the current updater reconciles the historical user plugin",
         "a repeated update is a no-op",
     ]
     assert steps[-len(expected) :] == expected
+
+
+def _pin_move_result(**example):
+    row = {
+        "distribution": "heinzel-example",
+        "status": "upgraded",
+        "before": "0.5.2",
+        "after": "0.5.3",
+        "disabled": False,
+        "reason": None,
+        "pinned": None,
+        "checked": True,
+    }
+    other = {
+        "distribution": "heinzel-clock",
+        "status": "upgraded",
+        "before": "0.9.13",
+        "after": "0.9.14",
+        "disabled": False,
+        "reason": None,
+        "pinned": None,
+        "checked": True,
+    }
+    return {"plugins": [{**row, **example}, other]}
+
+
+@pytest.mark.parametrize(
+    ("example", "error"),
+    [
+        ({}, None),
+        (
+            {"status": "unchanged", "after": "0.5.2"},
+            r"moved heinzel-example 0\.5\.2 -> 0\.5\.2, expected 0\.5\.2 -> 0\.5\.3",
+        ),
+        ({"after": "0.5.4"}, r"expected 0\.5\.2 -> 0\.5\.3"),
+        ({"pinned": "==0.5.3"}, "documented checked pin transition"),
+        ({"checked": False}, "documented checked pin transition"),
+        ({"disabled": True}, "failed or disabled heinzel-example"),
+        ({"reason": "Not updated"}, "failed or disabled heinzel-example"),
+    ],
+)
+def test_the_users_update_moves_the_fixture_pin_to_the_bound_release(example, error):
+    """Pins move by default since 0.9.53: the update from 0.9.66 moves the user plugin to the bound release."""
+    case = SimpleNamespace(plugins_expected={"heinzel-clock": {"enabled": True, "version": "0.9.13"}})
+    before = {"heinzel-example": {"version": "0.5.2"}, "heinzel-clock": {"version": "0.9.13"}}
+    args = (case, _pin_move_result(**example), before, "0.5.2", {"version": "0.5.3"})
+    if error:
+        with pytest.raises(harness.StepFailed, match=error):
+            harness.verify_user_plugin_pin_move(*args)
+    else:
+        harness.verify_user_plugin_pin_move(*args)
+        assert case.plugins_expected["heinzel-example"] == {"enabled": True, "version": "0.5.3"}
+
+
+@pytest.mark.parametrize(
+    ("before", "latest", "error"),
+    [
+        ({"heinzel-example": {"version": "0.5.3"}, "heinzel-clock": {}}, "0.5.3", "was not at 0.5.2 before"),
+        ({"heinzel-example": {"version": "0.5.2"}, "heinzel-clock": {}}, "0.5.2", "must be older than the bound"),
+        ({"heinzel-example": {"version": "0.5.2"}}, "0.5.3", "changed the plugin set"),
+    ],
+)
+def test_the_pin_move_refuses_a_fixture_it_cannot_prove(before, latest, error):
+    case = SimpleNamespace(plugins_expected={})
+    result = _pin_move_result(after=latest)
+    with pytest.raises(harness.StepFailed, match=error):
+        harness.verify_user_plugin_pin_move(case, result, before, "0.5.2", {"version": latest})
 
 
 def test_duplicate_distribution_identity_and_blank_record_are_refused(tmp_path):
@@ -1837,3 +1873,53 @@ def test_duplicate_distribution_identity_and_blank_record_are_refused(tmp_path):
     (other / "METADATA").write_text("Name: Same_Package\n")
     with pytest.raises(harness.StepFailed, match="duplicate installed distribution identity"):
         harness.installed_distribution_names(tmp_path)
+
+
+def test_acceptance_fails_a_widget_whose_page_exists_without_an_open_button_or_with_a_dangling_one() -> None:
+    """Bead mkzdb: every installed widget whose module has a page opens it; no Open button goes nowhere."""
+    navigation = [
+        {"module": "weather", "sidebar": {"kind": "navigate", "path": "/plugins/weather/forecast"}},
+        {"module": "clock", "sidebar": {"kind": "navigate", "path": "/?panel=clock:world-clock"}},
+    ]
+    views = [
+        {"id": "weather:forecast", "module": "weather", "slot": "page", "route": "/plugins/weather/forecast"},
+        {"id": "clock:world-clock", "module": "clock", "slot": "panel", "route": None},
+    ]
+    good = [
+        {"id": "weather:weather-today", "module": "weather", "detail": {"path": "/plugins/weather/forecast"}},
+        {"id": "clock:zones", "module": "clock", "detail": {"path": "/?panel=clock:world-clock"}},
+        {"id": "resource:machine", "module": "resource", "detail": {"path": "/doctor"}},
+        {"id": "example:sample", "module": "example", "detail": None},
+    ]
+    assert harness.widget_detail_problems(good, navigation, views) == []
+    bad = [
+        {"id": "weather:weather-today", "module": "weather", "detail": None},
+        {"id": "clock:zones", "module": "clock", "detail": {"path": "/?panel=clock:gone"}},
+        {"id": "issues:today", "module": "issues", "detail": {"path": "/plugins/issues/gone"}},
+    ]
+    problems = harness.widget_detail_problems(bad, navigation, views)
+    assert len(problems) == 3
+    assert "weather:weather-today: its module has a page, but the card has no Open button" in problems
+
+
+def test_a_published_core_without_detail_pages_is_not_held_to_the_rule() -> None:
+    """Run 48254553024: the public cases serve 0.9.78, whose listing has no `detail`; only a Core that names it is."""
+    old = [{"id": "weather:weather-today", "module": "weather", "kind": "widget"}]
+    assert not harness.names_details(old)
+    assert harness.names_details([{**old[0], "detail": None}])
+
+    class Session:
+        def http(self, path):
+            answers = {
+                "/api/system/ui/list": old,
+                "/api/system/ui/navigation": [
+                    {"module": "weather", "sidebar": {"kind": "navigate", "path": "/plugins/weather/forecast"}}
+                ],
+                "/api/system/ui/views": [],
+            }
+            return 200, json.dumps(answers[path]).encode()
+
+    assert harness.verify_widget_details(Session()) == {"skipped": "this Core names no detail pages in its listing"}
+    old[0]["detail"] = None
+    with pytest.raises(harness.StepFailed, match="its module has a page, but the card has no Open button"):
+        harness.verify_widget_details(Session())

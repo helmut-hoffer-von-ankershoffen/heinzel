@@ -19,7 +19,6 @@ from heinzel.modules.system.daemon._units import (
     SYSTEMD_NAME,
     launchd_plist,
     plist_path,
-    released_systemd_services,
     systemd_paths,
     systemd_resident_timer,
     systemd_service,
@@ -78,7 +77,7 @@ class UnitPlan:
         raise HeinzelError(msg)
 
     def _wanted_mode(self) -> str:
-        """The mode a restart or update installs: what was chosen, else the setting (a 0.9.58 or older install)."""
+        """The mode a restart or update installs: what the install record says, else the setting."""
         recorded = self._read_state("install.json").get("mode")
         return str(recorded) if recorded in MODES else self._daemon.mode
 
@@ -97,10 +96,3 @@ class UnitPlan:
             paths[0]: systemd_service(executable, self._profile, resident=resident),
             paths[1]: systemd_resident_timer() if resident else systemd_timer(minutes),
         }
-
-    def _released_unit_files(self, executable: Path) -> dict[Path, set[str]]:
-        """Older releases' exact unit texts for this executable and profile, accepted as owned so upgrades work."""
-        if self._platform != "linux":
-            return {}
-        service = self._unit_paths()[0]
-        return {service: released_systemd_services(executable, self._profile, resident=self._mode() == "resident")}

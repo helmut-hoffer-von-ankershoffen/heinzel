@@ -554,6 +554,49 @@ describe("Contributions", () => {
     });
   }
 
+  it("opens a card's detail page from Open in the corner, and the showing view's own page wins", async () => {
+    const opened = [
+      { ...widgets[0], detail: { kind: "navigate", path: "/doctor" } },
+      {
+        ...widgets[1],
+        id: "acme:views",
+        detail: { kind: "navigate", path: "/doctor" },
+        views: [
+          { id: "one", label: "One", widget: widgets[1]?.widget },
+          {
+            id: "two",
+            label: "Two",
+            widget: { kind: "metric", label: "Second", value: "7" },
+            detail: { kind: "navigate", path: "/doctor/activity?show=compute" },
+          },
+        ],
+      },
+      ...widgets.slice(2),
+    ];
+    mockApi({ ...answers, "/api/system/ui/widgets": opened });
+    const user = userEvent.setup();
+    const { router } = renderAt("/");
+    const card = (await screen.findByText("2/3")).closest("li") as HTMLElement;
+    const open = within(card).getByRole("button", { name: "Open Zones at work now" });
+    // The same corner on every card, left of Hide, and only on cards that have a page.
+    expect(open.closest("[data-pane-chrome]")).toBe(
+      within(card).getByRole("button", { name: "Hide Zones at work now" }).closest("[data-pane-chrome]"),
+    );
+    const weather = screen.getByRole("heading", { name: "Weather" }).closest("li") as HTMLElement;
+    expect(within(weather).queryByRole("button", { name: /^Open / })).not.toBeInTheDocument();
+    assertActionStructure(card);
+    await expectAccessible(card);
+    // The card with views opens the showing view's page once the person flips to it.
+    const views = (await screen.findByText("Commute home")).closest("li") as HTMLElement;
+    await user.click(within(views).getByRole("tab", { name: "Two" }));
+    await user.click(within(views).getByRole("button", { name: "Open Commute home" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/doctor/activity"));
+    expect(router.state.location.search).toBe("?show=compute");
+    await router.navigate("/");
+    await user.click(await screen.findByRole("button", { name: "Open Zones at work now" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/doctor"));
+  });
+
   it("hides a widget with Hide, says so with Undo, and Undo brings it back", async () => {
     const { calls } = stateful();
     const user = userEvent.setup();
@@ -649,6 +692,7 @@ describe("Graphic widget rows", () => {
       detail: "Partly cloudy · feels like -7°C, wear a scarf",
       avatar: { accessories: ["scarf" as const] },
       tone: "neutral" as const,
+      row_layout: "columns" as const,
       rows: [
         {
           label: "Sun",
@@ -715,12 +759,65 @@ describe("Graphic widget rows", () => {
     await expectAccessible(card.parentElement as HTMLElement);
   });
 
+  it("stacks the rows: each row's text on one line and its strip below it, outside that line", async () => {
+    const stacked = { ...merged, widget: { ...merged.widget, row_layout: "stacked" as const } };
+    mockApi({ ...answers, "/api/system/ui/widgets": [stacked] });
+    renderAt("/");
+    const card = (await screen.findByText("-3°C")).closest("li") as HTMLElement;
+    const rows = card.querySelector("[data-graphic-rows]") as HTMLElement;
+    expect(rows).toHaveAttribute("data-graphic-rows", "stacked");
+    expect(rows).toHaveClass("grid-cols-1");
+    const items = within(rows).getAllByRole("listitem");
+    expect(items.map((item) => item.querySelector("[data-row-text]")?.textContent)).toEqual([
+      "SunSnow-4 to 0°C0% rain",
+      "MonSunny-2 to 3°C",
+      "Tue1 to 4°C",
+    ]);
+    const strip = within(items[2] as HTMLElement).getByRole("img", {
+      name: "Works 09:00 to 17:00; now 14:20, at work",
+    });
+    expect(strip.parentElement).toBe(items[2]);
+    expect(strip).toHaveClass("w-full");
+    await expectAccessible(card.parentElement as HTMLElement);
+  });
+
+  it("keeps the side-by-side layout for data without a row layout", async () => {
+    const { row_layout: _, ...older } = merged.widget;
+    mockApi({ ...answers, "/api/system/ui/widgets": [{ ...merged, widget: older }] });
+    renderAt("/");
+    const card = (await screen.findByText("-3°C")).closest("li") as HTMLElement;
+    expect(card.querySelector("[data-graphic-rows]")).toHaveAttribute("data-graphic-rows", "columns");
+    expect(card.querySelector("[data-row-text]")).toBeNull();
+  });
+
   it("puts the rows into the one Ask text and draws nothing extra without rows", () => {
     expect(widgetText(merged.widget)).toBe(
       "Weather today: -3°C (Woodtown; Partly cloudy · feels like -7°C, wear a scarf). " +
         "Sun: Snow -4 to 0°C (0% rain); Mon: Sunny -2 to 3°C; Tue: 1 to 4°C [Works 09:00 to 17:00; now 14:20, at work]",
     );
-    expect(widgetText({ kind: "graphic", label: "Commute", value: "12 min", tone: "neutral" })).toBe("Commute: 12 min");
+    expect(
+      widgetText({ kind: "graphic", label: "Commute", value: "12 min", tone: "neutral", row_layout: "columns" }),
+    ).toBe("Commute: 12 min");
+  });
+
+  const shares = {
+    summary: "Share of CPU time: github 70%, 2 others 30%",
+    segments: [
+      { label: "github", share: 0.7, detail: "heinzel-github" },
+      { label: "2 others", share: 0.3, detail: null },
+    ],
+  };
+
+  it("draws a share bar under the value and puts its summary into the Ask text", async () => {
+    const widget = { ...merged.widget, rows: [], shares };
+    mockApi({ ...answers, "/api/system/ui/widgets": [{ ...merged, widget }] });
+    renderAt("/");
+    const card = (await screen.findByText("-3°C")).closest("li") as HTMLElement;
+    const bar = within(card).getByRole("img", { name: shares.summary });
+    expect(bar.querySelectorAll("[data-share-segment]")).toHaveLength(2);
+    expect(within(card).getByText("heinzel-github")).toBeInTheDocument();
+    expect(widgetText(widget)).toContain(`. ${shares.summary}`);
+    await expectAccessible(card.parentElement as HTMLElement);
   });
 });
 
@@ -776,6 +873,26 @@ describe("Chart widget", () => {
     const img = await screen.findByRole("img", { name: "Temperature today" });
     const labels = (img.parentElement as HTMLElement).querySelectorAll("div[aria-hidden] span");
     expect([...labels].map((label) => label.textContent)).toEqual(["12:00", "14:00"]);
+  });
+
+  it("keeps its title clear of the corner's Open and Hide (the weather forecast card, bead mkzdb)", async () => {
+    mockApi({
+      ...answers,
+      "/api/system/ui/widgets": [
+        {
+          ...entry,
+          id: "acme:temp",
+          slots: { today: true },
+          refresh: 300,
+          widget: chart,
+          detail: { kind: "navigate", path: "/plugins/acme/forecast" },
+        },
+      ],
+    });
+    renderAt("/");
+    const card = (await screen.findByRole("img", { name: "Temperature today" })).closest("li") as HTMLElement;
+    expect(within(card).getByRole("button", { name: "Open Temperature today" })).toBeInTheDocument();
+    expect(within(card).getByRole("heading", { name: "Temperature today" })).toHaveAttribute("data-widget-head");
   });
 
   it("reads as its title and summary when asked about", () => {

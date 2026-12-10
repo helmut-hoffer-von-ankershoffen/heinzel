@@ -10,6 +10,7 @@ import { Bookmarks } from "@/pages/Bookmarks";
 import { Contract } from "@/pages/Contract";
 import { Contracts } from "@/pages/Contracts";
 import { Doctor } from "@/pages/Doctor";
+import { DoctorActivity } from "@/pages/DoctorActivity";
 import { GraphView } from "@/pages/graph/GraphView";
 import { Heinzelmaennchen } from "@/pages/Heinzelmaennchen";
 import { Home } from "@/pages/Home";
@@ -44,6 +45,7 @@ export const routes: RouteObject[] = [
       { path: "inventory/types", element: <AssetTypes /> },
       { path: "inventory/assets", element: <Assets /> },
       { path: "doctor", element: <Doctor /> },
+      { path: "doctor/activity", element: <DoctorActivity /> },
       { path: "bookmarks", element: <Bookmarks /> },
       { path: "profile", element: <Profile /> },
       { path: "plugins/*", element: <InstalledPage /> },

@@ -10,7 +10,7 @@ import pytest
 
 from heinzel import HeinzelError, Progress
 from heinzel.kernel import CorePin, EdgeRelease, Installation, ReleaseCache, ReleaseSource, Settings
-from heinzel.modules.system._github import asset_host
+from heinzel.modules.system._github import RateLimitedError, asset_host
 from heinzel.modules.system._models import UpdateResult
 from heinzel.modules.system._service import _edge_release, _published_version
 from heinzel.modules.system.updater import _update_install
@@ -347,6 +347,29 @@ def test_unchanged_index_install_says_when_the_newest_release_could_not_be_check
     assert (result.after, result.latest, result.pinned_to, result.updated) == ("0.2.0", None, pinned_to, False)
     assert result.message == "hz 0.2.0 stays installed. The newest stable release could not be checked."
     assert [(plugin.distribution, plugin.status) for plugin in result.plugins] == [("heinzel-acme", "unchanged")]
+
+
+@pytest.mark.parametrize("reset", [None, 1_796_655_515])
+def test_a_rate_limited_release_check_says_github_is_rate_limiting_and_when_to_try_again(tmp_path, reset):
+    uv = FakeUv("0.2.0")
+    releases = FakeReleases(RateLimitedError(reset, authenticated=False))
+    result = UpdateService(installation(tmp_path, "", uv), releases).update(current="0.2.0")
+    when = time.strftime("%H:%M", time.localtime(reset)) if reset else "later"
+    assert (result.after, result.latest) == ("0.2.0", None)
+    assert result.message.splitlines()[0] == (
+        "hz 0.2.0 stays installed. The newest stable release could not be checked: GitHub is rate limiting release "
+        f"checks from this network until {when}. Run `hz system update` again then."
+    )
+
+
+def test_a_later_release_check_does_not_repeat_an_earlier_rate_limit(tmp_path):
+    uv = FakeUv("0.2.0")
+    releases = FakeReleases(RateLimitedError(None, authenticated=False))
+    service = UpdateService(installation(tmp_path, "", uv), releases)
+    service.update(current="0.2.0")
+    releases.highest = OSError("offline discovery")
+    result = service.update(current="0.2.0")
+    assert result.message.splitlines()[0] == "hz 0.2.0 stays installed. The newest stable release could not be checked."
 
 
 def test_unchanged_index_install_is_up_to_date_when_the_latest_release_is_confirmed(tmp_path):
@@ -2305,3 +2328,120 @@ def test_a_failed_update_step_logs_its_failure_with_the_reason(tmp_path, caplog)
     [failed] = [r for r in caplog.records if getattr(r, "outcome", None) == "failed"]
     assert (failed.step, failed.levelname) == ("check", "WARNING")
     assert "offline" in failed.detail
+
+
+def _unloaded_daemon(version="0.2.0"):
+    """The company notebook's daemon: installed, not loaded, its last heartbeat from older code."""
+    return SimpleNamespace(
+        installed=True, loaded=False, version=version, installed_version=version, version_mismatch=True
+    )
+
+
+def test_an_update_loads_an_installed_daemon_its_manager_does_not_run_and_verifies_the_version(tmp_path):
+    events: list[str] = []
+    status = _unloaded_daemon()
+
+    def restart():
+        events.append("daemon restart")
+        status.loaded, status.version = True, "0.4.0"
+        return 0, "Restarted"
+
+    clock = FakeClock()
+    service = UpdateService(
+        _heads_target(tmp_path, events),
+        FakeReleases("0.4.0"),
+        lifecycle=FakeMutationLifecycle(events, checkpoint_matched=True, active=False),
+        daemon=SimpleNamespace(status=lambda: status),
+        daemon_restart=restart,
+        clock=clock,
+        sleep=clock.sleep,
+        home=tmp_path,
+    )
+    result = service.update(current="0.2.0")
+    [head] = [head for head in result.heads if head.head == "daemon"]
+    assert (head.status, head.version, head.before, head.restarted) == ("verified", "0.4.0", "0.2.0", True)
+    assert events.count("daemon restart") == 1
+    assert events.index("exit") < events.index("daemon restart")  # loaded after the installation completed
+
+
+def test_an_update_names_why_an_unloaded_daemon_could_not_be_loaded(tmp_path):
+    events: list[str] = []
+    clock = FakeClock()
+    service = UpdateService(
+        _heads_target(tmp_path, events),
+        FakeReleases("0.4.0"),
+        lifecycle=FakeMutationLifecycle(events, checkpoint_matched=True, active=False),
+        daemon=SimpleNamespace(status=_unloaded_daemon),
+        daemon_restart=lambda: (1, "Can't restart:\nlaunchd accepted the daemon's bootstrap but does not list it"),
+        clock=clock,
+        sleep=clock.sleep,
+        home=tmp_path,
+    )
+    result = service.update(current="0.2.0")
+    [head] = [head for head in result.heads if head.head == "daemon"]
+    assert head.status == "failed"
+    assert "does not list it" in head.detail
+    assert not head.restarted
+
+
+def test_an_update_leaves_a_loaded_daemon_to_its_handover(tmp_path):
+    events: list[str] = []
+    status = SimpleNamespace(
+        installed=True, loaded=True, version="0.2.0", installed_version="0.2.0", version_mismatch=False
+    )
+    clock = FakeClock()
+    service = UpdateService(
+        _heads_target(tmp_path, events),
+        FakeReleases("0.4.0"),
+        lifecycle=HandingOverLifecycle(events, version="0.4.0"),
+        daemon=SimpleNamespace(status=lambda: status),
+        daemon_restart=lambda: pytest.fail("a loaded daemon is handed over, never reloaded"),
+        clock=clock,
+        sleep=clock.sleep,
+        home=tmp_path,
+    )
+    [head] = [head for head in service.update(current="0.2.0").heads if head.head == "daemon"]
+    assert head.status == "verified"
+
+
+def test_an_update_first_finishes_an_interrupted_web_launcher_change(tmp_path):
+    from heinzel.kernel import WebHeadRefresh
+
+    events: list[str] = []
+    web = _web(events, "verified")
+    clock = FakeClock()
+    service = UpdateService(
+        _heads_target(tmp_path, events),
+        FakeReleases("0.4.0"),
+        lifecycle=HandingOverLifecycle(events, version="0.4.0"),
+        web=WebHeadRefresh(refresh=web.refresh, recover=lambda: events.append("web launcher recovered")),
+        clock=clock,
+        sleep=clock.sleep,
+        home=tmp_path,
+    )
+    assert service.update(current="0.2.0").updated
+    assert events[0] == "web launcher recovered"  # before the installation changes anything
+
+
+def test_an_update_refuses_with_the_launcher_command_when_the_change_cannot_finish(tmp_path):
+    from heinzel.kernel import WebHeadRefresh
+
+    events: list[str] = []
+
+    def recover():
+        msg = "The web launcher transition is incomplete (fixture); Retry `hz ui install --port 8737`."
+        raise HeinzelError(msg)
+
+    clock = FakeClock()
+    service = UpdateService(
+        _heads_target(tmp_path, events),
+        FakeReleases("0.4.0"),
+        lifecycle=HandingOverLifecycle(events, version="0.4.0"),
+        web=WebHeadRefresh(refresh=_web(events, "verified").refresh, recover=recover),
+        clock=clock,
+        sleep=clock.sleep,
+        home=tmp_path,
+    )
+    with pytest.raises(HeinzelError, match=r"hz ui install --port 8737"):
+        service.update(current="0.2.0")
+    assert events == []  # nothing was installed or restarted

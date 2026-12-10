@@ -28,6 +28,8 @@ Order and rules (they are the rules the local driver kept):
   Each receipt is the reduction of the sharded acceptance (acceptance.yml, every shard of its OS, same attempt).
 - dry run: plan (optionally pinned to a given cut SHA on main) and the candidate verdict of that version's release
   PR, read-only: nothing is pushed, merged or published (`plan --dry-run`, `candidate --dry-run`).
+- newest-accepted: the newest release whose authenticated marker accepts it, skipping absorbed or pending ones; the
+  dry run's tail checks run against it (`newest-accepted`, then `verdict --dry-run`).
 - probe (dry run with probe, from main only): the owner's token on a throwaway branch and draft PR, removed again.
 
 Usage: uv run --no-project --frozen --no-build --python 3.15 python scripts/release_chain.py COMMAND ...
@@ -78,6 +80,8 @@ NOT_RELEASABLE = re.compile(r"^(chore\(release\)|docs|test|ci|style)(\([^)]*\))?
 USER_FACING = re.compile(r"^(feat|fix|perf|revert)(\([^)]*\))?!?:\s*")
 COMBINES = re.compile(r"^Combines #(?P<number>\d+) (?P<subject>\S.*)$")
 INTEGRATES = re.compile(r"^(?:[-*] )?Integrates (?P<subject>[a-z]+(?:\([^)]+\))?!?: \S.*?)(?: \[bead [^\]]+\])*$")
+# A combine's own subject; the notes list its members instead (scripts/changelog_combines.py).
+COMBINE_LINE = re.compile(r"\bcombine of\b", re.IGNORECASE)
 MEMBERS = re.compile(r"^(?:Combines #(\d+)\b.*|Merged via this PR:\s*(.*))$", re.MULTILINE)
 TAIL = "release-tail.yml"
 DEFER_LATEST_TRAILER = "Heinzel-Release-Tail"
@@ -279,14 +283,10 @@ def releases(read: Callable[[str], Any]) -> list[dict[str, Any]]:
     return found
 
 
-def newest_final(read: Callable[[str], Any]) -> str:
-    """The newest published final vX.Y.Z, without its v.
-
-    Raises:
-        ChainError: There is none.
-    """
-    tags = [
-        r["tag_name"][1:]
+def final_releases(read: Callable[[str], Any]) -> list[dict[str, Any]]:
+    """The published final vX.Y.Z releases, newest first."""
+    finals = [
+        r
         for r in releases(read)
         if r.get("draft") is False
         and r.get("prerelease") is False
@@ -294,10 +294,20 @@ def newest_final(read: Callable[[str], Any]) -> str:
         and r["tag_name"].startswith("v")
         and VERSION.fullmatch(r["tag_name"][1:])
     ]
-    if not tags:
+    return sorted(finals, key=lambda r: vkey(r["tag_name"][1:]), reverse=True)
+
+
+def newest_final(read: Callable[[str], Any]) -> str:
+    """The newest published final vX.Y.Z, without its v.
+
+    Raises:
+        ChainError: There is none.
+    """
+    finals = final_releases(read)
+    if not finals:
         msg = "no published final Core release"
         raise ChainError(msg)
-    return max(tags, key=vkey)
+    return str(finals[0]["tag_name"])[1:]
 
 
 def release_of(read: Callable[[str], Any], version: str) -> dict[str, Any] | None:
@@ -485,6 +495,7 @@ def main_workload(candidate: Any, runner: str) -> dict[str, tuple[str, ...]]:  #
         required["macOS Apple build"] = (
             "Run Apple fixtures without skips",
             "Compile the unsigned Swift Mac Release target",
+            "Compile the unsigned Swift iOS Release target",
         )
     else:
         required[f"Electron ({runner})"] = (
@@ -1069,10 +1080,10 @@ def missing_from_notes(commits: list[tuple[str, str]], notes: str) -> list[str]:
 
 
 def audit_notes(cwd: Path, previous: str, base: str, version: str) -> None:
-    """Every commit from the previous tag to the cut base is in the new section.
+    """Every commit from the previous tag to the cut base is in the new section, and no combine line is.
 
     Raises:
-        ChainError: Some are not.
+        ChainError: Some are not, or a line says "combine of".
     """
     log = git("log", "--format=%H%x1f%B%x1e", f"v{previous}..{base}", cwd=cwd)
     commits = [tuple(entry.strip().split("\x1f", 1)) for entry in log.split("\x1e") if entry.strip()]
@@ -1080,6 +1091,9 @@ def audit_notes(cwd: Path, previous: str, base: str, version: str) -> None:
     absent = missing_from_notes([(c[0], c[1] if len(c) > 1 else "") for c in commits], notes)
     if absent:
         msg = "the release notes do not name: " + "; ".join(absent)
+        raise ChainError(msg)
+    if combined := [line for line in notes.splitlines() if COMBINE_LINE.search(line)]:
+        msg = f"the release notes show a combine instead of one entry per change: {combined[0]}"
         raise ChainError(msg)
 
 
@@ -1835,6 +1849,114 @@ def older_open(read: Callable[[str], Any], version: str) -> None:
         raise Wait(msg)
 
 
+def marker_of(release: dict[str, Any]) -> dict[str, Any] | None:
+    """The acceptance.json of a listed release, its bytes checked against the provider digest; None when it has none.
+
+    Raises:
+        ChainError: The marker has no unique digest, differs from it, or is unreadable.
+    """
+    if not has_marker(release):
+        return None
+    tag = release.get("tag_name")
+    digest = asset_digest(release, MARKER)
+    if not digest:
+        msg = f"the acceptance marker on {tag} has no unique provider digest"
+        raise ChainError(msg)
+    data = fetch(f"https://github.com/{REPOSITORY}/releases/download/{tag}/{MARKER}")
+    if hashlib.sha256(data).hexdigest() != digest:
+        msg = f"the acceptance marker on {tag} differs from its provider digest"
+        raise ChainError(msg)
+    try:
+        found = json.loads(data)
+    except (ValueError, UnicodeDecodeError) as exc:
+        msg = f"the acceptance marker on {tag} is unreadable"
+        raise ChainError(msg) from exc
+    if not isinstance(found, dict) or found.get("version") != str(tag)[1:] or found.get("project") != "heinzel":
+        msg = f"the acceptance marker on {tag} names another release"
+        raise ChainError(msg)
+    wheel = asset_digest(release, f"heinzel-{str(tag)[1:]}-py3-none-any.whl")
+    profile = found.get("profile_sha256")
+    if (
+        found.get("schema") != 1
+        or type(found.get("accepted")) is not bool
+        or not wheel
+        or found.get("wheel_sha256") != wheel
+        or not isinstance(profile, str)
+        or not DIGEST.fullmatch(profile)
+    ):
+        msg = f"the acceptance marker on {tag} has another schema or is not bound to the release's wheel and a profile"
+        raise ChainError(msg)
+    return found
+
+
+def trusted_tail_run(read: Callable[[str], Any], version: str, run_id: int) -> bool:
+    """Whether `run_id` is the completed first attempt of the hosted tail of `version`, dispatched on main here."""
+    origin = read(f"actions/runs/{run_id}")
+    return isinstance(origin, dict) and (
+        origin.get("id") == run_id
+        and origin.get("path") == f".github/workflows/{TAIL}"
+        and origin.get("event") == "workflow_dispatch"
+        and origin.get("head_branch") == "main"
+        and origin.get("status") == "completed"
+        and origin.get("display_title") == f"Release tail v{version}"
+        and origin.get("run_attempt") == 1
+        and all((origin.get(key) or {}).get("full_name") == REPOSITORY for key in ("repository", "head_repository"))
+    )
+
+
+def newest_accepted(read: Callable[[str], Any]) -> tuple[str, int, list[str]]:
+    """The newest final release its marker accepts, its acceptance run, and why each newer one was skipped.
+
+    Raises:
+        ChainError: No listed release is accepted, or an accepted marker names no trusted first-attempt tail run.
+    """
+    lines: list[str] = []
+    for release in final_releases(read):
+        version = release["tag_name"][1:]
+        found = marker_of(release)
+        if found is None:
+            lines.append(f"skip v{version}: no acceptance marker, its tail is pending")
+            continue
+        if found.get("accepted") is not True:
+            lines.append(
+                f"skip v{version}: NOT ACCEPTED (run {found.get('acceptance_run')}), absorbed by its successor"
+            )
+            continue
+        run_id = found.get("acceptance_run")
+        if type(run_id) is not int or run_id < 1:
+            msg = f"the accepted marker on v{version} has no acceptance run"
+            raise ChainError(msg)
+        if not trusted_tail_run(read, version, run_id):
+            msg = f"the accepted marker on v{version} has no trusted first-attempt tail run"
+            raise ChainError(msg)
+        return version, run_id, lines
+    msg = "no listed Core release is accepted"
+    raise ChainError(msg)
+
+
+def unaccepted_above(read: Callable[[str], Any], version: str, latest: str) -> None:
+    """Every final release above `version` up to Latest is not accepted: absorbed, or its tail is pending.
+
+    Raises:
+        ChainError: One of them is accepted, so `version` is not the newest accepted release, or the one listed page
+            does not hold both ends of the range, so a release between them could be missing from it.
+    """
+    finals = final_releases(read)
+    listed = {release["tag_name"][1:] for release in finals}
+    for end in (latest, version):
+        if end not in listed:
+            msg = (
+                f"v{end} is not among the newest {PAGE} listed releases: the dry Latest check cannot see every "
+                f"release from v{version} up to Latest v{latest}"
+            )
+            raise ChainError(msg)
+    for release in finals:
+        newer = release["tag_name"][1:]
+        if vkey(version) < vkey(newer) <= vkey(latest) and (marker_of(release) or {}).get("accepted") is True:
+            msg = f"v{newer} is accepted and newer than v{version}"
+            raise ChainError(msg)
+
+
 def marker(version: str, run_id: str, good: bool, snap: dict[str, str]) -> dict[str, Any]:
     """The acceptance.json the updater reads."""
     return {
@@ -1890,17 +2012,7 @@ def resume_marker(read: Callable[[str], Any], version: str, snap: dict[str, str]
     if type(run_id) is not int or run_id < 1:
         msg = "the existing acceptance marker has no originating run"
         raise ChainError(msg)
-    origin = read(f"actions/runs/{run_id}")
-    if not isinstance(origin, dict) or not (
-        origin.get("id") == run_id
-        and origin.get("path") == f".github/workflows/{TAIL}"
-        and origin.get("event") == "workflow_dispatch"
-        and origin.get("head_branch") == "main"
-        and origin.get("status") == "completed"
-        and origin.get("display_title") == f"Release tail v{version}"
-        and origin.get("run_attempt") == 1
-        and all((origin.get(key) or {}).get("full_name") == REPOSITORY for key in ("repository", "head_repository"))
-    ):
+    if not trusted_tail_run(read, version, run_id):
         msg = "the existing acceptance marker has no trusted first-attempt tail run"
         raise ChainError(msg)
     return run_id
@@ -1946,6 +2058,10 @@ def promote(read: Callable[[str], Any], version: str, snap: dict[str, str], *, d
         say(f"ok   v{version} is Latest already")
         return
     if vkey(latest) > vkey(version):
+        if dry:
+            unaccepted_above(read, version, latest)
+            say(f"ok   v{latest} is Latest and not accepted; it stays Latest until a successor is accepted")
+            return
         msg = f"v{latest} is Latest and newer; v{version} stays as it is"
         raise ChainError(msg)
     if dry:
@@ -2035,6 +2151,7 @@ def parser() -> argparse.ArgumentParser:
         "core-published": (("--version", {"required": True}), ("--wait", {"type": float, "default": 300})),
         "snapshot": (("--version", {"required": True}), ("--wait", {"type": float, "default": 3600})),
         "wait-older": (("--version", {"required": True}), ("--wait", {"type": float, "default": 13800})),
+        "newest-accepted": (),
         "verdict": (
             ("--version", {"required": True}),
             ("--receipts", {"type": Path, "required": True}),
@@ -2188,6 +2305,15 @@ def cmd_wait_older(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_newest_accepted(_: argparse.Namespace) -> int:
+    """Name the newest accepted release and its acceptance run, read-only."""
+    version, run_id, lines = newest_accepted(get)
+    for line in lines:
+        say(line)
+    output({"version": version, "acceptance_run": str(run_id)})
+    return 0
+
+
 def cmd_verdict(args: argparse.Namespace) -> int:
     """Judge the receipts, then the marker, then Latest.
 
@@ -2240,6 +2366,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "snapshot": cmd_snapshot,
     "wait-older": cmd_wait_older,
     "probe": cmd_probe,
+    "newest-accepted": cmd_newest_accepted,
     "verdict": cmd_verdict,
 }
 

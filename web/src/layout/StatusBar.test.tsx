@@ -297,7 +297,9 @@ describe("Footer items are icons with a state and a pane", () => {
     expect(pane.querySelector("section > p svg")).toBeNull(); // the trigger color and accessible state already convey status
     await expectAccessible(container);
     fireEvent.mouseLeave(button.parentElement as HTMLElement);
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    // The pane closes on a 200 ms timer. Wait 250 ms inside act, so the close that timer renders is committed before
+    // the check: on a loaded runner both timers are overdue together and the bare check ran before React rendered.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 250)));
     expect(screen.queryByRole("region", { name: "Thing ok" })).not.toBeInTheDocument();
     button.focus(); // keyboard: tabbing onto the button is the same focus
     expect(await screen.findByRole("region", { name: "Thing ok" })).toBeInTheDocument();
@@ -307,7 +309,7 @@ describe("Footer items are icons with a state and a pane", () => {
     expect(button).toHaveAttribute("aria-expanded", "true");
     await user.unhover(button);
     await user.click(document.body);
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 250)));
     expect(screen.queryByRole("region", { name: "Thing ok" })).not.toBeInTheDocument();
   });
 
@@ -366,6 +368,16 @@ describe("Footer items are icons with a state and a pane", () => {
     mockApi({
       ...states,
       "/api/org/agenda": { current, next, problem: null },
+      "/api/org/meetings": {
+        v: 1,
+        now: new Date(now).toISOString(),
+        timezone: null,
+        first: { kind: "now", event: { ...current, id: "1", all_day: false }, late: false, guests: {}, can: [] },
+        // biome-ignore lint/suspicious/noThenProperty: `then` is the answer's own field
+        then: { kind: "then", event: { ...next, id: "2", all_day: false }, guests: {}, can: [] },
+        web_label: "Google Calendar",
+        web_today: "https://calendar.example.com/day",
+      },
       "/api/org/calendar": {
         since: new Date(now).toISOString(),
         until: new Date(now + 604800000).toISOString(),
@@ -382,16 +394,16 @@ describe("Footer items are icons with a state and a pane", () => {
     expect(calendar.querySelector('[data-glyph="meeting"] [data-label]')).toHaveTextContent(/^[1-9]$/);
     await user.hover(calendar);
     const summary = await screen.findByRole("region", { name: "Calendar summary" });
-    expect(within(summary).getByText("In Standup")).toBeInTheDocument();
-    expect(within(summary).getAllByText(/\d+ min left/)[0]).toBeInTheDocument();
-    expect(within(summary).getByText(/Next: Review/)).toBeInTheDocument();
+    expect(await within(summary).findByRole("heading", { name: "Standup" })).toBeInTheDocument();
+    expect(within(summary).getByRole("region", { name: /^Now · / })).toBeInTheDocument();
+    expect(within(summary).getByRole("region", { name: /^Then · / })).toHaveTextContent("Review");
     // Read-only, and no calendar write action exists: no write buttons and no permission link (rx0d).
     for (const name of [/^Decline/, /^Extend/, /^Tell the next meeting/])
       expect(within(summary).queryByRole("button", { name })).not.toBeInTheDocument();
     expect(within(summary).queryByRole("link", { name: "Calendar permissions" })).not.toBeInTheDocument();
     await user.click(within(summary).getByRole("button", { name: "Open calendar" }));
     const panel = await screen.findByRole("region", { name: "Calendar" });
-    expect(await within(panel).findByText("Review")).toBeInTheDocument();
+    expect((await within(panel).findAllByRole("button", { name: /Review/ })).length).toBeGreaterThan(0);
     await act(async () => {
       await router.navigate("/doctor?settings=connectors");
     });

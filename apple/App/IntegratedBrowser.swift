@@ -179,6 +179,7 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
     private var generation = 0
     private var pageRevision = 0
     private var endpoint: Endpoint?
+    private weak var workspace: WKWebView?
     private var emptyStatus = "empty"
     private var status: String { selected?.status ?? emptyStatus }
     private var clearFailed = false
@@ -186,6 +187,7 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func handle(_ request: [String: Any], in workspace: WKWebView, excluding endpoint: Endpoint) async -> [String: Any] {
         self.endpoint = endpoint
+        self.workspace = workspace
         switch request["action"] as? String {
         case "new-tab":
             guard !guestClear.clearing, !clearFailed, tabs.count < Self.maxTabs else { break }
@@ -589,7 +591,12 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
-        guard let tab = tab(for: webView), let frame = action.targetFrame else { return .cancel }
+        guard let tab = tab(for: webView) else { return .cancel }
+        // A link with target=_blank or rel=noopener has no target frame: it asks for a new window. The pane has none,
+        // so `createWebViewWith` loads it in this tab; refuse here only what the pane would refuse anyway.
+        guard let frame = action.targetFrame else {
+            return Self.newWindowDestination(action.request.url, excluding: endpoint) == nil ? .cancel : .allow
+        }
         guard action.request.url.map(permits) == true else {
             if frame.isMainFrame { markUnavailable(tab) }
             return .cancel
@@ -609,6 +616,48 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
             }
         }
         return .allow
+    }
+
+    /// Where a request for a new window (target=_blank, window.open) goes: the page's own address when the pane
+    /// permits it, otherwise nowhere. Without an answer WebKit drops the click silently.
+    static func newWindowDestination(_ url: URL?, excluding endpoint: Endpoint?) -> URL? {
+        guard let url, let endpoint, permits(url, excluding: endpoint) else { return nil }
+        return url
+    }
+
+    /// A new-window request opens a new tab while there is room, so the page being read stays; with all tabs in use
+    /// it replaces the page of the tab that asked.
+    static func opensNewTab(tabCount: Int) -> Bool { tabCount < maxTabs }
+
+    /// The pane has no windows: a new-window request becomes a tab of the pane (the same path as a bookmark), and no
+    /// WebKit view is returned.
+    func webView(
+        _ webView: WKWebView, createWebViewWith _: WKWebViewConfiguration,
+        for action: WKNavigationAction, windowFeatures _: WKWindowFeatures
+    ) -> WKWebView? {
+        guard let tab = tab(for: webView),
+              let url = Self.newWindowDestination(action.request.url, excluding: endpoint),
+              let endpoint else { return nil }  // window.open() with no address yet has nothing to load
+        if Self.opensNewTab(tabCount: tabs.count), let workspace {
+            Task { @MainActor [weak self, weak workspace] in
+                guard let self, let workspace else { return }
+                _ = await self.handle(["action": "new-tab", "url": url.absoluteString], in: workspace, excluding: endpoint)
+            }
+            return nil
+        }
+        tab.historyAttempt = nil
+        let attempt = tab.navigationIdentity.begin(target: url)
+        if tab === selected {
+            pageRevision &+= 1
+            tab.status = "loading"
+        }
+        let navigation = webView.load(URLRequest(url: url))
+        tab.navigationIdentity.attach(navigation, to: attempt)
+        if navigation == nil {
+            tab.navigationIdentity.cancel(attempt)
+            markUnavailable(tab)
+        }
+        return nil
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {

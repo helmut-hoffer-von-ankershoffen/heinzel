@@ -67,15 +67,17 @@ def _status_text(item: StatusItem) -> str:
     return " ".join(part for part in (item.text, when) if part)
 
 
-def _table[E: Entry](entries: list[E], shows: Callable[[E], str]) -> RenderableType:
+def _table[E: Entry](
+    entries: list[E], shows: Callable[[E], str], extra: tuple[str, Callable[[E], str]] | None = None
+) -> RenderableType:
     if not entries:
         return Text("Nothing is contributed; plugins add items with module.status, module.action and module.widget.")
     table = Table(box=None, pad_edge=False)
-    for column in ("Id", "Shows", "Every"):
+    for column in ("Id", "Shows", "Every", *((extra[0],) if extra else ())):
         table.add_column(column, overflow="fold")
     for entry in entries:
         shown = Text(shows(entry)) if entry.problem is None else Text(entry.problem, style="yellow")
-        table.add_row(entry.id, shown, f"{entry.refresh}s")
+        table.add_row(entry.id, shown, f"{entry.refresh}s", *((extra[1](entry),) if extra else ()))
     return table
 
 
@@ -120,6 +122,7 @@ def _widget_line(widget: object) -> str:
                         row.value,
                         row.detail and f"({row.detail})",
                         f"[{row.timeline.summary}]" if row.timeline else None,
+                        f"[{row.spark.summary}]" if row.spark else None,
                     ),
                 )
             )
@@ -137,9 +140,14 @@ def _widget_line(widget: object) -> str:
     return "(nothing now)"
 
 
+def _entry_line(entry: WidgetEntry) -> str:
+    line = _widget_line(entry.widget)
+    return f"{line} [views: {', '.join(view.label for view in entry.views)}]" if entry.views else line
+
+
 def render_widgets(entries: list[WidgetEntry]) -> RenderableType:
-    """Each widget's kind and title, or its problem."""
-    return _table(entries, lambda entry: _widget_line(entry.widget))
+    """Each widget's kind and title, or its problem, and the size it asks in the menu bar window."""
+    return _table(entries, _entry_line, ("Menu bar", lambda entry: entry.menu_bar or "-"))
 
 
 @module.operation(render=render_status, heads=HEADS)
@@ -246,6 +254,19 @@ def hide(service: UiService, item: ItemId, slot: Slot = None) -> list[Contributi
         HeinzelError: If no contribution has that id, or it can't show in that slot.
     """
     return service.show(item, slot, shown=False)
+
+
+ViewId = Annotated[str, Field(description="The view, by its `id` in `hz system ui widgets`, e.g. `cores`.")]
+
+
+@module.operation(read_only=False, render=render_listing, heads=HEADS, agents="direct")
+def select(service: UiService, item: ItemId, view: ViewId) -> list[ContributionInfo]:
+    """Choose which view a Today card with several views shows; the web app remembers it the same way.
+
+    Raises:
+        HeinzelError: If no widget has that id, or `view` is no view's name.
+    """
+    return service.select(item, view)
 
 
 RestoreSlot = Annotated[

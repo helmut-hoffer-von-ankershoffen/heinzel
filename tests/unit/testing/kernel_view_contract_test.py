@@ -31,10 +31,8 @@ COMPOSITION_ROOTS = {
     ("cli/_join.py", "Kernel"),
     ("cli/_setup.py", "Kernel"),
 }
-CONCRETE_ANNOTATIONS = {
-    # Concrete kernel annotations awaiting lane D (heads); they may only shrink.
-    ("daemon_recovery.py", "_selected_recovery_kernel", "Kernel"),
-}
+# Concrete kernel annotations awaiting lane D (heads); they may only shrink.
+CONCRETE_ANNOTATIONS: set[tuple[str, str, str]] = set()
 
 
 def members(view: type) -> set[str]:

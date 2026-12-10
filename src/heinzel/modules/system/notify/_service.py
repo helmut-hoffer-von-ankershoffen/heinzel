@@ -39,18 +39,17 @@ from heinzel import (
     Notice,
     NoticeHelper,
     NoticeKind,
-    Notifications,
     ResolveWhen,
     Settings,
-    Status,
     clean_text,
 )
 from heinzel.kernel import KERNEL_SECTION, feature_enabled
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.kernel.session._self_chat import STATE, SelfChat
-from heinzel.modules.system.notify import _chat, _push, _resolve
+from heinzel.modules.system.notify import _chat, _push, _push_support, _resolve
 from heinzel.modules.system.notify import _policy as policy
-from heinzel.modules.system.notify._app_health import app_checks
+from heinzel.modules.system.notify._action_port import DeviceActionPort
+from heinzel.modules.system.notify._app_health import notify_checks
 from heinzel.modules.system.notify._channels import (
     SHOWN,
     DaemonState,
@@ -66,13 +65,13 @@ from heinzel.modules.system.notify._models import (
     NoticeList,
     NotifySettings,
     Opened,
-    Recovered,
+    Resolved,
     SelfChatStatus,
     SelfChatUse,
     Tested,
 )
 from heinzel.modules.system.notify._native import ALLOW, HEINZEL, ICON_CACHE, Native, native
-from heinzel.modules.system.notify._store import Store, integrity_fix, recover
+from heinzel.modules.system.notify._store import Store
 from heinzel.modules.system.notify._upkeep import clean, install_app, look_after, open_command
 from heinzel.modules.system.notify._watch import calendar_keys as _calendar_keys
 from heinzel.modules.system.notify._watch import daemon_state, doctor_problems, watch
@@ -93,7 +92,7 @@ STALE = timedelta(hours=12)
 MAX_LOG_PROBLEM = 280
 
 
-class NotifyService(Notifications):
+class NotifyService(DeviceActionPort):
     """Records notices under the policy, and shows the due ones natively when no web app shows them."""
 
     def __init__(  # noqa: PLR0913 - the seams tests replace, all but the first three defaulted
@@ -147,12 +146,13 @@ class NotifyService(Notifications):
         self._chat_again = threading.Event()
         self.pusher = _push.Pusher(settings.state_dir / "notify" / "push")
         """The devices that get pushes, and what went to them (ADR 0176)."""
+        self.pusher.on = lambda: self.push_feature() and (self._refresh_chat_settings or self._refresh_settings)().push
         self.push_feature: Callable[[], bool] = lambda: feature_enabled(settings, _push.FEATURE)
         """Whether the preview feature `push_notices` is on; `for_user` reads the person's files afresh."""
+        self.start_actions(self.store.read, self._clock)  # signed background actions (ADR 0181), bound by `for_user`
         self.push_in_background = True
         """Whether recording a notice pushes it in a thread; tests switch it off and call `post_push`."""
-        self._push_busy = threading.Lock()
-        self._push_again = threading.Event()
+        self._push_thread = _push_support.Background()
 
     @classmethod
     def for_user(cls, kernel: Kernel) -> "NotifyService":
@@ -179,7 +179,8 @@ class NotifyService(Notifications):
         service.capability = _resolve.kernel_probe(kernel)
         service.problems = lambda: doctor_problems(kernel)
         service.self_chat = kernel.self_chat
-        service.push_feature = _push.user_feature
+        service.push_feature = _push_support.user_feature
+        service.bind_actions(kernel)
         return service
 
     @property
@@ -703,7 +704,7 @@ class NotifyService(Notifications):
             problem = None
         except HeinzelError as exc:
             channel, problem = None, str(exc)
-        if channel is None:
+        if channel is None or not (channel.notifies or channel.asks):  # one that only messages others: ADR 0185
             detail = problem or (
                 "No chat connector that can message you is set up: install one that can, such as heinzel-slack, "
                 "and bind it under Connectors."
@@ -735,7 +736,11 @@ class NotifyService(Notifications):
         return settings if settings.enabled and settings.push and not settings.quiet else None
 
     def post_push(self) -> int:
-        """Push the due notices to the registered devices, and clear the ones shown since; how many pushes went."""
+        """Push the due notices to the registered devices, and clear the ones shown since; how many pushes went.
+
+        First brings the relay's routes in line with the setting: registered when on, removed when off.
+        """
+        self.pusher.sync()
         settings = self._push_settings()
         if settings is None:
             return 0
@@ -746,73 +751,57 @@ class NotifyService(Notifications):
         self.pusher.clear(notices, lambda notice: notice.delivered_by is Delivery.WEB, self._clock())
         if self.is_watched():
             return 0  # the open web app shows them
-        pushed, to_mac = self.pusher.send(notices, settings.pushes, event_route, self._clock())
+        pushed, to_mac = self.pusher.send(notices, settings.pushes, event_route, self._clock(), self.offer)
         if to_mac:
             self.deliver(to_mac, Delivery.DAEMON)  # the Mac app showed it: the daemon's notifier doesn't again
         return pushed
 
     def kick_push(self) -> None:
         """Push in the background, so recording a notice never waits for the relay; one sender at a time."""
-        if not self.push_in_background:
-            return
-        self._push_again.set()
-        if not self._push_busy.acquire(blocking=False):
-            return
-
-        def run() -> None:
-            try:
-                while self._push_again.is_set():
-                    self._push_again.clear()
-                    self.post_push()
-            finally:
-                self._push_busy.release()
-
-        threading.Thread(target=run, name="hz-notify-push", daemon=True).start()
+        if self.push_in_background:
+            self._push_thread.kick(self.post_push)
 
     def push_status(self) -> _push.PushStatus:
         """Whether notices are pushed, which kinds, to which devices; never a token or key."""
         settings = (self._refresh_chat_settings or self._refresh_settings)()
-        return _push.status(self.push_feature(), settings, self.pusher.devices())
+        self.kick_push()  # Settings asks right after switching: register or remove the routes now
+        return self.actions.status(self.push_feature(), settings)
 
-    def push_register(self, **values: str) -> _push.PushStatus:
-        """Register a device for pushes, or rotate its token.
+    def push_register(
+        self, *, action_key: str | None = None, action_scopes: Sequence[str] = (), **values: str
+    ) -> _push.PushStatus:
+        """Register a device for pushes, or rotate its token; with an action key only from a paired device (ADR 0181).
+
+        With `push_notices` off, a key gets only its scopes that work without it, and the relay is not asked.
 
         Raises:
             HeinzelError: If the feature is off, or the registration is malformed or refused.
         """
-        if not self.push_feature():
-            raise HeinzelError(_push.NEEDS_FEATURE)
-        self.pusher.register(values, self._clock())
+        self.actions.register(values, action_key, action_scopes)
         return self.push_status()
 
-    def push_unregister(self, device: str) -> _push.PushStatus:
-        """Forget a device here and at the relay."""
-        self.pusher.unregister(device)
+    def push_unregister(self, device: str, *, own: bool = False) -> _push.PushStatus:
+        """Forget a device here and at the relay; unless it switched itself off, refuse it until allowed again."""
+        self.pusher.unregister(device, own=own)
         return self.push_status()
 
     def _end_leftover_instances(self, *, install: bool = True) -> None:
         """End Heinzel Notifier processes that outlived any notification, after putting the bundled app in place."""
         look_after(self.notifier, self.store.directory, self._clock(), install=install)
 
-    def recover(self, *, apply: bool) -> Recovered:
-        """Archive and restart a durable store a legacy writer overwrote; refuse every other shape untouched.
+    def resolve_stale(self, *, apply: bool) -> Resolved:
+        """Find the notices whose condition holds, such as a stale "hz X is available" once X is installed.
 
-        On a store that verifies (afterwards), it also finds the notices whose condition holds, such as a stale "hz X
-        is available" once X is installed, and with `apply` resolves them, so they disappear with a reason.
+        With `apply` they are resolved, so they disappear with a reason; without it nothing is written.
         """
-        result = recover(self.store, self._clock(), apply=apply)
-        if result.state not in {"healthy", "recovered"}:
-            return result
-        resolved = self.resolve() if apply else len(self._resolvable(self.store.read()))
+        try:
+            resolved = self.resolve() if apply else len(self._resolvable(self.store.read()))
+        except OSError:
+            return Resolved(detail="The notification store cannot be read; `hz system doctor` says why.")
         if not resolved:
-            return result
+            return Resolved(detail="No shown notice has a condition that holds; there is nothing to resolve.")
         verb = "Resolved" if apply else "Run again with --apply to resolve"
-        return result.model_copy(
-            update={
-                "resolved": resolved,
-                "detail": f"{result.detail} {verb} {resolved} notice(s) whose condition holds.",
-            }
-        )
+        return Resolved(resolved=resolved, detail=f"{verb} {resolved} notice(s) whose condition holds.")
 
     def clean(self) -> Cleaned:
         """End every leftover Heinzel Notifier process (ones that ran longer than five minutes)."""
@@ -943,34 +932,7 @@ class NotifyService(Notifications):
 
     def health(self) -> list[Check]:
         """Report durable store integrity and how notices reach you, without changing notification state."""
-        if problem := self.store.integrity_problem():
-            return [Check(name="notification store", status=Status.DOWN, detail=problem, fix=integrity_fix(problem))]
-        settings = self.settings
-        if not settings.enabled:
-            return [Check(name="notifications", status=Status.UP, detail="off ([system.notify] enabled = false)")]
-        notifier = self.notifier
-        if not settings.native:
-            detail = "the web app only; the daemon pops up nothing ([system.notify] native = false)"
-        else:
-            detail = f"the web app while it is open; otherwise {notifier.detail}"
-        if settings.quiet:
-            detail += "; quiet mode is on"
-        if settings.working_hours:
-            hours = self.hours
-            detail += f"; outside {hours.start:02d}-{hours.end:02d} Monday to Friday ({hours.zone}) only urgent ones"
-        checks = [Check(name="notifications", status=Status.UP, detail=detail)]
-        if settings.native and (problem := self.store.native_problem()) is not None:
-            checks.append(
-                Check(
-                    name="native notifications",
-                    status=Status.DEGRADED,
-                    detail=f"the last pop-up failed: {problem}",
-                    fix="Run `hz system notify install` in your own terminal; the next tick tries again",
-                )
-            )
-        if settings.native and notifier.name == HEINZEL and notifier.app is not None:
-            checks.extend(app_checks(notifier.app))
-        return checks
+        return notify_checks(self.store, self.settings, self.notifier, self.hours)
 
 
 def event_route(notice: Notice) -> str:

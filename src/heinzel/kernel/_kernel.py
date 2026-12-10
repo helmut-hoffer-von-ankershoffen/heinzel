@@ -57,6 +57,8 @@ from heinzel.kernel.ai._capabilities import CAPABILITIES, Capability, capability
 from heinzel.kernel.ai._playbooks import PlaybookLet
 from heinzel.kernel.install._installation import CORE_DISTRIBUTION
 from heinzel.kernel.session._self_chat import SelfChat
+from heinzel.services.core import _activity_recorder as activity
+from heinzel.services.core._operation_requester import operation_requester
 from heinzel.spec._signatures import parameter_signature
 
 if TYPE_CHECKING:
@@ -609,8 +611,8 @@ class Kernel:
 
     def call[R](self, func: Callable[..., R], /, **kwargs: Any) -> R:  # noqa: ANN401 - forwards arbitrary arguments
         """Call `func`, injecting every parameter the kernel provides that the caller didn't pass."""
-        arguments = self._inject(func, kwargs)
-        with notice_producer_scope(self._callback_owners.get(id(func))):
+        arguments, owner = self._inject(func, kwargs), self._callback_owners.get(id(func))
+        with notice_producer_scope(owner), activity.operation(owner):  # its CPU time is its module's (ADR 0184)
             return func(**arguments)
 
     def invoke(self, operation: OperationLet, /, **kwargs: Any) -> Any:  # noqa: ANN401 - operations return anything
@@ -842,7 +844,7 @@ class Kernel:
         """The bound chat adapter's self channel, for hz's own notices and questions (ADR 0160).
 
         Trusted core code only, like `ai_models`: modules never get the adapter. None when no chat adapter is bound,
-        it can't write, or it serves neither `notify_self` nor `ask_self`. A class-based adapter is built on first use.
+        it can't write, or serves none of `notify_self`, `ask_self`, `message_person` (ADR 0185). Built on first use.
         Kept until the binding changes: a factory-built adapter is built once to see what it serves, not on every call.
 
         Raises:
@@ -852,8 +854,7 @@ class Kernel:
         providers = self._capabilities.adapters.get(("chat", name), []) if name is not None else []
         # The adapters by identity (the cache holds them, so an id isn't reused): a rebuilt adapter is a new binding.
         key = (name, tuple(map(id, providers)))
-        cached = self._self_chat
-        if cached is not None and cached[0] == key:
+        if (cached := self._self_chat) is not None and cached[0] == key:
             return cached[2]
         channel = self._find_self_chat(name, providers)
         self._self_chat = (key, tuple(providers), channel)
@@ -863,14 +864,12 @@ class Kernel:
         if name is None or len(providers) != 1 or "write" not in providers[0].let.modes:
             return None
         chat = name
-
-        def build() -> object:
-            return self._capabilities.instance("chat", chat)[1]
-
+        build: Callable[[], object] = lambda: self._capabilities.instance("chat", chat)[1]  # noqa: E731 - one use
         factory = providers[0].let.factory
         unsupported = declared_unsupported(factory if isinstance(factory, type) else build(), CAPABILITIES["chat"])
-        notifies, asks = "notify_self" not in unsupported, "ask_self" not in unsupported
-        return SelfChat(adapter=name, notifies=notifies, asks=asks, build=build) if notifies or asks else None
+        people = "message_person" in CAPABILITIES["chat"].methods and "message_person" not in unsupported
+        found = SelfChat(name, "notify_self" not in unsupported, "ask_self" not in unsupported, build, people)
+        return found if found.notifies or found.asks or people else None
 
     def offers_ai_models(self, name: str | None) -> bool:
         """Whether `name` is an installed `ai-models` adapter, so its AI access option runs on hz's own engine."""
@@ -905,17 +904,7 @@ class Kernel:
             for let in lets:
                 match let:
                     case OperationLet():
-                        requester = Requester(
-                            record.qualname,
-                            "operation",
-                            let.name,
-                            let.requires,
-                            own,
-                            publishes=not let.read_only,
-                            optional=let.optional,
-                            health_on_demand=let.health_on_demand,
-                            inspects=record.module.inspects,
-                        )
+                        requester = operation_requester(record.qualname, let, own, record.module.inspects)
                         requesters.append(requester)
                         self._own(owners, let.func, requester, record)
                     case JobLet():

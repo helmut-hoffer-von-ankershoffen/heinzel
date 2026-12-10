@@ -11,6 +11,12 @@ extension EnvironmentValues {
     @Entry var workspaceInformationVisible: Bool = false
 }
 
+/// What Copy all puts on the pasteboard: the details report it, the surface's title line offers it.
+struct InformationCopyText: PreferenceKey {
+    static let defaultValue: String? = nil
+    static func reduce(value: inout String?, nextValue: () -> String?) { value = value ?? nextValue() }
+}
+
 /// Keep the heading visible when the directory outgrows the space between the brand and device checks.
 struct WorkspaceStartLayout<Brand: View, Heading: View, Rows: View, Footer: View>: View {
     @ViewBuilder var brand: () -> Brand
@@ -70,9 +76,9 @@ struct WorkspaceInformationButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Information")
+        .accessibilityLabel("Diagnostics")
         .accessibilityValue(version.map { "App version " + $0 } ?? "App version unknown")
-        .help("Information")
+        .help("Diagnostics")
         .focused(keyboard, equals: .version)
         .accessibilityFocused(accessibility, equals: .version)
     }
@@ -85,6 +91,8 @@ struct WorkspaceInformationSurface<Directory: View, Details: View>: View {
     @ViewBuilder var directory: (WorkspaceInformationButton) -> Directory
     @ViewBuilder var details: () -> Details
     @State private var showsInformation = false
+    @State private var copyText: String?
+    @State private var copiedAll = false
     @FocusState private var keyboard: InformationControl?
     @AccessibilityFocusState private var accessibility: InformationControl?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -97,27 +105,22 @@ struct WorkspaceInformationSurface<Directory: View, Details: View>: View {
             .allowsHitTesting(!showsInformation)
             .accessibilityHidden(showsInformation)
             .overlay {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack(spacing: 8) {
-                            Button { turn(false) } label: {
-                                Image(systemName: "chevron.backward")
-                                    .frame(width: 44, height: 44).contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Back to workspaces")
-                            .help("Back to workspaces")
-                            .keyboardShortcut(showsInformation ? .cancelAction : nil)
-                            .focused($keyboard, equals: .back)
-                            .accessibilityFocused($accessibility, equals: .back)
-                            Text("Information").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                        }
+                VStack(spacing: 0) {
+                    titleLine
+                        .frame(maxWidth: 920)
+                        .padding(.horizontal, 8)
+                        #if !os(macOS)
+                        .padding(.top, 16) // clear the sheet grabber; the workspace face starts 16pt in too
+                        #endif
+                        .frame(maxWidth: .infinity)
+                    ScrollView {
                         details().environment(\.workspaceInformationVisible, showsInformation)
+                            .frame(maxWidth: 920, alignment: .leading)
+                            .padding(.horizontal, 16).padding(.bottom, 16)
+                            .frame(maxWidth: .infinity)
                     }
-                    .frame(maxWidth: 920, alignment: .leading)
-                    .padding(16)
-                    .frame(maxWidth: .infinity)
                 }
+                .onPreferenceChange(InformationCopyText.self) { copyText = $0 }
                 .background(background)
                 .modifier(InformationFaceRotation(degrees: showsInformation ? 0 : 180))
                 .disabled(!showsInformation)
@@ -125,6 +128,48 @@ struct WorkspaceInformationSurface<Directory: View, Details: View>: View {
                 .accessibilityHidden(!showsInformation)
                 .accessibilityAction(.escape) { turn(false) }
             }
+    }
+
+    /// One inline title line, as a compact navigation bar: Back, the title and Copy all.
+    private var titleLine: some View {
+        ZStack {
+            Text("Diagnostics").font(.headline).accessibilityAddTraits(.isHeader)
+            HStack(spacing: 8) {
+                Button { turn(false) } label: {
+                    Image(systemName: "chevron.backward")
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Back to workspaces")
+                .help("Back to workspaces")
+                .keyboardShortcut(showsInformation ? .cancelAction : nil)
+                .focused($keyboard, equals: .back)
+                .accessibilityFocused($accessibility, equals: .back)
+                Spacer(minLength: 0)
+                if let copyText {
+                    Button { copy(copyText) } label: {
+                        Label("Copy all", systemImage: copiedAll ? "checkmark" : "doc.on.doc")
+                            .font(.subheadline).frame(minHeight: 44).padding(.horizontal, 8)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.tint)
+                    #if os(macOS)
+                    .keyboardShortcut("c", modifiers: [.command, .shift])
+                    #endif
+                }
+            }
+        }
+    }
+
+    private func copy(_ text: String) {
+        InformationPasteboard.copy(text)
+        copiedAll = true
+        AccessibilityNotification.Announcement("Diagnostics copied").post()
+        Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            copiedAll = false
+        }
     }
 
     private func turn(_ show: Bool) {
@@ -271,6 +316,9 @@ struct InformationPalette {
 /// Cards of label/value rows: one column on iPhone, two side by side from 700 pt, label above value at
 /// accessibility sizes. Nothing smaller than `.subheadline`.
 struct InformationList: View {
+    /// The space above every section header, the first one under the title line included.
+    static let sectionSpacing: CGFloat = 16
+
     let sections: [InformationSection]
     var palette = InformationPalette()
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -293,10 +341,11 @@ struct InformationList: View {
             Text("Copy all includes your IP address and file paths.")
                 .font(.subheadline).foregroundStyle(palette.muted)
         }
+        .padding(.top, Self.sectionSpacing)
     }
 
     private func column(_ sections: [InformationSection]) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: Self.sectionSpacing) {
             ForEach(sections) { section in card(section) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

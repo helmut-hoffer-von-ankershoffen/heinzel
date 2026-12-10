@@ -14,6 +14,8 @@ struct HeinzelWidgets: WidgetBundle {
         WorkspaceWidget()
         #if os(iOS)
         ConnectionHelpWidget()
+        MeetingLiveActivity()
+        WorkLiveActivity()
         #endif
         ActivityWidget()
         PinnedHeinzelWidget()
@@ -288,7 +290,7 @@ private struct ActivityWidgetView: View {
                         .font(.title2.weight(.semibold))
                         .widgetAccentable()
                     if snapshot.waiting > 0 {
-                        Label("\(snapshot.waiting) need attention", systemImage: "bell.badge")
+                        Label(ActivityWidgetData.attentionSummary(snapshot.waiting), systemImage: "bell.badge")
                             .font(.subheadline)
                     }
                     Spacer(minLength: 0)
@@ -1243,16 +1245,7 @@ private struct SoundscapeWidgetView: View {
         return "\(progress), downloading album \(downloadFraction.formatted(.percent))"
     }
 
-    private var downloadStatus: String {
-        switch state?.phase {
-        case "downloading": "Downloading"
-        case "paused": "Paused"
-        case "cancelled": "Cancelled"
-        case "failed": "Failed"
-        case "ready": "Incomplete"
-        default: "Download status unknown"
-        }
-    }
+    private var downloadStatus: String { SoundscapeDownload.status(state?.phase) }
 
     private var transport: some View {
         HStack(spacing: 0) {

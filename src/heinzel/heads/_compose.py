@@ -153,7 +153,7 @@ def serve_group(
     add_harness_commands(serve, footer, err_console)
     from heinzel.heads._compose_owned import add_owned_commands  # noqa: PLC0415 - it imports this module
 
-    add_owned_commands(serve, footer, kernel, err_console)
+    add_owned_commands(serve, footer, err_console)
 
     serve.add_typer(_mcp_token_group(group_cls, footer, err_console))
 
@@ -252,7 +252,6 @@ def ui_command(
             from heinzel.heads.web._supervision import redirect_supervised_stderr  # noqa: PLC0415 - service only
 
             redirect_supervised_stderr(kernel.settings.log_dir)
-            _retire_strays_in_background(kernel)
 
         try:
             if (
@@ -308,8 +307,7 @@ def attach_command(kernel: "_head_view.HeadKernel", err_console: Console) -> Cal
     ) -> None:
         """Print a session link to this computer's one web service, installing or starting it first if needed.
 
-        It never serves itself: no second server, no fallback. It also stops web servers older desktop apps left
-        behind. On failure it prints one reason and exits non-zero.
+        It never serves itself: no second server, no fallback. On failure it prints one reason and exits non-zero.
 
         \f
 
@@ -326,7 +324,6 @@ def attach_command(kernel: "_head_view.HeadKernel", err_console: Console) -> Cal
         if web.attach is None:
             err_console.print(message("Can't attach:", "this installation has no owned web service."))
             raise typer.Exit(1)
-        _report_strays(*web.retire_strays(), lambda text: err_console.print(text, highlight=False, markup=False))
         try:
             url = web.attach(kernel.settings.ui_port, bridge)
         except (HeinzelError, OSError) as exc:
@@ -338,32 +335,6 @@ def attach_command(kernel: "_head_view.HeadKernel", err_console: Console) -> Cal
             typer.echo(url)
 
     return attach
-
-
-def _retire_strays_in_background(kernel: "_kernel_view.KernelView") -> None:
-    """At supervised start: stop the servers older desktop apps left (one backend per machine); never delays serving."""
-    if not kernel.provides(PersistentWeb):
-        return
-    import logging  # noqa: PLC0415 - only the supervised service
-    import threading  # noqa: PLC0415 - only the supervised service
-
-    def retire() -> None:
-        try:
-            stopped, survivors = kernel.resolve(PersistentWeb).retire_strays()
-        except Exception:  # noqa: BLE001 - a failed cleanup must never stop the service
-            logging.getLogger(__name__).warning("Leftover web servers could not be inspected.")
-            return
-        _report_strays(stopped, survivors, logging.getLogger(__name__).warning)
-
-    threading.Thread(target=retire, name="hz-retire-strays", daemon=True).start()
-
-
-def _report_strays(stopped: list[int], survivors: list[int], say: Callable[[str], object]) -> None:
-    if stopped:
-        say(f"Stopped {len(stopped)} leftover web server{'s' if len(stopped) != 1 else ''} an older app started.")
-    if survivors:
-        pids = ", ".join(str(pid) for pid in survivors)
-        say(f"A leftover web server did not stop (pid {pids}); `hz system doctor` shows it until it is gone.")
 
 
 def _ui_announcement(err_console: Console, *, browser: bool) -> Callable[[str], None]:

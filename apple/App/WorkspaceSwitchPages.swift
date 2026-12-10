@@ -26,50 +26,6 @@ struct WorkspaceSwitchPages<PageContent: View>: View {
     }
 }
 
-/// Older servers put Settings directly before Profile. Modern servers render their own
-/// Workspaces item there. Handle only profile menu openings, including keyboard activation.
-enum WorkspaceLegacyProfileMenu {
-    static let script = """
-        (() => {
-            const workspaces = window.heinzelDesktop?.workspaces;
-            if (!workspaces) return;
-            document.addEventListener('click', event => {
-                const trigger = event.target.closest?.('button[aria-haspopup="menu"]');
-                if (!trigger) return;
-                setTimeout(() => {
-                    if (trigger.getAttribute('aria-expanded') !== 'true') return;
-                    const scope = trigger.closest('dialog') || document;
-                    for (const settings of scope.querySelectorAll('[role="menu"] > a[role="menuitem"]')) {
-                        const profile = settings.nextElementSibling;
-                        if (!new URL(settings.href).searchParams.has('settings') ||
-                            !profile?.matches('a[role="menuitem"]') || new URL(profile.href).pathname !== '/profile') continue;
-                        const item = document.createElement('button');
-                        item.type = 'button';
-                        item.className = settings.className;
-                        item.setAttribute('role', 'menuitem');
-                        item.setAttribute('aria-haspopup', 'dialog');
-                        item.textContent = 'Workspaces';
-                        settings.after(item);
-                        workspaces.currentName().then(name => {
-                            if (typeof name === 'string' && name.trim()) item.textContent = 'Workspaces · ' + name.trim();
-                        }).catch(() => {});
-                        item.onclick = async () => {
-                            if (item.disabled) return;
-                            item.disabled = true;
-                            try {
-                                if (await workspaces.open() && item.isConnected && trigger.getAttribute('aria-expanded') === 'true') {
-                                    trigger.click();
-                                    trigger.focus({ preventScroll: true });
-                                }
-                            } catch {} finally { item.disabled = false; }
-                        };
-                    }
-                });
-            }, true);
-        })();
-        """
-}
-
 /// Both the retained and staged pages can exist at once. Recovery probes the retained page only.
 @MainActor final class WorkspacePageSessions {
     private let views = NSMapTable<NSNumber, WKWebView>.strongToWeakObjects()

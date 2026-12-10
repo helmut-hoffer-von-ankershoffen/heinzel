@@ -7,7 +7,7 @@ import re
 import secrets
 from collections.abc import Callable
 from pathlib import Path
-from typing import Literal, Never
+from typing import Literal, Never, Protocol
 
 from pydantic import BaseModel, ConfigDict, JsonValue
 
@@ -24,10 +24,17 @@ from heinzel.kernel.install._tool_uninstall import OwnedFile, owned_file, remove
 
 MAX_TRANSITION_BYTES = 256 * 1024
 IDENTITY_FIELDS = 7
-REPLACEMENTS = 2
+REPLACEMENTS = 2  # launcher and marker; a changed unit adds a third, listed first
+UNIT_REPLACEMENTS = 3
 
 Action = Literal["migrate", "retire"]
 Phase = Literal["prepared", "stopped", "canonical", "loaded", "retired", "cleaned", "complete"]
+
+
+class Historical(Protocol):
+    """Whether a record needs the launcher transition; `content=False` ignores a merely superseded unit."""
+
+    def __call__(self, record: dict[str, JsonValue] | None, /, *, content: bool = True) -> bool: ...
 
 
 class FileSnapshot(BaseModel):
@@ -159,7 +166,10 @@ class LauncherTransition:
         token = secrets.token_hex(16)
         staged: list[FileSnapshot] = []
         if new is not None:
-            for name, content in (("launcher", str(new["launcher"])), ("marker", json.dumps(new))):
+            rows = [("launcher", str(new["launcher"])), ("marker", json.dumps(new))]
+            if new["content"] != old["content"]:
+                rows.insert(0, ("unit", str(new["content"])))
+            for name, content in rows:
                 path = self.directory / f".web-{token}-{name}.new"
                 _exclusive_write(path, content)
                 staged.append(FileSnapshot.capture(path))
@@ -194,7 +204,7 @@ class LauncherTransition:
         action: Action,
         paths: tuple[Path, ...],
         valid: Callable[[dict[str, JsonValue]], bool],
-        historical: Callable[[dict[str, JsonValue] | None], bool],
+        historical: Historical,
     ) -> None:
         """Require complete canonical tuples and exact fixed paths; no journal-supplied program is accepted.
 
@@ -204,7 +214,12 @@ class LauncherTransition:
         value = self.record
         expected_kind = "web-launcher-migrate" if action == "migrate" else "web-launcher-retire"
         if value.kind != expected_kind:
-            msg = "Complete the existing web launcher operation using its original install or uninstall command."
+            command = (
+                f"hz ui install --port {value.old['port']}"
+                if value.kind == "web-launcher-migrate"
+                else "hz ui uninstall"
+            )
+            msg = f"A different web launcher change stopped half way. Run `{command}` to finish it first."
             raise HeinzelError(msg)
         expected_gates = {
             str(host_maintenance_gate(self.prefix)),
@@ -223,13 +238,19 @@ class LauncherTransition:
         elif (
             action != "migrate"
             or not valid(value.new)
-            or historical(value.new)
-            or any(value.old[key] != value.new[key] for key in value.old if key not in {"generation", "uv", "launcher"})
-            or len(value.staged) != REPLACEMENTS
+            or (historical(value.new) and not self._superseded_run(value, historical))
+            or any(
+                value.old[key] != value.new[key]
+                for key in value.old
+                if key not in {"generation", "uv", "launcher", "content"}
+            )
+            or len(value.staged)
+            != (UNIT_REPLACEMENTS if value.new["content"] != value.old["content"] else REPLACEMENTS)
             or tuple(row.path for row in value.staged)
-            != tuple(self.directory / f".web-{value.token}-{name}.new" for name in ("launcher", "marker"))
-            or value.staged[0].content != value.new["launcher"]
-            or json.loads(value.staged[1].content) != value.new
+            != tuple(self.directory / f".web-{value.token}-{name}.new" for name in self._staged_names(value))
+            or (len(value.staged) == UNIT_REPLACEMENTS and value.staged[0].content != value.new["content"])
+            or value.staged[-2].content != value.new["launcher"]
+            or json.loads(value.staged[-1].content) != value.new
         ):
             self._refuse()
         unit, launcher, marker = value.files
@@ -241,10 +262,29 @@ class LauncherTransition:
             self._refuse()
         self.check_files()
 
+    @staticmethod
+    def _superseded_run(value: TransitionRecord, historical: Historical) -> bool:
+        """A two-file run left by 0.9.73 kept the old unit; finish it, and a second migration rewrites the unit."""
+        return (
+            value.new is not None
+            and len(value.staged) == REPLACEMENTS
+            and value.new["content"] == value.old["content"]
+            and not historical(value.new, content=False)
+        )
+
+    @staticmethod
+    def _staged_names(value: TransitionRecord) -> tuple[str, ...]:
+        return ("unit", "launcher", "marker") if len(value.staged) == UNIT_REPLACEMENTS else ("launcher", "marker")
+
+    @staticmethod
+    def _targets(value: TransitionRecord) -> tuple[FileSnapshot, ...]:
+        """The captured originals a migration replaces: the launcher and marker, and the unit when it changes."""
+        return value.files[len(value.files) - len(value.staged) :]
+
     def check_files(self) -> None:
         """Admit only captured originals or the exact staged replacement inode, never edited or foreign files."""
         value = self.record
-        staged = {value.files[index + 1].path: row for index, row in enumerate(value.staged)}
+        staged = {target.path: row for target, row in zip(self._targets(value), value.staged, strict=True)}
         for row in value.files:
             if not os.path.lexists(row.path):
                 if value.kind == "web-launcher-retire" and value.phase != "prepared":
@@ -303,7 +343,7 @@ class LauncherTransition:
 
     def replace(self) -> None:
         """Conditionally replace each exact original with its privately staged canonical inode."""
-        for target, staged in zip(self.record.files[1:], self.record.staged, strict=True):
+        for target, staged in zip(self._targets(self.record), self.record.staged, strict=True):
             self.require_gates()
             self.check_files()
             if staged.matches(target.path, renamed=True):
@@ -332,7 +372,7 @@ class LauncherTransition:
         if self.record.kind == "web-launcher-migrate":
             if any(
                 not staged.matches(target.path, renamed=True)
-                for target, staged in zip(self.record.files[1:], self.record.staged, strict=True)
+                for target, staged in zip(self._targets(self.record), self.record.staged, strict=True)
             ):
                 self._refuse()
         elif any(os.path.lexists(row.path) for row in self.record.files):

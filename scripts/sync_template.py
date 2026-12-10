@@ -19,10 +19,10 @@ PYPROJECT_HEAD = ROOT / "scripts" / "template_pyproject_head.toml.tmpl"
 
 
 def _plugin_test_suites(text: str) -> str:
-    """Remove Core's owning-unit mitigation and E2E partitions from plugin test commands."""
-    # This measured mitigation owns a Core-only module; plugin lanes keep their original complete command.
+    """Remove Core's per-host unit budgets and E2E partitions from plugin test commands."""
+    # The measured budgets belong to Core's suite; plugin lanes keep the plain complete command.
     text = re.sub(
-        r"# Core Linux retirement mitigation:[^\n]*\n(?:[^\n]*\n)*?test-parallel:[^\n]*\n(?:\t[^\n]*\n)+",
+        r"PARALLEL_HOST_OS :=[^\n]*\n(?:[^\n]*\n)*?test-parallel:[^\n]*\n(?:\t[^\n]*\n)+",
         "test-parallel: ## Unit and integration tests on 4 workers (3 on macOS), "
         "stopping at the first failure; no coverage (the CI test matrix)\n"
         '\t@echo "Runner: $$(getconf _NPROCESSORS_ONLN) CPUs"\n'
@@ -76,6 +76,8 @@ def _without_desktop_recipes(text: str) -> str:
         "desktop-electron-package",
         "test-apple-ci",
         "build-apple-ci",
+        "mac-dev",
+        "build-apple-ios-ci",
         "apple-integration-prepare",  # the core's Mac app, built before the timed sessions
         "test-macos-specific",  # the core's notifier, launchd and Finder tests
         "test-macos-smoke",  # the same tests, as a pull request's macOS check
@@ -207,7 +209,7 @@ def makefile() -> str:
     # Likewise the macOS-specific tests: the notifier, launchd service and Finder code are the core's.
     text = re.sub(r"(?m)^(\.PHONY:.*?) notifier\b", r"\1", text)
     text = re.sub(
-        r"\n(?:notifier|test-apple-ci|build-apple-ci|apple-integration-prepare|test-macos-specific|test-macos-smoke)"
+        r"\n(?:notifier|test-apple-ci|build-apple-ci|mac-dev|build-apple-ios-ci|apple-integration-prepare|test-macos-specific|test-macos-smoke)"
         r":.*?\n(?:\t.*\n)+",
         "\n",
         text,
@@ -281,10 +283,19 @@ def _without_release_candidate(text: str) -> str:
         text,
     )
     text = text.replace(
-        "    # Integration runs two 420-second sessions; macOS unit allows 600 seconds plus reporting and setup.\n"
-        "    timeout-minutes: ${{ (matrix.levels == 'integration' || "
-        "(contains(matrix.os, 'macos') && matrix.levels == 'unit')) && 15 || 10 }}",
+        "    # Integration runs two 420-second sessions; macOS unit allows 660 seconds plus reporting and setup. "
+        "A macOS integration\n    # cell needs its Debug app build, one session at its budget and the other at its p95 "
+        "(tests/fixtures/ci/macos_sessions.toml).\n"
+        "    timeout-minutes: ${{ contains(matrix.os, 'macos') && matrix.levels == 'integration' && 17 || "
+        "(matrix.levels == 'integration' || (contains(matrix.os, 'macos') && matrix.levels == 'unit')) && 15 || 10 }}",
         "    timeout-minutes: 10",
+    )
+    # Core's measured macOS e2e budget (tests/fixtures/ci/macos_sessions.toml); a plugin's suite keeps 15 minutes.
+    text = text.replace(
+        "    # macOS: setup and browsers, the README check and the 750 s session budget "
+        "(tests/fixtures/ci/macos_sessions.toml).\n"
+        "    timeout-minutes: ${{ contains(matrix.os, 'macos') && 18 || 15 }}",
+        "    timeout-minutes: 15",
     )
     text = text.replace(" && needs.changes.outputs.full_ci != 'true'", "")
     text = text.replace(" && needs.changes.outputs.macos_full != 'true'", "")
@@ -476,7 +487,7 @@ def ci_workflow() -> str:
     # Core supervised/browser partitions do not exist in plugins: keep one complete E2E job per OS.
     text = text.replace("End-to-end ${{ matrix.suite }} (", "End-to-end (")
     text = re.sub(
-        r"(?m)^        # Core E2E lanes:[^\n]*\n        suite: \[cli, supervised, web-1, web-2, web-3\]\n"
+        r"(?m)^        # Core E2E lanes:[^\n]*\n        suite: \[cli, supervised, web-1, web-2, web-3, web-4\]\n"
         r"|^        env:\n          # Create the CLI test venv[^\n]*\n          UV_PYTHON_PREFERENCE: [^\n]*\n",
         "",
         text,

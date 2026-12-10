@@ -413,6 +413,21 @@ function PluginModelSetup({ option }: { option: SchemaAccessOption }) {
   );
 }
 
+/** "Claude Sonnet 5.5" for `anthropic:claude-sonnet-5-5`, "GPT-5" for `openai:gpt-5`; none for an id it cannot read. */
+export function plainModelName(model: string): string | undefined {
+  const id = model.slice(model.indexOf(":") + 1);
+  // An Anthropic id may end in its release date, which tells two releases of one version apart.
+  const claude = /^claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?:-(\d{8}))?$/.exec(id);
+  if (claude) {
+    const [, family = "", major, minor, date] = claude;
+    const version = minor === undefined ? major : `${major}.${minor}`;
+    return `Claude ${family.charAt(0).toUpperCase()}${family.slice(1)} ${version}${date ? ` (${date})` : ""}`;
+  }
+  const gpt = /^gpt-(\d[a-z0-9.]*)(?:-([a-z]+))?$/.exec(id);
+  if (gpt) return `GPT-${gpt[1]}${gpt[2] ? ` ${gpt[2]}` : ""}`;
+  return undefined;
+}
+
 /** Model and gateway settings, and for the Model API its key, which goes only to the credentials store. */
 function FormSetup({ option }: { option: SchemaAccessOption }) {
   const listId = useId();
@@ -496,7 +511,7 @@ function FormSetup({ option }: { option: SchemaAccessOption }) {
         <>
           <datalist id={listId}>
             {suggested.map((model) => (
-              <option key={model} value={model} />
+              <option key={model} value={model} label={plainModelName(model)} />
             ))}
           </datalist>
           <label className="flex flex-col gap-1 text-sm">

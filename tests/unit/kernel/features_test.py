@@ -14,15 +14,17 @@ def test_every_flag_is_off_by_default():
 
 def test_a_named_flag_is_on_and_others_stay_off(monkeypatch):
     monkeypatch.setitem(FEATURES, "other", "Another one.")
-    settings = Settings(features=frozenset({"native_audio"}))
-    assert feature_enabled(settings, "native_audio")
+    monkeypatch.setitem(FEATURES, "preview", "A preview.")
+    settings = Settings(features=frozenset({"preview"}))
+    assert feature_enabled(settings, "preview")
     assert not feature_enabled(settings, "other")
 
 
 def test_the_environment_takes_a_comma_separated_list(monkeypatch):
-    monkeypatch.setenv("HZ_FEATURES", "native_audio, typo")
+    monkeypatch.setitem(FEATURES, "preview", "A preview.")
+    monkeypatch.setenv("HZ_FEATURES", "preview, typo")
     settings = Settings()
-    assert feature_enabled(settings, "native_audio")
+    assert feature_enabled(settings, "preview")
     assert unknown_features(settings) == ["typo"]
 
 

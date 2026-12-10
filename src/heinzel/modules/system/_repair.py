@@ -1,0 +1,205 @@
+"""The parts `hz system doctor fix` repairs, in order: daemon gates, installation continuity, daemon load, web launcher.
+
+The system module owns all of them, so it provides the doctor's `LifecycleRepair` port; the doctor resolves it by type.
+
+The order follows what refuses what: every daemon change and the standard installer refuse while a daemon lifecycle
+gate exists; a daemon restart and every web change refuse while the installed tool differs from its verified record.
+
+Installation continuity: hz records a fingerprint of the installed tool after every change it verified. When the tool
+does not match it, the repair says which of five causes holds. A stale `.heinzel-startup-pending` marker (a change that
+stopped, though the tool matches its record again) is removed. No record, an unsafe record, or a tool hz can't inspect
+are reported with their next step. Only a real difference (the tool was changed outside hz) is repaired, by the person:
+the standard installer refuses while the daemon is loaded, so the guided step names the commands in their order and
+looks again once the person is done.
+"""
+
+__lazy_modules__ = [
+    "heinzel.modules.system.daemon._service",
+    "heinzel.modules.system.lifecycle._service",
+]
+
+import os
+import stat
+import sys
+from collections.abc import Callable
+from pathlib import Path
+
+from heinzel import HeinzelError, Kernel, __version__
+from heinzel.kernel import Installation
+from heinzel.kernel._lifecycle_repair import LifecycleRepair, PersonAction, RepairFinding
+from heinzel.modules.system.daemon._service import DaemonService
+from heinzel.modules.system.lifecycle._service import WebService
+
+CONTINUITY = "installation continuity"
+GATES = "daemon gates"
+DAEMON = "daemon"
+WEB = "web launcher"
+STARTUP_PENDING = ".heinzel-startup-pending"
+STARTUP_STATE = ".heinzel-startup-state"
+DAEMON_LABEL = "io.github.helmut-hoffer-von-ankershoffen.heinzel.daemon"
+REINSTALL = "uvx --from heinzel@latest hz-install"
+
+
+def reinstall_commands(platform: str, web_port: int | None) -> list[str]:
+    """The guided reinstall, in order: stop the daemon (the installer refuses while it is loaded), install, restart."""
+    stop = (
+        f"launchctl bootout gui/$(id -u)/{DAEMON_LABEL}"
+        if platform == "darwin"
+        else "systemctl --user stop hz-daemon.timer hz-daemon.service"
+    )
+    commands = [stop, REINSTALL, "hz system daemon restart"]
+    if web_port is not None:
+        commands.append(f"hz ui install --port {web_port}")
+    return commands
+
+
+class Continuity:
+    """The installation continuity check: which of five causes keeps the tool from matching its verified record."""
+
+    def __init__(
+        self,
+        installation: Installation,
+        *,
+        platform: str = sys.platform,
+        web_port: Callable[[], int | None] = lambda: None,
+    ) -> None:
+        """Check `installation`; `web_port` is the port of an owned web launcher, which the reinstall restores."""
+        self.installation, self.platform, self.web_port = installation, platform, web_port
+        self.cleared = False
+
+    def finding(self) -> RepairFinding | None:
+        """What keeps the installation from matching its verified record now, with its fix; None when it matches.
+
+        Raises:
+            HeinzelError: If the installation can't be inspected at all.
+        """
+        installation = self.installation
+        if not installation.is_tool or installation.startup_state_matches():
+            return None
+        prefix = installation.prefix
+        if os.path.lexists(prefix / STARTUP_PENDING):
+            return self._pending(prefix)
+        record = _record_problem(prefix / STARTUP_STATE)
+        if record is not None:
+            return RepairFinding(
+                check=CONTINUITY,
+                problem=f"The tool's verified record ({STARTUP_STATE} in {prefix}) {record}, so hz refuses to change "
+                "its services.",
+                action=f"Nothing hz may do automatically. Install the standard app again: `{REINSTALL}`",
+            )
+        try:
+            installation.startup_fingerprint()
+        except (HeinzelError, OSError) as exc:
+            return RepairFinding(
+                check=CONTINUITY,
+                problem=f"hz can't inspect the installed tool in {prefix} ({exc}); a Python from another installer, "
+                "such as Homebrew, can cause this.",
+                action=f"Nothing hz may do automatically. Install the standard app again: `{REINSTALL}`",
+            )
+        commands = reinstall_commands(self.platform, self.web_port())
+        steps = "; ".join(f"{index}. `{command}`" for index, command in enumerate(commands, 1))
+        return RepairFinding(
+            check=CONTINUITY,
+            problem=f"The installed tool in {prefix} differs from the state hz last verified (it was changed outside "
+            "hz, for example by `uv tool` by hand), so hz refuses to change its services.",
+            action="Reinstall the standard app; your plugins, settings and data are kept",
+            person=PersonAction(f"In another terminal, run in this order: {steps}."),
+        )
+
+    def _pending(self, prefix: Path) -> RepairFinding:
+        if self.cleared:
+            return RepairFinding(
+                check=CONTINUITY,
+                problem=f"An earlier installation change left its unfinished marker ({STARTUP_PENDING} in {prefix}), "
+                "and the tool does not match its verified record, so hz keeps it.",
+                action="Nothing hz may do automatically. Finish the change: `hz system update`",
+            )
+        return RepairFinding(
+            check=CONTINUITY,
+            problem=f"An earlier installation change left its unfinished marker ({STARTUP_PENDING} in {prefix}), "
+            "so hz refuses to change its services.",
+            action="Remove the marker; hz does so only when the tool matches its verified record again",
+            apply=self._clear,
+            automatic=True,
+        )
+
+    def _clear(self) -> str:
+        self.cleared = True
+        if self.installation.clear_stale_startup_pending():
+            return "removed the stale marker"
+        return "kept the marker: the tool does not match its verified record"
+
+
+def _record_problem(record: Path) -> str | None:
+    """Why the verified record can't be trusted: missing or unsafe; None when it is a private file of this user."""
+    try:
+        info = record.lstat()
+    except FileNotFoundError:
+        return "is missing (hz did not install this tool, or its record was removed)"
+    except OSError as exc:
+        return f"can't be read ({exc.strerror or exc})"
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077 or info.st_nlink != 1:
+        return "is not a private file of yours (owner, mode or links changed), so hz does not trust it"
+    return None
+
+
+def lifecycle_repair(kernel: Kernel) -> LifecycleRepair:
+    """The repairable parts of this installation, in the order the doctor walks them, with what each needs."""
+
+    def gates() -> RepairFinding | None:
+        return kernel.resolve(DaemonService).gate_finding()
+
+    def load() -> RepairFinding | None:
+        return kernel.resolve(DaemonService).load_finding()
+
+    def web() -> RepairFinding | None:
+        return kernel.resolve(WebService).repair_finding()
+
+    def web_port() -> int | None:
+        try:
+            return kernel.resolve(WebService).status().port
+        except (HeinzelError, OSError):
+            return None
+
+    def watch() -> list[str]:
+        state = kernel.settings.state_dir
+        found = [daemon] if (daemon := kernel.resolve(DaemonService).watch_problem()) else []
+        try:
+            service = kernel.resolve(WebService)
+        except (HeinzelError, OSError):  # no verified tool, so no web service it could own
+            service = None
+        found.extend(web_problems(service) if service is not None else [])
+        found.extend(journals(state))
+        return found
+
+    continuity = Continuity(kernel.resolve(Installation), web_port=web_port)
+    return LifecycleRepair(
+        checks=((GATES, gates), (CONTINUITY, continuity.finding), (DAEMON, load), (WEB, web)),
+        needs={CONTINUITY: (GATES,), DAEMON: (GATES, CONTINUITY), WEB: (CONTINUITY,)},
+        watch=watch,
+    )
+
+
+JOURNALS = ("ui/launcher-transition.json", "daemon/mutation-pending.json")
+"""The lifecycle journals a finished change never leaves: a web launcher transition, a pending installation change."""
+
+
+def journals(state: Path) -> list[str]:
+    """The lifecycle journals that exist in the state folder now, each as the watcher's problem."""
+    left = [Path(name).name for name in JOURNALS if os.path.lexists(state / name)]
+    return [f"{name} remained from a change that did not finish." for name in left]
+
+
+def web_problems(web: WebService) -> list[str]:
+    """What the background watcher sees wrong with an installed web service: not ready, or serving other code."""
+    try:
+        status = web.status()
+    except (HeinzelError, OSError) as exc:
+        return [f"The web service can't be inspected: {exc}"]
+    if not status.installed:
+        return []
+    if not status.ready:
+        return ["The web service is installed but does not answer."]
+    if status.version != __version__:
+        return [f"The web service runs hz {status.version}, not hz {__version__}."]
+    return []

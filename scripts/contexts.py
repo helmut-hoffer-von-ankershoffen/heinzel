@@ -8,6 +8,9 @@ contexts.py check      every file has exactly one owner and pyproject.toml holds
 contexts.py write      regenerate the contracts block in pyproject.toml
 contexts.py owner FILE the context that owns FILE
 contexts.py select     changed paths on stdin: python=true|false (level L0)
+contexts.py upgrade    changed paths on stdin: upgrade=true|false (the in-place upgrade lane and the macOS cells)
+contexts.py macos      changed paths on stdin: macos=true|false (the macOS-specific tests job)
+contexts.py apple      changed paths on stdin: apple=true|false (the macOS Apple build job)
 """
 
 from __future__ import annotations
@@ -110,6 +113,47 @@ def upgrade_needed(config: dict[str, Any], changed: list[str]) -> tuple[bool, st
     return False, f"no path in {', '.join(names)} or the upgrade paths"
 
 
+def macos_needed(config: dict[str, Any], changed: list[str], root: Path = ROOT) -> tuple[bool, str]:
+    """Whether a pull request runs the macOS-specific tests job, and why.
+
+    A path owned by, or a test of, a context in `[select] macos`, every path of `[select] macos_paths` and a changed
+    file under tests/ that still exists and applies the marker `[select] macos_marker` select them; an empty change
+    selects them too (fail closed).
+    """
+    select = config["select"]
+    if not changed:
+        return True, "no changed paths: the macOS jobs run"
+    names = select["macos"]
+    contexts = [config["context"][name] for name in names]
+    marker = select["macos_marker"]
+    for path in changed:
+        if matches(path, select["macos_paths"]):
+            return True, f"{path}: a macOS path"
+        owned = owners(config, [path])[path]
+        if any(name in names for name in owned) or any(matches(path, c.get("tests", [])) for c in contexts):
+            return True, f"{path}: in a macOS context ({', '.join(names)})"
+        file = root / path
+        tests = path.startswith("tests/") and file.is_file()
+        text = file.read_text(encoding="utf-8", errors="replace") if tests else ""
+        if f"mark.{marker}" in text:
+            return True, f"{path}: names the marker {marker}"
+    return False, f"no path in {', '.join(names)}, the macOS paths or a {marker} test"
+
+
+def apple_needed(config: dict[str, Any], changed: list[str]) -> tuple[bool, str]:
+    """Whether a pull request runs the macOS Apple build job (the Swift Mac and iOS compiles), and why.
+
+    Only a path of `[select] apple_paths` selects it: the native apps, the Electron app, the notifier app and their CI
+    files. An empty change selects it too (fail closed).
+    """
+    if not changed:
+        return True, "no changed paths: the Apple build runs"
+    for path in changed:
+        if matches(path, config["select"]["apple_paths"]):
+            return True, f"{path}: an Apple build path"
+    return False, "no path of the native apps or their CI files"
+
+
 def _ignores(entries: list[str]) -> str:
     if not entries:
         return ""
@@ -190,7 +234,7 @@ def write(root: Path = ROOT) -> None:
 def main() -> int:
     """Entry point."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("action", choices=["check", "write", "owner", "select", "upgrade"])
+    parser.add_argument("action", choices=["check", "write", "owner", "select", "upgrade", "macos", "apple"])
     parser.add_argument("file", nargs="?")
     args = parser.parse_args()
     if args.action == "write":
@@ -202,6 +246,14 @@ def main() -> int:
     elif args.action == "upgrade":
         needed, why = upgrade_needed(load(), [line.strip() for line in sys.stdin if line.strip()])
         sys.stdout.write(f"upgrade={'true' if needed else 'false'}\n")
+        sys.stderr.write(f"{why}\n")
+    elif args.action == "macos":
+        needed, why = macos_needed(load(), [line.strip() for line in sys.stdin if line.strip()])
+        sys.stdout.write(f"macos={'true' if needed else 'false'}\n")
+        sys.stderr.write(f"{why}\n")
+    elif args.action == "apple":
+        needed, why = apple_needed(load(), [line.strip() for line in sys.stdin if line.strip()])
+        sys.stdout.write(f"apple={'true' if needed else 'false'}\n")
         sys.stderr.write(f"{why}\n")
     elif args.action == "owner":
         sys.stdout.write(" ".join(owners(load(), [args.file])[args.file]) + "\n")

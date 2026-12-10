@@ -11,7 +11,9 @@ from typer.testing import CliRunner
 
 from heinzel import Config, Module, ModuleSettings
 from heinzel.heads import mcp
+from heinzel.heads._served_tools import bind_served_tools
 from heinzel.heads.cli import build
+from heinzel.modules.system._tools import mcp_reference, served_mcp_tools, tools
 from heinzel.modules.system.runner.chat._service import ChatService
 
 pytestmark = pytest.mark.integration
@@ -80,6 +82,15 @@ def test_mcp_keeps_the_old_tool_names_marked_deprecated(kernel):
     assert tools["jottings_run"].startswith("Deprecated: use `notes_wake`")
     assert tools["notes_wake"] == "Greet someone with the configured greeting."
     assert "jottings_list" in tools
+
+
+def test_the_mcp_reference_lists_the_old_tool_names_as_deprecated(kernel):
+    bind_served_tools(kernel)
+    served = served_mcp_tools(kernel)
+    text = mcp_reference(tools(kernel, head="mcp"), served)
+    assert served["jottings_run"].description.startswith("Deprecated: use `notes_wake`")
+    assert "## `jottings_run`" in text
+    assert "## `jottings_list`" in text
 
 
 def test_mcp_runs_an_old_tool_name(kernel):

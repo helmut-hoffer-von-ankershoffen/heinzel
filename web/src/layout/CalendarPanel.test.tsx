@@ -2,18 +2,20 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as browser from "@/lib/browser";
 import { shell } from "@/test/fixtures";
 import { eventStream, expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
+import { CalendarPaneBody, useCalendarPane } from "./CalendarPane";
 import { CalendarPanel } from "./CalendarPanel";
+
+// The week list is the long form of these tests; Today is the default and has its own test below.
+beforeEach(() => localStorage.setItem("hz.calendar.view", "week"));
 
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
-  localStorage.removeItem("hz.calendar.adapter");
-  localStorage.removeItem("hz.calendar.excluded.google");
 });
 
 function panel(local: boolean, service = "not installed", owner: string | null = null, unit: string | null = null) {
@@ -166,55 +168,73 @@ it("shows how to connect when there is no calendar", async () => {
   expect(screen.getByTestId("calendar-settings-location")).toHaveTextContent("?settings=connectors");
 });
 
-it("combines readable calendars and preserves an explicit exclusion on reopen", async () => {
-  const calendars = [
-    { id: "personal", title: "Personal", primary: true },
-    { id: "family", title: "Family", primary: false },
-  ];
+const personal = { id: "personal", title: "Personal", primary: true };
+const family = { id: "family", title: "Family", primary: false };
+
+/** A server that keeps the one calendar choice: the week, the agenda and the choice operation all follow it. */
+function serverWithChoice(start: string[] = []) {
+  const state = { excluded: start };
   const entries = [
-    { ...baseEvent, calendar_id: "personal", title: "Personal meeting" },
-    { ...baseEvent, calendar_id: "family", title: "Family meeting" },
+    { ...baseEvent, id: "p", calendar_id: "personal", title: "Personal meeting" },
+    { ...baseEvent, id: "f", calendar_id: "family", title: "Family meeting" },
   ];
-  let finishSelection: (() => void) | undefined;
-  const { calls } = mockApi({
-    "/api/org/calendar": { ...weekOf(entries), calendars, adapter: "google" },
-    "/api/stream/org/calendar-selection": async (request: Request) => {
-      const { selection } = (await request.clone().json()) as { selection: { excluded: string[] } };
-      const week = {
-        ...weekOf(entries.filter((event) => !selection.excluded.includes(event.calendar_id))),
-        calendars,
-        adapter: "google",
+  const chosen = () => entries.filter((event) => !state.excluded.includes(event.calendar_id));
+  const api = mockApi({
+    "/api/org/calendar": () => ({
+      ...weekOf(chosen()),
+      calendars: [personal, family],
+      adapter: "google",
+      excluded: state.excluded,
+    }),
+    "/api/org/agenda": () => {
+      const first = chosen()[0];
+      const soon = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+      return {
+        current: null,
+        next: first ? { id: first.id, title: first.title, start: soon(30), end: soon(60) } : null,
+        problem: null,
+        timezone: "Europe/Berlin",
       };
-      if (finishSelection) return eventStream([], week);
-      return new Promise<Response>((resolve) => {
-        finishSelection = () => resolve(eventStream([], week));
-      });
+    },
+    "/api/stream/org/calendar-choose": async (request: Request) => {
+      const body = (await request.clone().json()) as { adapter: string; excluded: string[] };
+      state.excluded = body.excluded;
+      return eventStream([], body);
     },
     "/api/org/calendar-reminders-status": { enabled: false, service: "not installed" },
   });
+  return { ...api, state };
+}
+
+it("shows every calendar by default and keeps a calendar switched off on the server", async () => {
+  const { calls, state } = serverWithChoice();
   const user = userEvent.setup();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <MemoryRouter>
         <CalendarPanel onClose={vi.fn()} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  await user.click(await screen.findByText("Calendars (2)"));
+  await user.click(await screen.findByRole("button", { name: /^(All \d+|\d+ of \d+) calendars$/ }));
   expect(await screen.findByRole("checkbox", { name: "Personal (primary)" })).toBeChecked();
   expect(await screen.findByRole("checkbox", { name: "Family" })).toBeChecked();
   expect(await screen.findByRole("button", { name: /Family meeting/ })).toBeInTheDocument();
   await expectAccessible(view.container);
-  const family = screen.getByRole("checkbox", { name: "Family" });
-  await user.click(family);
-  expect(family).toHaveFocus();
-  expect(family).not.toBeChecked();
-  expect(screen.queryByRole("button", { name: /Family meeting/ })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("checkbox", { name: "Family" }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: /Family meeting/ })).not.toBeInTheDocument());
   expect(screen.getByRole("button", { name: /Personal meeting/ })).toBeInTheDocument();
-  await waitFor(() => expect(finishSelection).toBeDefined());
-  await act(async () => finishSelection?.());
-  expect(JSON.parse(localStorage.getItem("hz.calendar.excluded.google") ?? "[]")).toEqual(["family"]);
+  expect(screen.getByRole("checkbox", { name: "Family" })).not.toBeChecked();
+  expect(state.excluded).toEqual(["family"]);
+  const choose = calls.filter((call) => new URL(call.url).pathname === "/api/stream/org/calendar-choose").at(-1);
+  expect(choose?.method).toBe("POST");
+  expect(new URL(choose?.url ?? "").search).toBe("");
+  expect(await choose?.json()).toEqual({ adapter: "google", excluded: ["family"] });
+  expect(localStorage.getItem("hz.calendar.adapter")).toBeNull();
   view.unmount();
+  // Another browser or device reads the same choice: nothing is kept in this one.
+  localStorage.clear();
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MemoryRouter>
@@ -222,54 +242,34 @@ it("combines readable calendars and preserves an explicit exclusion on reopen", 
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  await user.click(await screen.findByText("Calendars (2)"));
+  await user.click(await screen.findByRole("button", { name: /^(All \d+|\d+ of \d+) calendars$/ }));
   expect(await screen.findByRole("checkbox", { name: "Family" })).not.toBeChecked();
-  const last = calls.filter((call) => new URL(call.url).pathname === "/api/stream/org/calendar-selection").at(-1);
-  expect(last?.method).toBe("POST");
-  expect(new URL(last?.url ?? "").search).toBe("");
-  expect(await last?.json()).toEqual({
-    selection: { offset: 0, adapter: "google", excluded: ["family"] },
-  });
 });
 
-it("keeps visible exclusions when the saved list is full of calendars that disappeared", async () => {
-  const old = ["personal", ...Array.from({ length: 99 }, (_, index) => `removed-${index}`)];
-  localStorage.setItem("hz.calendar.adapter", "google");
-  localStorage.setItem("hz.calendar.excluded.google", JSON.stringify(old));
-  const week = {
-    ...weekOf([]),
-    adapter: "google",
-    calendars: [
-      { id: "personal", title: "Personal", primary: true },
-      { id: "family", title: "Family", primary: false },
-    ],
-  };
-  const { calls } = mockApi({
-    "/api/stream/org/calendar-selection": () => eventStream([], week),
-    "/api/org/calendar-reminders-status": { enabled: false, service: "not installed" },
-  });
+function Footer() {
+  const pane = useCalendarPane(Date.now());
+  return <CalendarPaneBody pane={pane} now={Date.now()} />;
+}
+
+it("makes the footer pane and the sidebar read the same selection", async () => {
+  const { state } = serverWithChoice();
+  const user = userEvent.setup();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <MemoryRouter>
         <CalendarPanel onClose={vi.fn()} />
+        <Footer />
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  const user = userEvent.setup();
-  await user.click(await screen.findByText("Calendars (2)"));
-  const personal = screen.getByRole("checkbox", { name: "Personal (primary)" });
-  const family = screen.getByRole("checkbox", { name: "Family" });
-  expect(personal).not.toBeChecked();
-  await user.click(family);
-  expect(personal).not.toBeChecked();
-  expect(family).not.toBeChecked();
-  const expected = ["personal", "family"];
-  expect(JSON.parse(localStorage.getItem("hz.calendar.excluded.google") ?? "[]")).toEqual(expected);
-  await waitFor(() => expect(calls.filter((call) => call.method === "POST")).toHaveLength(2));
-  const last = calls.filter((call) => call.method === "POST").at(-1);
-  expect(await last?.json()).toEqual({
-    selection: { offset: 0, adapter: "google", excluded: expected },
-  });
+  const next = () => screen.getByRole("region", { name: "Next" });
+  await waitFor(() => expect(next()).toHaveTextContent("Next: Personal meeting"));
+  await user.click(await screen.findByRole("button", { name: /^(All \d+|\d+ of \d+) calendars$/ }));
+  await user.click(await screen.findByRole("checkbox", { name: "Personal (primary)" }));
+  await waitFor(() => expect(state.excluded).toEqual(["personal"]));
+  await waitFor(() => expect(next()).toHaveTextContent("Next: Family meeting"));
+  expect(next()).not.toHaveTextContent("Personal meeting");
 });
 
 it("keeps the picker and other meetings available when one calendar fails", async () => {
@@ -277,16 +277,12 @@ it("keeps the picker and other meetings available when one calendar fails", asyn
     "/api/org/calendar": {
       ...weekOf([{ ...baseEvent, calendar_id: "personal", title: "Personal meeting" }]),
       adapter: "google",
-      calendars: [
-        { id: "personal", title: "Personal", primary: true },
-        { id: "family", title: "Family", primary: false },
-      ],
+      calendars: [personal, family],
+      excluded: [],
       warnings: ["Family: Access expired"],
     },
-    "/api/org/calendar-selection": () => ({ ...weekOf([]), adapter: "google", calendars: [] }),
     "/api/org/calendar-reminders-status": { enabled: false, service: "not installed" },
   });
-  const user = userEvent.setup();
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MemoryRouter>
@@ -296,10 +292,8 @@ it("keeps the picker and other meetings available when one calendar fails", asyn
   );
   await waitFor(() => expect(screen.getByText("Family: Access expired")).toBeInTheDocument());
   expect(await screen.findByRole("button", { name: /Personal meeting/ })).toBeInTheDocument();
-  await user.click(screen.getByText("Calendars (2)"));
+  await userEvent.setup().click(await screen.findByRole("button", { name: /^(All \d+|\d+ of \d+) calendars$/ }));
   expect(await screen.findByRole("checkbox", { name: "Family" })).toBeChecked();
-  await user.click(screen.getByRole("checkbox", { name: "Family" }));
-  expect(JSON.parse(localStorage.getItem("hz.calendar.excluded.google") ?? "[]")).toEqual(["family"]);
 });
 
 it("Refresh aborts the older calendar read, so a stale response never overwrites the edited meeting", async () => {
@@ -326,7 +320,7 @@ it("Refresh aborts the older calendar read, so a stale response never overwrites
   expect(screen.queryByText("Old title")).not.toBeInTheDocument();
 });
 
-it("opens a meeting row into its detail with provider, a Join icon button, organizer and attendees", async () => {
+it("opens a clicked meeting's details with provider, Join, organizer and guests, and closes back to its row", async () => {
   vi.spyOn(browser, "isLocalServer").mockReturnValue(true);
   mockApi({
     "/api/org/calendar": weekOf([
@@ -335,8 +329,13 @@ it("opens a meeting row into its detail with provider, a Join icon button, organ
         title: "Weekly sync",
         conference_url: "https://acme.zoom.us/j/123",
         organizer: { name: "Ada Lovelace", email: "ada@example.com" },
-        attendees: [{ name: "Ada Lovelace" }, { email: "bob@example.com" }, { name: "Ada Lovelace" }],
+        attendees: [
+          { name: "Ada Lovelace", email: "ada@example.com", response: "accepted" },
+          { email: "bob@example.com", response: "pending" },
+          { name: "Ada Lovelace", email: "ada@example.com", response: "accepted" },
+        ],
         response: "tentative",
+        description: "Agenda: numbers",
       },
       { ...baseEvent, id: "two", title: "Plain" },
     ]),
@@ -352,24 +351,21 @@ it("opens a meeting row into its detail with provider, a Join icon button, organ
   );
   expect(await screen.findByRole("button", { name: /Plain/ })).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Join Zoom meeting" })).toHaveAttribute("href", "https://acme.zoom.us/j/123");
-  await user.click(screen.getByRole("button", { name: /Weekly sync/ }));
-  const detail = screen.getByRole("article", { name: "Weekly sync" });
-  expect(within(detail).getByRole("link", { name: "Join Zoom meeting" })).toHaveAttribute(
-    "href",
-    "https://acme.zoom.us/j/123",
-  );
-  expect(within(detail).getByText("Zoom")).toBeInTheDocument();
-  expect(within(detail).getByText("Organizer").nextSibling).toHaveTextContent("Ada Lovelace");
-  expect(
-    within(detail)
-      .getAllByRole("listitem")
-      .map((item) => item.textContent),
-  ).toEqual(["Ada Lovelace", "bob@example.com"]);
-  expect(within(detail).getByText("Tentative")).toBeInTheDocument();
+  const row = screen.getByRole("button", { name: /Weekly sync/ });
+  await user.click(row);
+  const sheet = await screen.findByRole("dialog", { name: "Weekly sync" });
+  expect(within(sheet).getByRole("button", { name: "Join Zoom" })).toBeInTheDocument();
+  expect(sheet).toHaveTextContent("OrganizerAda Lovelace");
+  expect(within(sheet).getByRole("heading", { name: "Accepted (1)" })).toBeInTheDocument();
+  expect(within(sheet).getByRole("heading", { name: "No answer yet (1)" })).toBeInTheDocument();
+  expect(sheet).toHaveTextContent("bob@example.com");
+  expect(sheet).toHaveTextContent("Your answerTentative");
+  expect(within(sheet).getByRole("region", { name: "Agenda" })).toHaveTextContent("Agenda: numbers");
+  expect(row).toHaveAttribute("aria-pressed", "true");
   await expectAccessible(container);
-  await user.click(screen.getByRole("button", { name: "Back to the week" }));
-  expect(screen.queryByRole("article")).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /Plain/ })).toBeInTheDocument();
+  await user.click(within(sheet).getByRole("button", { name: "Close details" }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  await waitFor(() => expect(row).toHaveFocus());
 });
 
 it("leads the bottom row with Turn on background service, in words, while this computer has no reminders", async () => {
@@ -381,7 +377,7 @@ it("leads the bottom row with Turn on background service, in words, while this c
   expect(screen.queryByText(/background worker/)).not.toBeInTheDocument();
 });
 
-it("puts Close in the title row and every action in one bottom row, Today leading with its words", async () => {
+it("puts Close in the title row and the reminder actions in one bottom row", async () => {
   panel(true, "running", "worker");
   const close = await screen.findByRole("button", { name: "Close calendar" });
   expect(close.closest("[data-pane-chrome]")).not.toBeNull();
@@ -389,13 +385,20 @@ it("puts Close in the title row and every action in one bottom row, Today leadin
   const row = (await screen.findByRole("group", { name: "Actions" })) as HTMLElement;
   const buttons = [...row.querySelectorAll<HTMLElement>("button, a")];
   expect(buttons.map((button) => button.getAttribute("aria-label") ?? button.textContent)).toEqual([
-    "Today",
-    "Previous week",
-    "Next week",
     "Turn off reminders on this computer",
   ]);
-  expect(buttons[0]).toHaveTextContent("Today");
-  expect(buttons.slice(1).every((button) => button.textContent === "")).toBe(true);
+});
+
+it("opens on Today and keeps the choice of Week", async () => {
+  localStorage.clear();
+  panel(true);
+  const user = userEvent.setup();
+  const today = await screen.findByRole("radio", { name: "Today" });
+  expect(today).toBeChecked();
+  expect(screen.queryByRole("button", { name: "Next week" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("radio", { name: "Week" }));
+  expect(await screen.findByRole("button", { name: "Next week" })).toBeInTheDocument();
+  expect(localStorage.getItem("hz.calendar.view")).toBe("week");
 });
 
 // The agenda, with the clock fixed to Sun 2026-11-08 08:18 in Europe/Berlin (07:18Z) and the API zone Europe/Berlin.
@@ -470,7 +473,8 @@ it("names each day in a sticky header, Today first among the live ones, and drop
   agenda();
   await screen.findByText("Standup");
   expect(headers()).toEqual(["Fri 6 Nov", "Yesterday \u00b7 Sat 7 Nov", "Today \u00b7 Sun 8 Nov"]);
-  for (const heading of screen.getAllByRole("heading", { level: 3 })) expect(heading).toHaveClass("sticky", "top-0");
+  for (const heading of screen.getAllByRole("heading", { level: 3 }))
+    expect(heading.parentElement).toHaveClass("sticky", "top-0", "bg-background");
   expect(screen.getByRole("list", { name: "Agenda" })).toBeInTheDocument();
 });
 
@@ -516,6 +520,34 @@ it("shows a multi-day meeting under each day with arrows, and All day for whole 
   expect(within(section(/Today/)).getByRole("button", { name: /All day\s*Woltersdorf market/ })).toHaveTextContent(
     "All day",
   );
+});
+
+it("pins each day's all-day rows under its sticky header while the timed rows scroll beneath", async () => {
+  agenda([
+    ...agendaEvents,
+    meeting("holiday", "Holiday", "2026-11-07T23:00:00Z", "2026-11-08T23:00:00Z", { all_day: true }),
+  ]);
+  await screen.findByText("Standup");
+  const today = screen.getByRole("heading", { name: /Today/ });
+  const pinned = today.parentElement as HTMLElement;
+  expect(pinned).toHaveClass("sticky", "top-0", "z-10", "bg-background");
+  // The sticky block lives inside the day's section, so it scrolls away with its day.
+  expect(pinned.parentElement).toBe(today.closest("section"));
+  // top-0 is the scroller's padding edge: any top padding there would leave a strip where scrolled rows show above it.
+  const scroller = pinned.closest("[data-calendar-scroll]") as HTMLElement;
+  expect(scroller.className).not.toMatch(/(^|\s)(p|py|pt)-/);
+  expect(pinned).toHaveClass("shadow-[0_1px_0_0_var(--color-background)]");
+  expect(within(pinned).getByRole("button", { name: /All day\s*Woltersdorf market/ })).toBeInTheDocument();
+  expect(within(pinned).getByRole("button", { name: /All day\s*Holiday/ })).toBeInTheDocument();
+  for (const name of [/Standup/, /Review with Anna/, /Dentist/])
+    expect(within(pinned).queryByRole("button", { name })).not.toBeInTheDocument();
+  // The now line still splits only the timed rows.
+  const section = today.closest("section") as HTMLElement;
+  const order = [...section.querySelectorAll("button, hr")].map((node) => node.textContent || node.tagName);
+  expect(order.findIndex((text) => text === "HR")).toBeGreaterThan(order.findIndex((text) => /Standup/.test(text)));
+  // A day without whole-day rows pins only its header.
+  const saturday = screen.getByRole("heading", { name: /Sat 7 Nov/ }).parentElement as HTMLElement;
+  expect(within(saturday).queryAllByRole("button")).toHaveLength(0);
 });
 
 it("marks the running meeting, the now line and the next meeting, and moves them with the clock", async () => {
@@ -575,28 +607,26 @@ it("mutes past days and finished rows, and the header says the day so colour is 
   ).not.toHaveClass("text-muted-foreground");
 });
 
-it("keeps Today dimmed on this week, enables it after Next week, and scrolls Today to the top when pressed", async () => {
+it("pages weeks in the sidebar, and returns to this week and scrolls Today to the top", async () => {
   const { scroll } = agenda(agendaEvents, { service: "running" });
   await screen.findByText("Standup");
   expect(scroll).toHaveBeenCalledTimes(1);
   expect(scroll.mock.contexts[0]).toHaveAttribute("data-calendar-scroll");
   expect(scroll).toHaveBeenLastCalledWith(expect.objectContaining({ top: 0 }));
-  const row = screen.getByRole("group", { name: "Actions" });
-  const today = within(row).getByRole("button", { name: /Today/ });
-  expect(today).toBeDisabled();
-  expect(today).toHaveTextContent("Today");
+  const thisWeekButton = screen.getByRole("button", { name: "This week" });
+  expect(thisWeekButton).toBeDisabled();
   for (const name of ["Previous week", "Next week"]) {
-    const button = within(row).getByRole("button", { name });
+    const button = screen.getByRole("button", { name });
     expect(button).toHaveAttribute("title", name);
     expect(button).toHaveTextContent("");
   }
   const user = userEvent.setup();
-  await user.click(within(row).getByRole("button", { name: "Next week" }));
+  await user.click(screen.getByRole("button", { name: "Next week" }));
   await screen.findByText("Planning");
-  expect(today).toBeEnabled();
-  await user.click(today);
+  const back = screen.getAllByRole("button").find((button) => /^\d/.test(button.textContent ?? "")) as HTMLElement;
+  expect(back).toBeEnabled();
+  await user.click(back);
   await screen.findByText("Standup");
-  expect(today).toBeDisabled();
   expect(scroll).toHaveBeenCalledTimes(2);
   expect(scroll.mock.contexts[1]).toHaveAttribute("data-calendar-scroll");
 });
@@ -624,7 +654,7 @@ it("says the reminder state in one line with an icon and nothing to press", asyn
 
 it("hides the band while the background service delivers reminders, with nothing to remove", async () => {
   agenda(agendaEvents, { service: "running", owner: "daemon" });
-  await screen.findByRole("button", { name: "Today" });
+  await screen.findByText("Standup");
   expect(screen.queryByText(/Meeting reminders|Calendar reminders|state is unavailable/)).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Turn off reminders on this computer" })).not.toBeInTheDocument();
 });
@@ -683,8 +713,15 @@ it("announces Now and Next in one polite status line and nowhere else", async ()
 });
 
 it("takes every string from the catalogue", () => {
-  const sources = import.meta.glob<string>("./CalendarPanel.tsx", { query: "?raw", import: "default", eager: true });
-  const source = Object.values(sources)[0] ?? "";
+  const sources = import.meta.glob<string>(["./CalendarPanel.tsx", "../calendar/*.tsx"], {
+    query: "?raw",
+    import: "default",
+    eager: true,
+  });
+  const source = Object.entries(sources)
+    .filter(([file]) => !file.endsWith(".test.tsx"))
+    .map(([, text]) => text)
+    .join("\n");
   expect(source.length).toBeGreaterThan(1000);
   const code = source
     .replace(/\bt\((?:"[^"]*"|`[^`]*`)[^)]*\)/g, "t()")
@@ -694,7 +731,7 @@ it("takes every string from the catalogue", () => {
   expect(code.match(/(?<![=-])>\s*[A-Za-z][^<>{}"]*</g) ?? []).toEqual([]);
 });
 
-it("opens the join and calendar links outside the app and draws no button for a link the event lacks", async () => {
+it("opens the join link outside the app and draws no link for a meeting without one", async () => {
   vi.spyOn(browser, "isLocalServer").mockReturnValue(true);
   mockApi({
     "/api/org/calendar": weekOf([
@@ -723,14 +760,45 @@ it("opens the join and calendar links outside the app and draws no button for a 
   expect(join).toHaveAttribute("rel", "noopener noreferrer");
   const plain = (await screen.findByRole("button", { name: /Plain/ })).closest("li") as HTMLElement;
   expect(within(plain).queryByRole("link")).not.toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: /Test2/ }));
-  const detail = screen.getByRole("article", { name: "Test2" });
-  const source = within(detail).getByRole("link", { name: "Open in calendar" });
-  expect(source).toHaveAttribute("href", "https://www.google.com/calendar/event?eid=abc");
-  expect(source).toHaveAttribute("target", "_blank");
-  await user.click(screen.getByRole("button", { name: "Back to the week" }));
   await user.click(screen.getByRole("button", { name: /Plain/ }));
-  const bare = screen.getByRole("article", { name: "Plain" });
-  expect(within(bare).queryByRole("link")).not.toBeInTheDocument();
-  expect(within(bare).queryByRole("button", { name: /Join|Open in calendar/ })).not.toBeInTheDocument();
+  const bare = await screen.findByRole("dialog", { name: "Plain" });
+  expect(within(bare).queryByRole("button", { name: /^Join/ })).not.toBeInTheDocument();
+});
+
+it("shows focus time, out of office, tasks and birthdays apart from meetings, and the working place in the header", async () => {
+  const join = { conference_url: "https://acme.zoom.us/j/9" };
+  const { container } = agenda([
+    meeting("focus", "Deep work", "2026-11-08T07:00:00Z", "2026-11-08T09:00:00Z", { kind: "focus_time", ...join }),
+    meeting("ooo", "Vacation", "2026-11-07T23:00:00Z", "2026-11-08T23:00:00Z", {
+      all_day: true,
+      kind: "out_of_office",
+    }),
+    meeting("where", "Office · Berlin", "2026-11-07T23:00:00Z", "2026-11-08T23:00:00Z", {
+      all_day: true,
+      kind: "working_location",
+    }),
+    meeting("cake", "Ada Lovelace", "2026-11-07T23:00:00Z", "2026-11-08T23:00:00Z", {
+      all_day: true,
+      kind: "birthday",
+    }),
+    meeting("todo", "Send the report", "2026-11-08T15:00:00Z", "2026-11-08T15:30:00Z", { kind: "task" }),
+    meeting("plan", "Planning", "2026-11-08T09:00:00Z", "2026-11-08T10:00:00Z", { kind: "from_gmail", ...join }),
+  ]);
+  await screen.findByText("Planning");
+  const today = screen.getByRole("heading", { name: /^Today/ });
+  expect(today).toHaveTextContent("Working location: Office · Berlin");
+  const rows = screen.getAllByRole("listitem").filter((row) => row.querySelector(":scope > button[aria-pressed]"));
+  const row = (title: string) => rows.find((item) => item.textContent?.includes(title)) as HTMLElement;
+  expect(rows.some((item) => item.textContent?.includes("Office · Berlin"))).toBe(false);
+  expect(row("Deep work")).toHaveTextContent("Focus time");
+  expect(row("Vacation")).toHaveTextContent("Out of office");
+  expect(row("Ada Lovelace")).toHaveTextContent("Birthday");
+  expect(row("Send the report")).toHaveTextContent(/Due \d/);
+  // Focus time runs right now, yet only a meeting runs, counts down or offers Join.
+  expect(row("Deep work")).not.toHaveTextContent(/Now|left/);
+  expect(within(row("Deep work")).queryByRole("link")).toBeNull();
+  expect(within(row("Planning")).getByRole("link", { name: /^Join/ })).toBeInTheDocument();
+  for (const title of ["Deep work", "Vacation", "Ada Lovelace", "Send the report"])
+    expect(row(title).querySelector("svg[aria-hidden='true']")).not.toBeNull();
+  await expectAccessible(container);
 });

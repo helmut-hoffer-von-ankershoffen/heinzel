@@ -69,9 +69,11 @@ from heinzel.heads.web._assets import add_sounds as add_sounds
 from heinzel.heads.web._assets import font_response as font_response
 from heinzel.heads.web._assets import logo_response as logo_response
 from heinzel.heads.web._assets import sound_response as sound_response
+from heinzel.heads.web._attention import add_attention as add_attention
 from heinzel.heads.web._auto_update import AutoUpdater as AutoUpdater
 from heinzel.heads.web._auto_update import add_auto_update
 from heinzel.heads.web._chatgpt_signin import ChatGptSignIn as ChatGptSignIn
+from heinzel.heads.web._device_action import add_device_actions as add_device_actions
 from heinzel.heads.web._factory import build as build
 from heinzel.heads.web._lifecycle import CANT_RESTART as CANT_RESTART
 from heinzel.heads.web._lifecycle import add_lifecycle as add_lifecycle
@@ -80,11 +82,13 @@ from heinzel.heads.web._mcp import add_endpoint as add_endpoint
 from heinzel.heads.web._mcp import add_routes as add_routes
 from heinzel.heads.web._ports import wait_for_port as wait_for_port
 from heinzel.heads.web._recent_clients import add_recent_clients as add_recent_clients
+from heinzel.heads.web._share import add_share as add_share
 from heinzel.heads.web._shutdown import GRACE_SECONDS as GRACE_SECONDS
 from heinzel.heads.web._shutdown import KEEP_ALIVE_SECONDS as KEEP_ALIVE_SECONDS
 from heinzel.heads.web._shutdown import Stopping as Stopping
 from heinzel.heads.web._stream import add_stream as add_stream
 from heinzel.heads.web._supervision import WebPublication as WebPublication
+from heinzel.heads.web._supervision import migrate_own_launcher as migrate_own_launcher
 from heinzel.heads.web._supervision import restart_when_settled as restart_when_settled
 from heinzel.heads.web._updates import add_updates
 from heinzel.heads.web._widget import add_widget as add_widget

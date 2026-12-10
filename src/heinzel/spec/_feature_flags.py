@@ -15,11 +15,17 @@ from typing import Protocol, cast
 _PUBLISHED_MODULE = "heinzel.kernel.ai._features"
 
 FEATURES: dict[str, str] = {
-    "native_audio": "Music tracks from media.heinzel.team in the sound player; a project's hz.toml can't switch it.",
-    "managed_mcp": "Start the Heinzel app's own MCP server from the CLI and the web app (ADR 0175); check and stop "
-    "always work.",
     "push_notices": "Notices also pushed to the iPhone, iPad and Mac apps, end-to-end encrypted through the Heinzel "
     "push relay (ADR 0176); a project's hz.toml can't switch it.",
+    "live_activities": "Live Activities on the iPhone and iPad for the next meeting and a Heinzel at work (ADR 0182); "
+    "nothing starts one yet.",
+    "attention_countdown": "A meeting countdown the Mac and iPhone apps read and answer; it replaces the 5-minute "
+    "calendar notices; a project's hz.toml can't switch it.",
+    "working_location_edit": "Doctor also checks that your calendar connector may write, which setting a day's "
+    "working location needs. Off, the edit is still offered whenever the connector can write; a read-only calendar is "
+    "then no finding.",
+    "share_to_heinzel": "Send to Heinzel: the share extension writes a shared link or text into a Heinzel's inbox, "
+    "signed by the device's action key (ADR 0183); a project's hz.toml can't switch it.",
 }
 """Every flag and what it switches on; everything is off unless named in the setting `features`."""
 
@@ -33,11 +39,14 @@ RETIRED_FEATURES = frozenset(
         "connected_frontdoor",
         "connected_channels",
         "captured_writes",
+        "managed_mcp",
+        "native_audio",
     }
 )
 """Flags that shipped or were removed (one_chat: the one kind of chat, ADR 0157; connected_channels: deleted, notices
-and questions go to the owner's own chat, ADR 0160; captured_writes: deleted, ADR 0121 was not built); a setting still
-naming one is ignored, not reported."""
+and questions go to the owner's own chat, ADR 0160; captured_writes: deleted, ADR 0121 was not built;
+managed_mcp: shipped, Start is always on, ADR 0175; native_audio: shipped, ADR 0166); a setting still naming one is
+ignored, not reported."""
 
 
 class _Flagged(Protocol):

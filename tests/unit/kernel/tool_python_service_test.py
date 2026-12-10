@@ -45,16 +45,17 @@ def test_genuine_resident_generation_keeps_cache_class(monkeypatch, tmp_path) ->
     import importlib.util
     import sys
     from importlib.machinery import SourceFileLoader
-    from pathlib import Path
     from types import ModuleType
 
-    historical = ModuleType(legacy.__name__)
-    source = Path(__file__).parents[2] / "fixtures" / "tool_python_historical.py.txt"
-    SourceFileLoader(historical.__name__, str(source)).exec_module(historical)
+    # A resident generation: the same module as an earlier wheel of this process loaded it, with its own classes.
+    name = "heinzel.services.install._tool_python"
+    historical = ModuleType(name)
+    SourceFileLoader(name, service.__file__).exec_module(historical)
+    assert historical.PythonNeed is not service.PythonNeed
     record = historical.PythonNeed(tmp_path)
     record.remember("1.2.3", "3.15", "held")
+    monkeypatch.setitem(sys.modules, name, service)  # executing the generation may have rebound the name
     monkeypatch.setitem(sys.modules, "heinzel.kernel.install._tool_python", historical)
-    name = "heinzel.services.install._tool_python"
     spec = importlib.util.spec_from_file_location(name, service.__file__)
     assert spec is not None
     assert spec.loader is not None

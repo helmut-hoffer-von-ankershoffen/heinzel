@@ -243,11 +243,18 @@ it("disables the footer switch and says so while update checks are off", async (
   expect(screen.getByText(line)).toBeInTheDocument();
 });
 
-it("names the plugins from git or a folder that are updated by hand", async () => {
+it("names each plugin from git or a folder and lets a person update it", async () => {
   mockApi({
     ...shell,
     "/api/update-status": status,
     "/api/system/config/show": config,
+    "/api/system/plugin/refresh": {
+      distribution: "heinzel-crm",
+      state: "ready",
+      source: "git",
+      message: "ready",
+      restart_required: false,
+    },
     "/api/auto-update": {
       phase: "idle",
       development: null,
@@ -259,7 +266,8 @@ it("names the plugins from git or a folder that are updated by hand", async () =
   const user = userEvent.setup();
   renderAt("/");
   await user.click(await screen.findByRole("button", { name: "Updates available, warning" }));
-  expect(await screen.findByText("heinzel-crm from git isn't updated by Heinzelmännchen")).toBeInTheDocument();
+  expect(await screen.findByText("heinzel-crm from git: you update it yourself")).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Update heinzel-crm" })).toBeInTheDocument();
 });
 
 const plan = {

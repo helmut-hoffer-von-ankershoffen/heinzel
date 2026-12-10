@@ -177,7 +177,7 @@ struct Endpoint: Equatable {
         return URLSession(configuration: configuration, delegate: RefuseRedirects(), delegateQueue: nil)
     }
 
-    /// The route that answers the running version without a sign-in (0.9.59 and later; older hosts answer 401 or 404).
+    /// The route that answers the running version without a sign-in.
     static let publicVersionRoute = "api/workspace-version/public"
 
     /// The version the workspace runs now, read without a credential, so a listed row that is not signed in shows it.
@@ -536,7 +536,7 @@ final class RefuseRedirects: NSObject, URLSessionTaskDelegate {
 }
 
 enum ConnectionError: LocalizedError {
-    case authentication, accessDenied, unverifiedWorkspace, missingCLI, managedInstall, startup, stopped, outdatedCLI
+    case authentication, accessDenied, unverifiedWorkspace, missingCLI, startup, stopped
 
     var errorDescription: String? {
         switch self {
@@ -544,10 +544,8 @@ enum ConnectionError: LocalizedError {
         case .accessDenied: WorkspaceProblem.denied.detail
         case .unverifiedWorkspace: "The workspace could not confirm its status. Try connecting again."
         case .missingCLI: "Install Heinzel with uvx heinzel@latest, or connect to an existing server."
-        case .managedInstall: "The installed Heinzel service is unavailable or in use. Close other Heinzel apps and try again. If the problem persists, run hz app install --flavor=swift."
-        case .startup: "The local Heinzel service could not start. Run hz ui attach in Terminal to see why."
+        case .startup: "The local Heinzel service could not start. Run hz ui status in Terminal: it names the cause and the command that fixes it."
         case .stopped: "The local Heinzel service stopped. Start it again to return to the workspace."
-        case .outdatedCLI: "This hz is too old for the app. Run hz system update in Terminal, then open the app again."
         }
     }
 }

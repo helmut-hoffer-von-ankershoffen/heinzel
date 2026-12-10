@@ -59,6 +59,30 @@ def namespace(name: str) -> str:
     return _UNSAFE.sub("_", name)
 
 
+class _HiddenNameError(Exception):
+    """A property name in a tool's schema has characters `clean_text` removes."""
+
+
+def _clean_schema(value: object) -> Any:  # noqa: ANN401 - any JSON value in, the same shape out
+    """`value` with every string through `clean_text`.
+
+    A property name is what the call sends back to the server, so one with hidden characters can't be renamed.
+
+    Raises:
+        _HiddenNameError: A key would need cleaning; the whole tool is then left out.
+    """
+    if isinstance(value, str):
+        return clean_text(value)
+    if isinstance(value, list):
+        return [_clean_schema(item) for item in cast("list[object]", value)]
+    if isinstance(value, dict):
+        items = cast("dict[str, object]", value)
+        if any(clean_text(key) != key for key in items):
+            raise _HiddenNameError
+        return {key: _clean_schema(item) for key, item in items.items()}
+    return value
+
+
 @dataclass(slots=True)
 class _Connection:
     """What hz holds for one server: its client while it runs, its listing while its entry is unchanged."""
@@ -418,6 +442,11 @@ class FoundConnections(FoundMcpServers):
             schema = row.get("inputSchema")
             if not isinstance(schema, dict) or cast("dict[str, Any]", schema).get("type") != "object":
                 schema = EMPTY_SCHEMA
+            try:
+                cleaned = _clean_schema(cast("object", schema))
+            except _HiddenNameError:
+                refused += 1
+                continue
             if (
                 counts[namespace(name).lower()] > 1
                 or len(title) > NAME_LIMIT
@@ -435,7 +464,7 @@ class FoundConnections(FoundMcpServers):
                     name=name,
                     title=title,
                     description=clean_text(description if isinstance(description, str) else "")[:DESCRIPTION_LIMIT],
-                    schema=cast("dict[str, Any]", schema),
+                    schema=cleaned,
                     # A tool that says it is read-only and destructive is a write: proposed.
                     read_only=hints.get("readOnlyHint") is True and hints.get("destructiveHint") is not True,
                 )

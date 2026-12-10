@@ -244,6 +244,21 @@ class DaemonStatus(BaseModel):
         description="Whether the install marker or the last observed tick differs from the hz that answers, or "
         "whether the tick and install marker disagree.",
     )
+    repaired_at: datetime | None = Field(
+        default=None, description="When the background repair (`hz system doctor heal`) last repaired it by itself."
+    )
+    blocked_page: str | None = Field(
+        default=None,
+        description="While macOS or the organization blocks Heinzel in the background: the settings page where the "
+        "person allows it.",
+    )
+
+
+class BackgroundSettings(BaseModel):
+    """What `allow-background` opened."""
+
+    opened: bool = Field(description="Whether System Settings was opened at the page.")
+    message: str = Field(description="Where to allow Heinzel in the background.")
 
 
 class Toggled(BaseModel):

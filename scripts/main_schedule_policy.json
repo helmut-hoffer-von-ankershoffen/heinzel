@@ -73,6 +73,8 @@
     "End-to-end web-2 (ubuntu-24.04)": "e2e",
     "End-to-end web-3 (macos-latest)": "e2e",
     "End-to-end web-3 (ubuntu-24.04)": "e2e",
+    "End-to-end web-4 (macos-latest)": "e2e",
+    "End-to-end web-4 (ubuntu-24.04)": "e2e",
     "Focused tests (${{ matrix.lane }})": "focused-tests",
     "Heinzel Notifier (macOS app)": "notifier",
     "Lint, contracts and types": "lint",
@@ -261,6 +263,20 @@
       "Install browser runtimes and host dependencies",
       "Run make test-e2e SUITE=web-3"
     ],
+    "End-to-end web-4 (macos-latest)": [
+      "Reuse the browsers this lockfile's Playwright installs",
+      "Fetch the pinned pnpm for the browser installer",
+      "Install browser runtimes and host dependencies",
+      "Run make test-e2e SUITE=web-4"
+    ],
+    "End-to-end web-4 (ubuntu-24.04)": [
+      "Reuse the browsers this lockfile's Playwright installs",
+      "Use Ubuntu's primary archive for browser dependencies",
+      "Select the verified alternate mirror for Ubuntu browser dependencies",
+      "Fetch the pinned pnpm for the browser installer",
+      "Install browser runtimes and host dependencies",
+      "Run make test-e2e SUITE=web-4"
+    ],
     "Heinzel Notifier (macOS app)": [
       "Run make notifier",
       "Real launches leave no process behind (ADR 0043)",
@@ -334,13 +350,15 @@
       "Run uv run --frozen --no-sync --no-build python scripts/ci_node.py",
       "Select Xcode with the macOS 15 SDK or newer",
       "Run Apple fixtures without skips",
-      "Compile the unsigned Swift Mac Release target"
+      "Compile the unsigned Swift Mac Release target",
+      "Compile the unsigned Swift iOS Release target"
     ],
     "macOS-specific tests": [
       "Install what the tests need, and no more",
       "Run uv run --frozen --no-sync --no-build python scripts/ci_node.py",
       "Select Xcode with the macOS 15 SDK or newer",
       "Run make notifier",
+      "Prepare the Debug Mac app outside the timed integration sessions",
       "Tests that only exercise macOS behaviour (marker macos_specific)"
     ],
     "make setup (macos-latest)": [
@@ -379,5 +397,5 @@
     "macOS smoke"
   ],
   "workflow": ".github/workflows/ci.yml",
-  "workflow_sha256": "d3fad49dfe475071808530e7d623476e3a16de9447c9f27727b2628bb2517392"
+  "workflow_sha256": "40db94fe32724a00341871f26191e0e8fd4a71506138a29c0870eb9d5cefb697"
 }

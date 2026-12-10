@@ -83,7 +83,8 @@ import WebKit
                             daemonRunningVersion:info?.daemon?.running_version ?? null,
                             daemonRunningSince:date(info?.daemon?.running_since), daemonRegisteredAt:date(info?.daemon?.registered_at),
                             daemonLoaded:flag(info?.daemon?.loaded), daemonOwned:flag(info?.daemon?.owned),
-                            daemonStatusObservedAt:date(info?.daemon?.status_observed_at)};
+                            daemonStatusObservedAt:date(info?.daemon?.status_observed_at),
+                            machine:info?.machine ?? null};
                 }
                 if (response.status !== 404) return null;
                 const fallback = await read('/api/system/info');

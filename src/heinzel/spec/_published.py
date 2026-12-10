@@ -8,7 +8,7 @@ only re-exports: it defines no class or function of its own.
 
 import importlib
 import sys
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from types import ModuleType
 from typing import Any, cast
 
@@ -60,12 +60,6 @@ def published_leaves(resident_path: str, names: Iterable[str], leaves: Mapping[s
     return {kind: importlib.import_module(module) for kind, module in leaves.items()}
 
 
-def complete_generation(published: ModuleType, required: Iterable[str], load: Callable[[], ModuleType]) -> ModuleType:
-    """The `_resident` module of `published`, read now, when it has every `required` name; else what `load` returns."""
-    resident = cast("ModuleType", vars(published)["_resident"])
-    return resident if all(hasattr(resident, name) for name in required) else load()
-
-
 def publish_namespace(namespace: dict[str, Any], published: str, *, alias: bool = False) -> None:
     """Give the module's own classes and functions their historical `__module__`; adopt a complete resident module.
 
@@ -99,7 +93,6 @@ def keep_patch_points(name: str) -> None:
 __all__ = [
     "PatchPointModule",
     "PatchPoints",
-    "complete_generation",
     "keep_patch_points",
     "publish_namespace",
     "published_leaves",

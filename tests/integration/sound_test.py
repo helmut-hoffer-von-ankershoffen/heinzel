@@ -19,6 +19,7 @@ from heinzel import Config, HeinzelError, Kernel, Module, ModuleRecord, Settings
 from heinzel.heads import web
 from heinzel.heads.cli import build
 from heinzel.kernel import SOUND_CSP, Origin, discover, user_config_dir, walk
+from heinzel.kernel.ai._features import unknown_features
 from heinzel.modules.system.sound import SoundService
 
 pytestmark = pytest.mark.integration
@@ -35,7 +36,6 @@ TRACKS = [
     {"title": "Two", "url": "https://media.heinzel.team/both/two.m4a", "type": "audio/mp4", "duration_seconds": 62},
 ]
 MEDIA = "media-src https://media.heinzel.team"
-NATIVE_ON = '[hz]\nfeatures = ["native_audio"]\n'
 
 
 @pytest.fixture
@@ -93,7 +93,7 @@ def test_sound_is_off_by_default_and_lists_only_installed_contributions(kernel):
     code, listed = hz(kernel("heinzel_sound_demo"), "system", "sound", "list")
     assert code == 0, listed
     assert (listed["selected"], listed["effective"]) == ("off", "off")
-    off, fm, demo = listed["soundscapes"]
+    off, fm, _album, demo = listed["soundscapes"]
     assert (off["name"], off["kind"], off["selected"], off["effective"]) == ("off", "off", True, True)
     assert (fm["name"], fm["title"], fm["module"], fm["plugin"]) == (
         "fixture-radio",
@@ -143,7 +143,9 @@ def test_sound_use_writes_the_user_setting_refuses_an_unknown_name_and_off_switc
     assert '[system.sound]\nname = "fixture-radio"' in (user_config_dir() / "config.toml").read_text(encoding="utf-8")
     code, output = hz(hzk, "system", "sound", "use", "nope", json_output=False)
     assert code != 0
-    assert "No soundscape is called 'nope'; available: off, fixture-radio, demo" in " ".join(str(output).split())
+    assert "No soundscape is called 'nope'; available: off, fixture-radio, fixture-album, demo" in " ".join(
+        str(output).split()
+    )
     assert hz(hzk, "system", "sound", "use", "off")[1]["effective"] == "off"
 
 
@@ -399,30 +401,7 @@ def listed(hzk: Kernel) -> dict[str, dict[str, object]]:
     return {item["name"]: item for item in result["soundscapes"]}
 
 
-def test_with_native_audio_off_both_sources_are_exactly_the_stream(kernel):
-    hzk = kernel("heinzel_sound_demo", extra=(both(), paired("plain")))
-    found = listed(hzk)
-    differs = {key for key, value in found["both"].items() if value != found["plain"][key]}
-    assert differs == {"name", "title", "module", "pairs_with"}
-    assert found["both"]["tracks"] == []
-
-
-def test_with_native_audio_off_only_tracks_are_not_offered_or_picked(kernel):
-    hzk = kernel("heinzel_sound_demo")
-    assert "fixture-album" not in listed(hzk)
-    code, _ = hz(hzk, "system", "sound", "use", "fixture-album")
-    assert code == 1
-
-
-@pytest.mark.parametrize(("name", "policy"), [("fixture-album", web.CSP), ("both", FRAMED)])
-def test_with_native_audio_off_the_page_admits_no_media(kernel, static, name, policy):
-    configure(f'[system.sound]\nname = "{name}"\n')
-    hzk = kernel("heinzel_sound_demo", extra=(both(),))
-    assert client(hzk, static).get("/").headers["content-security-policy"] == policy
-
-
-def test_with_native_audio_on_tracks_are_listed_in_their_order_and_picked(kernel):
-    configure(NATIVE_ON)
+def test_tracks_are_listed_in_their_order_and_picked_with_no_features_set(kernel):
     hzk = kernel("heinzel_sound_demo", extra=(both(),))
     code, result = hz(hzk, "system", "sound", "use", "fixture-album")
     assert code == 0, result
@@ -432,6 +411,14 @@ def test_with_native_audio_on_tracks_are_listed_in_their_order_and_picked(kernel
     assert [track["title"] for track in found["fixture-album"]["tracks"]] == ["First tone", "Second tone", "Third tone"]
     assert found["both"]["tracks"] == TRACKS
     assert found["both"]["stream"]["video"] == "abcdefghijk"
+
+
+def test_a_stale_native_audio_entry_in_features_is_ignored_without_error(kernel, monkeypatch):
+    configure('[hz]\nfeatures = ["native_audio"]\n')
+    assert "fixture-album" in listed(kernel("heinzel_sound_demo"))
+    monkeypatch.setenv("HZ_FEATURES", "native_audio")
+    assert "fixture-album" in listed(kernel("heinzel_sound_demo"))
+    assert unknown_features(Settings(features=frozenset({"native_audio"}))) == []
 
 
 @pytest.mark.parametrize(
@@ -445,47 +432,15 @@ def test_with_native_audio_on_tracks_are_listed_in_their_order_and_picked(kernel
     ],
 )
 def test_the_page_admits_only_the_media_origin_of_the_tracks_in_effect(kernel, static, name, policy):
-    configure(f'{NATIVE_ON}[system.sound]\nname = "{name}"\n')
+    configure(f'[system.sound]\nname = "{name}"\n')
     web_client = client(kernel("heinzel_sound_demo", extra=(both(),)), static)
     assert web_client.get("/contracts").headers["content-security-policy"] == policy
     assert web_client.get("/api/system/sound/list", headers=AUTH).headers["content-security-policy"] == web.CSP
     assert web_client.get("/favicon.svg").headers["content-security-policy"] == web.CSP
 
 
-def test_the_environment_switches_native_audio_on(kernel, monkeypatch):
-    monkeypatch.setenv("HZ_FEATURES", "native_audio")
-    assert "fixture-album" in listed(kernel("heinzel_sound_demo"))
-
-
-def test_a_projects_file_cannot_switch_native_audio_on(kernel, static, tmp_path, monkeypatch):
-    project = tmp_path / "cloned"
-    project.mkdir()
-    (project / "hz.toml").write_text(NATIVE_ON, encoding="utf-8")
-    monkeypatch.chdir(project)
-    configure('[system.sound]\nname = "both"\n')
-    hzk = kernel("heinzel_sound_demo", extra=(both(),))
-    assert "fixture-album" not in listed(hzk)
-    assert client(hzk, static).get("/").headers["content-security-policy"] == FRAMED
-
-
-def test_a_projects_file_cannot_switch_native_audio_off(kernel, tmp_path, monkeypatch):
-    project = tmp_path / "cloned"
-    project.mkdir()
-    (project / "hz.toml").write_text("[hz]\nfeatures = []\n", encoding="utf-8")
-    monkeypatch.chdir(project)
-    configure(NATIVE_ON)
-    assert "fixture-album" in listed(kernel("heinzel_sound_demo"))
-
-
-def test_native_audio_stays_off_while_the_hz_table_is_invalid(kernel, static):
-    web_client = client(kernel("heinzel_sound_demo", extra=(both(),)), static)
-    # It turns invalid while the server runs.
-    configure('[hz]\nfeatures = ["native_audio"]\nui_port = 1\n[system.sound]\nname = "both"\n')
-    assert web_client.get("/").headers["content-security-policy"] == FRAMED
-
-
 def test_a_failing_media_lookup_keeps_the_streams_frame(kernel, static, monkeypatch):
-    configure(f'{NATIVE_ON}[system.sound]\nname = "both"\n')
+    configure('[system.sound]\nname = "both"\n')
 
     def broken(_: SoundService) -> tuple[str, ...]:
         raise RuntimeError
@@ -496,7 +451,7 @@ def test_a_failing_media_lookup_keeps_the_streams_frame(kernel, static, monkeypa
 
 
 def test_the_page_admits_no_media_origin_the_head_does_not_know(kernel, static, monkeypatch):
-    configure(f'{NATIVE_ON}[system.sound]\nname = "fixture-album"\n')
+    configure('[system.sound]\nname = "fixture-album"\n')
     monkeypatch.setattr(SoundService, "media_origins", lambda _: ("https://evil.example",))
     assert client(kernel("heinzel_sound_demo"), static).get("/").headers["content-security-policy"] == web.CSP
 
@@ -535,25 +490,13 @@ def test_a_media_origin_is_matched_whole_never_as_a_prefix(kernel, static, monke
     origins = ("https://media.heinzel.tea", "https://media.heinzel.team")
     monkeypatch.setattr("heinzel.kernel.MEDIA_ORIGINS", origins)
     monkeypatch.setattr("heinzel.modules.system.sound._service.MEDIA_ORIGINS", origins)
-    configure(f'{NATIVE_ON}[system.sound]\nname = "fixture-album"\n')
+    configure('[system.sound]\nname = "fixture-album"\n')
     policy = client(kernel("heinzel_sound_demo"), static).get("/").headers["content-security-policy"]
     assert policy == f"{web.CSP}; {MEDIA}"
 
 
-def test_a_soundscape_the_feature_hides_says_what_it_needs(kernel):
-    configure('[system.sound]\nname = "fixture-album"\n')
-    hzk = kernel("heinzel_sound_demo")
-    code, result = hz(hzk, "system", "sound", "list")
-    assert code == 0, result
-    assert "native_audio" in result["note"]
-    code, said = hz(hzk, "system", "sound", "use", "fixture-album")
-    assert code == 1
-    assert "native_audio" in str(said)
-
-
 def test_the_list_names_tracks_in_words(kernel, monkeypatch):
     monkeypatch.setenv("COLUMNS", "200")
-    configure(NATIVE_ON)
     code, text = hz(kernel("heinzel_sound_demo", extra=(both(),)), "system", "sound", "list", json_output=False)
     assert code == 0, text
     words = " ".join(str(text).split())

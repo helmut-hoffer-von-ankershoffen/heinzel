@@ -8,7 +8,8 @@ Version 1 returns a UTC `generated_at`, `fresh_for_seconds` (300), `workspace_id
 Names are capped at 128 characters and per-Heinzel ask counts at 9999. Clients must reject a different workspace
 and treat the snapshot as stale after its freshness interval.
 
-Request ?version=2 to receive the workspace host label, full eligible roster count and total open asks,
+Request ?version=2 to receive `calendar_heinzel` (the session id of the Heinzel that keeps the owner's calendar, or
+null), the workspace host label, full eligible roster count and total open asks,
 bounded to 9999, with explicit nullable scheduling information and appearance data for the returned rows.
 The weak ETag identifies the authorized projection for one credential, independent of the observation clock.
 """
@@ -55,6 +56,18 @@ def _workspace_label() -> str | None:
     return label if label and label.isprintable() else None
 
 
+def _calendar_heinzel(kernel: "_head_view.HeadKernel") -> str | None:
+    """The session id of the Heinzel that keeps the owner's calendar; None when there is none or it can't be read."""
+    try:
+        # Imported here: a published process finishing its update on this tree may not have the name yet.
+        from heinzel import CalendarHeinzel  # noqa: PLC0415
+
+        found = kernel.resolve(CalendarHeinzel).speaker()
+    except (ImportError, HeinzelError, OSError, ValueError, NotImplementedError):
+        return None
+    return found.session if found else None
+
+
 def _conditional_tag(token: str, representation: str) -> str:
     # Each credential sees an independent opaque value, including when a workspace is empty.
     digest = hmac.digest(token.encode(), representation.encode(), "sha256").hex()
@@ -91,6 +104,7 @@ def _snapshot_response(
             workspace_display_name=_workspace_label(),
             roster_count=min(9999, len(active)),
             open_asks=min(9999, sum(item.waiting_count for item in active)),
+            calendar_heinzel=_calendar_heinzel(kernel),
         )
         for row, item in zip(roster, active[:40], strict=True):
             artwork = item.appearance.model_dump(include={"age", "beard", "hat", "shirt", "build"})

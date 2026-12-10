@@ -7,7 +7,9 @@ import {
   entries,
   folders,
   inside,
+  movedList,
   originOf,
+  reorderPlace,
   shownEntries,
   siblings,
   stepPlace,
@@ -87,6 +89,50 @@ describe("the bookmark tree", () => {
     expect(stepPlace(list, by("d"), -1)).toEqual({ parent: null, before: "f" });
     expect(stepPlace(list, by("g"), -1)).toEqual({ parent: "f", before: "b" });
     expect(stepPlace(list, entry("x", "bookmark", null, 0), 1)).toBeNull();
+  });
+
+  it("shows a move before hz answers: a block with its folder's contents, at the depth of its new place", () => {
+    const ids = (next: SchemaBookmarkList) => next.bookmarks?.map((item) => `${item.id}:${item.depth}`);
+    expect(ids(movedList(list, "a", { parent: null, before: "d" }))).toEqual([
+      "f:0",
+      "b:1",
+      "g:1",
+      "c:2",
+      "a:0",
+      "d:0",
+    ]);
+    expect(ids(movedList(list, "f", { parent: null, before: null }))).toEqual([
+      "a:0",
+      "d:0",
+      "f:0",
+      "b:1",
+      "g:1",
+      "c:2",
+    ]);
+    expect(ids(movedList(list, "d", { parent: "g", before: null }))).toEqual([
+      "a:0",
+      "f:0",
+      "b:1",
+      "g:1",
+      "c:2",
+      "d:2",
+    ]);
+    expect(movedList(list, "f", { parent: "g", before: null })).toBe(list);
+    expect(movedList(list, "zz", { parent: null, before: null })).toBe(list);
+  });
+
+  it("places a dragged entry before the sibling the pointer is above, and nothing for no change", () => {
+    const rows = [
+      { id: "a", top: 0, bottom: 40 },
+      { id: "f", top: 40, bottom: 80 },
+      { id: "d", top: 160, bottom: 200 },
+    ];
+    expect(reorderPlace(list, by("a"), rows, 100)).toEqual({ parent: null, before: "d" });
+    expect(reorderPlace(list, by("a"), rows, 300)).toEqual({ parent: null, before: null });
+    expect(reorderPlace(list, by("d"), rows, 10)).toEqual({ parent: null, before: "a" });
+    expect(reorderPlace(list, by("a"), rows, 5)).toBeNull();
+    expect(reorderPlace(list, by("a"), rows, 50)).toBeNull();
+    expect(reorderPlace(list, by("d"), rows, 300)).toBeNull();
   });
 
   it("reads a typed address as HTTPS with a real host, and nothing else", () => {

@@ -273,13 +273,24 @@ def failed(plan: Plan, message: str, now: datetime, running: str | None = None, 
     plan.message = message
 
 
+_SUCCESS = "hz is up to date: {version}, updated automatically."
+_SUCCEEDED = re.compile(re.escape(_SUCCESS).replace(re.escape("{version}"), "(.+)"))
+
+
+def success_message(running: str) -> str:
+    """The one plain message after an update that worked."""
+    return _SUCCESS.format(version=running)
+
+
 def done(plan: Plan, message: str) -> None:
     """Forget what was pending after an update that worked, keeping the message that says so and what is followed."""
     plan.__dict__.update(Plan(message=message, followed=list(plan.followed)).__dict__)
 
 
 def settle(plan: Plan, running: str, now: datetime) -> None:
-    """At a server's start: forget what the installation already has, and a failure another version reported.
+    """At a server's start: forget what the installation already has, and what another version reported.
+
+    An unread success message naming another version than `running` is no longer true, so it goes.
 
     hz may have been updated by other means since (`hz system update`, the footer, another server): news of a release
     that is not newer than `running` is done, and its failure, or one reported while another version ran, is history.
@@ -288,6 +299,9 @@ def settle(plan: Plan, running: str, now: datetime) -> None:
     """
     if plan.applying or plan.restarting_to is not None:
         return
+    succeeded = _SUCCEEDED.fullmatch(plan.message or "")
+    if succeeded and succeeded[1] != running:
+        plan.message = None
     done_news = plan.core is not None and not_newer(plan.core, running)
     if done_news:
         plan.core, plan.commit = None, None

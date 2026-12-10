@@ -68,8 +68,15 @@ class CapabilityService:
         )
 
     def unconnected(self, use: CapabilityUse) -> bool:
-        """Whether `use` is optional and unmet only because nothing is bound: no finding, unlike a broken binding."""
-        return use.optional and use.problem is not None and self.capabilities.bound(use.capability) is None
+        """Whether `use` is optional and unmet only because nothing is bound: no finding, unlike a broken binding.
+
+        For a preview feature's requirement, a connected adapter that lacks the mode is no finding either.
+        """
+        if not use.optional or use.problem is None:
+            return False
+        if self.capabilities.bound(use.capability) is None:
+            return True
+        return use.adapter is not None and self.capabilities.offered_only_when_served(use.requester)
 
     def deferred(self, use: CapabilityUse) -> bool:
         """Only declared on-demand, unpinned operation uses can be neutral while explicitly off."""
@@ -128,7 +135,8 @@ class CapabilityService:
             elif self.deferred(use):
                 checks.append(Check(name=name, status=Status.UP, detail="on-demand: intentionally not configured"))
             elif self.unconnected(use):
-                detail = f"optional: not connected; to use it: {self.capabilities.command(use.capability)}"
+                why = "not connected" if use.adapter is None else f"not offered: {use.problem}"
+                detail = f"optional: {why}; to use it: {self.capabilities.command(use.capability)}"
                 checks.append(Check(name=name, status=Status.UP, detail=detail))
             else:
                 fix, cause, action = self._serve(use.capability)

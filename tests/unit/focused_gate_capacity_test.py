@@ -18,7 +18,7 @@ def fg(monkeypatch):
     return focused_gate
 
 
-@pytest.mark.parametrize("suite", ["cli", "supervised", "web-1", "web-2", "web-3"])
+@pytest.mark.parametrize("suite", ["cli", "supervised", "web-1", "web-2", "web-3", "web-4"])
 def test_recovered_mac_e2e_lane_requires_its_own_workload(fg, suite):
     steps = fg._RECOVERY_STEPS[f"End-to-end {suite} (macos-latest)"]
     assert f"Run make test-e2e SUITE={suite}" in steps

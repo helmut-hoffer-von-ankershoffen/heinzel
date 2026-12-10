@@ -45,7 +45,12 @@ enum PushPayload: Equatable {
         let route: String?
         let heinzel: String?
         let actions: [String]?
+        let grant: String?
+        let digest: String?
+        let direct: Bool?
+        let terms: String?
         let ids: [String]?
+        let countdown: PushCountdown?
     }
 
     static func decode(_ data: Data, now: Date = Date()) throws -> PushPayload {
@@ -63,7 +68,10 @@ enum PushPayload: Equatable {
             return .notice(PushNotice(
                 id: id, kind: String((wire.kind ?? "").prefix(32)), title: String(title.prefix(200)),
                 body: String((wire.body ?? "").prefix(2000)), route: String(route.prefix(1000)),
-                heinzel: wire.heinzel.map { String($0.prefix(100)) }, actions: actions
+                heinzel: wire.heinzel.map { String($0.prefix(100)) }, actions: actions,
+                grant: PushGrant(grant: wire.grant, digest: wire.digest, direct: wire.direct, terms: wire.terms,
+                                 actions: actions),
+                countdown: wire.countdown.flatMap { $0.valid ? $0 : nil }
             ))
         case "clear":
             let ids = (wire.ids ?? []).filter(PushNotice.validID)
@@ -75,13 +83,86 @@ enum PushPayload: Equatable {
 
 enum PushAction: String, Equatable { case reply, decide }
 
-/// The notification categories and actions the app registers; every action needs unlock and opens the app.
+/// The one-use grant a notice carries so the app can act on it in the background (ADR 0181).
+struct PushGrant: Equatable {
+    /// hz's limit of the terms a notification shows whole.
+    static let maxTerms = 1400
+
+    let id: String
+    /// What a decision is bound to; nil for a reply.
+    let digest: String?
+    /// The complete terms, only when Approve may act from the notification. They are shown whole, never cut.
+    let terms: String?
+
+    var direct: Bool { terms != nil }
+
+    init(id: String, digest: String? = nil, terms: String? = nil) {
+        self.id = id
+        self.digest = digest
+        self.terms = terms
+    }
+
+    /// Nil unless the fields are exactly what the offered action needs; the notification then only opens the app.
+    init?(grant: String?, digest: String?, direct: Bool?, terms: String?, actions: [PushAction]) {
+        guard let grant, grant.wholeMatch(of: /[A-Za-z0-9_-]{32}/) != nil else { return nil }
+        if actions.contains(.reply) {
+            self.init(id: grant)
+        } else if actions.contains(.decide), let digest, digest.wholeMatch(of: /[0-9a-f]{64}/) != nil {
+            let whole = direct == true && terms.map { !$0.isEmpty && $0.utf8.count <= Self.maxTerms } == true
+            self.init(id: grant, digest: digest, terms: whole ? terms : nil)
+        } else {
+            return nil
+        }
+    }
+}
+
+/// The notification categories and actions the app registers; every action needs unlock. Those of a notice with a
+/// grant act in the background; the others, and Review, open the app.
 enum PushCategory {
     static let reply = "heinzel.push.reply"
     static let decide = "heinzel.push.decide"
     static let replyAction = "heinzel.push.reply.send"
     static let approveAction = "heinzel.push.decide.approve"
     static let rejectAction = "heinzel.push.decide.reject"
+    static let replyDirect = "heinzel.push.reply.direct"
+    static let decideDirect = "heinzel.push.decide.direct"
+    static let decideReview = "heinzel.push.decide.review"
+    static let reviewAction = "heinzel.push.decide.review.open"
+}
+
+/// What a response to a push notification does.
+enum PushStep: Equatable {
+    case reply(grant: String, text: String, id: String)
+    /// A tap on "Not sent": the same reply again, with the same id.
+    case retryReply(grant: String, text: String, id: String)
+    case decide(grant: String, digest: String, approve: Bool)
+    /// The reply goes through the page, as before grants.
+    case compose(String)
+    case open
+    case ignore
+
+    /// `unlocked` is the Mac's session; iOS asks for the unlock itself before it hands the action over.
+    static func of(action: String, info: [String: String], text: String?, unlocked: Bool, tap: String,
+                   newID: () -> String = { UUID().uuidString.lowercased() }) -> PushStep {
+        let grant = info["grant"]
+        switch action {
+        case PushCategory.replyAction:
+            guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return .ignore }
+            guard let grant else { return .compose(text) }
+            return .reply(grant: grant, text: text, id: newID())
+        case PushCategory.approveAction, PushCategory.rejectAction:
+            let approve = action == PushCategory.approveAction
+            guard let grant, let digest = info["digest"], unlocked, !approve || info["direct"] == "1" else { return .open }
+            return .decide(grant: grant, digest: digest, approve: approve)
+        case tap:
+            if let grant, let text = info["replyText"], let id = info["replyID"] {
+                return .retryReply(grant: grant, text: text, id: id)
+            }
+            return .open
+        case PushCategory.reviewAction: return .open
+        default: return .ignore
+        }
+    }
 }
 
 struct PushNotice: Equatable {
@@ -92,6 +173,8 @@ struct PushNotice: Equatable {
     let route: String
     let heinzel: String?
     let actions: [PushAction]
+    var grant: PushGrant? = nil
+    var countdown: PushCountdown? = nil
 
     static func validID(_ id: String) -> Bool {
         !id.isEmpty && id.utf8.count <= 64 && id.unicodeScalars.allSatisfy {
@@ -100,8 +183,11 @@ struct PushNotice: Equatable {
     }
 
     var category: String? {
-        if actions.contains(.reply) { return PushCategory.reply }
-        if actions.contains(.decide) { return PushCategory.decide }
+        if actions.contains(.reply) { return grant == nil ? PushCategory.reply : PushCategory.replyDirect }
+        if actions.contains(.decide) {
+            guard let grant else { return PushCategory.decide }
+            return grant.direct ? PushCategory.decideDirect : PushCategory.decideReview
+        }
         return nil
     }
 
@@ -118,6 +204,11 @@ struct PushNotice: Equatable {
         var info = ["notice": id, "path": route, "workspace": workspace]
         if let chatSession { info["session"] = chatSession }
         if let heinzel { info["heinzel"] = PushNotice.chatSlug(heinzel) }
+        if let grant {
+            info["grant"] = grant.id
+            if let digest = grant.digest { info["digest"] = digest }
+            if grant.direct { info["direct"] = "1" }
+        }
         return info
     }
 
@@ -135,6 +226,82 @@ struct PushNotice: Equatable {
             }
         }
         return slug
+    }
+}
+
+/// A step of the meeting countdown sent as a push (ADR 0176). The phone may have scheduled the same step itself.
+struct PushCountdown: Decodable, Equatable, Sendable {
+    enum Sound: String, Decodable, Sendable { case standard, tap }
+    let object: String
+    let offset: Int
+    /// When the step alerts, in epoch seconds.
+    let due: Int
+    let sound: Sound
+
+    /// A push this late no longer rings: its line is out of date.
+    static let late: TimeInterval = 90
+
+    var valid: Bool { PushNotice.validID(object) && (-60...60).contains(offset) }
+
+    /// The identifier of the step's own scheduled notification.
+    var identifier: String { "heinzel.attention.\(object).\(offset)" }
+
+    /// Whether this push may ring: it is on time and nothing else rings this step. Claims the step.
+    func rings(_ claims: (any CountdownClaimStore)?, now: Date = Date()) -> Bool {
+        guard now.timeIntervalSince1970 - TimeInterval(due) <= Self.late, let claims else { return false }
+        return CountdownClaims.claim(identifier, due: due, by: .push, in: claims)
+    }
+}
+
+/// Values the app and its notification extension share. `add` is atomic: false when the key is already there.
+protocol CountdownClaimStore: Sendable {
+    func add(_ key: String, _ value: String) -> Bool
+    func value(_ key: String) -> String?
+    func set(_ key: String, _ value: String)
+    func remove(_ key: String)
+    func keys() -> [String]
+}
+
+/// Who rings each countdown step on this phone, so a scheduled notification and a push never both do: the first to
+/// claim a step's identifier at its time rings it. When the store can't say, a push stays silent.
+enum CountdownClaims {
+    enum Owner: String { case local, push }
+
+    /// A time this close is the same alert; further apart, the target moved and the step alerts anew.
+    static let same = 30
+
+    static func claim(_ identifier: String, due: Int, by owner: Owner, in store: any CountdownClaimStore) -> Bool {
+        let value = "\(due)|\(owner.rawValue)"
+        if store.add(identifier, value) { return true }
+        guard let held = read(store.value(identifier)) else { return false }
+        if abs(held.due - due) > same {
+            store.set(identifier, value)
+            return true
+        }
+        // The app schedules its own step again on every refresh; a second push of one step never rings.
+        return owner == .local && held.owner == .local
+    }
+
+    /// Give up the app's claim on a notification removed before it rang.
+    static func release(_ identifier: String, in store: any CountdownClaimStore, now: Date) {
+        guard let held = read(store.value(identifier)), held.owner == .local,
+              TimeInterval(held.due) > now.timeIntervalSince1970 else { return }
+        store.remove(identifier)
+    }
+
+    /// Forget the claims of steps long past.
+    static func prune(_ store: any CountdownClaimStore, now: Date) {
+        for key in store.keys() {
+            guard let held = read(store.value(key)),
+                  TimeInterval(held.due) < now.timeIntervalSince1970 - 86400 else { continue }
+            store.remove(key)
+        }
+    }
+
+    private static func read(_ value: String?) -> (due: Int, owner: Owner)? {
+        let parts = value?.split(separator: "|") ?? []
+        guard parts.count == 2, let due = Int(parts[0]), let owner = Owner(rawValue: String(parts[1])) else { return nil }
+        return (due, owner)
     }
 }
 

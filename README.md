@@ -164,7 +164,9 @@ skills:
 Other agents: `hz system agent install` copies the skills into the directories set in `[system.agent] skill_dirs`.
 
 **Uninstall offline:** current verified standard installations support `hz system uninstall`. It keeps your data,
-configuration, agent skills and notifier. See [offline removal and recovery](docs/guides/install.md#uninstall-offline).
+configuration, agent skills and notifier. At a terminal it lists what goes and what stays and asks first;
+`--dry-run` only shows the list. Remove the desktop app with `hz app uninstall` before it. See
+[offline removal and recovery](docs/guides/install.md#uninstall-offline).
 
 For other installations, uninstall with `/hz-uninstall` from Claude Code, or:
 
@@ -287,6 +289,7 @@ Built in today:
 - [`graph`](docs/MODULES.md#graph) — Are your team's contracts kept? Artifacts and Heinzelmännchen, and where the flow waits.
 - [`heinzel`](docs/MODULES.md#heinzel) — Your Heinzelmännchen: durable Heinzels that draft your team's recurring work for your approval.
 - [`org`](docs/MODULES.md#org) — Your profile, and the team, org and company you work with.
+- [`org.countdown`](docs/MODULES.md#orgcountdown) — What extending a meeting in the countdown also does: a Slack message, calendar moves.
 - [`report`](docs/MODULES.md#report) — Telemetry: log what a Heinzelmännchen did, for your team's graph (`hz report published <id> <url>`).
 - [`system`](docs/MODULES.md#system) — Inspect, configure, diagnose and update Heinzelmännchen itself.
 - [`system.agent`](docs/MODULES.md#systemagent) — Install the Heinzelmännchen skills for coding agents.

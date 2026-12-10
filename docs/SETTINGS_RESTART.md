@@ -13,6 +13,7 @@ set of modules truly needs a restart.
 
 | Setting | Restart | Why |
 | --- | --- | --- |
+| `hz.activity_sampling` | yes | The sampler starts once when the process starts and stops when it ends. |
 | `hz.data_dir` | yes | Folders are opened and created once when the server starts. |
 | `hz.cache_dir` | yes | Folders are opened and created once when the server starts. |
 | `hz.state_dir` | yes | Folders are opened and created once when the server starts. |
@@ -64,7 +65,6 @@ set of modules truly needs a restart.
 | `graph.offline_after` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `graph.weeks` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `heinzel.user_dir` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
-| `heinzel.team_repository` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `heinzel.schedule_team` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `heinzel.max_usd` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `heinzel.session_max_usd` | no | The chat limits are read again with every turn. |
@@ -79,6 +79,8 @@ set of modules truly needs a restart.
 | `org.coding_agent` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `org.name` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `org.email` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
+| `org.countdown.extend_notify_slack` | no | Read again with every extend. |
+| `org.countdown.extend_updates_calendar` | no | Read again with every extend. |
 | `report.user` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `system.agent.skill_dirs` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `system.changelog.github_token` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
@@ -146,6 +148,7 @@ set of modules truly needs a restart.
 | `system.theme.name` | no | Read again with every theme request. Own picker, so it is not listed. |
 | `system.theme.show_team_name` | no | Read again with every theme request to decide whether the sidebar uses the configured team name. |
 | `system.ui.contributions` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
+| `system.ui.views` | no | Read again with every request for the cards. The card itself changes it, so it is not listed. |
 | `system.ui.audio_visualizer` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `team.name` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `team.short_name` | no | Read through the current configuration report when displaying the team label. |

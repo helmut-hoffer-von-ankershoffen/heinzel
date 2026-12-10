@@ -277,12 +277,12 @@ it("says when the app is not there and when starting it is still a preview", asy
   renderAt("/doctor?settings=mcp");
   const owned = await screen.findByRole("region", { name: "The app's own MCP server" });
   expect(await within(owned).findByText("Open the Heinzel app to use it.")).toBeInTheDocument();
-  answer = { op: "start", state: "refused", reason: "preview-off" };
+  answer = { op: "start", state: "refused", reason: "busy" };
   await user.click(within(owned).getByRole("button", { name: "Start" }));
   await user.click(
     within(await screen.findByRole("alertdialog", { name: "Start the app's own MCP server?" })).getByRole("button", {
       name: "Start",
     }),
   );
-  expect(await within(owned).findByText(/Starting it is a preview/)).toBeInTheDocument();
+  expect(await within(owned).findByText(/busy with another request/i)).toBeInTheDocument();
 });

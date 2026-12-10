@@ -15,7 +15,7 @@ subject = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(subject)
 pytestmark = pytest.mark.unit
 NOW = datetime(2026, 11, 28, 20, 0, tzinfo=UTC)
-CONTENT = {"B-APP": "QVBQLXByb2ZpbGU=", "B-WID": "V0lER0VULXByb2ZpbGU="}
+CONTENT = {"B-APP": "QVBQLXByb2ZpbGU=", "B-WID": "V0lER0VULXByb2ZpbGU=", "B-SHA": "U0hBUkUtcHJvZmlsZQ=="}
 
 
 class FakeAPI:
@@ -37,6 +37,7 @@ class FakeAPI:
             else {
                 "team.heinzel.apple": [("B-APP", "team.heinzel.apple"), ("B-WID", "team.heinzel.apple.widgets")],
                 "team.heinzel.apple.widgets": [("B-WID", "team.heinzel.apple.widgets")],
+                "team.heinzel.apple.share": [("B-SHA", "team.heinzel.apple.share")],
             }
         )
         self.content = content
@@ -53,12 +54,13 @@ class FakeAPI:
                 {"id": "P-HAND", "attributes": {"name": "Made by hand", "profileType": "MAC_APP_DIRECT"}},
             ],
             "B-WID": [],
+            "B-SHA": [],
         }
 
     def __call__(self, method, path, body):
         self.calls.append((method, path, body))
         if method == "GET" and path.startswith("/v1/certificates?"):
-            assert "filter%5BcertificateType%5D=DEVELOPER_ID_APPLICATION" in path
+            assert "filter%5BcertificateType%5D=DEVELOPER_ID_APPLICATION%2CDEVELOPER_ID_APPLICATION_G2" in path
             return {"data": self.certificates}
         if method == "GET" and path.startswith("/v1/bundleIds?"):
             identifier = path.split("filter%5Bidentifier%5D=")[1].split("&")[0]
@@ -74,12 +76,17 @@ class FakeAPI:
         raise AssertionError((method, path))
 
 
-def test_creates_both_profiles_writes_private_base64_and_prints_only_paths(tmp_path):
+def test_creates_every_profile_writes_private_base64_and_prints_only_paths(tmp_path):
     api = FakeAPI()
     lines = subject.run(api, tmp_path / "out", now=NOW)
     app = tmp_path / "out/team.heinzel.apple.provisionprofile.b64"
     widget = tmp_path / "out/team.heinzel.apple.widgets.provisionprofile.b64"
-    assert lines == [f"HEINZEL_MAC_APP_PROFILE_B64={app}", f"HEINZEL_MAC_WIDGET_PROFILE_B64={widget}"]
+    share = tmp_path / "out/team.heinzel.apple.share.provisionprofile.b64"
+    assert lines == [
+        f"HEINZEL_MAC_APP_PROFILE_B64={app}",
+        f"HEINZEL_MAC_WIDGET_PROFILE_B64={widget}",
+        f"HEINZEL_MAC_SHARE_PROFILE_B64={share}",
+    ]
     assert app.read_text() == CONTENT["B-APP"]
     assert widget.read_text() == CONTENT["B-WID"]
     for path in (app, widget):
@@ -89,8 +96,9 @@ def test_creates_both_profiles_writes_private_base64_and_prints_only_paths(tmp_p
     assert [post["data"]["attributes"] for post in posts] == [
         {"name": "Heinzel Developer ID App 20261128200000", "profileType": "MAC_APP_DIRECT"},
         {"name": "Heinzel Developer ID Widgets 20261128200000", "profileType": "MAC_APP_DIRECT"},
+        {"name": "Heinzel Developer ID Share 20261128200000", "profileType": "MAC_APP_DIRECT"},
     ]
-    for post, bundle in zip(posts, ("B-APP", "B-WID"), strict=True):
+    for post, bundle in zip(posts, ("B-APP", "B-WID", "B-SHA"), strict=True):
         assert post["data"]["relationships"] == {
             "bundleId": {"data": {"type": "bundleIds", "id": bundle}},
             "certificates": {"data": [{"type": "certificates", "id": "C1"}]},
@@ -177,3 +185,11 @@ def test_main_reports_errors_without_secrets(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(subject, "api", lambda _credentials: FakeAPI())
     assert subject.main([str(tmp_path)]) == 0
     assert capsys.readouterr().out.splitlines()[0].startswith("HEINZEL_MAC_APP_PROFILE_B64=")
+
+
+def test_only_one_profile_leaves_the_others_alone(tmp_path):
+    api = FakeAPI()
+    lines = subject.run(api, tmp_path, now=NOW, only="team.heinzel.apple.share")
+    assert [line.split("=")[0] for line in lines] == ["HEINZEL_MAC_SHARE_PROFILE_B64"]
+    assert len([call for call in api.calls if call[0] == "POST"]) == 1
+    assert not [call for call in api.calls if call[0] == "DELETE"]

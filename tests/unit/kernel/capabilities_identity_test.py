@@ -83,7 +83,7 @@ def test_patched_schema_limits_and_flags_on_the_published_paths_apply(monkeypatc
     assert features_facade.feature_enabled(settings, "preview")
     assert features_facade.unknown_features(settings) == ["typo"]
     with pytest.raises(KeyError):
-        features_facade.feature_enabled(settings, "native_audio")
+        features_facade.feature_enabled(settings, "unregistered")
 
 
 @pytest.mark.parametrize("path", ["heinzel.kernel.ai._capabilities"])

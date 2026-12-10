@@ -31,6 +31,7 @@ from heinzel.kernel import (
     UninstallResult,
     WebHeadRefresh,
 )
+from heinzel.kernel._lifecycle_repair import LifecycleRepair
 from heinzel.kernel.install._tool_python import PythonNeed
 from heinzel.modules.system._metadata_identity import CoreMetadataIdentity
 from heinzel.modules.system._models import (
@@ -48,6 +49,7 @@ from heinzel.modules.system._models import (
     UpdatePlan,
     UpdateResult,
 )
+from heinzel.modules.system._repair import lifecycle_repair
 from heinzel.modules.system._service import GitHubReleases, SystemService, github_releases
 from heinzel.modules.system._tools import render as render_tools_text
 from heinzel.modules.system._tools import tools as tool_list
@@ -100,6 +102,7 @@ module = Module("system", "Inspect, configure, diagnose and update Heinzelmännc
 module.service(SystemService)
 module.service(OfflineUninstall, SystemOfflineUninstall)
 module.service(CoreMetadataVerifier, CoreMetadataIdentity)
+module.service(LifecycleRepair, lifecycle_repair)  # what `hz system doctor fix` walks
 
 
 def _update_service(installation: Installation, releases: ReleaseSource, kernel: Kernel) -> UpdateService:
@@ -450,10 +453,24 @@ def keep(
 
 
 @module.operation(read_only=False, heads={"cli"}, audience="everyday")
-def uninstall() -> UninstallResult:
-    """Uninstall the verified Heinzel tool offline, keeping your data and configuration."""
+def uninstall(
+    *,
+    dry_run: Annotated[bool, Field(description="Show what would go and what would stay; change nothing.")] = False,
+    yes: Annotated[bool, Field(description="Do not ask for confirmation at a terminal.")] = False,
+) -> UninstallResult:
+    """Uninstall the verified Heinzel tool offline, keeping your data and configuration.
+
+    The command line answers `hz system uninstall` itself, before discovery (ADR 0131): it previews and asks. This
+    operation documents its options; reached any other way it takes none of them.
+
+    Raises:
+        HeinzelError: If an option of the command line is given, or the removal refuses.
+    """
     from heinzel.modules.system._uninstall import uninstall_installation  # noqa: PLC0415 - only explicit offline removal
 
+    if dry_run or yes:
+        msg = "Put the options directly after the command: `hz system uninstall --dry-run`."
+        raise HeinzelError(msg)
     return uninstall_installation()
 
 

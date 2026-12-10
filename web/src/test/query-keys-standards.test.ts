@@ -25,7 +25,6 @@ const KEY_FIRST_ARGUMENT = new Set([
 const NOT_CONVERTED: Record<string, { sites: number; reason: string }> = {
   "about/AboutDialog.tsx": { sites: 1, reason: "slice 3: about" },
   "about/RecentClients.tsx": { sites: 2, reason: "slice 3: about" },
-  "bookmarks/queries.ts": { sites: 2, reason: "slice 3: bookmarks" },
   "chat/DurableSession.tsx": { sites: 34, reason: "slice 2: chat" },
   "chat/HeinzelActions.tsx": { sites: 2, reason: "slice 2: chat" },
   "chat/MeetHeinzel.tsx": { sites: 3, reason: "slice 2: chat" },
@@ -44,7 +43,6 @@ const NOT_CONVERTED: Record<string, { sites: number; reason: string }> = {
   "heinzel/page/MissionSection.tsx": { sites: 1, reason: "slice 3: heinzel" },
   "heinzel/useNoticeLook.ts": { sites: 1, reason: "slice 3: heinzel" },
   "layout/AiAccessSetting.tsx": { sites: 2, reason: "slice 3: layout" },
-  "layout/CalendarPanel.tsx": { sites: 2, reason: "slice 3: layout" },
   "layout/CalendarSummary.tsx": { sites: 1, reason: "slice 3: layout" },
   "layout/ChannelStatement.tsx": { sites: 1, reason: "slice 3: layout" },
   "layout/ConnectorSignIn.tsx": { sites: 6, reason: "slice 3: layout" },

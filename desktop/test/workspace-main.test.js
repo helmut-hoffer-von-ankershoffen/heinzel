@@ -10,7 +10,7 @@ import { appMenuTemplate } from "../src/app-menu.js";
 import { createInstanceLifecycle } from "../src/instance-lifecycle.js";
 import { createMenuBar, dockPolicy } from "../src/menu-bar.js";
 import { createLifecycleHandler } from "../src/lifecycle-ipc.js";
-import { createWorkspaceController, isPickerFrame } from "../src/workspace-controller.js";
+import { createWorkspaceController, isPickerFrame, startupProblem } from "../src/workspace-controller.js";
 import { guardUiNavigation, openProductUi } from "../src/ui-navigation.js";
 import { stopWithReport } from "../src/shutdown.js";
 import { createWorkspaceMonitor } from "../src/workspace-monitor.js";
@@ -153,7 +153,7 @@ async function fixture({ menuBar = false, startupFails = false, failSecondProbe 
     Menu: { buildFromTemplate: (value) => value, setApplicationMenu: (value) => { menu = value; } },
     session: { fromPartition: makeSession }, safeStorage: {}, shell: { openExternal() {} },
     createWorkspaceDirectory: () => ({ list: () => [], connection: () => null, remember: () => true, forget: () => true }),
-    attachClientHeader, machineName: () => "Air", createWorkspaceController, isPickerFrame, createInstanceLifecycle, createLifecycleHandler, guardUiNavigation,
+    attachClientHeader, machineName: () => "Air", createWorkspaceController, isPickerFrame, startupProblem, createInstanceLifecycle, createLifecycleHandler, guardUiNavigation,
     openProductUi: (options) => openProductUi(deferredLoad ? { ...options,
       schedule: (callback) => { if (!expireLoad) { expireLoad = callback; return null; } return setTimeout(callback, 15000); },
       unschedule: (timer) => { if (timer) clearTimeout(timer); },
@@ -172,7 +172,7 @@ async function fixture({ menuBar = false, startupFails = false, failSecondProbe 
       createNetwork: async () => ({ configure: async () => {}, close() {}, authenticate: (_info, callback) => callback() }) }),
     createMediaPlayer: (options) => createMediaPlayer({ ...options, createView: guestView }),
     createBrowserAgent: () => ({}), createCookieImport: () => ({}), withCookieImport: (agents) => agents, createBrowserBridge: () => ({ start: () => events.push("bridge-start"), stop: () => events.push("bridge-stop") }),
-    newBridgeToken: () => "bridge-secret", BRIDGE_TOKEN_ENV: "BRIDGE", createMcpOwner: () => ({ start: async () => false, quit: async () => ({ state: "owned-server-closed" }) }), createOwnedCli: cli,
+    newBridgeToken: () => "bridge-secret", BRIDGE_TOKEN_ENV: "BRIDGE", createMcpOwner: () => ({ start: async () => false, quit: async () => ({ state: "owned-server-closed" }) }), createSelfHeal: () => ({ start() {}, stop() {} }), installedCli: () => "/fixture/hz", createOwnedCli: cli,
     installSignalQuit: () => ({}), createAboutHandler: () => () => {}, createAboutLinkHandler: () => () => {},
     createPublicMediaHandler: () => () => {}, appMenuTemplate, menuLogLine: () => "menu", stopWithReport,
     developmentCli: () => "hz",

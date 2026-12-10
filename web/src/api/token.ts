@@ -19,6 +19,20 @@ export function adoptToken(location: Location = window.location, history: Histor
   return sessionStorage.getItem(KEY);
 }
 
+/**
+ * A new `#token=…` arriving later (e.g. after `hz ui` restarted, or the Mac menu bar window loading its kept page
+ * again with a fresh token) replaces the stored one and starts the page afresh. A fragment-only change does not reload
+ * the page by itself, so without this the page would keep its old state and never say "ready" again.
+ */
+export function followTokenLinks(target: Window = window, reload: () => void = () => target.location.reload()): void {
+  target.addEventListener("hashchange", () => {
+    if (new URLSearchParams(target.location.hash.replace(/^#/, "")).has("token")) {
+      adoptToken(target.location, target.history);
+      reload();
+    }
+  });
+}
+
 /** The session token of this tab; none in an app reopened from the Dock. */
 export function sessionToken(): string | null {
   return sessionStorage.getItem(KEY);

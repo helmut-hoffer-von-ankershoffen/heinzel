@@ -55,3 +55,7 @@ class LaunchdWebCommands:
     def stop_state(self) -> list[str] | None:
         """Launchd says stopped by not knowing the job: no separate query."""
         return None
+
+    def outside_job(self, command: list[str]) -> list[str]:
+        """`command` as it is: launchd stops only the job's process group, and a new session leaves it."""
+        return command

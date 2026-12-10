@@ -765,6 +765,16 @@ try {
         content: document.documentElement.scrollWidth,
       }));
       assert.ok(horizontal.content <= horizontal.width + 1, `${spec.name}: ${destination} overflows horizontally`);
+      if (destination === "/doctor") {
+        // Process activity (ADR 0184): its heading is there and the three window choices are real touch targets.
+        const activity = page.locator("[data-process-activity]");
+        await activity.getByRole("heading", { name: "Process activity" }).waitFor();
+        const choices = activity.locator("fieldset label");
+        await choices.first().waitFor({ timeout: 15_000 });
+        assert.equal(await choices.count(), 3, `${spec.name}: the window switch has three choices`);
+        for (const [index, name] of ["1 min", "5 min", "1 hour"].entries())
+          await assertTouchTarget(choices.nth(index), `process activity window ${name}`, spec.name);
+      }
     }
     // The account menu is a portal/popover anchored at the bottom edge on phones; keep its full box visible.
     const accountButton = page.getByRole("button", { name: /Mira/ });
@@ -1237,19 +1247,36 @@ try {
     await scrollPage.locator("#splash").waitFor({ state: "hidden", timeout: 15_000 });
     const workspaceScroll = scrollPage.locator(".workspace-scroll");
     const atPanel = async (id) => {
-      await scrollPage.waitForFunction(
-        (id) => {
-          const box = document.querySelector(".workspace-scroll");
-          const panel = document.querySelector('[data-placement="below"]');
-          return (
-            panel?.getAttribute("data-active") === id &&
-            box &&
-            Math.abs(box.scrollTop - Math.min(panel.offsetTop, box.scrollHeight - box.clientHeight)) < 2
-          );
-        },
-        id,
-        { timeout: 5000 },
-      );
+      await scrollPage
+        .waitForFunction(
+          (id) => {
+            const box = document.querySelector(".workspace-scroll");
+            const panel = document.querySelector('[data-placement="below"]');
+            return (
+              panel?.getAttribute("data-active") === id &&
+              box &&
+              Math.abs(box.scrollTop - Math.min(panel.offsetTop, box.scrollHeight - box.clientHeight)) < 2
+            );
+          },
+          id,
+          { timeout: 5000 },
+        )
+        .catch(async (error) => {
+          // Say which half failed: the selected panel, or where the workspace stopped against where the panel is now.
+          const state = await scrollPage.evaluate(() => {
+            const box = document.querySelector(".workspace-scroll");
+            const panel = document.querySelector('[data-placement="below"]');
+            return {
+              active: panel?.getAttribute("data-active") ?? null,
+              scrollTop: box?.scrollTop,
+              panelTop: panel?.offsetTop,
+              scrollHeight: box?.scrollHeight,
+              clientHeight: box?.clientHeight,
+              scrolls: window.workspaceScrollCalls,
+            };
+          });
+          throw new Error(`${error.message}\nWorkspace state: ${JSON.stringify(state)}`);
+        });
     };
     const atPage = async () => {
       await scrollPage.waitForFunction(
@@ -1320,10 +1347,14 @@ try {
       );
       const pageTab = scrollPage.getByRole("tab", { name: "Page", exact: true });
       await pageTab.waitFor({ state: "visible" });
+      // Scope to the workspace tabs: a Today widget with several views has a tablist of its own.
       await scrollPage.waitForFunction(
-        () => document.querySelector('[role="tab"][aria-selected="true"]')?.textContent === "Page",
+        () =>
+          [...document.querySelectorAll('[role="tab"][aria-selected="true"]')].some(
+            (tab) => tab.textContent === "Page",
+          ),
         null,
-        { timeout: 1000 },
+        { timeout: 5000 },
       );
       assert.ok(
         await pageTab.evaluate((element) => element === document.activeElement),
@@ -1491,9 +1522,22 @@ try {
     await atPage();
     assert.equal((await lastScroll()).behavior, "smooth", "short landscape Page scrolls smoothly");
     await scrollPage.setViewportSize({ width: 390, height: 844 });
+    // Doctor's process activity loads on its own and can arrive after the header action scrolled to the panel; it grows
+    // the page above the panel by a screen or more. Hold it until that scroll started, so the panel must follow.
+    let releaseActivity;
+    const activityHeld = new Promise((resolve) => (releaseActivity = resolve));
+    await scrollPage.route("**/api/system/doctor/activity**", async (route) => {
+      await activityHeld;
+      await route.continue();
+    });
     await scrollPage.goto(`${new URL("/doctor?view=probe", url).href}${new URL(url).hash}`);
     await scrollPage.locator("main table").waitFor();
+    const scrollsBefore = await scrollPage.evaluate(() => window.workspaceScrollCalls.length);
     await scrollPage.getByRole("button", { name: "Specimen", exact: true }).tap();
+    await scrollPage.waitForFunction((count) => window.workspaceScrollCalls.length > count, scrollsBefore);
+    releaseActivity();
+    // Its window switch shows only once the report arrived.
+    await scrollPage.locator("[data-process-activity] fieldset").waitFor({ state: "attached" });
     await atPanel("specimen:inspector");
     assert.equal(new URL(scrollPage.url()).pathname, "/doctor", "panel keeps the current page");
     assert.equal(new URL(scrollPage.url()).searchParams.get("view"), "probe");
@@ -1765,7 +1809,9 @@ try {
       await topPage.goto(url);
       await topPage.getByRole("heading", { name: "Today" }).waitFor();
       await topPage.locator("#splash").waitFor({ state: "hidden", timeout: 15_000 });
-      await topPage.getByRole("region", { name: "Audio visualizer" }).waitFor();
+      // A narrow screen gives the visualizer no column (8h41): it is a button in the top bar.
+      const audio = topPage.locator(".workspace-topbar").getByRole("button", { name: /^Audio visualizer/ });
+      await audio.waitFor();
       await topPage.getByRole("button", { name: /^Hidden widgets/ }).waitFor();
       const top = await topPage.evaluate(() => {
         const title = document.querySelector('.workspace-topbar button[aria-haspopup="menu"] > span');
@@ -1817,9 +1863,19 @@ try {
         false,
         `${width}px: the hidden-widgets count touches the mascot: ${JSON.stringify(top)}`,
       );
+      const target = await audio.boundingBox();
+      assert.ok(
+        target && target.width >= 44 && target.height >= 44 && target.x >= 0 && target.x + target.width <= width,
+        `${width}px: the audio visualizer is not a touchable target on screen: ${JSON.stringify(target)}`,
+      );
+      await audio.tap();
+      const controls = topPage.getByRole("region", { name: "Audio visualizer controls" });
+      await controls.waitFor();
+      await assertContained(topPage, controls, `${width}px audio visualizer controls`);
+      await topPage.screenshot({ path: join(shots, `mobile-topbar-audio-${width}.png`) });
       await topPage.close();
     }
-    result.topbar = { titleWhole: true, countClearOfMascot: true };
+    result.topbar = { titleWhole: true, countClearOfMascot: true, audioReachable: true };
   }
 } catch (error) {
   stage("failure-diagnostics");
