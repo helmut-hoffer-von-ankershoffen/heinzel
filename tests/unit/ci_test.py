@@ -82,6 +82,7 @@ WORKFLOWS = sorted((REPO / ".github" / "workflows").glob("*.yml"))
 # plumbing. Everything else is a make target, so it runs the same way locally.
 NOT_MAKE = {  # workflow: {start of the step's command: why}
     "*": {"uv sync": "installs what the job needs"},
+    "smoke-heinzel-mac.yml": {"sw_vers\n": "a version probe of the self-hosted VM runner, not a check"},
     "ci.yml": {
         "uv run --no-build --script scripts/check_confidentiality.py\n": (
             "runs bounded site policy checks while the app workload is omitted"

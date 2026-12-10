@@ -146,6 +146,7 @@ CORE_ONLY = {  # path: why plugins don't get it
     ".github/workflows/pypi.yml": "publishes only the registered core project with its trusted publisher (ADR 0079)",
     ".github/workflows/release-chain.yml": "runs the Core release end to end; plugins release through release.yml",
     ".github/workflows/release-control.yml": "operator acts on one Core release (ADR 0172); plugins have none",
+    ".github/workflows/smoke-heinzel-mac.yml": "probes Core's self-hosted macOS VM runners; plugins have none",
     ".github/workflows/release-ios.yml": "signs and uploads the Core iOS apps (ADR 0172); plugins ship no apps",
     ".github/workflows/release-rerun.yml": "reruns a Core release-candidate run (ADR 0172); plugins have no candidate",
     "scripts/apple_devid_profiles.py": "provisions the Core apps' Developer ID profiles; plugins ship no apps",
