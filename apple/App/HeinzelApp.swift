@@ -609,6 +609,7 @@ private enum MacAppStartup {
             MenuBarSettingsWindow.shared.preferences = menu.preferences
             MenuBarSettingsWindow.shared.context = {
                 MenuBarSettingsContext(workspaceName: menu.currentWorkspaceName, workspaceAvailable: menu.available,
+                                       backendVersion: menu.thisMacSelected ? ClientIdentity.backendVersion : nil,
                                        openWorkspaceSettings: {
                     MacCountdown.showWorkspace?()
                     WorkspaceMenuRequest.send(.settings)

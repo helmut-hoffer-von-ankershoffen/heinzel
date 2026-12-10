@@ -136,6 +136,8 @@ extension Notification.Name {
 struct MenuBarSettingsContext {
     var workspaceName = "this workspace"
     var workspaceAvailable = false
+    /// The version the workspace's hz reported; shown only while the workspace is available.
+    var backendVersion: String?
     var openWorkspaceSettings: () -> Void = {}
 }
 
@@ -148,7 +150,17 @@ struct MenuBarSettingsView: View {
     @State private var ring = false
     private let defaults = UserDefaults.standard
 
-    private static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+    /// This app's version; the harness passes its own, as a plain binary has none.
+    var appVersion = Self.bundleVersion
+    static let bundleVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+
+    /// The footer's line: the app's version, and the workspace's hz version while it is connected.
+    static func versionLine(app: String, context: MenuBarSettingsContext) -> String {
+        let appPart = app.isEmpty ? "Heinzelmännchen (development build)" : "Heinzelmännchen \(app)"
+        guard context.workspaceAvailable else { return "\(appPart) · Workspace offline" }
+        guard let workspace = context.backendVersion, !workspace.isEmpty else { return appPart }
+        return "\(appPart) · Workspace \(workspace)"
+    }
 
     var body: some View {
         let _ = refresh
@@ -168,9 +180,10 @@ struct MenuBarSettingsView: View {
                         .accessibilityIdentifier("menuBarShowToggle")
                     caption("Click the icon for chat and your calendar. Right-click it for workspaces and Settings.")
                 }
-                .padding(4)
+                // The ring sits outside the row, so this row keeps the same inset as the rows under it.
                 .overlay {
                     RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor, lineWidth: 2)
+                        .padding(-4)
                         .opacity(highlight && ring ? 1 : 0).allowsHitTesting(false)
                 }
                 VStack(alignment: .leading, spacing: 2) {
@@ -227,16 +240,22 @@ struct MenuBarSettingsView: View {
                             : "The workspace is offline.")
                 }
             }
-            if !Self.version.isEmpty {
-                HStack {
-                    Spacer()
-                    Text("Heinzelmännchen \(Self.version)").font(.callout).foregroundStyle(.secondary)
-                }
-                .listRowBackground(Color.clear)
-            }
         }
         .formStyle(.grouped)
-        .frame(width: 520)
+        // The versions stay in view however far the form is scrolled.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+                Divider()
+                Text(Self.versionLine(app: appVersion, context: context))
+                    .font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.horizontal, 20).padding(.vertical, 8)
+                    .accessibilityIdentifier("settingsVersion")
+            }
+            .background(.bar)
+        }
+        .frame(width: MenuBarSettingsFrame.width)
+        .frame(minHeight: MenuBarSettingsFrame.minHeight, maxHeight: .infinity)
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in refresh += 1 }
         .onAppear {
             preferences.refreshLogin()
@@ -312,17 +331,30 @@ final class MenuBarSettingsWindow {
         let view = MenuBarSettingsView(preferences: preferences ?? MenuPreferences(), highlight: highlight,
                                        context: context())
         let host = NSHostingController(rootView: view)
+        // The window's size is set here from the screen, not from the form's full height.
+        host.sizingOptions = []
+        let saved = self.window?.frame
         let window = window ?? NSWindow(contentViewController: host)
         window.contentViewController = host
         window.title = "Heinzel Settings"
-        window.styleMask = [.titled, .closable]
+        window.styleMask = [.titled, .closable, .resizable]
         window.isReleasedWhenClosed = false
-        window.setContentSize(host.view.fittingSize)
-        if self.window == nil { window.center() }
+        let content = Self.contentHeight(view)
+        let titleBar = window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: 100, height: 100)).height - 100
+        let screen = (window.screen ?? NSScreen.main)?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+        window.setFrame(MenuBarSettingsFrame.frame(content: content, titleBar: titleBar, visible: screen, saved: saved),
+                        display: true)
+        window.contentMinSize = NSSize(width: MenuBarSettingsFrame.width, height: MenuBarSettingsFrame.minHeight)
+        window.contentMaxSize = NSSize(width: MenuBarSettingsFrame.width, height: max(content, MenuBarSettingsFrame.minHeight))
         self.window = window
         if NSApp.activationPolicy() == .prohibited { NSApp.setActivationPolicy(.accessory) }
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
+    }
+
+    /// The form's full height at the window's width: what the window would need to show everything.
+    static func contentHeight(_ view: MenuBarSettingsView) -> CGFloat {
+        NSHostingView(rootView: view).fittingSize.height
     }
 }
 #endif
