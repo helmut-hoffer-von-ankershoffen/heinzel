@@ -3723,13 +3723,13 @@ Bundled into the web app that `hz ui` serves: the production dependencies of [we
 | [d3-timer](#d3-timer-301) | 3.0.1 | ISC |
 | [d3-transition](#d3-transition-301) | 3.0.1 | ISC |
 | [d3-zoom](#d3-zoom-300) | 3.0.0 | ISC |
-| [@dagrejs/dagre](#dagrejsdagre-313) | 3.1.3 | MIT |
-| [@dagrejs/graphlib](#dagrejsgraphlib-406) | 4.0.6 | MIT |
+| [@dagrejs/dagre](#dagrejsdagre-314) | 3.1.4 | MIT |
+| [@dagrejs/graphlib](#dagrejsgraphlib-408) | 4.0.8 | MIT |
 | [debug](#debug-443) | 4.4.3 | MIT |
 | [decode-named-character-reference](#decode-named-character-reference-130) | 1.3.0 | MIT |
 | [dequal](#dequal-203) | 2.0.3 | MIT |
 | [devlop](#devlop-110) | 1.1.0 | MIT |
-| [elkjs](#elkjs-0121) | 0.12.1 | EPL-2.0 OR GPL-3.0-or-later |
+| [elkjs](#elkjs-0122) | 0.12.2 | EPL-2.0 OR GPL-3.0-or-later |
 | [escape-string-regexp](#escape-string-regexp-500) | 5.0.0 | MIT |
 | [estree-util-is-identifier-name](#estree-util-is-identifier-name-300) | 3.0.0 | MIT |
 | [extend](#extend-302) | 3.0.2 | MIT |
@@ -3743,7 +3743,7 @@ Bundled into the web app that `hz ui` serves: the production dependencies of [we
 | [is-hexadecimal](#is-hexadecimal-201) | 2.0.1 | MIT |
 | [is-plain-obj](#is-plain-obj-410) | 4.1.0 | MIT |
 | [longest-streak](#longest-streak-310) | 3.1.0 | MIT |
-| [lucide-react](#lucide-react-1770) | 1.77.0 | ISC |
+| [lucide-react](#lucide-react-1830) | 1.83.0 | ISC |
 | [markdown-table](#markdown-table-304) | 3.0.4 | MIT |
 | [mdast-util-find-and-replace](#mdast-util-find-and-replace-303) | 3.0.3 | MIT |
 | [mdast-util-from-markdown](#mdast-util-from-markdown-210) | 2.1.0 | MIT |
@@ -3800,7 +3800,7 @@ Bundled into the web app that `hz ui` serves: the production dependencies of [we
 | [react-compiler-runtime](#react-compiler-runtime-100) | 1.0.0 | MIT |
 | [react-dom](#react-dom-1931) | 19.3.1 | MIT |
 | [react-markdown](#react-markdown-1010) | 10.1.0 | MIT |
-| [react-router](#react-router-852) | 8.5.2 | MIT |
+| [react-router](#react-router-853) | 8.5.3 | MIT |
 | [remark-gfm](#remark-gfm-401) | 4.0.1 | MIT |
 | [remark-parse](#remark-parse-1100) | 11.0.0 | MIT |
 | [remark-rehype](#remark-rehype-1112) | 11.1.2 | MIT |
@@ -3813,8 +3813,8 @@ Bundled into the web app that `hz ui` serves: the production dependencies of [we
 | [style-to-object](#style-to-object-1014) | 1.0.14 | MIT |
 | [supports-color](#supports-color-1022) | 10.2.2 | MIT |
 | [tailwind-merge](#tailwind-merge-371) | 3.7.1 | MIT |
-| [@tanstack/query-core](#tanstackquery-core-51082) | 5.108.2 | MIT |
-| [@tanstack/react-query](#tanstackreact-query-51082) | 5.108.2 | MIT |
+| [@tanstack/query-core](#tanstackquery-core-51084) | 5.108.4 | MIT |
+| [@tanstack/react-query](#tanstackreact-query-51084) | 5.108.4 | MIT |
 | [trim-lines](#trim-lines-301) | 3.0.1 | MIT |
 | [trough](#trough-220) | 2.2.0 | MIT |
 | [@types/d3-color](#typesd3-color-313) | 3.1.3 | MIT |
@@ -3829,7 +3829,7 @@ Bundled into the web app that `hz ui` serves: the production dependencies of [we
 | [@types/hast](#typeshast-305) | 3.0.5 | MIT |
 | [@types/mdast](#typesmdast-404) | 4.0.4 | MIT |
 | [@types/ms](#typesms-210) | 2.1.0 | MIT |
-| [@types/react](#typesreact-1930) | 19.3.0 | MIT |
+| [@types/react](#typesreact-1933) | 19.3.3 | MIT |
 | [@types/unist](#typesunist-2011) | 2.0.11 | MIT |
 | [@types/unist](#typesunist-303) | 3.0.3 | MIT |
 | [@ungap/structured-clone](#ungapstructured-clone-140) | 1.4.0 | ISC |
@@ -3844,8 +3844,8 @@ Bundled into the web app that `hz ui` serves: the production dependencies of [we
 | [vfile-message](#vfile-message-403) | 4.0.3 | MIT |
 | [@xterm/addon-fit](#xtermaddon-fit-0110) | 0.11.0 | MIT |
 | [@xterm/xterm](#xtermxterm-600) | 6.0.0 | MIT |
-| [@xyflow/react](#xyflowreact-1302) | 13.0.2 | MIT |
-| [@xyflow/system](#xyflowsystem-100) | 1.0.0 | MIT |
+| [@xyflow/react](#xyflowreact-1303) | 13.0.3 | MIT |
+| [@xyflow/system](#xyflowsystem-101) | 1.0.1 | MIT |
 | [zustand](#zustand-510) | 5.1.0 | MIT |
 | [zwitch](#zwitch-204) | 2.0.4 | MIT |
 
@@ -4661,7 +4661,7 @@ THIS SOFTWARE.
 
 </details>
 
-### @dagrejs/dagre 3.1.3
+### @dagrejs/dagre 3.1.4
 
 - License: MIT
 - Homepage: <https://github.com/dagrejs/dagre#readme>
@@ -4693,7 +4693,7 @@ THE SOFTWARE.
 
 </details>
 
-### @dagrejs/graphlib 4.0.6
+### @dagrejs/graphlib 4.0.8
 
 - License: MIT
 - Homepage: <https://github.com/dagrejs/graphlib#readme>
@@ -4861,7 +4861,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 </details>
 
-### elkjs 0.12.1
+### elkjs 0.12.2
 
 - License: EPL-2.0 OR GPL-3.0-or-later
 - Homepage: <https://github.com/kieler/elkjs#readme>
@@ -5552,7 +5552,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 </details>
 
-### lucide-react 1.77.0
+### lucide-react 1.83.0
 
 - License: ISC
 - Homepage: <https://lucide.dev>
@@ -7533,7 +7533,7 @@ SOFTWARE.
 
 </details>
 
-### react-router 8.5.2
+### react-router 8.5.3
 
 - License: MIT
 - Homepage: <https://github.com/remix-run/react-router#readme>
@@ -7971,7 +7971,7 @@ SOFTWARE.
 
 </details>
 
-### @tanstack/query-core 5.108.2
+### @tanstack/query-core 5.108.4
 
 - License: MIT
 - Homepage: <https://tanstack.com/query>
@@ -8005,7 +8005,7 @@ SOFTWARE.
 
 </details>
 
-### @tanstack/react-query 5.108.2
+### @tanstack/react-query 5.108.4
 
 - License: MIT
 - Homepage: <https://tanstack.com/query>
@@ -8516,7 +8516,7 @@ THE SOFTWARE.
 
 </details>
 
-### @types/react 19.3.0
+### @types/react 19.3.3
 
 - License: MIT
 - Homepage: <https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/react>
@@ -9024,7 +9024,7 @@ THE SOFTWARE.
 
 </details>
 
-### @xyflow/react 13.0.2
+### @xyflow/react 13.0.3
 
 - License: MIT
 - Homepage: <https://reactflow.dev>
@@ -9058,7 +9058,7 @@ SOFTWARE.
 
 </details>
 
-### @xyflow/system 1.0.0
+### @xyflow/system 1.0.1
 
 - License: MIT
 - Homepage: <https://github.com/xyflow/xyflow#readme>
