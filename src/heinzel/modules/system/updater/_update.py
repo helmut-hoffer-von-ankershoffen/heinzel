@@ -90,8 +90,6 @@ from heinzel.modules.system.updater._update_rules import (
 from heinzel.modules.system.updater._update_skip import SKIP
 from heinzel.modules.system.updater._update_steps import Steps, own_rows
 
-logger = logging.getLogger(__name__)
-
 
 def _started(trial: Callable[[str], bool], target: str) -> bool:
     """Whether the trial start of `target` answered; a trial that breaks proves no start.
@@ -102,7 +100,7 @@ def _started(trial: Callable[[str], bool], target: str) -> bool:
     try:
         return trial(target)
     except (HeinzelError, OSError):
-        logger.warning("The trial start of hz %s failed; the update is put back.", target, exc_info=True)
+        log_event(log, "update.auto.trial_failed", level=logging.WARNING, outcome="error", update=target, exc_info=True)
         return False
 
 
