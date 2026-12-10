@@ -105,3 +105,19 @@ it("offers a fresh sign-in when the server no longer knows the started flow", as
   expect(await screen.findByRole("alert")).toHaveTextContent("no longer available");
   expect(screen.getByRole("button", { name: "Sign in to Example Calendar" })).toBeEnabled();
 });
+
+it("signs in the connector the message names before the calendar's (79dm)", async () => {
+  mockApi({
+    "/api/system/connector/list": {
+      connectors: [
+        ...report.connectors,
+        { name: "google", title: "Google", sign_in: true, capabilities: [{ capability: "calendar", used: false }] },
+      ],
+    },
+  });
+  problem(
+    "gws is not signed in to Google, or its sign-in expired (invalid_grant: Token has been expired or revoked.). Sign in again: hz setup google.",
+  );
+  expect(await screen.findByRole("button", { name: /^Sign in to Google/ })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Sign in to Example Calendar" })).not.toBeInTheDocument();
+});

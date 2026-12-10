@@ -24,6 +24,7 @@ struct AttentionStateTests {
         let object = theFixtureDecodes(data)
         everyStepOfThePrototype()
         toldGoingDoneMutedAndSkipped()
+        joinOrItsReason()
         try theSignedFixtureVerifies(Data(contentsOf: URL(fileURLWithPath: fixtures + "/device-action-signed.json")))
         try await theClientReadsAndActs(object, data)
         print("attention probe passed")
@@ -54,6 +55,34 @@ struct AttentionStateTests {
             current: mode == .meetNone || mode == .meetFollow ? .init(title: "Roadmap sync") : nil,
             next: mode == .meetNone ? nil : .init(title: "Supplier review", join: "https://meet.example.com/x"),
             speaker: .init(name: "Mina", hat: "#0f766e"), told: told, muted: muted, skip: skip, done: done, can: [])
+    }
+
+    /// Before a meeting the panel never leaves the place of Join empty: Join, when it opens, or that there is no link.
+    static func joinOrItsReason() {
+        func object(_ mode: AttentionMode, can: [String], join: String? = "https://meet.example.com/x",
+                    done: AttentionObject.Done? = nil) -> AttentionObject {
+            AttentionObject(
+                id: "a1", rev: 1, mode: mode, target: boundary, nextStart: boundary,
+                current: mode == .meetFollow ? .init(title: "Roadmap sync") : nil,
+                next: .init(title: "Supplier review", join: join), speaker: .init(name: "Mina", hat: "#0f766e"),
+                told: false, muted: false, skip: false, done: done, can: can)
+        }
+        func offer(_ object: AttentionObject, _ seconds: Int) -> AttentionObject.JoinOffer {
+            object.joinOffer(now: Date(timeIntervalSince1970: TimeInterval(boundary + seconds)))
+        }
+        precondition(AttentionObject.joinLead == 600, "hz's JOIN_OPENS: the whole time the countdown is shown")
+        // The reported case: 1:22 before the start, a link, and hz offers Join.
+        precondition(offer(object(.free, can: ["join", "late", "decline", "mute", "skip"]), -82) == .join)
+        precondition(offer(object(.going, can: ["join", "mute", "skip"]), -300) == .join)
+        let unlinked = object(.free, can: ["late", "decline", "mute", "skip"], join: nil)
+        precondition(offer(unlinked, -82) == .noLink, "no link says so instead of showing nothing")
+        precondition(offer(object(.going, can: ["mute", "skip"], join: "http://meet.example.com/x"), -82) == .noLink,
+                     "only an https link is one")
+        // An hz that has not offered Join yet: when it opens, then nothing rather than a time in the past.
+        let early = object(.free, can: ["late", "decline", "mute", "skip"])
+        precondition(offer(early, -700) == .opensAt(boundary - 600) && offer(early, -82) == .none)
+        precondition(offer(object(.meetFollow, can: ["gonext", "extend", "mute", "skip"], join: nil), -82) == .none)
+        precondition(offer(object(.free, can: [], done: .init(kind: .joined, at: boundary)), 0) == .none)
     }
 
     static func at(_ minute: Int, _ object: AttentionObject, locked: Bool = false) -> AttentionPresentation {

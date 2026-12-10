@@ -64,7 +64,7 @@ FREE_JOIN = ["join", *FREE_EARLY]
 NONE = ["ended", "extend", "mute", "skip"]
 FOLLOW = ["gonext", "extend", "mute", "skip"]
 TABLE: dict[str, tuple[list[Event], str, list[list[str]]]] = {
-    "free": ([following()], "free", [FREE_EARLY] * 3 + [FREE_JOIN] * 4 + [[]]),
+    "free": ([following()], "free", [FREE_JOIN] * 7 + [[]]),
     "none": ([current()], "meet-none", [NONE] * 8),
     "follow": ([current(), following()], "meet-follow", [FOLLOW] * 8),
 }
@@ -150,7 +150,7 @@ def test_state_applies_to_its_own_object_only() -> None:
         True,
         True,
     )
-    assert gone.can == ["mute", "skip"]
+    assert gone.can == ["join", "mute", "skip"], "a link opens whenever the panel is up"
     joining = plan(events, at(-1), State(id=first.id, mode="going"))
     assert joining is not None
     assert joining.can == ["join", "mute", "skip"]
@@ -417,8 +417,8 @@ def test_a_block_of_ones_own_with_a_link_keeps_join_for_two_minutes() -> None:
     block = [following(end=120, others=False)]
     early = plan(block, at(-2))
     assert early is not None
-    assert (early.can, early.quiet) == (["mute", "skip"], True)
-    for seconds in (-60, 0, 60, 119):
+    assert (early.can, early.quiet) == (["join", "mute", "skip"], True)
+    for seconds in (-600, -60, 0, 60, 119):
         item = plan(block, ELEVEN + timedelta(seconds=seconds))
         assert item is not None, seconds
         assert (item.mode, item.can, item.done) == ("free", ["join", "mute", "skip"], None), seconds
@@ -433,10 +433,10 @@ def test_a_block_of_ones_own_without_a_link_is_gone_after_one_minute() -> None:
     assert plan(block, at(1)) is None
 
 
-def test_a_normal_meeting_offers_join_from_one_minute_before_until_it_is_missed() -> None:
+def test_a_normal_meeting_offers_join_whenever_it_is_shown_until_it_is_missed() -> None:
     meeting = [following()]
-    assert plan(meeting, ELEVEN - timedelta(seconds=61)).can == FREE_EARLY  # type: ignore[union-attr]
-    for seconds in (-60, 0, 119, 299):
+    assert plan(meeting, ELEVEN - timedelta(seconds=601)) is None, "not shown yet"
+    for seconds in (-600, -82, -60, 0, 119, 299):
         assert plan(meeting, ELEVEN + timedelta(seconds=seconds)).can == FREE_JOIN, seconds  # type: ignore[union-attr]
     missed = plan(meeting, at(5))
     assert missed is not None
