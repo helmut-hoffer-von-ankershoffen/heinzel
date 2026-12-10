@@ -445,7 +445,7 @@ def test_a_stay_longer_draft_is_void_once_mail_can_not_tell(writable):
 def test_a_block_of_ones_own_is_quiet(world):
     world.events = [_meeting("focus", 0, 60, others=False)]
     block = world.read()
-    assert (block["mode"], block["quiet"], block["can"]) == ("free", True, ["mute", "skip"])
+    assert (block["mode"], block["quiet"], block["can"]) == ("free", True, ["join", "mute", "skip"])
     world.now = BOUNDARY + timedelta(minutes=55)
     ending = world.read()
     assert (ending["mode"], ending["quiet"]) == ("meet-none", False)
@@ -572,7 +572,7 @@ def _drafted_again(world: World, item: dict, act: str, **fields: object) -> dict
 def test_running_late_sends_only_the_approved_message(writable):
     writable.events = [_meeting("next", 3, 30)]
     item = writable.read()
-    assert item["can"] == ["late", "decline", "mute", "skip"]
+    assert item["can"] == ["join", "late", "decline", "mute", "skip"]
     draft = _drafted(writable, item, "late", minutes=5)
     assert (draft["to"], draft["effect"]) == ("organiser", "message")
     assert draft["text"] == "I'm running 5 min late for next. Please start without me."
@@ -707,7 +707,7 @@ def test_an_unanswered_invitation_mails_nobody_until_it_is_accepted(writable):
     assert accepted["can"] == ["gonext", "extend", "mute", "skip"]
     writable.events = [invited]
     alone = writable.read()
-    assert (alone["quiet"], alone["can"]) == (True, ["decline", "mute", "skip"])
+    assert (alone["quiet"], alone["can"]) == (True, ["join", "decline", "mute", "skip"])
     writable.events = [_meeting("next", 0, 30)]
     assert (writable.read()["quiet"], writable.read()["rev"]) == (False, alone["rev"] + 1)
 
@@ -725,7 +725,7 @@ def test_a_draft_is_void_once_its_act_would_tell_nobody(writable):
 
 def test_nobody_to_tell_offers_no_drafting_act(writable):
     writable.events = [_meeting("next", 3, 30, mine=True)]
-    assert writable.read()["can"] == ["mute", "skip"], "you organise it: no organiser to tell, nothing to decline"
+    assert writable.read()["can"] == ["join", "mute", "skip"], "you organise it: nobody to tell, but its link opens"
 
 
 def test_an_unconfirmed_decline_is_not_claimed(writable):
