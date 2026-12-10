@@ -103,11 +103,27 @@ def bind_releases(args, parent):
 
 
 def bind_candidate_releases(args, parent):
-    """P0 of lane B on a pull request: the published starting app and the candidate wheel, each bound by sha256."""
-    if not args.from_version:
+    """P0 of lane B on a pull request: the published starting app and the candidate wheel, each bound by sha256.
+
+    Without `--from-version` it starts from PyPI latest, or, while that release's app profile is not published yet
+    (between the PyPI upload and the app release), from the release before it (wd5fn).
+    """
+    if args.from_version:
+        old = HARNESS.bind_old_app(args.from_version, parent / "accepted-from")
+    else:
         pypi = json.loads(HARNESS.fetch("https://pypi.org/pypi/heinzel/json", 8 * 1024 * 1024))
-        args.from_version = pypi["info"]["version"]
-    old = HARNESS.bind_old_app(args.from_version, parent / "accepted-from")
+        latest = pypi["info"]["version"]
+        try:
+            old = HARNESS.bind_old_app(latest, parent / "accepted-from")
+        except urllib.error.HTTPError as error:
+            # Only a missing app profile moves the start: never an outage, nor a missing asset of a published one.
+            if error.code != 404 or (parent / "accepted-from").exists():
+                raise
+            error.close()
+            earlier = previous_release(latest, pypi["releases"])
+            print(f"app-v{latest} is not published yet; the upgrade starts from {earlier}", file=sys.stderr)
+            old = HARNESS.bind_old_app(earlier, parent / "accepted-from")
+        args.from_version = old["version"]
     candidate = HARNESS.bind_candidate(args.candidate_wheel, parent)
     if args.expect_wheel_sha256:
         expected = args.expect_wheel_sha256
