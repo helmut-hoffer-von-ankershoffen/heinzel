@@ -320,16 +320,85 @@ struct StaticPage: View {
             MenuBarPluginSection(id: "weather:forecast-today", title: "Forecast today", plugin: "Weather", size: "medium", order: 210),
         ], scope: scope)
         let preferences = MenuPreferences(defaults: suite)
-        let context = MenuBarSettingsContext(workspaceName: "Mini (This Mac)", workspaceAvailable: true)
+        let context = MenuBarSettingsContext(workspaceName: "Mini (This Mac)", workspaceAvailable: true, backendVersion: "0.9.81")
         for (name, highlight, available) in [("settings", false, true), ("settings-hidden-highlight", true, true), ("settings-offline", false, false)] {
             var context = context
             context.workspaceAvailable = available
-            let view = MenuBarSettingsView(preferences: preferences, highlight: highlight, context: context, store: store)
+            let view = MenuBarSettingsView(preferences: preferences, highlight: highlight, context: context, store: store,
+                                           appVersion: "0.9.81")
                 .background(Color(nsColor: .windowBackgroundColor))
             let window = host(view, appearance: appearance)
             snapshot(window, "\(name)-\(suffix)")
             window.close()
         }
+        typealias V = MenuBarSettingsView
+        precondition(V.versionLine(app: "0.9.81", context: context) == "Heinzelmännchen 0.9.81 · Workspace 0.9.81", "versions")
+        var offline = context
+        offline.workspaceAvailable = false
+        precondition(V.versionLine(app: "0.9.81", context: offline) == "Heinzelmännchen 0.9.81 · Workspace offline", "offline")
+        var unknown = context
+        unknown.backendVersion = nil
+        precondition(V.versionLine(app: "", context: unknown) == "Heinzelmännchen (development build)", "no versions")
+        print("PASS settings versions")
+        let view = MenuBarSettingsView(preferences: preferences, context: context, store: store, appVersion: "0.9.81")
+        shortScreen(view, appearance: appearance, suffix: suffix)
+    }
+
+    /// Settings on a laptop whose visible frame is only 560 pt tall (bead y9sa2): the window gets its frame from
+    /// `MenuBarSettingsFrame`, its form is scrolled to the bottom, and the shot draws it on a stand-in screen with
+    /// the menu bar and the Dock, so it shows the window above the Dock with the last section and the versions.
+    static func shortScreen(_ view: MenuBarSettingsView, appearance: NSAppearance.Name, suffix: String) {
+        let screen = CGRect(x: 0, y: 0, width: 1280, height: 660)
+        let visible = CGRect(x: 0, y: 76, width: 1280, height: 560)
+        let content = MenuBarSettingsWindow.contentHeight(view)
+        let frame = MenuBarSettingsFrame.frame(content: content, titleBar: 0, visible: visible, saved: nil)
+        precondition(content > frame.height, "The form must be taller than the window here: \(content) vs \(frame)")
+        precondition(visible.contains(frame), "Settings outside the visible frame: \(frame)")
+        let host = NSHostingView(rootView: view.background(Color(nsColor: .windowBackgroundColor)))
+        host.appearance = NSAppearance(named: appearance)
+        let window = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: frame.width, height: frame.height),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: appearance)
+        window.contentView = host
+        host.frame = NSRect(origin: .zero, size: frame.size)
+        host.layoutSubtreeIfNeeded()
+        settle()
+        guard let scroll = scrollViews(host).max(by: { ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0) }),
+              let document = scroll.documentView else { preconditionFailure("The Settings form does not scroll") }
+        let clip = scroll.contentView
+        precondition(document.frame.height > clip.bounds.height, "The form fits without scrolling: nothing to prove")
+        let bottom = document.isFlipped ? document.frame.height - clip.bounds.height + scroll.contentInsets.bottom : 0
+        clip.scroll(to: NSPoint(x: clip.bounds.minX, y: bottom))
+        scroll.reflectScrolledClipView(clip)
+        settle()
+        snapshot(window, "settings-scrolled-\(suffix)")
+        print("PASS settings scrolls \(Int(document.frame.height)) in \(Int(clip.bounds.height))")
+        guard let shot = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { preconditionFailure("No bitmap") }
+        host.cacheDisplay(in: host.bounds, to: shot)
+        let image = NSImage(size: screen.size)
+        image.lockFocus()
+        NSColor(calibratedRed: 0.20, green: 0.32, blue: 0.45, alpha: 1).setFill()
+        screen.fill()
+        NSColor(white: 0.92, alpha: 0.95).setFill()
+        CGRect(x: 0, y: visible.maxY, width: screen.width, height: screen.height - visible.maxY).fill()
+        NSColor(white: 0.85, alpha: 0.9).setFill()
+        NSBezierPath(roundedRect: CGRect(x: 340, y: 6, width: 600, height: visible.minY - 12), xRadius: 16, yRadius: 16).fill()
+        NSColor.systemRed.withAlphaComponent(0.8).setFill()
+        CGRect(x: 0, y: visible.minY - 1, width: screen.width, height: 2).fill()
+        shot.draw(in: frame)
+        NSColor.black.withAlphaComponent(0.4).setStroke()
+        NSBezierPath(rect: frame).stroke()
+        image.unlockFocus()
+        guard let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+              let png = rep.representation(using: .png, properties: [:]) else { preconditionFailure("No image data") }
+        try! png.write(to: output.appendingPathComponent("settings-short-screen-\(suffix).png"))
+        print("SNAPSHOT settings-short-screen-\(suffix).png \(Int(screen.width))x\(Int(screen.height))")
+        window.close()
+    }
+
+    static func scrollViews(_ view: NSView) -> [NSScrollView] {
+        ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollViews)
     }
 
     static func parts(appearance: NSAppearance.Name) {

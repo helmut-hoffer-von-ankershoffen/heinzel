@@ -150,7 +150,7 @@ under 11 pt. The other probes of the menu bar are plain binaries too:
 | --- | --- | --- |
 | `MenuBarFeaturesTests.swift` | `App/MenuBarFeatures.swift` | registry ids and keys, the section merge and order, "Needs you", the rows of the right-click menu, the reminder's truth table |
 | `MenuBarContextMenuTests.swift` | `App/MenuBarFeatures.swift`, `App/MenuBarContextMenu.swift` | the rendered `NSMenu` and Dock menu, `picked`, greyed rows, which clicks reach the menu |
-| `MenuBarPanelFrameTests.swift` | `App/MenuBarPanelFrame.swift` | the three layouts by screen width, the window's one size for every proposal, its heights |
+| `MenuBarPanelFrameTests.swift` | `App/MenuBarPanelFrame.swift` | the three layouts by screen width, the window's one size for every proposal, its heights; the Settings window's frame inside the visible frame |
 | `MeetingCardsTests.swift` | `Shared/MeetingCards.swift`, run with `tests/fixtures/meetings` | the Swift twin decodes every shared fixture; the words for VoiceOver |
 
 `tests/integration/apple_menu_bar_features_test.py`, `apple_menu_bar_context_menu_test.py`,

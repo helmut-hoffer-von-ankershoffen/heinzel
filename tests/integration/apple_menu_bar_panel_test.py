@@ -55,6 +55,8 @@ SNAPSHOTS = [
     "settings",
     "settings-hidden-highlight",
     "settings-offline",
+    "settings-scrolled",
+    "settings-short-screen",
     "countdown-row-head",
     "countdown-row-glyph",
     "header-named",
@@ -76,6 +78,8 @@ PASSES = [
     "PASS opaque-card-dark",
     "PASS return-sends",
     "PASS escape-closes",
+    "PASS settings versions",
+    "PASS settings scrolls",
     "PASS menu bar panel harness",
 ]
 
