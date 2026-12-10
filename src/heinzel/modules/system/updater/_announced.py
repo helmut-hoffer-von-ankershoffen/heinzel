@@ -492,7 +492,10 @@ def trial_start(
     it wrote. Nothing of this server or its live folders is touched, so a failure changes nothing here.
     """
     command = list(command or [sys.executable, "-m", "heinzel", "ui", "serve", "--port", "0", "--no-browser"])
-    with tempfile.TemporaryDirectory(prefix="hz-trial-") as scratch:
+    # The verdict is known once the server stopped. A child that still writes into the throwaway folders while they
+    # are deleted (ENOTEMPTY, seen live on 0.9.78) must not turn a finished trial into an error: that left the
+    # update's daemon mutation pending under the still running web server, which fenced the daemon for hours.
+    with tempfile.TemporaryDirectory(prefix="hz-trial-", ignore_cleanup_errors=True) as scratch:
         try:
             env = trial_environment(Path(scratch), os.environ, user_config_dir())
             child = runner.spawn(interruptible(command), env=env, capture=True)

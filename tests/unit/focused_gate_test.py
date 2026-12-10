@@ -903,6 +903,21 @@ def test_selector_output_is_read_strictly(focused_gate):
             focused_gate.selector_output(invalid)
 
 
+def test_the_apple_build_follows_its_own_selector_and_defaults_to_macos_full(focused_gate):
+    # Printed only when it differs from macos_full: a selector log without it reads as before.
+    inventory = focused_gate.selected_pr_inventory(SELECTED)
+    assert inventory["macOS Apple build"] == inventory["macOS-specific tests"] == "success"
+    narrow = {**SELECTED, "apple_build": False}
+    assert focused_gate.selector_output(selector_log(narrow).encode()) == narrow
+    inventory = focused_gate.selected_pr_inventory(narrow)
+    assert (inventory["macOS Apple build"], inventory["macOS-specific tests"]) == ("skipped", "success")
+    desktop = {**SELECTED, "macos_full": False, "apple_build": True}
+    inventory = focused_gate.selected_pr_inventory(desktop)
+    assert (inventory["macOS Apple build"], inventory["macOS-specific tests"]) == ("success", "skipped")
+    with pytest.raises(focused_gate.CandidateError, match="full matrix"):
+        focused_gate.selected_pr_inventory({**SELECTED, "notifier": True, "full_matrix": True, "apple_build": False})
+
+
 INTEGRATION_SELECTED = {**SELECTED, "notifier": True, "full_matrix": True}
 
 

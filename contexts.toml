@@ -211,9 +211,18 @@ keep = ["CHANGELOG.md", "README.md", "docs/**/*.sh"]
 
 # The in-place upgrade (CI job `upgrade`, lane B: the published release updates itself to the pull request's wheel) and
 # the macOS unit and integration cells run on a pull request that touches these contexts (their source or their
-# tests) or one of the upgrade paths: what decides how an installed Core replaces itself (#919).
-upgrade = ["runtime-update", "runtime-lifecycle", "daemon", "spec", "services"]
+# tests) or one of the upgrade paths: what decides how an installed Core replaces itself (#919). The services context is
+# not listed whole: most of it (attention, sessions, looks, AI) cannot change an upgrade, so only its install, desktop
+# update and composition files are upgrade paths below.
+upgrade = ["runtime-update", "runtime-lifecycle", "daemon", "spec"]
 upgrade_paths = [
+    "src/heinzel/services/__init__.py",
+    "src/heinzel/services/*/__init__.py",
+    "src/heinzel/services/_resident.py",
+    "src/heinzel/services/core/_composition.py",
+    "src/heinzel/services/core/_desktop_*.py",
+    "src/heinzel/services/core/_host_runtime_origin.py",
+    "src/heinzel/services/install/**",
     "src/heinzel/_lifecycle_control.py",
     "src/heinzel/heads/_desktop_lifecycle.py",
     "src/heinzel/heads/_desktop_update.py",
@@ -242,9 +251,20 @@ upgrade_paths = [
 # (pytest.mark.macos_specific). Main, the nightly, release candidates and integration PRs always run them. An empty
 # change and a selector that does not answer keep them (fail closed). Hosted macOS runners
 # are the scarce resource (bead: macOS CI jobs time out or are never acquired); every other app PR skips them.
-macos = ["apple", "daemon", "runtime-update", "runtime-lifecycle", "spec", "services", "testing", "head-kit", "system-core"]
+# "macOS Apple build" has its own, narrower list: `apple_paths` below. The services context is not listed whole: only
+# its files with a macOS branch are macOS paths.
+macos = ["apple", "daemon", "runtime-update", "runtime-lifecycle", "spec", "testing", "head-kit", "system-core"]
 macos_marker = "macos_specific"
 macos_paths = [
+    "src/heinzel/services/core/_activity_clock.py",
+    "src/heinzel/services/core/_activity_store.py",
+    "src/heinzel/services/core/_bounded_process.py",
+    "src/heinzel/services/core/_browser_relay.py",
+    "src/heinzel/services/core/_config.py",
+    "src/heinzel/services/core/_credentials.py",
+    "src/heinzel/services/core/_desktop_*.py",
+    "src/heinzel/services/install/**",
+    "src/heinzel/services/session/_session_io.py",
     "src/heinzel/modules/system/notify/**",
     "src/heinzel/**/*notif*",
     "src/heinzel/modules/system/config/**",
@@ -271,6 +291,24 @@ macos_paths = [
     "tests/**/*macos*",
     "tests/**/*notif*",
     "tests/**/apple_*",
+]
+
+# The job "macOS Apple build" (the Apple fixtures and the Swift Mac and iOS compiles) runs on an ordinary pull request
+# only for the native apps, the Electron app, the notifier app and their CI files. Main, the nightly, release
+# candidates and integration PRs always run it; an empty change and a selector that does not answer keep it.
+apple_paths = [
+    "apple/**",
+    "desktop/**",
+    "src/heinzel/modules/system/notify/macos/**",
+    "scripts/notifier.py",
+    "scripts/check_apple_ci.py",
+    "tests/integration/apple_*",
+    "tests/fixtures/apple_debug_build.py",
+    "Makefile",
+    "contexts.toml",
+    "scripts/contexts.py",
+    ".github/workflows/ci.yml",
+    ".github/actions/**",
 ]
 
 # Today's violations of the generated contracts. Each list may only shrink: a new entry fails review.

@@ -341,3 +341,83 @@ def test_every_macos_specific_test_and_native_source_selects_the_macos_jobs():
 def test_ci_asks_the_macos_selector_for_ordinary_pull_requests_only():
     workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
     assert 'python3 -I scripts/contexts.py macos 2>/dev/null)" = macos=false ]' in workflow
+
+
+# PR #1148 changed one attention service and its test, yet ran every macOS job and the upgrade lane: the services
+# context was listed whole. Only its install, desktop update and composition files reach an upgrade or the Mac.
+PR_1148 = ("src/heinzel/services/core/_attention.py", "tests/unit/modules/attention_plan_test.py")
+
+
+def _apple(*changed):
+    return contexts.apple_needed(CONFIG, list(changed))[0]
+
+
+def test_pr_1148_selects_no_macos_job_and_no_upgrade_lane():
+    assert not _macos(*PR_1148)
+    assert not _upgrade(*PR_1148)
+    assert not _apple(*PR_1148)
+    for path in (
+        "src/heinzel/services/session/_chat_services.py",
+        "src/heinzel/services/look/_themes.py",
+        "src/heinzel/services/ai/_usage.py",
+        "src/heinzel/services/core/_jobs.py",
+    ):
+        assert not _macos(path), path
+        assert not _upgrade(path), path
+
+
+def test_the_services_that_reach_an_upgrade_or_the_mac_still_select_their_jobs():
+    for path in (
+        "src/heinzel/services/__init__.py",
+        "src/heinzel/services/core/__init__.py",
+        "src/heinzel/services/core/_composition.py",
+        "src/heinzel/services/core/_desktop_update_promise.py",
+        "src/heinzel/services/install/_installation.py",
+    ):
+        assert _upgrade(path), path
+    for path in (
+        "src/heinzel/services/core/_desktop_app.py",
+        "src/heinzel/services/install/_uv_locate.py",
+        "src/heinzel/services/session/_session_io.py",
+    ):
+        assert _macos(path), path
+
+
+def test_every_service_with_a_macos_branch_selects_the_macos_jobs():
+    # Independent inventory probe: a services file that branches on the platform or names macOS.
+    services = [p for p in FILES if p.startswith("src/heinzel/services/") and p.endswith(".py")]
+    branching = [p for p in services if re.search(r"darwin|macOS|launchctl", (ROOT / p).read_text("utf-8"))]
+    assert branching
+    assert [p for p in branching if not _macos(p)] == []
+
+
+def test_the_apple_build_runs_only_for_the_native_apps_and_their_ci_files():
+    for path in (
+        "apple/App/HeinzelApp.swift",
+        "desktop/package.json",
+        "src/heinzel/modules/system/notify/macos/Info.plist",
+        "scripts/notifier.py",
+        "scripts/check_apple_ci.py",
+        "tests/integration/apple_activity_catalog_test.py",
+        "tests/fixtures/apple_debug_build.py",
+        "Makefile",
+        ".github/workflows/ci.yml",
+        ".github/actions/setup-uv/action.yml",
+    ):
+        assert _apple("docs/guide/start.md", path), path
+    for path in (
+        "src/heinzel/kernel/_kernel.py",
+        "src/heinzel/modules/system/daemon/_service.py",
+        "src/heinzel/modules/system/notify/_native.py",
+        "web/src/App.tsx",
+        "pyproject.toml",
+        "tests/unit/modules/config_reveal_test.py",
+    ):
+        assert not _apple(path), path
+    assert _apple(), "an empty change fails closed"
+
+
+def test_ci_asks_the_apple_selector_and_fails_closed():
+    workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    assert 'python3 -I scripts/contexts.py apple 2>/dev/null)" = apple=false ]' in workflow
+    assert "apple_build=true" in workflow  # no answer from the selector keeps the job

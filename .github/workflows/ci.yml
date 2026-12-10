@@ -111,6 +111,7 @@ jobs:
       upgrade: ${{ steps.paths.outputs.upgrade }} # Core upgrade lane
       apple_only: ${{ steps.paths.outputs.apple_only }}
       macos_full: ${{ steps.paths.outputs.macos_full }}
+      apple_build: ${{ steps.paths.outputs.apple_build }}
       scheduled_maintenance: ${{ steps.maintenance.outputs.selected }}
       full_release: ${{ steps.release.outputs.full_release }}
       # The full candidate matrix: a release candidate, or an integration PR (`integrate/*`) that predicts it (L10).
@@ -220,9 +221,9 @@ jobs:
             && ! grep -qE '^(tests/(e2e/.*(install|daemon|update|ui_service)|.*(macos|notifier|supervision|tool_install|session_io|reveal|acceptance))|web/e2e/.*(install|daemon|update|native|electron|desktop|macos|notifier)|docs/.*\.sh$)' <<< "$changed"; then
             macos_full=false
           fi
-          # Hosted macOS runners are scarce: an ordinary pull request runs macOS-specific and Apple build only when a path
-          # can change what they exercise (contexts.toml [select] macos). An answer other than macos=false keeps them; the
-          # Linux Electron lane below keeps the wider macos_full rule.
+          # Hosted macOS runners are scarce: an ordinary pull request runs macOS-specific only when a path can change what
+          # it exercises (contexts.toml [select] macos). An answer other than macos=false keeps it; the Linux Electron lane
+          # below keeps the wider macos_full rule.
           macos_jobs="$macos_full"
           if [ "$EVENT" = pull_request ] && [ "$full_release" != true ] && [ "$macos_full" = true ] && [ -n "$changed" ] \
             && [ "$(printf '%s\n' "$changed" | python3 -I scripts/contexts.py macos 2>/dev/null)" = macos=false ]; then
@@ -236,6 +237,15 @@ jobs:
           [ "$EVENT" != pull_request ] || [ "${RELEASE_FULL:-false}" = true ] || [ "${FULL_MATRIX:-false}" = true ] || [[ "${HEAD_REF:-}" == release/* ]] || [ "$selected" != upgrade=false ] || upgrade=false # Core upgrade lane
           echo "upgrade=$upgrade" >> "$GITHUB_OUTPUT" # Core upgrade lane
           echo "macos_full=$macos_jobs" >> "$GITHUB_OUTPUT"
+          # The Apple build (Swift Mac and iOS compiles) has its own, narrower selector: on an ordinary pull request only
+          # the native apps and their CI files select it (contexts.toml [select] apple_paths). An answer other than
+          # apple=false keeps it.
+          apple_build=true
+          if [ "$EVENT" = pull_request ] && [ "$full_release" != true ] && [ -n "$changed" ] \
+            && [ "$(printf '%s\n' "$changed" | python3 -I scripts/contexts.py apple 2>/dev/null)" = apple=false ]; then
+            apple_build=false
+          fi
+          echo "apple_build=$apple_build" >> "$GITHUB_OUTPUT"
           if [ "$full_release" = true ] || [ -n "${BATCH_BASE:-}" ]; then
             prose_push=false
           fi
@@ -307,6 +317,8 @@ jobs:
           if [ "$homepage_only" = true ]; then echo "selector-output: homepage_only=true"; fi
           if [ "${FULL_MATRIX:-false}" = true ]; then echo "selector-output: full_matrix=true"; fi
           if [ "$apple_only" = true ]; then echo "selector-output: apple_only=true"; fi
+          # Printed only when the Apple build differs from macos_full, so earlier verifiers read unchanged evidence.
+          if [ "$apple_build" != "$macos_jobs" ]; then echo "selector-output: apple_build=$apple_build"; fi
 
   macos-main: # main lanes
     permissions:
@@ -822,7 +834,7 @@ jobs:
       contents: read
     name: macOS Apple build
     needs: changes
-    if: needs.changes.outputs.full_ci == 'true' && ((github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true' || needs.changes.outputs.macos_full == 'true' || needs.changes.outputs.surface_only == 'true') && (needs.changes.outputs.core == 'true' || needs.changes.outputs.surface_only == 'true') && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.lane != 'linux' # Core candidate-only
+    if: needs.changes.outputs.full_ci == 'true' && ((github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true' || needs.changes.outputs.apple_build == 'true' || needs.changes.outputs.surface_only == 'true') && (needs.changes.outputs.core == 'true' || needs.changes.outputs.surface_only == 'true') && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.lane != 'linux' # Core candidate-only
     runs-on: ${{ vars.SELF_HOSTED_MAC == 'on' && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","heinzel-mac"]') || 'macos-latest' }} # heinzel-mac: trusted events only, fork PRs stay hosted
     timeout-minutes: 15 # apart from macOS-specific tests: together they outran one 10-minute cap; the iOS compile adds minutes
     env:
@@ -1574,6 +1586,7 @@ jobs:
 
   ci-ok:
     permissions:
+      actions: read # names a job no hosted runner acquired as abandoned
       contents: read
     name: CI OK
     if: always() && (github.event_name != 'push' || needs.admission.outputs.full != 'false')
@@ -1585,9 +1598,31 @@ jobs:
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
           NEEDS: ${{ toJSON(needs) }}
+          GH_TOKEN: ${{ github.token }}
+          JOBS_API: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs
+          ANNOTATIONS_API: repos/${{ github.repository }}/check-runs
         run: |
+          # A skipped job is one the selection did not choose: fine here; the next step checks what was required.
           jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped")
             | "::error::Required job \(.key) ended with \(.value.result)\(if .value.outputs.verdict then ": " + .value.outputs.verdict else "" end)"' <<< "$NEEDS"
+          # A job GitHub never gave a runner (no runner, no step, "not acquired") is abandoned: an infra failure a rerun
+          # clears, not a test failure. Unreadable job data names nothing; the loop below fails the run either way.
+          failed=false
+          for result in $RESULTS; do case "$result" in success | skipped) ;; *) failed=true ;; esac; done
+          if [ "$failed" = true ]; then
+            abandoned=()
+            while IFS=$'\t' read -r id name; do
+              [ -n "$id" ] || continue
+              if gh api "$ANNOTATIONS_API/$id/annotations" --jq '.[].message' 2>/dev/null \
+                | grep -q 'was not acquired by Runner'; then abandoned+=("$name"); fi
+            done < <(gh api --paginate "$JOBS_API?per_page=100" --jq '.jobs[]
+              | select((.conclusion == "cancelled" or .conclusion == "failure") and (.runner_name // "") == ""
+                and (.steps | length) == 0) | [.id, .name] | @tsv' 2>/dev/null || true)
+            for name in "${abandoned[@]}"; do
+              echo "::error::Job $name was abandoned: no hosted runner acquired it (infra failure, not a test failure)"
+            done
+            if [ "${#abandoned[@]}" -gt 0 ]; then echo "Infra failure: ${#abandoned[@]} job(s) abandoned"; fi
+          fi
           for result in $RESULTS; do
             case "$result" in
               success | skipped) ;;
@@ -1631,6 +1666,7 @@ jobs:
           ELECTRON: ${{ needs.changes.outputs.electron }}
           UPGRADE: ${{ needs.changes.outputs.upgrade }} # Core upgrade lane
           MACOS_FULL: ${{ needs.changes.outputs.macos_full }}
+          APPLE_BUILD: ${{ needs.changes.outputs.apple_build }}
           CONTRACTS: ${{ needs.changes.outputs.contracts }}
           PLUGIN_PATHS: ${{ needs.changes.outputs.plugins }}
           LANE: ${{ needs.changes.outputs.lane }} # main lanes
@@ -1664,7 +1700,8 @@ jobs:
             if [ "${SITE_ONLY:-false}" = true ]; then drop test coverage perf e2e template; required+=(site-tests); fi
             [ "${NOTIFIER:-true}" = true ] || drop notifier
             [ "${ELECTRON:-true}" = true ] || drop electron
-            [ "${MACOS_FULL:-true}" = true ] || drop macos-specific macos-apple
+            [ "${MACOS_FULL:-true}" = true ] || drop macos-specific
+            [ "${APPLE_BUILD:-true}" = true ] || drop macos-apple
             [ "${CONTRACTS:-true}" = true ] || drop consumer-plan consumer-check
             [ "${PLUGIN_PATHS:-true}" = true ] || [ "${CONTRACTS:-true}" = true ] || drop local-plugin-plan
           fi
