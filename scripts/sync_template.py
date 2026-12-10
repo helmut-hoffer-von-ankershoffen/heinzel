@@ -414,6 +414,21 @@ def _without_macos_integration_shards(text: str) -> str:
     )
 
 
+def _without_self_hosted_mac_routing(text: str) -> str:
+    """The owner's VM runners (label heinzel-mac) serve the core only: plugin macOS jobs stay hosted."""
+    text = re.sub(
+        r"\$\{\{ (matrix\.os|inputs\.os) == 'macos-latest' && vars\.SELF_HOSTED_MAC == 'on' && "
+        r"[^\n]*? \|\| \1 \}\} # heinzel-mac: [^\n]*",
+        r"${{ \1 }}",
+        text,
+    )
+    return re.sub(
+        r"\$\{\{ vars\.SELF_HOSTED_MAC == 'on' && [^\n]*? \|\| 'macos-latest' \}\} # heinzel-mac: [^\n]*",
+        "macos-latest",
+        text,
+    )
+
+
 def ci_workflow() -> str:
     """The CI workflow without the template job; the build check looks for the plugin package."""
     text = _without_focused_admission(
@@ -421,7 +436,9 @@ def ci_workflow() -> str:
             _without_core_coverage_floor(
                 _without_homepage_routing(
                     _without_macos_integration_shards(
-                        (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+                        _without_self_hosted_mac_routing(
+                            (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+                        )
                     )
                 )
             )
