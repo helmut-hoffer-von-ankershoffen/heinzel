@@ -108,7 +108,7 @@ struct LiveActivityTests {
         }
         func titles(_ countdown: CountdownPresentation) -> [String] { countdown.buttons.map(\.title) }
         let free = shown(object(.free), -10)
-        precondition(free.headline == "Mina · Up next." && titles(free) == ["Running late", "Can't attend"])
+        precondition(free.headline == "Mina · Up next." && titles(free) == ["Join", "Running late", "Can't attend"])
         precondition(free.clock == .down(at(0)) && free.buttons.allSatisfy { !$0.inPlace } && free.muted == false)
         precondition(titles(shown(object(.free), -1)) == ["Join", "Running late", "Can't attend"])
         precondition(shown(object(.free), 1).clock == .up(at(0)) && shown(object(.free), 1).shown.colour == .red)
@@ -118,10 +118,10 @@ struct LiveActivityTests {
         let follow = shown(object(.meetFollow, muted: true), -5)
         precondition(titles(follow) == ["Go to next", "Stay longer"] && follow.buttons[0].inPlace && follow.muted == true)
         precondition(titles(shown(object(.meetFollow, can: ["ended", "extend"]), -5)) == ["Ended", "Stay longer"])
-        let going = shown(object(.going), -5)
+        let going = shown(object(.going), -11)
         precondition(going.buttons.isEmpty && going.waiting == "Join opens at 11:00" && going.clock == .at("11:00"))
-        precondition(titles(shown(object(.going), -1)) == ["Join"] && shown(object(.going), -1).waiting == nil)
-        precondition(CountdownPresentation.redraw(object(.going)) == at(-1))
+        precondition(titles(shown(object(.going), -5)) == ["Join"] && shown(object(.going), -5).waiting == nil)
+        precondition(CountdownPresentation.redraw(object(.going)) == at(-10))
         precondition(CountdownPresentation.redraw(object(.free)) == at(0))
         let done = shown(object(.meetNone, done: .init(kind: .ended, at: target)), 0)
         precondition(done.buttons.isEmpty && done.clock == .none && done.detail == nil && done.muted == nil)

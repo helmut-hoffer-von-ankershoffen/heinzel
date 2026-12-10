@@ -174,6 +174,9 @@ reads it afresh, so no restart is needed. A calendar must be connected.
   holds: the Heinzel named like the countdown's speaker, else the first one created. Read once per countdown and every
   5 minutes. Without a look, an old hz or a failed read: the default look and hz's speaker name; without the script:
   the small drawn head. A hat or shirt left on "theme default" is drawn in the default colours.
+- **Join:** before a meeting with an https video link, Join is there the whole time the countdown is shown (hz's
+  `JOIN_OPENS`, 10 minutes) and stays at least 2 minutes after the start. A meeting without a link says "No video
+  link" where Join would be.
 - Running late, Can't attend and Stay longer before a next meeting first show a draft; only Send or Decline under
   its exact text approves it. hz offers them only while the connected mail (message) or calendar (decline) serves
   writes. "Sent" and "declined" are taken from hz's answer alone; if it failed, the draft stays.

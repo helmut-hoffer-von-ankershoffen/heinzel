@@ -24,7 +24,7 @@ ANSWERED = timedelta(seconds=30)  # a joined, declined or ended one is gone this
 FOLLOW_GAP = timedelta(minutes=5)  # a start this soon after an end makes both one boundary
 TAKEOVER = timedelta(minutes=5)  # an upcoming target this close replaces an overdue one
 MISSED = timedelta(minutes=5)
-JOIN_OPENS = timedelta(minutes=1)  # Join is offered from this long before the start
+JOIN_OPENS = HORIZON  # Join is offered from the moment the object appears, so a shown panel never lacks it
 JOIN_CLOSES = timedelta(minutes=2)  # and stays offered at least this long after it, whoever else is invited
 ALONE = timedelta(minutes=1)  # a block without other people or a link is gone this long after its start: nobody waits
 TEXT_LIMIT = 120
