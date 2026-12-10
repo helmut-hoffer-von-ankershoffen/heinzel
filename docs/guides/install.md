@@ -99,6 +99,23 @@ the row says so with a warning.
 30-second countdown after the backend updates. The app then quits, updates and reopens. Cancel to keep it open,
 then choose **Restart to update** from the footer when you're ready.
 
+## A plugin whose repository can't be read
+
+A plugin installed from GitHub can't be updated once its repository is private, renamed or deleted. The update then
+stops, names the plugin and why, and changes nothing until you choose:
+
+```sh
+hz system update --skip NAME   # update the rest; NAME stays installed until its repository can be read again
+hz system keep NAME            # keep the installed version in every update, automatic ones too
+hz system keep NAME --undo     # take it from its repository again
+```
+
+**Coming from [this release](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/tag/v0.9.64)
+or an earlier one**, which can't update past such a plugin: take it out once with
+`hz system plugin remove NAME`, run `hz system update`, and add the plugin again if you still can. This removes the
+installed plugin. With two or more such plugins, `uv tool install --reinstall --managed-python heinzel` installs hz
+from PyPI without plugins; then add back those you can read.
+
 ## Stable by default, edge if you ask
 
 Every command above, the app's update prompt and `hz system update` follow **stable**: releases that passed acceptance
@@ -162,6 +179,28 @@ The first `add` previews. Check the source and compatibility, then confirm. Some
 | A private plugin cannot be found | Run `gh auth login` using an account allowed to read its repository. |
 | You want exact command options | Use `hz --help` and the [CLI reference](../CLI_REFERENCE.md). |
 
+### The daemon or the web service refuses after an update
+
+When `hz system doctor` reports **installation continuity**, or `hz system daemon restart` or `hz ui install` refuses,
+run `hz system doctor fix` in a terminal. It walks four checks in order, because each one can hold the next:
+
+1. **Daemon gates.** A change that did not finish left a gate. An abandoned installation change is recovered the way hz
+   does after a crash, with a receipt. It leaves every other gate in place and names the next step.
+2. **Installation continuity.** A stale unfinished marker is removed when the tool matches its verified record. A tool
+   changed outside hz (for example by `uv tool` by hand) needs a reinstall: it shows the commands in their order
+   (stop the daemon, `uvx --from heinzel@latest hz-install`, `hz system daemon restart`, and `hz ui install` with
+   its port), waits for you and looks again. Your plugins, settings and data are kept.
+3. **Daemon load.** A label launchd keeps disabled is enabled; a daemon that is not loaded is restarted. When macOS
+   blocks it by policy, it opens **System Settings > General > Login Items & Extensions**, says which switch to turn on
+   and waits for you.
+4. **Web launcher.** It moves an older web launcher to the standard launchd job and completes a move that
+   stopped halfway.
+
+For each problem it says what is wrong and what the fix does, asks (Enter is yes), runs it and looks again. A check
+whose prerequisite is not fixed is reported as blocked. `--dry-run` shows the plan without changing anything. Without a
+terminal, or with `--yes`, it applies only the automatic fixes and reports the rest. When something stays broken, it
+prints a short summary (versions, the failing check and the service manager's words and exit code) to paste to support.
+
 ### Install or remove the desktop app
 
 `hz app install` installs the managed desktop app into your user Applications folder (`~/Applications`, not the system
@@ -191,8 +230,8 @@ and does not impose a new limit on durable writes. Preserve the full history for
 
 Preserve the existing notification store and its `durable-notices` marker. Recovery requires a coherent, trusted
 backup of the same profile: the notification state must include both its notices and complete durable replay-key set,
-with the corresponding marker. A legacy list of notices alone is insufficient; display history is bounded and cannot
-reconstruct missing replay keys. Do not delete the marker, reset the store or convert a legacy list to an empty-key
+with the corresponding marker. A plain list of notices alone is insufficient; display history is bounded and cannot
+reconstruct missing replay keys. Do not delete the marker, reset the store or convert a plain list to an empty-key
 record to silence the warning.
 
 Before any restoration, stop writers using that profile through their supported controls and ensure they use the
@@ -200,17 +239,8 @@ current hz version. Have the backup and restoration procedure reviewed before ch
 `hz system doctor` again before resuming notification delivery. If no coherent backup is available, keep the store
 unchanged and ask for recovery help.
 
-One shape has a supported recovery when no backup exists: doctor says *a legacy notice list replaced its replay
-keys*. A writer from before durable notices replaced the key-bearing state with a plain list, so the lost keys cannot
-come back from this store. `hz system notify recover` reports what it found and changes nothing. With `--apply` it
-archives every original file under the state directory's `notify-recovery` with its SHA-256, mode and time, writes a
-`receipt.json`, keeps the old notices without popping them up again, and starts a new replay-key set taken only from
-those notices' own keys. Any other damage is refused untouched and exits 1.
-
-Run it after updating hz, so no writer from before durable notices is still running. The receipt names the new state's SHA-256; the recovery completed when
-`notices.json` has that digest. A Heinzel's interrupted delivery from before the overwrite stays uncertain or
-abandoned, as it already was, and recovery itself posts nothing. One check-in slot per session may be recorded once
-more if its notice was recorded right before a crash and the legacy writer then dropped it.
+A notice that no longer applies, such as *hz X is available* once X is installed, is a different matter:
+`hz system notify resolve` counts such notices, and with `--apply` marks them resolved.
 
 
 On first interactive setup, provide your real name, team and required profile details. Existing values are kept.
@@ -222,13 +252,20 @@ access, and an active scheduled Heinzel still reports missing capabilities. Setu
 health is up. A bare noninteractive first use with missing required profile details returns an incomplete result
 without prompting or opening the app.
 
-When upgrading an existing installation, an old explicit foreground vector such as `hz ui --port 0 --no-browser` forwards to
-the same serving implementation with a deprecation hint. New scripts and applications use `hz ui serve`; bare
-`hz ui` remains group help and never starts a listener.
+Scripts and applications start a foreground server with `hz ui serve`; bare `hz ui` shows the group's help and
+never starts a listener.
 
 ## Uninstall offline
 
-For a verified standard installation, run `hz system uninstall`.
+For a verified standard installation, run `hz system uninstall`. At a terminal it first lists what it removes and
+what stays, with the folders of your data, state, logs, cache and configuration, and asks before it stops anything;
+`--yes` skips the question. `hz system uninstall --dry-run` shows the same list and changes nothing. Scripts, agents and
+`--json` or `--format json` calls are never asked and print only the observed result on stdout. Add `--yes` to
+scripts now: without it they get a notice on stderr, and from 0.10 they are refused.
+
+The desktop app is not removed and stops working without the tool: run `hz app uninstall` first. Agent skills go with
+`hz system agent uninstall`, also before the tool. Afterwards the summary names each folder that was kept.
+
 It needs no network or running web UI. Your logged-in user service manager must be available: it stops only the installation's verified owned web, daemon and calendar-reminder jobs across all recorded profiles, then removes its uv tool
 and command scripts. Your data, configuration, agent skills, notifier and private recovery history stay.
 

@@ -143,16 +143,14 @@ export function createMediaPlayer({ windows, fromWebContents, connection, lease,
     players.set(window, player);
     const onClosed = () => close(window);
     const onNavigation = (event) => { if (event.isMainFrame && !event.isSameDocument) close(window); };
-    const onBlur = () => view.setVisible(false);
     // Kept from the start: a destroyed window no longer hands out its webContents ("Object has been destroyed").
     const owner = window.webContents;
     player.detach = () => {
-      for (const [emitter, name, listener] of [[window, "closed", onClosed], [window, "blur", onBlur], [owner, "did-start-navigation", onNavigation]]) {
+      for (const [emitter, name, listener] of [[window, "closed", onClosed], [owner, "did-start-navigation", onNavigation]]) {
         try { emitter.off(name, listener); } catch { /* gone, and its listeners with it */ }
       }
     };
     window.on("closed", onClosed);
-    window.on("blur", onBlur);
     owner.on("did-start-navigation", onNavigation);
     // YouTube requires a referrer for embeds; it is the product's origin, as the web head's frame sends today.
     const load = () => {
@@ -189,7 +187,8 @@ export function createMediaPlayer({ windows, fromWebContents, connection, lease,
       player.view.setVisible(false);
       throw error;
     }
-    player.view.setVisible(window.isFocused() && player.status !== "unavailable");
+    // Shown whether or not the window is focused: hiding it left a blank square where the art was (8n26m).
+    player.view.setVisible(player.status !== "unavailable");
   };
   return {
     async handle(event, request) {

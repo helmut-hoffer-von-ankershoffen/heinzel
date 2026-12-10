@@ -196,6 +196,23 @@ def _held_growth(protocol: object, grown: Mapping[str, frozenset[str]]) -> Mappi
     return MappingProxyType(held)
 
 
+def _calendar_location(protocol: object) -> dict[str, Mode]:
+    """`set_working_location` as a write, when the `Calendar` the process holds has it.
+
+    An older one held after a wheel swap doesn't. Optional (ADR 0160): an adapter without it keeps loading.
+    """
+    return {"set_working_location": "write"} if callable(getattr(protocol, "set_working_location", None)) else {}
+
+
+def _chat_person(protocol: object) -> dict[str, Mode]:
+    """`message_person` as a write, when the `Chat` the process holds has it.
+
+    An older one held after a wheel swap doesn't. Optional and core-only (ADR 0185): an adapter without it keeps
+    loading.
+    """
+    return {"message_person": "write"} if callable(getattr(protocol, "message_person", None)) else {}
+
+
 def _capabilities(held: Mapping[str, Any]) -> Mapping[str, Capability]:
     """Every capability the core defines, by name, over the protocols in `held`."""
     return MappingProxyType(
@@ -236,7 +253,8 @@ def _capabilities(held: Mapping[str, Any]) -> Mapping[str, Capability]:
                     purpose="where your meetings and free time come from",
                     protocol=held["Calendar"],
                     summary="The user's calendar: events in a window, with attendees and conferencing, free and busy "
-                    "times; create, move, cancel and answer events through publish operations.",
+                    "times; create, move, cancel and answer events, and set the working location, through publish "
+                    "operations.",
                     methods=MappingProxyType(
                         {
                             "events": "read",
@@ -245,6 +263,7 @@ def _capabilities(held: Mapping[str, Any]) -> Mapping[str, Capability]:
                             "update_event": "write",
                             "cancel_event": "write",
                             "respond": "write",
+                            **_calendar_location(held["Calendar"]),
                         }
                     ),
                     optional_reads=MappingProxyType(
@@ -254,6 +273,7 @@ def _capabilities(held: Mapping[str, Any]) -> Mapping[str, Capability]:
                         }
                     ),
                     checks=MappingProxyType({("free_busy", "people"): held["free_busy_people"]}),
+                    optional=frozenset(_calendar_location(held["Calendar"])),
                 ),
                 Capability(
                     name="chat",
@@ -263,10 +283,16 @@ def _capabilities(held: Mapping[str, Any]) -> Mapping[str, Capability]:
                     summary="Channels people talk in: read their messages; post through publish operations; notify "
                     "and ask the user in their own direct messages (ADR 0160).",
                     methods=MappingProxyType(
-                        {"messages": "read", "post": "write", "notify_self": "write", "ask_self": "write"}
+                        {
+                            "messages": "read",
+                            "post": "write",
+                            "notify_self": "write",
+                            "ask_self": "write",
+                            **_chat_person(held["Chat"]),
+                        }
                     ),
-                    optional=frozenset({"notify_self", "ask_self"}),
-                    core_only=frozenset({"notify_self", "ask_self"}),
+                    optional=frozenset({"notify_self", "ask_self", *_chat_person(held["Chat"])}),
+                    core_only=frozenset({"notify_self", "ask_self", *_chat_person(held["Chat"])}),
                 ),
                 Capability(
                     name="code-host",

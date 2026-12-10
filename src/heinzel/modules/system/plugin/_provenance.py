@@ -11,6 +11,7 @@ from urllib.parse import unquote, urlsplit
 
 from packaging.utils import canonicalize_name
 
+from heinzel.kernel._install_source import source_record
 from heinzel.modules.system.plugin._sources import browser_url, installed_repository_url
 
 SourceKind = Literal["pypi", "git", "path"]
@@ -42,7 +43,7 @@ def source_path(dist: Distribution | None) -> str | None:
     if dist is None:
         return None
     try:
-        data = json.loads(dist.read_text("direct_url.json") or "null")
+        data = json.loads(source_record(dist) or "null")
     except (OSError, ValueError):
         return None
     if not isinstance(data, dict) or "vcs_info" not in data:
@@ -62,7 +63,7 @@ def source_of(
     if dist is None:
         return None, None, None
     try:
-        text = dist.read_text("direct_url.json")
+        text = source_record(dist)
     except OSError:
         text = None
     if not text:

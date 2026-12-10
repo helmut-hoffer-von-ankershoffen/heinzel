@@ -1,0 +1,236 @@
+[
+ {
+  "object": {
+   "id": "a1b2c3d4e5f60718",
+   "rev": 1,
+   "mode": "free",
+   "target": 1796637600,
+   "next_start": 1796637600,
+   "current": null,
+   "next": {
+    "title": "Quarterly supplier review with the whole procurement team",
+    "place": null,
+    "join": null
+   },
+   "speaker": {
+    "name": "Mina",
+    "hat": "#0f766e"
+   },
+   "told": false,
+   "muted": false,
+   "skip": false,
+   "quiet": false,
+   "done": null,
+   "can": [
+    "mute",
+    "skip"
+   ]
+  },
+  "alerts": [
+   {
+    "identifier": "heinzel.attention.a1b2c3d4e5f60718.-5",
+    "due": 1796637300,
+    "title": "Mina",
+    "body": "Quarterly supplier review with the whol… in 5 minutes.",
+    "sound": "standard"
+   },
+   {
+    "identifier": "heinzel.attention.a1b2c3d4e5f60718.-2",
+    "due": 1796637480,
+    "title": "Mina",
+    "body": "2 minutes. Time to get up.",
+    "sound": "standard"
+   },
+   {
+    "identifier": "heinzel.attention.a1b2c3d4e5f60718.-1",
+    "due": 1796637540,
+    "title": "Mina",
+    "body": "One minute. They are waiting.",
+    "sound": "standard"
+   },
+   {
+    "identifier": "heinzel.attention.a1b2c3d4e5f60718.0",
+    "due": 1796637600,
+    "title": "Mina",
+    "body": "Now.",
+    "sound": "tap"
+   },
+   {
+    "identifier": "heinzel.attention.a1b2c3d4e5f60718.2",
+    "due": 1796637720,
+    "title": "Mina",
+    "body": "2 min late.",
+    "sound": "standard"
+   }
+  ]
+ },
+ {
+  "object": {
+   "id": "a1b2c3d4e5f60718",
+   "rev": 1,
+   "mode": "meet-follow",
+   "target": 1796637600,
+   "next_start": 1796637600,
+   "current": {
+    "title": "Roadmap sync"
+   },
+   "next": {
+    "title": "Quarterly supplier review with the whole procurement team",
+    "place": null,
+    "join": null
+   },
+   "speaker": {
+    "name": "Mina",
+    "hat": "#0f766e"
+   },
+   "told": false,
+   "muted": false,
+   "skip": false,
+   "quiet": false,
+   "done": null,
+   "can": [
+    "mute",
+    "skip"
+   ]
+  },
+  "alerts": [
+   {
+    "identifier": "heinzel.attention.a1b2c3d4e5f60718.-5",
+    "due": 1796637300,
+    "title": "Mina",
+    "body": "5 minutes left here. Quarterly supplier review with the whol… is next.",
+    "sound": "tap"
+   },
+   {
+    "identifier": "heinzel.attention.a1b2c3d4e5f60718.-2",
+    "due": 1796637480,
+    "title": "Mina",
+    "body": "2 minutes, then Quarterly supplier review with the whol….",
+    "sound": "tap"
+   },
+   {
+    "identifier": "heinzel.attention.a1b2c3d4e5f60718.-1",
+    "due": 1796637540,
+    "title": "Mina",
+    "body": "One minute, then Quarterly supplier review with the whol….",
+    "sound": "tap"
+   },
+   {
+    "identifier": "heinzel.attention.a1b2c3d4e5f60718.0",
+    "due": 1796637600,
+    "title": "Mina",
+    "body": "Quarterly supplier review with the whol… now. Roadmap sync is over time.",
+    "sound": "standard"
+   },
+   {
+    "identifier": "heinzel.attention.a1b2c3d4e5f60718.2",
+    "due": 1796637720,
+    "title": "Mina",
+    "body": "2 min late for Quarterly supplier review with the whol….",
+    "sound": "tap"
+   }
+  ]
+ },
+ {
+  "object": {
+   "id": "a1b2c3d4e5f60718",
+   "rev": 1,
+   "mode": "meet-follow",
+   "target": 1796637600,
+   "next_start": 1796637600,
+   "current": {
+    "title": "Roadmap sync"
+   },
+   "next": {
+    "title": "Quarterly supplier review with the whole procurement team",
+    "place": null,
+    "join": null
+   },
+   "speaker": {
+    "name": "Mina",
+    "hat": "#0f766e"
+   },
+   "told": true,
+   "muted": false,
+   "skip": false,
+   "quiet": false,
+   "done": null,
+   "can": [
+    "mute",
+    "skip"
+   ]
+  },
+  "alerts": [
+   {
+    "identifier": "heinzel.attention.a1b2c3d4e5f60718.-5",
+    "due": 1796637300,
+    "title": "Mina",
+    "body": "5 minutes left here. Quarterly supplier review with the whol… is next.",
+    "sound": "tap"
+   },
+   {
+    "identifier": "heinzel.attention.a1b2c3d4e5f60718.-2",
+    "due": 1796637480,
+    "title": "Mina",
+    "body": "2 minutes, then Quarterly supplier review with the whol….",
+    "sound": "tap"
+   },
+   {
+    "identifier": "heinzel.attention.a1b2c3d4e5f60718.-1",
+    "due": 1796637540,
+    "title": "Mina",
+    "body": "One minute, then Quarterly supplier review with the whol….",
+    "sound": "tap"
+   },
+   {
+    "identifier": "heinzel.attention.a1b2c3d4e5f60718.0",
+    "due": 1796637600,
+    "title": "Mina",
+    "body": "Time is up. They expect you now.",
+    "sound": "standard"
+   },
+   {
+    "identifier": "heinzel.attention.a1b2c3d4e5f60718.2",
+    "due": 1796637720,
+    "title": "Mina",
+    "body": "2 min late for Quarterly supplier review with the whol….",
+    "sound": "tap"
+   }
+  ]
+ },
+ {
+  "object": {
+   "id": "a1b2c3d4e5f60718",
+   "rev": 1,
+   "mode": "meet-none",
+   "target": 1796637600,
+   "next_start": null,
+   "current": {
+    "title": "Roadmap sync"
+   },
+   "next": null,
+   "speaker": {
+    "name": "Mina",
+    "hat": "#0f766e"
+   },
+   "told": false,
+   "muted": false,
+   "skip": false,
+   "quiet": false,
+   "done": null,
+   "can": [
+    "mute",
+    "skip"
+   ]
+  },
+  "alerts": [
+   {
+    "identifier": "heinzel.attention.a1b2c3d4e5f60718.0",
+    "due": 1796637600,
+    "title": "Mina",
+    "body": "Time is up.",
+    "sound": "standard"
+   }
+  ]
+ }
+]

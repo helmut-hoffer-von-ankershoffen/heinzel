@@ -3,6 +3,7 @@ import CoreGraphics
 import Foundation
 import Network
 import Security
+import WebKit
 
 enum WorkspaceFooterGeometry {
     /// Until the web slot is accepted, the native switcher and safe area sit outside the web view.
@@ -79,6 +80,58 @@ struct AppBuildObservation: Codable, Equatable {
     }
 }
 
+/// The workspace computer's facts as its server reported them; a fact it could not read is nil.
+struct WorkspaceMachine: Codable, Equatable {
+    var osName, osVersion, osBuild, architecture, installDirectory: String?
+    var cpuCores: Int?
+    var memoryTotal, memoryAvailable, diskTotal, diskFree: Int64?
+    var load: Double?
+
+    var operatingSystem: String? {
+        guard let osName else { return nil }
+        return [osName, osVersion].compactMap { $0 }.joined(separator: " ") + (osBuild.map { " (" + $0 + ")" } ?? "")
+    }
+
+    var processor: String? {
+        let parts = [architecture, cpuCores.map { "\($0) cores" }].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    var memory: String? { Self.free(memoryAvailable, of: memoryTotal) }
+    var disk: String? { Self.free(diskFree, of: diskTotal) }
+    var loadText: String? { load.map { String(format: "%.1f", $0) } }
+
+    /// Decimal gigabytes: one decimal below 10, none above.
+    static func gigabytes(_ bytes: Int64) -> String {
+        let value = Double(bytes) / 1e9
+        return String(format: value < 9.95 ? "%.1f" : "%.0f", value)
+    }
+
+    private static func free(_ left: Int64?, of total: Int64?) -> String? {
+        guard let left, let total else { return nil }
+        return gigabytes(left) + " GB free of " + gigabytes(total) + " GB"
+    }
+
+    static func fromPayload(_ value: Any?) -> Self? {
+        guard let data = value as? [String: Any] else { return nil }
+        func text(_ key: String, limit: Int = 64) -> String? {
+            guard let value = data[key] as? String, !value.isEmpty, value.count <= limit,
+                  value.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
+            return value
+        }
+        func number(_ key: String) -> NSNumber? {
+            guard let value = data[key] as? NSNumber, CFGetTypeID(value) != CFBooleanGetTypeID(),
+                  value.doubleValue.isFinite, value.doubleValue >= 0, value.doubleValue < 1e18 else { return nil }
+            return value
+        }
+        return Self(osName: text("os_name"), osVersion: text("os_version"), osBuild: text("os_build"),
+                    architecture: text("architecture"), installDirectory: text("install_dir", limit: 512),
+                    cpuCores: number("cpu_cores")?.intValue, memoryTotal: number("memory_total")?.int64Value,
+                    memoryAvailable: number("memory_available")?.int64Value, diskTotal: number("disk_total")?.int64Value,
+                    diskFree: number("disk_free")?.int64Value, load: number("load_1m")?.doubleValue)
+    }
+}
+
 struct WorkspaceVersionObservation: Codable, Equatable {
     let version: String
     let observedAt: Date
@@ -99,6 +152,7 @@ struct WorkspaceVersionObservation: Codable, Equatable {
     var daemonStatusObservedAt: Date?
     var installedSource: String?
     var installedChannel: String?
+    var machine: WorkspaceMachine?
 
     /// The receipt kind the backend reported, in words; an unknown kind stays unknown.
     var installSourceLabel: String? {
@@ -187,6 +241,7 @@ struct WorkspaceVersionObservation: Codable, Equatable {
         observation.daemonOwned = flag("daemonOwned")
         // The backend obtains daemon status after it timestamps the start of this request.
         observation.daemonStatusObservedAt = timestamp(data["daemonStatusObservedAt"])
+        observation.machine = WorkspaceMachine.fromPayload(data["machine"])
         return observation
     }
 
@@ -272,9 +327,12 @@ struct RecentWorkspace: Codable, Identifiable {
     var name: String { Self.displayName(for: address, hostName: hostName) }
 
     /// Distinct HTTPS origins can share both their display name and their resolved address.
-    static func disambiguatingAddresses(for rows: [Self], probes: [URL: WorkspaceHostProbe]) -> [String: String] {
+    /// `taken` is the name of this Mac's own row: a listed namesake shows its address.
+    static func disambiguatingAddresses(for rows: [Self], probes: [URL: WorkspaceHostProbe],
+                                        taken: String? = nil) -> [String: String] {
         var labels: [String: String] = [:]
-        for group in Dictionary(grouping: rows, by: { $0.name.lowercased() }).values where group.count > 1 {
+        for (name, group) in Dictionary(grouping: rows, by: { $0.name.lowercased() })
+        where group.count > 1 || name == taken?.lowercased() {
             let origins = group.compactMap { Endpoint($0.address) }
             let addresses = origins.map { $0.displayAddress(observedIP: probes[$0.origin]?.address) }
             let useHostNames = Set(addresses).count != addresses.count
@@ -379,6 +437,28 @@ enum CloudSignInPlan {
     }
 }
 
+/// Whether iCloud sync adds or removes the app's own login item, so a publishing Mac comes back after a restart.
+enum CloudLoginItemPlan {
+    enum Status: Equatable { case notRegistered, enabled, requiresApproval, unknown }
+    enum Action: Equatable { case none, register, remember, unregister }
+
+    /// `settled`: sync or the owner already decided about the login item once, so a missing or unapproved item is the
+    /// owner's choice and stays. `addedBySync`: only such an item is removed when sync is switched off.
+    static let settledKey = "cloudLoginItemSettled"
+    static let addedBySyncKey = "cloudLoginItemAddedBySync"
+
+    static func decide(syncEnabled: Bool, published: Bool, status: Status,
+                       settled: Bool, addedBySync: Bool) -> Action {
+        guard syncEnabled else { return addedBySync && status == .enabled ? .unregister : .none }
+        guard published, !settled else { return .none }
+        switch status {
+        case .notRegistered: return .register
+        case .enabled, .requiresApproval: return .remember
+        case .unknown: return .none
+        }
+    }
+}
+
 private struct SyncedWorkspace: Codable {
     let workspace: RecentWorkspace
     let token: String
@@ -475,11 +555,120 @@ enum WorkspaceDirectoryOrder {
     }
 }
 
+/// Which listed addresses are this Mac, so that the list shows each machine once. Never decided by name: two Macs may
+/// share one.
+struct ThisMacIdentity: Equatable {
+    static let ownOriginKey = "ownWorkspaceOrigin"
+
+    /// The origin this Mac published to iCloud; empty while sync is off.
+    var publishedOrigin = ""
+    /// The private address this Mac's own backend last reported, whether or not it is published.
+    var ownOrigin = ""
+    /// Listed origins whose probe reached an address of this Mac, such as its own link pasted while sharing was off.
+    var reachedHere: Set<String> = []
+
+    func contains(_ address: String) -> Bool {
+        guard !address.isEmpty else { return false }
+        return address == publishedOrigin || address == ownOrigin || reachedHere.contains(address)
+    }
+
+    /// The rows listed beside this Mac's own: every other machine, in directory order.
+    func others(_ rows: [RecentWorkspace]) -> [RecentWorkspace] {
+        WorkspaceDirectoryOrder.sorted(rows.filter { !contains($0.address) })
+    }
+
+    /// One probe's evidence. A reply without a remote address (a proxy, a failure) keeps the earlier answer.
+    mutating func observe(_ origin: String, remoteAddress: String?, local: Set<String>) {
+        guard let remoteAddress else { return }
+        if local.contains(Self.normalized(remoteAddress)) {
+            reachedHere.insert(origin)
+        } else {
+            reachedHere.remove(origin)
+        }
+    }
+
+    static func normalized(_ address: String) -> String {
+        String(address.prefix { $0 != "%" }).lowercased()
+    }
+
+    /// This Mac's interface addresses. Loopback and link-local are left out: a tunnel on loopback can lead anywhere.
+    static func interfaceAddresses() -> Set<String> {
+        var first: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&first) == 0 else { return [] }
+        defer { freeifaddrs(first) }
+        var addresses: Set<String> = []
+        for entry in sequence(first: first, next: { $0?.pointee.ifa_next }) {
+            guard let interface = entry?.pointee, let address = interface.ifa_addr,
+                  interface.ifa_flags & UInt32(IFF_LOOPBACK) == 0,
+                  [AF_INET, AF_INET6].contains(Int32(address.pointee.sa_family)) else { continue }
+            var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            guard getnameinfo(address, socklen_t(address.pointee.sa_len), &host, socklen_t(host.count),
+                              nil, 0, NI_NUMERICHOST) == 0 else { continue }
+            let value = normalized(String(decoding: host.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self))
+            if !value.hasPrefix("fe80:") && !value.hasPrefix("169.254.") { addresses.insert(value) }
+        }
+        return addresses
+    }
+}
+
+/// What a path update asks of the directory. The system reports the path again and again without a change, so only a
+/// change probes again, and only a lost network drops what was seen: rows keep their words while probes are in flight.
+struct WorkspaceNetworkPath {
+    private var seen: (available: Bool?, interfaces: [String])?
+
+    mutating func observe(available: Bool?, interfaces: [String]) -> (probeAgain: Bool, forgetResults: Bool) {
+        let previous = seen
+        seen = (available, interfaces)
+        guard let previous else { return (true, available == false) }
+        let changed = previous.available != available || previous.interfaces != interfaces
+        return (changed, previous.available != available && available == false)
+    }
+}
+
+/// One listed row as drawn, identified by its address, so a refresh updates it in place.
+struct WorkspaceDirectoryEntry: Identifiable, Equatable {
+    let workspace: RecentWorkspace
+    let state: WorkspaceRowState
+    let version: String?
+    /// Set for a recorded version, nil for a live read.
+    let versionNote: String?
+    let address: String?
+    var id: String { workspace.address }
+
+    static func == (a: Self, b: Self) -> Bool {
+        a.id == b.id && a.workspace.name == b.workspace.name && a.state == b.state && a.version == b.version
+            && a.versionNote == b.versionNote && a.address == b.address
+    }
+
+    /// `session` answers for the workspace you are in or connecting to; every other row follows the live probes.
+    static func list(_ rows: [RecentWorkspace], ledger: WorkspaceReachabilityLedger, network: Bool?,
+                     recorded: [String: WorkspaceVersionObservation], taken: String? = nil, now: Date,
+                     needsSignIn: (RecentWorkspace, URL) -> Bool,
+                     session: (URL) -> WorkspaceRowState?) -> [Self] {
+        let addresses = RecentWorkspace.disambiguatingAddresses(for: rows, probes: ledger.freshResults(now: now),
+                                                                taken: taken)
+        return rows.compactMap { item in
+            guard let origin = Endpoint(item.address)?.origin else { return nil }
+            let live = ledger.liveVersion(origin, now: now)
+            let seen = recorded[item.address]
+            return Self(workspace: item,
+                        state: session(origin) ?? WorkspaceRowStatus.state(
+                            network: network, fresh: ledger.fresh(origin, now: now),
+                            needsSignIn: needsSignIn(item, origin)),
+                        version: live ?? seen?.version,
+                        versionNote: live == nil ? seen.map { WorkspaceVersionLabel.note($0, now: now) } : nil,
+                        address: addresses[item.address])
+        }
+    }
+}
+
 /// Live reachability per workspace. A result counts only while it is younger than `freshness`; an iCloud record,
 /// a saved workspace or an old success never reads as Online.
 struct WorkspaceReachabilityLedger {
     static let freshness: TimeInterval = 30
     static let interval: TimeInterval = 15
+    /// How long a result stays shown while the probe that replaces it is still in flight.
+    static let heldWhileProbing: TimeInterval = 60
 
     struct Entry {
         let probe: WorkspaceHostProbe
@@ -513,15 +702,14 @@ struct WorkspaceReachabilityLedger {
     }
 
     func fresh(_ origin: URL, now: Date) -> WorkspaceHostProbe? {
-        guard let entry = entries[origin], now.timeIntervalSince(entry.at) <= Self.freshness,
-              entry.at <= now.addingTimeInterval(1) else { return nil }
+        guard let entry = entries[origin], entry.at <= now.addingTimeInterval(1),
+              now.timeIntervalSince(entry.at) <= (probing.contains(origin) ? Self.heldWhileProbing : Self.freshness)
+        else { return nil }
         return entry.probe
     }
 
     func freshResults(now: Date) -> [URL: WorkspaceHostProbe] {
-        entries.compactMapValues { entry in
-            now.timeIntervalSince(entry.at) <= Self.freshness ? entry.probe : nil
-        }
+        entries.keys.reduce(into: [:]) { results, origin in results[origin] = fresh(origin, now: now) }
     }
 
     func isReachable(_ origin: URL, now: Date) -> Bool {
@@ -566,27 +754,86 @@ struct WorkspaceReachabilityLedger {
     }
 }
 
-/// The status line of a directory row: live reachability first, then the one problem to act on.
+/// The state of a directory row: the session of the workspace you are in, or live reachability and the one problem
+/// to act on. A host that answered never reads as "Not reachable".
 enum WorkspaceRowStatus {
-    static func text(network: Bool?, fresh: WorkspaceHostProbe?, probing: Bool, needsSignIn: Bool) -> String {
-        if network == false { return "No network on this device" }
-        guard let fresh else { return probing || network == true ? "Checking…" : "Unknown" }
-        if fresh.reachability == .online && fresh.issue == nil {
-            return needsSignIn ? "Online · Sign in" : "Online"
-        }
-        return ["Not reachable", fresh.issue.flatMap(problem)].compactMap { $0 }.joined(separator: " · ")
+    static func state(network: Bool?, fresh: WorkspaceHostProbe?, needsSignIn: Bool) -> WorkspaceRowState {
+        if network == false { return .noNetwork }
+        guard let fresh else { return .checking }
+        if fresh.reachability == .online && fresh.issue == nil { return needsSignIn ? .onlineSignIn : .online }
+        return fresh.issue.map(problem) ?? .notReachable
     }
 
-    /// A short instruction for the problem; reachability itself is already in the first part.
-    static func problem(_ issue: WorkspaceProblem) -> String? {
+    static func text(network: Bool?, fresh: WorkspaceHostProbe?, needsSignIn: Bool) -> String {
+        state(network: network, fresh: fresh, needsSignIn: needsSignIn).text
+    }
+
+    static func problem(_ issue: WorkspaceProblem) -> WorkspaceRowState {
         switch issue {
-        case .offline, .unavailable, .slow, .interrupted: nil
-        case .serviceUnavailable: "Service unavailable"
-        case .signIn: "Sign in"
-        case .denied: "Access denied"
-        case .wrongAddress: "Check the address"
-        case .insecure: "Certificate problem"
+        case .offline: .noNetwork
+        case .unavailable, .slow, .interrupted: .notReachable
+        case .serviceUnavailable: .serviceUnavailable
+        case .signIn: .onlineSignIn
+        case .denied: .accessDenied
+        case .wrongAddress: .checkAddress
+        case .insecure: .certificateProblem
         }
+    }
+
+    /// The selected workspace. A blocked session (sign-in, access denied, wrong address, certificate) is shown like
+    /// any other row: no checkmark, no tint, no disconnect.
+    static func selected(recovery: WorkspaceRemoteRecovery?, loadFailure: WorkspaceProblem?, confirmed: Bool,
+                         network: Bool?) -> WorkspaceRowState {
+        if let blocked = recovery?.issue ?? loadFailure, blocked.blocksSession { return problem(blocked) }
+        if let recovery {
+            if recovery.paused { return .paused }
+            return network == false ? .waitingForNetwork : .reconnecting
+        }
+        if confirmed { return .connected }
+        if loadFailure?.canReconnectAutomatically == true { return network == false ? .waitingForNetwork : .reconnecting }
+        return .connecting
+    }
+}
+
+/// Removing a workspace from the directory. An iCloud entry leaves every device: its synchronizable Keychain item is
+/// deleted, and its device token is revoked when the host can be reached. A failed delete keeps the row.
+enum WorkspaceRemoval {
+    enum Outcome: Equatable {
+        case removed(revoke: String?)
+        case keychainFailed
+    }
+
+    static func message(name: String, iCloud: Bool) -> String {
+        iCloud ? "Remove " + name + " from all your devices? It comes back if that Mac is still sharing its sign-in."
+            : "Remove " + name + " from this device?"
+    }
+
+    static let keychainFailure = "Couldn’t remove the workspace from iCloud Keychain. It stays in the list; try again."
+
+    /// The device token is always revoked, fire and forget: an unreachable host simply does not answer.
+    static func removeSynced(address: String, token: (String) -> String?, delete: (String) -> Bool) -> Outcome {
+        let issued = token(address)
+        guard delete(address) else { return .keychainFailed }
+        return .removed(revoke: issued?.hasPrefix("hzd_") == true ? issued : nil)
+    }
+
+    /// A Mac that shares its own sign-in would only rotate the token and the row would return: there the iCloud
+    /// sync switch is the way, not Remove.
+    static func removable(address: String, publishedOrigin: String?, syncOn: Bool) -> Bool {
+        !(syncOn && publishedOrigin == address)
+    }
+}
+
+/// The pause button of the workspace you are in. Resuming a recovery whose workspace was never confirmed (its first
+/// load failed) has no verified page to watch, so it loads the workspace again instead.
+enum WorkspaceRecoveryToggle {
+    enum Step: Equatable { case none, startPaused, pause, resume, reload }
+
+    static func step(recovery: WorkspaceRemoteRecovery?, loadFailure: WorkspaceProblem?, confirmed: Bool) -> Step {
+        guard let recovery else { return loadFailure?.canReconnectAutomatically == true ? .startPaused : .none }
+        guard recovery.issue.canReconnectAutomatically else { return .none }
+        if !recovery.paused { return .pause }
+        return confirmed ? .resume : .reload
     }
 }
 
@@ -658,5 +905,64 @@ enum WorkspaceSiteData {
         }
         let kept = others.filter { $0.lowercased() != host.lowercased() }
         return Set(records.filter { name in covers(name, host) && !kept.contains { covers(name, $0) } })
+    }
+}
+
+/// One origin's own web storage. Shared WebKit records stay when a sibling workspace is listed, so the removed
+/// workspace's tokens are cleared from inside an empty page of its exact origin; nothing is requested from it.
+@MainActor enum WorkspaceOriginStorage {
+    static func clear(_ origin: URL, in store: WKWebsiteDataStore = .default()) async {
+        let view = await page(origin, in: store)
+        // The tokens go first; caches, workers and databases are best effort where WebKit offers them.
+        _ = try? await view.callAsyncJavaScript("""
+            localStorage.clear(); sessionStorage.clear();
+            try { for (const key of await caches.keys()) await caches.delete(key); } catch {}
+            try { for (const worker of await navigator.serviceWorker.getRegistrations()) await worker.unregister(); } catch {}
+            try { for (const db of await indexedDB.databases()) indexedDB.deleteDatabase(db.name); } catch {}
+            """, contentWorld: .defaultClient)
+    }
+
+    /// An empty local document at `origin`, ready for scripts.
+    static func page(_ origin: URL, in store: WKWebsiteDataStore) async -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = store
+        let view = WKWebView(frame: .zero, configuration: configuration)
+        let loading = Loading(origin: origin)
+        view.navigationDelegate = loading
+        await withCheckedContinuation { done in
+            loading.done = done
+            view.loadSimulatedRequest(URLRequest(url: origin), responseHTML: "<!doctype html>")
+        }
+        return view
+    }
+
+    /// The page holds this workspace's storage, so it never goes anywhere else.
+    static func allows(_ url: URL?, within origin: URL) -> Bool {
+        guard let url else { return false }
+        return url.scheme?.lowercased() == origin.scheme?.lowercased()
+            && url.host?.lowercased() == origin.host?.lowercased() && url.port == origin.port
+    }
+
+    private final class Loading: NSObject, WKNavigationDelegate {
+        private let origin: URL
+        var done: CheckedContinuation<Void, Never>?
+
+        init(origin: URL) { self.origin = origin }
+
+        func webView(_ webView: WKWebView,
+                     decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
+            WorkspaceOriginStorage.allows(navigationAction.request.url, within: origin) ? .allow : .cancel
+        }
+
+        private func finish() {
+            done?.resume()
+            done = nil
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { finish() }
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { finish() }
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
+                     withError error: Error) { finish() }
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { finish() }
     }
 }

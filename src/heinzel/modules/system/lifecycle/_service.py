@@ -8,15 +8,17 @@ __lazy_modules__ = [
     "heinzel.modules.system.lifecycle._profile",
     "heinzel.modules.system.lifecycle._recovery_launcher",
     "heinzel.modules.system.lifecycle._user_web",
+    "heinzel.modules.system.lifecycle._uv_hint",
+    "heinzel.modules.system.lifecycle._web_port",
+    "heinzel.modules.system.lifecycle._web_refresh",
+    "heinzel.modules.system.lifecycle._web_removal",
 ]
 
 import json
 import os
-import plistlib
 import re
 import secrets
 import shutil
-import socket
 import stat
 import subprocess
 import sys
@@ -46,11 +48,13 @@ from heinzel.kernel import (
     private_socket_directory,
     private_write,
 )
+from heinzel.kernel._lifecycle_repair import RepairFinding
 from heinzel.kernel._private_control import LIMIT as PRIVATE_CONTROL_LIMIT
 from heinzel.kernel.install._tool_uninstall import owned_file, remove_owned_file
 from heinzel.kernel.install._uv_locate import find_uv
 from heinzel.modules.system.lifecycle import _adapter_launchd as launchd
 from heinzel.modules.system.lifecycle import _adapter_systemd as systemd
+from heinzel.modules.system.lifecycle import _web_support as support
 from heinzel.modules.system.lifecycle._adapter_launchd import LaunchdWebCommands
 from heinzel.modules.system.lifecycle._adapter_systemd import SystemdWebCommands
 from heinzel.modules.system.lifecycle._launcher_transition import Action, LauncherTransition
@@ -61,6 +65,7 @@ from heinzel.modules.system.lifecycle._profile import (
 )
 from heinzel.modules.system.lifecycle._recovery_launcher import interpreter_matches, recover_config
 from heinzel.modules.system.lifecycle._user_web import user_web_service
+from heinzel.modules.system.lifecycle._uv_hint import removal_uv_hint
 from heinzel.modules.system.lifecycle._web_models import (
     UpdateSchedule,
     WebChange,
@@ -70,7 +75,10 @@ from heinzel.modules.system.lifecycle._web_models import (
     parse_web_facts,
     schedule_of,
 )
+from heinzel.modules.system.lifecycle._web_port import wait_for_port
+from heinzel.modules.system.lifecycle._web_refresh import refresh_after_update
 from heinzel.modules.system.lifecycle._web_registration import MAX_PORT, WEB_SERVICE_LABEL, WebRegistration
+from heinzel.modules.system.lifecycle._web_removal import remove_owned_integration
 from heinzel.ports import ServiceManager
 
 LABEL = WEB_SERVICE_LABEL
@@ -123,12 +131,15 @@ class WebService(WebRegistration):
         sleep: Callable[[float], None] = SYSTEM_CLOCK.sleep,
         repair: Callable[[], bool] | None = None,
         recovery: tuple[str, str] | None = None,
+        spawn: Callable[[Sequence[str]], None] | None = None,
+        explain: Callable[[], str | None] | None = None,
     ) -> None:
         """Keep the stable shim path unresolved, because uv replaces its destination during updates.
 
         `repair` removes a continuity marker an unfinished change left once the tool matches its record again
         (`Installation.clear_stale_startup_pending`), so a restart isn't refused for it.
         """
+        self._spawn = spawn or support.spawn_detached
         self.repair = repair
         self.recovery = recovery
         self.directory = state / "ui"
@@ -144,7 +155,7 @@ class WebService(WebRegistration):
         self._manager_port = manager
         self.which = which
         self.uid = os.getuid() if uid is None else uid
-        self.verify = verify
+        self.verify, self.explain = verify, explain or getattr(verify, "explain", None)
         self.launcher = self.directory / "launch.sh"
         self.marker = self.directory / "service.json"
         self.runtime = self.directory / "runtime.json"
@@ -165,20 +176,8 @@ class WebService(WebRegistration):
 
     @staticmethod
     def removal_uv_hint(state: Path) -> Path:
-        """Read only the historical launcher's uv spelling; removal never executes or resolves this path.
-
-        Raises:
-            HeinzelError: If an existing integration has no bounded absolute historical spelling.
-        """
-        try:
-            record = TypeAdapter(dict[str, JsonValue]).validate_json(private_read(state / "ui/service.json"))
-        except FileNotFoundError:
-            return Path("/usr/bin/uv")  # No record: only absent-integration inspection uses this inert value.
-        value = record.get("uv")
-        if not isinstance(value, str) or not Path(value).is_absolute() or len(value) > 4 * 1024 or "\x00" in value:
-            msg = "The recorded web installation identity changed; it was left untouched."
-            raise HeinzelError(msg)
-        return Path(value)
+        """The historical launcher's uv spelling for removal; see `_uv_hint.removal_uv_hint`."""
+        return removal_uv_hint(state)
 
     def _commands(self) -> "LaunchdWebCommands | SystemdWebCommands":
         """The platform's argument vectors for the web job; the manager is looked up on every call.
@@ -195,8 +194,11 @@ class WebService(WebRegistration):
             return LaunchdWebCommands(executable, self.uid, LABEL)
         return SystemdWebCommands(executable, UNIT)
 
-    def historical_record(self, record: dict[str, JsonValue] | None) -> bool:
-        """Recognized historical authority remains distinct from a current operational launcher."""
+    def historical_record(self, record: dict[str, JsonValue] | None, /, *, content: bool = True) -> bool:
+        """A valid record whose launcher lacks this installation's recovery binding needs the launcher transition.
+
+        With `content=False` a unit that is only superseded (0.9.73 and earlier) does not count.
+        """
         if record is None:
             return False
         profile = validated_profile(
@@ -204,7 +206,7 @@ class WebService(WebRegistration):
         )
         recovery = recover_config(str(record["launcher"]))
         return profile is not None and (
-            record["uv"] != str(self.uv)
+            (content and self.outdated_content(record))
             or (recovery is None and self.recovery is not None)
             or (
                 recovery is not None
@@ -212,8 +214,6 @@ class WebService(WebRegistration):
                 and recovery != self.recovery
                 and not interpreter_matches(recovery, self.prefix)
             )
-            or record["launcher"]
-            != self._launch_content(int(str(record["port"])), str(record["generation"]), profile, recovery=recovery)
         )
 
     def compatibility_gate(self) -> Path:
@@ -266,47 +266,11 @@ class WebService(WebRegistration):
                 msg = "The web service label exists but its loaded identity is unknown."
                 raise HeinzelError(msg)
             return False, None
-        if record is None:
-            msg = "An unowned web service is loaded; it was left unchanged."
-            raise HeinzelError(msg)
-        paths = re.findall(r"(?m)^\s*path = (.+)$", result.stdout)
-        expected = plistlib.loads(str(record["content"]).encode())["ProgramArguments"]
-        programs = re.findall(r"(?m)^\s*program = (.+)$", result.stdout)
-        match = re.search(r"(?ms)^\s*arguments = \{\n(.*?)^\s*\}", result.stdout)
-        arguments = [line.strip() for line in match[1].splitlines()] if match else []
-        if paths != [str(self.unit)] or programs != ["/bin/sh"] or arguments != expected:
-            msg = "The loaded web job differs from its owned integration; it was left unchanged."
-            raise HeinzelError(msg)
-        pids = re.findall(r"(?m)^\s*pid = ([1-9]\d*)$", result.stdout, flags=re.ASCII)
-        return True, int(pids[0]) if len(pids) == 1 else None
+        return support.launchd_state(result.stdout, record, str(self.unit))
 
     def _manager_linux(self, record: dict[str, JsonValue] | None) -> tuple[bool, int | None]:
         result = self.runner(self._commands().inspect())
-        if result.returncode != 0:
-            msg = "The web service manager could not be inspected."
-            raise HeinzelError(msg)
-        values = {
-            key: value for line in result.stdout.splitlines() if "=" in line for key, value in [line.split("=", 1)]
-        }
-        if values.get("LoadState") == "not-found":
-            return False, None
-        if (
-            record is None
-            or values.get("LoadState") != "loaded"
-            or values.get("FragmentPath") != str(self.unit)
-            or values.get("DropInPaths") != ""
-        ):
-            msg = "The loaded web service is unowned or has overrides; it was left unchanged."
-            raise HeinzelError(msg)
-        # ExecStart's machine property includes argv[]; compare its complete fixed vector, not an executable substring.
-        expected = f"/bin/sh {self.launcher}"
-        starts = values.get("ExecStart", "")
-        prefix = f"{{ path=/bin/sh ; argv[]={expected} ; ignore_errors=no ;"
-        if not starts.startswith(prefix) or starts.count("argv[]=") != 1:
-            msg = "The loaded web command differs from its owned integration; it was left unchanged."
-            raise HeinzelError(msg)
-        pid = values.get("MainPID", "")
-        return True, int(pid) if pid.isdigit() and int(pid) > 0 else None
+        return support.systemd_state(result.returncode, result.stdout, record, str(self.unit), str(self.launcher))
 
     def _control(self, record: dict[str, JsonValue], pid: int, command: str) -> dict[str, JsonValue]:
         content = private_read(self.runtime)
@@ -339,24 +303,29 @@ class WebService(WebRegistration):
     def status(self) -> WebStatus:
         """Inspect exact unit ownership and the running server through its private control channel."""
         record = self._record()
+        transition = LauncherTransition(self.directory, self.prefix, self.executable)
         try:
             loaded, pid = self._manager(record)
         except (OSError, HeinzelError, subprocess.SubprocessError):
+            # Half way through a launcher change the manager's definition and the record differ by design.
+            pending = os.path.lexists(transition.path)
             return WebStatus(
                 installed=record is not None,
                 loaded=False,
                 ready=False,
-                problem="Service ownership is unknown; no process was changed.",
+                problem=support.transition_problem(transition)
+                if pending
+                else "Service ownership is unknown; no process was changed.",
             )
         result = WebStatus(installed=record is not None, loaded=loaded, ready=False, pid=pid)
         if record is not None:
             result.port = int(str(record["port"]))
-            if os.path.lexists(LauncherTransition(self.directory, self.prefix, self.executable).path):
-                result.problem = "The web launcher transition requires its original install or uninstall command."
-                return result
-            if self.historical_record(record):
-                result.problem = "The owned web launcher needs migration. Run `hz ui install` with its recorded port."
-                return result
+        if os.path.lexists(transition.path):
+            result.problem = support.transition_problem(transition)
+            return result
+        if record is not None and self.historical_record(record):
+            result.problem = f"The owned web launcher needs migration. Run `hz ui install --port {result.port}`."
+            return result
         if record is None or pid is None:
             if installation_mutation_pending(self.prefix, self.directory.parent):
                 result.problem = (
@@ -372,7 +341,7 @@ class WebService(WebRegistration):
                 return result
             result.ready, result.instance, result.version = True, str(live["instance"]), str(live["version"])
         except (OSError, ValueError, HeinzelError):
-            result.problem = "The owned job has not reported a matching ready web server."
+            result.problem = support.UNANSWERED
         return result
 
     def web_facts(self) -> tuple[int, frozenset[str]] | None:
@@ -516,9 +485,9 @@ class WebService(WebRegistration):
     def _prepare_transition(
         self, action: Action, port: int | None, retiring_instance: str | None, locks: MaintenanceLocks
     ) -> LauncherTransition:
-        if not self.verify() or not self.executable.is_file():
-            msg = "Verify the selected standard Heinzel SDK before changing its historical web launcher."
-            raise HeinzelError(msg)
+        support.require_verified(
+            self, "Verify the selected standard Heinzel SDK before changing its historical web launcher"
+        )
         transition = LauncherTransition(self.directory, self.prefix, self.executable, locks)
         if os.path.lexists(transition.path):
             value = transition.load()
@@ -538,7 +507,7 @@ class WebService(WebRegistration):
             self._manager(old)
             new = None
             if action == "migrate":
-                new = old | {"generation": secrets.token_hex(16), "uv": str(self.uv)}
+                new = old | {"generation": secrets.token_hex(16), "uv": str(self.uv), "content": self._content()}
                 new["launcher"] = self._launch_content(
                     int(str(old["port"])), str(new["generation"]), profile, recovery=self.recovery
                 )
@@ -567,8 +536,8 @@ class WebService(WebRegistration):
                 f"hz ui install --port {transition.record.old['port']}" if action == "migrate" else "hz ui uninstall"
             )
             msg = (
-                "The web launcher transition is incomplete; its exact recovery fences and user data were kept. "
-                f"Retry `{command}`."
+                f"The web launcher transition is incomplete ({support.cause(error)}); its exact recovery fences and "
+                f"user data were kept. Retry `{command}`."
             )
             raise HeinzelError(msg) from error
         return WebChange(changed=True, status=self.status())
@@ -629,30 +598,27 @@ class WebService(WebRegistration):
         loaded, _ = self._manager(new)
         if transition.record.phase != "loaded" or not loaded:
             self._stop_owned(new, fence=transition.require_gates)
-            self._prepare_install(int(str(new["port"])))
+            self._prepare_install(int(str(new["port"])), release=True)
             commands = self._commands().load(str(self.unit))
             for command in commands:
                 transition.require_gates()
-                if self.runner(command).returncode:
-                    msg = "The canonical web launcher could not be loaded; retry its explicit migration command."
+                if (result := self.runner(command)).returncode:
+                    msg = f"The canonical web launcher could not be loaded ({support.manager_reason(result)})."
                     raise HeinzelError(msg)
             if not self._manager(new)[0]:
                 msg = "The manager did not confirm the canonical launcher; its recovery fence remains."
                 raise HeinzelError(msg)
             transition.phase("loaded")
 
-    def _prepare_install(self, port: int) -> None:
-        if not self.verify() or not self.executable.is_file():
-            msg = "Install and verify the persistent uv tool app before enabling its web service."
-            raise HeinzelError(msg)
+    def _prepare_install(self, port: int, *, release: bool = False) -> None:
+        support.require_verified(self, "Install and verify the persistent uv tool app before enabling its web service")
         if self.platform == "darwin":
             asked_session, asked_owner = cast("LaunchdWebCommands", self._commands()).session()
             session, owner = self.runner(asked_session), self.runner(asked_owner)
             if session.returncode or session.stdout.strip() != "Aqua" or owner.stdout.strip() != str(self.uid):
                 msg = "Install web availability from your own logged-in desktop session."
                 raise HeinzelError(msg)
-        with socket.socket() as listener:
-            listener.bind(("127.0.0.1", port))
+        wait_for_port(port, release=release, clock=self._clock, sleep=self._sleep)
         private_directory(self.directory)
         self.unit.parent.mkdir(parents=True, exist_ok=True)
         # Unit parents are shared configuration, but every physical component must be owned and non-writable by others.
@@ -733,8 +699,32 @@ class WebService(WebRegistration):
                 raise HeinzelError(msg)
         return url
 
+    def recover_transition(self) -> WebChange | None:
+        """Finish a launcher migration or removal a sleep, shutdown or crash interrupted; None when none is pending.
+
+        It is the change's own command (`hz ui install --port` with the recorded port, or `hz ui uninstall`) under
+        the same locks and journal validation; nothing is guessed. A removal only removes what the person asked to.
+
+        Raises:
+            HeinzelError: If the journal does not validate or the change can't finish, naming what finishes it.
+        """
+        if not os.path.lexists(LauncherTransition(self.directory, self.prefix, self.executable).path):
+            return None
+        with MaintenanceLocks((host_maintenance_lock(self.prefix), self.directory / "lifecycle.lock")) as locks:
+            transition = LauncherTransition(self.directory, self.prefix, self.executable, locks)
+            if not os.path.lexists(transition.path):
+                return None  # another process finished it while this one waited for the locks
+            try:
+                pending = transition.load()
+            except (ValueError, HeinzelError) as error:
+                raise HeinzelError(support.transition_problem(transition)) from error
+            if pending.kind == "web-launcher-migrate":
+                return self._transition("migrate", locks=locks, port=int(str(pending.old["port"])))
+            return self._transition("retire", locks=locks)
+
     def _prepare_attachment(self, port: int) -> None:
-        """Install a missing service or migrate the matching launcher to support recovery."""
+        """Finish an interrupted launcher transition, install a missing service or migrate an outdated launcher."""
+        self.recover_transition()
         try:
             self.marker.lstat()
         except FileNotFoundError:
@@ -743,7 +733,9 @@ class WebService(WebRegistration):
         if self.recovery is None or not interpreter_matches(self.recovery, self.prefix):
             return
         transition = LauncherTransition(self.directory, self.prefix, self.executable)
-        if not os.path.lexists(transition.path) and self._pre_recovery_port(self._record()) is None:
+        record = self._record()
+        outdated = record is not None and self.outdated_content(record)
+        if not os.path.lexists(transition.path) and not outdated and self._pre_recovery_port(record) is None:
             return
         with MaintenanceLocks(transition.lock_paths) as locks:
             transition = LauncherTransition(self.directory, self.prefix, self.executable, locks)
@@ -753,7 +745,10 @@ class WebService(WebRegistration):
 
     def _attachment_migration_port(self, transition: LauncherTransition) -> int | None:
         if not os.path.lexists(transition.path):
-            return self._pre_recovery_port(self._record())
+            record = self._record()
+            if record is not None and self.outdated_content(record):
+                return int(str(record["port"]))
+            return self._pre_recovery_port(record)
         pending = transition.load()
         if (
             pending.kind == "web-launcher-migrate"
@@ -786,8 +781,7 @@ class WebService(WebRegistration):
             if observed.loaded or observed.ready:
                 return
             # The manager's own words, e.g. a Linux login without a `systemd --user` session, not a readiness timeout.
-            detail = (result.stderr or result.stdout).strip().splitlines()
-            reason = detail[-1][:300] if detail else f"exit {result.returncode}"
+            reason = support.manager_reason(result)
             msg = f"The service manager could not start the web service ({reason}). Inspect `hz ui status`."
             raise HeinzelError(msg)
 
@@ -804,7 +798,8 @@ class WebService(WebRegistration):
                     prior = transition.load()
                     instance = prior.retiring_instance
                     if instance is None:
-                        msg = "Complete the pending launcher operation with its original install or uninstall command."
+                        command = support.transition_command(prior.kind, prior.old)
+                        msg = f"A web launcher change stopped half way. Run `{command}` to finish it."
                         raise HeinzelError(msg)
                 else:
                     record = self._record()
@@ -911,46 +906,40 @@ class WebService(WebRegistration):
         afterwards, so it is reported, never restarted.
         Never raises: ownership, readiness and restart problems are outcomes.
         """
-        before = self.status()
-        if not before.installed:
-            return HeadRefresh(head="web", status="not-installed")
-        if before.ready and before.pid == os.getpid():
-            return HeadRefresh(
-                head="web", status="self", version=before.version, detail="This web server restarts itself next."
-            )
-        try:
-            retiring = self.restart_job().retiring_instance
-        except (OSError, ValueError, HeinzelError, subprocess.SubprocessError) as exc:
-            return HeadRefresh(
-                head="web",
-                status="failed",
-                version=before.version,
-                detail=f"The web server couldn't restart ({exc}). Finish it with `hz ui restart`, then `hz ui status`.",
-            )
-        deadline = self._clock() + READY_SECONDS
-        while True:
-            now = self.status()
-            if now.ready and now.instance not in {None, retiring}:
-                if now.version == target:
-                    return HeadRefresh(
-                        head="web", status="verified", version=target, detail="The web server restarted into it."
-                    )
-                return HeadRefresh(
-                    head="web",
-                    status="failed",
-                    version=now.version,
-                    detail=f"The web server restarted but runs hz {now.version}, not {target}. Run `hz ui restart`.",
-                )
-            remaining = deadline - self._clock()
-            if remaining <= 0:
-                return HeadRefresh(
-                    head="web",
-                    status="pending",
-                    version=before.version,
-                    detail=f"No restarted web server reported ready within {READY_SECONDS:g} seconds. Check "
-                    "`hz ui status`; if it still shows the old version, run `hz ui restart`.",
-                )
-            self._sleep(min(READY_POLL_SECONDS, remaining))
+        wait = (READY_SECONDS, READY_POLL_SECONDS)
+        return refresh_after_update(self, target, wait=wait, clock=self._clock, sleep=self._sleep)
+
+    def migrate_from_job(self, generation: str) -> bool:
+        """The owned server of `generation` starts `hz ui install` of its historical launcher (`_self_migration`).
+
+        Raises:
+            HeinzelError: If the manager is unsupported.
+            OSError: If the command could not be started.
+        """
+        record = self._record()
+        transition = LauncherTransition(self.directory, self.prefix, self.executable)
+        if os.path.lexists(transition.path):
+            port = support.own_pending_migration(transition, generation)
+        elif (
+            record is None
+            or record["generation"] != generation
+            or not self.historical_record(record)
+            or installation_mutation_pending(self.prefix, self.directory.parent)
+        ):
+            port = None
+        else:
+            port = int(str(record["port"]))
+        if port is None:
+            return False
+        command = [str(self.executable), "ui", "install", "--port", str(port)]
+        self._spawn(self._commands().outside_job(command))
+        return True
+
+    def repair_finding(self) -> RepairFinding | None:
+        """`hz system doctor fix`: an unfinished launcher transition or a historical launcher, with its fix."""
+        return support.web_finding(
+            self._record(), self, LauncherTransition(self.directory, self.prefix, self.executable)
+        )
 
     @contextmanager
     def removal_guard(self, *, locks: MaintenanceLocks | None = None) -> Generator[WebRemoval]:
@@ -1017,7 +1006,7 @@ class WebService(WebRegistration):
         if record:
             self._stop_owned(record, fence=fence if token is not None else None)
 
-    def uninstall(self) -> WebChange:
+    def uninstall(self, *, progress: Progress | None = None) -> WebChange:
         """Remove exact owned integration under one exclusive lifecycle writer.
 
         Raises:
@@ -1027,7 +1016,7 @@ class WebService(WebRegistration):
             with MaintenanceLocks((host_maintenance_lock(self.prefix), self.directory / "lifecycle.lock")) as locks:
                 return self._transition("retire", locks=locks)
         with private_lock(self.directory / "lifecycle.lock"):
-            return self._uninstall()
+            return self._uninstall(progress=progress)
 
     def _integration_absent(self) -> bool:
         for path in (self.marker, self.unit, self.launcher):
@@ -1089,7 +1078,7 @@ class WebService(WebRegistration):
                 raise HeinzelError(msg)
             self._sleep(min(STOP_POLL_SECONDS, remaining))
 
-    def _uninstall(self) -> WebChange:
+    def _uninstall(self, *, progress: Progress | None = None) -> WebChange:
         """Unload only the exact owned OS service before removing its definition, preserving user data.
 
         Raises:
@@ -1101,13 +1090,8 @@ class WebService(WebRegistration):
         if record is None:
             msg = "The web service is unowned or changed; nothing was removed."
             raise HeinzelError(msg)
-        self._stop_owned(record)
-        self.unit.unlink()
-        self.launcher.unlink()
-        self.marker.unlink()
-        if self._reload_failed():
-            msg = "Web integration was removed but systemd reload failed; inspect your user manager."
-            raise HeinzelError(msg)
+        files = (self.unit, self.launcher, self.marker)
+        remove_owned_integration(progress, lambda: self._stop_owned(record), files, self._reload_failed)
         return WebChange(changed=True, status=self.status())
 
     def _stop_owned(self, record: dict[str, JsonValue], *, fence: Callable[[], None] | None = None) -> None:

@@ -226,7 +226,7 @@ def test_candidate_ci_builds_the_release_apps_before_any_smoke_test_runs_them():
     assert names[archive - 1] == "Build and verify unsigned native package"
     assert archive < names.index("macOS Electron native window smoke test")
     step = electron["steps"][archive]
-    assert step["if"] == "runner.os == 'macOS' && needs.changes.outputs.full_release == 'true'"
+    assert step["if"] == "runner.os == 'macOS' && needs.changes.outputs.full_matrix == 'true'"
     assert "make desktop-swift-package" in step["run"]
     upload = electron["steps"][archive + 1]
     assert upload["with"]["name"] == apps.DESKTOP

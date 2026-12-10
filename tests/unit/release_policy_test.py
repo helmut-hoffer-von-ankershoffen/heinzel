@@ -107,6 +107,7 @@ def test_manifest_has_exactly_the_keys_the_release_tooling_parses(manifest):
         "expected_jobs",
         "focused_job",
         "lanes",
+        "nonblocking_jobs",
         "not_ci",
         "policy",
         "quarantine",
@@ -158,6 +159,21 @@ def test_quarantine_jobs_come_from_the_recorder_and_stay_out_of_the_inventory(re
     names = {quarantine["idle"], quarantine["plan"], quarantine["registry"], *quarantine["runs"]}
     for split in manifest["expected_jobs"].values():
         assert not names & {*split["success"], *split["skipped"]}
+
+
+def test_nonblocking_jobs_are_the_browser_journey_only_the_quarantine_lane_has_its_own_section(manifest):
+    from scripts.release_candidate import BROWSER_JOURNEY
+
+    quarantine = manifest["quarantine"]
+    assert manifest["nonblocking_jobs"] == [BROWSER_JOURNEY]
+    # sm refuses a job named both here and in the quarantine section.
+    lane = {quarantine["registry"], quarantine["plan"], quarantine["idle"], *quarantine["runs"]}
+    assert not set(manifest["nonblocking_jobs"]) & lane
+    for split in manifest["expected_jobs"].values():
+        assert not set(manifest["nonblocking_jobs"]) & {*split["success"], *split["skipped"]}
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
+    assert jobs["browser-journey"]["name"] == BROWSER_JOURNEY
+    assert "browser-journey" not in jobs["ci-ok"]["needs"]
 
 
 def test_test_jobs_and_lanes_are_derived(release_policy, manifest):
@@ -255,7 +271,6 @@ def test_not_ci_is_globs_and_literal_exceptions(manifest, tmp_path):
     assert rule["except"] == sorted(set(rule["except"]))
     assert all(ci_paths.LITERAL.fullmatch(path) and (ROOT / path).is_file() for path in rule["except"])
     assert all(glob.strip() and not glob.startswith("/") and ".." not in glob.split("/") for glob in rule["match"])
-    assert "tests/unit/modules/daemon_legacy_retirement_test.py" in rule["except"]  # it sets pytest_plugins
     odd = "tests/unit/kernel/odd[1]_test.py"  # an exception must be a literal path, never a glob
     (tmp_path / odd).parent.mkdir(parents=True)
     (tmp_path / odd).write_text("pytest_plugins = ('x',)\n", encoding="utf-8")

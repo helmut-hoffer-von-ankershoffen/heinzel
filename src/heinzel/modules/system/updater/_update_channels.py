@@ -1,6 +1,7 @@
 """The update service's channels: stable, edge and main, and the hint that names the next release."""
 
 __lazy_modules__ = [
+    "heinzel.modules.system._github",
     "heinzel.modules.system._models",
     "heinzel.modules.system._service",
     "heinzel.modules.system.updater._update_rules",
@@ -15,6 +16,7 @@ from heinzel import HeinzelError, __version__
 from heinzel.kernel import (
     CorePin,
 )
+from heinzel.modules.system._github import RateLimitedError
 from heinzel.modules.system._models import UpdateResult
 from heinzel.modules.system._service import DEFAULT_REPOSITORY, RELEASE_TIMEOUT
 from heinzel.modules.system.updater._update_install import UpdateInstall
@@ -24,6 +26,7 @@ from heinzel.modules.system.updater._update_rules import (
     PLACEHOLDER_TAG,
     UpdateChannel,
     parse_version,
+    rate_limited_lookup,
 )
 
 
@@ -31,11 +34,18 @@ class UpdateChannels(UpdateInstall):
     """Moves the installation within or between the update channels."""
 
     def _asked_latest(self, current: str) -> str | None:
-        """Hz's newest release: the one an agreed plan asked, else asked now; None if it can't be asked."""
+        """Hz's newest release: the one an agreed plan asked, else asked now; None if it can't be asked.
+
+        A rate-limited lookup is remembered in `_lookup_failure`, so the update says so instead of only staying.
+        """
+        self._lookup_failure = None
         if (agreed := AGREED.get()).planned and agreed.core is not None:
             return agreed.core
         try:
             return self._latest(current)
+        except RateLimitedError as exc:
+            self._lookup_failure = rate_limited_lookup(exc.reset)
+            return None
         # Isolation boundary: whatever the package source raises, the plan says it couldn't be asked.
         except Exception:  # noqa: BLE001
             return None

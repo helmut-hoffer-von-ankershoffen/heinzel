@@ -247,11 +247,13 @@ def make(make_kernel, host, runner, dirs, tmp_path):
 
     def build(*, bindings: dict[str, str] | None = None, now: datetime = NOW, **workflow: object) -> HeinzelService:
         me, team = dirs
-        table = {"user_dir": str(me), "team_repository": str(team)} | dict(workflow.items())
+        checkout = workflow.pop("team_checkout", str(team))
+        table = {"user_dir": str(me)} | dict(workflow.items())
         capabilities = (
             {"agent_runner": "fake", "code_host": "host", "tracker": "host"} if bindings is None else OFF | bindings
         )
-        config = Config(files=(), data={"capabilities": capabilities, "heinzel": table})
+        joined = {} if checkout is None else {"team": {"checkout": checkout}}
+        config = Config(files=(), data={"capabilities": capabilities, "heinzel": table} | joined)
         kernel = make_kernel(builtins=True, fakes=adapters(host, runner), notes=notes(), config=config)
         settings = Config(files=(), data={}).settings(Settings, "hz")  # HZ_DATA_DIR: a temporary directory
         return HeinzelService(kernel, kernel.resolve(HeinzelSettings), settings, clock=lambda: now)
@@ -272,28 +274,17 @@ def test_contracts_are_found_in_the_team_repository_and_your_directory(make, dir
     service = make()
     assert [(c.qualified, c.valid) for c in service.contracts()] == [("team:ours", True), ("me:mine", True)]
     assert service.directories == {"team": team / "workflows", "me": me}
-    assert make(team_repository=None).directories == {"me": me}
+    assert make(team_checkout=None).directories == {"me": me}
 
 
-def test_the_team_checkout_comes_from_the_org_context_before_the_deprecated_setting(make_kernel, dirs, tmp_path):
+def test_the_removed_team_repository_setting_names_no_team(make_kernel, dirs):
     me, legacy = dirs
-    joined = tmp_path / "joined"
-    data = {"heinzel": {"user_dir": str(me), "team_repository": str(legacy)}, "team": {"checkout": str(joined)}}
+    data = {"heinzel": {"user_dir": str(me), "team_repository": str(legacy)}}
     kernel = make_kernel(builtins=True, config=Config(files=(), data=data))
     service = HeinzelService(
         kernel, kernel.resolve(HeinzelSettings), Config(files=(), data={}).settings(Settings, "hz")
     )
-    assert service.directories == {"team": joined / "workflows", "me": me}
-    fixes = {c.name: c.fix for c in service.health()}
-    assert fixes["heinzel team_repository"].startswith("hz system config unset heinzel.team_repository")
-
-
-def test_the_deprecated_team_repository_setting_is_reported_with_its_migration(make, dirs):
-    _, team = dirs
-    check = {c.name: c for c in make().health()}["heinzel team_repository"]
-    assert check.status is Status.DEGRADED
-    assert check.fix == f"hz team adopt {team}"
-    assert "heinzel team_repository" not in {c.name for c in make(team_repository=None).health()}
+    assert service.directories == {"me": me}
 
 
 def test_one_name_in_both_places_is_two_valid_contracts_that_need_their_prefix(make, dirs):
@@ -670,7 +661,7 @@ def test_the_packet_keeps_peoples_names_and_drops_their_emails():
     )
     minimised = service_module._without_emails([event, {"last": transcript}, "text", 3])
     assert minimised[0].organizer == Participant(name="Mira")
-    assert minimised[0].attendees == [Participant(name="Mira"), Participant(name="Jo")]
+    assert [(guest.name, guest.email) for guest in minimised[0].attendees] == [("Mira", None), ("Jo", None)]
     assert minimised[1]["last"].meeting.participants == [Participant(name="Mira")]
     assert minimised[1]["last"].segments[0].speaker == "Mira"
     assert minimised[2:] == ["text", 3]
@@ -984,7 +975,7 @@ def test_a_symlinked_or_file_directory_is_reported(make, dirs, tmp_path):
     a_file = tmp_path / "a-file"
     a_file.write_text("")
     messages = [
-        d.message for c in make(user_dir=str(a_file), team_repository=str(a_file)).contracts() for d in c.diagnostics
+        d.message for c in make(user_dir=str(a_file), team_checkout=str(a_file)).contracts() for d in c.diagnostics
     ]
     assert messages == [
         f"can't read the directory: the team repository {a_file} is a file",
@@ -1064,7 +1055,7 @@ def test_new_for_the_team_needs_a_repository_and_says_how_to_contribute(make, di
     with pytest.raises(
         HeinzelError, match=r"hz team join <url>, or record a checkout you have: hz team adopt /path/to/checkout"
     ):
-        make(team_repository=None).new("retro-agenda", team=True)
+        make(team_checkout=None).new("retro-agenda", team=True)
     result = make().new("retro-agenda", team=True)
     assert result.file == team / "workflows" / "retro-agenda.prose.md"
     assert result.namespace == "team"
@@ -1260,7 +1251,7 @@ def test_a_team_directory_behind_a_link_names_the_repository(make, dirs, tmp_pat
     (team / "workflows").rmdir()
     (team / "workflows").symlink_to(tmp_path)
     with pytest.raises(HeinzelError, match=f"hz team adopt {team.resolve()}"):
-        make(team_repository=str(link)).new("other", team=True)
+        make(team_checkout=str(link)).new("other", team=True)
 
 
 def test_an_alternative_adapter_is_named_in_the_step_not_the_command(make_kernel, dirs, host, runner):
@@ -1641,17 +1632,6 @@ def test_a_schedule_that_never_fires_has_no_next_run(make):
     service = make()
     assert service._next_run("0 0 30 2 *") is None
     assert service._next_run("not cron") is None
-
-
-def test_doctor_names_settings_still_under_the_old_name(make, monkeypatch):
-    service = make()
-    assert service.renamed_settings(Config(files=(), data={})) == []
-    monkeypatch.setenv("HZ_WORKFLOW__MAX_USD", "1")
-    (check,) = service.renamed_settings(Config(files=(), data={"workflow": {"retention_days": 30}}))
-    assert (check.name, check.status) == ("heinzel renamed settings", Status.DEGRADED)
-    assert "workflow.retention_days, HZ_WORKFLOW__MAX_USD" in check.detail
-    assert "hz system config unset workflow.retention_days" in check.fix
-    assert "rename HZ_WORKFLOW__MAX_USD to HZ_HEINZEL__MAX_USD" in check.fix
 
 
 def test_a_restore_brings_the_check_in_back_paused_and_only_its_resume_approval_runs_it(make):

@@ -39,12 +39,22 @@ export function doctorCards(report: SchemaHealthReport | undefined): TodayCard[]
   const failing = Object.entries(report.checks).flatMap(([module, checks]) =>
     checks.filter((check) => check.status !== "up").map((check) => `${module} ${check.name}`),
   );
+  // The card names the checks in their own words; the module ids stay in its identity and on the Doctor page.
+  const names = [
+    ...new Set(
+      Object.values(report.checks)
+        .flat()
+        .filter((check) => check.status !== "up")
+        // A prerequisite check is named "owner.module: binary"; the card keeps the binary only (f5cel).
+        .map((check) => check.name.replace(/^[a-z_]+(?:\.[a-z_]+)+: /, "")),
+    ),
+  ];
   return [
     {
       id: `doctor:${report.status}:${failing.join(",")}`,
       tone: report.status === "down" ? "bad" : "warn",
-      title: t("today.doctor", { count: failing.length }),
-      detail: failing.slice(0, 3).join(", ") + (failing.length > 3 ? "…" : ""),
+      title: failing.length === 1 ? t("today.doctor.one") : t("today.doctor.many", { count: failing.length }),
+      detail: names.slice(0, 3).join(", ") + (names.length > 3 ? "…" : ""),
       route: "/doctor",
     },
   ];

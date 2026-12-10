@@ -41,24 +41,17 @@ __all__ = [
 
 
 def register_ui_commands(ui: typer.Typer, kernel: "_head_view.HeadKernel", error: Console) -> None:
-    """Bind current commands and keep the published legacy flag vectors working."""
+    """Bind the web commands; bare `hz ui` shows its help, and the hidden foreground flags still serve."""
 
     @ui.callback(invoke_without_command=True, no_args_is_help=False, help=UI_HELP)
     def group(
         ctx: typer.Context,
         port: Annotated[int | None, typer.Option(hidden=True)] = None,
         browser: Annotated[bool, typer.Option("--browser/--no-browser", hidden=True)] = True,
-        supervised: Annotated[str | None, typer.Option(hidden=True)] = None,
     ) -> None:
-        # Published service launchers retain this exact legacy vector until explicitly reinstalled.
-        if supervised is not None:
-            if ctx.invoked_subcommand is not None or port is None or browser:
-                problem = "Use `hz ui serve` for foreground serving."
-                raise typer.BadParameter(problem)
-            error.print("The legacy foreground flags are deprecated; use `hz ui serve`.")
-            ui_command(kernel, error)(ctx, port=port, browser=False, supervised=supervised)
-        elif port is not None or getattr(ctx.get_parameter_source("browser"), "name", None) == "COMMANDLINE":
-            # Published updaters trial and exec the older foreground vector; socket handoff still validates in web.
+        # The published plugin tools' screenshot capture (heinzel-plugin-tools 0.4.2 and its main) starts the app with
+        # `hz ui --no-browser --port 0`; it keeps working until they start it with `hz ui serve`.
+        if port is not None or getattr(ctx.get_parameter_source("browser"), "name", None) == "COMMANDLINE":
             if ctx.invoked_subcommand is not None:
                 problem = "Use `hz ui serve` for foreground serving."
                 raise typer.BadParameter(problem)

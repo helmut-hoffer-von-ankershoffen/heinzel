@@ -65,6 +65,9 @@ struct WorkspaceView: WebRepresentable {
         // The player's Full screen button takes the artwork or video element itself full screen (myc3g).
         configuration.preferences.isElementFullscreenEnabled = true
         #if os(macOS)
+        // The page itself starts sound only on a click, or on start for what the person chose before (5325r): the
+        // restored soundscape and the system audio analyser must not wait for another click.
+        configuration.mediaTypesRequiringUserActionForPlayback = []
         configuration.applicationNameForUserAgent = [configuration.applicationNameForUserAgent, "HeinzelAlbum/1"].compactMap { $0 }.joined(separator: " ")
         #endif
         configuration.setURLSchemeHandler(ApprovedAlbumFilmHandler(origin: endpoint.origin), forURLScheme: "heinzel-album")
@@ -109,6 +112,9 @@ struct WorkspaceView: WebRepresentable {
             context.coordinator, contentWorld: .page, name: "heinzelWindow"
         )
         configuration.userContentController.addScriptMessageHandler(
+            context.coordinator, contentWorld: .page, name: "heinzelAttention"
+        )
+        configuration.userContentController.addScriptMessageHandler(
             context.coordinator, contentWorld: .defaultClient, name: "heinzelDrag"
         )
         configuration.userContentController.addUserScript(WKUserScript(
@@ -134,10 +140,8 @@ struct WorkspaceView: WebRepresentable {
         let chrome = "mobileWorkspace: true, albumRelease: true,"
         #endif
         #endif
-        configuration.userContentController.addUserScript(WKUserScript(
-            source: WorkspaceLegacyProfileMenu.script, injectionTime: .atDocumentEnd, forMainFrameOnly: true
-        ))
-        let pushMember = PushNotifications.enabledInBuild ? "push," : ""
+        // The bridge is there with the push keychain alone: the action key needs no push build (ADR 0181).
+        let pushMember = PushKeyStore.current != nil ? "push," : ""
         let connection = endpoint.origin.scheme == "https"
             ? "remoteWorkspace: true,"
             : "workspaceLinkStyle: '\(Endpoint.sharesHTTPSLinks ? "https" : "scheme")',"
@@ -181,7 +185,18 @@ struct WorkspaceView: WebRepresentable {
                 const browser = request => window.webkit.messageHandlers.heinzelBrowser.postMessage(request);
                 const notices = request => window.webkit.messageHandlers.heinzelNotices.postMessage(request);
                 const share = request => window.webkit.messageHandlers.heinzelShare.postMessage({ title: String(request?.title ?? ""), url: String(request?.url ?? "") });
-                const push = request => window.webkit.messageHandlers.heinzelNotices.postMessage({ action: "push-" + request.action });
+                const push = request => {
+                    // Whether the page registers with its paired device token: it says so itself (an action key's
+                    // registration), or it has no session token, which would come first (web/src/api/token.ts).
+                    // Only the fact crosses the bridge, never a token.
+                    let paired = false;
+                    try {
+                        paired = (request.paired === true || !sessionStorage.getItem("hz.token"))
+                            && !!localStorage.getItem("hz.device");
+                    } catch {}
+                    const share = typeof request.share === "boolean" ? { share: request.share } : {};
+                    return window.webkit.messageHandlers.heinzelNotices.postMessage({ action: "push-" + request.action, paired, ...share });
+                };
                 Object.defineProperty(window, "heinzelDesktop", {
                     value: Object.freeze({ clientFlavor: "native", clientOS: \(Self.javascriptString(Self.clientOS)), \(chrome) \(connection) workspaces, browser, notices, \(pushMember) album, share, workspaceAudio: false, \(appBuildMember) \(audioMember) })
                 });

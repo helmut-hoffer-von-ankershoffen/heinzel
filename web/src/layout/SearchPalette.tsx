@@ -18,7 +18,11 @@ function useEntries(): Entry[] {
   const playbooks = usePlaybooks();
   const expert = useExpert();
   return useMemo(() => {
-    const entries: Entry[] = [];
+    // Today and Doctor are screens the navigation reaches by the home button and the account menu, not as rows.
+    const entries: Entry[] = [
+      { label: t("nav.home"), hint: "", to: "/" },
+      { label: t("doctor.title"), hint: "", to: "/doctor" },
+    ];
     // The same screens the navigation lists: outside expert mode, the everyday ones (ADR 0041).
     for (const section of visibleSections(sections, expert.data)) {
       if (section.to) entries.push({ label: t(section.label), hint: "", to: section.to });

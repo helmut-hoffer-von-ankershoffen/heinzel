@@ -117,7 +117,6 @@ def _dispatch_check_in_slot(
     writer: SessionWriter,
     notifications: Notifications,
     request: _CheckInSlot,
-    events: list[SessionEvent],
 ) -> JsonValue | JobInactive:
     """Resolve one pending slot with a constant-size, crash-safe checkpoint.
 
@@ -134,7 +133,8 @@ def _dispatch_check_in_slot(
         msg = "The check-in journal moved behind its delivery checkpoint; repair it before continuing"
         raise HeinzelError(msg)
     if checkpoint.journal_seq < request.journal_seq:
-        checkpoint = _reconcile_legacy_check_in_checkpoint(writer, notifications, checkpoint, events, request)
+        checkpoint = checkpoint.model_copy(update={"journal_seq": request.journal_seq})
+        writer.replace_checkpoint("checkin-outbox", checkpoint.model_dump(mode="json"))
     if checkpoint.cleanup_key is not None:
         if not notifications.forget_completed({checkpoint.cleanup_key}):
             msg = "The completed check-in receipt could not be compacted; retry after repairing notifications"
@@ -191,29 +191,6 @@ def _dispatch_check_in_slot(
     checkpoint = checkpoint.model_copy(update={"cleanup_key": None})
     writer.replace_checkpoint("checkin-outbox", checkpoint.model_dump(mode="json"))
     return {"session_id": request.session_id, "slot": pending_slot.isoformat(), "notice": True}
-
-
-def _reconcile_legacy_check_in_checkpoint(
-    writer: SessionWriter,
-    notifications: Notifications,
-    checkpoint: "_CheckInCheckpoint",
-    events: list[SessionEvent],
-    request: _CheckInSlot,
-) -> "_CheckInCheckpoint":
-    updated, completed_notice_keys = _reconcile_legacy_check_in_events(
-        checkpoint,
-        [event for event in events if event.seq > checkpoint.journal_seq],
-        request.journal_seq,
-        request.schedule_revision,
-    )
-    # Completed legacy records are authoritative. Compact their notification receipts
-    # before advancing the checkpoint; if the following checkpoint write fails, the
-    # next attempt repeats this idempotent cleanup and replays no notification.
-    if completed_notice_keys and not notifications.forget_completed(set(completed_notice_keys)):
-        msg = "Legacy completed check-in receipts could not be compacted; repair notifications before continuing"
-        raise HeinzelError(msg)
-    writer.replace_checkpoint("checkin-outbox", updated.model_dump(mode="json"))
-    return updated
 
 
 def _reconcile_stale_check_in(
@@ -348,123 +325,6 @@ class _CheckInCheckpoint(BaseModel):
             msg = "receipt cleanup requires a completed slot and no pending intent"
             raise ValueError(msg)
         return self
-
-
-def _legacy_text(value: JsonValue) -> str:
-    """Read a required string from a legacy event without coercing malformed payloads.
-
-    Raises:
-        HeinzelError: If the field is not a string.
-    """
-    if not isinstance(value, str):
-        msg = "Legacy check-in delivery history has invalid field types; inspect it before continuing"
-        raise HeinzelError(msg)
-    return value
-
-
-def _parse_legacy_check_in(event: SessionEvent, revision: int) -> _CheckInIntent:
-    """Parse one prior durable intent; fail closed on an older ambiguous intent format.
-
-    Raises:
-        HeinzelError: If legacy delivery records are unsupported or malformed.
-    """
-    data = event.data
-    if event.key is None or type(data.get("dedup_version")) is not int or data.get("dedup_version") != 1:
-        msg = "Legacy check-in delivery history is ambiguous; inspect it before continuing"
-        raise HeinzelError(msg)
-    slot = data.get("slot")
-    contract_version = data.get("contract_version")
-    fields = {name: _legacy_text(data.get(name)) for name in ("notice_key", "title", "body", "route", "command")}
-    if not isinstance(slot, str) or type(contract_version) is not int:
-        msg = "Legacy check-in delivery history has invalid field types; inspect it before continuing"
-        raise HeinzelError(msg)
-    try:
-        return _CheckInIntent(
-            slot=datetime.fromisoformat(slot),
-            schedule_revision=revision,
-            contract_version=contract_version,
-            notice_key=fields["notice_key"],
-            title=fields["title"],
-            body=fields["body"],
-            route=fields["route"],
-            command=fields["command"],
-        )
-    except (TypeError, ValueError, ValidationError):
-        msg = "Legacy check-in delivery history is ambiguous; inspect it before continuing"
-        raise HeinzelError(msg) from None
-
-
-def _reconcile_legacy_check_in_events(
-    checkpoint: _CheckInCheckpoint,
-    events: list[SessionEvent],
-    journal_seq: int,
-    schedule_revision: int,
-) -> tuple[_CheckInCheckpoint, list[str]]:
-    """Fold old append-only delivery records into the bounded checkpoint before dispatch resumes.
-
-    This migration relies on the caller holding the same cooperative per-session control lock used by legacy
-    SessionStore writers. It cannot fence a process that appends without taking that lock.
-
-    Raises:
-        HeinzelError: If legacy delivery records are ambiguous or malformed.
-    """
-    intent_revisions = _legacy_intent_revisions(events, schedule_revision)
-    intents = {
-        event.key: _parse_legacy_check_in(event, intent_revisions[event.seq])
-        for event in events
-        if event.kind == "check-in.intent"
-    }
-    completed = {
-        event.key: event.data.get("notice_key")
-        for event in events
-        if event.kind == "check-in.recorded" and event.key is not None
-    }
-    if any(event.kind == "check-in.recorded" and event.key is None for event in events):
-        msg = "Legacy check-in completion has no identity; inspect it before continuing"
-        raise HeinzelError(msg)
-    if set(completed).difference(intents):
-        msg = "Legacy check-in completion has no matching intent; inspect it before continuing"
-        raise HeinzelError(msg)
-    if any(completed[key] != intents[key].notice_key for key in completed):
-        msg = "Legacy check-in completion does not match its intent; inspect it before continuing"
-        raise HeinzelError(msg)
-    unresolved = [(key, intent) for key, intent in intents.items() if key not in completed]
-    if len(unresolved) > 1:
-        msg = "Several legacy check-in intents need reconciliation; inspect them before continuing"
-        raise HeinzelError(msg)
-
-    result = checkpoint.model_copy(update={"journal_seq": journal_seq})
-    completed_notice_keys: list[str] = []
-    for key in completed:
-        intent = intents[key]
-        if result.pending is not None and result.pending.notice_key != intent.notice_key:
-            msg = "A legacy completion overlaps an unresolved check-in; inspect it before continuing"
-            raise HeinzelError(msg)
-        latest = max(filter(None, (result.last_completed, intent.slot)), default=intent.slot)
-        result = result.model_copy(update={"last_completed": latest, "pending": None, "cleanup_key": None})
-        completed_notice_keys.append(intent.notice_key)
-    if unresolved:
-        _key, intent = unresolved[0]
-        if result.pending is not None and result.pending.notice_key != intent.notice_key:
-            msg = "A legacy check-in intent overlaps the bounded outbox; inspect it before continuing"
-            raise HeinzelError(msg)
-        if result.last_completed is not None and intent.slot <= result.last_completed:
-            msg = "A legacy check-in intent predates its completion watermark; inspect it before continuing"
-            raise HeinzelError(msg)
-        result = result.model_copy(update={"pending": intent, "cleanup_key": None})
-    return _CheckInCheckpoint.model_validate(result.model_dump(mode="python")), completed_notice_keys
-
-
-def _legacy_intent_revisions(events: list[SessionEvent], current_revision: int) -> dict[int, int]:
-    """Recover each append-only intent's schedule revision from surrounding journal transitions."""
-    revisions: dict[int, int] = {}
-    revision = current_revision
-    for event in reversed(events):
-        if event.kind == "check-in.intent":
-            revisions[event.seq] = revision
-        if event.kind == "contract.proposed" or event.kind.startswith("schedule."):
-            revision -= 1
-    return revisions
 
 
 class _ScheduleState(BaseModel):
@@ -1766,7 +1626,6 @@ class SessionCrud(ApprovalIssuer):
                     journal_seq=events[-1].seq if events else 0,
                     active_since=active_since,
                 ),
-                events,
             )
 
     def _after(

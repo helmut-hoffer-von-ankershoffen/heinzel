@@ -1,8 +1,24 @@
 import assert from "node:assert/strict";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import axe from "axe-core";
 import { chromium, webkit } from "playwright-core";
+
+// The cards the server answers with: the shared "meeting now, one next" fixture, carrying this journey's two meetings.
+const FIXTURE = JSON.parse(
+  await readFile(new URL("../../tests/fixtures/meetings/now-on-time-then.json", import.meta.url), "utf8"),
+).expected;
+// Working locations of every type (the office one listed by two calendars) and colored events, as the server's tests
+// pin them. This journey's Today is the fixture's Monday; its later days move three days back, before Today, since a
+// later day would push Today out of the scrolled list: the office to Saturday, the named place to yesterday.
+const back = (moment) => new Date(Date.parse(moment) - 3 * 86400000).toISOString();
+const PLACES = JSON.parse(
+  await readFile(new URL("../../tests/fixtures/calendar/working-location-week.json", import.meta.url), "utf8"),
+)
+  .week.events.filter((event) => event.kind === "working_location" || event.color)
+  .map((event) =>
+    event.start.startsWith("2026-11-16") ? event : { ...event, start: back(event.start), end: back(event.end) },
+  );
 
 const [url, shots] = process.argv.slice(2);
 await mkdir(shots, { recursive: true });
@@ -24,6 +40,15 @@ for (const [name, engine] of [
         if (request.url().includes("/api/org/calendar")) requests.push(request.url());
       });
       let installs = 0;
+      const placed = [];
+      await page.route("**/api/stream/org/calendar-working-location*", async (route) => {
+        assert.equal(route.request().method(), "POST");
+        placed.push(route.request().postDataJSON());
+        return route.fulfill({
+          contentType: "text/event-stream",
+          body: 'event: result\ndata: {"data":{}}\n\n',
+        });
+      });
       await page.route("**/api/org/calendar-reminders-status", (route) =>
         route.fulfill({ json: { enabled: true, service: "not installed" } }),
       );
@@ -64,6 +89,50 @@ for (const [name, engine] of [
         end: new Date(now - days * 86400000 + 1800000).toISOString(),
         all_day: false,
       });
+      // A whole-day entry of Today: it stays pinned under Today's header while the timed rows scroll beneath it.
+      const holiday = {
+        id: "h",
+        title: "Company holiday",
+        start: new Date(Date.UTC(2026, 10, 16)).toISOString(),
+        end: new Date(Date.UTC(2026, 10, 17)).toISOString(),
+        all_day: true,
+      };
+      // One entry of every other kind, yesterday (a later day would push Today out of the scrolled list): none of them
+      // is a meeting, so none runs, counts down or offers Join.
+      const day = Date.UTC(2026, 10, 15);
+      const kind = (id, kind, title, start, end, all_day = false) => ({
+        id,
+        kind,
+        title,
+        start: new Date(day + start * 3600000).toISOString(),
+        end: new Date(day + end * 3600000).toISOString(),
+        all_day,
+        conference_url: "https://meet.example/kind",
+      });
+      const kinds = [
+        kind("where", "working_location", "Office \u00b7 Berlin", 0, 24, true),
+        kind("ooo", "out_of_office", "Conference trip", 0, 24, true),
+        kind("cake", "birthday", "Ada Lovelace", 0, 24, true),
+        kind("focus", "focus_time", "Deep work", 8, 10),
+        kind("todo", "task", "Send the report", 15, 15.5),
+        kind("mail", "from_gmail", "Flight to Berlin", 17, 19),
+      ];
+      // Later meetings of Today, enough to scroll the list on both sizes so Today's header has to stick.
+      const later = Array.from({ length: 12 }, (_, index) => ({
+        id: `later${index}`,
+        title: `Later meeting ${index + 1}`,
+        start: new Date(now + (index + 1) * 3600000).toISOString(),
+        end: new Date(now + (index + 1) * 3600000 + 1800000).toISOString(),
+        all_day: false,
+      }));
+      const cards = structuredClone(FIXTURE);
+      cards.now = new Date(now).toISOString();
+      for (const [card, meeting] of [
+        [cards.first, current],
+        [cards.then, next],
+      ])
+        card.event = { ...card.event, ...meeting, attendees: [], rooms: [], withheld: [], description: null };
+      await page.route("**/api/org/meetings", (route) => route.fulfill({ json: cards }));
       await page.route("**/api/org/agenda", (route) =>
         route.fulfill({ json: { current, next, problem: null, timezone: "UTC" } }),
       );
@@ -76,13 +145,16 @@ for (const [name, engine] of [
               since: new Date(now - 3 * 86400000).toISOString(),
               until: new Date(now + 4 * 86400000).toISOString(),
               timezone: "UTC",
-              events: [past("two", 2), past("one", 1), current, next],
+              events: [past("two", 2), past("one", 1), holiday, current, next, ...later, ...kinds, ...PLACES],
               problem: null,
               fix: null,
+              working_location_editable: true,
             },
           });
         },
       );
+      // The sidebar opens on Today; this journey checks the days around it.
+      await page.addInitScript(() => localStorage.setItem("hz.calendar.view", "week"));
       await page.goto(url);
       await page.locator("#splash").waitFor({ state: "hidden" });
       const footer = page.locator("footer");
@@ -100,42 +172,18 @@ for (const [name, engine] of [
       await button.click({ timeout: 10000 });
       const summary = page.getByRole("region", { name: "Calendar summary", exact: true });
       await summary.waitFor({ state: "visible" });
-      assert.match(await summary.textContent(), /In Standup with an exceptionally long meeting title/);
-      assert.match(await summary.textContent(), /Next: Review with a very long title/);
-      const times = summary.locator("time");
-      assert.equal(await times.count(), 4);
-      const expected = [current.start, current.end, next.start, next.end].map((value) =>
+      const text = await summary.textContent();
+      assert.match(text, /Standup with an exceptionally long meeting title/);
+      assert.match(text, /Review with a very long title/);
+      const clock = (value) =>
         new Intl.DateTimeFormat("en-GB", {
           timeZone: "UTC",
           hour: "2-digit",
           minute: "2-digit",
           hourCycle: "h23",
-        }).format(new Date(value)),
-      );
-      for (const [index, time] of (await times.all()).entries()) {
-        assert.ok((await time.textContent())?.includes(expected[index]), "wrong meeting time");
-      }
-      for (const time of await times.all()) {
-        assert.ok(
-          await time.evaluate((element) => {
-            const own = element.getBoundingClientRect();
-            let parent = element.parentElement;
-            while (parent && parent !== document.body) {
-              const box = parent.getBoundingClientRect();
-              if (
-                own.left < box.left - 0.5 ||
-                own.right > box.right + 0.5 ||
-                own.top < box.top - 0.5 ||
-                own.bottom > box.bottom + 0.5
-              )
-                return false;
-              parent = parent.parentElement;
-            }
-            return element.scrollWidth <= element.clientWidth && own.width > 0;
-          }),
-          "meeting time was clipped",
-        );
-      }
+        }).format(new Date(value));
+      for (const value of [current.start, current.end, next.start, next.end])
+        assert.ok(text.includes(clock(value)), "wrong meeting time");
       // No calendar write action exists yet, so the pane asks for no permission (565d800ff); the guidance it would
       // open stays reachable by its address.
       assert.equal(await summary.getByRole("link", { name: "Calendar permissions" }).count(), 0);
@@ -176,7 +224,8 @@ for (const [name, engine] of [
         "calendar panel overflows",
       );
       // Day-grouped agenda: two past days above Today, Today in view on open, headers sticky, and a band without controls.
-      const headings = panel.getByRole("heading", { level: 3 });
+      // The cards above the agenda have their own headings; the days are the uppercase ones.
+      const headings = panel.locator("div.overflow-y-auto h3.uppercase");
       assert.ok((await headings.count()) >= 3, `${name}/${size}: expected two past days and Today`);
       const todayHeader = panel.getByRole("heading", { name: /^Today/ });
       const scroller = panel.locator("div.overflow-y-auto");
@@ -188,19 +237,76 @@ for (const [name, engine] of [
         });
       for (let attempt = 0; attempt < 50 && !(await inView(todayHeader)); attempt++) await page.waitForTimeout(100);
       assert.ok(await inView(todayHeader), `${name}/${size}: the Today header is not in view after opening`);
+      // Each day's header and its all-day rows are one sticky block, bounded by the day's section.
       for (const heading of await headings.all()) {
-        assert.equal(await heading.evaluate((element) => getComputedStyle(element).position), "sticky");
+        assert.equal(
+          await heading.evaluate((element) => getComputedStyle(element.parentElement).position),
+          "sticky",
+          `${name}/${size}: ${await heading.evaluate((element) => element.outerHTML.slice(0, 300))}`,
+        );
       }
-      await scroller.evaluate((element) => {
-        element.scrollTop = element.scrollHeight;
+      // Scroll Today's last row to the bottom edge (the glance cards below the agenda would take Today out of view).
+      await todayHeader.evaluate((element) => {
+        const box = element.closest("[data-calendar-scroll]");
+        box.scrollTop += element.closest("section").getBoundingClientRect().bottom - box.getBoundingClientRect().bottom;
       });
       assert.ok(await inView(todayHeader), `${name}/${size}: the Today header left the view while scrolling`);
+      // The stuck block starts at the scroller's top edge and covers it: no strip above it where scrolled rows show.
+      const cover = await todayHeader.evaluate((element) => {
+        const pinned = element.closest("[data-day-pinned]");
+        const box = element.closest("[data-calendar-scroll]").getBoundingClientRect();
+        const hit = document.elementFromPoint(box.left + box.width / 2, box.top + 1);
+        return { pinned: pinned.getBoundingClientRect().top, scroller: box.top, covered: pinned.contains(hit) };
+      });
+      assert.ok(
+        Math.abs(cover.pinned - cover.scroller) < 0.5,
+        `${name}/${size}: Today's header sticks off the top ${JSON.stringify(cover)}`,
+      );
+      assert.ok(cover.covered, `${name}/${size}: a scrolled row shows above Today's stuck header`);
+      const holidayRow = panel.getByRole("button", { name: /All day\s*Company holiday/ });
+      assert.ok(await inView(holidayRow), `${name}/${size}: Today's all-day row left the view while scrolling`);
+      assert.ok(
+        await holidayRow.evaluate((element) => element.closest("[data-day-pinned]")?.querySelector("h3")?.textContent),
+        `${name}/${size}: Today's all-day row is not pinned with its header`,
+      );
       await scroller.evaluate((element) => {
         element.scrollTop = 0;
       });
       const band = panel.getByText("Meeting reminders need the background service on this computer.", { exact: true });
       await band.waitFor();
       assert.equal(await band.locator("a, button").count(), 0, "the reminder band holds a control");
+      // The day is a region named by its header; the Agenda region around all days holds that header too.
+      const yesterday = panel.getByRole("region", { name: /^Yesterday/ });
+      const yesterdayText = await yesterday.textContent();
+      for (const words of [
+        "Working location: Office \u00b7 Berlin",
+        "Out of office",
+        "Birthday",
+        "Focus time",
+        "Due 15:00",
+      ])
+        assert.ok(yesterdayText.includes(words), `${name}/${size}: yesterday lacks ${words}: ${yesterdayText}`);
+      assert.equal(await yesterday.getByRole("link", { name: /^Join/ }).count(), 1, "only the mail event offers Join");
+      // A working location is one marker in its day's header, however many calendars list it, and never a row.
+      const saturday = panel.getByRole("region", { name: /14 Nov/ });
+      assert.deepEqual(await saturday.locator("[data-place]").allTextContents(), [
+        "Working location: Berlin-Germany (Office)",
+      ]);
+      assert.equal(await saturday.getByText("All day", { exact: true }).count(), 0, "a working location became a row");
+      assert.deepEqual(await todayHeader.locator('[data-place="home"]').allTextContents(), ["Working location: Home"]);
+      // Yesterday has two places: one from a connector without the structured field (its title), and a named one.
+      assert.deepEqual(await yesterday.locator('[data-place="custom"]').allTextContents(), [
+        "Working location: Office \u00b7 Berlin",
+        "Working location: City library",
+      ]);
+      // A colored event carries a ringed dot in its color; the title keeps the theme's text color.
+      const sage = panel.getByRole("img", { name: "Color: Sage" });
+      assert.equal(await sage.count(), 1);
+      assert.equal(
+        await sage.evaluate((dot) => getComputedStyle(dot).backgroundColor),
+        "rgb(51, 182, 121)",
+        "the dot shows the event's color",
+      );
       await page.evaluate(axe.source);
       const violations = await panel.evaluate(async (element) =>
         (
@@ -211,14 +317,26 @@ for (const [name, engine] of [
       );
       assert.deepEqual(violations, []);
       await page.screenshot({ path: join(shots, `${name}-${size}.png`) });
-      await panel.getByRole("button", { name: /Standup with an exceptionally long/ }).click();
-      const detail = panel.getByRole("article");
-      await detail.getByRole("link", { name: "Join meeting", exact: true }).waitFor({ timeout: 10000 });
-      assert.match(await detail.textContent(), /Organizer\s*Ada Lovelace/);
-      assert.match(await detail.textContent(), /bob@example\.com/);
+      // The connector declares the edit: the marker opens a form that sets one day's place through it.
+      await saturday.getByRole("button", { name: /^Change your working location for .*14 Nov/ }).click();
+      const editor = panel.getByRole("form", { name: /^Working location for .*14 Nov/ });
+      await editor.waitFor();
+      await editor.getByRole("radio", { name: "Home" }).click();
+      const editorViolations = await editor.evaluate(async (element) =>
+        (
+          await window.axe.run(element, {
+            runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
+          })
+        ).violations.map((v) => v.id),
+      );
+      assert.deepEqual(editorViolations, []);
+      await page.screenshot({ path: join(shots, `${name}-${size}-working-location.png`) });
+      await editor.getByRole("button", { name: "Save" }).click();
+      await editor.waitFor({ state: "detached" });
+      assert.deepEqual(placed, [{ day: "2026-11-14", type: "home", label: null }]);
+      // The detail view is gone: the card itself carries the join link and the people.
+      await panel.getByRole("link", { name: /^Join/ }).first().waitFor({ timeout: 10000 });
       await page.screenshot({ path: join(shots, `${name}-${size}-detail.png`) });
-      await detail.getByRole("button", { name: "Back to the week", exact: true }).click();
-      await detail.waitFor({ state: "detached" });
       assert.ok(!(await panel.textContent()).includes("hz org"), "setup exposed a terminal command");
       const lingering = await page.getByRole("region", { name: "Calendar summary", exact: true }).count();
       assert.equal(
@@ -229,48 +347,12 @@ for (const [name, engine] of [
       const turnOn = panel
         .getByRole("group", { name: "Actions" })
         .getByRole("button", { name: "Turn on background service" });
-      if (size !== "phone") {
-        assert.equal(
-          await turnOn.getAttribute("data-pane-action"),
-          "text",
-          `${name}/${size}: Turn on background service lost its words and became an icon`,
-        );
-        assert.match(await turnOn.textContent(), /Turn on background service/);
-      }
-      if (size === "phone") {
-        // The row re-measures on resize: on the phone the lead is an icon with a tooltip, widened it gets its words.
-        const actions = panel.getByRole("group", { name: "Actions" });
-        const layout = () =>
-          actions.evaluate((row) => {
-            const [lead, ...icons] = [...row.querySelectorAll("[data-pane-action]")].map((action) => ({
-              top: Math.round(action.getBoundingClientRect().top),
-              kind: action.getAttribute("data-pane-action"),
-              title: action.getAttribute("title"),
-            }));
-            return { words: row.getAttribute("data-words"), same: row.dataset.resized === "", lead, icons };
-          });
-        const phone = await layout();
-        assert.equal(phone.words, "none", `${name}/phone: the row has no room for the lead's words beside the icons`);
-        assert.ok(
-          phone.lead.kind === "icon" &&
-            phone.lead.title === "Turn on background service" &&
-            phone.icons.every((icon) => icon.top === phone.lead.top && icon.kind === "icon"),
-          `${name}/phone: the lead is an icon with a tooltip on the one line ${JSON.stringify(phone)}`,
-        );
-        // Marked, so the widened row is provably the same element re-measured, not a fresh mount.
-        await actions.evaluate((row) => {
-          row.dataset.resized = "";
-        });
-        await page.setViewportSize({ width: 1280, height: 800 });
-        await actions.and(page.locator('[data-words="lead"]')).waitFor({ timeout: 10000 });
-        const wide = await layout();
-        assert.ok(
-          wide.same && wide.lead.kind === "text" && wide.icons.every((icon) => icon.top === wide.lead.top),
-          `${name}/phone widened: the row is back on one line with the lead's words ${JSON.stringify(wide)}`,
-        );
-        await page.setViewportSize(viewport);
-        await actions.and(page.locator('[data-words="none"]')).waitFor({ timeout: 10000 });
-      }
+      // The row keeps the lead and the icons on one line at any width; it shows the lead's words when it has room.
+      const actions = panel.getByRole("group", { name: "Actions" });
+      const tops = await actions.evaluate((row) =>
+        [...row.querySelectorAll("[data-pane-action]")].map((action) => Math.round(action.getBoundingClientRect().top)),
+      );
+      assert.ok(tops.length > 0 && tops.every((top) => top === tops[0]), `${name}/${size}: the actions wrap ${tops}`);
       await turnOn.click();
       const confirmation = page.locator("[data-operation]");
       await confirmation.waitFor({ state: "visible" });

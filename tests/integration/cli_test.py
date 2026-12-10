@@ -1,9 +1,11 @@
 """CLI head -> kernel -> modules -> services, with real collaborators and file I/O. Offline."""
 
+import importlib.metadata
 import json
 import re
 import subprocess
 import sys
+import types
 import urllib.error
 from pathlib import Path
 from typing import Annotated
@@ -76,6 +78,30 @@ def test_version(app):
     assert lines[1] == "repository https://github.com/helmut-hoffer-von-ankershoffen/heinzel"  # from its metadata
     assert lines[2].startswith("python ")
     assert "plugin heinzel-test 9.9.9" in lines  # no Project-URL, no link
+
+
+def test_version_info_and_modules_show_where_a_plugin_was_installed_from(app, monkeypatch):
+    record = {"url": "file:///srv/example", "vcs_info": {"commit_id": "0123456789abcdef"}, "subdirectory": "p"}
+    original = importlib.metadata.distribution
+
+    def distribution(name):
+        if name != "heinzel-test":
+            return original(name)
+        return fake
+
+    fake = types.SimpleNamespace(
+        read_text=lambda _file: json.dumps(record), files=None, metadata={"Name": "heinzel-test"}
+    )
+    everything = importlib.metadata.distributions
+    monkeypatch.setattr(importlib.metadata, "distribution", distribution)
+    # Listing modules searches all installed packages once instead of asking for each by name.
+    monkeypatch.setattr(importlib.metadata, "distributions", lambda **kw: everything(**kw) if kw else [fake])
+    source = "/srv/example#subdirectory=p (commit 0123456)"
+    assert f"plugin heinzel-test 9.9.9 {source}" in runner.invoke(app, ["--version"]).output.splitlines()
+    info = json.loads(runner.invoke(app, ["system", "info", "--json"]).output)
+    [plugin] = info["plugins"]
+    assert (plugin["installed_from"], plugin["repository"]) == (source, None)  # the homepage stays its own field
+    assert next(m for m in info["modules"] if m["qualname"] == "example")["installed_from"] == source
 
 
 RELEASE = {"tag_name": "v9.0.0", "html_url": "https://github.com/org/heinzel/releases/tag/v9.0.0"}
@@ -240,7 +266,7 @@ def test_the_generated_reference_lists_every_command_and_marks_the_expert_ones(m
     assert {"info", "serve", "doctor"} <= top_level(app, "system")
     help_text = " ".join(runner.invoke(app, ["system", "--help"]).output.split())
     assert "info (expert) Show versions" in help_text
-    assert "doctor Run every module" in help_text
+    assert "doctor Check that Heinzelmännchen and its modules are healthy." in help_text
     assert "serve (expert)" in help_text
     assert "are hidden" not in runner.invoke(app, ["--help"]).output  # nothing is
 
@@ -257,6 +283,8 @@ def test_system_info_json(app):
             "document read → documents:read": "optional: not connected: no adapter bound",
             "document search → documents:read": "optional: not connected: no adapter bound",
             "org agenda → calendar:read": "optional: not connected: no adapter bound",
+            "org calendar-contract → calendar:read": "optional: not connected: no adapter bound",
+            "org meetings → calendar:read": "optional: not connected: no adapter bound",
             "org calendar → calendar:read": "optional: not connected: no adapter bound",
             "org calendar-selection → calendar:read": "optional: not connected: no adapter bound",
             "system.runner ask → agent-runner:read": "claude-code → api.anthropic.com",
@@ -583,6 +611,7 @@ def test_commands_are_sorted(app):
         "doctor",
         "expert",
         "info",
+        "keep",
         "layer",
         "modules",
         "notify",

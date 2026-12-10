@@ -97,8 +97,9 @@ CASES: list[tuple[str, list[str], dict[str, Any]]] = [
         ["web/e2e/mobile-responsive.mjs"],
         {"full": False, "e2e_lanes": ["web-1", "web-3"], "jobs_not": ["test-linux"]},
     ),
-    ("e2e python test", ["tests/e2e/audio_visualizer_test.py"], {"full": False, "e2e_lanes": ["web-2"]}),
-    ("rebalanced e2e", ["tests/e2e/scheduled_connected_test.py"], {"full": False, "e2e_lanes": ["web-3"]}),
+    ("e2e python test", ["tests/e2e/graphic_rows_test.py"], {"full": False, "e2e_lanes": ["web-2"]}),
+    ("rebalanced e2e", ["tests/e2e/generic_agent_chat_test.py"], {"full": False, "e2e_lanes": ["web-3"]}),
+    ("fourth browser lane", ["tests/e2e/scheduled_connected_test.py"], {"full": False, "e2e_lanes": ["web-4"]}),
     (
         "desktop",
         ["desktop/src/main.js", "desktop/test/window.test.js"],
@@ -124,6 +125,31 @@ CASES: list[tuple[str, list[str], dict[str, Any]]] = [
         },
     ),
     ("empty", [], {"full": False, "jobs": list(affected.JOBS_ALWAYS)}),
+    *[
+        (
+            f"setup gate {path}",  # L12: every driver opens the app through the setup dialog these files gate
+            [path],
+            {
+                "full": False,
+                "e2e_lanes_has": ["supervised", "web-1", "web-2", "web-3", "web-4"],
+                "jobs_has": ["macos-e2e", "e2e-web-1", "e2e-web-2", "e2e-web-3", "e2e-web-4", "e2e-supervised"],
+                "jobs_not": ["test-linux"],
+            },
+        )
+        for path in (
+            "web/src/onboarding/OnboardingWizard.tsx",
+            "web/src/layout/Shell.tsx",
+            "web/src/layout/navigation.ts",
+            "web/src/lib/navigation.ts",
+            "web/src/messages/onboarding.ts",
+            "web/e2e/chat-ready.mjs",
+        )
+    ],
+    (
+        "a page outside setup keeps the narrow web lanes",
+        ["web/src/pages/Home.tsx"],
+        {"full": False, "jobs_has": ["e2e-web-1"], "jobs_not": ["macos-e2e", "e2e-supervised"]},
+    ),
 ]
 
 
@@ -133,7 +159,7 @@ def repo() -> Any:
 
 
 def test_affected_browser_lanes_match_make_allocation(repo):
-    recipe = "show-lanes:\n\t@printf '%s\\n' '$(E2E_WEB_1)' '$(E2E_WEB_2)' '$(E2E_WEB_3)'"
+    recipe = "show-lanes:\n\t@printf '%s\\n' '$(E2E_WEB_1)' '$(E2E_WEB_2)' '$(E2E_WEB_3)' '$(E2E_WEB_4)'"
     result = subprocess.run(
         ["make", "--no-print-directory", "-f", "Makefile", "-f", "-", "show-lanes"],
         cwd=ROOT,
@@ -143,10 +169,11 @@ def test_affected_browser_lanes_match_make_allocation(repo):
         text=True,
         timeout=scaled(3),
     )
-    first, second, third = [set(line.split()) for line in result.stdout.splitlines()]
+    first, second, third, fourth = [set(line.split()) for line in result.stdout.splitlines()]
     assert set(repo.lanes["web-1"]) == first
     assert set(repo.lanes["web-2"]) == second
     assert set(repo.lanes["web-3"]) == third
+    assert set(repo.lanes["web-4"]) == fourth
     assert "tests/e2e/self_chat_ui_test.py" in repo.lanes["cli"]
 
 

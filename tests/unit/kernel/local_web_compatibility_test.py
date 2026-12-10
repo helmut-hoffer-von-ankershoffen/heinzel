@@ -83,7 +83,6 @@ def test_resident_module_keeps_actual_instances(monkeypatch: pytest.MonkeyPatch)
     assert runtime._origin_lock is lock
     persistent.open_local()
     assert opened == ["opened"]
-    assert persistent.retire_strays() == ([], [])
 
 
 @pytest.mark.parametrize(

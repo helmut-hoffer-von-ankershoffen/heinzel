@@ -41,12 +41,21 @@ const LINES: Record<Exclude<Phase, "error">, MessageKey> = {
   ready: "splash.ready",
 };
 
-export type ProbeResult = { kind: "ok"; info: unknown } | { kind: "refused" } | { kind: "unreachable" };
+/** `slow`: the question ran out of time instead of failing, as on a busy machine (or a dead connection). */
+export type ProbeResult = { kind: "ok"; info: unknown } | { kind: "refused" } | { kind: "unreachable"; slow?: true };
 
 /** How long one question to hz may take. A phone on a VPN can hold a request on a dead connection without ever
  * failing it: the splash then waited on that one request and said "Connecting" for good. A question that takes longer
  * is given up, and the next one opens a new connection. */
 export const PROBE_TIMEOUT_MS = 5_000;
+/** The longest one question may take once earlier ones ran out of time. */
+export const PROBE_TIMEOUT_MAX_MS = 20_000;
+
+/** A busy machine (a status read of 10 s and more) answers after the first 5 s: each question that ran out of time
+ * is followed by one that waits twice as long, up to PROBE_TIMEOUT_MAX_MS, so the answer is not thrown away. */
+export function probeTimeout(timeouts: number): number {
+  return Math.min(PROBE_TIMEOUT_MAX_MS, PROBE_TIMEOUT_MS * 2 ** Math.max(0, timeouts));
+}
 
 /** Ask hz who it is (`/system/info`, with the token): answered, refused the token, or not there. */
 export async function probeServer(timeoutMs = PROBE_TIMEOUT_MS): Promise<ProbeResult> {
@@ -91,7 +100,8 @@ export async function probeServer(timeoutMs = PROBE_TIMEOUT_MS): Promise<ProbeRe
     if (unreachableError({ status: response.status })) return done({ kind: "unreachable" }, "gateway");
     return done({ kind: "ok", info: response.ok ? data : undefined });
   } catch (error) {
-    return done({ kind: "unreachable" }, controller.signal.aborted ? "timeout" : "network", error);
+    if (controller.signal.aborted) return done({ kind: "unreachable", slow: true }, "timeout", error);
+    return done({ kind: "unreachable" }, "network", error);
   } finally {
     clearTimeout(timer);
   }
@@ -220,6 +230,7 @@ export function isLocalLoopback(hostname: string): boolean {
 function Fix({
   problem,
   offline,
+  slow,
   checking,
   seconds,
   retry,
@@ -227,6 +238,7 @@ function Fix({
 }: {
   problem: Problem;
   offline: boolean;
+  slow: boolean;
   checking: boolean;
   seconds: number | null;
   retry: () => void;
@@ -237,9 +249,15 @@ function Fix({
     return (
       <div role="alert" className="flex max-w-md flex-col items-center gap-3 text-sm">
         <SleepingUnderTree />
-        <h1 className="text-lg font-semibold text-foreground">Connection unavailable</h1>
+        <h1 className="text-lg font-semibold text-foreground">
+          {slow && !offline ? "Waiting for an answer" : "Connection unavailable"}
+        </h1>
         <p className="text-muted-foreground">
-          {offline ? "Your browser reports that this device is offline." : "This page could not reach its server."}
+          {offline
+            ? "Your browser reports that this device is offline."
+            : slow
+              ? "The server has not answered in time. It may be busy; this page keeps trying."
+              : "This page could not reach its server."}
         </p>
         <p className="text-muted-foreground">
           {local
@@ -396,7 +414,7 @@ function useSplashElement(state: SplashState, now: () => number) {
 
 type Props = {
   store?: SplashStore;
-  probe?: () => Promise<ProbeResult>;
+  probe?: (timeoutMs?: number) => Promise<ProbeResult>;
   now?: () => number;
   reload?: () => void;
   hostname?: string;
@@ -427,6 +445,7 @@ export function Splash({
   const asking = polling(state);
   const waits = waiting(state);
   const [offline, setOffline] = useState(() => navigator.onLine === false);
+  const [slow, setSlow] = useState(false);
   const [checking, setChecking] = useState(false);
   const [seconds, setSeconds] = useState<number | null>(null);
   const retryNow = useRef<() => void>(() => undefined);
@@ -467,6 +486,7 @@ export function Splash({
         store.send({ type: "refused" });
         return false;
       }
+      setSlow(answer.slow === true);
       if (!store.get().booted) forgetShownVersion();
       store.send({ type: "unreachable", at: now() });
       return polling(store.get());
@@ -478,6 +498,8 @@ export function Splash({
   const asked = useRef(0);
   const applied = useRef(0);
   const inFlight = useRef<Promise<boolean> | null>(null);
+  /** Questions in a row that ran out of time: the next one waits longer. */
+  const timeouts = useRef(0);
   /** Ask hz once and tell the machine; whether to ask again. `confirm` asks twice before calling hz gone. */
   const ask = useCallback(
     (confirm = false): Promise<boolean> => {
@@ -486,10 +508,15 @@ export function Splash({
         setChecking(true);
         setSeconds(null);
         const number = ++asked.current;
-        let answer = await probe();
+        const question = async () => {
+          const result = await probe(probeTimeout(timeouts.current));
+          timeouts.current = result.kind === "unreachable" && result.slow ? timeouts.current + 1 : 0;
+          return result;
+        };
+        let answer = await question();
         if (confirm && answer.kind === "unreachable") {
           await new Promise((resolve) => setTimeout(resolve, CONFIRM_MS));
-          answer = await probe();
+          answer = await question();
         }
         if (number < applied.current) return false;
         applied.current = number;
@@ -594,6 +621,7 @@ export function Splash({
           <Fix
             problem={state.problem}
             offline={offline}
+            slow={slow}
             checking={checking}
             seconds={seconds}
             retry={() => retryNow.current()}

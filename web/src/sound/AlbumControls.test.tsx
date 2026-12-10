@@ -5,7 +5,7 @@ import { shell } from "@/test/fixtures";
 import { mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 import { ALBUM_TITLE, type AlbumAction, type AlbumSnapshot } from "./album";
-import { registerSlot, resetDock, setDocked } from "./dock";
+import { DRAWER_EVENT, registerDrawerSlot, registerSlot, resetDock, setDocked } from "./dock";
 import { resetSound, resume, soundState } from "./store";
 
 const downloading: AlbumSnapshot = {
@@ -73,7 +73,7 @@ async function open() {
   await user.click(await screen.findByRole("button", { name: /^Choose a soundscape/ }));
   return { user, view, dialog: screen.getByRole("dialog", { name: "Sound" }) };
 }
-it("shows an intentional iPhone album pick above the hidden phone dock and refreshes host mute", async () => {
+it("attaches an intentional iPhone album pick in the drawer and refreshes host mute", async () => {
   vi.stubGlobal("navigator", { userAgent: "iPhone", platform: "iPhone", maxTouchPoints: 1 });
   let status: AlbumSnapshot = { ...downloading, playing: false, active: false };
   const album = vi.fn(async (action: AlbumAction) => {
@@ -88,10 +88,11 @@ it("shows an intentional iPhone album pick above the hidden phone dock and refre
   slot.hidden = true;
   slot.dataset.soundCompact = "true";
   act(() => registerSlot(slot));
+  act(() => registerDrawerSlot(document.createElement("div"))); // the open drawer
   await user.click(within(dialog).getByRole("radio", { name: /Dreaming of Electric Snow/ }));
   const card = await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
   expect(card).toBeVisible();
-  expect(card).toHaveAttribute("data-dock", "floating");
+  expect(card).toHaveAttribute("data-dock", "docked");
   await screen.findByRole("button", { name: /Choose a soundscape · Playing/ });
   status = { ...status, playing: false };
   act(() => window.dispatchEvent(new Event("pageshow")));
@@ -107,6 +108,37 @@ it("shows an intentional iPhone album pick above the hidden phone dock and refre
   act(() => window.dispatchEvent(new Event("pageshow")));
   expect(screen.queryByRole("region", { name: `${ALBUM_TITLE} player` })).toBeNull();
 });
+it("starts attached to the phone drawer, pops out on request and docks again", async () => {
+  vi.stubGlobal("heinzelDesktop", { album: vi.fn(async (_action: AlbumAction) => downloading) });
+  const { user, dialog } = await open();
+  const holder = document.createElement("div");
+  holder.hidden = true;
+  act(() => registerSlot(holder));
+  const requests: boolean[] = [];
+  const record = (event: Event) => requests.push((event as CustomEvent<boolean>).detail);
+  window.addEventListener(DRAWER_EVENT, record);
+  await user.click(within(dialog).getByRole("radio", { name: /Dreaming of Electric Snow/ }));
+  // Attached from the first pick: with no drawer slot yet nothing shows, and the drawer is not forced open.
+  expect(screen.queryByRole("region", { name: `${ALBUM_TITLE} player` })).toBeNull();
+  expect(requests).toEqual([]);
+  const slot = document.createElement("div");
+  act(() => registerDrawerSlot(slot));
+  const card = await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
+  expect(card).toHaveAttribute("data-dock", "docked");
+  expect(card).toBeVisible();
+  await user.click(within(card).getByRole("button", { name: "Pop the player out of the sidebar" }));
+  expect(requests).toEqual([false]);
+  expect(card).toHaveAttribute("data-dock", "floating");
+  expect(JSON.parse(localStorage.getItem("hz.sound.player") ?? "null")).toMatchObject({
+    phone: false,
+    phoneChosen: true,
+  });
+  await user.click(within(card).getByRole("button", { name: "Dock the player in the sidebar" }));
+  expect(requests).toEqual([false, true]);
+  expect(card).toHaveAttribute("data-dock", "docked");
+  window.removeEventListener(DRAWER_EVENT, record);
+});
+
 it("restores a paused native session and closes on a system Stop without sending a command", async () => {
   let status: AlbumSnapshot = { ...downloading, playing: false, active: true };
   const album = vi.fn(async (_action: AlbumAction) => status);
@@ -434,7 +466,13 @@ it("opens the inline picker from a widget and displays a routed track without st
   const request = (picker: boolean) => new CustomEvent("heinzel-album-dock", { detail: { picker }, cancelable: true });
   act(() => expect(window.dispatchEvent(request(true))).toBe(false));
   const player = await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
-  expect(await within(player).findByRole("button", { name: "Berlin Evening" })).toBeInTheDocument();
+  const row = await within(player).findByRole("button", { name: "Berlin Evening" });
+  // A row grows with a wrapped title instead of overlapping the next one, and every title starts at the same edge.
+  expect(row).toHaveClass("h-auto", "min-h-8", "justify-start", "whitespace-normal");
+  expect(row).not.toHaveClass("h-8", "justify-center");
+  // Only the list scrolls: "Done" stays, and a partly visible row fades out rather than being cut.
+  expect(row.parentElement).toHaveClass("overflow-y-auto", "pb-6");
+  expect(within(player).getByRole("button", { name: "Done" }).closest("[data-track-list]")).toBeNull();
   act(() => expect(window.dispatchEvent(request(false))).toBe(false));
   expect(within(player).queryByRole("group", { name: "Tracks" })).toBeNull();
   expect(within(player).getByText("Berlin Morning", { selector: "p" })).toBeInTheDocument();

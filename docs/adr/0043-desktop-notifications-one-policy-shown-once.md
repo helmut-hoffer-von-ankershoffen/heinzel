@@ -13,7 +13,7 @@ implemented-by: 67, 601
 
 # 0043: Desktop notifications: one policy in the core, shown once, by hz's own macOS app
 
-*Since 0051 the module is `heinzel`: read `hz workflow` as `hz heinzel` and `[workflow]` as `[heinzel]`.*
+*Since 0051 the module is `heinzel`: read the `workflow` commands as `hz heinzel` and `[workflow]` as `[heinzel]`.*
 
 ## Context and Problem Statement
 
@@ -64,7 +64,7 @@ the notifications as hz's, with a click that can open the right screen.
   is "approval waiting"), `failed` (a scheduled contract run failed), `doctor` (the hourly `system.notify:watch` job
   runs doctor through the kernel and reports what isn't up), `release` (a newer release in the release cache, off by
   default), `test` (`hz system notify test`). `workflow` emits the first two from its compiled jobs; a manual
-  `hz workflow run` emits nothing, its person is there. A job abandoned for its timeout is reported by doctor's
+  `workflow run` emits nothing, its person is there. A job abandoned for its timeout is reported by doctor's
   `jobs` check, not by `workflow`.
 - Every notice names a `route` of the web app (`/contracts/me%3Aweekly`, `/doctor`) and the `command` that shows it in
   a terminal.
@@ -230,6 +230,6 @@ Version conditions are checked on every read without writing. Capability and hea
 
 The release notice compares the installed version, names it in its body and carries `installed_version_at_least` the
 announced version. Release notices recorded before conditions existed resolve by their `release:<version>` key,
-whichever process wrote them. `hz system notify recover` reports stale ones on a store that verifies and resolves them
+whichever process wrote them. `hz system notify resolve` reports stale ones on a store that verifies and resolves them
 with `--apply`. The cause: an "hz X is available" notice stayed on Today after X was installed, because the recording
 process worded and compared it with its own in-memory version and nothing withdrew it.

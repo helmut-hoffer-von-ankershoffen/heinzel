@@ -163,6 +163,8 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         var historyAttempt: Int?
         var navigationIdentity = NavigationIdentity<WKNavigation>()
         var status = "empty"
+        /// The page's own icon as a small PNG `data:` address, read once the page loaded.
+        var favicon: String?
     }
 
     private static let maxTabs = 8
@@ -177,6 +179,7 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
     private var generation = 0
     private var pageRevision = 0
     private var endpoint: Endpoint?
+    private weak var workspace: WKWebView?
     private var emptyStatus = "empty"
     private var status: String { selected?.status ?? emptyStatus }
     private var clearFailed = false
@@ -184,10 +187,16 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func handle(_ request: [String: Any], in workspace: WKWebView, excluding endpoint: Endpoint) async -> [String: Any] {
         self.endpoint = endpoint
+        self.workspace = workspace
         switch request["action"] as? String {
         case "new-tab":
             guard !guestClear.clearing, !clearFailed, tabs.count < Self.maxTabs else { break }
             addTab()
+            // A link or bookmark opens a tab on its page (the web app sends the address with the command, as the
+            // desktop app's browser takes it); the new tab is the selected one, so this is a navigation of it.
+            if let address = request["url"] as? String {
+                return await handle(["action": "navigate", "url": address], in: workspace, excluding: endpoint)
+            }
         case "select-tab":
             guard let id = request["tab"] as? String, let tab = tabs.first(where: { $0.id == id }) else { break }
             select(tab)
@@ -335,11 +344,13 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
             "canGoBack": surface?.canGoBack == true, "canGoForward": surface?.canGoForward == true,
         ]
         result["tabs"] = tabs.map { tab in
-            [
+            var entry = [
                 "id": tab.id, "owner": "person", "selected": tab === selected, "status": tab.status,
                 "url": tab.status == "unavailable" ? "" : tab.view?.url?.absoluteString ?? "",
                 "title": tab.status == "unavailable" ? "" : String((tab.view?.title ?? "").prefix(200)),
             ] as [String: Any]
+            if tab.status != "unavailable", let favicon = tab.favicon { entry["favicon"] = favicon }
+            return entry
         }
         if let selected { result["selected"] = selected.id }
         if status != "unavailable", let url = surface?.url { result["url"] = url.absoluteString }
@@ -580,7 +591,12 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
-        guard let tab = tab(for: webView), let frame = action.targetFrame else { return .cancel }
+        guard let tab = tab(for: webView) else { return .cancel }
+        // A link with target=_blank or rel=noopener has no target frame: it asks for a new window. The pane has none,
+        // so `createWebViewWith` loads it in this tab; refuse here only what the pane would refuse anyway.
+        guard let frame = action.targetFrame else {
+            return Self.newWindowDestination(action.request.url, excluding: endpoint) == nil ? .cancel : .allow
+        }
         guard action.request.url.map(permits) == true else {
             if frame.isMainFrame { markUnavailable(tab) }
             return .cancel
@@ -602,6 +618,48 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         return .allow
     }
 
+    /// Where a request for a new window (target=_blank, window.open) goes: the page's own address when the pane
+    /// permits it, otherwise nowhere. Without an answer WebKit drops the click silently.
+    static func newWindowDestination(_ url: URL?, excluding endpoint: Endpoint?) -> URL? {
+        guard let url, let endpoint, permits(url, excluding: endpoint) else { return nil }
+        return url
+    }
+
+    /// A new-window request opens a new tab while there is room, so the page being read stays; with all tabs in use
+    /// it replaces the page of the tab that asked.
+    static func opensNewTab(tabCount: Int) -> Bool { tabCount < maxTabs }
+
+    /// The pane has no windows: a new-window request becomes a tab of the pane (the same path as a bookmark), and no
+    /// WebKit view is returned.
+    func webView(
+        _ webView: WKWebView, createWebViewWith _: WKWebViewConfiguration,
+        for action: WKNavigationAction, windowFeatures _: WKWindowFeatures
+    ) -> WKWebView? {
+        guard let tab = tab(for: webView),
+              let url = Self.newWindowDestination(action.request.url, excluding: endpoint),
+              let endpoint else { return nil }  // window.open() with no address yet has nothing to load
+        if Self.opensNewTab(tabCount: tabs.count), let workspace {
+            Task { @MainActor [weak self, weak workspace] in
+                guard let self, let workspace else { return }
+                _ = await self.handle(["action": "new-tab", "url": url.absoluteString], in: workspace, excluding: endpoint)
+            }
+            return nil
+        }
+        tab.historyAttempt = nil
+        let attempt = tab.navigationIdentity.begin(target: url)
+        if tab === selected {
+            pageRevision &+= 1
+            tab.status = "loading"
+        }
+        let navigation = webView.load(URLRequest(url: url))
+        tab.navigationIdentity.attach(navigation, to: attempt)
+        if navigation == nil {
+            tab.navigationIdentity.cancel(attempt)
+            markUnavailable(tab)
+        }
+        return nil
+    }
+
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
         guard let tab = tab(for: webView) else { return .cancel }
         guard response.response.url.map(permits) == true, response.canShowMIMEType else {
@@ -617,6 +675,7 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         guard tab.navigationIdentity.start(navigation, url: webView.url) else { return }
         if tab === selected { pageRevision &+= 1 }
         tab.status = "loading"
+        tab.favicon = nil
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -625,6 +684,40 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         tab.historyAttempt = nil
         if tab.status == "loading" { tab.status = "ready" }
         if tab === selected { pageRevision &+= 1 }
+        readFavicon(tab, webView)
+    }
+
+    /// Reads the icon in an isolated world inside the guest, so it loads under the page's own proxy and rules. Drawing
+    /// it on a canvas turns any image, SVG included, into a small PNG; a cross-origin one taints the canvas and is left.
+    private static let faviconScript = """
+    const named = [...document.querySelectorAll('link[rel~="icon" i]')].map((link) => link.href);
+    for (const url of [...named, new URL("/favicon.ico", location.href).href].slice(0, 4)) {
+        try {
+            const image = new Image();
+            image.src = url;
+            await image.decode();
+            const canvas = document.createElement("canvas");
+            canvas.width = canvas.height = 32;
+            canvas.getContext("2d").drawImage(image, 0, 0, 32, 32);
+            const data = canvas.toDataURL("image/png");
+            if (data.length <= 8022) return data;
+        } catch {}
+    }
+    return null;
+    """
+
+    private func readFavicon(_ tab: Tab, _ view: WKWebView) {
+        let page = view.url
+        view.callAsyncJavaScript(
+            Self.faviconScript, arguments: [:], in: nil, in: .world(name: "heinzel-favicon")
+        ) { [weak self, weak tab, weak view] result in
+            // A later navigation or a replaced view owns the tab now.
+            guard let self, let tab, let view, tab.view === view, view.url == page,
+                  case let .success(value) = result, let data = value as? String,
+                  data.hasPrefix("data:image/png;base64,") else { return }
+            tab.favicon = data
+            if tab === self.selected { self.pageRevision &+= 1 }
+        }
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {

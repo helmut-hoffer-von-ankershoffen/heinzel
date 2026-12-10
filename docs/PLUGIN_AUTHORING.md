@@ -366,7 +366,10 @@ It builds each adapter your module provides as Heinzel does, and checks it again
 - **Sign-in and health.** A `@module.sign_in` provider's `status(live=False)` answers within 5 seconds without the
   network, with a `SignInStatus` that lists every declared grant, says `live=False`, and names the account, never a
   token. Offline `@module.health` checks run without the network and return a list of `Check`. Live checks and
-  `sign_in` itself are never called.
+  `sign_in` itself are never called. A grant that what the person uses `needed` and the vendor confirms `missing` is
+  offered in the connector's settings with one button that signs in again asking for it. What no sign-in can change
+  (an app's redirect address, a token only the vendor's page issues) goes in `configure`, with the page in
+  `configure_url`.
 
 A failure lists every problem at once, each with the method and what the contract says. A `ConformanceWarning`
 names what Heinzel tolerates but you should fix, such as one invalid model offer Heinzel skips; with pytest's
@@ -631,13 +634,5 @@ duration_seconds = 287
 ```
 
 The URL must be a plain `.mp3` or `.m4a` path on a host of the core's `MEDIA_ORIGINS`; another host needs a change in
-core. Tracks play only with the preview feature `native_audio`. To try it, set `HZ_FEATURES=native_audio`, or add
-this to your user configuration (`hz system config reveal user`); a project's `hz.toml` can't switch it:
-
-```toml
-[hz]
-features = ["native_audio"]
-```
-
-Without the feature, a soundscape with both sources plays its stream and one with only tracks isn't offered. Older
+core. A soundscape with both sources plays its tracks, with the stream as the explicit fallback. Older
 cores reject a file with `tracks`, so give the plugin a floor on its core version.

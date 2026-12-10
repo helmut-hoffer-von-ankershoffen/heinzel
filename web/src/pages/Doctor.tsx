@@ -1,11 +1,22 @@
 // `hz system doctor`: every module's checks, each problem with the command that fixes it.
 import { RefreshCw } from "lucide-react";
+import type { SchemaHealthReport } from "@/api/client";
 import { useDoctor } from "@/api/queries";
-import { CopyCommand, Loaded, Page, StatusBadge } from "@/components/common";
+import { CodeText, CopyCommand, Loaded, Page, StatusBadge } from "@/components/common";
+import { ProcessActivity } from "@/components/ProcessActivity";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { refreshIcon, refreshName } from "@/lib/refreshFeedback";
 import { commandsIn } from "@/lib/utils";
+
+const URGENCY = { down: 0, degraded: 1, up: 2 } as const;
+
+/** Every check in one list, what is broken before what needs attention before what is fine. */
+function problemsFirst(checks: SchemaHealthReport["checks"]) {
+  return Object.entries(checks)
+    .flatMap(([module, list]) => list.map((check) => ({ module, check })))
+    .sort((a, b) => URGENCY[a.check.status] - URGENCY[b.check.status]);
+}
 
 export function Doctor() {
   const doctor = useDoctor();
@@ -33,10 +44,12 @@ export function Doctor() {
               {t("doctor.status")}
               <StatusBadge status={report.status} />
             </p>
-            <div className="overflow-x-auto rounded-lg border border-border">
-              <table className="w-full text-left text-sm">
+            <ProcessActivity />
+            {/* A narrow column (a phone, or the chat beside the page) stacks each check, so no column is cut off. */}
+            <div className="@container overflow-x-auto rounded-lg border border-border">
+              <table className="w-full text-left text-sm @max-3xl:block">
                 <caption className="sr-only">{t("doctor.title")}</caption>
-                <thead className="bg-muted text-xs text-muted-foreground">
+                <thead className="bg-muted text-xs text-muted-foreground @max-3xl:sr-only">
                   <tr>
                     <th scope="col" className="p-2">
                       {t("doctor.module")}
@@ -55,29 +68,38 @@ export function Doctor() {
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border">
-                  {Object.entries(report.checks).flatMap(([module, checks]) =>
-                    checks.map((check) => (
-                      <tr key={`${module}/${check.name}`} className="align-top">
-                        <td className="p-2 font-mono text-xs">{module}</td>
-                        <td className="p-2">{check.name}</td>
-                        <td className="p-2">
-                          <StatusBadge status={check.status} />
-                        </td>
-                        <td className="p-2 break-words text-muted-foreground">{check.detail}</td>
-                        <td className="p-2">
-                          {check.status !== "up" && check.fix && (
-                            <div className="flex flex-col items-start gap-1">
-                              <span className="text-xs text-muted-foreground">{check.fix}</span>
-                              {commandsIn(check.fix).map((command) => (
-                                <CopyCommand key={command} command={command} />
-                              ))}
-                            </div>
-                          )}
-                        </td>
-                      </tr>
-                    )),
-                  )}
+                <tbody className="divide-y divide-border @max-3xl:block">
+                  {problemsFirst(report.checks).map(({ module, check }) => (
+                    <tr
+                      key={`${module}/${check.name}`}
+                      className="align-top @max-3xl:flex @max-3xl:flex-wrap @max-3xl:items-center @max-3xl:gap-x-2 @max-3xl:p-2"
+                    >
+                      <td className="p-2 font-mono text-xs @max-3xl:order-3 @max-3xl:w-full @max-3xl:p-0 @max-3xl:text-muted-foreground">
+                        {module}
+                      </td>
+                      <td className="p-2 @max-3xl:order-1 @max-3xl:min-w-0 @max-3xl:flex-1 @max-3xl:p-0 @max-3xl:font-medium">
+                        {check.name}
+                      </td>
+                      <td className="p-2 @max-3xl:order-2 @max-3xl:p-0">
+                        <StatusBadge status={check.status} />
+                      </td>
+                      <td className="min-w-56 p-2 @max-3xl:min-w-0 wrap-anywhere text-muted-foreground @max-3xl:order-4 @max-3xl:w-full @max-3xl:p-0 @max-3xl:pt-1">
+                        <CodeText text={check.detail} />
+                      </td>
+                      <td className="min-w-56 p-2 @max-3xl:min-w-0 @max-3xl:order-5 @max-3xl:w-full @max-3xl:p-0">
+                        {check.status !== "up" && check.fix && (
+                          <div className="flex flex-col items-start gap-1 @max-3xl:pt-2">
+                            <span className="text-xs wrap-anywhere text-muted-foreground">
+                              <CodeText text={check.fix} />
+                            </span>
+                            {commandsIn(check.fix).map((command) => (
+                              <CopyCommand key={command} command={command} />
+                            ))}
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>

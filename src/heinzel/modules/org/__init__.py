@@ -6,41 +6,76 @@ for `ProfileService` by type to learn who is acting.
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.org._attention_service",
+    "heinzel.modules.org._extend_followup",
     "heinzel.modules.org._reminder_service",
     "heinzel.modules.org._reminder_worker",
 ]
 
-from collections.abc import Mapping
-from typing import Annotated, Any
+import hashlib
+import logging
+from collections.abc import Callable, Mapping
+from datetime import date, datetime, time, timedelta
+from pathlib import Path
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError
 from rich.console import RenderableType
 
 from heinzel import (
+    CALENDAR_CONTRACT,
     ByArguments,
     Calendar,
+    CalendarHeinzel,
     Check,
+    Config,
     ConfigEditor,
+    Event,
+    EventChange,
     HeinzelError,
     JobInactive,
     Kernel,
+    Mail,
+    MailDraft,
     Module,
     NoticeKind,
     Notifications,
     Prompter,
     Status,
+    Window,
+    WorkingLocation,
 )
-from heinzel.kernel import CapabilityView, DaemonAttestation
+from heinzel.kernel import CapabilityView, DaemonAttestation, Requirement
 from heinzel.modules.org._agenda import (
     CALENDAR,
+    CALENDAR_WRITE,
     Agenda,
     CalendarSelection,
     CalendarWeek,
     local_now,
+    location_editable,
     read_agenda,
     read_week,
     status_item,
 )
+from heinzel.modules.org._attention_drafts import Draft, Writes
+from heinzel.modules.org._attention_service import (
+    Via,
+    countdown_enabled,
+    push_due,
+    read_events,
+    serve_act,
+    serve_read,
+)
+from heinzel.modules.org._contract_check import (
+    CalendarContractReport,
+    check_events,
+    contract_status,
+    render_contract,
+)
+from heinzel.modules.org._extend_followup import WAIT, Extension, carry_out, in_background, plan, selves
+from heinzel.modules.org._meetings import MeetingCards, read_meetings
+from heinzel.modules.org._meetings_cache import Loaders, MeetingsCache
 from heinzel.modules.org._models import ROLES, OrgSettings, Profile
 from heinzel.modules.org._profile import ProfileService, ask_profile
 from heinzel.modules.org._reminder_maintenance import CalendarMaintenance
@@ -58,7 +93,18 @@ from heinzel.modules.org._reminder_service import status as reminder_service_sta
 from heinzel.modules.org._reminder_service import uninstall as uninstall_reminders
 from heinzel.modules.org._reminder_worker import WorkerReads
 from heinzel.modules.org._reminder_worker import run as run_reminders
+from heinzel.modules.org._selection import CalendarChoice
 from heinzel.modules.org._sync import SyncItem, SyncReport, SyncService, render_sync
+from heinzel.modules.org.countdown import MeetingSettings
+from heinzel.services.core._attention import (
+    AttentionAnswer,
+    AttentionRead,
+    CalendarEvents,
+    Speaker,
+    speaker_of,
+)
+from heinzel.services.core._logging import get_logger, log_event
+from heinzel.services.session._self_chat import bounded
 
 
 def render_agenda(agenda: Agenda) -> RenderableType:
@@ -79,7 +125,9 @@ module = Module("org", "Your profile, and the team, org and company you work wit
 module.settings(OrgSettings)
 module.service(ProfileService, ProfileService.from_config)
 module.service(CalendarMaintenance)
+module.service(CalendarChoice)
 module.service(SyncService)
+module.service(MeetingsCache)
 
 CalendarOffset = Annotated[int, Field(ge=-52, le=52, description="Weeks before or after this week.")]
 CALENDAR_QUERY_LIMIT = 32_768
@@ -100,9 +148,9 @@ def show(service: ProfileService) -> Profile:
 # the session token) get it, never the unauthenticated REST head. Optional: without a calendar it says how to connect
 # one instead of failing, and doctor stays green for everyone who has none.
 @module.operation(render=render_agenda, heads={"cli", "mcp", "web"}, requires=["calendar:read"], optional=True)
-def agenda(calendar: Calendar, view: CapabilityView, settings: OrgSettings) -> Agenda:
-    """Show the meeting you are in now and your next one, from your calendar, or how to connect one."""
-    return read_agenda(calendar, view, local_now(settings.timezone))
+def agenda(calendar: Calendar, view: CapabilityView, settings: OrgSettings, choice: CalendarChoice) -> Agenda:
+    """Show the meeting you are in now and your next one, from your selected calendars (all by default)."""
+    return read_agenda(calendar, view, local_now(settings.timezone), choice)
 
 
 # The separate login worker of ADR 0126, kept for the tick mode: with the resident background service reminders are its
@@ -178,12 +226,226 @@ def calendar_reminders_status(notifications: Notifications, kernel: Kernel) -> C
     )
 
 
+# The meeting countdown. No head exposes these: the web head's own routes call them, behind the widget credential to
+# read and a device's signed request to act. The events are a read of their own, so the calendar stays optional.
+@module.operation(
+    name="attention-events",
+    private=True,
+    heads=set(),
+    requires=["calendar:read"],
+    optional=True,
+    health_feature="attention_countdown",
+)
+def attention_events(
+    calendar: Calendar, view: CapabilityView, settings: OrgSettings, choice: CalendarChoice
+) -> CalendarEvents:
+    """The events of your selected calendars around now, for the meeting countdown."""
+    # The zone set in your profile, else this computer's: its city places a room on a day without a working location.
+    return read_events(calendar, view, choice, getattr(local_now(settings.timezone).tzinfo, "key", None))
+
+
+MAIL_WRITE = Requirement.parse("mail:write")
+
+
+def _writes(view: CapabilityView) -> Writes:
+    """Which writes an approved countdown draft could use now; an act needing another one is not offered."""
+    return Writes(mail=view.serves(MAIL_WRITE)[1] is None, calendar=view.serves(CALENDAR_WRITE)[1] is None)
+
+
+def _speaker(kernel: Kernel) -> Speaker | None:
+    """Who speaks the countdown: the Heinzel that keeps the owner's calendar; the generic one when none can be found."""
+    if not kernel.provides(CalendarHeinzel):
+        return None
+    try:
+        return speaker_of(kernel.resolve(CalendarHeinzel).speaker())
+    except HeinzelError:
+        return None
+
+
+@module.operation(private=True, heads=set())
+def attention(kernel: Kernel, view: CapabilityView) -> AttentionRead:
+    """The meeting countdown to show now, if any."""
+    return serve_read(lambda: kernel.call(attention_events), _writes(view), _speaker(kernel))
+
+
+@module.operation(name="attention-act", read_only=False, private=True, heads=set(), agents="never")
+def attention_act(
+    kernel: Kernel,
+    view: CapabilityView,
+    body: Annotated[str, Field(max_length=2048, description="The signed request body, JSON.")],
+) -> AttentionAnswer:
+    """Answer the meeting countdown; a message or a decline only for a draft the person approved."""
+    return _answer(kernel, view, body, "device")
+
+
+def _answer(kernel: Kernel, view: CapabilityView, body: str, via: Via) -> AttentionAnswer:
+    def deliver(draft: Draft) -> bool:
+        if draft.effect == "decline":
+            return kernel.call(attention_decline, event=draft.event).response == "declined"
+        if draft.address is None:
+            return False
+        sent = kernel.call(attention_send, to=draft.address, subject=draft.subject, text=draft.text)
+        return bool(sent)
+
+    extended = _follow_up(kernel, view)
+    return serve_act(
+        lambda: kernel.call(attention_events), body, _writes(view), deliver, _speaker(kernel), via, extended
+    )
+
+
+_MEETING_EVENTS = get_logger("heinzel.org.countdown")
+
+
+def _meeting_settings() -> tuple[MeetingSettings, str | None]:
+    """The `[org.countdown]` switches and the person's work email, read afresh from their own files (ADR 0185).
+
+    A project's hz.toml can't switch either on. Off when unreadable.
+    """
+    try:
+        config = Config.load(Path.home())
+        return config.settings(MeetingSettings, "org.countdown"), config.settings(OrgSettings, "org").email
+    except (HeinzelError, OSError, ValueError):
+        return MeetingSettings(), None
+
+
+def _follow_up(kernel: Kernel, view: CapabilityView) -> Callable[[Extension], None]:
+    """What an extend also does for others, started in the background; returns at once (ADR 0185)."""
+
+    def run(extension: Extension) -> None:
+        try:
+            settings, email = _meeting_settings()
+            if not (settings.extend_notify_slack or settings.extend_updates_calendar):
+                return
+            work = plan(
+                extension,
+                notify=settings.extend_notify_slack,
+                move=settings.extend_updates_calendar,
+                me=selves(extension.events, email),
+            )
+            carry_out(work, _sender(kernel) if work.notice else None, _updater(kernel, view), _teller(kernel))
+        except Exception:  # noqa: BLE001 - a follow-up never fails the extend, and it runs where nobody waits for it
+            log_event(_MEETING_EVENTS, "org.countdown.extend.failed", level=logging.ERROR, exc_info=True)
+
+    def start(extension: Extension) -> None:
+        in_background(lambda: run(extension))
+
+    return start
+
+
+def _sender(kernel: Kernel) -> Callable[[str, str], bool | None] | None:
+    """Send one line to a person through the bound chat adapter's `message_person`; None when it has none."""
+    channel = kernel.self_chat()
+    if channel is None or not channel.people:
+        return None
+
+    def send(to: str, text: str) -> bool | None:
+        return None if channel.message_person(to, text, wait=WAIT) is None else True
+
+    return send
+
+
+def _updater(kernel: Kernel, view: CapabilityView) -> Callable[[str, EventChange], object] | None:
+    """Change one occurrence through the bound calendar's `update_event`, waited for at most `WAIT` seconds."""
+    if view.serves(CALENDAR_WRITE)[1] is not None:
+        return None
+
+    def update(event: str, change: EventChange) -> object:
+        return bounded(
+            lambda: kernel.call(attention_move, event=event, start=change.start, end=change.end), WAIT, "calendar"
+        )
+
+    return update
+
+
+def _teller(kernel: Kernel) -> Callable[[str, str], None]:
+    """Show a failed follow-up as a calendar notice."""
+
+    def tell(title: str, line: str) -> None:
+        if not kernel.provides(Notifications):
+            return
+        kernel.resolve(Notifications).emit(
+            NoticeKind.CALENDAR,
+            title,
+            line,
+            route="/",
+            command="hz system config list",
+            key=f"meetings-extend:{hashlib.sha256(f'{title}{line}'.encode()).hexdigest()[:16]}",
+        )
+
+    return tell
+
+
+# The web app does what the native apps do (owner decision of 2026-12-06, ADR 0181): the same actions for a signed-in
+# web session, behind the web head's own authentication, origin and host checks that every write operation of the web
+# head has. The paired device's signature path above is unchanged. The answer carries the HTTP status and body the
+# signed route would serve.
+@module.operation(name="attention-web-act", read_only=False, private=True, heads={"web"}, agents="never")
+def attention_web_act(
+    kernel: Kernel,
+    view: CapabilityView,
+    body: Annotated[str, Field(max_length=2048, description="The action, JSON, as the signed route takes it.")],
+) -> AttentionAnswer:
+    """Answer the meeting countdown from a signed-in web session, under a paired device's rules."""
+    return _answer(kernel, view, body, "web")
+
+
+# What an approved countdown draft does, each with only the write it needs. Only `attention-act` calls them, after
+# the person's signed approval of the exact draft; no head or agent reaches them.
+@module.operation(
+    name="attention-send",
+    read_only=False,
+    private=True,
+    heads=set(),
+    agents="never",
+    requires=["mail:write"],
+    health_feature="attention_countdown",
+)
+def attention_send(mail: Mail, to: str, subject: str, text: str) -> str:
+    """Send the approved countdown message to the meeting's organiser; the sent message's id."""
+    drafted = mail.create_draft(MailDraft(to=[to], subject=subject, text=text))
+    return mail.send_draft(drafted.id, drafted.content.message.id).id
+
+
+# What an extend does to the calendar when `org.countdown.extend_updates_calendar` is on (ADR 0185): only the follow-up
+# of a countdown extend calls it, for an occurrence the person organizes; no head or agent reaches it.
+@module.operation(
+    name="attention-move",
+    read_only=False,
+    private=True,
+    heads=set(),
+    agents="never",
+    requires=["calendar:write"],
+    health_feature="attention_countdown",
+)
+def attention_move(calendar: Calendar, event: str, start: datetime | None = None, end: datetime | None = None) -> Event:
+    """Move one occurrence of a meeting you organize; its guests get the calendar's usual update."""
+    return calendar.update_event(event, EventChange(start=start, end=end))
+
+
+@module.operation(
+    name="attention-decline",
+    read_only=False,
+    private=True,
+    heads=set(),
+    agents="never",
+    requires=["calendar:write"],
+    health_feature="attention_countdown",
+)
+def attention_decline(calendar: Calendar, event: str) -> Event:
+    """Decline the approved meeting; its organiser hears from the calendar."""
+    return calendar.respond(event, "declined")
+
+
 # Reminders as a task of the resident background service (ADR 0169): it runs 0126's worker cycle under the same
 # consent and maintenance locks, and retires the separate worker unit for this profile when that is unchanged.
 @module.job(resident=True, name="calendar-reminders")
 def calendar_reminders(kernel: Kernel, notifications: Notifications, view: CapabilityView) -> JobInactive | None:
-    """Deliver meeting reminders on time, refreshing your calendar about every 30 seconds."""
-    if not notifications.enabled(NoticeKind.CALENDAR):
+    """Deliver meeting reminders on time, refreshing your calendar about every 30 seconds.
+
+    With the meeting countdown and pushes to an iPhone on, it pushes the countdown's steps instead.
+    """
+    pushing = countdown_enabled() and notifications.countdown_push_ready()
+    if not pushing and not notifications.enabled(NoticeKind.CALENDAR):
         return JobInactive(reason="Calendar reminders are off.")
     if view.serves(CALENDAR)[0] is None:
         return JobInactive(reason="No calendar is connected.")
@@ -192,7 +454,13 @@ def calendar_reminders(kernel: Kernel, notifications: Notifications, view: Capab
         return JobInactive(
             reason="The separate reminder service was changed outside Heinzel and still runs; doctor names it."
         )
-    run_reminders(WorkerReads(lambda: kernel.call(agenda), lambda: lifecycle(selected)), notifications)
+    reads = WorkerReads(
+        lambda: kernel.call(agenda),
+        lambda: lifecycle(selected),
+        countdown_enabled,
+        lambda: push_due(lambda: kernel.call(attention_events), notifications, _writes(view), _speaker(kernel)),
+    )
+    run_reminders(reads, notifications)
     return None
 
 
@@ -203,20 +471,23 @@ def calendar_reminder_worker(kernel: Kernel) -> None:
     with lifecycle(selected):
         verify_binding()
         notifications = kernel.resolve(Notifications)
-    run_reminders(WorkerReads(lambda: kernel.call(agenda), lambda: lifecycle(selected)), notifications)
+    run_reminders(
+        WorkerReads(lambda: kernel.call(agenda), lambda: lifecycle(selected), countdown_enabled), notifications
+    )
 
 
 @module.operation(heads={"cli", "mcp", "web"}, requires=["calendar:read"], optional=True)
-def calendar(
+def calendar(  # noqa: PLR0913, PLR0917 - the injected lets and the two request fields
     calendar: Calendar,
     view: CapabilityView,
     settings: OrgSettings,
+    choice: CalendarChoice,
     offset: CalendarOffset = 0,
     selection: Annotated[
         str, Field(max_length=CALENDAR_QUERY_LIMIT, description="Calendar exclusions and their adapter as JSON.")
     ] = "",
 ) -> CalendarWeek:
-    """Show a week from your connected calendar.
+    """Show a week from your selected calendars (all by default; `selection` overrides for this read).
 
     Raises:
         HeinzelError: If the calendar selection is invalid.
@@ -226,7 +497,81 @@ def calendar(
     except ValidationError:
         msg = "The calendar selection is invalid."
         raise HeinzelError(msg) from None
-    return read_week(calendar, view, local_now(settings.timezone), offset, chosen)
+    return _editable(read_week(calendar, view, local_now(settings.timezone), offset, chosen, choice), view)
+
+
+def _editable(week: CalendarWeek, view: CapabilityView) -> CalendarWeek:
+    """`week`, saying whether its working locations can be set here (the adapter's optional `set_working_location`)."""
+    if week.problem is not None:
+        return week
+    return week.model_copy(update={"working_location_editable": location_editable(view, week.adapter)})
+
+
+# The one answer every surface draws its meeting cards from (the menu bar window, the app's calendar sidebar, the footer
+# and Today): the finished decision, so no client works out "late" or "back to back" itself. The countdown is asked
+# only while its feature is on; without it no card is late and none offers an action.
+@module.operation(private=True, heads={"web"}, requires=["calendar:read"], optional=True)
+def meetings(  # noqa: PLR0913, PLR0917 - the injected lets
+    calendar: Calendar,
+    view: CapabilityView,
+    settings: OrgSettings,
+    choice: CalendarChoice,
+    kernel: Kernel,
+    cache: MeetingsCache,
+) -> MeetingCards:
+    """Show the meeting cards: what runs now or comes next, what follows, and what may be done."""
+    now = local_now(settings.timezone)
+    counting = countdown_enabled()
+    adapter = view.serves(CALENDAR)[0]
+    key = (settings.timezone, adapter, tuple(choice.excluded(adapter)) if adapter else (), counting)
+    loaders = Loaders(
+        agenda=lambda: read_agenda(calendar, view, local_now(settings.timezone), choice),
+        week=lambda: read_week(calendar, view, local_now(settings.timezone), 0, None, choice),
+        events=(lambda: read_events(calendar, view, choice)) if counting else None,
+        speaker=lambda: _speaker(kernel),
+    )
+    reads = cache.reads(key, loaders)
+    item = None
+    if counting and reads.events is not None:
+        events = reads.events
+        try:
+            item = serve_read(lambda: events, _writes(view), reads.speaker).object
+        except HeinzelError:
+            item = None
+    found = reads.agenda
+    week = reads.week if found.problem is None and reads.week is not None and reads.week.problem is None else None
+    return read_meetings(found, week, item, now, settings.email)
+
+
+@module.operation(
+    name="calendar-contract",
+    render=render_contract,
+    exit_code=contract_status,
+    heads={"cli"},
+    requires=["calendar:read"],
+    optional=True,
+)
+def calendar_contract(calendar: Calendar, view: CapabilityView, settings: OrgSettings) -> CalendarContractReport:
+    """Read this week through your calendar connector; report what fills contract 2 and what is wrong."""
+    adapter, problem = view.serves(CALENDAR)
+    if adapter is None or problem is not None:
+        return CalendarContractReport(
+            contract=CALENDAR_CONTRACT,
+            problems=[f"No calendar connector can be read: {problem or 'none is bound'}. {view.fix('calendar')}"],
+        )
+    now = local_now(settings.timezone)
+    monday = now.date() - timedelta(days=now.weekday())
+    window = Window(
+        since=datetime.combine(monday, time(), tzinfo=now.tzinfo),
+        until=datetime.combine(monday + timedelta(days=7), time(), tzinfo=now.tzinfo),
+    )
+    try:
+        events = calendar.events(window)
+    except Exception as exc:  # noqa: BLE001 - a connector that breaks the contract is the finding
+        return CalendarContractReport(
+            contract=CALENDAR_CONTRACT, adapter=adapter, problems=[f"Reading the week failed: {exc}"[:300]]
+        )
+    return check_events(events).model_copy(update={"adapter": adapter})
 
 
 class CalendarWeekSelection(CalendarSelection):
@@ -245,10 +590,67 @@ def calendar_selection(
     calendar: Calendar,
     view: CapabilityView,
     settings: OrgSettings,
+    choice: CalendarChoice,
     selection: CalendarWeekSelection,
 ) -> CalendarWeek:
-    """Read a calendar week with the browser's current calendar exclusions."""
-    return read_week(calendar, view, local_now(settings.timezone), selection.offset, selection)
+    """Read a calendar week; exclusions in the request win, else the selection kept on the server applies."""
+    return _editable(read_week(calendar, view, local_now(settings.timezone), selection.offset, selection, choice), view)
+
+
+# The person picks the place in the calendar sidebar and saves it; that choice is the confirmation. Your colleagues
+# see your working location, so only the web head, behind its session token, offers it, and never an agent.
+@module.operation(
+    name="calendar-working-location",
+    read_only=False,
+    private=True,
+    heads={"web"},
+    agents="never",
+    requires=["calendar:write"],
+    # Most calendars are read-only: a calendar that can't write is no Doctor finding; the sidebar offers no edit then.
+    health_feature="working_location_edit",
+)
+def calendar_working_location(
+    calendar: Calendar,
+    day: Annotated[date, Field(description="The day, in your time zone.")],
+    type: Annotated[  # noqa: A002 - the field's name in the contract
+        Literal["home", "office", "custom"], Field(description="Home, an office, or a place you name.")
+    ],
+    label: Annotated[
+        str | None, Field(max_length=200, description="The office's or the place's name; none for home.")
+    ] = None,
+) -> Event:
+    """Set where you work on one day: at home, in an office or at a place you name.
+
+    Raises:
+        HeinzelError: If a custom place has no name.
+    """
+    try:
+        location = WorkingLocation(type=type, label=label)
+    except ValidationError:
+        msg = "Name the place you work from."
+        raise HeinzelError(msg) from None
+    return calendar.set_working_location(day, location)
+
+
+class CalendarChosen(BaseModel):
+    """The calendars switched off for one adapter, as now kept."""
+
+    adapter: str = Field(description="The adapter whose calendar ids these are.")
+    excluded: list[str] = Field(description="Ids of the calendars that are not read; all others are.")
+
+
+# One selection for every surface (sidebar, footer, menu bar, Today, countdown): kept on the server, not per browser.
+@module.operation(name="calendar-choose", private=True, read_only=False, heads={"web"}, agents="never")
+def calendar_choose(
+    choice: CalendarChoice,
+    adapter: Annotated[str, Field(pattern=r"^[a-z][a-z0-9-]*$", max_length=100, description="The calendar adapter.")],
+    excluded: Annotated[
+        list[Annotated[str, Field(min_length=1, max_length=1024)]],
+        Field(max_length=100, description="Ids of the calendars to leave out; an empty list reads every calendar."),
+    ],
+) -> CalendarChosen:
+    """Choose which calendars every surface reads; calendars not listed, also later ones, are read."""
+    return CalendarChosen(adapter=adapter, excluded=choice.choose(adapter, excluded))
 
 
 # The web app's status bar shows it (ADR 0056): a view over `agenda`, so it is gated and private like the operation.

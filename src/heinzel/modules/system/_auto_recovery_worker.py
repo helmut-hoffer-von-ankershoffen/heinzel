@@ -36,7 +36,7 @@ def _restore(installation: Installation, state: Path, content: str) -> None:
     marker = recovery_file(mutation)
     owner = parse_marker(marker.content)
     evidence = Evidence(*host_boot())
-    if owner is None or owner.pid is None or owner_ended(owner, marker, evidence) is None:
+    if owner is None or owner_ended(owner, marker, evidence) is None:
         msg = "The automatic updater's owner has not provably ended."
         raise HeinzelError(msg)
     if not path_absent(snapshot):

@@ -4,6 +4,7 @@ __lazy_modules__ = [
     "heinzel.modules.system._models",
     "heinzel.modules.system._tools",
     "heinzel.modules.system.config._service",
+    "heinzel.modules.system.plugin._probe",
     "heinzel.modules.system.updater._adapter_state",
     "heinzel.modules.system.updater._announced",
 ]
@@ -30,12 +31,14 @@ from heinzel.kernel import (
     UninstallResult,
     WebHeadRefresh,
 )
+from heinzel.kernel._lifecycle_repair import LifecycleRepair
 from heinzel.kernel.install._tool_python import PythonNeed
 from heinzel.modules.system._metadata_identity import CoreMetadataIdentity
 from heinzel.modules.system._models import (
     AnnouncedUpdate,
     AutomaticUpdates,
     ChannelReport,
+    KeptReport,
     ModuleInfo,
     PluginUpdate,
     ReleaseCheck,
@@ -46,14 +49,17 @@ from heinzel.modules.system._models import (
     UpdatePlan,
     UpdateResult,
 )
+from heinzel.modules.system._repair import lifecycle_repair
 from heinzel.modules.system._service import GitHubReleases, SystemService, github_releases
 from heinzel.modules.system._tools import render as render_tools_text
 from heinzel.modules.system._tools import tools as tool_list
 from heinzel.modules.system._uninstall import SystemOfflineUninstall
 from heinzel.modules.system.config._service import ConfigService
+from heinzel.modules.system.plugin._probe import probe_github
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
 from heinzel.modules.system.updater._announced import Announcement, trial_start
 from heinzel.modules.system.updater._plugin_releases import PyPIPluginReleases, plugin_releases
+from heinzel.modules.system.updater._schedule_plugins import ScheduledPlugins
 from heinzel.modules.system.updater._update import UpdateService
 
 
@@ -96,6 +102,7 @@ module = Module("system", "Inspect, configure, diagnose and update Heinzelmännc
 module.service(SystemService)
 module.service(OfflineUninstall, SystemOfflineUninstall)
 module.service(CoreMetadataVerifier, CoreMetadataIdentity)
+module.service(LifecycleRepair, lifecycle_repair)  # what `hz system doctor fix` walks
 
 
 def _update_service(installation: Installation, releases: ReleaseSource, kernel: Kernel) -> UpdateService:
@@ -115,10 +122,18 @@ def _update_service(installation: Installation, releases: ReleaseSource, kernel:
         need=PythonNeed(kernel.settings.cache_dir),
         daemon=daemon,
         state=FileInstallationState(kernel.settings.state_dir),
+        probe=probe_github,
     )
 
 
 module.service(UpdateService, _update_service)
+
+
+def _scheduled_plugins(service: UpdateService) -> ScheduledPlugins:
+    return service
+
+
+module.service(ScheduledPlugins, _scheduled_plugins)  # what the schedule asks, without importing the engine
 module.service(ReleaseSource, github_releases)  # what the CLI's hourly update check asks
 module.service(PluginReleases, plugin_releases)  # what automatic updates ask about plugins (ADR 0116)
 
@@ -249,6 +264,14 @@ def update(  # noqa: PLR0913 - the service, where to install from, and each answ
             json_schema_extra={"hidden": True},
         ),
     ] = None,
+    skip: Annotated[
+        list[str],
+        Field(
+            description="Skip this plugin from git: it stays at its installed version, installed from its own files, "
+            "and its repository is not needed; hz and the other plugins update. Repeatable. Once its repository can "
+            "be read again, an update (automatic ones too) takes it from there. `hz system keep` keeps it for good."
+        ),
+    ] = [],  # noqa: B006 - never changed
     desktop_app: Annotated[
         bool,
         Field(
@@ -291,14 +314,21 @@ def update(  # noqa: PLR0913 - the service, where to install from, and each answ
     installed version.
 
     Plugins are updated in the same run, each from the install spec it was added with (a git spec pinned to `@main`
-    gets its newest commit). A plugin that doesn't allow the new hz never blocks it: it is kept at its version if that
-    still works, else taken out with the command that brings it back. The result reports each plugin.
+    gets its newest commit). A plugin that doesn't allow the new hz is kept at its version if that still works, else
+    taken out with the command that brings it back; a skipped or kept one is never taken out (below). The result
+    reports each plugin.
     Following a repository's default branch or the package index, uv upgrades it. If a plugin doesn't allow the new
     version, the error names it and the previous version stays installed.
 
     The daemon and the web server restart onto the new version when hz or a plugin changed, or when the daemon runs
     older code than is installed (`--no-daemon` leaves them). The desktop app is replaced with `hz app install`; an open
     app is quit and reopened (`--no-desktop-app-restart`: it installs when you quit it, `--no-desktop-app`: left alone).
+
+    A plugin whose GitHub repository can't be read (private, deleted, no access, no network) stops the update before
+    anything changes and is named with why. `--skip NAME` updates everything else and keeps that plugin as installed;
+    `hz system keep NAME` does so in every update, automatic ones too. A skipped or kept plugin is never taken out: when
+    it doesn't allow the new hz, the update is refused, naming it and the two ways out (let it update again, or remove
+    it yourself).
 
     Why it is not always automatic: automatic updates (setting `auto_update`, `hz system config set auto_update true`)
     run in the web server. About every 30 minutes it looks for the newest published stable release (not a draft or
@@ -322,7 +352,7 @@ def update(  # noqa: PLR0913 - the service, where to install from, and each answ
         plugin_min_age_hours=settings.auto_update_plugin_min_age_hours,
     )
     chosen = channel or settings.update_channel
-    shown = service.plan(channel=chosen) if source is None else None
+    shown = service.plan(channel=chosen, skip=skip) if source is None else None
     if preview:
         return _previewed(shown, "This was a preview; nothing was changed.", source)
     if shown is not None and plan is not None and plan != shown.token:
@@ -336,6 +366,7 @@ def update(  # noqa: PLR0913 - the service, where to install from, and each answ
         restart=desktop_app_restart,
         from_app=os.environ.get("HZ_CALLER") == APP_CALLER,
         daemon=daemon,
+        skip=skip,
     )
     return result.model_copy(update={"automatic": _with_schedule(kernel, automatic), "plan": shown})
 
@@ -392,11 +423,54 @@ AUTOMATIC_CHECK_MINUTES = 30
 """How often the web server checks for updates (`updater._schedule.CHECK_EVERY`; a test checks)."""
 
 
+def render_kept(report: KeptReport) -> RenderableType:
+    """The kept plugins and what changed."""
+    from heinzel.modules.system._render import render_kept  # noqa: PLC0415 - CLI presentation is loaded only when rendered
+
+    return render_kept(report)
+
+
+@module.operation(read_only=False, audience="everyday", render=render_kept, agents="approve")
+def keep(
+    service: UpdateService,
+    plugin: Annotated[
+        str | None, Field(description="The plugin from git to keep as installed; without it, lists the kept ones.")
+    ] = None,
+    *,
+    undo: Annotated[bool, Field(description="Let the plugin update again.")] = False,
+) -> KeptReport:
+    """Keep a plugin from git at its installed version in every update, or undo that with `--undo`.
+
+    Without a name, lists the kept and the skipped ones. At once, the plugin is installed from its own installed
+    files, so its repository is not needed any more: not to update hz or other plugins, automatically too, nor to add
+    or remove a plugin. Use it for a repository that became private or was deleted. Undoing takes it from its
+    repository again, which must be readable.
+
+    Raises:
+        HeinzelError: If no installed plugin from git has that name, or its repository can't be read on `--undo`.
+    """
+    return service.keep(plugin, undo=undo)
+
+
 @module.operation(read_only=False, heads={"cli"}, audience="everyday")
-def uninstall() -> UninstallResult:
-    """Uninstall the verified Heinzel tool offline, keeping your data and configuration."""
+def uninstall(
+    *,
+    dry_run: Annotated[bool, Field(description="Show what would go and what would stay; change nothing.")] = False,
+    yes: Annotated[bool, Field(description="Do not ask for confirmation at a terminal.")] = False,
+) -> UninstallResult:
+    """Uninstall the verified Heinzel tool offline, keeping your data and configuration.
+
+    The command line answers `hz system uninstall` itself, before discovery (ADR 0131): it previews and asks. This
+    operation documents its options; reached any other way it takes none of them.
+
+    Raises:
+        HeinzelError: If an option of the command line is given, or the removal refuses.
+    """
     from heinzel.modules.system._uninstall import uninstall_installation  # noqa: PLC0415 - only explicit offline removal
 
+    if dry_run or yes:
+        msg = "Put the options directly after the command: `hz system uninstall --dry-run`."
+        raise HeinzelError(msg)
     return uninstall_installation()
 
 

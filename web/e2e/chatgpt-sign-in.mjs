@@ -46,8 +46,10 @@ for (const [engine, launcher] of [
       assert.equal(request.postData(), null);
       assert.equal(headers.origin, target.origin);
       if (headers["sec-fetch-site"] !== undefined) assert.equal(headers["sec-fetch-site"], "same-origin");
-      // Answered here, never forwarded: the server's refusal without a keychain is an integration test, and a
-      // Playwright-own request to the server would add a 30 s wait this journey does not need.
+      // The real server answers first: the fixture's environment credentials cannot keep a plan, so it refuses before
+      // OpenAI or a browser. The page then gets the fictional success.
+      const refused = await route.fetch();
+      assert.deepEqual(await refused.json(), { outcome: "failed" });
       starts += 1;
       connected = true;
       await route.fulfill({ json: { outcome: "connected" } });

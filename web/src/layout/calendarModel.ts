@@ -11,6 +11,9 @@ export type AgendaData = {
   timezone?: string | null;
   current: AgendaMeeting | null;
   next: AgendaMeeting | null;
+  /** Where `current` and `next` are as one short line, as the Mac's countdown says it; absent before .79. */
+  current_where?: string | null;
+  next_where?: string | null;
   problem: string | null;
   fix?: string | null;
   /** Whether the bound connector declares calendar write; null when unknown (no usable calendar), absent before .59. */

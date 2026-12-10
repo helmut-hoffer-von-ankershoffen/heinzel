@@ -15,6 +15,7 @@ from heinzel.spec._contributions import (
     MAX_BADGE,
     MAX_ITEM_ACTIONS,
     MAX_ITEMS,
+    MAX_VIEWS,
     ORDER_DEFAULT,
     ORDER_MAX,
     ORDER_MIN,
@@ -26,6 +27,7 @@ from heinzel.spec._contributions import (
     JsonArgument,
     Link,
     MetricWidget,
+    Navigate,
     PaneLine,
     ProgressWidget,
     RunOperation,
@@ -242,6 +244,7 @@ class ListEntry(_Data):
     detail: Text | None = Field(default=None, description="A second, quieter line.")
     tone: Tone = Field(default="neutral", description="How it reads: neutral, ok, warn or bad.")
     effect: Effect | None = Field(default=None, description="What a click does.")
+    live: Live | None = Field(default=None, description="A time the app renders after `text` and keeps current.")
 
 
 @_published_data
@@ -259,6 +262,38 @@ Widget = Annotated[
     CardWidget | ListWidget | MetricWidget | ProgressWidget | GraphicWidget | ChartWidget, Field(discriminator="kind")
 ]
 """What a widget shows: a card, a list, a metric, progress, a graphic or a chart."""
+
+
+@_published_data
+class WidgetView(_Data):
+    """One view of a widget card: a widget with a name for its dot."""
+
+    id: Annotated[str, Field(pattern=NAME_PATTERN.pattern, max_length=32)] = Field(
+        description="Stable name of the view, e.g. `cores`; the person's choice is remembered by it."
+    )
+    label: Text = Field(description="What the view is called, e.g. `Cores, last hour`.")
+    widget: Widget = Field(description="What it shows.")
+    detail: Navigate | None = Field(
+        default=None,
+        description="The page this view opens from the card's Open button, when it differs from the widget's "
+        '`detail`, e.g. `Navigate(path="/doctor/activity")`.',
+    )
+
+
+@_published_data
+class WidgetViews(_Data):
+    """Several views of one widget card, which the person flips between; the first is what older apps show."""
+
+    views: list[WidgetView] = Field(min_length=1, max_length=MAX_VIEWS, description="Left to right; each id once.")
+
+    @model_validator(mode="after")
+    def _ids_distinct(self) -> Self:
+        if len({view.id for view in self.views}) != len(self.views):
+            msg = "views needs a distinct `id` for every view"
+            raise ValueError(msg)
+        return self
+
+
 View = Callable[[Any], Any]
 """A pure function of the source operation's result."""
 
@@ -281,6 +316,8 @@ __all__ = [
     "View",
     "Widget",
     "WidgetAction",
+    "WidgetView",
+    "WidgetViews",
     "_NavData",
     "_badge",
 ]

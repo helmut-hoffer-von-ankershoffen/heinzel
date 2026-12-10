@@ -20,14 +20,14 @@ describe("The Today cards from the doctor's report", () => {
     };
     const [down] = doctorCards(report("down", checks));
     const [degraded] = doctorCards(report("degraded", checks));
-    expect(down).toMatchObject({ tone: "bad", detail: "web port", route: "/doctor" });
+    expect(down).toMatchObject({ tone: "bad", detail: "port", route: "/doctor" });
     expect(down?.title).toContain("1");
     expect(degraded?.tone).toBe("warn");
   });
 
   it("shortens a long list of failing checks to three and an ellipsis", () => {
     const checks = { m: ["a", "b", "c", "d"].map((name) => ({ name, status: "down" })) };
-    expect(doctorCards(report("down", checks))[0]?.detail).toBe("m a, m b, m c…");
+    expect(doctorCards(report("down", checks))[0]?.detail).toBe("a, b, c…");
   });
 
   it("changes the id when what fails changes, so a dismissed card comes back", () => {
@@ -116,5 +116,26 @@ describe("The Today cards from notices", () => {
 
   it("has none when the notify module is off", () => {
     expect(eventCards(undefined, now)).toEqual([]);
+  });
+});
+
+describe("the Doctor card's words", () => {
+  it("names failing checks without module ids and each name once", () => {
+    const [card] = doctorCards(
+      report("degraded", {
+        "ai.access": [{ name: "ai access", status: "degraded" }],
+        "system.runner": [{ name: "claude-code login", status: "degraded" }],
+        "system.other": [{ name: "ai access", status: "degraded" }],
+      }),
+    );
+    expect(card?.detail).toBe("ai access, claude-code login");
+    expect(card?.id).toContain("system.runner claude-code login");
+  });
+
+  it("drops the module id a check carries inside its own name", () => {
+    const [card] = doctorCards(
+      report("degraded", { "system.prerequisite": [{ name: "system.runner: claude", status: "degraded" }] }),
+    );
+    expect(card?.detail).toBe("claude");
   });
 });

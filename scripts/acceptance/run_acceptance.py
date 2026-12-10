@@ -8,6 +8,7 @@ import argparse
 import base64
 import csv
 import hashlib
+import http.client
 import json
 import os
 import platform
@@ -65,67 +66,27 @@ ANNOUNCE = re.compile(r"(http://[^\s/]+)/#token=([A-Za-z0-9_-]+)")
 SYSTEMD_UNITS = ("hz-daemon.service", "hz-daemon.timer")
 FINAL_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 FETCH_HOSTS = {"github.com", "heinzel.team", "astral.sh", "pypi.org", "files.pythonhosted.org", "api.github.com"}
-UPGRADES_PLUGINS_ON_ADD = {"0.9.8", "0.9.9"}
-LEGACY_BRIDGE_START = "0.9.8"
-LEGACY_BRIDGE_VERSION = "0.9.43"
-LEGACY_BRIDGE_FILENAME = f"heinzel-{LEGACY_BRIDGE_VERSION}-py3-none-any.whl"
-LEGACY_BRIDGE_URL = (
-    "https://files.pythonhosted.org/packages/28/3b/"
-    f"fe76bbb6cb72eefd5f1e0af67e18af436d5637a7ab31f8d679c5085bad70/{LEGACY_BRIDGE_FILENAME}"
-)
-LEGACY_BRIDGE_SHA256 = "f18571dae4d3533598eaa645367cbe7432d5f915360f01814faf64352bc93b7a"
 # The plugin both plugin cases install unpinned; its expected version is bound from the index in each run.
 EXAMPLE_PLUGIN = "heinzel-example"
-# Historical user state must remain installable in the published Python 3.12 app, even when the latest plugin
-# requires a newer interpreter. This is only the upgrade fixture; current-app plugin cases still use latest.
+# The update starts with an older pinned user plugin, so the updater has a pin to move. This is only the upgrade
+# fixture; current-app plugin cases still use latest.
 UPDATE_FIXTURE_PLUGIN = "heinzel-example==0.5.2"
 FOREGROUND_UI = {
-    **{f"0.9.{patch}": ("ui",) for patch in range(8, 16)},
-    "0.9.16": ("ui", "serve"),
-    "0.9.17": ("ui", "serve"),
-    "0.9.18": ("ui", "serve"),
-    "0.9.19": ("ui", "serve"),
-    "0.9.20": ("ui", "serve"),
-    "0.9.21": ("ui", "serve"),
-    "0.9.22": ("ui", "serve"),
-    "0.9.23": ("ui", "serve"),
-    "0.9.24": ("ui", "serve"),
-    "0.9.25": ("ui", "serve"),
-    "0.9.26": ("ui", "serve"),
-    "0.9.27": ("ui", "serve"),
-    "0.9.28": ("ui", "serve"),
-    "0.9.29": ("ui", "serve"),
-    "0.9.30": ("ui", "serve"),
-    "0.9.31": ("ui", "serve"),
-    "0.9.32": ("ui", "serve"),
-    "0.9.33": ("ui", "serve"),
-    "0.9.34": ("ui", "serve"),
-    "0.9.35": ("ui", "serve"),
-    "0.9.36": ("ui", "serve"),
-    "0.9.37": ("ui", "serve"),
-    "0.9.38": ("ui", "serve"),
-    "0.9.39": ("ui", "serve"),
-    "0.9.40": ("ui", "serve"),
-    "0.9.41": ("ui", "serve"),
-    "0.9.42": ("ui", "serve"),
-    "0.9.43": ("ui", "serve"),
-    "0.9.44": ("ui", "serve"),
-    "0.9.45": ("ui", "serve"),
-    "0.9.46": ("ui", "serve"),
-    "0.9.47": ("ui", "serve"),
-    "0.9.48": ("ui", "serve"),
-    "0.9.49": ("ui", "serve"),
-    "0.9.50": ("ui", "serve"),
-    "0.9.51": ("ui", "serve"),
-    "0.9.52": ("ui", "serve"),
-    "0.9.53": ("ui", "serve"),
-    "0.9.54": ("ui", "serve"),
-    "0.9.55": ("ui", "serve"),
-    "0.9.56": ("ui", "serve"),
-    "0.9.57": ("ui", "serve"),
-    "0.9.58": ("ui", "serve"),
-    "0.9.59": ("ui", "serve"),
-    "0.9.60": ("ui", "serve"),
+    "0.9.66": ("ui", "serve"),
+    "0.9.67": ("ui", "serve"),
+    "0.9.68": ("ui", "serve"),
+    "0.9.69": ("ui", "serve"),
+    "0.9.70": ("ui", "serve"),
+    "0.9.71": ("ui", "serve"),
+    "0.9.72": ("ui", "serve"),
+    "0.9.73": ("ui", "serve"),
+    "0.9.74": ("ui", "serve"),
+    "0.9.75": ("ui", "serve"),
+    "0.9.76": ("ui", "serve"),
+    "0.9.77": ("ui", "serve"),
+    "0.9.78": ("ui", "serve"),
+    "0.9.79": ("ui", "serve"),
+    "0.9.80": ("ui", "serve"),
 }
 PROFILE_FIXTURE = {
     "HZ_ORG__NAME": "Mira Example",
@@ -149,6 +110,7 @@ READY_DEADLINE = 600
 SHORT_DEADLINE = 60
 CASE_DEADLINE = 2400
 MAX_DOWNLOAD = 128 * 1024 * 1024
+FETCH_RETRY_PAUSES = (5, 20, 60)
 CASES = {
     "1": "fresh_curl",
     "2": "fresh_uvx",
@@ -293,12 +255,24 @@ def fetch(url, limit=MAX_DOWNLOAD, timeout=60):
     if parts.scheme != "https" or not (host in FETCH_HOSTS or host.endswith(".githubusercontent.com")):
         fail("Refusing to fetch from anywhere but the official release hosts")
     request = urllib.request.Request(url, headers={"User-Agent": "heinzel-acceptance"})
-    with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - fixed HTTPS URLs
-        if not response.url.startswith("https://"):
-            fail("A published artifact redirected away from HTTPS")
-        data = response.read(limit + 1)
+    data = read_url(request, limit, timeout)
     check(len(data) <= limit, "A published artifact exceeded its size bound")
     return data
+
+
+def read_url(request, limit, timeout):
+    """The response body. A network or server failure is retried; an HTTP answer below 500 is final at once."""
+    for pause in (*FETCH_RETRY_PAUSES, None):
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - fixed HTTPS URLs
+                if not response.url.startswith("https://"):
+                    fail("A published artifact redirected away from HTTPS")
+                return response.read(limit + 1)
+        except (OSError, http.client.HTTPException) as error:
+            if pause is None or (isinstance(error, urllib.error.HTTPError) and error.code < 500):
+                raise
+            print(f"fetch retry in {pause}s after {type(error).__name__}", file=sys.stderr)
+            time.sleep(pause)
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -306,21 +280,27 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-# The published 0.9.43 stable index path calls highest_version once before interpreter selection.
-# Check its exact first release-list page, and reserve that one request *after* this probe.
-BRIDGE_RELEASES_API = "https://api.github.com/repos/helmut-hoffer-von-ankershoffen/heinzel/releases?per_page=30&page=1"
-BRIDGE_RELEASE_REQUESTS = 1
-BRIDGE_QUOTA_WAIT = 120
-BRIDGE_PROBE_TIMEOUT = 10
+# The published updater asks GitHub's release list anonymously for the newest stable release (`highest_version`):
+# once for its plan and, when the plan found none, once more in the update itself. Without anonymous quota it keeps
+# the installed Core and still updates the plugins, so the update ends at the starting version. The quota belongs to
+# the runner's egress address, which other jobs share: run 47844955408 saw 4 requests left, went ahead, and the
+# updater found none moments later. So reserve both lookups plus headroom for the address's other users *after* this
+# probe, and otherwise wait for the reset; the wait never supplies credentials or a response to the updater.
+RELEASES_API = "https://api.github.com/repos/helmut-hoffer-von-ankershoffen/heinzel/releases?per_page=30&page=1"
+RELEASE_REQUESTS = 2
+RELEASE_QUOTA_HEADROOM = 10
+RELEASE_QUOTA_REQUIRED = RELEASE_REQUESTS + RELEASE_QUOTA_HEADROOM
+RELEASE_QUOTA_WAIT = 120
+RELEASE_PROBE_TIMEOUT = 10
 
 
-def _bridge_quota(timeout: float) -> tuple[int, int]:
+def _release_quota(timeout: float, version: str) -> tuple[int, int]:
     request = urllib.request.Request(
-        BRIDGE_RELEASES_API,
+        RELEASES_API,
         headers={
             "Accept": "application/vnd.github+json",
             "Cache-Control": "no-cache",
-            "User-Agent": f"heinzel/{LEGACY_BRIDGE_VERSION}",
+            "User-Agent": f"heinzel/{version}",
         },
     )
     # The updater runs with a clean case environment, independently of the harness's proxy variables.
@@ -330,20 +310,20 @@ def _bridge_quota(timeout: float) -> tuple[int, int]:
             if response.status != 200 or response.headers.get_content_type() not in (
                 "application/json", "application/vnd.github+json"
             ):
-                raise Refused("Legacy bridge infrastructure: unexpected GitHub release response")
-            return _bridge_quota_headers(response.headers)
+                raise Refused("Release lookup infrastructure: unexpected GitHub release response")
+            return _release_quota_headers(response.headers)
     except urllib.error.HTTPError as error:
         try:
             if error.code in (403, 429) and error.headers.get("X-RateLimit-Remaining") == "0":
-                return _bridge_quota_headers(error.headers)
-            raise Refused("Legacy bridge infrastructure: GitHub release endpoint rejected the anonymous probe") from None
+                return _release_quota_headers(error.headers)
+            raise Refused("Release lookup infrastructure: GitHub release endpoint rejected the anonymous probe") from None
         finally:
             error.close()
     except OSError:
-        raise Refused("Legacy bridge infrastructure: GitHub release endpoint unavailable") from None
+        raise Refused("Release lookup infrastructure: GitHub release endpoint unavailable") from None
 
 
-def _bridge_quota_headers(headers):
+def _release_quota_headers(headers):
     remaining = headers.get("X-RateLimit-Remaining", "")
     reset = headers.get("X-RateLimit-Reset", "")
     if (
@@ -351,26 +331,31 @@ def _bridge_quota_headers(headers):
         or not re.fullmatch(r"[0-9]{1,3}", remaining)
         or not re.fullmatch(r"[0-9]{1,12}", reset)
     ):
-        raise Refused("Legacy bridge infrastructure: GitHub anonymous core quota could not be verified")
+        raise Refused("Release lookup infrastructure: GitHub anonymous core quota could not be verified")
     return int(remaining), int(reset)
 
 
-def verify_legacy_bridge_readiness(wait_seconds=BRIDGE_QUOTA_WAIT, *, evidence=None, credit_sleep=None):
+def verify_release_lookup_readiness(version, wait_seconds=RELEASE_QUOTA_WAIT, *, evidence=None, credit_sleep=None):
     """Wait for real anonymous quota; never supply credentials or a response to the updater."""
     if type(wait_seconds) is not int or not 1 <= wait_seconds <= 3900:
-        raise ValueError("bridge quota wait must be between 1 and 3900 seconds")
+        raise ValueError("release quota wait must be between 1 and 3900 seconds")
     evidence = evidence if evidence is not None else {}
     started = time.monotonic()
     deadline = started + wait_seconds
     slept = 0.0
-    evidence.update(required_requests=BRIDGE_RELEASE_REQUESTS, wait_budget_seconds=wait_seconds)
+    evidence.update(
+        required_requests=RELEASE_REQUESTS,
+        headroom_requests=RELEASE_QUOTA_HEADROOM,
+        required_remaining=RELEASE_QUOTA_REQUIRED,
+        wait_budget_seconds=wait_seconds,
+    )
     try:
         while (budget := deadline - time.monotonic()) > 0:
-            remaining, reset = _bridge_quota(min(budget, BRIDGE_PROBE_TIMEOUT))
+            remaining, reset = _release_quota(min(budget, RELEASE_PROBE_TIMEOUT), version)
             evidence.update(remaining_after_probe=remaining, reset_epoch=reset)
             if time.monotonic() >= deadline:
                 break
-            if remaining >= BRIDGE_RELEASE_REQUESTS:
+            if remaining >= RELEASE_QUOTA_REQUIRED:
                 return evidence
             # Wake just after the server reset; stale or out-of-budget resets must not spin.
             delay = reset - time.time() + 1
@@ -384,20 +369,20 @@ def verify_legacy_bridge_readiness(wait_seconds=BRIDGE_QUOTA_WAIT, *, evidence=N
                 slept += measured
                 if credit_sleep is not None:
                     credit_sleep(measured)
-        raise Refused("Legacy bridge infrastructure: insufficient anonymous GitHub quota within the readiness deadline")
+        raise Refused("Release lookup infrastructure: insufficient anonymous GitHub quota within the readiness deadline")
     finally:
         evidence.update(elapsed_seconds=round(time.monotonic() - started, 3), sleep_seconds=round(slept, 3))
 
 
-def wait_for_legacy_bridge(case):
-    evidence = case.notes["legacy_bridge_quota"] = {}
+def wait_for_release_lookup(case, version):
+    evidence = case.notes["release_lookup_quota"] = {}
 
     def credit_sleep(seconds):
         # Only this helper's measured sleep is excluded from the unchanged workload deadline.
         case.infrastructure_sleep += seconds
 
-    return verify_legacy_bridge_readiness(
-        case.ctx["args"].bridge_quota_wait_seconds, evidence=evidence, credit_sleep=credit_sleep
+    return verify_release_lookup_readiness(
+        version, case.ctx["args"].release_quota_wait_seconds, evidence=evidence, credit_sleep=credit_sleep
     )
 
 
@@ -981,6 +966,7 @@ def verify_http(case, session):
     status, body = session.http("/api/system/plugin/list")
     check(status == 200, f"Plugin inventory request returned {status}")
     plugins = _plugins_match(case, json.loads(body))
+    opens = verify_widget_details(session)
 
     assets = {}
     with zipfile.ZipFile(core_wheel(case)) as archive:
@@ -1002,8 +988,57 @@ def verify_http(case, session):
         "unauthenticated_rejected": True,
         "http_version": info["version"],
         "http_plugins": plugins,
+        "widget_details": opens,
         "frontend_assets_identical": assets,
     }
+
+
+def _api(session, path):
+    status, body = session.http(path)
+    check(status == 200, f"GET {path} returned {status}")
+    return json.loads(body)
+
+
+def widget_detail_problems(widgets, navigation, views):
+    """Every installed widget (Core's and the profile's plugins') whose module has a page opens it, and no Open button
+    goes to a module page or panel that is not there (bead mkzdb: the weather card had no Open button).
+    """
+    routes = {view["route"] for view in views if view.get("slot") == "page" and view.get("route")}
+    panels = {view["id"] for view in views if view.get("slot") == "panel"}
+    paged = {entry["module"] for entry in navigation if (entry.get("sidebar") or {}).get("kind") == "navigate"}
+    paged |= {view["module"] for view in views if view.get("slot") == "page" and view.get("route")}
+    problems = []
+    for widget in widgets:
+        detail = (widget.get("detail") or {}).get("path")
+        if widget["module"] in paged and not detail:
+            problems.append(f"{widget['id']}: its module has a page, but the card has no Open button")
+        if not detail:
+            continue
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(detail).query)
+        page = urllib.parse.urlsplit(detail).path
+        if page.startswith("/plugins/") and page not in routes:
+            problems.append(f"{widget['id']}: its Open button goes to {detail}, which no plugin page serves")
+        if page == "/" and "panel" in query and ":" in query["panel"][0] and query["panel"][0] not in panels:
+            problems.append(f"{widget['id']}: its Open button goes to {detail}, which no plugin panel serves")
+    return problems
+
+
+def names_details(widgets):
+    """Whether the server's listing names detail pages: a Core before this rule (0.9.78 and older, which the public
+    install cases start from) has no `detail` field, and its widgets are not held to it."""
+    return any("detail" in widget for widget in widgets)
+
+
+def verify_widget_details(session):
+    # The listing, not the widgets: it names each widget's detail page without running a plugin's source.
+    widgets = [item for item in _api(session, "/api/system/ui/list") if item["kind"] == "widget"]
+    if widgets and not names_details(widgets):
+        return {"skipped": "this Core names no detail pages in its listing"}
+    problems = widget_detail_problems(
+        widgets, _api(session, "/api/system/ui/navigation"), _api(session, "/api/system/ui/views")
+    )
+    check(not problems, "Widget detail pages: " + "; ".join(problems))
+    return {widget["id"]: (widget.get("detail") or {}).get("path") for widget in widgets}
 
 
 CHECKPOINT = """
@@ -1741,135 +1776,17 @@ def run_update(case, label, *, previous=None):
     args = ["system", "update", "--json"] + (
         ["--source", str(target["wheel"])] if target["mode"] == "candidate" else []
     )
-    _, out, err = case.run([str(case.bin / "hz"), *args], label, PHASE_DEADLINE * 2)
+    _, out, _ = case.run([str(case.bin / "hz"), *args], label, PHASE_DEADLINE * 2)
     result = json.loads(out)
-    if previous == LEGACY_BRIDGE_VERSION:
-        # Retain bounded, non-secret facts even when the following acceptance check fails.
-        case.notes["legacy_bridge_update"] = {
-            "updated": result.get("updated") if isinstance(result.get("updated"), bool) else None,
-            **{key: safe_version(result.get(key)) for key in ("before", "after", "latest")},
-            "stderr_python_unknown_event_seen": "update.python.unknown" in err,
-            "stderr_python_managed_event_seen": "update.python.managed" in err,
-            "phases": bridge_update_phases(err),
-            "post_interpreter": bridge_post_interpreter(case),
-            "python_need": bridge_python_need(case),
-        }
     check(result["updated"] is True, f"The update reported updated={result['updated']}: {result.get('message')}")
     if previous is not None:
         check(result["before"] == previous, f"The update started from {result['before']}, expected {previous}")
-    bridge = (
-        previous == LEGACY_BRIDGE_START
-        and target["mode"] == "published"
-        and result["after"] == LEGACY_BRIDGE_VERSION
-        and release_key(target["version"]) > release_key(LEGACY_BRIDGE_VERSION)
-        and Path(case.notes["python_before"]).name == "python3.12"
-    )
     check(
-        result["after"] == target["version"] or bridge,
-        f"The update installed {result['after']}, expected {target['version']}",
+        result["after"] == target["version"],
+        f"The update installed {result['after']}, expected {target['version']}"
+        f" (newest release it found: {result.get('latest')}): {result.get('message')}",
     )
     return result
-
-
-def safe_version(value):
-    """A public release version, never arbitrary CLI or receipt text."""
-    return value if isinstance(value, str) and re.fullmatch(r"\d{1,4}(?:\.\d{1,4}){2}", value, re.ASCII) else None
-
-
-def bridge_post_interpreter(case):
-    try:
-        name = Path(installed_interpreter(case)).name
-        return name if re.fullmatch(r"python\d{1,2}\.\d{1,2}", name, re.ASCII) else None
-    except (OSError, AttributeError, StepFailed):
-        return None
-
-
-def bridge_update_phases(stderr):
-    phases = {}
-    for line in stderr[:65536].splitlines():
-        try:
-            event = json.loads(line)
-            if event.get("event") == "phase" and event.get("id") in {"check", "install"}:
-                if event.get("state") in {"pending", "running", "done", "warning", "failed", "skipped"}:
-                    phases[event["id"]] = event["state"]
-        except (ValueError, AttributeError, TypeError):
-            continue
-    return phases
-
-
-def bridge_python_need(case):
-    try:
-        fd = os.open(case.root / "cache_dir/python-need.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-        with os.fdopen(fd, "rb") as stream:
-            info = os.fstat(stream.fileno())
-            if not stat.S_ISREG(info.st_mode) or info.st_size > 4096:
-                return None
-            data = json.loads(stream.read(4097))
-        python = data.get("python")
-        return {
-            "release": safe_version(data.get("release")),
-            "python": python
-            if isinstance(python, str) and re.fullmatch(r"\d{1,2}\.\d{1,2}", python, re.ASCII)
-            else None,
-            "held": bool(data.get("held")),
-        }
-    except (OSError, AttributeError, ValueError, TypeError):
-        return None
-
-
-def bridge_receipt_entries(entries):
-    allowed = {"heinzel", "heinzel-clock", "heinzel-example", "heinzel-resource", "heinzel-tailscale", "heinzel-theme"}
-    if not isinstance(entries, list) or len(entries) > 64:
-        raise ValueError("invalid receipt entries")
-    result = []
-    for item in entries:
-        if not isinstance(item, dict) or item.get("name") not in allowed:
-            result.append({"source": "other"})
-            continue
-        spec = item.get("specifier")
-        result.append(
-            {
-                "name": item["name"],
-                "specifier": spec if isinstance(spec, str) and re.fullmatch(r"[<>=!~.,0-9 ]{1,80}", spec) else None,
-                "source": "index" if set(item) <= {"name", "specifier"} else "other",
-            }
-        )
-    return result
-
-
-def bridge_receipt_facts(raw):
-    """Summarize the fixture's uv receipt without copying paths, URLs, credentials, or unbounded data."""
-    if len(raw) > 65536:
-        raise ValueError("receipt exceeds limit")
-    tool = tomllib.loads(raw.decode("utf-8"))["tool"]
-    return {key: bridge_receipt_entries(tool.get(key, [])) for key in ("requirements", "constraints", "overrides")}
-
-
-def record_legacy_bridge_diagnostics(case):
-    """Record the isolated bridge's public fixture facts without affecting acceptance."""
-    try:
-        fd = os.open(case.prefix / UV_RECEIPT, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-        with os.fdopen(fd, "rb") as stream:
-            info = os.fstat(stream.fileno())
-            if not stat.S_ISREG(info.st_mode) or info.st_size > 65536:
-                raise ValueError("unsafe receipt")
-            receipt = bridge_receipt_facts(stream.read(65537))
-        inventory = plugin_map(case, "bridge-diagnostic-plugins")
-        names = {"heinzel-clock", "heinzel-example", "heinzel-resource", "heinzel-tailscale", "heinzel-theme"}
-        interpreter = Path(installed_interpreter(case)).name
-        case.notes["legacy_bridge_diagnostics"] = {
-            "interpreter": interpreter if re.fullmatch(r"python\d{1,2}\.\d{1,2}", interpreter, re.ASCII) else None,
-            "receipt": receipt,
-            "plugins": {
-                name: {"version": safe_version(row.get("version")), "enabled": row.get("enabled") is True}
-                for name, row in inventory.items()
-                if name in names
-            },
-        }
-    except (Refused, Skipped, Unprovable):
-        raise
-    except Exception as error:  # noqa: BLE001 - diagnostics must not change acceptance
-        case.notes["legacy_bridge_diagnostics"] = {"unavailable": type(error).__name__}
 
 
 def post_update_profile(case):
@@ -1886,46 +1803,17 @@ def post_update_profile(case):
     return {"format": 2, "core_version": target["version"], "sdk": 1, "artifacts": [core, *plugins]}
 
 
-def verify_legacy_bridge(case, receipt_profile):
-    """Bind the one published interpreter-migration bridge before running its updater."""
-    data = fetch(LEGACY_BRIDGE_URL)
-    check(sha256(data) == LEGACY_BRIDGE_SHA256, "The published legacy bridge wheel fails its digest")
-    accepted = case.root / "bridge-wheel"
-    accepted.mkdir()
-    (accepted / LEGACY_BRIDGE_FILENAME).write_bytes(data)
-    profile = {"artifacts": [{"name": "heinzel", "version": LEGACY_BRIDGE_VERSION, "filename": LEGACY_BRIDGE_FILENAME}]}
-    files = verify_files(case, profile=profile, accepted=accepted, receipt_profile=receipt_profile, plugins=False)
-    check(
-        installed_interpreter(case) == case.notes["python_before"], "The legacy bridge changed Python before migration"
-    )
-    check(
-        snapshot_files(case.root / "config_home") == case.notes["config_before"],
-        "The legacy bridge changed configuration",
-    )
-    case.expect_version = LEGACY_BRIDGE_VERSION
-    state = verify_state(case, "bridge")
-    record_legacy_bridge_diagnostics(case)
-    return {
-        "version": LEGACY_BRIDGE_VERSION,
-        "wheel_sha256": LEGACY_BRIDGE_SHA256,
-        "core_files": files["wheel_files_identical"],
-        **state,
-    }
-
-
-def verify_update_interpreter(case, *, migrated):
+def verify_update_interpreter(case, *, supported=None):
+    """The update keeps the managed interpreter; `supported` also requires that Python version."""
     python = installed_interpreter(case)
-    if not migrated:
-        check(python == case.notes["python_before"], "The update changed the managed interpreter")
-        return python
-    check(Path(python).is_relative_to(case.root.resolve(strict=True)), "The migrated interpreter is outside this case")
-    check(python != case.notes["python_before"], "The legacy update did not migrate the managed interpreter")
-    _, out, _ = case.run(
-        [str(case.prefix / "bin/python"), "-I", "-c", "import sys; print('%d.%d' % sys.version_info[:2])"],
-        "migrated-python-version",
-        SHORT_DEADLINE,
-    )
-    check(out.strip() == "3.15", "The legacy update must migrate to managed Python 3.15")
+    check(python == case.notes["python_before"], "The update changed the managed interpreter")
+    if supported is not None:
+        _, out, _ = case.run(
+            [str(case.prefix / "bin/python"), "-I", "-c", "import sys; print('%d.%d' % sys.version_info[:2])"],
+            "updated-python-version",
+            SHORT_DEADLINE,
+        )
+        check(out.strip() == supported, f"The updated app must run on managed Python {supported}")
     return python
 
 
@@ -1948,15 +1836,6 @@ def case_update(case):
     def prepare():
         hz(case, "system", "plugin", "add", UPDATE_FIXTURE_PLUGIN, "--confirm", label="user-plugin-add")
         check_installed_version(case, EXAMPLE_PLUGIN, UPDATE_FIXTURE_PLUGIN.split("==")[1], "user-plugin-version")
-        if old["version"] in UPGRADES_PLUGINS_ON_ADD:
-            # These releases upgrade the other plugins when one is added, so the starting state can be ahead of the
-            # app profile. Record that as a finding; from the fixed release on, the exact versions are required.
-            drift = {p: v["version"] for p, v in plugin_map(case, "versions-after-add").items()}
-            case.notes["known_plugin_drift_on_add"] = drift
-            expect_plugins(case)
-            for name, entry in case.plugins_expected.items():
-                if name != EXAMPLE_PLUGIN:
-                    entry["version"] = None
         hz(case, "system", "plugin", "disable", "heinzel-resource", label="user-disable")
         hz(case, "system", "config", "set", "clock.zones", '["Europe/Berlin","Asia/Tokyo"]', label="user-config")
         expect_plugins(case, heinzel_example={"enabled": True}, heinzel_resource={"enabled": False})
@@ -1967,19 +1846,21 @@ def case_update(case):
 
     case.step("user state before the update: extra plugin, disabled default, configuration", prepare)
     case.step("state before the update verified", lambda: verify_state(case, "before"))
-    result = case.step(
-        "the update the user runs", lambda: _summarize(run_update(case, "hz-system-update", previous=old["version"]))
-    )
-    migrated = result["after"] != target["version"]
-    if migrated:
+    plugin_target = case.step("bind the current user-plugin release independently", lambda: historical_plugin_target(case))
+    if target["mode"] == "published":
+        # Only the published path asks GitHub; a candidate update names its wheel with --source.
         case.step(
-            "published legacy bridge bytes and retained state", lambda: verify_legacy_bridge(case, old["profile"])
+            "anonymous GitHub quota for the updater's release lookup",
+            lambda: wait_for_release_lookup(case, old["version"]),
         )
-        case.step("anonymous GitHub quota for the published bridge", lambda: wait_for_legacy_bridge(case))
-        case.step(
-            "the published bridge updates to the target release",
-            lambda: _summarize(run_update(case, "hz-system-update-from-bridge", previous=LEGACY_BRIDGE_VERSION)),
-        )
+
+    def update():
+        before = plugin_map(case, "plugins-before-update")
+        result = run_update(case, "hz-system-update", previous=old["version"])
+        verify_user_plugin_pin_move(case, result, before, UPDATE_FIXTURE_PLUGIN.split("==")[1], plugin_target)
+        return _summarize(result)
+
+    case.step("the update the user runs", update)
 
     def after():
         case.expect_version, case.core_wheel_override = target["version"], target["wheel"]
@@ -1992,7 +1873,7 @@ def case_update(case):
         receipt = json.loads((case.root / "data_dir/standard-app.json").read_bytes())
         evidence["receipt_core_version_after_update"] = receipt["core_version"]
         evidence["receipt_matches_installed_core"] = receipt["core_version"] == target["version"]
-        evidence["interpreter"] = verify_update_interpreter(case, migrated=migrated)
+        evidence["interpreter"] = verify_update_interpreter(case, supported="3.15")
         check(snapshot_files(case.root / "config_home") == case.notes["config_before"], "Configuration changed")
         if target["mode"] == "published":
             for name, entry in case.plugins_expected.items():
@@ -2000,6 +1881,10 @@ def case_update(case):
                     entry["version"] = None  # PyPI may be ahead of the app profile; versions are recorded, not compared
         evidence.update(verify_state(case, "after"))
         evidence["plugin_versions_after"] = {p: v["version"] for p, v in plugin_map(case, "versions-after").items()}
+        prefix = case.prefix.resolve(strict=True)
+        evidence["user_plugin_runtime_files"] = compare_wheel(
+            Path(plugin_target["wheel"]), site_packages(prefix), EXAMPLE_PLUGIN, plugin_target["version"], prefix
+        )
         return evidence
 
     case.step("installed Core bytes, interpreter, configuration and inventory after the update", after)
@@ -2026,13 +1911,41 @@ def case_update(case):
         return {"offline_continuity": True}
 
     case.step("updated app runs offline without any profile", offline)
-    plugin_target = case.step("bind the current user-plugin release independently", lambda: historical_plugin_target(case))
+
+    def repin():
+        # The update moved the fixture's pin; the current CLI pins it back so its own pin move is proven, too.
+        hz(case, "system", "plugin", "add", UPDATE_FIXTURE_PLUGIN, "--confirm", label="user-plugin-repin")
+        check_installed_version(case, EXAMPLE_PLUGIN, UPDATE_FIXTURE_PLUGIN.split("==")[1], "user-plugin-repinned")
+        return {"user_plugin": UPDATE_FIXTURE_PLUGIN}
+
+    case.step("the current CLI pins the user plugin to its historical version again", repin)
     case.step(
         "the current updater reconciles the historical user plugin",
         lambda: reconcile_historical_plugin(case, target, plugin_target),
     )
     case.step("a repeated update is a no-op", lambda: _second_update(case, target))
 
+
+
+def verify_user_plugin_pin_move(case, result, before, pinned, plugin_target):
+    """The user's update moves the exact pin `hz system plugin add` wrote to the bound newest release (pins move by
+    default since 0.9.53), keeps every other plugin installed and enabled, and fails or drops none.
+    """
+    latest = plugin_target["version"]
+    check(before.get(EXAMPLE_PLUGIN, {}).get("version") == pinned, f"The user plugin was not at {pinned} before")
+    check(release_key(pinned) < release_key(latest), "The update fixture must be older than the bound release")
+    rows = {row["distribution"]: row for row in result.get("plugins", [])}
+    check(len(rows) == len(result.get("plugins", [])) and set(rows) == set(before), "The update changed the plugin set")
+    for name, row in rows.items():
+        check(row.get("disabled") is False and row.get("reason") is None, f"The update failed or disabled {name}")
+    row = rows[EXAMPLE_PLUGIN]
+    check(
+        row["status"] == "upgraded" and row["before"] == pinned and row["after"] == latest,
+        f"The update moved {EXAMPLE_PLUGIN} {row['before']} -> {row['after']}, expected {pinned} -> {latest}",
+    )
+    check(row.get("pinned") is None and row.get("checked") is True,
+          "The user plugin did not make the documented checked pin transition")
+    expect_plugins(case, **{EXAMPLE_PLUGIN: {"enabled": True, "version": latest}})
 
 
 def historical_plugin_target(case):
@@ -3148,7 +3061,14 @@ def parse_args(argv=None):
         "app, the published app by explicit profile, or a candidate app (candidate Core, published plugins). Anything "
         "but literal is a diagnostic run.",
     )
-    parser.add_argument("--from-app-version", default="0.9.8", help="Published app the update starts from")
+    parser.add_argument(
+        "--release-quota-wait-seconds",
+        type=int,
+        default=RELEASE_QUOTA_WAIT,
+        help="Wait budget in seconds for anonymous GitHub quota before the published updater's release lookup "
+        "(1-3900; default 120).",
+    )
+    parser.add_argument("--from-app-version", default="0.9.66", help="Published app the update starts from")
     parser.add_argument("--chrome", default=None, help="Chrome binary for the browser cases")
     parser.add_argument(
         "--chrome-no-sandbox",
@@ -3163,15 +3083,9 @@ def parse_args(argv=None):
         help="NOT ACCEPTANCE: set HZ_APP_PROFILE to the published profile so a release whose discovery fails can "
         "still exercise later checks. Forces the verdict NOT_ACCEPTANCE_DIAGNOSTIC.",
     )
-    parser.add_argument(
-        "--bridge-quota-wait-seconds",
-        type=int,
-        default=BRIDGE_QUOTA_WAIT,
-        help="Anonymous legacy bridge infrastructure wait budget in seconds (1-3900; default 120).",
-    )
     args = parser.parse_args(argv)
-    if not 1 <= args.bridge_quota_wait_seconds <= 3900:
-        parser.error("--bridge-quota-wait-seconds must be between 1 and 3900")
+    if not 1 <= args.release_quota_wait_seconds <= 3900:
+        parser.error("--release-quota-wait-seconds must be between 1 and 3900")
     given = [bool(args.candidate_wheel_url), bool(args.candidate_wheel_sha256), bool(args.candidate_profile_url)]
     if any(given) and not all(given):
         parser.error("--candidate-wheel-url, --candidate-wheel-sha256 and --candidate-profile-url go together")

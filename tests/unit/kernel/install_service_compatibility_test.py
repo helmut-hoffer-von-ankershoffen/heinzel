@@ -37,6 +37,45 @@ def test_partial_historical_import_does_not_own_service(monkeypatch, initializin
     assert fresh._settled is not legacy._settled
 
 
+def test_a_complete_resident_generation_keeps_its_caches_classes_and_patch_points(monkeypatch):
+    """A process that holds the module from the wheel it started on keeps it when the replaced file is imported."""
+    historical = "heinzel.kernel.install._installation_continuity"
+    current = "heinzel.services.install._installation_continuity"
+    resident_spec = importlib.util.spec_from_file_location(current, service.__file__)
+    assert resident_spec is not None
+    assert resident_spec.loader is not None
+    resident = importlib.util.module_from_spec(resident_spec)
+    resident_spec.loader.exec_module(resident)  # its own globals, classes and caches: another generation
+    assert resident._ChangedError is not service._ChangedError
+    monkeypatch.setitem(sys.modules, historical, resident)
+    held = {name: getattr(resident, name) for name in ("_stable", "_ChangedError", "_seen", "_settled")}
+    key = Path("/fixture")
+    resident._seen.add(key)
+    resident._settled[key] = ("authority", "a", "b", 0)
+    spec = importlib.util.spec_from_file_location(current, service.__file__)
+    assert spec is not None
+    assert spec.loader is not None
+    fresh = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, current, fresh)
+    spec.loader.exec_module(fresh)
+    adopted = sys.modules[current]
+    assert adopted is resident
+    for name, value in held.items():
+        assert getattr(adopted, name) is value
+    assert key in adopted._seen
+    assert adopted._settled[key] == ("authority", "a", "b", 0)
+    calls: list[Path] = []
+
+    def snapshot(prefix: Path) -> str:
+        calls.append(prefix)
+        return "a" * 64
+
+    monkeypatch.setattr(resident, "_snapshot", snapshot)
+    monkeypatch.setattr(resident, "_ATTEMPTS", 2)
+    assert adopted._stable(key, lambda: "authority", "authority") == "a" * 64
+    assert calls == [key, key]
+
+
 def test_continuity_paths_share_rebound_helpers_and_retry_policy(monkeypatch: pytest.MonkeyPatch) -> None:
     assert legacy is service
     calls: list[Path] = []

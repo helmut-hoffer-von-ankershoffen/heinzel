@@ -1,4 +1,4 @@
-"""The retained historical web launcher renders the exact script verified migration compares against, and it runs."""
+"""The web launcher grammar a running 0.9.66 process still imports while it updates renders a script that runs."""
 
 import subprocess
 from pathlib import Path

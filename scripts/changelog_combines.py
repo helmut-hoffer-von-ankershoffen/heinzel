@@ -26,13 +26,23 @@ The block's closing `Maintenance: N changes ...` line becomes one entry under "M
 `--body SHA=FILE` reads a commit's message from FILE instead of git: that corrects a published section whose squash
 body predates the list.
 
+A combine whose body has no `Combines` lines (a hand-written "Members:" list, or only the title "fix: 0.9.78 combine of
+1125, 1126 and 1131") is expanded from its member numbers: the "Members:" bullets `- #N ...`, else the numbers in the
+title. Each member's own pull request title, read with `gh api`, gives its type and title. A member that is a combine
+itself is expanded the same way, so `#1117` landed in `#1125` that landed in `#1132` reads `(#1117, via #1125, #1132)`.
+A member title that is no conventional commit, or a combine that names no members, fails loudly; a section that would
+still hold a "combine of" line fails too, so the notes never show a combine instead of its changes.
+
 Usage: uv run --script scripts/changelog_combines.py CHANGELOG.md --version X.Y.Z [--repo DIR] [--body SHA=FILE]
+(`gh` must be signed in, or GH_TOKEN set, when a combine does not list its members as `Combines #N type: title`.)
 """
 
 import argparse
+import json
 import re
 import subprocess
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -55,11 +65,31 @@ class BodyOf(Protocol):
         ...
 
 
+class PullOf(Protocol):
+    """Read a pull request's title and body by the repository's web URL and its number."""
+
+    def __call__(self, repository: str, number: int) -> tuple[str, str]:
+        """Return the title and body of pull request `number` of `repository` (https://github.com/OWNER/REPO)."""
+        ...
+
+
 ENTRY = re.compile(
     r"^- .*\(\x5b[0-9a-f]{7}\]\((?P<url>(?P<repo>[^)]*)/commit/(?P<sha>[0-9a-f]{7,40}))\)\)\s*$",
 )
 COMBINE_PR = re.compile(r"\[\x23(\d+)\]\(")
 INTRO_SAYS_COMBINE = re.compile(r"\bcombine of\b", re.IGNORECASE)
+COMBINE = INTRO_SAYS_COMBINE
+# The members a combine names in its title: "combine of 1125, 1126 and 1131", "combine of #1117, #1118".
+# One character class, so the match is linear; `listed_numbers` wants at least two numbers ("combine of 4" is a count).
+TITLE_LIST = re.compile(r"\bcombine of (?P<list>[\d#, and]+)", re.IGNORECASE)
+# A hand-written "Members:" block lists one member per bullet: "- #1125 combine of ...".
+LISTED = re.compile(r"^[-*] #(?P<number>\d+)\b")
+SQUASH_SUFFIX = re.compile(r"\s*\(#\d+\)\s*$")
+# A pull request's own entry links its number first; an entry landed by a combine says "via" before the combine's.
+OWN_PR = re.compile(r"\(\[\x23(\d+)\]\(")
+MAX_DEPTH = 5
+# An entry this script wrote: it links the combine or integration that landed it. Expanding is idempotent.
+ALREADY = re.compile(r"\(via \[\x23\d+\]\(|, via \[\x23\d+\]\(")
 # The groups of git-cliff's commit_parsers in pyproject.toml, in their order.
 GROUPS = {
     "breaking": "💥 Breaking changes",
@@ -145,13 +175,84 @@ def members(body: str) -> list[Member]:
     return found
 
 
-def entry(member: Member, combine: str | None, commit_url: str, sha: str) -> str:
-    """One changelog entry for a member, linking its pull request and the combine that landed it."""
+def listed_numbers(title: str, body: str) -> list[int]:
+    """The member numbers a combine names: `Combines #N` lines, else "Members:" bullets, else its title's list."""
+    lines = [raw.strip() for raw in body.splitlines()]
+    found = [int(m["number"]) for line in lines if (m := MEMBER.match(line))]
+    if not found and "Members:" in lines:
+        for line in lines[lines.index("Members:") + 1 :]:
+            if not line:
+                break
+            if match := LISTED.match(line):
+                found.append(int(match["number"]))
+    if not found and (match := TITLE_LIST.search(SQUASH_SUFFIX.sub("", title))):
+        numbers = [int(n) for n in re.findall(r"\d+", match["list"])]
+        found = numbers if len(numbers) > 1 else []
+    return list(dict.fromkeys(found))
+
+
+@dataclass(frozen=True)
+class Landed:
+    """A combine member and the combines that landed it, innermost first."""
+
+    member: Member
+    via: tuple[int, ...]
+
+
+def resolve(
+    repository: str, number: int, pull: tuple[str, str], *, pull_of: PullOf | None, via: tuple[int, ...] = ()
+) -> list[Landed]:
+    """The members of combine `number` (its `pull` title and body), each by its own title; nested ones expanded.
+
+    Raises:
+        ValueError: If the combine names no members, a member has no conventional title, the combines nest too deep or
+            a title must be read and there is no way to read it.
+    """
+    title, body = pull
+    chain = (number, *via)
+    if len(chain) > MAX_DEPTH or number in via:
+        msg = f"combine #{number} nests too deep: {' in '.join(f'#{n}' for n in chain)}"
+        raise ValueError(msg)
+    numbers = listed_numbers(title, body)
+    if not numbers:
+        msg = f"combine #{number} ({title.strip()!r}) names no members; list them as `Combines #N type: title`"
+        raise ValueError(msg)
+    given = {m.number: m for m in members(body) if m.number is not None}
+    found: list[Landed] = []
+    for member in numbers:
+        if member in given and not COMBINE.search(given[member].title):
+            found.append(Landed(given[member], chain))
+            continue
+        if member in chain:
+            msg = f"combine #{number} nests too deep: it names #{member}, which landed it"
+            raise ValueError(msg)
+        if pull_of is None:
+            msg = f"combine #{number}: member #{member} needs its pull request title; give a pull request reader"
+            raise ValueError(msg)
+        own_title, own_body = pull_of(repository, member)
+        if COMBINE.search(own_title):
+            found += resolve(repository, member, (own_title, own_body), pull_of=pull_of, via=chain)
+            continue
+        match = SUBJECT.match(SQUASH_SUFFIX.sub("", own_title.strip()))
+        if match is None:
+            msg = f"member #{member} of combine #{number} has no conventional title: {own_title.strip()!r}"
+            raise ValueError(msg)
+        found.append(
+            Landed(
+                Member(member, match["type"], match["scope"], bool(match["breaking"]), match["title"].strip()), chain
+            )
+        )
+    return found
+
+
+def entry(member: Member, combine: str | Sequence[str | int] | None, commit_url: str, sha: str) -> str:
+    """One changelog entry for a member, linking its pull request and the combines that landed it, innermost first."""
     pull = commit_url.rsplit("/commit/", 1)[0] + "/pull/"
     scope = f"**{member.scope}:** " if member.scope else ""
     links = [f"[\x23{member.number}]({pull}{member.number})"] if member.number is not None else []
-    if combine:
-        links.append(f"via [\x23{combine}]({pull}{combine})")
+    chain = [combine] if isinstance(combine, str) else list(combine or [])
+    if chain:
+        links.append("via " + ", ".join(f"[\x23{n}]({pull}{n})" for n in chain))
     title = member.title[:1].upper() + member.title[1:]
     refs = f" ({', '.join(links)})" if links else ""
     return f"- {scope}{title}{refs} ([{sha[:7]}]({commit_url}))"
@@ -189,11 +290,12 @@ def intro(combines: list[list[Member]]) -> str:
     return f"{text}; and {rest} more." if rest > 0 else f"{text}."
 
 
-def expand(changelog: str, version: str, body_of: BodyOf) -> str:
+def expand(changelog: str, version: str, body_of: BodyOf, pull_of: PullOf | None = None) -> str:
     """`changelog` with the combine entries of `version`'s section expanded; other sections are kept byte for byte.
 
     Raises:
-        ValueError: If the changelog has no section for `version`.
+        ValueError: If the changelog has no section for `version`, a combine can't be expanded (see `resolve`), or the
+            section would still show a "combine of" line.
     """
     version = version.removeprefix("v")
     heading = re.search(rf"(?m)^## \[{re.escape(version)}\].*\n", changelog)
@@ -206,32 +308,9 @@ def expand(changelog: str, version: str, body_of: BodyOf) -> str:
     lines = section.split("\n")
     first = next((i for i, line in enumerate(lines) if line.startswith("### ")), len(lines))
     text = "\n".join(lines[:first]).strip()
-    groups: dict[str, list[str]] = {}
-    current = None
-    expanded: list[list[Member]] = []
-    for line in lines[first:]:
-        if line.startswith("### "):
-            current = line[4:].strip()
-            groups.setdefault(current, [])
-            continue
-        if not line.strip() or current is None:
-            continue
-        match = ENTRY.match(line)
-        body = body_of(match["sha"]) if match else ""
-        found = members(body)
-        counted = MAINTENANCE.search(body)
-        if match is None or not (found or counted):
-            groups[current].append(line)
-            continue
-        # git-cliff turned the squash suffix "(#679)" into a linked number: the combine's own.
-        combine = COMBINE_PR.search(line)
-        pr = combine.group(1) if combine else None
-        for member in found:
-            groups.setdefault(member.group, []).append(entry(member, pr, match["url"], match["sha"]))
-        if counted:
-            groups.setdefault(MAINTENANCE_GROUP, []).append(maintenance_entry(int(counted["count"]), pr, match["url"]))
-        expanded.append(found)
+    groups, expanded = _grouped(_rows(lines[first:], body_of, pull_of))
     if not expanded:
+        _refuse_combine_lines(section, version)
         return changelog
     if not text or INTRO_SAYS_COMBINE.search(text):
         text = intro(expanded)
@@ -240,7 +319,102 @@ def expand(changelog: str, version: str, body_of: BodyOf) -> str:
     parts += ["### " + name + "\n\n" + "\n".join(groups[name]) for name in names]
     tail = "\n" if end_match else ""
     rebuilt = "\n" + "\n\n".join(parts) + "\n" + tail
+    _refuse_combine_lines(rebuilt, version)
     return changelog[: heading.end()] + rebuilt + changelog[end:]
+
+
+Row = tuple[str, str, list["Landed"] | None, int | None]
+
+
+def _rows(lines: list[str], body_of: BodyOf, pull_of: PullOf | None) -> list[Row]:
+    """Each group heading (with an empty line) and each entry, with what it expands to (see `_expansion`)."""
+    rows: list[Row] = []
+    current = None
+    for line in lines:
+        if line.startswith("### "):
+            current = line[4:].strip()
+            rows.append((current, "", None, None))
+        elif line.strip() and current is not None:
+            rows.append((current, line, *_expansion(line, body_of, pull_of)))
+    return rows
+
+
+def _kept(rows: list[Row]) -> set[int]:
+    """The pull requests that have an entry of their own, so a combine that also carried one does not repeat it."""
+    own = set()
+    for _, line, landed, counted in rows:
+        m = OWN_PR.search(line) if landed is None and counted is None else None
+        if m and not line[: m.start()].rstrip().endswith("via"):
+            own.add(int(m.group(1)))
+    return own
+
+
+def _add_members(groups: dict[str, list[str]], kept: set[int], landed: list[Landed], match: re.Match[str]) -> None:
+    """Add one entry per member to its group; a pull request carried twice, or merged on its own too, once."""
+    for item in landed:
+        number = item.member.number
+        if number in kept:
+            continue
+        if number is not None:
+            kept.add(number)
+        groups.setdefault(item.member.group, []).append(entry(item.member, item.via, match["url"], match["sha"]))
+
+
+def _grouped(rows: list[Row]) -> tuple[dict[str, list[str]], list[list[Member]]]:
+    """The entries by group, each combine or integration replaced by its members; and the members of each one."""
+    kept = _kept(rows)
+    groups: dict[str, list[str]] = {}
+    expanded: list[list[Member]] = []
+    for group, line, landed, counted in rows:
+        groups.setdefault(group, [])
+        match = ENTRY.match(line)
+        if match is None or (landed is None and counted is None):
+            if line:
+                groups[group].append(line)
+            continue
+        _add_members(groups, kept, landed or [], match)
+        if counted is not None:
+            combine = COMBINE_PR.search(line)
+            pr = combine.group(1) if combine else None
+            groups.setdefault(MAINTENANCE_GROUP, []).append(maintenance_entry(counted, pr, match["url"]))
+        expanded.append([item.member for item in landed or []])
+    return groups, expanded
+
+
+def _expansion(line: str, body_of: BodyOf, pull_of: PullOf | None) -> tuple[list[Landed] | None, int | None]:
+    """What one entry becomes: its combine members, an integration's members and maintenance count, or (None, None).
+
+    Raises:
+        ValueError: If the entry is a combine that can't be expanded.
+    """
+    match = ENTRY.match(line)
+    if match is None or ALREADY.search(line):
+        return None, None
+    message = body_of(match["sha"])
+    subject = message.split("\n", 1)[0]
+    combine = COMBINE_PR.search(line)
+    if COMBINE.search(subject) or any(MEMBER.match(raw.strip()) for raw in message.splitlines()):
+        if combine is None:
+            msg = f"combine entry links no pull request of its own: {line}"
+            raise ValueError(msg)
+        return resolve(match["repo"], int(combine.group(1)), (subject, message), pull_of=pull_of), None
+    found = members(message)
+    counted = MAINTENANCE.search(message)
+    if not (found or counted):
+        return None, None
+    via = (int(combine.group(1)),) if combine else ()
+    return [Landed(m, via) for m in found], int(counted["count"]) if counted else None
+
+
+def _refuse_combine_lines(section: str, version: str) -> None:
+    """Fail when the notes of `version` would show a combine instead of its changes.
+
+    Raises:
+        ValueError: If a line of `section` says "combine of".
+    """
+    if bad := [line for line in section.splitlines() if COMBINE.search(line)]:
+        msg = f"the notes of {version} still show a combine instead of its members: {bad[0]}"
+        raise ValueError(msg)
 
 
 def git_body(repo: Path) -> BodyOf:
@@ -256,6 +430,28 @@ def git_body(repo: Path) -> BodyOf:
         ).stdout
 
     return body
+
+
+def gh_pull() -> PullOf:
+    """Read pull request titles and bodies with `gh api` (GH_TOKEN in CI), each once."""
+    seen: dict[tuple[str, int], tuple[str, str]] = {}
+
+    def pull(repository: str, number: int) -> tuple[str, str]:
+        key = (repository, number)
+        if key not in seen:
+            slug = repository.removeprefix("https://github.com/").strip("/")
+            done = subprocess.run(  # noqa: S603
+                ["gh", "api", f"repos/{slug}/pulls/{number}", "--jq", '{title: .title, body: (.body // "")}'],  # noqa: S607
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=60,
+            )
+            data = json.loads(done.stdout)
+            seen[key] = (str(data["title"]), str(data["body"]))
+        return seen[key]
+
+    return pull
 
 
 def with_bodies(files: list[str], fallback: BodyOf) -> BodyOf:
@@ -291,9 +487,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         body_of = with_bodies(args.body, git_body(args.repo))
-        text = expand(args.changelog.read_text(encoding="utf-8"), args.version, body_of)
-    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
-        print(exc, file=sys.stderr)
+        text = expand(args.changelog.read_text(encoding="utf-8"), args.version, body_of, gh_pull())
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as exc:
+        detail = exc.stderr.strip() if isinstance(exc, subprocess.CalledProcessError) and exc.stderr else ""
+        print(f"{exc} {detail}".strip(), file=sys.stderr)
         return 1
     args.changelog.write_text(text, encoding="utf-8")
     return 0

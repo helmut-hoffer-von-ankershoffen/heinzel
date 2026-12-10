@@ -87,7 +87,7 @@ describe("footer system health", () => {
     fireEvent.focus(trigger);
     expect(screen.getByRole("region")).toHaveTextContent("1 healthy · 2 need attention · 0 unavailable");
     expect(screen.getByRole("region")).toHaveTextContent("missing org.handle");
-    expect(screen.getByRole("region")).toHaveTextContent("Run `hz setup`");
+    expect(screen.getByRole("region")).toHaveTextContent("Run hz setup");
     const doctor = screen.getByRole("link", { name: "Open Doctor" });
     expect(doctor).toHaveAttribute("href", "/doctor");
     // Both actions are buttons of one style in the one bottom row under the divider.
@@ -100,6 +100,25 @@ describe("footer system health", () => {
     expect(doctor.className.split(" ")).toEqual(expect.arrayContaining(["border", "h-8"]));
     expect(refresh.className.split(" ")).toEqual(expect.arrayContaining(["border", "h-8"]));
     await expectAccessible(container);
+  });
+  it("words a single degraded check in the singular", async () => {
+    show({
+      status: "degraded",
+      checks: { demo: [{ name: "network", status: "degraded", detail: "Slow", fix: "" }] },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "System health, warning" }));
+    expect(screen.getByText("0 healthy · 1 needs attention · 0 unavailable")).toBeInTheDocument();
+  });
+  it("words one more check in the singular", async () => {
+    const checks = Array.from({ length: 4 }, (_, index) => ({
+      name: `check-${index}`,
+      status: "degraded",
+      detail: `problem-${index}`,
+      fix: "",
+    }));
+    show({ status: "degraded", checks: { demo: checks } });
+    fireEvent.click(await screen.findByRole("button", { name: /System health, warning/ }));
+    expect(screen.getByText("1 more check needs attention.")).toBeInTheDocument();
   });
   it("keeps a typed DOWN result returned as HTTP 503", async () => {
     show({ status: 503, body: { ...doctor, status: "down" } });

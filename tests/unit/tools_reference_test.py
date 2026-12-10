@@ -103,8 +103,11 @@ def test_the_mcp_reference_is_what_the_served_server_lists(built_ins):
     assert "system_runner_chat_confirm_authorized_mcp" not in text
     assert "approval_proof" not in json.dumps(served["heinzel_schedule_control"].input_schema)
     assert "approval_proof" not in text.split("## `heinzel_schedule_control`")[1].split("\n## `")[0]
+    # Every served name that is no current tool is a deprecated alias, and every alias is in the reference. ADR 0180
+    # removed the last built-in aliases (the `workflow` names); tests/integration/renamed_module_test.py keeps one.
+    current = {t.heads.mcp for t in tools(built_ins, head="mcp")}
     deprecated = [n for n, t in served.items() if t.description.startswith("Deprecated")]
-    assert deprecated
+    assert sorted(deprecated) == sorted(set(served) - current)
     assert all(f"## `{n}`" in text for n in deprecated)
 
 

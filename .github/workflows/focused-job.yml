@@ -19,9 +19,9 @@ on:
         description: What runs the selection
         required: true
         type: choice
-        options: [e2e, pytest, vitest]
+        options: [e2e, pytest, vitest, browser-journey]
       selector:
-        description: "e2e: a lane (cli, supervised, web-1, web-2, web-3) or test ids under tests/e2e/; pytest: ids under tests/; vitest: files under web/"
+        description: "e2e: a lane (cli, supervised, web-1, web-2, web-3, web-4) or test ids under tests/e2e/; pytest: ids under tests/; vitest: files under web/; browser-journey: journey (ubuntu-24.04 only)"
         required: true
         type: string
       repeat:
@@ -54,6 +54,7 @@ jobs:
       FORCE_COLOR: "1"
       FOCUSED_REF: ${{ inputs.ref }}
       FOCUSED_KIND: ${{ inputs.kind }}
+      FOCUSED_OS: ${{ inputs.os }}
       FOCUSED_SELECTOR: ${{ inputs.selector }}
       FOCUSED_REPEAT: ${{ inputs.repeat }}
       FOCUSED_STRESS: ${{ inputs.stress }}
@@ -77,6 +78,16 @@ jobs:
           save-cache: false # a dispatched diagnostic never writes the cache main and pull requests read
       - name: Validate the selection before installing anything
         run: uv run --no-build --quiet --script scripts/focused_job.py --check
+      # The candidate's Browser journey (Xvfb) job of ci.yml: Node and pnpm for the desktop journey runner.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: inputs.kind == 'browser-journey'
+        with:
+          node-version: 24.19.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: inputs.kind == 'browser-journey'
+        with:
+          version: 12.15.0
+          run_install: false
       - name: Reuse the browsers this lockfile's Playwright installs
         if: inputs.kind == 'e2e' && inputs.selector != 'cli'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -85,6 +96,11 @@ jobs:
             ~/.cache/ms-playwright
             ~/Library/Caches/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('web/pnpm-lock.yaml') }}
+      - name: Fetch the pinned pnpm for the browser installer
+        if: inputs.kind == 'e2e' && inputs.selector != 'cli'
+        run: make web-pnpm
+        env:
+          GH_TOKEN: ${{ github.token }} # read-only, for the gh release-asset fallback only
       - name: Install browser runtimes and host dependencies
         if: inputs.kind == 'e2e' && inputs.selector != 'cli'
         run: make test-browser-deps

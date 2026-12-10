@@ -12,6 +12,7 @@ import { expectPane, expectReadmeRow } from "@/test/pane";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 import { UpdateStatus } from "./UpdateStatus";
+import { whenText } from "./updates/updateState";
 
 vi.mock("@/features/runtime/updates/controller", async (load) => ({
   ...(await load<typeof import("@/features/runtime/updates/controller")>()),
@@ -242,11 +243,18 @@ it("disables the footer switch and says so while update checks are off", async (
   expect(screen.getByText(line)).toBeInTheDocument();
 });
 
-it("names the plugins from git or a folder that are updated by hand", async () => {
+it("names each plugin from git or a folder and lets a person update it", async () => {
   mockApi({
     ...shell,
     "/api/update-status": status,
     "/api/system/config/show": config,
+    "/api/system/plugin/refresh": {
+      distribution: "heinzel-crm",
+      state: "ready",
+      source: "git",
+      message: "ready",
+      restart_required: false,
+    },
     "/api/auto-update": {
       phase: "idle",
       development: null,
@@ -258,7 +266,8 @@ it("names the plugins from git or a folder that are updated by hand", async () =
   const user = userEvent.setup();
   renderAt("/");
   await user.click(await screen.findByRole("button", { name: "Updates available, warning" }));
-  expect(await screen.findByText("heinzel-crm from git isn't updated by Heinzelmännchen")).toBeInTheDocument();
+  expect(await screen.findByText("heinzel-crm from git: you update it yourself")).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Update heinzel-crm" })).toBeInTheDocument();
 });
 
 const plan = {
@@ -428,6 +437,54 @@ it("shows why the check could not ask", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "The check for updates did not finish. GitHub didn't answer in time.",
   );
+});
+
+const lookedAt = "2026-01-02T12:00:00Z";
+
+it.each([
+  ["looked", { checked_at: "2026-01-02T12:05:00Z" }, "Checked a moment ago."],
+  [
+    "got no answer for plugins",
+    { checked_at: "2026-01-02T12:05:00Z", plugins_checked: false },
+    "Checked a moment ago, but not everything answered.",
+  ],
+  [
+    "did not look again",
+    { checked_at: lookedAt },
+    `Not checked again. The last check was at ${whenText(new Date(lookedAt), new Date())}.`,
+  ],
+  ["never looked", { checked_at: null }, "No check ran."],
+])("turns the icon, then says first that the server %s", async (_name, answer, line) => {
+  let finish: () => void = () => {};
+  const done = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const before = { ...plan, plugins_checked: true, checked_at: answer.checked_at === null ? null : lookedAt };
+  let current: Record<string, unknown> = before;
+  mockApi({
+    ...shell,
+    "/api/update-status": status,
+    "/api/auto-update": () => current,
+    "/api/auto-update/check": async () => {
+      await done;
+      current = { ...before, ...answer };
+      return current;
+    },
+  });
+  const user = userEvent.setup();
+  renderAt("/");
+  await user.click(await screen.findByRole("button", { name: "Updates available, warning" }));
+  const pane = await screen.findByRole("region", { name: "Updates available" });
+  const live = within(pane).getByRole("status");
+  await within(pane).findByText("Heinzelmännchen 0.2.0 is available");
+  expect(within(live).queryByText(line)).not.toBeInTheDocument();
+  const button = within(pane).getByRole("button", { name: "Check for updates" });
+  await user.click(button);
+  await waitFor(() => expect(button.querySelector("svg")).toHaveAttribute("data-spinning"));
+  finish();
+  expect(await within(live).findByText(line)).toBeInTheDocument();
+  expect(live.querySelector("p")).toHaveTextContent(line);
+  expect(button.querySelector("svg")).not.toHaveAttribute("data-spinning");
 });
 
 const planWith = {

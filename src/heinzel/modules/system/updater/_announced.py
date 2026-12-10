@@ -29,9 +29,11 @@ from pathlib import Path
 from typing import cast
 
 from packaging.requirements import InvalidRequirement, Requirement
+from packaging.version import Version
 
 from heinzel._adapter_system import SYSTEM_RUNNER
 from heinzel.kernel import HeinzelError, Installation, private_directory, private_read, private_write, user_config_dir
+from heinzel.kernel._install_source import PLUGIN_CHANGE, source_record
 from heinzel.ports import ProcessRunner
 
 MOVED_ASIDE = ".everything-the-update-left-is-here"
@@ -72,7 +74,8 @@ def environment_versions(prefix: Path) -> dict[str, str]:
     return dict(sorted(found.items()))
 
 
-def _distribution(prefix: Path, name: str) -> importlib.metadata.Distribution | None:
+def installed_distribution(prefix: Path, name: str) -> importlib.metadata.Distribution | None:
+    """The plugin `name` as installed in the tool folder, from metadata on disk."""
     paths = [str(path) for path in prefix.glob("lib/python*/site-packages")]
     for distribution in importlib.metadata.distributions(path=paths):
         if re.sub(r"[-_.]+", "-", distribution.metadata["Name"] or "").lower() == name:
@@ -85,7 +88,7 @@ def installed_identity(prefix: Path, name: str) -> tuple[str, str, str] | None:
 
     Equal before and after an update means not one of its files changed.
     """
-    distribution = _distribution(prefix, name)
+    distribution = installed_distribution(prefix, name)
     if distribution is None:
         return None
     return (
@@ -97,8 +100,8 @@ def installed_identity(prefix: Path, name: str) -> tuple[str, str, str] | None:
 
 def plugin_commit(prefix: Path, name: str) -> str | None:
     """The commit a plugin from git is installed from, as its `direct_url.json` says; None if it doesn't say."""
-    distribution = _distribution(prefix, name)
-    text = distribution.read_text("direct_url.json") if distribution is not None else None
+    distribution = installed_distribution(prefix, name)
+    text = source_record(distribution) if distribution is not None else None
     try:
         data: object = json.loads(text) if text else None
     except ValueError:
@@ -110,13 +113,13 @@ def plugin_commit(prefix: Path, name: str) -> str | None:
 
 def plugin_requires(prefix: Path, name: str) -> list[str]:
     """What the installed plugin `name` requires (`Requires-Dist`), read from its metadata; nothing installed runs."""
-    distribution = _distribution(prefix, name)
+    distribution = installed_distribution(prefix, name)
     return list(distribution.requires or []) if distribution is not None else []
 
 
 def allows_core(prefix: Path, name: str, version: str) -> bool:
     """Whether the installed plugin `name` declares it works with hz `version` (its `Requires-Dist: heinzel...`)."""
-    distribution = _distribution(prefix, name)
+    distribution = installed_distribution(prefix, name)
     for line in (distribution.requires or []) if distribution is not None else []:
         try:
             requirement = Requirement(line)
@@ -166,10 +169,13 @@ class ToolSnapshot:
         return self.copy.with_suffix(".retired")
 
     @classmethod
-    def take(cls, prefix: Path, folder: Path, *, content: str | None = None) -> "ToolSnapshot":
+    def take(
+        cls, prefix: Path, folder: Path, *, content: str | None = None, plugin_change: bool = False
+    ) -> "ToolSnapshot":
         """Copy the tool folder into `folder`, which must be on its file system so putting it back is a rename.
 
-        `content` is supplied only after the existing continuity record has been verified.
+        `content` is supplied only after the existing continuity record has been verified. `plugin_change` marks the
+        copy of a keep, skip or undo (`PLUGIN_CHANGE`), written before anything is copied.
 
         Raises:
             HeinzelError: If `folder` is on another file system; nothing may be installed then.
@@ -183,8 +189,17 @@ class ToolSnapshot:
         private_directory(folder)  # owner-only, tightening a legacy 0755 folder
         sync_directory(folder.parent)
         if folder.stat().st_dev != prefix.stat().st_dev:
-            msg = "The state folder is on another disk than hz, so an update couldn't be put back; nothing installed."
+            msg = (
+                "The state folder is on another disk than hz, so a change couldn't be put back; nothing installed. "
+                "Put hz's state folder (HZ_STATE_DIR) on the same disk, or remove the plugin that can't be read: "
+                "hz system plugin remove NAME."
+            )
             raise HeinzelError(msg)
+        if plugin_change:
+            private_write(folder / PLUGIN_CHANGE, "unrecorded\n" if content is None else "recorded\n")
+            sync_directory(folder)
+        else:
+            (folder / PLUGIN_CHANGE).unlink(missing_ok=True)
         partial.mkdir(mode=0o700)
         for source in sorted(prefix.iterdir()):
             if source.name in KEPT:
@@ -268,9 +283,10 @@ class ToolSnapshot:
             return False
         installation = installation.for_interrupted_update()
         snapshot = cls(installation.prefix, copy, folder / "after-update")
+        change = _read_change(folder)
+        unrecorded = change == "unrecorded"
         if not os.path.lexists(copy):
-            if snapshot._retired.is_dir() or (snapshot._partial.is_dir() and installation.startup_state_matches()):
-                snapshot._clean_discarded()
+            snapshot._clean_leftovers(installation, unrecorded=unrecorded)
             return False
         if (
             snapshot.prefix.resolve(strict=True) != snapshot.prefix
@@ -281,6 +297,8 @@ class ToolSnapshot:
             msg = "The automatic update snapshot is unsafe; explicit recovery is required."
             raise HeinzelError(msg)
         content = snapshot.recovery_content()
+        if change is not None and snapshot._settle_without_record(folder, restore=content is None and unrecorded):
+            return True
         if content is None and not installation.is_tool:
             return False  # an old snapshot cannot identify a tool with an absent uv receipt
         snapshot.restore(discard=False)
@@ -296,6 +314,40 @@ class ToolSnapshot:
             raise HeinzelError(msg)
         snapshot.discard()
         return True
+
+    def _clean_leftovers(self, installation: Installation, *, unrecorded: bool) -> None:
+        """Remove what is left without a complete copy: nothing was changed from a partial one."""
+        if self._retired.is_dir() or (self._partial.is_dir() and (unrecorded or installation.startup_state_matches())):
+            self._clean_discarded()
+
+    def _settle_without_record(self, folder: Path, *, restore: bool) -> bool:
+        """Finish a change of plugins whose recovery asks for no startup record; False if this isn't one.
+
+        Either someone installed a newer hz since, which stays while the old copy goes, or there was no matching
+        record before (`restore`), so none can be asked for after putting the copy back.
+
+        Raises:
+            HeinzelError: If the copy can't be put back.
+            OSError: If an entry can't be moved.
+        """
+        if self._superseded():
+            private_write(folder / PLUGIN_CHANGE, "unrecorded\n")
+        elif restore:
+            self.restore(discard=False)
+        else:
+            return False
+        self.discard()
+        return True
+
+    def _superseded(self) -> bool:
+        """Whether the tool folder holds a newer hz than the copy: a change of plugins never moves hz."""
+        if self.aside.exists():
+            return False  # a put-back is under way
+        try:
+            now = Version(environment_versions(self.prefix)["heinzel"])
+            return now > Version(environment_versions(self.copy)["heinzel"])
+        except (OSError, ValueError, KeyError, HeinzelError):
+            return False
 
     def recovery_content(self) -> str | None:
         """Read the owned pre-update fingerprint for this exact prefix.
@@ -329,6 +381,13 @@ class ToolSnapshot:
             sync_directory(self.copy.parent)
             shutil.rmtree(self._retired)
             sync_directory(self.copy.parent)
+
+
+def _read_change(folder: Path) -> str | None:
+    try:
+        return (folder / PLUGIN_CHANGE).read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeError):
+        return None
 
 
 def sync_directory(path: Path) -> None:
@@ -433,7 +492,10 @@ def trial_start(
     it wrote. Nothing of this server or its live folders is touched, so a failure changes nothing here.
     """
     command = list(command or [sys.executable, "-m", "heinzel", "ui", "serve", "--port", "0", "--no-browser"])
-    with tempfile.TemporaryDirectory(prefix="hz-trial-") as scratch:
+    # The verdict is known once the server stopped. A child that still writes into the throwaway folders while they
+    # are deleted (ENOTEMPTY, seen live on 0.9.78) must not turn a finished trial into an error: that left the
+    # update's daemon mutation pending under the still running web server, which fenced the daemon for hours.
+    with tempfile.TemporaryDirectory(prefix="hz-trial-", ignore_cleanup_errors=True) as scratch:
         try:
             env = trial_environment(Path(scratch), os.environ, user_config_dir())
             child = runner.spawn(interruptible(command), env=env, capture=True)

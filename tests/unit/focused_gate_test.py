@@ -903,6 +903,48 @@ def test_selector_output_is_read_strictly(focused_gate):
             focused_gate.selector_output(invalid)
 
 
+def test_the_apple_build_follows_its_own_selector_and_defaults_to_macos_full(focused_gate):
+    # Printed only when it differs from macos_full: a selector log without it reads as before.
+    inventory = focused_gate.selected_pr_inventory(SELECTED)
+    assert inventory["macOS Apple build"] == inventory["macOS-specific tests"] == "success"
+    narrow = {**SELECTED, "apple_build": False}
+    assert focused_gate.selector_output(selector_log(narrow).encode()) == narrow
+    inventory = focused_gate.selected_pr_inventory(narrow)
+    assert (inventory["macOS Apple build"], inventory["macOS-specific tests"]) == ("skipped", "success")
+    desktop = {**SELECTED, "macos_full": False, "apple_build": True}
+    inventory = focused_gate.selected_pr_inventory(desktop)
+    assert (inventory["macOS Apple build"], inventory["macOS-specific tests"]) == ("success", "skipped")
+    with pytest.raises(focused_gate.CandidateError, match="full matrix"):
+        focused_gate.selected_pr_inventory({**SELECTED, "notifier": True, "full_matrix": True, "apple_build": False})
+
+
+INTEGRATION_SELECTED = {**SELECTED, "notifier": True, "full_matrix": True}
+
+
+def test_an_integration_pr_is_verified_against_the_complete_inventory_without_a_source_record(focused_gate):
+    assert focused_gate.selector_output(selector_log(INTEGRATION_SELECTED).encode()) == INTEGRATION_SELECTED
+    inventory = focused_gate.selected_pr_inventory(INTEGRATION_SELECTED)
+    complete = focused_gate.expected_jobs("pull_request") | {"Release candidate source": "skipped"}
+    assert inventory == complete
+    assert inventory["End-to-end web-1 (macos-latest)"] == "success"
+    assert inventory["Electron (macos-latest)"] == "success"
+    ordinary = focused_gate.selected_pr_inventory({**INTEGRATION_SELECTED, "full_matrix": False})
+    assert "End-to-end web-1 (macos-latest)" not in ordinary
+
+
+@pytest.mark.parametrize(
+    "change", [{"notifier": False}, {"site_only": True}, {"upgrade": False}, {"macos_full": False}, {"core": False}]
+)
+def test_a_full_matrix_selection_that_narrows_anything_is_refused(focused_gate, change):
+    with pytest.raises(focused_gate.CandidateError, match="full matrix"):
+        focused_gate.selected_pr_inventory({**INTEGRATION_SELECTED, **change})
+
+
+def test_full_matrix_is_printed_only_when_true(focused_gate):
+    with pytest.raises(focused_gate.CandidateError, match="selector output"):
+        focused_gate.selector_output(selector_log({**SELECTED, "full_matrix": False}).encode())
+
+
 HOMEPAGE_SELECTED = {
     **SELECTED,
     "homepage_only": True,
@@ -963,9 +1005,9 @@ def test_selected_inventory_matches_a_real_path_selected_run(focused_gate):
         "Electron (ubuntu-24.04)",
         "make setup (ubuntu-24.04)",
         "make setup (ubuntu-24.04-arm)",
-        *(f"End-to-end {s} (ubuntu-24.04)" for s in ("supervised", "cli", "web-1", "web-2", "web-3")),
+        *(f"End-to-end {s} (ubuntu-24.04)" for s in ("supervised", "cli", "web-1", "web-2", "web-3", "web-4")),
     }
-    assert sum(1 for n in inventory if n.startswith("Test (macos")) == 2
+    assert sum(1 for n in inventory if n.startswith("Test (macos")) == 3
     assert inventory["Upgrade in place (published to candidate, Linux)"] == "success"
     assert inventory["Coverage floor"] == inventory["Sonar ratings"] == "success"
 
@@ -1001,8 +1043,13 @@ def test_selected_inventory_follows_each_selector(focused_gate):
     assert ordinary["Upgrade in place (published to candidate, Linux)"] == "success"
     assert {name: result for name, result in ordinary.items() if name.startswith("Test (")} == {
         f"Test ({os}, Python 3.15, {level})": "success"
-        for os in ("ubuntu-24.04", "macos-latest")
-        for level in ("unit", "integration")
+        for os, level in (
+            ("ubuntu-24.04", "unit"),
+            ("ubuntu-24.04", "integration"),
+            ("macos-latest", "unit"),
+            ("macos-latest", "integration 1"),
+            ("macos-latest", "integration 2"),
+        )
     }
     release = focused_gate.selected_pr_inventory({**SELECTED, "release": True, "upgrade": False})
     assert release == {**focused_gate.expected_jobs("pull_request"), "Release candidate source": "skipped"}
@@ -1039,7 +1086,7 @@ def test_full_pr_inventory_binds_existing_checkout_without_a_focused_plan(focuse
     omissions = {
         "missing": jobs[-1]["name"],
         "missing-macos-unit": "Test (macos-latest, Python 3.15, unit)",
-        "missing-macos-integration": "Test (macos-latest, Python 3.15, integration)",
+        "missing-macos-integration": "Test (macos-latest, Python 3.15, integration 2)",
     }
     if defect in omissions:
         jobs = [job for job in jobs if job["name"] != omissions[defect]]

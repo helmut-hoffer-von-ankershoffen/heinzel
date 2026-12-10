@@ -128,10 +128,10 @@ def test_complete_genuine_full_candidate_preserves_event_source_and_wall_clock(e
     assert result["workflow_wall_seconds"] == 900
     assert result["event"] == event
     assert value == original
-    assert len(value["jobs"]) == 65
+    assert len(value["jobs"]) == 69
     assert next(job for job in value["jobs"] if job["name"].startswith("Focused tests ("))["conclusion"] == "skipped"
-    assert len([j for j in value["jobs"] if j["name"].startswith("Test (")]) == 4
-    assert len([j for j in value["jobs"] if j["name"].startswith("End-to-end ")]) == 10
+    assert len([j for j in value["jobs"] if j["name"].startswith("Test (")]) == 5
+    assert len([j for j in value["jobs"] if j["name"].startswith("End-to-end ")]) == 12
 
 
 @pytest.mark.parametrize("event", ["pull_request", "workflow_dispatch"])
@@ -163,6 +163,64 @@ def test_unvalidated_or_forked_release_selectors_grant_no_full_candidate_contrac
     else:
         release[field] = value
     assert candidate.release_version("pull_request", candidate.REPOSITORY, "", {"pull_request": release}) is None
+
+
+def _integration(ref="integrate/059", head_repo=None, base_repo=None, base_ref="main"):
+    pull = pr()
+    pull["head"]["ref"] = ref
+    pull["title"] = "chore: integrate 0.9.59"
+    pull["head"]["repo"]["full_name"] = head_repo or candidate.REPOSITORY
+    pull["base"]["repo"]["full_name"] = base_repo or candidate.REPOSITORY
+    pull["base"]["ref"] = base_ref
+    return {"pull_request": pull}
+
+
+def test_an_integration_pr_selects_the_full_matrix_but_is_no_release_candidate():
+    payload = _integration()
+    assert candidate.integration_pull("pull_request", candidate.REPOSITORY, payload)
+    assert candidate.release_version("pull_request", candidate.REPOSITORY, "", payload) is None
+
+
+@pytest.mark.parametrize(
+    ("event", "repository", "payload"),
+    [
+        ("push", candidate.REPOSITORY, _integration()),
+        ("workflow_dispatch", candidate.REPOSITORY, _integration()),
+        ("pull_request", "other/heinzel", _integration()),
+        ("pull_request", candidate.REPOSITORY, _integration(ref="integrate/")),
+        ("pull_request", candidate.REPOSITORY, _integration(ref="feature/integrate/059")),
+        ("pull_request", candidate.REPOSITORY, _integration(head_repo="other/fork")),
+        ("pull_request", candidate.REPOSITORY, _integration(base_repo="other/fork")),
+        ("pull_request", candidate.REPOSITORY, _integration(base_ref="release")),
+        ("pull_request", candidate.REPOSITORY, {"pull_request": {}}),
+    ],
+)
+def test_only_a_canonical_integration_pr_into_main_selects_the_full_matrix(event, repository, payload):
+    assert not candidate.integration_pull(event, repository, payload)
+
+
+def test_select_writes_the_full_matrix_for_an_integration_pr(tmp_path, monkeypatch):
+    event = tmp_path / "event.json"
+    event.write_text(json.dumps(_integration()))
+    output = tmp_path / "output"
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
+    monkeypatch.setenv("GITHUB_REPOSITORY", candidate.REPOSITORY)
+    monkeypatch.setenv("GITHUB_REF_NAME", "1011/merge")
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
+    monkeypatch.setattr(sys, "argv", ["release_candidate.py", "select", "--output", str(output)])
+    assert candidate.main() == 0
+    assert output.read_text() == "full_release=false\nfull_matrix=true\n"
+
+
+def test_nonblocking_jobs_are_the_browser_journey_and_the_quarantine_lane_without_its_registry():
+    assert candidate.BROWSER_JOURNEY in candidate.NONBLOCKING_JOBS
+    assert candidate.QUARANTINE_REGISTRY not in candidate.NONBLOCKING_JOBS
+    assert {
+        candidate.QUARANTINE_PLAN,
+        candidate.QUARANTINE_IDLE,
+        *candidate.QUARANTINE_RUNS,
+    } < candidate.NONBLOCKING_JOBS
+    assert not candidate.NONBLOCKING_JOBS & set(candidate.expected_jobs("pull_request"))
 
 
 @pytest.mark.parametrize("event", ["push", "schedule", "pull_request_target"])
@@ -332,7 +390,7 @@ def test_verification_uses_unique_same_run_artifact_reviewed_sources_and_termina
             candidate.verify(get, lambda _: archive.getvalue(), candidate.ExpectedCandidate(RUN, PR, HEAD, TREE), pins)
         return
     result = candidate.verify(get, lambda _: archive.getvalue(), candidate.ExpectedCandidate(RUN, PR, HEAD, TREE), pins)
-    assert result["job_count"] == 65
+    assert result["job_count"] == 69
     assert calls.count(f"actions/runs/{RUN}") == 2
 
 
@@ -441,7 +499,7 @@ def test_recorder_binds_real_git_tree_and_exact_project_version(tmp_path, monkey
         argv = shlex.split(line.replace('"$GITHUB_OUTPUT"', str(output)))
         assert argv[:2] == ["python3", "-I"]
         subprocess.run(argv, cwd=tmp_path, env=env, check=True, capture_output=True, text=True, timeout=scaled(3))
-    assert output.read_text() == "full_release=true\n"
+    assert output.read_text() == "full_release=true\nfull_matrix=true\n"
     assert json.loads((tmp_path / "reports/release-candidate.json").read_text())["tree"] == tree
     assert not (cold / "uv").exists()
     result = candidate.record(tmp_path)
@@ -570,8 +628,13 @@ def test_candidate_demands_exactly_the_python_3_15_test_cells(event):
     names = {name for name in candidate.expected_jobs(event) if name.startswith("Test (")}
     assert names == {
         f"Test ({runner}, Python 3.15, {level})"
-        for runner in ("ubuntu-24.04", "macos-latest")
-        for level in ("unit", "integration")
+        for runner, level in (
+            ("ubuntu-24.04", "unit"),
+            ("ubuntu-24.04", "integration"),
+            ("macos-latest", "unit"),
+            ("macos-latest", "integration 1"),
+            ("macos-latest", "integration 2"),
+        )
     }
 
 
@@ -598,7 +661,7 @@ def test_postmerge_read_requires_the_same_squash_and_tested_base_and_preserves_o
         candidate.validate(data, expected, PINS)
 
 
-FLAKY = "Test (macos-latest, Python 3.15, integration)"
+FLAKY = "Test (macos-latest, Python 3.15, integration 1)"
 ELECTRON = "Electron (macos-latest)"
 STARTS = {1: "2026-01-01T00:00:00Z", 2: "2026-01-01T00:20:00Z", 3: "2026-01-01T00:40:00Z"}
 
@@ -643,7 +706,7 @@ def test_a_green_rerun_attempt_of_the_same_run_is_accepted_with_its_provenance()
         {"job": "CI OK", "attempt": 2, "first_conclusion": "failure"},
         {"job": FLAKY, "attempt": 2, "first_conclusion": "failure"},
     ]
-    assert result["job_count"] == 65
+    assert result["job_count"] == 69
     assert validate(evidence())["reruns"] == []
 
 
@@ -665,6 +728,13 @@ def _repeat_passed_job(value):
     job.update(started_at="2026-01-01T00:21:00Z", completed_at="2026-01-01T00:22:00Z")
 
 
+def test_a_rerun_that_repeated_a_passed_job_counts_and_records_it():
+    value = rerun()
+    _repeat_passed_job(value)
+    rows = {row["job"]: row for row in validate(value)["reruns"]}
+    assert rows["Build"] == {"job": "Build", "attempt": 2, "first_conclusion": "success"}
+
+
 RERUN_DEFECTS = {
     "still-red": lambda value: None,
     "attempt-4": _four_attempts,
@@ -673,7 +743,6 @@ RERUN_DEFECTS = {
     "earlier-other-head": lambda value: value["attempts"][1]["run"].update(head_sha="0" * 40),
     "earlier-other-run": lambda value: value["attempts"][1]["run"].update(id=RUN + 1),
     "job-other-head": lambda value: value["attempts"][1]["jobs"][0].update(head_sha="0" * 40),
-    "passed-job-repeated": _repeat_passed_job,
     "renamed-job": lambda value: value["attempts"][1]["jobs"][0].update(name="Another job"),
     "rerun-before-attempt": lambda value: value["run"].update(run_started_at="2026-01-01T00:30:00Z"),
     "proof-attempt": lambda value: value["proof"].update(run_attempt=2),
@@ -692,7 +761,6 @@ RERUN_DEFECTS = {
         ("earlier-other-head", "not a failed attempt of the same run and head"),
         ("earlier-other-run", "not a failed attempt of the same run and head"),
         ("job-other-head", "unbound or incomplete job"),
-        ("passed-job-repeated", "repeated a passed job"),
         ("renamed-job", "different job inventory"),
         ("rerun-before-attempt", "outside its attempt"),
         ("proof-attempt", "recorded by its job's executing attempt"),
@@ -792,3 +860,28 @@ def test_a_competing_run_on_the_same_head_is_never_substituted():
     value = rerun()
     with pytest.raises(candidate.CandidateError, match="competing run"):
         candidate.validate(value, candidate.ExpectedCandidate(RUN + 1, PR, HEAD, TREE), PINS)
+
+
+@pytest.mark.parametrize("conclusion", ["skipped", "cancelled"])
+def test_a_matrix_the_earlier_attempt_never_expanded_counts_as_not_run(conclusion):
+    placeholder = {"name": "Consumer (${{ matrix.name }})", "conclusion": conclusion}
+    earlier = {"Build": {"name": "Build"}, placeholder["name"]: placeholder}
+    names = {"Build", "Consumer (heinzel-clock)", "Consumer (heinzel-zoom)"}
+    found = candidate.attempt_inventory(earlier, names)
+    assert set(found) == names
+    assert found["Consumer (heinzel-clock)"] == {}
+
+
+@pytest.mark.parametrize(
+    "earlier",
+    [
+        {"Build": {}},  # an absent job with no unexpanded matrix
+        {"Build": {}, "Consumer (${{ matrix.name }})": {"conclusion": "success"}},
+        {"Build": {}, "Other (${{ matrix.name }})": {"conclusion": "skipped"}},
+        {"Build": {}, "Consumer (heinzel-clock)": {}, "Consumer (heinzel-zoom)": {}, "Extra": {}},
+    ],
+)
+def test_any_other_inventory_difference_refuses(earlier):
+    names = {"Build", "Consumer (heinzel-clock)", "Consumer (heinzel-zoom)"}
+    with pytest.raises(candidate.CandidateError, match="different job inventory"):
+        candidate.attempt_inventory(earlier, names)

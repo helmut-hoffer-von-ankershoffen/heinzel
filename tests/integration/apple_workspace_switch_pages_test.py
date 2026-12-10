@@ -114,10 +114,6 @@ def test_authenticated_recovery_keeps_the_same_draft_route_and_does_not_repeat_w
     assert set(requests) == {"GET"}
 
 
-def test_legacy_profile_menu_opens_the_native_chooser_without_duplicating_the_new_menu(switch_probe: Path) -> None:
-    subprocess.run([str(switch_probe), "legacy-menu"], check=True, timeout=scaled(15))
-
-
 def test_remote_monitor_confirms_loss_suspends_and_discards_late_results(switch_probe: Path) -> None:
     subprocess.run([str(switch_probe), "remote-monitor"], check=True, timeout=scaled(15))
 
@@ -126,12 +122,18 @@ def test_remote_monitor_confirms_loss_suspends_and_discards_late_results(switch_
 def test_failed_switch_preserves_live_draft_and_success_reuses_verified_tab(switch_probe: Path, scenario: str) -> None:
     with ExitStack() as stack:
         origins = []
-        for status in (200, 200, 401, 503, 0, 299, 200, 403):
+        for status in (200, 200, 401, 503, 0, 299, 200, 403, 404):
             server = stack.enter_context(LoopbackThreadingHTTPServer(("127.0.0.1", 0), _handler(status)))
             Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
             stack.callback(server.shutdown)
             origins.append(f"http://127.0.0.1:{server.server_port}")
-        subprocess.run([str(switch_probe), scenario, *origins], check=True, timeout=scaled(60))
+        result = subprocess.run(
+            [str(switch_probe), scenario, *origins], capture_output=True, text=True, check=False, timeout=scaled(60)
+        )
+    assert result.returncode == 0, result.stderr
+    if scenario == "switch":
+        retryable = "PASS: an unreachable host stays retryable; only a host that answered 404 is a wrong address"
+        assert retryable in result.stdout
 
 
 def test_promoted_mac_tab_resends_unchanged_titlebar_geometry() -> None:
@@ -169,3 +171,12 @@ def test_promoted_mac_tab_resends_unchanged_titlebar_geometry() -> None:
         assert.equal(deliveries, 2);
     """
     subprocess.run(["node", "-e", harness + drag + probe], check=True, timeout=scaled(10))
+
+
+def test_a_staged_page_keeps_its_background_for_when_it_becomes_current() -> None:
+    # WebKit reports a page's colour while it is still staged and does not repeat it on promotion.
+    source = (Path(__file__).resolve().parents[2] / "apple/App/HeinzelApp.swift").read_text()
+    report = source.split("appearance: { color in", 1)[1].split("})", 1)[0]
+    assert "workspaceBackgrounds[revision] = color" in report
+    assert "guard" not in report
+    assert "workspaceBackgrounds[loadRevision]" in source

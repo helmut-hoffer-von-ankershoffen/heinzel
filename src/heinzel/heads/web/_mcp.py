@@ -225,7 +225,7 @@ class OwnedRequest(BaseModel):
     op: Literal["start", "check", "stop"] = Field(description="Start, check or stop the owned server.")
 
 
-def add_owned_routes(app: FastAPI, kernel: "_head_view.HeadKernel") -> None:
+def add_owned_routes(app: FastAPI) -> None:
     """Add `/_web/mcp/owned`: ask the native controller that owns the managed MCP server, as the CLI does (ADR 0175).
 
     The page names only the operation; the answer is the owner's typed receipt, never a token. Not an operation, so
@@ -236,7 +236,7 @@ def add_owned_routes(app: FastAPI, kernel: "_head_view.HeadKernel") -> None:
     @app.post("/_web/mcp/owned", include_in_schema=False)
     def owned(body: OwnedRequest) -> JSONResponse:
         try:
-            answer = owner.ask(body.op, kernel.settings)
+            answer = owner.ask(body.op)
         except HeinzelError as exc:
             return JSONResponse({"error": str(exc)}, status_code=CONFLICT)
         return JSONResponse(answer.as_json())
@@ -284,4 +284,4 @@ def add_routes(app: FastAPI, kernel: "_head_view.HeadKernel", tokens: McpTokens,
         return JSONResponse({"revoked": [_public(record) for record in gone]}, status_code=status_code)
 
     add_harness_routes(app)
-    add_owned_routes(app, kernel)
+    add_owned_routes(app)

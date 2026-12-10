@@ -50,6 +50,8 @@
         "End-to-end web-2 (ubuntu-24.04)",
         "End-to-end web-3 (macos-latest)",
         "End-to-end web-3 (ubuntu-24.04)",
+        "End-to-end web-4 (macos-latest)",
+        "End-to-end web-4 (ubuntu-24.04)",
         "Heinzel Notifier (macOS app)",
         "Lint, contracts and types",
         "Main batch admission",
@@ -61,11 +63,13 @@
         "Release candidate source",
         "Secret scan",
         "Sonar ratings",
-        "Test (macos-latest, Python 3.15, integration)",
+        "Test (macos-latest, Python 3.15, integration 1)",
+        "Test (macos-latest, Python 3.15, integration 2)",
         "Test (macos-latest, Python 3.15, unit)",
         "Test (ubuntu-24.04, Python 3.15, integration)",
         "Test (ubuntu-24.04, Python 3.15, unit)",
         "Upgrade in place (published to candidate, Linux)",
+        "macOS Apple build",
         "macOS-specific tests",
         "make setup (macos-latest)",
         "make setup (ubuntu-24.04)",
@@ -122,6 +126,8 @@
         "End-to-end web-2 (ubuntu-24.04)",
         "End-to-end web-3 (macos-latest)",
         "End-to-end web-3 (ubuntu-24.04)",
+        "End-to-end web-4 (macos-latest)",
+        "End-to-end web-4 (ubuntu-24.04)",
         "Heinzel Notifier (macOS app)",
         "Lint, contracts and types",
         "Main batch admission",
@@ -132,11 +138,13 @@
         "Public contract consumers",
         "Release candidate source",
         "Secret scan",
-        "Test (macos-latest, Python 3.15, integration)",
+        "Test (macos-latest, Python 3.15, integration 1)",
+        "Test (macos-latest, Python 3.15, integration 2)",
         "Test (macos-latest, Python 3.15, unit)",
         "Test (ubuntu-24.04, Python 3.15, integration)",
         "Test (ubuntu-24.04, Python 3.15, unit)",
         "Upgrade in place (published to candidate, Linux)",
+        "macOS Apple build",
         "macOS-specific tests",
         "make setup (macos-latest)",
         "make setup (ubuntu-24.04)",
@@ -182,6 +190,9 @@
       "runner": "ubuntu-24.04"
     }
   },
+  "nonblocking_jobs": [
+    "Browser journey (Xvfb)"
+  ],
   "not_ci": {
     "except": [
       "tests/unit/kernel/session_store_test.py",
@@ -190,8 +201,7 @@
       "tests/unit/modules/connected_read_set_key_test.py",
       "tests/unit/modules/connected_read_set_preview_test.py",
       "tests/unit/modules/connected_read_set_review_test.py",
-      "tests/unit/modules/connected_read_set_turn_test.py",
-      "tests/unit/modules/daemon_legacy_retirement_test.py"
+      "tests/unit/modules/connected_read_set_turn_test.py"
     ],
     "match": [
       "docs/*.md",
@@ -287,7 +297,8 @@
     "CI OK"
   ],
   "test_jobs": [
-    "Test (macos-latest, Python 3.15, integration)",
+    "Test (macos-latest, Python 3.15, integration 1)",
+    "Test (macos-latest, Python 3.15, integration 2)",
     "Test (macos-latest, Python 3.15, unit)",
     "Test (ubuntu-24.04, Python 3.15, integration)",
     "Test (ubuntu-24.04, Python 3.15, unit)"

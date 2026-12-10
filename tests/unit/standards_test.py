@@ -109,6 +109,7 @@ def repository_files() -> list[str]:
 SHARED = [".claude", ".github/workflows", "scripts"]
 CORE_ONLY = {  # path: why plugins don't get it
     "scripts/contexts.py": "reads Core's contexts.toml and generates its import contracts; plugins have no context map",
+    "scripts/preflight_standards.txt": "lists the whole-tree tests of Core; plugins carry none of those ratchets",
     "scripts/album_beats.py": "measures the beat grid of Core's soundscape album; plugins have no album",
     "scripts/acme_setup_e2e.py": "proves the core plugin catalog installs a company plugin with its required plugins",
     "scripts/check_apple_ci.py": "checks Core Apple fixture results; plugins have no Apple CI job",
@@ -310,7 +311,6 @@ NOT_SETTINGS = {  # names or prefixes that aren't settings of Heinzelmännchen's
     "HZ_TOKEN": "a foreign MCP entry's environment in a harness-check fixture, which hz must refuse to own",
     "HZ_CREDENTIAL_": "credentials in the environment fallback, named per declared credential (ADR 0030)",
     "HZ_EXAMPLE__": "settings of the `example` module tests define",
-    "HZ_WORKFLOW__": "the heinzel module's old prefix, read for one minor release (ADR 0051)",
     "HZ_A_B__": "the variable prefix of a module named `a-b`, in a test of env_prefix",
     "HZ_SYSTEM_CHANGELOG__": "the variable prefix of a nested module, in a test of env_prefix",
     "HZ_DEV": "a development fact that keeps automatic updates off, checked by presence in a list (ADR 0116)",
@@ -512,7 +512,10 @@ def test_injected_parameters_come_first(make_kernel):
 # Makefiles: every target is documented in `make help` and phony; Markdown names only targets that exist.
 
 MAKEFILES = {REPO / "Makefile": REPO, TEMPLATE / "Makefile": TEMPLATE}
-TARGET = re.compile(r"^([a-zA-Z0-9_-]+):(?!=)(.*)$", re.MULTILINE)
+# A target-specific variable (`target: export VAR := value`) adds no target: its rule line carries the help.
+TARGET = re.compile(
+    r"^([a-zA-Z0-9_-]+):(?!=)(?!\s*(?:export\s+|override\s+)?[A-Za-z_]\w*\s*[:+?]?=)(.*)$", re.MULTILINE
+)
 MAKE_IN_MARKDOWN = re.compile(r"`make ([a-z][a-z0-9-]*)")
 HISTORY = ("docs/adr/", "docs/research/", "CHANGELOG.md")  # records of their time, not instructions
 
@@ -526,7 +529,7 @@ def makefile_problems(text: str) -> list[str]:
 
 
 def test_finds_makefile_problems():
-    text = ".PHONY: a b\na: ## A\n\techo\nb:\n\techo\nc: ## C\n\techo\nX := 1\n"
+    text = ".PHONY: a b\na: export V := 1\na: ## A\n\techo\nb:\n\techo\nc: ## C\n\techo\nX := 1\n"
     assert makefile_problems(text) == ["b: no ## help", "c: not .PHONY"]
 
 

@@ -8,7 +8,8 @@ export type CapturedAudio = {
 
 /** The desktop app's bridge: whether it can loop back system audio, and which source the next capture uses. */
 type DesktopAudio = {
-  nativeAudio?: (action: "start" | "read" | "stop") => Promise<unknown>;
+  /** "resume" restores system audio chosen before, without a click; the app answers "click" when it needs one. */
+  nativeAudio?: (action: "start" | "resume" | "read" | "stop") => Promise<unknown>;
   systemAudio?: () => Promise<unknown>;
   audioSource?: (source: "workspace" | "system") => Promise<unknown>;
 };
@@ -49,10 +50,19 @@ function untilAborted<T>(signal: AbortSignal, pending: Promise<T>): Promise<T> {
   });
 }
 
+/** The app restores system audio only after the person's click there (no earlier yes, or the platform's picker). */
+export class AwaitingClick extends Error {
+  constructor() {
+    super("System audio starts after you choose it.");
+    this.name = "AwaitingClick";
+  }
+}
+
 /** Read native PCM locally and feed the same analyser used by browser capture. */
 async function captureNativeAudio(
   signal: AbortSignal,
   capture: NonNullable<DesktopAudio["nativeAudio"]>,
+  resume: boolean,
 ): Promise<CapturedAudio> {
   const context = new AudioContext();
   const analyser = context.createAnalyser();
@@ -115,7 +125,8 @@ async function captureNativeAudio(
       () => true,
       () => false,
     );
-    const started = await untilAborted(signal, capture("start"));
+    const started = await untilAborted(signal, capture(resume ? "resume" : "start"));
+    if (started === "click") throw new AwaitingClick();
     if (
       closed ||
       (started !== true &&
@@ -136,10 +147,12 @@ async function captureNativeAudio(
  * Ask the browser for a shared tab/display with audio; availability belongs to the browser and OS. In the desktop app
  * `system` loops back all sound the computer plays (its own consent, no picker); otherwise the workspace is shared.
  */
-export async function captureAudio(signal: AbortSignal, system = false): Promise<CapturedAudio> {
+export async function captureAudio(signal: AbortSignal, system = false, resume = false): Promise<CapturedAudio> {
   if (signal.aborted) throw new DOMException("Capture cancelled", "AbortError");
   const native = system ? desktopAudio()?.nativeAudio : undefined;
-  if (native && globalThis.AudioContext) return captureNativeAudio(signal, native);
+  if (native && globalThis.AudioContext) return captureNativeAudio(signal, native, resume);
+  // Only the native app can restore system audio without a click.
+  if (resume) throw new AwaitingClick();
   if (!navigator.mediaDevices?.getDisplayMedia || !globalThis.AudioContext)
     // NotSupportedError, like a browser that has the call but cannot share: the pane then stops offering it.
     throw new DOMException(

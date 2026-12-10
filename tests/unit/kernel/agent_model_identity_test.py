@@ -3,7 +3,6 @@
 import importlib.util
 import pickle
 import sys
-from types import ModuleType
 
 import pytest
 
@@ -41,16 +40,6 @@ def test_fresh_spec_import_reuses_complete_resident_contract(path, monkeypatch):
         assert getattr(fresh, name) is getattr(resident, name)
     result = fresh.AgentResult(runner="example", status="completed", duration_seconds=0)
     assert type(result.usage) is resident.TokenUsage
-
-
-def test_incomplete_resident_generation_uses_the_whole_new_contract(monkeypatch):
-    assert current._source_models() is legacy
-    older = ModuleType("published_agents")
-    older.AgentResult = object()
-    with monkeypatch.context() as temporary:
-        temporary.setattr(current, "_resident", older)
-        assert current._source_models() is definitions
-    assert current._source_models() is legacy
 
 
 @pytest.mark.parametrize("module", ["heinzel.kernel._agents", "heinzel.kernel.ai._agents"])

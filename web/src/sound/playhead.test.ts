@@ -76,10 +76,10 @@ describe("usePlayhead", () => {
     delete (window as { heinzelDesktop?: unknown }).heinzelDesktop;
   });
 
-  it("anchors the album's position when its answer arrived, not when a busy page got to render it", async () => {
+  it("anchors the album's position before a busy page got to render it", async () => {
     let clock = 1000;
     vi.spyOn(performance, "now").mockImplementation(() => clock);
-    // The host answers at 1000 ms with the position it read then; the page renders it only 120 ms later.
+    // The host is asked at 1000 ms and reads the position then; the page renders it only 120 ms later.
     Object.assign(window, { heinzelDesktop: { album: async () => album(), clientFlavor: "electron" } });
     selectAlbum();
     const { result } = renderHook(() => {
@@ -88,6 +88,24 @@ describe("usePlayhead", () => {
     });
     await waitFor(() => expect(result.current.ref.current).not.toBeNull());
     expect(albumStateAt()).toBe(1000);
+    expect(result.current.ref.current).toMatchObject({ position: 12.5, at: 1000 });
+  });
+
+  it("anchors a status read when it was asked, not when a busy page got to its answer", async () => {
+    let clock = 1000;
+    vi.spyOn(performance, "now").mockImplementation(() => clock);
+    // The host reads the position as it is asked; the page is busy for 90 ms before the answer is processed.
+    const asked = async () => {
+      queueMicrotask(() => {
+        clock = 1090;
+      });
+      return album();
+    };
+    Object.assign(window, { heinzelDesktop: { album: asked, clientFlavor: "electron" } });
+    selectAlbum();
+    const { result } = renderHook(() => usePlayhead());
+    await waitFor(() => expect(result.current.ref.current).not.toBeNull());
+    expect(clock).toBe(1090);
     expect(result.current.ref.current).toMatchObject({ position: 12.5, at: 1000 });
   });
 });

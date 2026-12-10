@@ -78,3 +78,36 @@ def test_widget_dock_and_intent_share_the_three_repeat_modes() -> None:
     playback = (root / "apple/Shared/SoundscapePlayback.swift").read_text(encoding="utf-8")
     assert "SoundscapeRepeat.next(after: repeatMode)" in playback
     assert "changeRepeatModeCommand" in playback
+
+
+def test_playback_progress_advances_without_a_widget_re_render() -> None:
+    widgets = Path(__file__).resolve().parents[3] / "apple/Widgets"
+    # WidgetKit does not re-render a TimelineView: a bar drawn inside one stays put while the elapsed time runs.
+    for source in widgets.rglob("*.swift"):
+        assert "TimelineView" not in source.read_text(encoding="utf-8"), source.name
+    progress = view("playbackProgress")
+    assert "ProgressView(timerInterval: running, countsDown: false" in progress
+    assert "running.upperBound > .now" in progress
+    assert "positionBar(seconds: running == nil ? position : duration" in progress
+    assert '.accessibilityLabel("Track playback progress")' in progress
+
+
+def test_the_sound_sheet_and_widget_say_the_download_state_in_words() -> None:
+    root = Path(__file__).resolve().parents[3]
+    dock = (root / "apple/App/SoundDock.swift").read_text(encoding="utf-8")
+    # The sheet printed the journal's own phase name ("2 of 9 files saved · idle").
+    assert "files saved · \\(SoundscapeDownload.status(phase))" in dock
+    assert r"· \(phase)" not in dock
+    assert "SoundscapeDownload.status(state?.phase)" in SOURCE
+
+
+def test_the_sound_sheet_marks_the_selected_track() -> None:
+    dock = (Path(__file__).resolve().parents[3] / "apple/App/SoundDock.swift").read_text(encoding="utf-8")
+    picker = dock[dock.index("ForEach(tracks, id: \\.id)") : dock.index(".buttonStyle(SoundDockButtonStyle())")]
+    assert 'Image(systemName: "checkmark")' in picker
+    assert ".opacity(track.id == playback.selectedID ? 1 : 0)" in picker
+    assert ".accessibilityAddTraits(track.id == playback.selectedID ? .isSelected : [])" in picker
+
+
+def test_the_activity_widget_counts_one_heinzel_in_the_singular() -> None:
+    assert "Label(ActivityWidgetData.attentionSummary(snapshot.waiting)" in SOURCE

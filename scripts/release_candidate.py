@@ -20,6 +20,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import tomllib
 import zipfile
 from dataclasses import dataclass
@@ -41,10 +42,10 @@ DIGEST = re.compile(r"[0-9a-f]{64}")
 MAX_JOBS = 1000
 PR_PAGE_SIZE = 100
 MAX_PROOF = 64 * 1024
+READ_RETRY_PAUSES = (5, 20, 60)  # seconds between tries of a GitHub read answered with a server error
+SERVER_ERROR = re.compile(r"HTTP 50[0234]\b|Server Error", re.IGNORECASE)
 # The original attempt plus at most two reruns of its failed jobs, all of the same run on the same head and tree.
 MAX_ATTEMPTS = 3
-# An attempt-1 conclusion a later attempt of the same run may replace: a failure, a cancel, or a dependent's skip.
-RERUN_FROM = frozenset({"failure", "cancelled", "skipped"})
 SOURCE_JOB = "Release candidate source"
 # The macOS apps Publish promotes, each bound to the job attempt that uploaded it (scripts/release_apps.py).
 APP_ARTIFACTS = {"notifier": "Heinzel Notifier (macOS app)", "release-desktop-macos-arm64": "Electron (macos-latest)"}
@@ -91,16 +92,31 @@ class ExpectedCandidate:
 
 
 def command(argv: list[str]) -> bytes:
-    """Run fixed read-only source/API commands through installed tools without a shell."""
+    """Run fixed read-only source/API commands through installed tools without a shell.
+
+    Raises:
+        CalledProcessError: The command failed, after the retries of a GitHub server error.
+    """
     require(argv[0] in {"git", "gh"}, "unsupported release evidence tool")
     executable = shutil.which(argv[0])
     require(executable, "release evidence tool is not installed")
-    return subprocess.run(  # noqa: S603 - fixed installed git/gh, no shell; callers validate all source identities
-        [str(executable), *argv[1:]],
-        capture_output=True,
-        check=True,
-        timeout=30,
-    ).stdout
+
+    def run() -> bytes:
+        return subprocess.run(  # noqa: S603 - fixed installed git/gh, no shell; callers validate all source identities
+            [str(executable), *argv[1:]],
+            capture_output=True,
+            check=True,
+            timeout=30,
+        ).stdout
+
+    for pause in READ_RETRY_PAUSES:
+        try:
+            return run()
+        except subprocess.CalledProcessError as error:  # every caller only reads: a server error is tried again
+            if argv[0] != "gh" or not SERVER_ERROR.search((error.stderr or b"").decode(errors="replace")):
+                raise
+            time.sleep(pause)
+    return run()
 
 
 def valid_sha(value: object) -> bool:
@@ -129,6 +145,29 @@ def release_version(event: str, repository: str, ref: str, payload: dict[str, An
     if event == "pull_request" and payload["pull_request"].get("title") != f"chore(release): v{version}":
         return None
     return version
+
+
+INTEGRATION_PREFIX = "integrate/"
+
+
+def integration_pull(event: str, repository: str, payload: dict[str, Any]) -> bool:
+    """Recognize an integration PR (`integrate/*` into main, in the owner repository): it runs the full matrix.
+
+    A green integration PR then predicts a green candidate (learning L10 of 0.9.59). This selects jobs only: it is no
+    release candidate, records no candidate source and grants no merge authority.
+    """
+    if event != "pull_request" or repository != REPOSITORY:
+        return False
+    pr = payload.get("pull_request", {})
+    ref = pr.get("head", {}).get("ref", "")
+    return (
+        pr.get("head", {}).get("repo", {}).get("full_name") == REPOSITORY
+        and pr.get("base", {}).get("repo", {}).get("full_name") == REPOSITORY
+        and pr.get("base", {}).get("ref") == "main"
+        and isinstance(ref, str)
+        and ref.startswith(INTEGRATION_PREFIX)
+        and len(ref) > len(INTEGRATION_PREFIX)
+    )
 
 
 def dispatch_pull(
@@ -254,6 +293,7 @@ def expected_jobs(event: str) -> dict[str, str]:
         "Performance tests",
         "Heinzel Notifier (macOS app)",
         "macOS-specific tests",
+        "macOS Apple build",
         "Public contract consumers",
         "Build",
         "Upgrade in place (published to candidate, Linux)",
@@ -263,12 +303,15 @@ def expected_jobs(event: str) -> dict[str, str]:
         *[f"make setup ({runner})" for runner in ("ubuntu-24.04", "ubuntu-24.04-arm", "macos-latest")],
         *[
             f"Test ({runner}, Python 3.15, {level})"
-            for runner in ("ubuntu-24.04", "macos-latest")
-            for level in ("unit", "integration")
+            for runner, levels in (
+                ("ubuntu-24.04", ("unit", "integration")),
+                ("macos-latest", ("unit", "integration 1", "integration 2")),
+            )
+            for level in levels
         ],
         *[
             f"End-to-end {suite} ({runner})"
-            for suite in ("supervised", "cli", "web-1", "web-2", "web-3")
+            for suite in ("supervised", "cli", "web-1", "web-2", "web-3", "web-4")
             for runner in ("ubuntu-24.04", "macos-latest")
         ],
         *[f"Electron ({runner})" for runner in ("ubuntu-24.04", "macos-latest")],
@@ -301,6 +344,12 @@ QUARANTINE_IDLE = "Quarantine (${{ matrix.os }})"
 
 BROWSER_JOURNEY = "Browser journey (Xvfb)"
 """The hosted Xvfb browser journey (9h8l): non-blocking for its first release, then a required candidate job."""
+
+
+NONBLOCKING_JOBS = frozenset({BROWSER_JOURNEY, QUARANTINE_PLAN, QUARANTINE_IDLE, *QUARANTINE_RUNS})
+"""Candidate jobs whose conclusion never refuses a candidate (scripts/release_policy.json `nonblocking_jobs`).
+
+The quarantine registry is not among them: it must pass."""
 
 
 def browser_journey_lane(
@@ -408,6 +457,30 @@ def by_name(jobs: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     return {job["name"]: job for job in jobs}
 
 
+def attempt_inventory(earlier: dict[str, dict[str, Any]], names: set[str]) -> dict[str, dict[str, Any]]:
+    """An earlier attempt's jobs under the latest inventory's names.
+
+    A matrix whose needed job did not pass is never expanded: that attempt lists one skipped or cancelled job under the
+    unexpanded name, and a rerun lists the expanded jobs (0.9.62 candidate, "Consumer (${{ matrix.name }})"). Those
+    jobs count as not run in the earlier attempt. Any other difference refuses.
+
+    Raises:
+        CandidateError: The attempts list different jobs.
+    """
+    unexpanded = {
+        name
+        for name, row in earlier.items()
+        if name not in names and "${{ matrix." in name and row.get("conclusion") in ("skipped", "cancelled")
+    }
+    prefixes = tuple(name.split("${{", 1)[0] for name in unexpanded)
+    absent = names - set(earlier)
+    require(
+        set(earlier) - names == unexpanded and all(name.startswith(prefixes) for name in absent),
+        "an earlier candidate attempt ran a different job inventory",
+    )
+    return {**{name: row for name, row in earlier.items() if name in names}, **{name: {} for name in absent}}
+
+
 def moment(value: object) -> datetime:
     """Parse one GitHub timestamp, refusing a missing one."""
     require(isinstance(value, str), "candidate timestamp missing")
@@ -427,7 +500,8 @@ def rerun_history(
 
     GitHub lists every job in every attempt: a job a rerun did not repeat keeps its original timestamps and runner
     under the new attempt. Each earlier attempt must be a failed attempt of the same run, head, branch and workflow
-    with the same job names, and a job that ran again must have been red (or skipped behind a red need) before.
+    with the same job names. A rerun counts (owner 2026-12-02): a job GitHub ran again, green before or not, is judged
+    by its latest run, which must lie inside its attempt.
 
     Returns:
         The executing attempt per passed job, and the rerun jobs with their attempt and attempt-1 conclusion.
@@ -463,8 +537,7 @@ def rerun_history(
             ),
             "an earlier candidate attempt has an unbound or incomplete job",
         )
-        history[number] = by_name(rows)
-        require(set(history[number]) == set(latest), "an earlier candidate attempt ran a different job inventory")
+        history[number] = attempt_inventory(by_name(rows), set(latest))
         starts[number] = meta.get("run_started_at")
     if final > 1:
         require(
@@ -481,11 +554,7 @@ def rerun_history(
             attempt -= 1
         executed[name] = attempt
         if attempt > 1:
-            require(
-                history[attempt - 1][name].get("conclusion") in RERUN_FROM
-                and moment(row.get("started_at")) >= moment(starts[attempt]),
-                "a rerun repeated a passed job or ran outside its attempt",
-            )
+            require(moment(row.get("started_at")) >= moment(starts[attempt]), "a rerun job ran outside its attempt")
             reruns.append({"job": name, "attempt": attempt, "first_conclusion": history[1][name].get("conclusion")})
     return executed, reruns
 
@@ -815,8 +884,12 @@ def main() -> int:
     args = parser.parse_args()
     if args.command == "select":
         selected = select_release()
+        event, repository, _ref, payload = context()
+        matrix = selected or integration_pull(event, repository, payload)
         with args.output.open("a") as output:
             output.write(f"full_release={str(selected).lower()}\n")
+            # The full candidate matrix: a release candidate, or an integration PR that predicts one (L10).
+            output.write(f"full_matrix={str(matrix).lower()}\n")
     elif args.command == "verify":
 
         def get(path: str) -> Any:  # noqa: ANN401 - the GitHub JSON response is validated at the evidence boundary

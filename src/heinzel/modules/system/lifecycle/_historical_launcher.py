@@ -1,8 +1,11 @@
-"""Exact pre-SDK-fence web launcher grammar, retained solely for verified migration/retirement.
+"""The web launcher grammar of releases before 0.9.16, kept only so that a running 0.9.66 process can import it.
+
+Nothing in this release uses it (ADR 0180). A 0.9.66 process that finishes its in-place update imports this module
+from the new files the first time it checks its web service record, so the module and `HistoricalLauncher` stay
+until updates no longer start from a release that imports them (`tests/unit/cross_version_imports_test.py`).
 
 The grammar comes from main505 d20e5e44 and published 0.9.15 wheel SHA256
-bbcaaf457bd9adacf469293881d9edb2c539c40d3cc3191148714238e8afd435. Its four paths and
-session forwarding are frozen independently of current operational launchers (ADRs 0117, 0133).
+bbcaaf457bd9adacf469293881d9edb2c539c40d3cc3191148714238e8afd435 (ADRs 0117, 0133).
 """
 
 import shlex

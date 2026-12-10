@@ -73,6 +73,8 @@
     "End-to-end web-2 (ubuntu-24.04)": "e2e",
     "End-to-end web-3 (macos-latest)": "e2e",
     "End-to-end web-3 (ubuntu-24.04)": "e2e",
+    "End-to-end web-4 (macos-latest)": "e2e",
+    "End-to-end web-4 (ubuntu-24.04)": "e2e",
     "Focused tests (${{ matrix.lane }})": "focused-tests",
     "Heinzel Notifier (macOS app)": "notifier",
     "Lint, contracts and types": "lint",
@@ -95,11 +97,13 @@
     "Stop after lint failure": "stop-after-lint",
     "Stop after secrets failure": "stop-after-secrets",
     "Stop after setup failure": "stop-after-setup",
-    "Test (macos-latest, Python 3.15, integration)": "test",
+    "Test (macos-latest, Python 3.15, integration 1)": "test",
+    "Test (macos-latest, Python 3.15, integration 2)": "test",
     "Test (macos-latest, Python 3.15, unit)": "test",
     "Test (ubuntu-24.04, Python 3.15, integration)": "test",
     "Test (ubuntu-24.04, Python 3.15, unit)": "test",
     "Upgrade in place (published to candidate, Linux)": "upgrade",
+    "macOS Apple build": "macos-apple",
     "macOS smoke": "macos-smoke",
     "macOS-specific tests": "macos-specific",
     "make setup (macos-latest)": "setup",
@@ -205,6 +209,7 @@
     ],
     "End-to-end supervised (macos-latest)": [
       "Reuse the browsers this lockfile's Playwright installs",
+      "Fetch the pinned pnpm for the browser installer",
       "Install browser runtimes and host dependencies",
       "Run make test-e2e SUITE=supervised"
     ],
@@ -212,11 +217,13 @@
       "Reuse the browsers this lockfile's Playwright installs",
       "Use Ubuntu's primary archive for browser dependencies",
       "Select the verified alternate mirror for Ubuntu browser dependencies",
+      "Fetch the pinned pnpm for the browser installer",
       "Install browser runtimes and host dependencies",
       "Run make test-e2e SUITE=supervised"
     ],
     "End-to-end web-1 (macos-latest)": [
       "Reuse the browsers this lockfile's Playwright installs",
+      "Fetch the pinned pnpm for the browser installer",
       "Install browser runtimes and host dependencies",
       "Run make test-e2e SUITE=web-1"
     ],
@@ -224,11 +231,13 @@
       "Reuse the browsers this lockfile's Playwright installs",
       "Use Ubuntu's primary archive for browser dependencies",
       "Select the verified alternate mirror for Ubuntu browser dependencies",
+      "Fetch the pinned pnpm for the browser installer",
       "Install browser runtimes and host dependencies",
       "Run make test-e2e SUITE=web-1"
     ],
     "End-to-end web-2 (macos-latest)": [
       "Reuse the browsers this lockfile's Playwright installs",
+      "Fetch the pinned pnpm for the browser installer",
       "Install browser runtimes and host dependencies",
       "Run make test-e2e SUITE=web-2"
     ],
@@ -236,11 +245,13 @@
       "Reuse the browsers this lockfile's Playwright installs",
       "Use Ubuntu's primary archive for browser dependencies",
       "Select the verified alternate mirror for Ubuntu browser dependencies",
+      "Fetch the pinned pnpm for the browser installer",
       "Install browser runtimes and host dependencies",
       "Run make test-e2e SUITE=web-2"
     ],
     "End-to-end web-3 (macos-latest)": [
       "Reuse the browsers this lockfile's Playwright installs",
+      "Fetch the pinned pnpm for the browser installer",
       "Install browser runtimes and host dependencies",
       "Run make test-e2e SUITE=web-3"
     ],
@@ -248,8 +259,23 @@
       "Reuse the browsers this lockfile's Playwright installs",
       "Use Ubuntu's primary archive for browser dependencies",
       "Select the verified alternate mirror for Ubuntu browser dependencies",
+      "Fetch the pinned pnpm for the browser installer",
       "Install browser runtimes and host dependencies",
       "Run make test-e2e SUITE=web-3"
+    ],
+    "End-to-end web-4 (macos-latest)": [
+      "Reuse the browsers this lockfile's Playwright installs",
+      "Fetch the pinned pnpm for the browser installer",
+      "Install browser runtimes and host dependencies",
+      "Run make test-e2e SUITE=web-4"
+    ],
+    "End-to-end web-4 (ubuntu-24.04)": [
+      "Reuse the browsers this lockfile's Playwright installs",
+      "Use Ubuntu's primary archive for browser dependencies",
+      "Select the verified alternate mirror for Ubuntu browser dependencies",
+      "Fetch the pinned pnpm for the browser installer",
+      "Install browser runtimes and host dependencies",
+      "Run make test-e2e SUITE=web-4"
     ],
     "Heinzel Notifier (macOS app)": [
       "Run make notifier",
@@ -290,7 +316,12 @@
     "Secret scan": [
       "Scan the history for credentials (gitleaks pinned in scripts/tools.toml, checksum verified)"
     ],
-    "Test (macos-latest, Python 3.15, integration)": [
+    "Test (macos-latest, Python 3.15, integration 1)": [
+      "Install Python 3.15 dependencies with the verified PyYAML compatibility build",
+      "Prepare the Debug Mac app outside the timed integration sessions",
+      "Unit and integration tests (unit first, 4 workers, stop at the first failure)"
+    ],
+    "Test (macos-latest, Python 3.15, integration 2)": [
       "Install Python 3.15 dependencies with the verified PyYAML compatibility build",
       "Prepare the Debug Mac app outside the timed integration sessions",
       "Unit and integration tests (unit first, 4 workers, stop at the first failure)"
@@ -314,14 +345,21 @@
       "The published release updates in place to this wheel",
       "Upload the receipt, logs and the updater plan"
     ],
+    "macOS Apple build": [
+      "Install what the tests need, and no more",
+      "Run uv run --frozen --no-sync --no-build python scripts/ci_node.py",
+      "Select Xcode with the macOS 15 SDK or newer",
+      "Run Apple fixtures without skips",
+      "Compile the unsigned Swift Mac Release target",
+      "Compile the unsigned Swift iOS Release target"
+    ],
     "macOS-specific tests": [
       "Install what the tests need, and no more",
       "Run uv run --frozen --no-sync --no-build python scripts/ci_node.py",
       "Select Xcode with the macOS 15 SDK or newer",
       "Run make notifier",
-      "Tests that only exercise macOS behaviour (marker macos_specific)",
-      "Run Apple fixtures without skips",
-      "Compile the unsigned Swift Mac Release target"
+      "Prepare the Debug Mac app outside the timed integration sessions",
+      "Tests that only exercise macOS behaviour (marker macos_specific)"
     ],
     "make setup (macos-latest)": [
       "Run make setup",
@@ -359,5 +397,5 @@
     "macOS smoke"
   ],
   "workflow": ".github/workflows/ci.yml",
-  "workflow_sha256": "9e9ed2b83ac34f7b23fcc05e2a6abdb730782dc3d3b99588641c515d83878f46"
+  "workflow_sha256": "40db94fe32724a00341871f26191e0e8fd4a71506138a29c0870eb9d5cefb697"
 }

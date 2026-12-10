@@ -10,7 +10,7 @@ __lazy_modules__ = [
 
 import json
 import shlex
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 
 from packaging.utils import canonicalize_name
 from packaging.version import Version
@@ -25,24 +25,45 @@ NEEDS = "It needs "
 """How the reason of a plugin taken out with the plugin it needs begins (`_drop_dependents`)."""
 
 
+NOT_REMOVED = "No plugin was removed."
+"""Ends the refusal of an update that a skipped or kept plugin doesn't allow."""
+
+
 class UpdateReport(UpdateHeads):
     """Reports an update: each plugin's outcome, the versions installed, and what a failure left running."""
 
-    def _plugin_updates(
+    def skip_reason(self, name: str, version: str | None) -> str:
+        """Why an update left a held plugin as it was."""
+        raise NotImplementedError
+
+    def _plugin_updates(  # noqa: PLR0913, PLR0917 - the plugins and everything known about each
         self,
         plugins: list[CorePin],
         modes: dict[str, Mode],
         reasons: dict[str, str],
         before: dict[str, Installed],
         after: dict[str, Installed],
-        _core: str,
+        skipped: Collection[str],
     ) -> list[PluginUpdate]:
-        """Report each plugin: upgraded, unchanged, or failed with what became of it."""
+        """Report each plugin: upgraded, unchanged, skipped, or failed with what became of it."""
         updates = list[PluginUpdate]()
         for plugin in plugins:
             name = canonicalize_name(plugin.name)
             old, new = before.get(name), after.get(name)
             old_version, new_version = (old.version if old else None), (new.version if new else None)
+            if name in skipped:
+                reason = self.skip_reason(name, new_version)
+                updates.append(
+                    PluginUpdate(
+                        distribution=name,
+                        status="skipped",
+                        before=old_version,
+                        after=new_version,
+                        reason=reason,
+                        checked=False,
+                    )
+                )
+                continue
             match modes[name]:
                 case "drop":
                     handle = plugin.requirement
@@ -144,7 +165,7 @@ class UpdateReport(UpdateHeads):
     ) -> str:
         """What failed, which plugins are named in it, and that the previous hz still works or was put back."""
         to = f" to {target}" if target else ""
-        blocking = blocking_plugins([p.requirement for p in plugins], output)
+        blocking = [] if NOT_REMOVED in output else blocking_plugins([p.requirement for p in plugins], output)
         named = (
             f" The plugin{'s' if len(blocking) > 1 else ''} {', '.join(blocking)} could not be kept either."
             if blocking

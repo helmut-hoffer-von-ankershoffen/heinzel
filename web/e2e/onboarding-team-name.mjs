@@ -11,13 +11,17 @@ const browser = await (engine === "webkit" ? webkit : chromium).launch({ headles
 const context = await browser.newContext({ serviceWorkers: "block", viewport: size });
 const page = await context.newPage();
 
-async function toTeamStep() {
+// Until the first profile read answers, the wizard shows "Who you are" whatever step it saved; it then jumps to that
+// step. Wait for the read (started before the reload) and let the saved step show, or Next would skip past Team.
+async function toTeamStep(read = Promise.resolve()) {
   await page.locator("#splash").waitFor({ state: "hidden", timeout: 30000 });
   const wizard = page.getByRole("dialog", { name: "Set up hz" });
   await wizard.waitFor({ timeout: 15000 });
+  await read;
+  const team = wizard.getByRole("heading", { name: "Your team" });
+  await team.waitFor({ timeout: 3000 }).catch(() => undefined);
   // The Team step follows "Who you are"; after a reload the wizard comes back to the step it left.
-  if (!(await wizard.getByRole("heading", { name: "Your team" }).isVisible()))
-    await wizard.getByRole("button", { name: "Next" }).click();
+  if (!(await team.isVisible())) await wizard.getByRole("button", { name: "Next" }).click();
   await wizard.getByRole("heading", { name: "Your team" }).waitFor();
   return wizard;
 }
@@ -59,8 +63,9 @@ try {
   }
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
 
+  const read = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/org/show");
   await page.reload();
-  wizard = await toTeamStep();
+  wizard = await toTeamStep(read);
   assert.equal(await wizard.getByLabel("Team name").inputValue(), "Design Systems");
   assert.equal(await wizard.getByLabel("Team short name").inputValue(), "Studio");
   await wizard.getByRole("button", { name: "Back", exact: true }).click();

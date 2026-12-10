@@ -15,6 +15,7 @@ mode (`hz system expert on`); every one runs either way, and MCP and REST list t
 | [`graph`](#graph) | Are your team's contracts kept? Artifacts and Heinzelmännchen, and where the flow waits. |
 | [`heinzel`](#heinzel) | Your Heinzelmännchen: durable Heinzels that draft your team's recurring work for your approval. |
 | [`org`](#org) | Your profile, and the team, org and company you work with. |
+| [`org.countdown`](#orgcountdown) | What extending a meeting in the countdown also does: a Slack message, calendar moves. |
 | [`report`](#report) | Telemetry: log what a Heinzelmännchen did, for your team's graph (`hz report published <id> <url>`). |
 | [`system`](#system) | Inspect, configure, diagnose and update Heinzelmännchen itself. |
 | [`system.agent`](#systemagent) | Install the Heinzelmännchen skills for coding agents. |
@@ -137,6 +138,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Inspect the exact inert proposal; a separate future human approval is required to run it. | `hz heinzel scheduled-agent-proposal` | `heinzel_scheduled_agent_proposal` | — | `GET /api/heinzel/scheduled-agent-proposal` |  |  |
 | Pause a schedule; activation and resume require an exact-intent approval from a trusted issuer. | `hz heinzel schedule-control` | `heinzel_schedule_control` | — | `POST /api/heinzel/schedule-control` | yes |  |
 | Durably queue a message for this Heinzel; acceptance is distinct from a completed model answer. | `hz heinzel chat` | `heinzel_chat` | — | `POST /api/heinzel/chat` | yes |  |
+| Choose which personal Heinzel speaks for your calendar: countdown, push and menu bar head. | `hz heinzel calendar-heinzel-choose` | — | — | `POST /api/heinzel/calendar-heinzel-choose` | yes | expert |
 | List your Heinzelmännchen, one per contract: owner, schedule, state, last and next run. | `hz heinzel list` | `heinzel_list` | — | `GET /api/heinzel/list` |  |  |
 | Write a starter contract, or a playbook's template (--template), into your contracts folder. | `hz heinzel new` | `heinzel_new` | — | — | yes |  |
 | List the playbooks plugins contribute: artifact types, template contracts and recommended settings. | `hz heinzel playbooks` | `heinzel_playbooks` | — | `GET /api/heinzel/playbooks` |  | expert |
@@ -204,20 +206,31 @@ Your profile, and the team, org and company you work with.
 | Operation | CLI | MCP tool | REST | Web | Changes state | Expert |
 | --- | --- | --- | --- | --- | --- | --- |
 | Show your profile: who you are, your role, time zone and working hours, and what is still missing. | `hz org show` | `org_show` | — | `GET /api/org/show` |  |  |
-| Show the meeting you are in now and your next one, from your calendar, or how to connect one. | `hz org agenda` | `org_agenda` | — | `GET /api/org/agenda` |  | expert |
+| Show the meeting you are in now and your next one, from your selected calendars (all by default). | `hz org agenda` | `org_agenda` | — | `GET /api/org/agenda` |  | expert |
 | Install a supervised worker; separately enable calendar reminders to consent to background reads. | `hz org calendar-reminders-install` | — | — | — | yes | expert |
 | Stop and remove the supervised calendar reminder worker. | `hz org calendar-reminders-uninstall` | — | — | `POST /api/org/calendar-reminders-uninstall` | yes | expert |
 | Show calendar reminder consent and who delivers them: the background service or the separate worker. | `hz org calendar-reminders-status` | — | — | `GET /api/org/calendar-reminders-status` |  | expert |
 | Run the supervised calendar reminder worker until its periodic restart. | `hz org calendar-reminder-worker` | — | — | — | yes | expert |
-| Show a week from your connected calendar. | `hz org calendar` | `org_calendar` | — | `GET /api/org/calendar` |  | expert |
+| Show a week from your selected calendars (all by default; `selection` overrides for this read). | `hz org calendar` | `org_calendar` | — | `GET /api/org/calendar` |  | expert |
+| Read this week through your calendar connector; report what fills contract 2 and what is wrong. | `hz org calendar-contract` | — | — | — |  | expert |
 | Show what your team recommends beside what you have; apply only what you accept, to your user file. | `hz org sync` | `org_sync` | — | — | yes |  |
-| Read a calendar week with the browser's current calendar exclusions. | — | — | — | `POST /api/org/calendar-selection` |  | expert |
+| Answer the meeting countdown from a signed-in web session, under a paired device's rules. | — | — | — | `POST /api/org/attention-web-act` | yes | expert |
+| Show the meeting cards: what runs now or comes next, what follows, and what may be done. | — | — | — | `GET /api/org/meetings` |  | expert |
+| Read a calendar week; exclusions in the request win, else the selection kept on the server applies. | — | — | — | `POST /api/org/calendar-selection` |  | expert |
+| Set where you work on one day: at home, in an office or at a place you name. | — | — | — | `POST /api/org/calendar-working-location` | yes | expert |
+| Choose which calendars every surface reads; calendars not listed, also later ones, are read. | — | — | — | `POST /api/org/calendar-choose` | yes | expert |
 
 Settings: [`[org]`](CONFIGURATION.md#org).
 
 Health checks: reported by `hz system doctor`.
 
 Setup: `hz setup org` (required), also part of `hz setup`.
+
+## `org.countdown`
+
+What extending a meeting in the countdown also does: a Slack message, calendar moves.
+
+Settings: [`[org.countdown]`](CONFIGURATION.md#orgcountdown).
 
 ## `report`
 
@@ -246,6 +259,7 @@ Inspect, configure, diagnose and update Heinzelmännchen itself.
 | List every operation and tool with its heads, parameters and result, in four formats. | `hz system tools` | `system_tools` | `GET /system/tools` | `GET /api/system/tools` |  | expert |
 | Ask where Heinzelmännchen was installed from for its latest release, and whether to update. | `hz system release` | `system_release` | `GET /system/release` | `GET /api/system/release` |  | expert |
 | Update Heinzelmännchen, every plugin and the desktop app in one pass, without asking anything. | `hz system update` | `system_update` | `POST /system/update` | `POST /api/system/update` | yes |  |
+| Keep a plugin from git at its installed version in every update, or undo that with `--undo`. | `hz system keep` | `system_keep` | `POST /system/keep` | `POST /api/system/keep` | yes |  |
 | Uninstall the verified Heinzel tool offline, keeping your data and configuration. | `hz system uninstall` | — | — | — | yes |  |
 | Show the update channel, or say what switching changes and, with `--yes`, switch. | `hz system channel` | `system_channel` | `POST /system/channel` | `POST /api/system/channel` | yes |  |
 
@@ -366,9 +380,9 @@ Run modules' jobs in the background, supervised by launchd or systemd.
 | Unload and remove the daemon's unit; receipts and logs stay. | `hz system daemon uninstall` | — | — | `POST /api/system/daemon/uninstall` | yes | expert |
 | Restart the daemon so it runs with the installed hz. | `hz system daemon restart` | `system_daemon_restart` | `POST /system/daemon/restart` | `POST /api/system/daemon/restart` | yes | expert |
 | Check-ins need a resumed daemon with 5m ticks and a matching service version. | `hz system daemon status` | `system_daemon_status` | `GET /system/daemon/status` | `GET /api/system/daemon/status` |  | expert |
+| Open System Settings where you allow Heinzel in the background. | `hz system daemon allow-background` | — | — | `POST /api/system/daemon/allow-background` | yes | expert |
 | Show the latest lines of the daemon's log. | `hz system daemon logs` | `system_daemon_logs` | `GET /system/daemon/logs` | `GET /api/system/daemon/logs` |  | expert |
 | Run the jobs that are due and write a receipt for each; exits with 1 if any job failed. | `hz system daemon tick` | `system_daemon_tick` | — | — | yes | expert |
-| Move an unchanged tick install to the resident background service. | `hz system daemon migrate` | — | — | — | yes | expert |
 | Run the resident background service: start each due task as its own process until stopped. | `hz system daemon serve` | — | — | — | yes | expert |
 | Run one job once and write its receipt; what the background service starts for each run. | `hz system daemon run-job` | — | — | — | yes | expert |
 | Let a job the background service stopped after repeated failures run again. | `hz system daemon resume-job` | `system_daemon_resume_job` | `POST /system/daemon/resume-job` | `POST /api/system/daemon/resume-job` | yes | expert |
@@ -393,6 +407,9 @@ Check that Heinzelmännchen and its modules are healthy.
 | Operation | CLI | MCP tool | REST | Web | Changes state | Expert |
 | --- | --- | --- | --- | --- | --- | --- |
 | Run every module's health checks; exits with 1 if anything is down. | `hz system doctor` | `system_doctor` | `GET /system/doctor` | `GET /api/system/doctor` |  |  |
+| Repair the installation, the daemon and the web service; in a terminal it guides you step by step. | `hz system doctor fix` | — | — | — | yes |  |
+| Check the background services and repair what hz may repair by itself, rate limited. | `hz system doctor heal` | — | — | — | yes | expert |
+| Show where the long-lived hz processes spend their CPU time, by connector, job, area and head. | `hz system doctor activity` | `system_doctor_activity` | `GET /system/doctor/activity` | `GET /api/system/doctor/activity` |  | expert |
 
 Health checks: reported by `hz system doctor`.
 
@@ -428,11 +445,12 @@ Pop up what deserves your attention: in the web app while it is open, else nativ
 | Record a test notice, report each way it can reach you, and exit 1 if nothing pops it up. | `hz system notify test` | — | — | `POST /api/system/notify/test` | yes | expert |
 | Install the native notifier (Heinzel Notifier on macOS) and pop up a test notification now. | `hz system notify install` | — | — | — | yes | expert |
 | End leftover Heinzel Notifier processes and make macOS forget its stray copies. | `hz system notify clean` | — | — | — | yes | expert |
-| Recover a durable notification store whose replay keys a legacy notice list replaced. | `hz system notify recover` | — | — | — | yes | expert |
+| Resolve shown notices whose condition holds, such as "hz X is available" once X is installed. | `hz system notify resolve` | — | — | — | yes | expert |
 | Open the system's notification settings to allow hz's pop-ups (macOS: System Settings). | `hz system notify settings` | — | — | `POST /api/system/notify/settings` | yes | expert |
 | Show whether notices and questions also reach you in chat, and through which connector. | `hz system notify chat` | `system_notify_chat` | — | `GET /api/system/notify/chat` |  | expert |
 | Show whether notices are also pushed to your Apple devices, which kinds, and to which devices. | `hz system notify push` | `system_notify_push` | — | `GET /api/system/notify/push` |  | expert |
-| Stop pushing to a device: forget it here and at the relay. | `hz system notify push-unregister` | — | — | `POST /api/system/notify/push-unregister` | yes | expert |
+| Remove a device: forget it here and at the relay, and refuse it until `push-allow`. | `hz system notify push-unregister` | — | — | `POST /api/system/notify/push-unregister` | yes | expert |
+| Let a removed device register for pushes again. | `hz system notify push-allow` | — | — | `POST /api/system/notify/push-allow` | yes | expert |
 | Register this device for pushes, or give it a new APNs token; the same device keeps its route. | — | — | — | `POST /api/system/notify/push-register` | yes | expert |
 
 Settings: [`[system.notify]`](CONFIGURATION.md#systemnotify).
@@ -452,10 +470,11 @@ Find, add, remove, enable, disable, list and scaffold plugins.
 | Install every plugin an installed plugin requires that is missing or too old, from the same catalog. | `hz system plugin repair` | `system_plugin_repair` | — | `POST /api/system/plugin/repair` | yes | expert |
 | Add back the recorded plugins the environment lacks, as after a rebuilt tool environment. | `hz system plugin restore` | `system_plugin_restore` | — | `POST /api/system/plugin/restore` | yes | expert |
 | Remove an exact index version pin while keeping the installed plugin. | `hz system plugin unpin` | — | — | `POST /api/system/plugin/unpin` | yes | expert |
+| Update a plugin from its local checkout or folder; automatic updates never do. | `hz system plugin refresh` | `system_plugin_refresh` | — | `POST /api/system/plugin/refresh` | yes | expert |
 | List plugins changed on this machine since this server started: what a restart would load. | `hz system plugin pending` | `system_plugin_pending` | — | `GET /api/system/plugin/pending` |  | expert |
 | Read the status and result of a plugin add without repeating it. | `hz system plugin operation` | `system_plugin_operation` | — | `GET /api/system/plugin/operation` |  | expert |
 | Add the plugin in a directory on this machine, to try a plugin you are writing. | `hz system plugin develop` | — | — | — | yes | expert |
-| Remove a plugin. | `hz system plugin remove` | `system_plugin_remove` | — | `POST /api/system/plugin/remove` | yes | expert |
+| Remove a plugin; one that is recorded but not installed is only forgotten. | `hz system plugin remove` | `system_plugin_remove` | — | `POST /api/system/plugin/remove` | yes | expert |
 | Switch a plugin off without removing it, in `[hz] disabled_modules` of your user file. | `hz system plugin disable` | `system_plugin_disable` | — | `POST /api/system/plugin/disable` | yes | expert |
 | Switch a disabled plugin on again. | `hz system plugin enable` | `system_plugin_enable` | — | `POST /api/system/plugin/enable` | yes | expert |
 | List plugin changes made on this machine, oldest first: what was installed, from where, by whom. | `hz system plugin history` | `system_plugin_history` | — | `GET /api/system/plugin/history` |  | expert |
@@ -598,6 +617,7 @@ List what modules add to the web app: status items, header actions and Today wid
 | List every contribution to the web app, where it may show and whether it does; nothing runs. | `hz system ui list` | `system_ui_list` | — | `GET /api/system/ui/list` |  | expert |
 | Show a contribution in a slot of the web app, such as the clock in the sidebar. | `hz system ui show` | `system_ui_show` | — | `POST /api/system/ui/show` | yes | expert |
 | Hide a contribution from a slot of the web app, such as the clock from the footer. | `hz system ui hide` | `system_ui_hide` | — | `POST /api/system/ui/hide` | yes | expert |
+| Choose which view a Today card with several views shows; the web app remembers it the same way. | `hz system ui select` | `system_ui_select` | — | `POST /api/system/ui/select` | yes | expert |
 | Bring back every contribution you hid from a slot, such as the widgets hidden from Today. | `hz system ui restore` | `system_ui_restore` | — | `POST /api/system/ui/restore` | yes | expert |
 
 Settings: [`[system.ui]`](CONFIGURATION.md#systemui).
@@ -626,7 +646,7 @@ Your team's repository: create one (`hz team new`), join one by its URL (`hz tea
 | Clone a team repository with your own access, find you in its roster, and make it your team. | `hz team join` | `team_join` | — | — | yes |  |
 | Add someone to your team's roster, as one of its owners: a pull request the other owners see. | `hz team add` | `team_add` | — | — | yes |  |
 | Show your team: its repository, checkout and members, and what is wrong with them. | `hz team show` | `team_show` | `GET /team/show` | `GET /api/team/show` |  |  |
-| Make an existing checkout your team repository; replaces the deprecated `heinzel.team_repository`. | `hz team adopt` | `team_adopt` | — | — | yes | expert |
+| Make an existing checkout your team repository. | `hz team adopt` | `team_adopt` | — | — | yes | expert |
 
 Settings: [`[team]`](CONFIGURATION.md#team).
 

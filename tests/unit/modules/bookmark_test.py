@@ -128,6 +128,22 @@ def test_move_reorders_and_changes_folder(service):
     assert service.move(a, None, a).changed == a
 
 
+def test_a_step_up_or_down_inside_a_folder_keeps_the_folder_and_the_contents_of_folders(service):
+    """The sidebar steps an entry with `before`; a folder moves with its contents."""
+    folder = service.folder("F", None, None).changed
+    a = service.add("https://example.com/a", "A", folder, None).changed
+    service.add("https://example.com/b", "B", folder, None)
+    c = service.add("https://example.com/c", "C", folder, None).changed
+    sub = service.folder("Sub", None, None).changed
+    service.add("https://example.com/d", "D", sub, None)
+    service.move(a, folder, c)  # down one step
+    assert titles(service) == [(0, "F"), (1, "B"), (1, "A"), (1, "C"), (0, "Sub"), (1, "D")]
+    service.move(c, folder, a)  # up one step
+    assert titles(service) == [(0, "F"), (1, "B"), (1, "C"), (1, "A"), (0, "Sub"), (1, "D")]
+    service.move(folder, None, None)  # a folder down one step (to the end) moves with its contents
+    assert titles(service) == [(0, "Sub"), (1, "D"), (0, "F"), (1, "B"), (1, "C"), (1, "A")]
+
+
 def test_refused_moves_change_nothing(service):
     a = service.add("https://example.com/a", "A", None, None).changed
     outer = service.folder("Outer", None, None).changed
@@ -343,15 +359,27 @@ def test_hz_fetches_missing_favicons_itself_caches_them_and_remembers_a_miss(ser
     assert listed.favicons == {"https://example.com": data_url(), "https://kept.example": data_url()}
     assert service.listing().favicons == listed.favicons
     icons = tmp_path / "cache/bookmark/favicons"
-    assert sorted(path.suffix for path in icons.iterdir()) == [".miss", ".png", ".png"]
-    # A site with no icon keeps its globe and is not asked again within the week.
+    assert sorted(path.suffix for path in icons.iterdir()) == [".miss2", ".png", ".png"]
+    # A site with no icon keeps its globe and is not asked again within the day.
     asked.clear()
     assert "https://example.org" not in service.fetch_favicons().favicons
     assert asked == []
-    old = next(icons.glob("*.miss"))
+    old = next(icons.glob("*.miss2"))
     os.utime(old, (0, 0))
     service.fetch_favicons()
     assert asked == ["https://example.org"]
+
+
+def test_a_fetched_svg_is_kept_and_an_earlier_miss_marker_does_not_hold_it_back(service, tmp_path):
+    service.add("https://vector.example/", None, None, None)
+    icons = tmp_path / "cache/bookmark/favicons"
+    service._fetch = lambda _origin, _limit: None
+    service.fetch_favicons()
+    next(icons.glob("*.miss2")).rename(icons / f"{service._icon_stem('https://vector.example')}.miss")
+    service._fetch = lambda _origin, _limit: ("image/svg+xml", b"<svg/>")
+    listed = service.fetch_favicons()
+    assert listed.favicons == {"https://vector.example": "data:image/svg+xml;base64,PHN2Zy8+"}
+    assert [path.suffix for path in icons.iterdir()] == [".svg"]
 
 
 def test_a_fetched_favicon_that_is_no_small_image_or_fails_is_not_kept(service):

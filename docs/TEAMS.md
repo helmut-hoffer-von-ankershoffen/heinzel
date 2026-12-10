@@ -89,7 +89,7 @@ The machine id is random, never the host name. A branch that moved to commits th
 `new`, `join` and `add` show every step, with its command, before it happens. Reading, such as a clone, runs at once. Steps that change something outside your machine (creating a repository, pushing,
 opening a pull request) and making a team yours wait for `--yes`.
 
-An existing checkout from the deprecated `[heinzel] team_repository` becomes your team with `hz team adopt <path>`.
+An existing checkout becomes your team with `hz team adopt <path>`.
 
 ## Not built yet
 

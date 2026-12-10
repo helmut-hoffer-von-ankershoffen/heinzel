@@ -3,7 +3,6 @@
 import os
 import shutil
 import sys
-import time
 from pathlib import Path
 
 import pytest
@@ -46,9 +45,11 @@ def test_controller_emits_sanitized_failure_before_teardown(tmp_path):
     ]
     guard = GuardedCommand(command, env=env, cwd=tmp_path)
     try:
-        deadline = time.monotonic() + 10
+        # Wait for the event itself (the last diagnostic line, or the command ending) rather than a wall clock:
+        # pytest and its xdist worker can take over 10 s to start on a loaded runner. The fixture's 30 s stall keeps
+        # the command alive long after the line is due, and the level timeout (scaled on CI) bounds a hang.
         output = ""
-        while time.monotonic() < deadline:
+        while guard.returncode is None and guard.alive():
             guard.capture.pump(0.05)
             guard.poll_command()
             output = guard.capture.text("stdout") + guard.capture.text("stderr")

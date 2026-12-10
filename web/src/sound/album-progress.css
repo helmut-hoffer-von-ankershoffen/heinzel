@@ -9,7 +9,8 @@
   inset-inline: 7px;
   height: 8px;
   border-radius: 9999px;
-  background: var(--color-muted);
+  /* The unplayed part: the muted surface colour is the card's own in the dark theme, which hid it. */
+  background: color-mix(in srgb, var(--color-muted-foreground) 45%, transparent);
   pointer-events: none;
 }
 

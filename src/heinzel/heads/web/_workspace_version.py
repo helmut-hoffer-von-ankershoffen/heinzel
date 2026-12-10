@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime
 from ipaddress import ip_address
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
@@ -11,14 +11,12 @@ from heinzel import __version__
 
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
-    from heinzel.modules.system.client import SlowWorkspaceFacts as _Slow
 
 from heinzel.modules.system import client as _client
 from heinzel.modules.system.client import WorkspaceVersion, observe_workspace_version
 
-SlowWorkspaceFacts = cast("type[_Slow] | None", getattr(_client, "SlowWorkspaceFacts", None))
-"""The cache of the slow facts; None in a published 0.9.58 process, whose resident client package predates it.
-Read at call time, so setting it here (a test's `monkeypatch`) applies."""
+SlowWorkspaceFacts = _client.SlowWorkspaceFacts
+"""The cache of the slow facts. Read at call time, so setting it here (a test's `monkeypatch`) applies."""
 
 _MAX_PORT = 65_535
 PUBLIC_VERSION_ROUTE = "/api/workspace-version/public"
@@ -43,18 +41,12 @@ def add_workspace_version(app: FastAPI, kernel: "_head_view.HeadKernel") -> None
     """Expose transport status only behind the web API's existing authentication middleware."""
     initialized = datetime.now(UTC)
     # The installed-version and daemon checks can take seconds; answer from their last result (iPhone waits 5 s).
-    # A published 0.9.58 process holds the client package without the cache after an update: it observes directly.
-    slow = SlowWorkspaceFacts
-    facts = slow(kernel) if slow is not None else None
+    facts = SlowWorkspaceFacts(kernel)
 
     @app.get("/workspace-version", tags=["web"])
     def workspace_version(request: Request, response: Response) -> WorkspaceVersion:
         response.headers["Cache-Control"] = "no-store"
-        result = (
-            observe_workspace_version(kernel, initialized, facts)
-            if facts is not None
-            else observe_workspace_version(kernel, initialized)
-        )
+        result = observe_workspace_version(kernel, initialized, facts)
         result.web.backend_ip = _backend_ip(request.scope.get("server"))
         return result
 

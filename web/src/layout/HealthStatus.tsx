@@ -1,5 +1,6 @@
 import { HeartPulse, RefreshCw, Stethoscope } from "lucide-react";
 import { useFooterHealth } from "@/api/resources";
+import { CodeText } from "@/components/common";
 import { FooterItem, type State } from "@/components/FooterItem";
 import { PaneAction } from "@/components/PaneActions";
 import { t } from "@/i18n";
@@ -15,11 +16,14 @@ export function HealthStatus() {
   const problems = checks
     .filter((check) => check.status !== "up")
     .sort((a, b) => Number(b.status === "down") - Number(a.status === "down"));
-  const summary = t("health.summary", {
-    up: checks.filter((check) => check.status === "up").length,
-    degraded: checks.filter((check) => check.status === "degraded").length,
-    down: checks.filter((check) => check.status === "down").length,
+  const count = (status: string) => checks.filter((check) => check.status === status).length;
+  const degraded = count("degraded");
+  const summary = t(degraded === 1 ? "health.summary.one" : "health.summary.many", {
+    up: count("up"),
+    degraded,
+    down: count("down"),
   });
+  const more = problems.length - 3;
   return (
     <FooterItem
       label={t("health.title")}
@@ -57,11 +61,17 @@ export function HealthStatus() {
             <p className="font-medium">
               {check.module} · {check.name}
             </p>
-            <p className="break-words text-muted-foreground">{check.detail}</p>
-            {check.fix && check.fix !== check.detail && <p className="mt-0.5 break-words">{check.fix}</p>}
+            <p className="break-words text-muted-foreground">
+              <CodeText text={check.detail} />
+            </p>
+            {check.fix && check.fix !== check.detail && (
+              <p className="mt-0.5 break-words">
+                <CodeText text={check.fix} />
+              </p>
+            )}
           </div>
         ))}
-        {problems.length > 3 && <p>{t("health.more", { count: problems.length - 3 })}</p>}
+        {more > 0 && <p>{more === 1 ? t("health.more.one") : t("health.more.many", { count: more })}</p>}
       </div>
     </FooterItem>
   );

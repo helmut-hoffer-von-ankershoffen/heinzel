@@ -49,6 +49,7 @@ from heinzel.kernel import (
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.kernel._logging import step as log_step
 from heinzel.modules.system.updater import _schedule_kernel, _schedule_release
+from heinzel.modules.system.updater._schedule_held import SchedulePluginNews
 from heinzel.modules.system.updater._schedule_plan import (
     ACCEPTANCE_EVENT,
     CHECK_EVERY,
@@ -79,8 +80,8 @@ from heinzel.modules.system.updater._schedule_plan import (
     postpone,
     settle,
     step,
+    success_message,
 )
-from heinzel.modules.system.updater._schedule_plan import not_newer as _not_newer
 from heinzel.modules.system.updater._schedule_plan import plan_phase as _phase
 from heinzel.modules.system.updater._schedule_policy import (
     CHECKS_OFF,
@@ -92,8 +93,6 @@ from heinzel.modules.system.updater._schedule_policy import (
     AgeGate,
     development_reason,
     error_reason,
-    plugin_holds,
-    source_plugins,
     update_summary,
 )
 from heinzel.modules.system.updater._schedule_policy import old_enough as _old_enough
@@ -144,16 +143,17 @@ __all__ = [
     "update_summary",
 ]
 
-log = logging.getLogger("heinzel.heads.web._auto_update")
-"""The logger the web head's updater always had: log names stay as they were before the plan moved here."""
-events = get_logger("web.auto_update")
-
 
 def _now() -> datetime:
     return SYSTEM_CLOCK.now()
 
 
-class Schedule:
+log = logging.getLogger("heinzel.heads.web._auto_update")
+"""The logger the web head's updater always had: log names stay as they were before the plan moved here."""
+events = get_logger("web.auto_update")
+
+
+class Schedule(SchedulePluginNews):
     """Run the web server update plan, retaining its countdown, deferral and restart outcome."""
 
     files: ClassVar[StateFiles]
@@ -216,29 +216,12 @@ class Schedule:
         if self.plan.restarting_to is not None:
             with self._editing() as plan:
                 if plan.restarting_to == version:
-                    done(plan, f"hz is up to date: {version}, updated automatically.")
+                    done(plan, success_message(version))
                 elif plan.restarting_to is not None:
                     failed(plan, failure_message(version), now, version)
         with self._editing() as plan:
             self._forget_installed_plugins(plan)
             settle(plan, version, now)
-
-    def _forget_installed_plugins(self, plan: Plan) -> None:
-        """Drop plugin news the installation already has (another update installed it): no needless restart."""
-        if not plan.plugins or plan.applying or plan.restarting_to is not None:
-            return
-        try:
-            installed = self._kernel.resolve(Installation).installed_versions(list(plan.plugins))
-        except Exception:  # noqa: BLE001 - unreadable metadata keeps the news; the next check asks again
-            return
-        plan.plugins = {
-            name: version
-            for name, version in plan.plugins.items()
-            if not (name in installed and _not_newer(version, installed[name]))
-        }
-        if not plan.pending:
-            plan.window_at = plan.apply_at = None
-            plan.postponements = 0
 
     # Settings and conditions ----------------------------------------------------------------------------------------
 
@@ -277,26 +260,6 @@ class Schedule:
             (pin.kind == "release" and pin.git is not None)
             or (pin.kind in {"index", "default"} and pin.git is None and not (pin.ref or "").startswith("=="))
         )
-
-    def by_hand(self) -> list[str]:
-        """Installed plugins from git, a folder or a URL: automatic updates leave them exactly as they are (ADR 0116).
-
-        hz and the plugins from PyPI update around them; a person updates these. A plugin pinned to a GitHub commit
-        whose repository tags its releases updates by itself (ADR 0137), once a check could read those tags.
-        """
-        followed = set(self.plan.followed)
-        try:
-            return source_plugins(self._kernel.resolve(Installation).plugin_pins(), followed)
-        except Exception:  # noqa: BLE001 - an unreadable receipt holds updates as well
-            return ["the plugins (the uv receipt can't be read)"]
-
-    def holds(self) -> list[PluginHold]:
-        """Every installed plugin automatic updates leave alone: held to one version, or installed from a source."""
-        try:
-            pins = self._kernel.resolve(Installation).plugin_pins()
-        except Exception:  # noqa: BLE001 - an unreadable receipt holds updates as well
-            return []
-        return plugin_holds(pins, set(self.plan.followed))
 
     def busy(self) -> bool:
         """Whether a chat answer, an install or a daemon job is running now."""
@@ -429,6 +392,7 @@ class Schedule:
         """
         if self._load_installed(now):
             return False
+        self._release_skipped()
         settings = self._read_settings()
         core_ok = plugins_ok = True
         errors: list[str] = []
@@ -467,6 +431,7 @@ class Schedule:
                 plan.held_plugins = list(news.held)
             if (plan.core, plan.plugins) != before:
                 log_event(log, "update.auto.found", update=update_summary(plan) or "nothing newer")
+        self._recheck_blocked(now)
         return True
 
     def _check_core(self, settings: Settings, now: datetime) -> tuple[str | None, str | None, str | None]:
@@ -517,22 +482,7 @@ class Schedule:
         from must still name the commit it named when it was announced. Any failure keeps this process, the old
         version, running.
         """
-        if self._load_installed(self._clock()):
-            with self._editing() as plan:  # nothing applies from here: the restarted process asks for news itself
-                plan.applying = False
-                plan.apply_at = None
-                plan.window_at = self._clock() + RELOAD_RETRY
-            return
-        if self._applying is None and (handle := _try_lock(self._apply_lock, self.files)) is not None:
-            self._applying = handle
-            weakref.finalize(self, _unlock, handle)  # closed with this updater at the latest
-        if self._applying is None:
-            # Another `hz ui serve` on this state folder applies now: it restarts with the news, this one waits.
-            log.info("automatic update left to another server that is applying it")
-            with self._editing() as plan:
-                plan.applying = False
-                plan.apply_at = None
-                plan.window_at = self._clock() + POSTPONE
+        if not (self._takes_apply() and self._left_to_apply()):
             return
         news: dict[str, Any] = {"core": self.plan.core, "plugins": dict(self.plan.plugins), "commit": self.plan.commit}
         if commits := {n: c for n, c in self.plan.plugin_commits.items() if n in self.plan.plugins}:
@@ -550,6 +500,9 @@ class Schedule:
             return
         after = getattr(result, "after", None)
         message = getattr(result, "message", None) or failure_message(self._version)
+        if getattr(result, "blocked", False):
+            self._block(message)
+            return
         if getattr(result, "refused", False):
             with self._editing() as plan:
                 plan.refused = {"core": news["core"], "plugins": news["plugins"]}
@@ -566,6 +519,27 @@ class Schedule:
                 f"hz {after} is installed, but this server couldn't restart into it, so hz {self._version} keeps "
                 "running. Restart hz ui to finish the update."
             )
+
+    def _takes_apply(self) -> bool:
+        """Whether this server applies now: not one restarting into another hz, nor beside another that applies."""
+        if self._load_installed(self._clock()):
+            with self._editing() as plan:  # nothing applies from here: the restarted process asks for news itself
+                plan.applying = False
+                plan.apply_at = None
+                plan.window_at = self._clock() + RELOAD_RETRY
+            return False
+        if self._applying is None and (handle := _try_lock(self._apply_lock, self.files)) is not None:
+            self._applying = handle
+            weakref.finalize(self, _unlock, handle)  # closed with this updater at the latest
+        if self._applying is None:
+            # Another `hz ui serve` on this state folder applies now: it restarts with the news, this one waits.
+            log.info("automatic update left to another server that is applying it")
+            with self._editing() as plan:
+                plan.applying = False
+                plan.apply_at = None
+                plan.window_at = self._clock() + POSTPONE
+            return False
+        return True
 
     def _installed_elsewhere(self) -> str | None:
         """The hz version installed now when it isn't the one this process runs; None when it is, or can't be read.

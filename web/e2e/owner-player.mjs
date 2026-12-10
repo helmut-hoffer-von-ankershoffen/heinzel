@@ -70,9 +70,13 @@ try {
         const context = await browser.newContext({ ...options, serviceWorkers: "block" });
         // As the hosted phone journey found it: floating at its first, bottom-anchored place, full default width.
         const ios = form === "landscape" || form === "ios-portrait";
-        if (ios)
+        // A phone starts attached to the drawer; these journeys drive the floating card, as a viewer who detached it.
+        if (ios || form === "phone")
           await context.addInitScript(() =>
-            localStorage.setItem("hz.sound.player", JSON.stringify({ docked: false, x: null, y: null, width: null })),
+            localStorage.setItem(
+              "hz.sound.player",
+              JSON.stringify({ docked: false, phone: false, phoneChosen: true, x: null, y: null, width: null }),
+            ),
           );
         const page = await context.newPage();
         const errors = [];
@@ -124,6 +128,69 @@ try {
           };
           await clear(album, "album player");
           await shot("ios-album-floating");
+          if (form === "ios-portrait") {
+            const reach = async (name) => {
+              const button = album.getByRole("button", { name, exact: true });
+              await button.waitFor();
+              await inWindow(button, `${where} ${name}`);
+              return button;
+            };
+            const title = album.locator("header p").first();
+            const titled = async (what) => {
+              const width = (await title.boundingBox()).width;
+              assert.ok(width >= 88, `${where} ${what}: title has ${width}px`);
+            };
+            await titled("floating");
+            // A card remembered at the narrowest width (the maintainer's report) keeps its title and one playback row.
+            await page.getByRole("button", { name: "Resize the player (drag, or arrow keys)" }).press("Home");
+            await titled("narrowest");
+            const row = await album.getByRole("group", { name: "Album playback" }).evaluate((group) => ({
+              card: group.closest("section").getBoundingClientRect().width,
+              boxes: [...group.children].map((child) => {
+                const box = child.getBoundingClientRect();
+                return [
+                  child.tagName,
+                  Math.round(box.left),
+                  Math.round(box.top + box.height / 2),
+                  Math.round(box.width),
+                ];
+              }),
+            }));
+            const middles = row.boxes.map((box) => box[2]);
+            assert.ok(
+              Math.max(...middles) - Math.min(...middles) < 8,
+              `${where}: one playback row ${JSON.stringify(row)}`,
+            );
+            await reach("Dock the player in the sidebar");
+            await shot("ios-narrowest");
+            await (await reach("Dock the player in the sidebar")).tap();
+            const drawer = page.getByRole("dialog", { name: "Main", exact: true });
+            await drawer.waitFor();
+            await page.waitForFunction(() => document.querySelector('section[data-dock="docked"]'));
+            await reach("Pause Album");
+            await titled("docked");
+            await shot("ios-docked");
+            // The drawer's own popover stays above the docked card.
+            await drawer.getByRole("button", { name: /^Choose a soundscape/ }).tap();
+            const sound = page.getByRole("dialog", { name: "Sound", exact: true });
+            await sound.getByRole("slider").first().waitFor();
+            await inWindow(sound, `${where} popover over the docked player`);
+            await shot("ios-docked-popover");
+            await page.keyboard.press("Escape");
+            await sound.waitFor({ state: "hidden" });
+            // Escape and the backdrop close the drawer; the docked card goes with it and returns with it.
+            if (await drawer.isVisible()) await page.keyboard.press("Escape");
+            await drawer.waitFor({ state: "hidden" });
+            await album.waitFor({ state: "hidden" });
+            await navigation.tap();
+            await album.waitFor();
+            await page.touchscreen.tap(385, 420);
+            await drawer.waitFor({ state: "hidden" });
+            await navigation.tap();
+            await (await reach("Pop the player out of the sidebar")).tap();
+            await drawer.waitFor({ state: "hidden" });
+            await clear(album, "popped out again");
+          }
           await navigation.tap();
           const drawer = page.getByRole("dialog", { name: "Main", exact: true });
           await drawer.waitFor();
@@ -168,6 +235,20 @@ try {
           await page.getByRole("button", { name: "Expand navigation" }).click();
         }
         await player.waitFor();
+        // Measure the sidebar at its final width, not during its expand transition.
+        await page.waitForFunction(() => !document.getAnimations().some((run) => run instanceof CSSTransition));
+        if (form === "desktop") {
+          // Desktop: both directions of the dock control are on screen.
+          const dock = player.getByRole("button", { name: "Dock the player in the sidebar", exact: true });
+          if (await dock.isVisible()) await dock.click();
+          const popOut = player.getByRole("button", { name: "Pop the player out of the sidebar", exact: true });
+          await inWindow(popOut, `${where} pop-out control`);
+          await popOut.click();
+          await inWindow(dock, `${where} dock control`);
+          await shot("desktop-floating");
+          await dock.click();
+          await popOut.waitFor();
+        }
         // 8n26m: the docked artwork has rounded corners, inset from the panel.
         const corner = await player
           .locator("[data-player-stage]")

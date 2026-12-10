@@ -1,5 +1,6 @@
 """Run the native footer geometry guard on macOS; simulator acceptance remains separate."""
 
+import platform
 import subprocess
 import sys
 from pathlib import Path
@@ -25,6 +26,7 @@ def test_native_footer_rejects_untrusted_or_stale_geometry(tmp_path: Path) -> No
             "apple/App/BrowserNetwork.swift",
             "apple/App/Endpoint.swift",
             "apple/App/WorkspaceDirectory.swift",
+            "apple/App/WorkspaceDirectoryRow.swift",
             "apple/tests/WorkspaceFooterGeometryTests.swift",
             "-o",
             str(binary),
@@ -41,6 +43,8 @@ def test_native_footer_rejects_untrusted_or_stale_geometry(tmp_path: Path) -> No
     assert "PASS: version refresh preserves offline cache and rejects superseded workspaces" in result.stdout
     assert "PASS: iCloud sign-in sync defaults on and keeps an explicit off" in result.stdout
     assert "PASS: iCloud sign-in uses a renewable device token" in result.stdout
+    assert "PASS: iCloud sign-in is removed only when private sharing is switched off" in result.stdout
+    assert "PASS: iCloud sync adds its login item once and respects the owner's choice" in result.stdout
     assert "PASS: the web version pane receives the app build and when it was first seen" in result.stdout
     assert "PASS: an iCloud-less build names its reason instead of an empty Keychain" in result.stdout
     assert "PASS: backend install source, channel and background service read only the report" in result.stdout
@@ -77,6 +81,13 @@ def test_workspace_versions_follow_the_name_and_unused_actions_release_space(wor
     for width in (320, 390, 420):
         assert f"PASS: width {width} " in result.stdout
     assert "PASS: rows without an action use the available width" in result.stdout
+    for line in (
+        "PASS: every row state has its mark, words, colour and at most one action",
+        "PASS: iCloud rows show the iCloud glyph after the name in every state; others do not",
+        "PASS: only the workspace you are in is tinted",
+        "PASS: this Mac's row is marked after the machine name and says so to VoiceOver",
+    ):
+        assert line in result.stdout
 
 
 @pytest.fixture(scope="module")
@@ -136,6 +147,39 @@ def test_app_information_reads_signing_from_the_signature(tmp_path: Path) -> Non
     assert "PASS: app signing facts come from the signature, never a guess" in result.stdout
 
 
+@pytest.fixture(scope="module")
+def connect_sheet_probe(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    # Mac Catalyst draws the iPhone's buttons without a simulator.
+    sdk = subprocess.run(
+        ["xcrun", "--sdk", "macosx", "--show-sdk-path"],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=scaled(20),
+    ).stdout.strip()
+    return _compile(
+        tmp_path_factory.mktemp("probe"),
+        "connect-sheet",
+        "-target",
+        f"{platform.machine()}-apple-ios18.0-macabi",
+        "-sdk",
+        sdk,
+        "-Fsystem",
+        f"{sdk}/System/iOSSupport/System/Library/Frameworks",
+        "apple/App/WorkspaceDirectoryRow.swift",
+        "apple/tests/WorkspaceConnectSheetTests.swift",
+    )
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Native rendering requires SwiftUI")
+@pytest.mark.timeout(func_only=True)
+def test_prominent_button_labels_are_readable(connect_sheet_probe: Path) -> None:
+    result = subprocess.run([str(connect_sheet_probe)], capture_output=True, text=True, check=False, timeout=scaled(30))
+    assert result.returncode == 0, result.stderr
+    assert "PASS: the failed sheet's Retry label contrasts with its fill" in result.stdout
+    assert "PASS: a disabled prominent button keeps a readable label" in result.stdout
+
+
 def _compile(tmp_path: Path, name: str, *sources: str) -> Path:
     binary = tmp_path / name
     subprocess.run(
@@ -147,11 +191,12 @@ def _compile(tmp_path: Path, name: str, *sources: str) -> Path:
     return binary
 
 
-@pytest.mark.skipif(sys.platform != "darwin", reason="Swift fixture requires macOS")
-@pytest.mark.timeout(func_only=True)
-def test_directory_status_is_live_sorted_and_recovers_without_the_user(tmp_path: Path) -> None:
-    binary = _compile(
-        tmp_path,
+@pytest.fixture(scope="module")
+def directory_status_is_live_sorted_and_recovers_without_the_user_probe(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Path:
+    return _compile(
+        tmp_path_factory.mktemp("probe"),
         "directory-status",
         "apple/App/BrowserNetwork.swift",
         "apple/App/Endpoint.swift",
@@ -159,30 +204,50 @@ def test_directory_status_is_live_sorted_and_recovers_without_the_user(tmp_path:
         "apple/App/WorkspaceDirectoryRow.swift",
         "apple/tests/WorkspaceDirectoryStatusTests.swift",
     )
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Swift fixture requires macOS")
+@pytest.mark.timeout(func_only=True)
+def test_directory_status_is_live_sorted_and_recovers_without_the_user(
+    directory_status_is_live_sorted_and_recovers_without_the_user_probe: Path,
+) -> None:
+    binary = directory_status_is_live_sorted_and_recovers_without_the_user_probe
     result = subprocess.run([str(binary)], capture_output=True, text=True, check=False, timeout=scaled(20))
     assert result.returncode == 0, result.stderr
     for line in (
         "PASS: removing a workspace clears its WebKit data and keeps other workspaces' data",
+        "PASS: this Mac is listed once and never matched by name",
+        "PASS: removing a workspace clears its own web storage even on a shared domain",
         "PASS: the directory sorts by name, locale-aware and stable, ties by address",
         "PASS: Online comes only from a fresh live probe and turns Not reachable when the host goes away",
         "PASS: the row status shows live reachability and the problem, never Current",
+        "PASS: a refresh updates rows in place and never empties or blanks the list",
+        "PASS: a blocked session loses its checkmark and tint and can be removed; recovery uses the row's words",
+        "PASS: removing an iCloud workspace deletes its synced item and keeps the row on failure",
+        "PASS: pause and resume after a failed first load loads the workspace again",
         "PASS: a live version wins; a recorded one is labelled last seen",
         "PASS: an online row shows the version read live without a sign-in, a record only as last seen",
         "PASS: the connect sheet offers Retry, Choose another workspace and Close and ends on success",
+        "PASS: an unreachable tailnet host gets the Tailscale advice on both failure screens",
         "PASS: reachable, unreachable, reachable reconnects without user action",
     ):
         assert line in result.stdout
 
 
-@pytest.mark.skipif(sys.platform != "darwin", reason="Native rendering requires SwiftUI and AppKit")
-@pytest.mark.timeout(func_only=True)
-def test_start_screen_actions_logo_and_title_line_up(tmp_path: Path) -> None:
-    binary = _compile(
-        tmp_path,
+@pytest.fixture(scope="module")
+def start_screen_actions_logo_and_title_line_up_probe(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return _compile(
+        tmp_path_factory.mktemp("probe"),
         "start-alignment",
         "apple/App/WorkspaceDirectoryRow.swift",
         "apple/tests/WorkspaceStartAlignmentTests.swift",
     )
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Native rendering requires SwiftUI and AppKit")
+@pytest.mark.timeout(func_only=True)
+def test_start_screen_actions_logo_and_title_line_up(start_screen_actions_logo_and_title_line_up_probe: Path) -> None:
+    binary = start_screen_actions_logo_and_title_line_up_probe
     logo = ROOT / "apple/Shared/Brand.xcassets/HeinzelCrew.imageset/HeinzelCrew.svg"
     result = subprocess.run([str(binary), str(logo)], capture_output=True, text=True, check=False, timeout=scaled(30))
     assert result.returncode == 0, result.stderr
@@ -190,16 +255,24 @@ def test_start_screen_actions_logo_and_title_line_up(tmp_path: Path) -> None:
     assert "PASS: the logo ink and title block share a centre and the rows' leading inset" in result.stdout
 
 
-@pytest.mark.skipif(sys.platform != "darwin", reason="Native rendering requires SwiftUI and AppKit")
-@pytest.mark.timeout(func_only=True)
-def test_information_is_a_property_list_that_copies_in_full(tmp_path: Path) -> None:
-    binary = _compile(
-        tmp_path,
+@pytest.fixture(scope="module")
+def information_is_a_property_list_that_copies_in_full_probe(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return _compile(
+        tmp_path_factory.mktemp("probe"),
         "information-list",
         "apple/App/WorkspaceInformationSurface.swift",
         "apple/tests/WorkspaceInformationListTests.swift",
     )
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Native rendering requires SwiftUI and AppKit")
+@pytest.mark.timeout(func_only=True)
+def test_information_is_a_property_list_that_copies_in_full(
+    information_is_a_property_list_that_copies_in_full_probe: Path,
+) -> None:
+    binary = information_is_a_property_list_that_copies_in_full_probe
     result = subprocess.run([str(binary)], capture_output=True, text=True, check=False, timeout=scaled(30))
     assert result.returncode == 0, result.stderr
     assert "PASS: Information text shortens for display and copies every value in full" in result.stdout
     assert "PASS: Information is one column on iPhone, two from 700 pt, stacked at accessibility sizes" in result.stdout
+    assert "PASS: the first section header has the same space above it as every later one" in result.stdout

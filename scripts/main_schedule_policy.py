@@ -30,6 +30,8 @@ from scripts.release_candidate import CONSUMERS, REPOSITORY, WORKFLOW
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = "scripts/main_schedule_policy.json"
+# Keys only some matrix rows carry: GitHub reads an absent one as empty (the two macOS integration cells).
+OPTIONAL_MATRIX = {"matrix.shard": "", "matrix.sessions": ""}
 REFERENCE = re.compile(r"\b(?:github|needs|matrix|inputs|runner)\.[A-Za-z0-9_.-]+")
 EXPRESSION = re.compile(r"\$\{\{\s*(.*?)\s*\}\}")
 FAMILY_IDS = {"local-plugin-check", "quarantine-plan", "quarantine"}
@@ -251,6 +253,7 @@ def schedule_context(jobs: dict[str, Any]) -> dict[str, Any]:
         "lane_exclude": "[]",
         "full_ci": "true",
         "full_release": "",
+        "full_matrix": "",
         "focused_mode": "",
         "scheduled_maintenance": "true",
         "core": "true",
@@ -261,6 +264,7 @@ def schedule_context(jobs: dict[str, Any]) -> dict[str, Any]:
         "upgrade": "true",
         "focused_matrix": '{"include":[]}',
         "macos_full": "true",
+        "apple_build": "true",
         "notifier": "true",
         "contracts": "true",
         "plugins": "false",
@@ -322,7 +326,7 @@ def policy(root: Path = ROOT) -> dict[str, Any]:
             continue
         active = bool(expression(str(job.get("if", "true")), context))
         for matrix in matrices(job, context) if active else [{}]:
-            local = context | {f"matrix.{k}": v for k, v in matrix.items()}
+            local = context | OPTIONAL_MATRIX | {f"matrix.{k}": v for k, v in matrix.items()}
             local["runner.os"] = "macOS" if str(matrix.get("os", "")).startswith("macos") else "Linux"
             display = name(job["name"], local) if active else job["name"]
             require(display not in bindings, f"duplicate schedule job: {display}")

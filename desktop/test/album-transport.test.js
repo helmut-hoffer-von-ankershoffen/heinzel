@@ -224,22 +224,22 @@ test("workspace film registration accepts only media for its current owned main 
   assert.equal((await handle(new Request(filmURL))).status, 403);
 });
 
-test("the audio document admits the band site's new address and, during the move, its previous one", async () => {
+test("the audio document admits only the band site's address", async () => {
   const html = await readFile(new URL("../src/album-audio.html", import.meta.url), "utf8");
   const media = /media-src ([^;"]*)/.exec(html)[1].split(" ");
   assert.deepEqual(media.filter(source => source.startsWith("https:")), [
-    "https://latent-heinzels.heinzel.team/media/sha256/", "https://latentheinzels.heinzel.team/media/sha256/",
+    "https://latent-heinzels.heinzel.team/media/sha256/",
   ]);
 });
 
-test("the audio document may load a track from the band site's new address or, during the move, its previous one", async () => {
+test("the audio document may load a track from the band site's address only", async () => {
   const fixture = transportFixture();
   await fixture.transport.handle("play");
   const media = album.tracks[0].media;
-  for (const origin of ["https://latent-heinzels.heinzel.team", "https://latentheinzels.heinzel.team"])
+  fixture.filterRequests({ webContentsId: 7, frame: fixture.frame, resourceType: "media", url: "https://latent-heinzels.heinzel.team" + media.key },
+    decision => assert.equal(decision.cancel, false));
+  for (const origin of ["https://latentheinzels.heinzel.team", "https://evil.example"])
     fixture.filterRequests({ webContentsId: 7, frame: fixture.frame, resourceType: "media", url: origin + media.key },
-      decision => assert.equal(decision.cancel, false));
-  fixture.filterRequests({ webContentsId: 7, frame: fixture.frame, resourceType: "media", url: "https://evil.example" + media.key },
-    decision => assert.equal(decision.cancel, true));
+      decision => assert.equal(decision.cancel, true));
   await fixture.transport.handle("pause");
 });

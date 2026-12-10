@@ -33,7 +33,9 @@ const info = {
 };
 
 let current: unknown = info;
-let observation: { web: { version: string }; installed: { version: string | null } } | undefined;
+let observation:
+  | { web: { version: string }; installed: { version: string | null }; machine?: Record<string, unknown> }
+  | undefined;
 vi.mock("@/api/queries", () => ({
   useInfo: () => ({ data: current, isError: false }),
   useWorkspaceVersion: () => ({ data: observation }),
@@ -70,6 +72,47 @@ describe("About dialog", () => {
       }
     },
   );
+
+  it("shows the workspace computer's facts, and what could not be read as not available", () => {
+    observation = {
+      web: { version: "1.2.3" },
+      installed: { version: "1.2.3" },
+      machine: {
+        os_name: "macOS",
+        os_version: "27.0.1",
+        os_build: "26A434",
+        architecture: "arm64",
+        cpu_cores: 8,
+        memory_total: 17_179_869_184,
+        memory_available: 5_200_000_000,
+        disk_total: 494_000_000_000,
+        disk_free: 212_000_000_000,
+        load_1m: null,
+        install_dir: "~/.local/share/uv/tools/heinzel",
+      },
+    };
+    show();
+    act(() => requestMenuAction("about"));
+    const dialog = within(screen.getByRole("dialog"));
+    const value = (label: string) => dialog.getByText(label, { selector: "dt" }).nextSibling?.textContent;
+    expect(value("Operating system")).toBe("macOS 27.0.1 (26A434)");
+    expect(value("Directory")).toBe("~/.local/share/uv/tools/heinzel");
+    expect(value("Processor")).toBe("arm64 · 8 cores");
+    expect(value("Memory")).toBe("5.2 GB free of 17 GB");
+    expect(value("Disk")).toBe("212 GB free of 494 GB");
+    expect(value("Load")).toBe("Not available");
+    expect(dialog.queryByText("Platform", { selector: "dt" })).toBeNull();
+  });
+
+  it("keeps the platform and shows no machine rows for a server that reports none", () => {
+    observation = { web: { version: "1.2.3" }, installed: { version: "1.2.3" } };
+    show();
+    act(() => requestMenuAction("about"));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByText("Platform", { selector: "dt" })).toBeInTheDocument();
+    for (const label of ["Directory", "Processor", "Memory", "Disk", "Load"])
+      expect(dialog.queryByText(label, { selector: "dt" })).toBeNull();
+  });
 
   it("acknowledges the native request only while mounted, including when About is already open", () => {
     const request = () => window.dispatchEvent(new CustomEvent(MENU_EVENT, { detail: "about", cancelable: true }));
@@ -367,6 +410,16 @@ describe("About dialog", () => {
     expect(within(rows[1] as HTMLElement).getByText(installed)).toBeInTheDocument();
     expect(within(rows[2] as HTMLElement).getByText("first-party")).toBeInTheDocument();
     expect(within(rows[2] as HTMLElement).queryByText(/unknown|Nov/)).toBeNull();
+  });
+
+  it("gives no first-party tag to a local install whose metadata names the maintainer's repository", () => {
+    const from = "/srv/example (commit 0123456)";
+    current = { ...info, plugins: [{ ...info.plugins[1], installed_from: from }] };
+    show();
+    act(() => requestMenuAction("about"));
+    expect(screen.queryByText("first-party")).toBeNull();
+    expect(detailsText(current as never, null)).toContain("plugin heinzel-b 0.4.0 git …/example (commit 0123456)");
+    expect(detailsText(current as never, null)).not.toContain("heinzel-b 0.4.0 git https");
   });
 
   it("pins the first-party tag to the right edge of the Source column, after the source on the left", () => {

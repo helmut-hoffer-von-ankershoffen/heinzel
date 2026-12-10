@@ -108,6 +108,11 @@ class PluginInfo(BaseModel):
         "(`hz system plugin add /path/to/repository`); none otherwise. It is no link: a browser can't open it.",
     )
     revision: str | None = Field(default=None, description="The git commit installed, for a git source.")
+    installed_from: str | None = Field(
+        default=None,
+        description="What it was installed from, unless from an index: a local path or a repository URL, with "
+        "`#subdirectory=` and the short git commit.",
+    )
     homepage: str | None = Field(default=None, description="Its source repository, from its metadata.")
     first_party: bool = Field(
         default=False, description="Whether its recorded origin is an official maintainer repository."
@@ -328,6 +333,10 @@ class PluginChange(BaseModel):
     operation_id: str | None = Field(
         default=None, description="Opaque server receipt for confirming or checking this add."
     )
+    message: str | None = Field(
+        default=None,
+        description="For a `remove` of a recorded plugin that was not installed: that it was only forgotten.",
+    )
     needs: list[PluginNeed] = Field(
         default_factory=list[PluginNeed],
         description="For a confirmed add or a repair: each plugin it required or recommended, with its result.",
@@ -369,7 +378,13 @@ class RecordedPlugin(BaseModel):
 class PluginRestore(BaseModel):
     """The recorded plugins missing from the environment and, once confirmed, that they were added back."""
 
-    missing: list[RecordedPlugin] = Field(description="Each recorded plugin that is not installed, in history order.")
+    missing: list[RecordedPlugin] = Field(
+        description="Each recorded plugin that is not installed and can be added, in history order."
+    )
+    unavailable: list[RecordedPlugin] = Field(
+        default_factory=list[RecordedPlugin],
+        description="Each recorded plugin left out because its local path no longer exists.",
+    )
     done: bool = Field(description="Whether they were added back; false for a preview, which only shows them.")
     restart_required: bool = Field(description="Whether a running server must restart to load what was added.")
     next: list[str] = Field(default_factory=list[str], description="The command that confirms, for a preview.")

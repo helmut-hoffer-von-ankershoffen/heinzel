@@ -5,6 +5,7 @@ import UserNotifications
 import WebKit
 #if os(macOS)
 import Carbon
+import ServiceManagement
 #endif
 #if os(iOS)
 import UIKit
@@ -71,7 +72,6 @@ private struct WorkspaceVersionDetails: View {
 
     @Environment(\.workspaceInformationVisible) private var visible
     @State private var facts = WorkspaceInformationFacts()
-    @State private var copiedAll = false
     #if os(macOS)
     @State private var signing: AppSigningFacts?
     #endif
@@ -84,31 +84,12 @@ private struct WorkspaceVersionDetails: View {
     var body: some View {
         let sections = self.sections
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Spacer()
-                Button {
-                    InformationPasteboard.copy(InformationText.copyAll(sections))
-                    copiedAll = true
-                    AccessibilityNotification.Announcement("Information copied").post()
-                    Task {
-                        try? await Task.sleep(for: .seconds(1.5))
-                        copiedAll = false
-                    }
-                } label: {
-                    Label("Copy all", systemImage: copiedAll ? "checkmark" : "doc.on.doc")
-                        .font(.subheadline).frame(minHeight: 44)
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(ConnectionPalette.accent)
-                #if os(macOS)
-                .keyboardShortcut("c", modifiers: [.command, .shift])
-                #endif
-            }
             InformationList(sections: sections, palette: InformationPalette(
                 ink: ConnectionPalette.ink, muted: ConnectionPalette.muted, accent: ConnectionPalette.accent,
                 ok: ConnectionPalette.ok, attention: Color(red: 0.52, green: 0.32, blue: 0.12),
                 failed: Color(red: 0.65, green: 0.21, blue: 0.20), rule: ConnectionPalette.rule))
         }
+        .preference(key: InformationCopyText.self, value: InformationText.copyAll(sections))
         .task(id: request) { await facts.observe(request, view: document) }
         #if os(macOS)
         .task(id: visible) {
@@ -178,7 +159,7 @@ private struct WorkspaceVersionDetails: View {
         for (label, check) in checks {
             rows.append(.status(label, check.state, InformationText.stateWord(check.state), detail: check.detail))
         }
-        return InformationSection(title: "This device", rows: rows)
+        return InformationSection(title: "Device", rows: rows)
     }
 
     private var workspaceSection: InformationSection? {
@@ -204,16 +185,28 @@ private struct WorkspaceVersionDetails: View {
         case "Loaded": .ok
         default: .off
         }
+        let machine = live?.machine
+        section.rows.append(.plain("Install source", live?.installSourceLabel))
+        if let machine { section.rows.append(.technical("Directory", machine.installDirectory)) }
         section.rows += [
-            .plain("Install source", live?.installSourceLabel),
             .plain("Update channel", live?.channelLabel),
             .plain("Installed", InformationText.date(live?.installedUpdatedAt)),
             .status("Background service", serviceState, service),
             .plain("Server running since", InformationText.date(live?.webRunningSince)),
             .plain("Uptime", live?.uptimeAtObservation.map(uptime)),
             .technical("IP address", live?.backendIP),
-            .plain("Found via", source),
         ]
+        // A server older than these facts reports none, and then there are no rows to call unavailable.
+        if let machine {
+            section.rows += [
+                .plain("Operating system", machine.operatingSystem),
+                .plain("Processor", machine.processor),
+                .plain("Memory", machine.memory),
+                .plain("Disk", machine.disk),
+                .plain("Load", machine.loadText),
+            ]
+        }
+        section.rows.append(.plain("Found via", source))
         guard let live else {
             if request != nil { section.placeholder = "No report from this workspace yet" }
             return section
@@ -305,7 +298,20 @@ struct HeinzelApp: App {
     @UIApplicationDelegateAdaptor(PushAppDelegate.self) private var pushDelegate
     #endif
 
-    init() { WorkspaceNotifications.shared.install() }
+    init() {
+        WorkspaceNotifications.shared.install()
+        #if os(macOS)
+        PushNotifications.shared.localOrigin = {
+            guard let endpoint = MenuBarWorkspaceLink.shared.navigation?.countdownEndpoint,
+                  WorkspaceNotifications.shared.scope(for: endpoint) == "local" else { return nil }
+            return endpoint.origin
+        }
+        #endif
+        #if os(iOS)
+        // At launch: a Lock Screen button or a notification may be what started the app.
+        AttentionPhone.install(link: { PhoneCountdown.link() }, signer: { PhoneCountdown.signer() })
+        #endif
+    }
 
     var body: some Scene {
         #if os(macOS)
@@ -327,6 +333,7 @@ struct HeinzelApp: App {
             MacStatusMenuView(menu: menu)
         } label: {
             MacStatusLabel(menu: menu, service: service)
+                .modifier(MacShareStatusHost())
         }
         .menuBarExtraStyle(.window)
         Window("Quick Chat", id: "quick-chat") {
@@ -342,12 +349,58 @@ struct HeinzelApp: App {
     }
 }
 
+#if os(iOS)
+/// The iPhone countdown's connection: the widgets' read credential and the workspace's action key. Both are kept
+/// readable after the first unlock, so a Lock Screen button works while the phone is locked.
+@MainActor
+private enum PhoneCountdown {
+    static func link() -> AttentionLink? {
+        guard let capture = WidgetCredentialStore.configured()?.capture(),
+              let origin = URL(string: capture.credential.endpoint),
+              let client = AttentionClient(origin: origin) else { return nil }
+        return AttentionLink(client: client, token: capture.credential.token,
+                             workspaceID: capture.credential.workspaceID,
+                             scope: ActivityWidgetData.currentScope(for: origin) ?? capture.credential.workspaceID)
+    }
+
+    static func signer() -> DeviceActionSigner? {
+        guard let capture = WidgetCredentialStore.configured()?.capture(),
+              let endpoint = Endpoint(capture.credential.endpoint) else { return nil }
+        return DeviceActionSigner.ready(workspace: WorkspaceNotifications.shared.scope(for: endpoint))
+    }
+}
+
+/// Reads the countdown on foreground, on each poll and once on leaving, and shows the preview its buttons ask for.
+private struct PhoneCountdownHost: ViewModifier {
+    @ObservedObject var phone: AttentionPhone
+    @Environment(\.scenePhase) private var scenePhase
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: scenePhase) {
+                if scenePhase == .background {
+                    let task = UIApplication.shared.beginBackgroundTask()
+                    await phone.refresh()
+                    UIApplication.shared.endBackgroundTask(task)
+                }
+                while scenePhase == .active, !Task.isCancelled {
+                    let object = await phone.refresh()
+                    do { try await Task.sleep(for: .seconds(AttentionClient.pollInterval(object))) } catch { return }
+                }
+            }
+            .sheet(item: $phone.preview) { preview in
+                AttentionPreviewSheet(phone: phone, preview: preview)
+            }
+    }
+}
+#endif
+
 extension Notification.Name {
     static let showHeinzelConnection = Notification.Name("showHeinzelConnection")
 }
 
 #if os(macOS)
-private enum MacLoginLaunch {
+enum MacLoginLaunch {
     static let isLoginItem = NSAppleEventManager.shared().currentAppleEvent?
         .paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem)
 }
@@ -402,7 +455,11 @@ private final class MacWorkspaceHostingView: NSHostingView<AnyView> {
 private struct MacWorkspaceHost: NSViewRepresentable {
     let menu: MacStatusMenu
     let service: LocalService
-    func makeNSView(context: Context) -> NSHostingView<AnyView> { menu.host(service: service) }
+    func makeNSView(context: Context) -> NSHostingView<AnyView> {
+        // The window exists even while the menu bar icon is hidden, so the launch wiring must not wait for its label.
+        MacAppStartup.run(menu: menu, service: service)
+        return menu.host(service: service)
+    }
     func updateNSView(_ view: NSHostingView<AnyView>, context: Context) {}
     static func dismantleNSView(_ view: NSHostingView<AnyView>, coordinator: ()) {
         // Return the same source tree to an unordered window when the workspace closes.
@@ -410,28 +467,199 @@ private struct MacWorkspaceHost: NSViewRepresentable {
     }
 }
 
+/// The Mac countdown's connection to the selected workspace's hz.
+///
+/// The feature `attention_countdown` gates it: without a credential hz answers 404 while it is off and 401 while it is
+/// on, and nothing is issued or shown while it is off. The credential lives in memory only.
+@MainActor
+private final class MacCountdown {
+    private var held: (origin: URL, token: String, workspaceID: String)?
+
+    var wiring: CountdownWiring {
+        CountdownWiring(
+            connection: { await self.connection() },
+            signer: { await self.answers() },
+            session: { await self.sessionAct($0) },
+            openSetup: { self.open($0) },
+            look: { await self.look(speaker: $0) })
+    }
+
+    /// The last look read for one origin, with the tag hz gave it and who spoke then. The look is also kept in
+    /// defaults, so only the very first start has none.
+    private var kept: (origin: URL, speaker: String?, tag: String?, look: CountdownLook?)?
+    private static let keptKey = "countdownLook"
+
+    private func stored(_ origin: URL) -> CountdownLook? {
+        guard let all = UserDefaults.standard.data(forKey: Self.keptKey),
+              let table = try? JSONDecoder().decode([String: CountdownLook].self, from: all) else { return nil }
+        return table[origin.absoluteString]?.sanitized
+    }
+
+    private func store(_ look: CountdownLook, _ origin: URL) {
+        let all = UserDefaults.standard.data(forKey: Self.keptKey)
+        var table = all.flatMap { try? JSONDecoder().decode([String: CountdownLook].self, from: $0) } ?? [:]
+        table[origin.absoluteString] = look
+        if let data = try? JSONEncoder().encode(table) { UserDefaults.standard.set(data, forKey: Self.keptKey) }
+    }
+
+    /// The personal Heinzel from hz's widget snapshot, with the credential the countdown already holds. A failed
+    /// read, an old hz without the route and a 304 all give the look kept before. It never forgets the credential.
+    private func look(speaker: AttentionObject.Speaker?) async -> CountdownLook? {
+        guard let held else { return nil }
+        let who = speaker?.session ?? speaker?.name
+        let known = kept.flatMap { $0.origin == held.origin && $0.speaker == who ? $0 : nil }
+        let fallback = (kept.flatMap { $0.origin == held.origin ? $0.look : nil }) ?? stored(held.origin)
+        let url = held.origin.appending(path: "api/_web/widget-snapshot")
+            .appending(queryItems: [URLQueryItem(name: "version", value: "2")])
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 5)
+        request.httpShouldHandleCookies = false
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("Bearer \(held.token)", forHTTPHeaderField: "Authorization")
+        request.setValue(held.workspaceID, forHTTPHeaderField: "X-Hz-Workspace-Id")
+        if let tag = known?.tag { request.setValue(tag, forHTTPHeaderField: "If-None-Match") }
+        guard DeviceActionSigner.permits(origin: held.origin),
+              let (data, response) = try? await AttentionClient.session(request),
+              let http = response as? HTTPURLResponse, http.statusCode == 200, data.count <= 131_072
+        else { return known?.look ?? fallback }
+        let look = CountdownLook.pick(snapshot: data, speaker: speaker)
+        kept = (held.origin, who, http.value(forHTTPHeaderField: "ETag"), look)
+        if let look { store(look, held.origin) }
+        return look
+    }
+
+    /// Set by the menu bar label, which can open the workspace window.
+    static var showWorkspace: (@MainActor () -> Void)?
+
+    /// Whether this Mac can answer, or the one reason it cannot (design D3, in the order of its table).
+    private func answers() async -> CountdownAnswers {
+        guard let navigation = MenuBarWorkspaceLink.shared.navigation else { return .needs(.workspaceClosed) }
+        let scope = WorkspaceNotifications.shared.scope(for: navigation.countdownEndpoint)
+        if PushKeyStore.current != nil, let signer = DeviceActionSigner.ready(workspace: scope) { return .ready(signer) }
+        // No device key (a build without the push keychain, or Push to this device never used): the workspace's
+        // signed-in session answers instead, as the web app does (owner decision of 2026-12-06).
+        return .session
+    }
+
+    /// One act through the selected workspace page's session; nil when the page could not ask hz.
+    private func sessionAct(_ action: AttentionAction) async -> AttentionActOutcome? {
+        guard let navigation = MenuBarWorkspaceLink.shared.navigation, let body = try? AttentionClient.body(action),
+              let text = String(data: body, encoding: .utf8),
+              let (status, data) = await navigation.countdownWebAct(text, timeout: action.act == .approve ? 30 : 8)
+        else { return nil }
+        // The web head refused before the countdown saw the act (sign-in, origin, an hz without the route).
+        guard let data else { return .refused(status) }
+        return AttentionClient.outcome(action.act, status: status, data: data)
+    }
+
+    private func open(_ setup: CountdownSetup) {
+        switch setup {
+        case .noBuildKeychain, .gettingReady: break
+        case .workspaceClosed: Self.showWorkspace?()
+        case .noKey, .keyRefused: WorkspaceMenuRequest.send(.reload)
+        }
+    }
+
+    private func connection() async -> CountdownConnection? {
+        guard let navigation = MenuBarWorkspaceLink.shared.navigation else { return nil }
+        let origin = navigation.countdownEndpoint.origin
+        if held?.origin != origin {
+            held = nil
+            guard await Self.countdownOn(origin), let issued = await navigation.countdownCredential() else { return nil }
+            held = (origin, issued.token, issued.workspaceID)
+        }
+        guard let held, let client = AttentionClient(origin: origin, perform: { [weak self] request in
+            let (data, response) = try await AttentionClient.session(request)
+            // An expired or replaced credential, or the feature switched off: start over at the next poll.
+            if request.httpBody == nil, [401, 403, 404].contains((response as? HTTPURLResponse)?.statusCode ?? 0) {
+                await self?.forget()
+            }
+            return (data, response)
+        }) else { return nil }
+        return CountdownConnection(client: client, token: held.token, workspaceID: held.workspaceID)
+    }
+
+    private func forget() { held = nil }
+
+    private static func countdownOn(_ origin: URL) async -> Bool {
+        guard let client = AttentionClient(origin: origin) else { return false }
+        return await client.read(token: "", workspaceID: "") == .rejected
+    }
+}
+
+/// Everything the menu bar needs once at launch: the workspace host, the Quick Chat shortcut, the right-click menu, the
+/// Settings window's inputs and the window's page. Run from the label, which has `openWindow`, and from the workspace
+/// host, which exists even when the icon is hidden; each part runs once.
+@MainActor
+private enum MacAppStartup {
+    private static var wired = false
+    private static var windowWired = false
+
+    static func run(menu: MacStatusMenu, service: LocalService, openWorkspace: (@MainActor () -> Void)? = nil,
+                    openQuickChat: (@MainActor () -> Void)? = nil) {
+        _ = menu.host(service: service)
+        if !wired {
+            wired = true
+            let context = MenuBarContextMenu.shared
+            context.state = { menu.contextMenuState() }
+            context.iconShown = { MenuBarVisibility.shown }
+            context.willOpen = { menu.refreshWorkspaces?() }
+            context.perform = { menu.perform($0) }
+            context.dockPerform = { MenuBarContextMenu.dockAction($0) }
+            StatusItemSecondaryClick.install { MenuBarVisibility.shown }
+            MenuBarSettingsWindow.shared.preferences = menu.preferences
+            MenuBarSettingsWindow.shared.context = {
+                MenuBarSettingsContext(workspaceName: menu.currentWorkspaceName, workspaceAvailable: menu.available,
+                                       openWorkspaceSettings: {
+                    MacCountdown.showWorkspace?()
+                    WorkspaceMenuRequest.send(.settings)
+                })
+            }
+            let page = MenuBarSectionsPage.shared
+            page.sections = { MenuBarSectionStore.shared.update(catalogue: $0, scope: menu.scope) }
+            page.openCalendar = { menu.openCalendarFromWindow() }
+            page.open = { menu.openFromPage($0) }
+            page.attention = { act in Task { await menu.countdown.run(act); page.send(["refresh": "meetings"]) } }
+            Navigation.attentionAct = { act in Task { await menu.countdown.run(act) } }
+        }
+        if let openWorkspace, !windowWired {
+            windowWired = true
+            MacCountdown.showWorkspace = openWorkspace
+            MenuBarVisibility.showWorkspace = openWorkspace
+            menu.openWorkspace = openWorkspace
+        }
+        if let openQuickChat {
+            menu.preferences.start {
+                menu.prepareQuickChat?()
+                openQuickChat()
+            }
+        }
+    }
+}
+
 private struct MacStatusLabel: View {
     let menu: MacStatusMenu
     let service: LocalService
     @Environment(\.openWindow) private var openWindow
+    @AppStorage(MenuBarFeatureSpec.key("countdown")) private var showTime = true
     var body: some View {
         // A template image: macOS draws it for light, dark and tinted menu bars. The status stays in its label.
-        Image("MenuBarIcon")
-            .renderingMode(.template)
-            .accessibilityLabel("Heinzelmännchen, \(menu.status.label)")
+        MenuBarCountdownLabel(countdown: showTime ? menu.countdown.menuBarText : nil, status: menu.status.label,
+                              meeting: MenuBarSectionsPage.shared.spoken)
             .task {
-                _ = menu.host(service: service)
-                menu.preferences.start {
-                    menu.prepareQuickChat?()
+                MacAppStartup.run(menu: menu, service: service, openWorkspace: {
+                    openWindow(id: "workspace")
+                    NSApp.activate(ignoringOtherApps: true)
+                }, openQuickChat: {
                     openWindow(id: "quick-chat")
                     NSApp.activate(ignoringOtherApps: true)
-                }
+                })
             }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 menu.preferences.refreshLogin()
             }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
                 menu.preferences.stop()
+                menu.stopCountdown()
             }
     }
 }
@@ -439,6 +667,9 @@ private struct MacStatusLabel: View {
 @MainActor @Observable
 private final class MacStatusMenu {
     let preferences = MenuPreferences()
+    let countdown = CountdownModel(wiring: MacCountdown().wiring)
+    @ObservationIgnored private var countdownPanel: CountdownPanelController?
+    func stopCountdown() { countdownPanel?.stop() }
     @ObservationIgnored private var workspaceHost: NSHostingView<AnyView>?
     @ObservationIgnored private var backgroundWindow: NSWindow?
     @ObservationIgnored private var parkingObserver: NSObjectProtocol?
@@ -460,6 +691,8 @@ private final class MacStatusMenu {
             }
         }
         host.layoutSubtreeIfNeeded()
+        countdownPanel = CountdownPanelController(model: countdown)
+        countdownPanel?.start()
         return host
     }
     var snapshot: ActivityWidgetData?
@@ -491,6 +724,10 @@ private final class MacStatusMenu {
     var pending: NativeRoute?
     var workspaces: [RecentWorkspace] = []
     var selectedWorkspace: String?
+    var workspaceStates: [String: WorkspaceRowState] = [:]
+    var thisMacState: WorkspaceRowState?
+    var thisMacSelected = false
+    var thisMacTitle = "This Mac"
     var canSwitchWorkspace = false
     var connectionAvailable = false
     var pendingWorkspace: MacWorkspaceChoice?
@@ -498,6 +735,99 @@ private final class MacStatusMenu {
     // App-owned models survive popover dismissal and are never reused across scopes.
     let promptDrafts = NativePromptDrafts.shared
     var prepareQuickChat: (() -> Void)?
+
+    // MARK: The right-click menu and the window's requests
+
+    /// Opens the workspace window; set at launch from a view that has `openWindow`.
+    @ObservationIgnored var openWorkspace: (@MainActor () -> Void)?
+
+    /// The selected workspace's name, for the window header and Settings.
+    var currentWorkspaceName: String {
+        if thisMacSelected { return thisMacTitle }
+        return workspaces.first { $0.address == selectedWorkspace }?.name ?? thisMacTitle
+    }
+
+    /// The values of the right-click menu, read when it opens: the workspaces with the same status words as the
+    /// Workspaces list, from what is known now (nothing here waits on a probe).
+    func contextMenuState() -> MenuBarMenuState {
+        var rows: [MenuBarWorkspaceRow] = []
+        let local = WorkspaceMenuEntry(name: thisMacTitle, state: thisMacState)
+        rows.append(MenuBarWorkspaceRow(id: "local", title: local.title, symbol: local.symbol, current: thisMacSelected, help: nil))
+        for item in workspaces.filter({ URL(string: $0.address)?.scheme != "http" }) {
+            let entry = WorkspaceMenuEntry(name: item.name, state: workspaceStates[item.address])
+            rows.append(MenuBarWorkspaceRow(id: "recent:\(item.address)", title: entry.title, symbol: entry.symbol,
+                                            current: item.address == selectedWorkspace, help: item.address))
+        }
+        let pill = MenuBarMenuModel.statusPill(status: status.rawValue, waiting: snapshot?.waiting ?? 0)
+        return MenuBarMenuState(openLine: "\(currentWorkspaceName) · \(pill)", workspaces: rows,
+                                canSwitch: canSwitchWorkspace && pendingWorkspace == nil)
+    }
+
+    /// A row of the right-click menu was picked.
+    func perform(_ id: String) {
+        func show() { openWorkspace?(); NSApp.activate(ignoringOtherApps: true) }
+        switch id {
+        case "open":
+            pending = .workspace
+            show()
+        case "settings":
+            MenuBarSettingsWindow.shared.show()
+        case "quit":
+            NSApp.terminate(nil)
+        default:
+            let choice: MacWorkspaceChoice
+            if id == "workspace.manage" { choice = .manage }
+            else if id == "workspace.local" { choice = .local }
+            else if id.hasPrefix("workspace.recent:") { choice = .recent(String(id.dropFirst("workspace.recent:".count))) }
+            else { return }
+            guard canSwitchWorkspace, pendingWorkspace == nil else { return }
+            pendingWorkspace = choice
+            show()
+        }
+    }
+
+    /// "Open calendar in app" and the page's own request: the app's calendar once the window can take it.
+    func openCalendarFromWindow() {
+        pending = .workspace
+        openWorkspace?()
+        NSApp.activate(ignoringOtherApps: true)
+        Task { @MainActor in
+            for _ in 0..<20 {
+                try? await Task.sleep(for: .milliseconds(250))
+                var handled = true
+                WorkspaceMenuRequest.send(.calendar) { handled = false }
+                if handled { return }
+            }
+        }
+        NSApp.keyWindow?.close()
+    }
+
+    /// The page asked to open a place in the app (`open { path }`): the main window, on the page named when the app
+    /// has a place for it, else where it was left.
+    func openFromPage(_ path: String) {
+        pending = .workspace
+        openWorkspace?()
+        NSApp.activate(ignoringOtherApps: true)
+        let first = path.split(separator: "?").first.map(String.init) ?? path
+        let action: WorkspaceMenuAction? = switch first {
+        case "/": .today
+        case "/heinzel": .heinzel
+        case "/team": .team
+        case "/plugins": .plugins
+        default: nil
+        }
+        if let action {
+            Task { @MainActor in
+                for _ in 0..<20 {
+                    try? await Task.sleep(for: .milliseconds(250))
+                    var handled = true
+                    WorkspaceMenuRequest.send(action) { handled = false }
+                    if handled { return }
+                }
+            }
+        }
+        NSApp.keyWindow?.close()
+    }
 
     var quickChat: NativePromptComposer? {
         guard let snapshot, snapshot.expiresAt > .now, let scope = snapshot.workspaceScope else { return nil }
@@ -509,25 +839,38 @@ private enum MacWorkspaceChoice: Equatable {
     case local, recent(String), manage
 }
 
-private struct MacWorkspaceSwitcher: View {
-    let menu: MacStatusMenu
-    let select: (MacWorkspaceChoice) -> Void
+/// Applies `CloudLoginItemPlan` to the app's login item.
+@MainActor
+enum CloudLoginItem {
+    static func apply(syncEnabled: Bool, published: Bool, defaults: UserDefaults = .standard) {
+        let service = SMAppService.mainApp
+        let status: CloudLoginItemPlan.Status = switch service.status {
+        case .notRegistered, .notFound: .notRegistered
+        case .enabled: .enabled
+        case .requiresApproval: .requiresApproval
+        @unknown default: .unknown
+        }
+        switch CloudLoginItemPlan.decide(syncEnabled: syncEnabled, published: published, status: status,
+                                         settled: defaults.bool(forKey: CloudLoginItemPlan.settledKey),
+                                         addedBySync: defaults.bool(forKey: CloudLoginItemPlan.addedBySyncKey)) {
+        case .none: return
+        case .remember: defaults.set(true, forKey: CloudLoginItemPlan.settledKey)
+        case .register:
+            // A failure leaves nothing recorded; the next publishing pass looks again.
+            guard (try? service.register()) != nil else { return }
+            defaults.set(true, forKey: CloudLoginItemPlan.settledKey)
+            defaults.set(true, forKey: CloudLoginItemPlan.addedBySyncKey)
+        case .unregister:
+            guard (try? service.unregister()) != nil else { return }
+            defaults.removeObject(forKey: CloudLoginItemPlan.settledKey)
+            defaults.removeObject(forKey: CloudLoginItemPlan.addedBySyncKey)
+        }
+    }
 
-    var body: some View {
-        Button { select(.local) } label: {
-            Label("This Mac", systemImage: menu.selectedWorkspace.flatMap({ URL(string: $0) })?.scheme == "http"
-                  ? "checkmark" : "desktopcomputer")
-        }
-        ForEach(menu.workspaces.filter { URL(string: $0.address)?.scheme != "http" }) { item in
-            Button { select(.recent(item.address)) } label: {
-                Label(item.name, systemImage: item.address == menu.selectedWorkspace ? "checkmark" :
-                      (item.source == .iCloud ? "icloud" : "network"))
-            }
-            .help(item.address)
-        }
-        Divider()
-        Button("Workspaces…") { select(.manage) }
-            .onAppear { menu.refreshWorkspaces?() }
+    /// The owner used the app's own login buttons: sync neither re-adds nor later removes what they chose.
+    static func ownerChose(defaults: UserDefaults = .standard) {
+        defaults.set(true, forKey: CloudLoginItemPlan.settledKey)
+        defaults.removeObject(forKey: CloudLoginItemPlan.addedBySyncKey)
     }
 }
 
@@ -536,13 +879,19 @@ private struct MacStatusMenuView: View {
     var quickChatWindow = false
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow
-    @AppStorage(MenuBarPreferenceKey.showStatusItem) private var showStatusItem = true
+    @Environment(\.colorScheme) private var scheme
     @State private var visibilityID = UUID().uuidString
-    @State private var showingSettings = false
+    @State private var snoozed = MenuBarNeeds.loadSnoozed()
+    @State private var busy: Set<String> = []
+    @State private var failures: [String: String] = [:]
+    private let store = MenuBarSectionStore.shared
+    private let page = MenuBarSectionsPage.shared
+
     private func open(_ route: NativeRoute) {
         menu.pending = route
         openWindow(id: "workspace")
         NSApp.activate(ignoringOtherApps: true)
+        close()
     }
 
     private func close() {
@@ -550,112 +899,209 @@ private struct MacStatusMenuView: View {
         if quickChatWindow { dismissWindow(id: "quick-chat") } else { NSApp.keyWindow?.close() }
     }
 
+    private var mode: String { scheme == .dark ? "dark" : "light" }
+    private var screen: NSScreen? { NSApp.keyWindow?.screen ?? NSScreen.main ?? NSScreen.screens.first }
+
+    /// The countdown message that waits for approval, as a "Needs you" card.
+    private var draftNeed: MenuBarNeed? {
+        let countdown = menu.countdown
+        guard countdown.choice != nil, let draft = countdown.draft else { return nil }
+        let meeting = countdown.object?.current?.title ?? countdown.object?.next?.title ?? "the meeting"
+        return MenuBarNeed(id: "draft:\(draft.id)", kind: "draft", session: nil, name: draft.to,
+                           title: draft.effect == .decline ? "Decline \(meeting)" : "Message to \(draft.to)",
+                           detail: draft.text, rev: draft.id)
+    }
+
+    private func primaryLabel(_ need: MenuBarNeed) -> String {
+        guard need.isDraft else { return "Approve" }
+        switch menu.countdown.choice {
+        case .decline: return "Decline"
+        case .extend: return "Send and extend"
+        default: return "Send"
+        }
+    }
+
+    private func actions(scope: String) -> MenuBarNeedActions {
+        MenuBarNeedActions(
+            approve: { need in
+                if need.isDraft { Task { await menu.countdown.send() } } else {
+                    busy.insert(need.id)
+                    failures[need.id] = nil
+                    page.send(["decide": ["id": need.id, "approve": true]])
+                }
+            },
+            notNow: { need in
+                if need.isDraft { menu.countdown.dismiss() } else {
+                    snoozed = MenuBarNeeds.snooze(need, into: snoozed, now: .now)
+                    MenuBarNeeds.saveSnoozed(snoozed)
+                }
+            },
+            open: { need in
+                if need.isDraft { Task { await menu.countdown.show() }; close() }
+                else if let session = need.session { open(.chat(workspace: scope, id: session)) }
+            },
+            minutes: { value in Task { await menu.countdown.pick(value) } })
+    }
+
+    private func settle(_ results: [String: (ok: Bool, message: String?)]) {
+        for (id, result) in results {
+            busy.remove(id)
+            if !result.ok { failures[id] = result.message ?? "The terms changed. Open the chat to review." }
+            page.forget(id)
+        }
+    }
+
+    private func column(_ snapshot: ActivityWidgetData, scope: String, composer: NativePromptComposer,
+                        showNeeds: Bool, showRoster: Bool) -> some View {
+        MenuBarChatColumn(
+            composer: composer, scope: scope, roster: snapshot.roster, awake: snapshot.awake,
+            showNeeds: showNeeds, showRoster: showRoster,
+            needs: MenuBarNeeds.shown(page: page.needs, draft: draftNeed, snoozed: snoozed, now: .now),
+            busy: busy, failures: failures,
+            chooser: menu.countdown.choice == .late ? menu.countdown.minutes : nil,
+            primary: primaryLabel, actions: actions(scope: scope),
+            openChat: { request in open(.chat(workspace: request.workspaceScope, id: request.recipientID)) },
+            openRoster: { id in open(.chat(workspace: scope, id: id)) },
+            close: close)
+        .onChange(of: composer.search) { _, _ in menu.prepareQuickChat?() }
+        .onChange(of: composer.page) { _, _ in menu.prepareQuickChat?() }
+    }
+
     var body: some View {
-        ScrollView {
+        let palette = MenuBarPalette(scheme)
+        let snapshot = menu.snapshot.flatMap { $0.expiresAt > .now && $0.workspaceScope != nil ? $0 : nil }
+        Group {
+            if quickChatWindow {
+                quickChat(snapshot, palette)
+            } else {
+                window(snapshot, palette)
+            }
+        }
+        .onExitCommand(perform: close)
+        .modifier(MacShareEntryHost(composer: menu.quickChat))
+        .onAppear {
+            MacMenuHostSource.scheduler.setVisible(true, surface: visibilityID)
+            menu.restart(); menu.prepareQuickChat?(); menu.preferences.refreshLogin()
+            if !quickChatWindow {
+                StatusItemSecondaryClick.windowOpen = true
+                page.send(["shown": true])
+            }
+        }
+        // Statuses are checked when the window opens, so they are there by the time the menu is.
+        .onAppear { menu.refreshWorkspaces?() }
+        .onDisappear {
+            MacMenuHostSource.scheduler.setVisible(false, surface: visibilityID)
+            if !quickChatWindow {
+                StatusItemSecondaryClick.windowOpen = false
+                page.send(["shown": false])
+            }
+        }
+        .onChange(of: page.resultsRevision) { _, _ in settle(page.results) }
+        .onChange(of: store.choices) { _, _ in
+            page.send(["meetings": MenuBarSections.pageIDs(store.choices, place: .meetings),
+                       "plugins": MenuBarSections.pageIDs(store.choices, place: .plugins)])
+        }
+    }
+
+    /// The Quick Chat window: the Chat column alone, 330 pt wide.
+    @ViewBuilder
+    private func quickChat(_ snapshot: ActivityWidgetData?, _ palette: MenuBarPalette) -> some View {
+        Group {
+            if let snapshot, let scope = snapshot.workspaceScope, let composer = menu.quickChat {
+                ScrollView { column(snapshot, scope: scope, composer: composer, showNeeds: false, showRoster: false)
+                    .padding(16) }
+            } else {
+                MenuBarNotice(title: "Workspace offline", detail: "Open Heinzel to reconnect. Your drafts are kept.").padding(16)
+            }
+        }
+        .frame(width: 330, height: 420)
+        .background(palette.surface)
+    }
+
+    @ViewBuilder
+    private func window(_ snapshot: ActivityWidgetData?, _ palette: MenuBarPalette) -> some View {
+        let sectionsOn = MenuBarSections.pluginCount(store.choices)
+        let layout = MenuBarPanelFrame.layout(screenWidth: screen?.visibleFrame.width ?? 1440, pluginSections: sectionsOn)
+        let status = MenuBarMenuModel.statusPill(status: menu.status.rawValue, waiting: menu.snapshot?.waiting ?? 0)
+        let attention = menu.status == .attention
+            ? MenuBarMenuModel.attention(heinzels: (menu.snapshot?.roster ?? []).map { ($0.id, $0.name, $0.activity) },
+                                         waiting: menu.snapshot?.waiting ?? 0)
+            : nil
+        let pageOn = MenuBarSections.isOn("meetings", in: store.choices) || MenuBarSections.isOn("calendar", in: store.choices)
+            || sectionsOn > 0
+        let live = snapshot != nil && menu.available
+        MenuBarWindowLayout(
+            layout: live ? layout : .two, screenHeight: screen?.visibleFrame.height ?? 900,
+            header: MenuBarHeader(
+                name: menu.countdown.look?.name ?? "Heinzel", head: menu.countdown.head, workspace: menu.currentWorkspaceName,
+                status: status, statusIsWarning: ["attention", "offline", "stale"].contains(menu.status.rawValue),
+                attention: attention?.text,
+                fix: attention.map { found in
+                    { if let id = found.heinzel, let scope = snapshot?.workspaceScope {
+                        open(.chat(workspace: scope, id: id))
+                      } else { open(.workspace) } }
+                },
+                open: { open(.workspace) },
+                settings: { close(); MenuBarSettingsWindow.shared.show() }),
+            countdown: menu.countdown.menuBarLine.map { line in
+                MenuBarCountdownRow(line: line, place: menu.countdown.presentation?.place,
+                                    placeFull: menu.countdown.presentation?.placeFull, head: menu.countdown.head) {
+                    Task { await menu.countdown.show() }
+                    close()
+                }
+            },
+            notice: live ? nil : AnyView(offline(snapshot, palette)),
+            pageHeight: pageOn && live ? page.height : 0,
+            chat: {
+                if let snapshot, let scope = snapshot.workspaceScope, let composer = menu.quickChat {
+                    column(snapshot, scope: scope, composer: composer,
+                           showNeeds: MenuBarSections.isOn("needs", in: store.choices),
+                           showRoster: MenuBarSections.isOn("roster", in: store.choices))
+                }
+            },
+            page: { pageColumn(layout: layout, scope: snapshot?.workspaceScope, enabled: pageOn && live, palette: palette) })
+        .background(MenuBarShortcuts(
+            open: { open(.workspace) },
+            calendar: { page.send(["key": "calendar"]) },
+            settings: { close(); MenuBarSettingsWindow.shared.show() }))
+    }
+
+    @ViewBuilder
+    private func pageColumn(layout: MenuBarLayout, scope: String?, enabled: Bool, palette: MenuBarPalette) -> some View {
+        if enabled, let scope {
+            ZStack(alignment: .topLeading) {
+                MenuBarSectionsView(page: page).opacity(page.phase == .unavailable ? 0 : 1)
+                switch page.phase {
+                case .ready: EmptyView()
+                case .unavailable:
+                    MenuBarPageUnavailable(reason: page.reason, retry: { page.retry() }, open: { open(.workspace) })
+                default: MenuBarSectionPlaceholders(titles: ["Meetings", "Calendar"])
+                }
+            }
+            // The column is pinned to the top-left of its space, the same on every open.
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .clipped()
+            .task(id: "\(scope)|\(mode)|\(MenuBarSections.query(store.choices, place: .meetings))|\(MenuBarSections.query(store.choices, place: .plugins))|\(layout)") {
+                let meetings = MenuBarSections.query(store.choices, place: .meetings)
+                let plugins = MenuBarSections.query(store.choices, place: .plugins)
+                let mode = mode
+                page.load(scope: scope, mode: mode, meetings: meetings, plugins: plugins) {
+                    await MenuBarWorkspaceLink.shared.navigation?.menuBarSectionsURL(mode: mode, meetings: meetings, plugins: plugins)
+                }
+            }
+        }
+    }
+
+    /// The workspace is offline or its status is old: one notice in place of the columns. A countdown message that
+    /// waits for approval is native, so it still shows.
+    private func offline(_ snapshot: ActivityWidgetData?, _ palette: MenuBarPalette) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let composer = menu.quickChat, let scope = menu.snapshot?.workspaceScope {
-                MenuBarQuickEntry(composer: composer, scope: scope, openChat: { request in
-                    open(.chat(workspace: request.workspaceScope, id: request.recipientID))
-                }, close: close)
-                .onChange(of: composer.search) { _, _ in menu.prepareQuickChat?() }
-                .onChange(of: composer.page) { _, _ in menu.prepareQuickChat?() }
-            } else {
-                Text("Open a workspace to write to a Heinzel. Your drafts are kept for each workspace.")
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-            if menu.available {
-                MenuBarCalendar(openCalendar: openCalendar)
-                    .id(menu.scope)
-            }
-            Divider()
-            if let snapshot = menu.snapshot, snapshot.expiresAt > .now, let scope = snapshot.workspaceScope {
-                DisclosureGroup("\(snapshot.awake) awake · \(snapshot.waiting) waiting") {
-                    VStack(alignment: .leading, spacing: 6) {
-                        if snapshot.roster.isEmpty { Text("No Heinzels yet") }
-                        let attention = snapshot.menuNeedsAttention
-                        if !attention.isEmpty {
-                            Text("NEEDS ATTENTION").font(.caption).accessibilityAddTraits(.isHeader)
-                            statusRows(attention, scope: scope)
-                        }
-                        Text("ALL").font(.caption).accessibilityAddTraits(.isHeader)
-                        statusRows(snapshot.roster, scope: scope)
-                    }
-                }
-            } else {
-                Text(menu.status == .offline ? "Workspace offline" : "Workspace status out of date")
-            }
-            HStack {
-                Button("Open Heinzel") { open(.workspace) }
-                Menu("Switch Workspace") {
-                    MacWorkspaceSwitcher(menu: menu) { choice in
-                        guard menu.canSwitchWorkspace, menu.pendingWorkspace == nil else { return }
-                        menu.pendingWorkspace = choice
-                        openWindow(id: "workspace")
-                        NSApp.activate(ignoringOtherApps: true)
-                    }
-                }
-                .fixedSize()
-                .disabled(!menu.canSwitchWorkspace || menu.pendingWorkspace != nil)
-                .help("Finish or clear your workspace link before switching workspaces.")
-            }
-            DisclosureGroup("Menu bar settings", isExpanded: $showingSettings) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Toggle("Show Heinzel in the menu bar", isOn: Binding(get: { showStatusItem }, set: { shown in
-                        showStatusItem = shown
-                        // Without the item and the window the app would be unreachable: bring the window back.
-                        if !shown { open(.workspace) }
-                    }))
-                    Text("Global shortcut · Default ⌥Space").font(.caption)
-                    if let shortcut = menu.preferences.shortcut {
-                        Text("Saved shortcut: \(shortcut.label)").font(.caption)
-                    }
-                    ShortcutRecorder { menu.preferences.apply($0) }.frame(height: 28)
-                    HStack {
-                        Button("Use ⌥Space") { menu.preferences.apply(.standard) }
-                        Button("Turn Shortcut Off") { menu.preferences.apply(nil) }
-                    }
-                    Text(menu.preferences.shortcutMessage).font(.caption)
-                    Text("Launch at login: \(menu.preferences.loginStatus)").font(.caption)
-                    HStack {
-                        Button("Enable at Login") { menu.preferences.setLogin(true) }
-                        Button("Disable at Login") { menu.preferences.setLogin(false) }
-                    }
-                    if let error = menu.preferences.loginError { Text(error).font(.caption) }
-                }
-            }
-        }
-        .padding(16)
-        }
-        .frame(width: 380)
-        .frame(maxHeight: 640)
-        .onAppear { MacMenuHostSource.scheduler.setVisible(true, surface: visibilityID); menu.restart(); menu.prepareQuickChat?(); menu.preferences.refreshLogin() }
-        .onDisappear { MacMenuHostSource.scheduler.setVisible(false, surface: visibilityID) }
-    }
-
-    /// Opens the main window, then asks its page for the calendar panel once the window can take the request.
-    private func openCalendar() {
-        open(.workspace)
-        Task { @MainActor in
-            for _ in 0..<20 {
-                try? await Task.sleep(for: .milliseconds(250))
-                var handled = true
-                WorkspaceMenuRequest.send(.calendar) { handled = false }
-                if handled { return }
-            }
-        }
-    }
-
-    private func statusRows(_ rows: [WidgetHeinzel], scope: String) -> some View {
-        ForEach(rows) { heinzel in
-            Button { open(.chat(workspace: scope, id: heinzel.id)) } label: {
-                VStack(alignment: .leading) {
-                    Text("\(heinzel.name) · \(heinzel.status)")
-                    if let wake = heinzel.nextWake, wake.isFinite {
-                        Text("Next wake \(Date(timeIntervalSince1970: wake), style: .relative)").font(.caption)
-                    }
-                }
-            }
-            .accessibilityHint("Opens the chat")
+            MenuBarNotice(title: menu.status == .offline ? "Workspace offline" : "Workspace status out of date",
+                          detail: "Open Heinzel to reconnect. Your drafts are kept.")
+            Button("Open Heinzel") { open(.workspace) }.buttonStyle(MenuBarButtonStyle(expands: false))
+            MenuBarNeedsView(items: MenuBarNeeds.shown(page: [], draft: draftNeed, snoozed: [:], now: .now).items, more: 0,
+                             roster: [], primary: primaryLabel, actions: actions(scope: ""))
+                .frame(width: 290)
         }
     }
 }
@@ -695,14 +1141,15 @@ private struct WorkspaceCommands: Commands {
             }
         }
         CommandGroup(replacing: .appSettings) {
-            command("Settings…", .settings).keyboardShortcut(",")
+            Button("Settings…") { MenuBarSettingsWindow.shared.show() }.keyboardShortcut(",")
+            command("Workspace Settings…", .settings)
             command("Check for Updates…", .updates)
             Button("Workspaces…") {
                 NotificationCenter.default.post(name: .showHeinzelConnection, object: nil)
             }
             .keyboardShortcut(",", modifiers: [.command, .shift])
             .disabled(connectionAvailable != true)
-            Toggle("Show in Menu Bar", isOn: $showStatusItem)
+            Toggle("Show Icon in Menu Bar", isOn: Binding(get: { showStatusItem }, set: { MenuBarVisibility.set($0) }))
         }
         CommandGroup(replacing: .newItem) {
             command("New Chat", .newChat).keyboardShortcut("n")
@@ -768,6 +1215,8 @@ struct ConnectionView: View {
     #if os(macOS)
     @ObservedObject var service: LocalService
     @State private var localBackend: Endpoint.Lifecycle?
+    @State private var menuStatusCheck: Task<Void, Never>?
+    @State private var localCheckedForMenu: Date?
     @State private var returnAfterLocalRecovery = false
     fileprivate let statusMenu: MacStatusMenu
     #endif
@@ -790,6 +1239,8 @@ struct ConnectionView: View {
     @AppStorage(CloudSyncPreference.key) private var syncWorkspaceSignIn = true
     @AppStorage("cloudPublishNoticeShown") private var cloudPublishNoticeShown = false
     @AppStorage("publishedWorkspaceOrigin") private var publishedWorkspaceOrigin = ""
+    @AppStorage(ThisMacIdentity.ownOriginKey) private var ownWorkspaceOrigin = ""
+    @State private var originsReachedHere: Set<String> = []
     @State private var syncStatus: String?
     private let offersCloudSignIn = CloudSignInCapability.enabled(Bundle.main.infoDictionary)
     #endif
@@ -826,6 +1277,7 @@ struct ConnectionView: View {
     @State private var directoryClock = Date()
     @State private var recoveryRestart = WorkspaceRecoveryRestart()
     @State private var connectFlow: WorkspaceConnectFlow?
+    @State private var siteDataRemoval: Task<Void, Never>?
     private var directoryResults: [URL: WorkspaceHostProbe] { directoryLedger.freshResults(now: directoryClock) }
     @State private var directoryHasNetwork: Bool?
     @State private var directoryRevision = 0
@@ -839,7 +1291,7 @@ struct ConnectionView: View {
         }
     }
     @State private var loadingWorkspace = false
-    @State private var workspaceBackground = Color("StartupBackground")
+    @State private var workspaceBackgrounds: [Int: Color] = [:]
     @State private var error: String?
     @State private var widgetClearFailed = false
     // A definitive missing enrollment route (404 on negotiate) for this workspace, page and scope only (0mdy).
@@ -966,9 +1418,46 @@ struct ConnectionView: View {
     }
 
     private func refreshWorkspaceMenu() {
-        statusMenu.workspaces = recentWorkspaces
+        statusMenu.workspaces = thisMac.others(recentWorkspaces)
         statusMenu.selectedWorkspace = confirmedOrigin?.absoluteString
+        statusMenu.thisMacSelected = confirmedOrigin.map { $0.scheme == "http" || thisMac.contains($0.absoluteString) } ?? false
+        statusMenu.thisMacTitle = Self.machineName.map { $0 + " (This Mac)" } ?? "This Mac"
         statusMenu.canSwitchWorkspace = canSwitchWorkspaceFromMenu
+        statusMenu.workspaceStates = Dictionary(
+            directoryEntries(thisMac.others(recentWorkspaces), now: .now).map { ($0.workspace.address, $0.state) },
+            uniquingKeysWith: { first, _ in first })
+        // "Not running" only after somebody looked: the list asks the local workspace only while it is shown.
+        let looked = directoryVisible || localCheckedForMenu.map {
+            Date().timeIntervalSince($0) < WorkspaceReachabilityLedger.freshness
+        } ?? false
+        let state = thisMacRowState
+        statusMenu.thisMacState = state == .localNotRunning && !looked ? .checking : state
+    }
+
+    /// The menu shows what is known at once and fills in as answers arrive; it never waits for a probe.
+    private func checkMenuStatuses() {
+        guard menuStatusCheck == nil else { return }
+        let paused = remoteRecovery?.paused == true ? endpoint?.origin : nil
+        let origins = recentWorkspaces.compactMap { Endpoint($0.address)?.origin }
+            .filter { $0 != paused && directoryLedger.fresh($0, now: .now) == nil }
+        menuStatusCheck = Task { @MainActor in
+            defer { menuStatusCheck = nil }
+            let backend = await service.runningBackend()
+            localBackend = backend
+            localCheckedForMenu = .now
+            refreshWorkspaceMenu()
+            let session = Endpoint.probeSession()
+            defer { session.invalidateAndCancel() }
+            directoryLedger.begin(origins)
+            await WorkspaceReachabilityLedger.probeAll(origins, prober: { origin in
+                await Endpoint.probeHost(at: origin, using: session)
+            }, isCurrent: { true }) { origin, result, at in
+                directoryLedger.record(result, for: origin, at: at)
+                directoryClock = at
+                observeThisMac(origin, probe: result)
+                refreshWorkspaceMenu()
+            }
+        }
     }
 
     private var canSwitchWorkspaceFromMenu: Bool {
@@ -986,6 +1475,8 @@ struct ConnectionView: View {
         switch choice {
         case .local:
             if endpoint?.origin.scheme == "http", loadFailure == nil, service.recovery == nil { return }
+            // A working session through this Mac's own address is not switched under the user.
+            if let own = ownAddressSession, confirmedOrigin == own, loadFailure == nil, remoteRecovery == nil { return }
             showConnection = false
             if await startLocal() == false {
                 var presentation = MacWorkspaceSwitchState(
@@ -1072,6 +1563,9 @@ struct ConnectionView: View {
         }, isCurrent: { probe == directoryProbe }) { origin, result, at in
             directoryLedger.record(result, for: origin, at: at)
             directoryClock = at
+            #if os(macOS)
+            observeThisMac(origin, probe: result)
+            #endif
         }
         directoryClock = .now
         await readLiveVersions(probe.origins, using: session, force: forceVersions)
@@ -1079,23 +1573,13 @@ struct ConnectionView: View {
         restartRecoveredWorkspaceIfReachable()
     }
 
-    /// Every reachable workspace answers its version live, signed in or not (the public version route); a host
-    /// without that route (0.9.58) answers through a synced sign-in. Others keep their last-seen record.
+    /// Every reachable workspace answers its version live, signed in or not (the public version route). One that
+    /// does not answer keeps its last-seen record.
     private func readLiveVersions(_ origins: [URL], using session: URLSession, force: Bool) async {
         for origin in origins where directoryLedger.isReachable(origin, now: .now)
             && directoryLedger.needsVersionRead(origin, now: .now, force: force) {
             guard !Task.isCancelled else { return }
-            let version: String?
-            if let open = await Endpoint.readPublicVersion(at: origin, using: session) {
-                version = open
-            } else {
-                let address = origin.absoluteString
-                if !cloudDirectoryUnavailable,
-                   let credential = WorkspaceKeychain.signIn(address: address, newerThan: forgottenWorkspaceDates[address]),
-                   let target = Endpoint(credential.link) {
-                    version = try? await target.readLifecycle().version
-                } else { version = nil }
-            }
+            let version = await Endpoint.readPublicVersion(at: origin, using: session)
             guard !Task.isCancelled else { return }
             if let version {
                 directoryLedger.recordVersion(version, for: origin, at: .now)
@@ -1174,8 +1658,21 @@ struct ConnectionView: View {
         if let encoded = try? JSONEncoder().encode(Array(local.prefix(12))) { workspaceHistory = encoded }
     }
 
+    /// Removes any listed workspace, also the selected one (blocked or reconnecting): it is disconnected first. An
+    /// iCloud entry also leaves iCloud Keychain, so every device drops it; if that fails the row stays.
     private func forgetWorkspace(_ item: RecentWorkspace) {
-        guard item.isUserAdded, !connecting, confirmedOrigin?.absoluteString != item.address else { return }
+        guard !connecting, isRemovable(item) else { return }
+        if item.source == .iCloud {
+            switch WorkspaceRemoval.removeSynced(address: item.address,
+                                                 token: { WorkspaceKeychain.published(address: $0)?.token },
+                                                 delete: { WorkspaceKeychain.remove(address: $0) }) {
+            case .keychainFailed:
+                error = WorkspaceRemoval.keychainFailure
+                return
+            case .removed(let revoke):
+                if let revoke { Task { await Self.revokeIssued(token: revoke, address: item.address) } }
+            }
+        }
         if endpoint?.origin.absoluteString == item.address { disconnect() }
         var versions = (try? JSONDecoder().decode([String: WorkspaceVersionObservation].self, from: workspaceBackendVersions)) ?? [:]
         versions.removeValue(forKey: item.address)
@@ -1199,9 +1696,22 @@ struct ConnectionView: View {
         attemptedCloudSignIns.removeValue(forKey: item.address)
         if connectFlow?.address == item.address { connectFlow = nil }
         let others = recentWorkspaces.compactMap { URL(string: $0.address)?.host() }
-        if let host = URL(string: item.address)?.host() {
-            Task { await Self.removeSiteData(host: host, keeping: others) }
+        if let removed = Endpoint(item.address), let host = removed.origin.host() {
+            _ = PushNotifications.shared.disable(scope: WorkspaceNotifications.shared.scope(for: removed))
+            let earlier = siteDataRemoval
+            siteDataRemoval = Task {
+                await earlier?.value
+                await Self.removeSiteData(host: host, keeping: others)
+                // The record above stays when another workspace shares its domain (two Macs on one tailnet).
+                await WorkspaceOriginStorage.clear(removed.origin)
+            }
         }
+        if item.source == .iCloud { refreshSyncedWorkspaces() }
+    }
+
+    private static func revokeIssued(token: String, address: String) async {
+        guard token.hasPrefix("hzd_"), let remote = Endpoint(address + "/#token=" + token) else { return }
+        await remote.revokeDeviceToken()
     }
 
     /// The removed workspace's WebKit data: its session and paired-device tokens, service worker and caches.
@@ -1371,7 +1881,7 @@ struct ConnectionView: View {
                             retryWorkspace()
                         }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .prominentButtonStyle()
                     #else
                     Text("Open your current workspace to load its Heinzels.")
                         .font(.callout).foregroundStyle(ConnectionPalette.muted)
@@ -1381,7 +1891,7 @@ struct ConnectionView: View {
                             Task { await connectRecent(serverOrigin) }
                         }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .prominentButtonStyle()
                     #endif
                 } else if pickerRoster.isEmpty && pickerSearch.isEmpty && pickerPage == 0 {
                     if pickerHasSnapshot {
@@ -1389,7 +1899,7 @@ struct ConnectionView: View {
                     } else if pickerTimedOut {
                         Text("Heinzels are unavailable right now.")
                             .font(.callout).foregroundStyle(ConnectionPalette.muted)
-                        Button("Try Again") { widgetRefreshRevision += 1 }.buttonStyle(.borderedProminent)
+                        Button("Try Again") { widgetRefreshRevision += 1 }.prominentButtonStyle()
                     } else {
                         ProgressView("Loading Heinzels…").controlSize(.small)
                     }
@@ -1477,6 +1987,7 @@ struct ConnectionView: View {
             refreshStatusMenu()
         }
         .onChange(of: confirmedOrigin) { _, _ in refreshWorkspaceMenu() }
+        .onChange(of: directoryClock) { _, _ in refreshWorkspaceMenu() }
         .onChange(of: workspaceHistory) { _, _ in refreshWorkspaceMenu() }
         .onChange(of: forgottenWorkspaces) { _, _ in refreshWorkspaceMenu() }
         .onChange(of: cloudDirectoryUnavailable) { _, _ in refreshWorkspaceMenu() }
@@ -1493,6 +2004,7 @@ struct ConnectionView: View {
             statusMenu.refreshWorkspaces = {
                 refreshSyncedWorkspaces()
                 refreshWorkspaceMenu()
+                checkMenuStatuses()
             }
         }
         .task(id: statusMenu.pendingWorkspace) { @MainActor in
@@ -1637,11 +2149,23 @@ struct ConnectionView: View {
             }
         }
         #if os(macOS)
+        .task(id: service.publishingSession) {
+            guard let session = service.publishingSession else { return }
+            while !Task.isCancelled {
+                let origin = await session.ownSharingOrigin(previous: ownWorkspaceOrigin)
+                guard !Task.isCancelled else { return }
+                if origin != ownWorkspaceOrigin { ownWorkspaceOrigin = origin }
+                do { try await Task.sleep(for: .seconds(30)) } catch { return }
+            }
+        }
         .task(id: syncWorkspaceSignIn ? service.publishingSession : nil) {
             await publishLocalSignIn()
         }
         .onChange(of: syncWorkspaceSignIn) { _, enabled in
-            if !enabled { removePublishedSignIn() }
+            if !enabled {
+                removePublishedSignIn()
+                CloudLoginItem.apply(syncEnabled: false, published: false)
+            }
         }
         #endif
         .onChange(of: deviceCheckInteracting) { _, busy in
@@ -1700,21 +2224,24 @@ struct ConnectionView: View {
     var body: some View {
         lifecycleContent
         .task(id: scenePhase == .active) {
+            // Older results expire by age, so coming back keeps what is still fresh instead of blanking the list.
             directoryHasNetwork = nil
-            directoryLedger.reset()
             guard scenePhase == .active else { return }
+            var network = WorkspaceNetworkPath()
             let monitor = NWPathMonitor()
             defer { monitor.cancel() }
             for await path in monitor {
                 guard !Task.isCancelled else { return }
-                directoryLedger.reset()
-                switch path.status {
-                case .satisfied: directoryHasNetwork = true
-                case .unsatisfied: directoryHasNetwork = false
-                case .requiresConnection: directoryHasNetwork = nil
-                @unknown default: directoryHasNetwork = nil
+                let available: Bool? = switch path.status {
+                case .satisfied: true
+                case .unsatisfied: false
+                case .requiresConnection: nil
+                @unknown default: nil
                 }
-                directoryRevision &+= 1
+                let change = network.observe(available: available, interfaces: path.availableInterfaces.map(\.name))
+                if change.forgetResults { directoryLedger.reset() }
+                directoryHasNetwork = available
+                if change.probeAgain { directoryRevision &+= 1 }
             }
         }
         #if os(macOS)
@@ -1738,7 +2265,7 @@ struct ConnectionView: View {
                 first = false
                 // With no default path, make one bounded check per destination on
                 // discovery or path change. While the list is visible, check every 15 s:
-                // Online means a probe answered within the last 30 s.
+                // Online means a probe answered within the last 30 s, or its successor is still in flight.
                 guard directoryHasNetwork == true else { return }
                 do { try await Task.sleep(for: .seconds(WorkspaceReachabilityLedger.interval)) } catch { return }
             }
@@ -1775,8 +2302,22 @@ struct ConnectionView: View {
             queueShortcut(shortcut)
         }
         #endif
+        #if os(iOS) && DEBUG
+        .task { await LiveActivityController.startDemoIfRequested() }
+        #endif
+        #if os(iOS)
+        .modifier(PhoneCountdownHost(phone: AttentionPhone.shared!))
+        #endif
+        .modifier(ShareHost(origin: endpoint?.origin))
         .onOpenURL { url in
-            if url == SoundscapeLink.artist || url == SoundscapeLink.legacyArtist {
+            #if os(iOS)
+            if AttentionPhone.shared?.open(url) == true { return }
+            if let id = LiveRoute.joinID(url) {
+                if let join = LiveActivityController.joinURL(id) { openURL(join) }
+                return
+            }
+            #endif
+            if url == SoundscapeLink.artist {
                 openURL(SoundscapeLink.artist)
                 return
             }
@@ -1935,7 +2476,7 @@ struct ConnectionView: View {
                 if remoteRecovery?.paused != true { monitorGeneration &+= 1 }
                 return
             }
-            if message.revokesAccess { confirmedOrigin = nil }
+            if message.blocksSession { confirmedOrigin = nil }
             if message == .signIn && endpoint.origin.scheme == "https" {
                 needsSignIn.insert(endpoint.origin)
                 // The navigation error has no captured secure activation.
@@ -1986,8 +2527,8 @@ struct ConnectionView: View {
                 loadFailure = message
             }
         }, appearance: { color in
-            guard self.endpoint == endpoint, loadRevision == revision else { return }
-            workspaceBackground = color
+            // A staged page paints before it is current, and WebKit does not repeat the colour then.
+            workspaceBackgrounds[revision] = color
         })
             .id(endpoint.url)
             .id(revision)
@@ -2009,7 +2550,7 @@ struct ConnectionView: View {
                 .opacity(obscured ? 0 : 1)
                 #if os(iOS)
                 .background {
-                    if !obscured { workspaceBackground.ignoresSafeArea(.container) }
+                    if !obscured { (workspaceBackgrounds[loadRevision] ?? Color("StartupBackground")).ignoresSafeArea(.container) }
                 }
                 #endif
                 .allowsHitTesting(!obscured)
@@ -2078,7 +2619,7 @@ struct ConnectionView: View {
                     sharedWorkspace = nil
                     Task { await connect(target.origin.absoluteString) }
                 }
-                .buttonStyle(.borderedProminent)
+                .prominentButtonStyle()
                 .controlSize(.large)
                 Button("Cancel", role: .cancel) { sharedWorkspace = nil }
                     .buttonStyle(.borderless)
@@ -2145,6 +2686,8 @@ struct ConnectionView: View {
                 if endpoint.origin.scheme == "http", offersCloudSignIn {
                     VStack(alignment: .leading, spacing: 4) {
                         Toggle("Sync Sign-in with iCloud", isOn: $syncWorkspaceSignIn)
+                        Text("While a sign-in is synced from this Mac, Heinzel opens at login. Switching sync off removes the login item that sync added.")
+                            .font(.footnote).foregroundStyle(ConnectionPalette.muted)
                         if syncWorkspaceSignIn, let syncStatus {
                             Text(syncStatus).font(.footnote).foregroundStyle(ConnectionPalette.muted)
                         }
@@ -2187,9 +2730,7 @@ struct ConnectionView: View {
                     .font(.callout.weight(.semibold))
                     .foregroundStyle(ConnectionPalette.accent)
             } else {
-                Text(problem == .unavailable && endpoint.origin.host?.hasSuffix(".ts.net") == true
-                    ? "Check Tailscale and make sure the host computer is awake. Heinzel will try again."
-                    : problem.detail)
+                Text(problem.detail(at: endpoint.origin))
                     .font(.callout)
                     .foregroundStyle(ConnectionPalette.muted)
             }
@@ -2198,16 +2739,16 @@ struct ConnectionView: View {
             }
             if problem == .signIn {
                 Button("Sign In", systemImage: "person.crop.circle") { showWorkspaceEntry(.signIn(endpoint.origin)) }
-                    .buttonStyle(.borderedProminent)
+                    .prominentButtonStyle()
                 Button(workspaceSwitchTitle, systemImage: workspaceSwitchSymbol, action: chooseAnotherWorkspace)
                     .buttonStyle(.borderless)
             } else if problem.shouldEnterLink {
                 Button("Enter Workspace Link", action: chooseAnotherWorkspace)
-                    .buttonStyle(.borderedProminent)
+                    .prominentButtonStyle()
                     .controlSize(.large)
             } else {
                 Button("Try Again") { retryWorkspace() }
-                    .buttonStyle(.borderedProminent)
+                    .prominentButtonStyle()
                     .controlSize(.large)
                 Button(workspaceSwitchTitle, systemImage: workspaceSwitchSymbol, action: chooseAnotherWorkspace)
                     .buttonStyle(.bordered)
@@ -2327,6 +2868,10 @@ struct ConnectionView: View {
     }
 
     private var startupText: String {
+        #if os(macOS)
+        // Starting or restarting the local workspace says what it is doing and when it tries again.
+        if let progress = service.startState.progressText, !service.startState.isFailure { return progress }
+        #endif
         if startupIsSlow { return "Still trying to open the workspace…" }
         if showingColdStart { return startupStage }
         return "Opening workspace…"
@@ -2339,17 +2884,27 @@ struct ConnectionView: View {
             VStack(spacing: 14) {
                 brandHeader(compact: compactBrand || editingLink)
                 actions()
-                if !editingLink { ConnectionFooter() }
+                // At accessibility text sizes a pinned footer would cover the card, as on the picker screen.
+                if !editingLink && dynamicTypeSize.isAccessibilitySize { ConnectionFooter() }
             }
             .frame(maxWidth: 420)
             .padding(24)
             .frame(maxWidth: .infinity)
+        }
+        // Pinned to the bottom edge like the setup, picker and help screens, never inside the scrolling content.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !editingLink && !dynamicTypeSize.isAccessibilitySize {
+                ConnectionFooter().background(ConnectionPalette.appSurface)
+            }
         }
         #if os(iOS)
         .refreshable {
             guard !loading, let endpoint else { return }
             await refreshConnectionStatus(for: endpoint)
         }
+        #else
+        // Content that fits the window does not scroll; larger text or a smaller window still does.
+        .scrollBounceBehavior(.basedOnSize)
         #endif
         .defaultScrollAnchor(editingLink ? .top : .center, for: .alignment)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -2429,106 +2984,43 @@ struct ConnectionView: View {
         }
     }
 
+    /// One list, each machine once: on the Mac this Mac first, then every other workspace by name.
     @ViewBuilder
     private var workspaceDirectoryRows: some View {
-        let versions = recordedVersions
-        let rows = orderedWorkspaces
-        let addresses = RecentWorkspace.disambiguatingAddresses(for: rows, probes: directoryResults)
-        VStack(spacing: 0) {
+        #if os(macOS)
+        let rows = directoryEntries(thisMac.others(recentWorkspaces), taken: Self.machineName)
+        #else
+        let rows = directoryEntries(orderedWorkspaces)
+        #endif
+        VStack(alignment: .leading, spacing: 8) {
             #if os(macOS)
-            let localVersion = if let origin = endpoint?.origin, origin.scheme == "http" {
-                versions[origin.absoluteString]
-            } else {
-                WorkspaceVersionObservation.lastLocal(in: versions)
+            directoryCard {
+                localDirectoryRow
+                ForEach(rows) { remoteDirectoryRow($0) }
             }
-            let localOrigin = endpoint?.origin.scheme == "http" ? endpoint?.origin : nil
-            let localSession = WorkspaceDirectoryRow.Session(origin: localOrigin, retained: endpoint?.origin, confirmed: confirmedOrigin)
-            WorkspaceDirectoryRow(name: "This Mac", detail: service.recovery?.detail ??
-                (localBackend == nil ? "Open local workspace" : "Running · Local workspace"),
-                version: localBackend?.version ?? localVersion?.version,
-                versionNote: localBackend == nil ? localVersion.map(WorkspaceVersionLabel.note) : nil,
-                symbol: "desktopcomputer", session: localSession, localBackend: true, userAdded: false, busy: connecting,
-                recoveryControl: localRecoveryControl, open: {
-                    if localSession == .connected && service.recovery == nil {
-                        endConnectionAttempt(supersedeShortcut: true)
-                        choosingWorkspace = false
-                        showConnection = false
-                    } else {
-                        endConnectionAttempt(supersedeShortcut: true)
-                        Task { await startLocal() }
-                    }
-                }, perform: { _ in disconnect() })
+            #else
+            if !rows.isEmpty {
+                directoryCard { ForEach(rows) { remoteDirectoryRow($0) } }
+            }
             #endif
-            ForEach(rows) { item in
-                if let target = Endpoint(item.address) {
-                    let url = target.origin
-                    let recovery = url == endpoint?.origin ? remoteRecovery : nil
-                    let session = WorkspaceDirectoryRow.Session(origin: url, retained: endpoint?.origin, confirmed: confirmedOrigin)
-                    let live = directoryLedger.liveVersion(url, now: directoryClock)
-                    let recorded = versions[item.address]
-                    WorkspaceDirectoryRow(name: item.name, detail: recovery?.label(network: routeAvailable(to: url)) ?? directoryDetail(item, origin: url),
-                        version: live ?? recorded?.version,
-                        versionNote: live == nil ? recorded.map { WorkspaceVersionLabel.note($0, now: directoryClock) } : nil,
-                        symbol: item.source == .iCloud ? "icloud" : "arrow.up.right", session: session,
-                        address: addresses[item.address],
-                        available: recovery != nil || WorkspaceHostProbe.canAttemptConnection(networkAvailable: directoryHasNetwork, probe: directoryResults[url]),
-                        userAdded: item.isUserAdded, busy: connecting,
-                        recoveryControl: recovery.flatMap { state in
-                            state.issue.canReconnectAutomatically ? (state.paused, { toggleRecovery() }) : nil
-                        }, open: {
-                            if let recovery {
-                                // A tap always starts over: no remembered failure, backoff or pause survives it.
-                                if recovery.issue == .signIn { showWorkspaceEntry(.signIn(url)) }
-                                else {
-                                    recoveryRestart.reset()
-                                    restartRemoteWorkspace(returning: true)
-                                }
-                            } else if session == .connected {
-                                endConnectionAttempt(supersedeShortcut: true)
-                                choosingWorkspace = false
-                                showConnection = false
-                            } else if routeAvailable(to: url) == true && directoryResults[url]?.issue == nil && needsSignIn.contains(url) && !hasFreshCloudSignIn(item) {
-                                showWorkspaceEntry(.signIn(url))
-                            } else {
-                                openInConnectSheet(item)
-                            }
-                        }, perform: { action in
-                            switch action {
-                            case .disconnect: disconnect()
-                            case .remove: removalCandidate = item
-                            }
-                        })
-                        #if os(iOS)
-                        .contextMenu {
-                            if session == .connected {
-                                if let link = target.shareURL {
-                                    ShareLink(item: link) { Label("Share Workspace Link", systemImage: "square.and.arrow.up") }
-                                }
-                                Button("Connection Help", systemImage: "questionmark.circle") {
-                                    helpAfterConnection = true
-                                    showConnection = false
-                                }
-                            }
-                        }
-                        #endif
-                }
-            }
             #if os(iOS)
             if orderedWorkspaces.isEmpty && !cloudDirectoryUnavailable {
-                Text(cloudDirectory.access == .checking ? "Looking for workspaces…" : "No known workspaces")
-                    .foregroundStyle(ConnectionPalette.muted)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding()
+                directoryCard {
+                    Text(cloudDirectory.access == .checking ? "Looking for workspaces…" : "No known workspaces")
+                        .foregroundStyle(ConnectionPalette.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding()
+                }
             }
             #endif
         }
-        .background(.white, in: RoundedRectangle(cornerRadius: 14))
-        .alert("Remove workspace?", isPresented: Binding(get: { removalCandidate != nil }, set: { showing in
+        .alert(removalCandidate?.source == .iCloud ? "Remove from all devices?" : "Remove workspace?",
+               isPresented: Binding(get: { removalCandidate != nil }, set: { showing in
             if !showing { removalCandidate = nil }
         }), presenting: removalCandidate) { item in
             Button("Cancel", role: .cancel) {}
             Button("Remove", role: .destructive) { forgetWorkspace(item) }
         } message: { item in
-            Text("Remove " + item.name + " from this device?")
+            Text(WorkspaceRemoval.message(name: item.name, iCloud: item.source == .iCloud))
         }
         if cloudDirectoryUnavailable {
             Label("iCloud sign-ins are temporarily unavailable.", systemImage: "icloud.slash")
@@ -2551,6 +3043,169 @@ struct ConnectionView: View {
                     endConnectionAttempt(supersedeShortcut: true)
                 }
             }
+        }
+    }
+
+    private func directoryCard<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        VStack(spacing: 0) { content() }
+            .background(.white)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+    }
+
+    #if os(macOS)
+    /// This Mac: its session while it is the workspace you are in, else whether the local workspace runs.
+    private var localRowState: WorkspaceRowState {
+        let localOrigin = endpoint?.origin.scheme == "http" ? endpoint?.origin : nil
+        switch service.recovery {
+        case .signIn: return .onlineSignIn
+        case .denied: return .accessDenied
+        case .paused: return .paused
+        case .reconnecting, .unavailable: return directoryHasNetwork == false ? .waitingForNetwork : .reconnecting
+        case .stopped: return .localNotRunning
+        case nil:
+            if let localOrigin { return confirmedOrigin == localOrigin ? .connected : .connecting }
+            return localBackend == nil ? .localNotRunning : .localRunning
+        }
+    }
+
+    private static let machineName = Host.current().localizedName
+
+    private var thisMac: ThisMacIdentity {
+        ThisMacIdentity(publishedOrigin: publishedWorkspaceOrigin, ownOrigin: ownWorkspaceOrigin,
+                        reachedHere: originsReachedHere)
+    }
+
+    /// The session or attempt that reaches this Mac through its private address instead of loopback.
+    private var ownAddressSession: URL? {
+        if let url = connectingOrigin, thisMac.contains(url.absoluteString) { return url }
+        guard let url = endpoint?.origin, url.scheme == "https", thisMac.contains(url.absoluteString) else { return nil }
+        return url
+    }
+
+    private func observeThisMac(_ origin: URL, probe: WorkspaceHostProbe) {
+        var identity = thisMac
+        identity.observe(origin.absoluteString, remoteAddress: probe.address, local: ThisMacIdentity.interfaceAddresses())
+        if originsReachedHere != identity.reachedHere { originsReachedHere = identity.reachedHere }
+    }
+
+    /// This Mac's row: its session through this Mac's own address when there is one, else the local workspace.
+    private var thisMacRowState: WorkspaceRowState {
+        guard let remote = ownAddressSession else { return localRowState }
+        if connectingOrigin == remote { return .connecting }
+        return WorkspaceRowStatus.selected(recovery: remoteRecovery, loadFailure: loadFailure,
+                                           confirmed: confirmedOrigin == remote, network: routeAvailable(to: remote))
+    }
+
+    @ViewBuilder
+    private var localDirectoryRow: some View {
+        let versions = recordedVersions
+        let remote = ownAddressSession
+        let localVersion = if let origin = remote ?? (endpoint?.origin.scheme == "http" ? endpoint?.origin : nil) {
+            versions[origin.absoluteString]
+        } else {
+            WorkspaceVersionObservation.lastLocal(in: versions)
+        }
+        let state = thisMacRowState
+        let row = WorkspaceDirectoryRow(name: Self.machineName ?? "This Mac", state: state,
+            version: localBackend?.version ?? localVersion?.version,
+            versionNote: localBackend == nil ? localVersion.map(WorkspaceVersionLabel.note) : nil,
+            cloud: syncWorkspaceSignIn && !publishedWorkspaceOrigin.isEmpty,
+            localBackend: remote == nil, thisMac: Self.machineName != nil, removable: false, busy: connecting, open: {
+                endConnectionAttempt(supersedeShortcut: true)
+                if state == .connected {
+                    choosingWorkspace = false
+                    showConnection = false
+                } else {
+                    Task { await startLocal() }
+                }
+            }, perform: { action in
+                switch action {
+                case .pause, .resume: if remote == nil { localRecoveryControl?.toggle() } else { toggleRecovery() }
+                case .disconnect, .remove: disconnect()
+                }
+            })
+        row.contextMenu { row.menuItems }
+    }
+    #endif
+
+    private func isRemovable(_ item: RecentWorkspace) -> Bool {
+        #if os(macOS)
+        WorkspaceRemoval.removable(address: item.address, publishedOrigin: publishedWorkspaceOrigin,
+                                   syncOn: syncWorkspaceSignIn)
+        #else
+        true
+        #endif
+    }
+
+    private func directoryEntries(_ rows: [RecentWorkspace], taken: String? = nil,
+                                  now: Date? = nil) -> [WorkspaceDirectoryEntry] {
+        WorkspaceDirectoryEntry.list(rows, ledger: directoryLedger, network: directoryHasNetwork,
+            recorded: recordedVersions, taken: taken, now: now ?? directoryClock,
+            needsSignIn: { item, url in needsSignIn.contains(url) && !hasFreshCloudSignIn(item) },
+            session: { url in
+                if connectingOrigin == url { return .connecting }
+                guard endpoint?.origin == url else { return nil }
+                return WorkspaceRowStatus.selected(recovery: remoteRecovery, loadFailure: loadFailure,
+                                                   confirmed: confirmedOrigin == url, network: routeAvailable(to: url))
+            })
+    }
+
+    @ViewBuilder
+    private func remoteDirectoryRow(_ entry: WorkspaceDirectoryEntry) -> some View {
+        let item = entry.workspace
+        if let target = Endpoint(item.address) {
+            let url = target.origin
+            let state = entry.state
+            let row = WorkspaceDirectoryRow(name: item.name, state: state,
+                version: entry.version, versionNote: entry.versionNote,
+                cloud: item.source == .iCloud, address: entry.address, removable: isRemovable(item),
+                busy: connecting,
+                open: { openDirectoryRow(item, origin: url, state: state) },
+                perform: { action in
+                    switch action {
+                    case .disconnect: disconnect()
+                    case .pause, .resume: toggleRecovery()
+                    case .remove: removalCandidate = item
+                    }
+                })
+            row.contextMenu {
+                row.menuItems
+                #if os(iOS)
+                if state == .connected {
+                    if let link = target.shareURL {
+                        ShareLink(item: link) { Label("Share Workspace Link", systemImage: "square.and.arrow.up") }
+                    }
+                    Button("Connection Help", systemImage: "questionmark.circle") {
+                        helpAfterConnection = true
+                        showConnection = false
+                    }
+                }
+                #endif
+            }
+        }
+    }
+
+    /// A tap always tries now: the workspace you are in starts over, a blocked one asks for what it needs, any other
+    /// opens in the connect sheet, reachable or not.
+    private func openDirectoryRow(_ item: RecentWorkspace, origin url: URL, state: WorkspaceRowState) {
+        switch state {
+        case .connected:
+            endConnectionAttempt(supersedeShortcut: true)
+            choosingWorkspace = false
+            showConnection = false
+        case .reconnecting, .paused, .waitingForNetwork:
+            // A tap always starts over: no remembered failure, backoff or pause survives it.
+            recoveryRestart.reset()
+            restartRemoteWorkspace(returning: true)
+        case .connecting:
+            return
+        case .checkAddress:
+            showWorkspaceEntry(.add)
+        case .onlineSignIn where !hasFreshCloudSignIn(item):
+            showWorkspaceEntry(.signIn(url))
+        default:
+            directoryLedger.forget(url)
+            openInConnectSheet(item)
         }
     }
 
@@ -2582,14 +3237,6 @@ struct ConnectionView: View {
     private func hasFreshCloudSignIn(_ item: RecentWorkspace) -> Bool {
         guard let origin = URL(string: item.address), !cloudDirectoryUnavailable, let cloud = availableCloudWorkspaces.first(where: { $0.address == item.address }) else { return false }
         return !needsSignIn.contains(origin) || attemptedCloudSignIns[item.address] != cloud.lastUsed
-    }
-
-    /// Live reachability and the problem only; the row's icon already says where the workspace came from.
-    private func directoryDetail(_ item: RecentWorkspace, origin: URL) -> String {
-        if connectingOrigin == origin { return "Connecting…" }
-        return WorkspaceRowStatus.text(network: directoryHasNetwork, fresh: directoryLedger.fresh(origin, now: directoryClock),
-                                       probing: directoryLedger.probing.contains(origin),
-                                       needsSignIn: needsSignIn.contains(origin) && !hasFreshCloudSignIn(item))
     }
 
     private var connectSheet: some View {
@@ -2677,10 +3324,10 @@ struct ConnectionView: View {
                                                remoteAddress: nil, clientAddress: nil)
         }
         let connection = origin.flatMap { origin -> (state: InformationRow.State, label: String)? in
-            if directoryHasNetwork == false { return (.failed, "No network on this device") }
+            if directoryHasNetwork == false { return (.failed, WorkspaceRowState.noNetwork.text) }
             guard let fresh = directoryLedger.fresh(origin, now: directoryClock) else { return nil }
             if directoryLedger.isReachable(origin, now: directoryClock) { return (.ok, "Online") }
-            return (.failed, WorkspaceRowStatus.text(network: directoryHasNetwork, fresh: fresh, probing: false, needsSignIn: false))
+            return (.failed, WorkspaceRowStatus.text(network: directoryHasNetwork, fresh: fresh, needsSignIn: false))
         }
         let source = origin.flatMap { origin -> String? in
             if origin.scheme == "http" { return "This Mac" }
@@ -2799,6 +3446,8 @@ struct ConnectionView: View {
     private func connect(_ input: String, remember: Bool = true, checkHost: Bool = true,
                          fallBackToWorkspace: Bool = false, source: RecentWorkspace.Source? = nil,
                          initialStartup: Bool = false) async {
+        // A removal still clearing storage must not erase the sign-in this attempt is about to store.
+        await siteDataRemoval?.value
         guard !connecting else { return }
         #if os(macOS)
         service.pauseRecovery()
@@ -2837,8 +3486,8 @@ struct ConnectionView: View {
             guard connectionAttempt == attempt, !Task.isCancelled else { return }
             directoryLedger.record(probe, for: target.origin, at: .now)
             directoryClock = .now
-            if let title = probe.issue?.title {
-                error = title
+            if let failure = probe.issue?.failureText(at: target.origin) {
+                error = failure
                 if workspaceEntry == nil && endpoint != nil && loadFailure != .signIn && !choosingWorkspace { showConnection = true }
                 return
             }
@@ -2987,7 +3636,7 @@ struct ConnectionView: View {
                     error = "\(name) needs sign-in. Paste a fresh sign-in link from that host."
                 }
             } else {
-                error = "\(name): \(issue.detail)"
+                error = "\(name): \(issue.detail(at: candidate.page.endpoint.origin))"
             }
             return
         }
@@ -3135,7 +3784,7 @@ struct ConnectionView: View {
                 }
                 remoteRecovery = lost
                 connectionIssue = lost.issue
-                if lost.issue.revokesAccess {
+                if lost.issue.blocksSession {
                     confirmedOrigin = nil
                     if lost.issue == .signIn { needsSignIn.insert(watch.origin) }
                 }
@@ -3144,8 +3793,20 @@ struct ConnectionView: View {
     }
 
     private func toggleRecovery() {
-        guard remoteRecovery?.issue.canReconnectAutomatically == true else { return }
-        remoteRecovery?.togglePause()
+        let confirmed = endpoint.map { confirmedOrigin == $0.origin } ?? false
+        switch WorkspaceRecoveryToggle.step(recovery: remoteRecovery, loadFailure: loadFailure, confirmed: confirmed) {
+        case .none: return
+        case .startPaused:
+            // A first load that failed has no recovery yet: pausing it starts one, paused.
+            if let loadFailure { remoteRecovery = WorkspaceRemoteRecovery(issue: loadFailure) }
+            remoteRecovery?.togglePause()
+        case .pause, .resume:
+            remoteRecovery?.togglePause()
+        case .reload:
+            // Never confirmed: no verified page to watch, so load it again.
+            remoteRecovery = nil
+            retryWorkspace()
+        }
         monitorGeneration &+= 1
     }
 
@@ -3173,7 +3834,8 @@ struct ConnectionView: View {
             #endif
             let recovered = connectionIssue != nil && issue == nil
             connectionIssue = issue
-            if recovered && (loadFailure?.canReconnectAutomatically == true || loadingWorkspace) { retryWorkspace() }
+            if recovered && remoteRecovery?.paused != true &&
+                (loadFailure?.canReconnectAutomatically == true || loadingWorkspace) { retryWorkspace() }
             let delay = issue == nil ? 12 : retryDelay
             retryDelay = issue == nil ? 2 : min(retryDelay * 2, 12)
             do { try await Task.sleep(for: .seconds(delay)) } catch { return }
@@ -3193,11 +3855,6 @@ struct ConnectionView: View {
         } else {
             syncStatus = "Couldn’t remove the synced sign-in."
         }
-    }
-
-    private static func revokeIssued(token: String, address: String) async {
-        guard token.hasPrefix("hzd_"), let remote = Endpoint(address + "/#token=" + token) else { return }
-        await remote.revokeDeviceToken()
     }
 
     /// The token for the iCloud item: a named device token, minted once and renewed after 14 days or a refusal.
@@ -3222,9 +3879,10 @@ struct ConnectionView: View {
         guard offersCloudSignIn, syncWorkspaceSignIn, let endpoint = service.publishingSession, endpoint.origin.scheme == "http", endpoint.token != nil else { return }
         while !Task.isCancelled, syncWorkspaceSignIn, service.publishingSession == endpoint {
             do {
-                let target = try await endpoint.sharedSignInOrigin()
+                let sharing = try await endpoint.sharedSignIn()
                 guard !Task.isCancelled, syncWorkspaceSignIn, service.publishingSession == endpoint else { return }
-                if let target {
+                switch sharing {
+                case .ready(let target):
                     let address = target.origin.absoluteString
                     if publishedWorkspaceOrigin != address { removePublishedSignIn() }
                     let item = RecentWorkspace(address: address, hostName: Host.current().localizedName, lastUsed: .now, source: .iCloud)
@@ -3240,10 +3898,14 @@ struct ConnectionView: View {
                     } else {
                         syncStatus = "iCloud Keychain couldn’t save the sign-in."
                     }
-                } else {
+                case .off:
                     removePublishedSignIn()
-                    syncStatus = "Enable private Tailscale sharing first."
+                    if publishedWorkspaceOrigin.isEmpty { syncStatus = "Enable private Tailscale sharing first." }
+                case .notReady:
+                    syncStatus = publishedWorkspaceOrigin.isEmpty ? "Enable private Tailscale sharing first."
+                        : "Private sharing isn’t ready. The synced sign-in is kept."
                 }
+                CloudLoginItem.apply(syncEnabled: true, published: !publishedWorkspaceOrigin.isEmpty)
             } catch {
                 guard !Task.isCancelled else { return }
                 syncStatus = "Checking private sharing…"
@@ -3326,7 +3988,7 @@ struct ConnectionView: View {
             return await stageWorkspace(selection)
         } catch {
             guard connectionAttempt == attempt, !Task.isCancelled else { return nil }
-            self.error = (error as? ConnectionError)?.errorDescription ?? ConnectionError.startup.errorDescription
+            self.error = (error as? LocalizedError)?.errorDescription ?? ConnectionError.startup.errorDescription
             return false
         }
     }
@@ -3353,7 +4015,7 @@ private struct NativePromptSheet: View {
                 if composer.scope == nil {
                     ContentUnavailableView("Open a workspace first", systemImage: "link",
                                            description: Text(composer.message ?? "Connect to your workspace to choose a Heinzel."))
-                    Button("Open Workspace", action: openWorkspace).buttonStyle(.borderedProminent)
+                    Button("Open Workspace", action: openWorkspace).prominentButtonStyle()
                 } else {
                     recipient
                     if !composer.catalogAvailable {
@@ -3395,7 +4057,7 @@ private struct NativePromptSheet: View {
                     if composer.accepted {
                         if let request = composer.pending {
                             Button("Open Chat", systemImage: "bubble.left.and.bubble.right") { openChat(request) }
-                                .buttonStyle(.borderedProminent).controlSize(.large)
+                                .prominentButtonStyle().controlSize(.large)
                         }
                         Button("Write Another Prompt") { composer.newPrompt(); editing = true }
                             .buttonStyle(.bordered)
@@ -3411,7 +4073,7 @@ private struct NativePromptSheet: View {
                             }
                             .frame(maxWidth: .infinity, minHeight: 30)
                         }
-                        .buttonStyle(.borderedProminent).controlSize(.large)
+                        .prominentButtonStyle().controlSize(.large)
                         .disabled(!composer.canSend)
                         .accessibilityIdentifier("nativePromptSend")
                         .keyboardShortcut(.return, modifiers: .command)
@@ -3892,11 +4554,11 @@ private struct ConnectionHelp: View {
                     .fixedSize(horizontal: false, vertical: true)
                 if origin == nil {
                     Button("Enter Workspace Link") { dismiss() }
-                        .buttonStyle(.borderedProminent)
+                        .prominentButtonStyle()
                         .controlSize(.large)
                 } else if workspace.status == .passed {
                     Button(activeWorkspace == nil ? "Back to Connect" : "Back to Workspace") { dismiss() }
-                        .buttonStyle(.borderedProminent)
+                        .prominentButtonStyle()
                         .controlSize(.large)
                 }
             }
@@ -4224,3 +4886,30 @@ private struct ConnectionHelp: View {
         return Result(.passed, "Reachable")
     }
 }
+
+#if os(macOS)
+// The delegate's menu bar hooks live here: the probes compile `LocalService.swift` and the menu bar files on their own.
+extension LocalService {
+    /// The Dock menu: the icon's verb and Settings, above the Dock's own items. The Dock icon is there whenever the
+    /// menu bar icon is hidden, so this route back never disappears with the icon.
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        let menu = MenuBarContextMenu.shared
+        menu.iconShown = { MenuBarVisibility.shown }
+        menu.dockPerform = { MenuBarContextMenu.dockAction($0) }
+        return menu.dockMenu()
+    }
+
+    /// Started from Finder or Spotlight with the icon hidden: Settings opens once with the icon's row marked.
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            MenuBarVisibility.remindIfDue(loginLaunch: MacLoginLaunch.isLoginItem)
+        }
+    }
+
+    /// A click on the Dock icon while the app runs: SwiftUI reopens the window as before; the reminder is due once.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        MenuBarVisibility.remindIfDue(loginLaunch: false)
+        return true
+    }
+}
+#endif

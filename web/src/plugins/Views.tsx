@@ -10,6 +10,7 @@ import { type Effect, useEffectRunner } from "@/components/Contributions";
 import { PaneAction, PaneActions, PaneTitle } from "@/components/PaneActions";
 import { SettingsShortcut } from "@/components/SettingsShortcut";
 import { Button } from "@/components/ui/button";
+import { t } from "@/i18n";
 import { openLink } from "@/lib/openLink";
 import { confirmOperation, LONG_FORM_VALUE } from "@/lib/operationRun";
 import { NotFound } from "@/pages/Profile";
@@ -181,7 +182,8 @@ export function InstalledView({
   });
   const Component = component.data;
   if (entry.problem || component.error || data.error) return <p role="status">{entry.problem ?? entry.fallback}</p>;
-  if (!Component) return <p role="status">{entry.fallback}</p>;
+  // The fallback says the view cannot be shown, so it is not said while the view is still loading.
+  if (!Component) return <p role="status">{t("state.loading")}</p>;
   return (
     <ViewBoundary key={entry.bundle} fallback={entry.fallback}>
       {(entry.styles ?? []).map((href) => (

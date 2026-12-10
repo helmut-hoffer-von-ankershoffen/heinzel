@@ -43,6 +43,7 @@ from heinzel.modules.system._service import RELEASE_TIMEOUT
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
 from heinzel.modules.system.updater._plugin_releases import PinnedPlugins
 from heinzel.modules.system.updater._update_rules import (
+    DAEMON_RESTART_SECONDS,
     DESKTOP_SECONDS,
     ORIGINALS,
     Before,
@@ -87,7 +88,9 @@ class UpdateCore:
         need: PythonNeed | None = None,
         daemon: DaemonAttestation | None = None,
         running: Callable[[], bool] | None = None,
+        probe: Callable[[str], str | None] | None = None,
         found: Callable[[], DesktopApp | None] | None = None,
+        daemon_restart: Callable[[], tuple[int, str]] | None = None,
     ) -> None:
         """Create the service with an optional trusted lifecycle boundary and the heads it refreshes afterwards.
 
@@ -96,15 +99,20 @@ class UpdateCore:
         plugins that follow the index (both from the system module's `PluginReleases`); `desktop` runs the new hz's
         `hz app install` (`restart=True`: `--restart`) and returns its exit code and output; `daemon` reads the version
         the daemon runs, `running` whether the desktop app is open and `found` which app sits in Applications (with
-        `home`, only that home's Applications folder is looked at). Tests replace all of them.
+        `home`, only that home's Applications folder is looked at). `probe` says why a plugin's git repository can't be
+        read (`_unreadable`); without one, none is asked. Tests replace all of them.
+        `daemon_restart` runs the new hz's `hz system daemon restart`, which loads an installed daemon the service
+        manager does not run, and returns its exit code and output.
         `need` keeps what the last update found about a release that needs a newer Python, for the doctor.
         The world comes in through ports (`heinzel.ports`): `clocks` for time (or the single `clock` and `sleep`
         callables, which win), `runner` for the programs it starts, `state` for the state folder.
         """
         self._pinned_plugins = pinned
+        self._probe = probe
         self._need = need
         self._newer_plugins = newer
         self._desktop = desktop or self._app_install
+        self._daemon_restart = daemon_restart or self._new_daemon_restart
         self._daemon = daemon
         self._running = running or self._app_open
         self._found = found or self._found_app
@@ -396,6 +404,16 @@ class UpdateCore:
         result = self._runner.run(
             [sys.executable, *flags, "-m", "heinzel", "app", "install", *(["--restart"] if restart else [])],
             timeout=DESKTOP_SECONDS,
+            env=subprocess_environment() | {"HZ_UPDATE_CHECK": "false"},
+        )
+        return result.returncode, result.stderr.strip() or result.stdout.strip()
+
+    def _new_daemon_restart(self) -> tuple[int, str]:
+        """Run `hz system daemon restart` in a fresh interpreter, the new hz; its exit code and what it printed."""
+        flags = ["-I", "-B"] if sys.dont_write_bytecode else ["-I"]
+        result = self._runner.run(
+            [sys.executable, *flags, "-m", "heinzel", "system", "daemon", "restart"],
+            timeout=DAEMON_RESTART_SECONDS,
             env=subprocess_environment() | {"HZ_UPDATE_CHECK": "false"},
         )
         return result.returncode, result.stderr.strip() or result.stdout.strip()

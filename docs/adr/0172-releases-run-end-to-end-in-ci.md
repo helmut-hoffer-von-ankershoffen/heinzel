@@ -49,7 +49,9 @@ Chosen option: **CI chain with bounded self-healing and policy-approved signing*
    signing admission bind) or, once main moved on, by a recovery release commit that takes the `replace` path. A
    dispatch input that publishes an old tag from main's tip is not offered: it would need the producer, PyPI and
    installer provenance checks to accept a caller commit other than the tagged one.
-2. **Candidate rerun** (`release-rerun.yml`, `scripts/release_rerun.py`). When the release PR's CI run fails on
+2. **Candidate rerun** (`release-rerun.yml`, `scripts/release_rerun.py`). An infrastructure failure
+   (no hosted runner took the job, or only a set up, checkout or artifact step failed) is rerun on any branch, on
+   attempts 1 and 2, and GitHub reads answered with a server error are tried again. When the release PR's CI run fails on
    attempt 1, CI reruns its failed jobs once, only when every failed job (the `CI OK` aggregate aside) matches an
    in-date entry of `.github/known-flakes.toml` by job name and log signature, and every failing test node id in the
    log's pytest summary is listed in the entry's `tests` (bead id, `added`, `until` at most 7 days later, as sm's
@@ -79,6 +81,7 @@ Chosen option: **CI chain with bounded self-healing and policy-approved signing*
    archive` check, upload, processing wait (30 minutes), internal-group assignment, What to Test from the release
    notes; an existing build of the version is confirmed, never uploaded twice, so a dispatch again resumes. No `needs`
    edge leads from it to the verdict: Apple never delays or withholds an accepted release.
+   A failed tail dispatches a fresh run of itself, up to 3 runs per version; a rerun of failed jobs cannot count.
 5. **Signing approval by policy.** `macos-developer-id` and `app-store-connect` have no required reviewer; their
    deployment policy admits only the protected `main` branch. Before secrets are used, each signing job runs
    `scripts/release_signing_policy.py`: core repository, protected `refs/heads/main`, caller

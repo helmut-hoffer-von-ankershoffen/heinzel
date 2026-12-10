@@ -32,12 +32,14 @@ pytestmark = pytest.mark.unit
 
 REPO = Path(__file__).resolve().parents[2]
 TEST_MATRIX_TIMEOUT = (
-    "${{ (matrix.levels == 'integration' || (contains(matrix.os, 'macos') && matrix.levels == 'unit')) && 15 || 10 }}"
+    "${{ contains(matrix.os, 'macos') && matrix.levels == 'integration' && 17 || "
+    "(matrix.levels == 'integration' || (contains(matrix.os, 'macos') && matrix.levels == 'unit')) && 15 || 10 }}"
 )
 
 
 def test_installed_browser_service_journey_keeps_cold_starts_out_of_browser_shards():
-    recipe = "show-browser-allocation:\n\t@printf '%s\\n' '$(E2E_WEB)' '$(E2E_WEB_1)' '$(E2E_WEB_2)' '$(E2E_WEB_3)'"
+    lanes = "'$(E2E_WEB)' '$(E2E_WEB_1)' '$(E2E_WEB_2)' '$(E2E_WEB_3)' '$(E2E_WEB_4)'"
+    recipe = f"show-browser-allocation:\n\t@printf '%s\\n' {lanes}"
     result = subprocess.run(
         ["make", "--no-print-directory", "-f", "Makefile", "-f", "-", "show-browser-allocation"],
         cwd=REPO,
@@ -47,17 +49,25 @@ def test_installed_browser_service_journey_keeps_cold_starts_out_of_browser_shar
         text=True,
         timeout=scaled(30),
     )
-    browser, first, second, third = [set(line.split()) for line in result.stdout.splitlines()]
+    browser, first, second, third, fourth = [set(line.split()) for line in result.stdout.splitlines()]
     journey = "tests/e2e/ui_service_browser_test.py"
     assert journey not in browser
-    assert journey not in first | second | third
+    assert journey not in first | second | third | fourth
     assert "tests/e2e/ui_service_test.py" not in browser
-    assert first.isdisjoint(second | third)
-    assert second.isdisjoint(third)
-    assert first | second | third == browser
-    assert first == {"tests/e2e/web_ui_test.py"}
-    assert third == {"tests/e2e/scheduled_connected_test.py"}
-    assert second == browser - first - third
+    assert first.isdisjoint(second | third | fourth)
+    assert second.isdisjoint(third | fourth)
+    assert third.isdisjoint(fourth)
+    assert first | second | third | fourth == browser
+    assert first == {
+        "tests/e2e/web_ui_test.py",
+        "tests/e2e/scheduled_notification_review_test.py",
+        "tests/e2e/calendar_event_detail_test.py",
+        "tests/e2e/widget_detail_test.py",
+        "tests/e2e/activity_share_test.py",
+    }
+    assert third == {"tests/e2e/generic_agent_chat_test.py"}
+    assert "tests/e2e/scheduled_connected_test.py" in fourth  # measured macOS split: tests/unit/ci_e2e_lanes_test.py
+    assert second == browser - first - third - fourth
 
 
 _SANDBOX_SCRIPT = REPO / "desktop" / "ci" / "restore_linux_sandbox.py"
@@ -162,10 +172,11 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         ),
         "newest() {": "waits for Release tag and Publish, dispatching the tag only if the merge did not",
         'id="$(gh api --method POST': "starts the exact tail on main and uses the run ID returned by its dispatch",
-        'tag="$(gh api': "reads the newest accepted release for the dry run's tail checks",
+        'picked="$(uv run': "reads the newest accepted release for the dry run's tail checks",
     },
     "release-tail.yml": {
         '[[ "$VERSION" =~': "refuses a tail off main, of no X.Y.Z, or of a release that is not published",
+        'runs="$(gh run list': "dispatches a failed tail again, up to three runs a version",
         'if curl -fsS -o /dev/null "https://pypi.org': "dispatches PyPI on the tag unless the version is there",
         'if gh release view "app-v': "dispatches the standard app composition unless it exists",
         "uv run --no-project --frozen --no-build --python 3.15 python scripts/release_chain.py": (
@@ -193,7 +204,7 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
     "release-rerun.yml": {
         "python3 -I scripts/release_control.py": "the release hold gate",
         "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_rerun.py": (
-            "reruns a release candidate's failed jobs once, only when every failure is a KNOWN flake"
+            "reruns infrastructure failures, and a release candidate's KNOWN flakes once"
         ),
     },
     "release-freeze.yml": {
@@ -393,12 +404,12 @@ def test_core_lint_does_not_export_an_empty_github_token_to_zizmor():
 
 
 def test_browser_journey_runs_under_xvfb_on_the_candidate_lane_without_blocking_for_one_release():
-    """ADR 0162's in-frame press proof on a hosted Ubuntu runner: no Docker, no SYS_ADMIN, candidates only."""
+    """ADR 0162's in-frame press proof on a hosted Ubuntu runner: no Docker, no SYS_ADMIN, the full matrix only."""
     jobs = yaml.safe_load((REPO / ".github/workflows/ci.yml").read_text())["jobs"]
     job = jobs["browser-journey"]
     assert job["permissions"] == {"contents": "read"}
     assert job["runs-on"] == "ubuntu-24.04"
-    assert "needs.changes.outputs.full_release == 'true'" in job["if"]
+    assert "needs.changes.outputs.full_matrix == 'true'" in job["if"]  # candidates and integration PRs (L10)
     assert "browser-journey" not in jobs["ci-ok"]["needs"]  # non-blocking for one release, then required
     assert "continue-on-error" not in job
     runs = [step["run"] for step in job["steps"] if "run" in step]
@@ -1728,6 +1739,16 @@ def test_plugin_ci_has_no_core_only_jobs_and_every_need_exists():
     assert '"os":"macos-latest","python":"3.15"' in jobs["test"]["strategy"]["matrix"]["include"]
 
 
+def _macos_cells(python: str = "3.15") -> list[dict]:
+    """Unit, and integration in two cells of two sessions each."""
+    base = {"os": "macos-latest", "python": python}
+    return [
+        base | {"levels": "unit"},
+        base | {"levels": "integration", "shard": "1", "sessions": "1 2"},
+        base | {"levels": "integration", "shard": "2", "sessions": "3 4"},
+    ]
+
+
 def _macos_include(
     matrix: dict, event: str, *, full_ci: bool = True, lane: str = "", upgrade: bool = True
 ) -> list[dict]:
@@ -1795,8 +1816,8 @@ def test_candidate_and_linux_matrices_fit_without_parallel_throttling():
     assert matrix["os"] == ["ubuntu-24.04"]
     assert matrix["levels"] == ["unit", "integration"]
     macos = _macos_include(matrix, "pull_request", full_ci=True, lane="all")
-    assert macos == [{"os": "macos-latest", "python": "3.15", "levels": level} for level in ("unit", "integration")]
-    assert e2e["strategy"]["matrix"]["suite"] == ["cli", "supervised", "web-1", "web-2", "web-3"]
+    assert macos == _macos_cells()
+    assert e2e["strategy"]["matrix"]["suite"] == ["cli", "supervised", "web-1", "web-2", "web-3", "web-4"]
     assert '\'["ubuntu-24.04","macos-latest"]\'' in e2e["strategy"]["matrix"]["os"]
     for event, ref, lane in (("pull_request", "refs/pull/1/merge", "all"), ("push", "refs/heads/main", "linux")):
         assert _matrix_parallel_limit(test, event, ref, lane) >= 4
@@ -1817,7 +1838,7 @@ def test_matrix_caps_keep_every_workload_and_failure_required():
         assert "concurrency" not in job
         assert name in jobs["ci-ok"]["needs"]
     assert jobs["test"]["timeout-minutes"] == TEST_MATRIX_TIMEOUT
-    assert jobs["e2e"]["timeout-minutes"] == 15
+    assert jobs["e2e"]["timeout-minutes"] == "${{ contains(matrix.os, 'macos') && 18 || 15 }}"
     assert any(step.get("run") == "make test-parallel" for step in jobs["test"]["steps"])
     assert any(step.get("run") == "make test-e2e SUITE=${{ matrix.suite }}" for step in jobs["e2e"]["steps"])
 
@@ -1838,11 +1859,7 @@ def test_matrix_caps_keep_every_workload_and_failure_required():
 def test_macos_cells_shard_by_level_and_ci_ok_waits_for_changes(event, full_ci, pythons):
     jobs = _ci_jobs()
     cells = _macos_include(jobs["test"]["strategy"]["matrix"], event, full_ci=full_ci)
-    assert cells == [
-        {"os": "macos-latest", "python": python, "levels": level}
-        for python in pythons
-        for level in ("unit", "integration")
-    ]
+    assert cells == [cell for python in pythons for cell in _macos_cells(python)]
     recipe = (REPO / "Makefile").read_text(encoding="utf-8").split("\ntest-parallel:", 1)[1].split("\n\n", 1)[0]
     assert "-m '($(TEST_LEVELS)) and not perf'" in recipe
     assert "--session-timeout=420" in recipe  # integration shards retained their existing cap
@@ -1926,11 +1943,12 @@ def test_e2e_prepares_core_build_before_suite_and_removes_owned_temp(tmp_path, f
         [first] = [line for line in lines if line.startswith("suite:e2e-readme=")]
         [second] = [line for line in lines if line.startswith("suite:e2e=")]
         node = "tests/e2e/docs_test.py::test_readme_instructions"
-        assert first.endswith(f"-x {node}")
-        assert second.endswith(f"-x --deselect={node}")
+        assert first.endswith(f"--maxfail=25 {node}")
+        assert second.endswith(f"--maxfail=25 --deselect={node}")
         workers = "-n 2" if sys.platform == "darwin" else "-n 3"  # macOS runs fewer workers on its 3 vCPUs
         assert first.count(workers) == second.count(workers) == 1
-        assert first.count("--session-timeout=600") == second.count("--session-timeout=600") == 1
+        budget = "--session-timeout=" + ("750" if sys.platform == "darwin" else "600")  # ci_macos_budget_test
+        assert first.count(budget) == second.count(budget) == 1
     generated = _template_sync_module().makefile()
     assert "e2e-prepare" not in generated
     assert generated == (REPO / "template/Makefile").read_text(encoding="utf-8")
@@ -2002,12 +2020,27 @@ def ci_contexts_paths(tmp_path_factory):
 
 @pytest.fixture(scope="module")
 def ci_selection(tmp_path_factory, ci_contexts_paths):
-    """Run the real selector once per distinct selector input in each worker."""
+    """Run the real selector once per distinct selector input in this session, shared by the xdist workers.
+
+    The workers of one session share their base directory's parent; a run alone keeps the answers in its own base.
+    Each answer is written whole (a rename), so a worker reads a complete one or runs the selector itself.
+    """
+    base = tmp_path_factory.getbasetemp()
+    shared = (base.parent if os.environ.get("PYTEST_XDIST_WORKER") else base) / "ci-selection-answers"
+    shared.mkdir(exist_ok=True)
 
     @cache
     def select(event: str, changed: str, *, release: bool) -> frozenset[str]:
+        key = hashlib.sha256(json.dumps([event, changed, release]).encode()).hexdigest()
+        answer = shared / key
+        if answer.is_file():
+            return frozenset(json.loads(answer.read_text(encoding="utf-8")))
         directory = tmp_path_factory.mktemp("ci-selection")
-        return frozenset(_changes_outputs(directory, ci_contexts_paths, event, changed, release=release))
+        found = _changes_outputs(directory, ci_contexts_paths, event, changed, release=release)
+        partial = directory / "answer.json"
+        partial.write_text(json.dumps(sorted(found)), encoding="utf-8")
+        partial.replace(answer)
+        return frozenset(found)
 
     return select
 
@@ -2040,7 +2073,14 @@ def _make_ci_paths(tmp_path_factory, *, with_contexts):
 
 
 def _changes_outputs(  # noqa: PLR0913 - independent changed-path, event and release-selection fixture inputs
-    tmp_path, ci_paths, event: str, changed: str | list[str], git_exit: int = 0, *, release: bool = False
+    tmp_path,
+    ci_paths,
+    event: str,
+    changed: str | list[str],
+    git_exit: int = 0,
+    *,
+    release: bool = False,
+    integration: bool = False,
 ) -> set[str]:
     script, directory = ci_paths
     output = tmp_path / "output"
@@ -2054,6 +2094,7 @@ def _changes_outputs(  # noqa: PLR0913 - independent changed-path, event and rel
             "EVENT": event,
             "FULL_RELEASE": str(release).lower(),
             "RELEASE_FULL": str(release).lower(),
+            "FULL_MATRIX": str(release or integration).lower(),
             "BASE": "a" * 40,
             "GITHUB_OUTPUT": str(output),
             "CHANGED_PATHS_FILE": str(listing),
@@ -2200,9 +2241,9 @@ def test_the_test_matrix_keeps_the_whole_output_of_a_failure():
 @pytest.mark.parametrize(
     ("host", "level", "sessions", "step_timeout"),
     [
-        ("Darwin", "unit", ["600"], "660"),
+        ("Darwin", "unit", ["660"], "720"),
         ("Darwin", "integration", ["420", "420"], None),
-        ("Linux", "unit", ["420", "420"], "420"),
+        ("Linux", "unit", ["420"], "420"),
         ("Linux", "integration", ["420", "420"], "420"),
     ],
 )
@@ -2309,6 +2350,30 @@ def test_macos_specific_tests_are_a_required_serial_job_on_macos():
     assert "-m macos_specific" in recipe
     assert " -n " not in recipe  # serial: no worker contention for the machine-wide notifier tests
     assert any(step.get("run") == "make test-macos-specific" for step in job["steps"])
+
+
+def test_macos_specific_tests_build_the_debug_mac_app_before_the_timed_session():
+    """The navigation probe's Debug app build (55-205s) inside the 420s session pushed the job over its cap."""
+    job = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))["jobs"][
+        "macos-specific"
+    ]
+    runs = [step.get("run", "") for step in job["steps"]]
+    prepare = next(i for i, run in enumerate(runs) if run.startswith("make apple-integration-prepare"))
+    tests = runs.index("make test-macos-specific")
+    assert prepare < tests
+    folder = job["steps"][prepare]["env"]["APPLE_DEBUG_BUILD"]
+    assert job["steps"][tests]["env"]["HZ_TEST_APPLE_DEBUG_BUILD"] == folder
+
+
+def test_macos_specific_job_cap_leaves_room_for_setup_before_the_timed_session():
+    """A 10-minute cap cancelled the job with no test failing: setup took 276s on a slow runner (run 48022076842,
+    attempt 1) and the session may use 420s. The cap must hold the session and five minutes of setup."""
+    job = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))["jobs"][
+        "macos-specific"
+    ]
+    recipe = (REPO / "Makefile").read_text(encoding="utf-8").split("\ntest-macos-specific:", 1)[1].split("\n\n", 1)[0]
+    session = int(re.search(r"--session-timeout=(\d+)", recipe)[1])
+    assert job["timeout-minutes"] * 60 >= session + 300
 
 
 @pytest.mark.parametrize(
@@ -2431,6 +2496,7 @@ def test_scheduled_jobs_keep_maintenance_separate_from_full_and_focused_tests():
             (
                 "needs.changes.outputs.full_ci == 'true'",
                 "needs.changes.outputs.full_release == 'true'",
+                "needs.changes.outputs.full_matrix == 'true'",
                 "${{ !cancelled() && needs.changes.outputs.full_ci == 'true'",
                 "github.event_name == 'pull_request'",
                 "failure() && github.event_name == 'pull_request'",
@@ -2503,7 +2569,7 @@ def _oses(value: str | list[str], event: str, *, macos_full: bool = False, relea
     match = re.fullmatch(
         r"\$\{\{ fromJSON\(github\.event_name == 'pull_request' && "
         r"(?P<native>needs\.changes\.outputs\.macos_full != 'true' && )?"
-        r"(?P<release>needs\.changes\.outputs\.full_release != 'true' && )?'(?P<pr>.*)' "
+        r"(?P<release>needs\.changes\.outputs\.full_matrix != 'true' && )?'(?P<pr>.*)' "
         r"\|\| '(?P<full>.*)'\) \}\}",
         value,
     )
@@ -2532,7 +2598,7 @@ def test_every_scheduled_macos_job_blocks_ci_ok():
     assert "continue-on-error" not in jobs["ci-ok"]
     for name in ("setup", "e2e", "electron"):  # narrowed by matrix, never by a job-level if; a release PR keeps macOS
         expression = jobs[name]["strategy"]["matrix"]["os"]
-        assert "github.event_name == 'pull_request' && needs.changes.outputs.full_release != 'true'" in expression
+        assert "github.event_name == 'pull_request' && needs.changes.outputs.full_matrix != 'true'" in expression
         assert "macos_full" not in expression
         assert "macos-latest" not in jobs[name]["if"]
     assert "needs.changes.outputs.macos_full" not in jobs["test"]["strategy"]["matrix"]["include"]
@@ -2688,7 +2754,7 @@ def test_sharded_release_acceptance_keeps_one_named_job_receipt_and_verdict_per_
     assert shard["name"].startswith("Acceptance shard (")  # never a name the driver counts as a verdict job
     run = next(step["run"] for step in shard["steps"] if step.get("name") == "Run the acceptance harness")
     assert '--shard "$SHARD"' in run
-    assert "--bridge-quota-wait-seconds 3900" in run
+    assert "--bridge-quota-wait-seconds" not in run
     reduce = jobs["acceptance"]
     assert reduce["name"] == "Acceptance (${{ matrix.os }})"
     assert reduce["needs"] == ["pins", "shard"]
@@ -2721,12 +2787,12 @@ def test_release_candidates_force_the_whole_matrix_for_every_changed_scope(tmp_p
     assert _oses(jobs["test"]["strategy"]["matrix"]["python"], "pull_request", release=True) == [
         "3.15",
     ]
-    assert len(_macos_include(jobs["test"]["strategy"]["matrix"], "pull_request")) == 2
+    assert _macos_include(jobs["test"]["strategy"]["matrix"], "pull_request") == _macos_cells()
     assert _oses(jobs["e2e"]["strategy"]["matrix"]["os"], "pull_request", release=True) == [
         "ubuntu-24.04",
         "macos-latest",
     ]
-    assert jobs["e2e"]["strategy"]["matrix"]["suite"] == ["cli", "supervised", "web-1", "web-2", "web-3"]
+    assert jobs["e2e"]["strategy"]["matrix"]["suite"] == ["cli", "supervised", "web-1", "web-2", "web-3", "web-4"]
     assert "needs.changes.outputs.full_ci == 'true'" in jobs["notifier"]["if"]
     assert "needs.changes.outputs.full_ci == 'true'" in jobs["macos-specific"]["if"]
     assert "needs.changes.outputs.full_ci != 'true'" in jobs["macos-smoke"]["if"]
@@ -3056,6 +3122,7 @@ def _template_test_fixture(
     }
 
 
+@pytest.mark.timeout(15)  # bash subprocesses with their own budget
 def test_template_test_overlaps_after_wheel_and_cleans_starter_when_governed_check_fails(tmp_path):
     environment = _template_test_fixture(tmp_path, make_failure="check")
     result = subprocess.run(
@@ -3257,12 +3324,20 @@ def test_release_prs_keep_diagnostics_and_apple_ci_is_required():
     for name, job in jobs.items():
         if name.startswith("stop-after-"):
             assert "!startsWith(github.head_ref, 'release/')" in job["if"]
-    steps = jobs["macos-specific"]["steps"]
+    steps = jobs["macos-apple"]["steps"]
     assert any(step.get("run") == "make test-apple-ci" for step in steps)
     assert any(step.get("run") == "make build-apple-ci" for step in steps)
-    assert "macos-specific" in jobs["ci-ok"]["needs"]
+    assert any(
+        step.get("run") == "make build-apple-ios-ci" for step in steps
+    )  # TestFlight compiles iOS only after the tag
+    assert {"macos-specific", "macos-apple"} <= set(jobs["ci-ok"]["needs"])
+    # Split for the time cap; the Apple build has its own, narrower selector (contexts.toml [select] apple_paths).
+    assert jobs["macos-apple"]["if"] == jobs["macos-specific"]["if"].replace(
+        "needs.changes.outputs.macos_full == 'true'", "needs.changes.outputs.apple_build == 'true'"
+    )
     recipe = (REPO / "Makefile").read_text()
     assert "CODE_SIGNING_ALLOWED=NO" in recipe
+    assert "-destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO" in recipe
     assert "scripts/check_apple_ci.py reports/apple-ci.xml" in recipe
 
 
@@ -3299,19 +3374,19 @@ def test_the_nightly_selects_and_runs_the_full_macos_matrix_end_to_end(tmp_path,
     outputs = dict(line.split("=", 1) for line in raw)
     outputs["full_ci"] = "true"
     outputs["scheduled_maintenance"] = "true"
-    required = ("setup", "test", "e2e", "notifier", "macos-specific", "electron", "coverage", "template")
+    required = ("setup", "test", "e2e", "notifier", "macos-specific", "macos-apple", "electron", "coverage", "template")
     for name in required:
         assert _evaluate_if(jobs[name]["if"], "schedule", outputs), name
     for name in ("setup", "e2e", "electron"):
         assert "macos-latest" in _oses(jobs[name]["strategy"]["matrix"]["os"], "schedule")
-    assert len(_macos_include(jobs["test"]["strategy"]["matrix"], "schedule")) == 2
+    assert _macos_include(jobs["test"]["strategy"]["matrix"], "schedule") == _macos_cells()
     complete = next(step for step in jobs["ci-ok"]["steps"] if step.get("name", "").startswith("Require the complete"))
     assert "if" not in complete  # the nightly requires the whole direct workload, macOS lanes included
-    for name in ("setup", "test", "e2e", "notifier", "macos-specific", "electron"):
+    for name in ("setup", "test", "e2e", "notifier", "macos-specific", "macos-apple", "electron"):
         assert name in complete["run"]
 
 
-MACOS_JOBS = ("notifier", "macos-specific")
+MACOS_JOBS = ("notifier", "macos-specific", "macos-apple")
 LINUX_ONLY_JOBS = (
     "lint", "audit", "coverage", "perf", "site-tests", "template", "core-wheel", "local-plugin-plan", "consumer-plan",
     "release-candidate-source",
@@ -3376,9 +3451,7 @@ def test_main_lanes_gate_every_platform_job():
     assert jobs["test"]["strategy"]["matrix"]["include"].startswith(
         "${{ fromJSON(needs.changes.outputs.lane == 'linux' && '[]' || "
     )
-    assert _macos_include(jobs["test"]["strategy"]["matrix"], "workflow_dispatch", lane="macos") == [
-        {"os": "macos-latest", "python": "3.15", "levels": level} for level in ("unit", "integration")
-    ]
+    assert _macos_include(jobs["test"]["strategy"]["matrix"], "workflow_dispatch", lane="macos") == _macos_cells()
     assert "lane" not in jobs["build"]["if"]  # the macOS lane builds the wheel with the notifier it just built
     assert "lane" not in jobs["macos-smoke"]["if"]  # pull requests only
 
@@ -3481,6 +3554,7 @@ def _ci_ok_run(run: str, **env: str) -> tuple[int, str]:
         "RESULTS": json.dumps(results),
         "EVENT": "pull_request",
         "FULL_RELEASE": "false",
+        "FULL_MATRIX": "false",
     }
     result = subprocess.run(
         ["bash", "-e", "-c", step["run"]],
@@ -3493,7 +3567,14 @@ def _ci_ok_run(run: str, **env: str) -> tuple[int, str]:
     return result.returncode, result.stdout
 
 
-_OFF = {"NOTIFIER": "false", "ELECTRON": "false", "MACOS_FULL": "false", "CONTRACTS": "false", "PLUGIN_PATHS": "false"}
+_OFF = {
+    "NOTIFIER": "false",
+    "ELECTRON": "false",
+    "MACOS_FULL": "false",
+    "APPLE_BUILD": "false",
+    "CONTRACTS": "false",
+    "PLUGIN_PATHS": "false",
+}
 _PROSE = {**_OFF, "SITE_ONLY": "true", "CORE": "true", "PLUGINS": "False"}
 _PROSE_JOBS = [
     "admission",
@@ -3535,45 +3616,46 @@ def test_a_plugins_only_pull_request_keeps_the_sdk_wheel():
 
 def test_a_release_pull_request_and_main_still_require_everything():
     assert _ci_ok_run(PROSE_RUN, **_PROSE, FULL_RELEASE="true")[0] != 0
+    assert _ci_ok_run(PROSE_RUN, **_PROSE, FULL_MATRIX="true")[0] != 0  # an integration PR (L10)
+    assert _ci_ok_run(PROSE_RUN, **_PROSE, FULL_MATRIX="")[0] != 0  # unset fails closed
     assert _ci_ok_run(PROSE_RUN, **_PROSE, EVENT="push")[0] != 0
 
 
 def test_the_macos_jobs_wait_for_a_native_path_on_ordinary_pull_requests():
     condition = _ci_jobs()["macos-specific"]["if"]
     base = {"full_ci": "true", "core": "true", "site_only": "false", "lane": "all", "surface_only": "false"}
-    assert not _evaluate_if(condition, "pull_request", {**base, "macos_full": "false", "full_release": "false"})
-    assert _evaluate_if(condition, "pull_request", {**base, "macos_full": "true", "full_release": "false"})
-    assert _evaluate_if(condition, "pull_request", {**base, "macos_full": "false", "full_release": "true"})
-    assert _evaluate_if(condition, "push", {**base, "macos_full": "false", "full_release": "false"})
+    assert not _evaluate_if(condition, "pull_request", {**base, "macos_full": "false", "full_matrix": "false"})
+    assert _evaluate_if(condition, "pull_request", {**base, "macos_full": "true", "full_matrix": "false"})
+    assert _evaluate_if(condition, "pull_request", {**base, "macos_full": "false", "full_matrix": "true"})
+    assert _evaluate_if(condition, "push", {**base, "macos_full": "false", "full_matrix": "false"})
+
+
+ORDINARY_PR_PATHS = [
+    "src/heinzel/modules/team/_render.py",
+    "src/heinzel/modules/system/updater/_adapter_state.py",
+    "web/src/App.tsx",
+    "tests/integration/update_test.py",
+    "tests/integration/supervised_update_recovery_test.py",
+    "tests/fixtures/state_folder_0_9_66/interrupted/before-update/pyvenv.cfg",
+    "tests/unit/heads/golden/app_install/update.txt",
+    "tests/integration/chat_test.py",
+]
+# The ordinary-PR paths that select neither the upgrade job nor the macOS cells.
+UPGRADE_SKIPPED_PATHS = frozenset(
+    {"src/heinzel/modules/team/_render.py", "web/src/App.tsx", "tests/integration/chat_test.py"}
+)
 
 
 @pytest.mark.parametrize(
     "path",
-    [
-        "src/heinzel/modules/team/_render.py",
-        "src/heinzel/modules/system/updater/_adapter_state.py",
-        "web/src/App.tsx",
-        "tests/integration/update_test.py",
-        "tests/integration/supervised_update_recovery_test.py",
-        "tests/unit/heads/daemon_recovery_test.py",
-        "tests/unit/modules/daemon_package_handover_recovery_test.py",
-        "tests/fixtures/state_folder_0_9_53/interrupted/before-update/pyvenv.cfg",
-        "tests/unit/heads/golden/app_install/update.txt",
-        "tests/integration/chat_test.py",
-    ],
+    ORDINARY_PR_PATHS,
 )
-def test_an_ordinary_pr_selects_upgrade_and_macos_cells(tmp_path, ci_selection, path):
+@pytest.mark.timeout(10)  # bash subprocesses with their own budget
+def test_an_ordinary_pr_selects_upgrade_and_macos_cells(ci_selection, path):
     jobs = _ci_jobs()
-    full = next(step for step in jobs["changes"]["steps"] if step.get("id") == "full")
-    assert "if" not in full
-    full_output = tmp_path / "full-output"
-    subprocess.run(
-        ["bash", "-e", "-c", full["run"]], env={"GITHUB_OUTPUT": str(full_output)}, check=True, timeout=scaled(30)
-    )
-    assert full_output.read_text() == "selected=true\n"
     changed = path + "\n"
     outputs = dict(line.split("=", 1) for line in ci_selection("pull_request", changed, release=False))
-    selected = path not in {"src/heinzel/modules/team/_render.py", "web/src/App.tsx", "tests/integration/chat_test.py"}
+    selected = path not in UPGRADE_SKIPPED_PATHS
     assert outputs["upgrade"] == str(selected).lower()
     outputs.update(full_ci="true", lane="all")
     assert _evaluate_if(jobs["test"]["if"], "pull_request", outputs)
@@ -3581,10 +3663,29 @@ def test_an_ordinary_pr_selects_upgrade_and_macos_cells(tmp_path, ci_selection, 
     matrix = jobs["test"]["strategy"]["matrix"]
     assert matrix["os"] == ["ubuntu-24.04"]
     assert matrix["levels"] == ["unit", "integration"]
-    macos_cells = [{"os": "macos-latest", "python": "3.15", "levels": level} for level in matrix["levels"]]
+    macos_cells = _macos_cells()
     assert _macos_include(matrix, "pull_request", upgrade=selected) == (macos_cells if selected else [])
 
-    # Replay CI OK with the workflow's actual selected/skipped inventory.
+
+def test_the_full_step_selects_every_ordinary_pr(tmp_path):
+    full = next(step for step in _ci_jobs()["changes"]["steps"] if step.get("id") == "full")
+    assert "if" not in full
+    full_output = tmp_path / "full-output"
+    subprocess.run(
+        ["bash", "-e", "-c", full["run"]], env={"GITHUB_OUTPUT": str(full_output)}, check=True, timeout=scaled(30)
+    )
+    assert full_output.read_text() == "selected=true\n"
+
+
+@pytest.mark.parametrize(
+    "path",
+    ORDINARY_PR_PATHS,
+)
+@pytest.mark.timeout(15)  # bash subprocesses with their own budget
+def test_ci_ok_replays_the_selected_and_skipped_inventory_of_an_ordinary_pr(ci_selection, path):
+    """Replay CI OK with the workflow's actual selected/skipped inventory (one subprocess pair per case)."""
+    selected = path not in UPGRADE_SKIPPED_PATHS
+    changed = path + "\n"
     run = _selection_run(ci_selection, "pull_request", changed)
     assert run.returncode == 0, run.stdout + run.stderr
     if selected:
@@ -3610,7 +3711,7 @@ def test_a_release_branch_that_is_not_the_candidate_runs_everything(tmp_path, ci
         ["bash", "-c", script],
         env={
             "PATH": f"{directory / 'bin'}:/usr/bin:/bin", "EVENT": "pull_request", "FULL_RELEASE": "false",
-            "HEAD_REF": "release/foo", "BASE": "a" * 40, "GITHUB_OUTPUT": str(output),
+            "FULL_MATRIX": "false", "HEAD_REF": "release/foo", "BASE": "a" * 40, "GITHUB_OUTPUT": str(output),
             "CHANGED_PATHS": "docs/guides/install.md\n", "DIFF_EXIT": "0",
         },
         cwd=directory, check=True, timeout=scaled(30),
@@ -3618,6 +3719,42 @@ def test_a_release_branch_that_is_not_the_candidate_runs_everything(tmp_path, ci
     assert {"site_only=false", "macos_full=true", "contracts=true", "notifier=true"} <= set(
         output.read_text().splitlines()
     )
+
+
+@pytest.mark.parametrize("changed", ["docs/guides/install.md\n", "apple/App.swift\n", "web/src/App.tsx\n"])
+def test_an_integration_pr_selects_the_full_candidate_matrix_for_any_paths(tmp_path, ci_contexts_paths, changed):
+    """L10: an integrate/* PR runs what the candidate runs, so a green integration PR predicts a green candidate."""
+    outputs = _changes_outputs(tmp_path, ci_contexts_paths, "pull_request", changed, integration=True)
+    assert {
+        "upgrade=true",
+        "macos_full=true",
+        "site_only=false",
+        "surface_only=false",
+        "core=true",
+        "notifier=true",
+        "contracts=true",
+        "electron=true",
+    } <= outputs
+    jobs = _ci_jobs()
+    selected = {line.split("=", 1)[0]: line.split("=", 1)[1] for line in outputs if "=" in line}
+    changes = {**selected, "full_ci": "true", "full_release": "false", "full_matrix": "true", "lane": "all"}
+    for name in ("browser-journey", "macos-specific", "template"):
+        assert _evaluate_job_if(jobs[name]["if"], "pull_request", {"changes": changes}, None), name
+    assert not _evaluate_job_if(jobs["release-candidate-source"]["if"], "pull_request", {"changes": changes}, None)
+    for name in ("setup", "e2e", "electron"):
+        assert "macos-latest" in _oses(jobs[name]["strategy"]["matrix"]["os"], "pull_request", release=True), name
+    archive = [step for step in jobs["electron"]["steps"] if "full_matrix" in str(step.get("if", ""))]
+    assert len(archive) == 2  # the candidate's macOS app build runs on the integration PR as well
+
+
+def test_the_changes_job_publishes_the_full_matrix_beside_the_candidate_flag():
+    changes = _ci_jobs()["changes"]
+    assert changes["outputs"]["full_matrix"] == "${{ steps.release.outputs.full_matrix }}"
+    paths = next(step for step in changes["steps"] if step.get("id") == "paths")
+    assert paths["env"]["FULL_MATRIX"] == "${{ steps.release.outputs.full_matrix }}"
+    assert 'echo "selector-output: full_matrix=true"' in paths["run"]
+    generated = _template_sync_module().ci_workflow()
+    assert "full_matrix" not in generated
 
 
 def test_ci_ok_requires_everything_on_a_release_branch_and_keeps_the_plugin_check():
@@ -3663,6 +3800,7 @@ def _selection_run(  # noqa: PLR0913 - independent event, path and job fixture i
             "lane": lane,
             "full_ci": str(selected["homepage_only"] != "true").lower(),
             "full_release": str(release).lower(),
+            "full_matrix": str(release).lower(),
             "focused_mode": "",
             "scheduled_maintenance": "true" if event == "schedule" else "",
         },
@@ -3697,6 +3835,7 @@ def _selection_run(  # noqa: PLR0913 - independent event, path and job fixture i
         "SURFACE_ONLY": changes["surface_only"],
         "PLUGINS": plugins,
         "FULL_RELEASE": changes["full_release"],
+        "FULL_MATRIX": changes["full_matrix"],
         "HEAD_REF": "docs/x",
         "SITE_ONLY": changes["site_only"],
         "HOMEPAGE_ONLY": changes["homepage_only"],
@@ -3704,6 +3843,7 @@ def _selection_run(  # noqa: PLR0913 - independent event, path and job fixture i
         "NOTIFIER": changes["notifier"],
         "ELECTRON": changes["electron"],
         "MACOS_FULL": changes["macos_full"],
+        "APPLE_BUILD": changes["apple_build"],
         "UPGRADE": changes["upgrade"],
         "CONTRACTS": changes["contracts"],
         "PLUGIN_PATHS": changes["plugins"],
@@ -3732,15 +3872,18 @@ SELECTION_PATHS = [
 ]
 
 
-@pytest.mark.parametrize("plugins", ["True", "False"])
 @pytest.mark.parametrize("release", [False, True])
 @pytest.mark.parametrize("changed", SELECTION_PATHS)
 @pytest.mark.parametrize("event", ["pull_request", "push", "schedule", "workflow_dispatch"])
 @pytest.mark.timeout(10)
-def test_ci_ok_requires_only_jobs_the_selection_runs(ci_selection, event, changed, release, plugins):
-    """CI OK and the job conditions can never disagree: every job it requires is one this selection ran."""
-    run = _selection_run(ci_selection, event, changed, release=release, plugins=plugins)
-    assert run.returncode == 0, run.stderr + run.stdout
+def test_ci_ok_requires_only_jobs_the_selection_runs(ci_selection, event, changed, release):
+    """CI OK and the job conditions can never disagree: every job it requires is one this selection ran.
+
+    Both plugin plans in one case: they share the selector run, the expensive part.
+    """
+    for plugins in ("True", "False"):
+        run = _selection_run(ci_selection, event, changed, release=release, plugins=plugins)
+        assert run.returncode == 0, f"plugins={plugins}: {run.stderr}{run.stdout}"
 
 
 @pytest.mark.parametrize(
@@ -4196,6 +4339,7 @@ def test_template_runs_when_the_change_can_affect_its_inputs(  # noqa: PLR0913, 
             **selected,
             "full_ci": "true",
             "full_release": str(release).lower(),
+            "full_matrix": str(release).lower(),
             "lane": "linux" if event == "push" else "all",
         }
     }
@@ -4246,5 +4390,123 @@ def test_renaming_a_build_input_into_apple_keeps_its_original_scope(tmp_path):
         "contracts": "true",
         "notifier": "true",
     }
-    outputs = {"changes": selected | {"full_ci": "true", "full_release": "false", "lane": "all"}}
+    outputs = {
+        "changes": selected | {"full_ci": "true", "full_release": "false", "full_matrix": "false", "lane": "all"}
+    }
     assert _evaluate_job_if(jobs["template"]["if"], "pull_request", outputs, None)
+
+
+# PR #1148 changed an attention service and its test only, yet ran every macOS job: the services context was in the
+# macOS and upgrade lists whole. The Apple build answers to its own selector (contexts.toml [select] apple_paths).
+PR_1148 = "src/heinzel/services/core/_attention.py\ntests/unit/modules/attention_plan_test.py\n"
+
+
+@pytest.mark.parametrize(
+    ("path", "native", "apple"),
+    [
+        ("src/heinzel/modules/ai/__init__.py\n", False, False),
+        ("src/heinzel/modules/heinzel/_activity.py\n", False, False),
+        (PR_1148, False, False),
+        ("src/heinzel/modules/system/notify/_native.py\n", True, False),
+        ("src/heinzel/modules/system/daemon/_service.py\n", True, False),
+        ("src/heinzel/services/core/_desktop_app.py\n", True, False),
+        ("apple/App/HeinzelApp.swift\nsrc/heinzel/modules/ai/__init__.py\n", True, True),
+        ("src/heinzel/modules/system/notify/macos/Info.plist\n", True, True),
+        ("desktop/src/album-audio.js\n", False, True),
+        ("Makefile\n", True, True),
+    ],
+)
+@pytest.mark.timeout(10)  # bash subprocesses with their own budget
+def test_an_ordinary_pr_runs_the_macos_jobs_only_for_native_paths(ci_selection, path, native, apple):
+    """Hosted macOS runners are scarce: an app PR that cannot reach macOS behaviour skips macOS-specific, a PR outside
+    the native apps skips the Apple build, the Linux Electron lane stays, and a release candidate or integration PR
+    keeps everything."""
+    outputs = dict(line.split("=", 1) for line in ci_selection("pull_request", path, release=False))
+    assert outputs["macos_full"] == str(native).lower()
+    assert outputs["apple_build"] == str(apple).lower()
+    assert outputs["electron"] == "true"
+    jobs = _ci_jobs()
+    outputs.update(full_ci="true", lane="all", full_matrix="false")
+    assert _evaluate_if(jobs["macos-specific"]["if"], "pull_request", outputs) is native
+    assert _evaluate_if(jobs["macos-apple"]["if"], "pull_request", outputs) is apple
+    release = dict(line.split("=", 1) for line in ci_selection("pull_request", path, release=True))
+    assert release["macos_full"] == "true"
+    assert release["apple_build"] == "true"
+
+
+@pytest.mark.timeout(15)  # bash subprocesses with their own budget
+def test_pr_1148_runs_no_macos_job_and_ci_ok_accepts_the_skips(ci_selection):
+    outputs = dict(line.split("=", 1) for line in ci_selection("pull_request", PR_1148, release=False))
+    assert (outputs["macos_full"], outputs["apple_build"], outputs["upgrade"]) == ("false", "false", "false")
+    jobs = _ci_jobs()
+    outputs.update(full_ci="true", lane="all", full_matrix="false")
+    for name in ("macos-specific", "macos-apple", "macos-smoke", "notifier"):
+        assert not _evaluate_if(jobs[name]["if"], "pull_request", outputs), name
+    assert _macos_include(jobs["test"]["strategy"]["matrix"], "pull_request", upgrade=False) == []
+    run = _selection_run(ci_selection, "pull_request", PR_1148)
+    assert run.returncode == 0, run.stdout + run.stderr
+
+
+def _ci_ok_verdicts(tmp_path, results: dict[str, str], jobs_json: str, annotations: str) -> tuple[int, str]:
+    """Run CI OK's first step with a stub `gh` that answers the run's jobs and one job's annotations."""
+    step = next(s for s in _ci_jobs()["ci-ok"]["steps"] if s.get("name", "").startswith("Fail if any required job"))
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    (tmp_path / "jobs.json").write_text(jobs_json)
+    (tmp_path / "annotations.txt").write_text(annotations)
+    gh = stubs / "gh"
+    gh.write_text(
+        "#!/bin/sh\n"
+        f'case "$*" in *annotations*) cat {tmp_path}/annotations.txt ;; '
+        f'*jobs*) jq -r "$(printf "%s" "$*" | sed "s/.*--jq //")" {tmp_path}/jobs.json ;; *) exit 2 ;; esac\n'
+    )
+    gh.chmod(0o700)
+    needs = {name: {"result": result, "outputs": {}} for name, result in results.items()}
+    env = {
+        "PATH": f"{stubs}:{os.environ['PATH']}",
+        "RESULTS": " ".join(results.values()),
+        "NEEDS": json.dumps(needs),
+        "JOBS_API": "repos/o/r/actions/runs/1/attempts/1/jobs",
+        "ANNOTATIONS_API": "repos/o/r/check-runs",
+    }
+    run = subprocess.run(
+        ["bash", "-e", "-c", step["run"]], env=env, capture_output=True, text=True, check=False, timeout=scaled(30)
+    )
+    return run.returncode, run.stdout
+
+
+_UNACQUIRED = {"id": 7, "name": "macOS Apple build", "conclusion": "cancelled", "runner_name": "", "steps": []}
+
+
+@pytest.mark.timeout(15)  # bash subprocesses with their own budget
+def test_ci_ok_passes_a_skipped_unselected_job(tmp_path):
+    code, out = _ci_ok_verdicts(tmp_path, {"lint": "success", "macos-apple": "skipped"}, '{"jobs": []}', "")
+    assert code == 0, out
+
+
+@pytest.mark.timeout(15)  # bash subprocesses with their own budget
+def test_ci_ok_names_an_abandoned_job_as_an_infra_failure(tmp_path):
+    jobs = json.dumps({"jobs": [_UNACQUIRED, {**_UNACQUIRED, "id": 8, "name": "Lint", "conclusion": "success"}]})
+    notice = "The job was not acquired by Runner of type hosted even after multiple attempts\n"
+    code, out = _ci_ok_verdicts(tmp_path, {"lint": "success", "macos-apple": "cancelled"}, jobs, notice)
+    assert code == 1
+    assert "Job macOS Apple build was abandoned: no hosted runner acquired it (infra failure" in out
+    assert "Infra failure: 1 job(s) abandoned" in out
+    assert "A required job ended with: cancelled" in out
+    assert "Lint was abandoned" not in out
+
+
+@pytest.mark.timeout(15)  # bash subprocesses with their own budget
+def test_ci_ok_does_not_call_a_cancelled_or_failed_job_abandoned(tmp_path):
+    ran = {**_UNACQUIRED, "runner_name": "GitHub Actions 1", "steps": [{"name": "Set up job"}], "conclusion": "failure"}
+    for jobs, notice in (
+        (json.dumps({"jobs": [_UNACQUIRED]}), "The run was canceled by @someone.\n"),  # cancelled before a runner
+        (json.dumps({"jobs": [ran]}), ""),  # a real failure
+        ("not json", ""),  # unreadable job data names nothing and still fails
+    ):
+        case = tmp_path / str(len(notice) + len(jobs))
+        case.mkdir()
+        code, out = _ci_ok_verdicts(case, {"macos-apple": "failure"}, jobs, notice)
+        assert code == 1
+        assert "abandoned" not in out
+        assert "A required job ended with: failure" in out

@@ -238,11 +238,6 @@ export function createOwnedCli({
         const lines = output.split("\n");
         const line = (lines[0] ?? "").replace(/\r$/, "");
         output = "";
-        if (code === 2 && !line) {
-          // An older hz has no `ui attach`: Typer's usage error. Say what fixes it instead of failing silently.
-          fail(new Error("This hz is too old for the app. Run `hz system update`, then open the app again."));
-          return;
-        }
         if (code !== 0 || signal !== null || lines.length !== 2 || lines[1] !== "" || !line) {
           fail();
           return;

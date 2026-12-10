@@ -1,7 +1,7 @@
 ---
 status: proposed
 date: 2026-11-22
-implementation: partial
+implementation: built
 decision-makers: maintainer
 amends: 0027, 0039, 0046, 0058, 0092
 amends-0027: tracks load from an allowlisted project media host, only from Play onwards
@@ -10,7 +10,7 @@ amends-0046: one media-src origin on the page while tracks are in effect
 amends-0058: ordered tracks by https URL on an allowlisted host, played by an audio element
 amends-0092: with tracks, Play mounts no YouTube frame until the person picks it
 related: 0026, 0094, 0095, 0115
-implemented-by: 950
+implemented-by: 950, 1085
 ---
 
 # 0166: Soundscapes may play native tracks from an allowlisted media host
@@ -35,8 +35,8 @@ audio live?
 How an entry plays:
 
 - **Ordered tracks on a `stream` soundscape, beside or instead of `[stream]`, from hosts listed in code** (chosen)
-- **A new kind `audio`**: an entry could not gain tracks without changing its kind, and not stay as it is with the
-  feature off.
+- **A new kind `audio`**: an entry could not gain tracks without changing its kind, and not stay as it is
+  without tracks.
 - **A host from the plugin or a setting**: a plugin-selected CSP exception, which ADR 0058 and ADR 0094 refuse.
 - **Proxy or ship the audio in hz**: every track would travel through the person's computer, or exceed ADR 0058's
   8 MB for a soundscape.
@@ -75,10 +75,6 @@ ADR 0058's trust rule and uses the product Cloudflare's terms name for serving l
   ([Apple](https://developer.apple.com/library/archive/documentation/AudioVideo/Conceptual/Using_HTML5_Audio_Video/Device-SpecificConsiderations/Device-SpecificConsiderations.html)),
   so meetings and voice input mute. The visualizer treats tracks like a frame: it can't tap them.
 - With both sources, tracks play and "Play from YouTube instead" is the explicit fallback.
-- The flag `native_audio` ([ADR 0115](0115-merge-unfinished-work-dark-behind-named-feature-flags.md)) keeps this dark.
-  It is read from user, site and environment settings, never a project's `hz.toml`. Off, an entry with both is the
-  YouTube stream, one with only tracks is not offered, and the CSP is unchanged. Only the core's own sound service
-  can open a media origin.
 - Public API, additive: `SoundTrack`, `Soundscape.tracks`, `SoundAssets.media_origins()` (none by default) and
   `heinzel.kernel.MEDIA_ORIGINS`.
 
@@ -113,7 +109,7 @@ eight-hour day of listening transfers 0.69 GB.
 
 **Left to the maintainer**
 
-Before the flag is removed: approve R2 and its checkout, the hostname and the DNS change; make "no cookies on that
+The flag `native_audio` was deleted once the album shipped ([ADR 0115](0115-merge-unfinished-work-dark-behind-named-feature-flags.md)); the owner decided it. Before `media.heinzel.team` serves audio: approve R2 and its checkout, the hostname and the DNS change; make "no cookies on that
 host or its parent domain, no Network Error Logging" true there and complete the privacy notice; confirm the right to
 publish and publish the encodes; listen on a locked physical iPhone, through a call too. This decision creates no
 infrastructure and no content.
@@ -126,7 +122,7 @@ infrastructure and no content.
   media hz fetches from the project itself. The picker names the host; SECURITY.md and the privacy notice say what it
   receives.
 - Bad: another media host needs a core change and review.
-- Bad: a flag can't hide schema. A core older than this rejects a file with `tracks`, so such a plugin needs a floor on
+- Bad: schema can't be hidden. A core older than this rejects a file with `tracks`, so such a plugin needs a floor on
   its core version.
 - Bad: background playback depends on the platform. WebKit still lists next track on a locked home-screen app
   ([261858](https://bugs.webkit.org/show_bug.cgi?id=261858)) and playing after reopening one
@@ -136,8 +132,8 @@ infrastructure and no content.
 
 ### Confirmation
 
-Model, integration and component tests fail when a URL leaves the allowlist, the CSP widens with the flag off or for a
-project's file, or anything loads before Play. The browser tests play a generated tone through the real CSP in
+Model, integration and component tests fail when a URL leaves the allowlist, the CSP widens for a
+project's file or while no track is in effect, or anything loads before Play. The browser tests play a generated tone through the real CSP in
 Chromium and WebKit, at phone size too; lock-screen playback is checked by hand only.
 
 ## More Information

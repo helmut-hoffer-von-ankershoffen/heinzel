@@ -622,12 +622,32 @@ def selector_output(log: bytes) -> dict[str, bool]:
         len(found) == len(values)
         and all(value in (b"true", b"false") for _, value in found)
         and keys >= SELECTOR_KEYS
-        and keys <= SELECTOR_KEYS | {"homepage_only", "upgrade", "apple_only"}
+        and keys <= SELECTOR_KEYS | {"homepage_only", "upgrade", "apple_only", "full_matrix", "apple_build"}
         and values.get("homepage_only", True)
-        and values.get("apple_only", True),
+        and values.get("apple_only", True)
+        and values.get("full_matrix", True),
         "missing or ambiguous selector output",
     )
     return values
+
+
+def full_matrix(selected: dict[str, bool]) -> bool:
+    """Whether an integration PR selected the candidate's complete run (L10; printed only when true).
+
+    Raises:
+        CandidateError: The full matrix is selected beside a narrowed path selection.
+    """
+    if not selected.get("full_matrix", False):
+        return False
+    narrowed = ("site_only", "surface_only", "homepage_only", "apple_only")
+    require(
+        all(selected[key] for key in ("core", "macos_full", "notifier", "contracts", "electron"))
+        and not any(selected.get(key, False) for key in narrowed)
+        and selected.get("upgrade", True)
+        and selected.get("apple_build", True),
+        "contradictory full matrix selector output",
+    )
+    return True
 
 
 def selected_pr_inventory(selected: dict[str, bool]) -> dict[str, str]:
@@ -635,7 +655,7 @@ def selected_pr_inventory(selected: dict[str, bool]) -> dict[str, str]:
 
     The rules mirror the `if:` of each job in ci.yml (and its `Require the complete direct CI workload` step), so a
     selected job that was skipped, and a job that ran without being selected, both differ from the inventory.
-    A release candidate run (the release step's flag) keeps the complete inventory.
+    A release candidate run (the release step's flag) and an integration PR (full_matrix) keep the complete inventory.
     """
     inventory = expected_jobs("pull_request")
     inventory["Release candidate source"] = "skipped"  # ordinary full PRs are not release candidates
@@ -648,11 +668,12 @@ def selected_pr_inventory(selected: dict[str, bool]) -> dict[str, str]:
     )
     apple = selected.get("apple_only", False)  # printed only when true: changes inside apple/ alone (fy713)
     require(not apple or (surface and not core and not site and not homepage), "contradictory apple selector output")
-    if selected["release"]:
+    if selected["release"] or full_matrix(selected):
         return inventory
     full = not homepage
     tested = full and core and not site
     upgrade = selected.get("upgrade", True)
+    apple_build = selected.get("apple_build", selected["macos_full"])  # printed only when it differs from macos_full
     for name in [n for n in inventory if n.endswith("(macos-latest)") and n.startswith(MAIN_ONLY_MACOS)]:
         del inventory[name]  # a pull request that is not a release candidate runs these on Linux only
 
@@ -684,6 +705,7 @@ def selected_pr_inventory(selected: dict[str, bool]) -> dict[str, str]:
         "Plugin template": full and not site and not apple,
         "Heinzel Notifier (macOS app)": full and selected["notifier"],
         "macOS-specific tests": full and (selected["macos_full"] or surface) and (core or surface) and not site,
+        "macOS Apple build": full and (apple_build or surface) and (core or surface) and not site,
         "Build": full and core,
         "Upgrade in place (published to candidate, Linux)": full and upgrade,
         "Plugin SDK candidate": full,
@@ -795,7 +817,7 @@ _RECOVERY_STEPS = {
     **{
         f"End-to-end {suite} (macos-latest)": {f"Run make test-e2e SUITE={suite}"}
         | ({"Install browser runtimes and host dependencies"} if suite != "cli" else set())
-        for suite in ("cli", "supervised", "web-1", "web-2", "web-3")
+        for suite in ("cli", "supervised", "web-1", "web-2", "web-3", "web-4")
     },
     "CI OK": {"Fail if any required job failed", "Require the complete direct CI workload"},
     "Build": _NOTIFIER_BUILD_STEPS | {"Run make build", CANDIDATE_UPLOAD_NAME},

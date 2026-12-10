@@ -66,7 +66,7 @@ def guess_lines(events: Iterable[Event], min_occurrences: int) -> tuple[list[Lin
             continue
         for key, attendee in zip(keys, event.attendees, strict=True):
             if key is not None and (key not in people or (attendee.name and not people[key].name)):
-                people[key] = attendee
+                people[key] = Participant(name=attendee.name, email=attendee.email)
         series.setdefault(frozenset(k for k in keys if k is not None), []).append(event)
     lines = [line for pair, found in series.items() if (line := _line(pair, found, people, min_occurrences))]
     return sorted(lines, key=lambda line: (line.manager, line.report)), people

@@ -272,7 +272,7 @@ def verify_after(case, old, new):
         HARNESS.snapshot_files(case.root / "config_home") == case.notes["config_before"], "Configuration changed"
     )
     evidence = {"core_files": files["wheel_files_identical"], **HARNESS.verify_state(case, "after", keep_sound_off=True)}
-    evidence["interpreter"] = HARNESS.verify_update_interpreter(case, migrated=False)
+    evidence["interpreter"] = HARNESS.verify_update_interpreter(case)
     evidence["plugin_versions_after"] = {
         p: v["version"] for p, v in HARNESS.plugin_map(case, "versions-after").items()
     }

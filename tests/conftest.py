@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+import heinzel.modules.system
 from heinzel import Config, Kernel, Module, ModuleRecord, Settings
 from heinzel.kernel import Origin, _desktop_app, discover
 from heinzel.modules.org import _discovery as discovery
@@ -113,6 +114,13 @@ def _release_redirect_offline(monkeypatch: pytest.MonkeyPatch) -> None:
         raise OSError(msg)
 
     monkeypatch.setattr(_github, "_head", offline)
+
+
+@pytest.fixture(autouse=True)
+def _no_plugin_repository_probe(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test asks GitHub whether a plugin's repository can be read; tests about it give their own answer."""
+    monkeypatch.setattr(heinzel.modules.system, "probe_github", lambda url: None)
+    monkeypatch.setattr(heinzel.modules.system.plugin._service, "probe_github", lambda url: None)
 
 
 @pytest.fixture(autouse=True)
@@ -221,13 +229,7 @@ def _complete_e2e_inventory(config: pytest.Config) -> tuple[str, ...]:
     root = _ROOT / "tests/e2e"
     guidance = "Collect the whole tests/e2e directory with -m integration when focusing the partition guard"
     assert _argument_covers(config, root), guidance
-    if ignored := config.getoption("ignore"):
-        # The Linux Python lane excludes this physical unit file after running it serially.
-        retirement = _ROOT / "tests/unit/modules/daemon_legacy_retirement_test.py"
-        message = "E2E inventory requires collection without --ignore outside the serial retirement module"
-        assert [config.invocation_params.dir / path for path in ignored] == [retirement], message
-        assert retirement.is_file(), message
-        assert retirement.resolve() == retirement, message
+    assert not config.getoption("ignore"), "E2E inventory requires collection without --ignore"
     assert not config.getoption("ignore_glob"), "E2E inventory requires collection without --ignore-glob"
     assert not config.getoption("pyargs"), "E2E inventory requires directory-based collection"
     assert not config.getoption("deselect"), "E2E inventory requires collection without --deselect"
@@ -273,9 +275,16 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
         "--integration-half",
         type=int,
-        choices=(0, 1, 2),
+        choices=(0, 1, 2, 3, 4),
         default=0,
-        help="Run one of two sessions of the integration level (CI's integration-1 and integration-2); 0 runs all.",
+        help="Run one session of the integration level (CI's integration-1, integration-2, ...); 0 runs all.",
+    )
+    parser.addoption(
+        "--integration-shards",
+        type=int,
+        choices=(2, 4),
+        default=2,
+        help="Into how many sessions --integration-half cuts the level: 2, or 4 across the two macOS cells.",
     )
 
 
@@ -300,9 +309,9 @@ def integration_files() -> list[str]:
     return sorted(found | _INTEGRATION_FILES)
 
 
-def integration_half(relative: str) -> int:
-    """1 or 2: alternate sorted files, so neighbours of one feature (and their cost) spread over both sessions."""
-    return integration_files().index(relative) % 2 + 1
+def integration_half(relative: str, shards: int = 2) -> int:
+    """1 to SHARDS: alternate sorted files, so neighbours of one feature (and their cost) spread over every session."""
+    return integration_files().index(relative) % shards + 1
 
 
 def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool | None:
@@ -321,7 +330,8 @@ def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool 
     if level == "e2e" and _inventory_requested(config):
         return None
     if level == "integration" and (half := config.getoption("integration_half")):
-        return True if integration_half(collection_path.relative_to(_ROOT / "tests").as_posix()) != half else None
+        relative = collection_path.relative_to(_ROOT / "tests").as_posix()
+        return True if integration_half(relative, config.getoption("integration_shards")) != half else None
     return True if level is not None and level != "integration" else None
 
 

@@ -215,6 +215,7 @@ export const theme = (overrides: Partial<SchemaThemeView> = {}): SchemaThemeView
   heading_weight: 600,
   heading_tracking: "0",
   spacing: "0.25rem",
+  mark_beside_team_name: false,
   logo: null,
   ...overrides,
 });

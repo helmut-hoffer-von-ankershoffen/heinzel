@@ -16,6 +16,8 @@ and any path the map does not know select the FULL set. Everything else narrows:
   docs and Markdown only      -> site tests (make test-site), no app jobs
   web/src, web/e2e            -> the Vitest files that import the change (the repo's import graph), the browser E2E
                                  lanes, lint (biome, tsc, vitest); no Python matrix, no coverage, no CLI lane
+  onboarding, setup, Shell    -> every web E2E lane plus supervised and macOS e2e: each driver opens the app through
+  routing, chat-ready.mjs        the setup dialog these gate (web/e2e/chat-ready.mjs, learning L12 of 0.9.59)
   modules/*, heads/* (python) -> unit and integration test files that import the change (scripts/related_tests.py's
                                  graph) plus the tests named after it, the Linux test cell, coverage and the E2E lanes
                                  the head needs; macOS smoke only for native paths
@@ -54,6 +56,7 @@ JOBS_FULL = [
     "e2e-web-1",
     "e2e-web-2",
     "e2e-web-3",
+    "e2e-web-4",
     "macos-smoke",
     "macos-e2e",
     "electron",
@@ -71,7 +74,7 @@ FULL = re.compile(
     r"|scripts/(?!site_[a-z_]+\.py$|check_docs\.py$)"
     r"|src/heinzel/__init__\.py$|src/heinzel/__main__\.py$|src/heinzel/_lifecycle_control\.py$|src/_heinzel_launcher\.py$"
     r"|src/heinzel/kernel/|src/heinzel/testing(?:\.py$|/)"
-    r"|src/heinzel/heads/(?:install|bootstrap|daemon_recovery|_desktop_[a-z]+|_tool_install|_prerequisites|_presence|_exposure)\.py$"
+    r"|src/heinzel/heads/(?:install|bootstrap|_desktop_[a-z]+|_tool_install|_prerequisites|_presence|_exposure)\.py$"
     r"|src/heinzel/heads/daemon/|src/heinzel/heads/web/_(?:auto_update|supervision|lifecycle|service)\.py$"
     r"|src/heinzel/modules/system/(?:daemon|lifecycle|credential|plugin|prerequisite|runner|layer|doctor)/"
     r"|src/heinzel/modules/system/notify/macos/"
@@ -92,6 +95,12 @@ PLUGINS = re.compile(r"^plugins/")
 WEB_SRC = re.compile(r"^web/src/.*\.(?:ts|tsx|css)$")
 WEB_E2E = re.compile(r"^web/(?:e2e/.*\.(?:mjs|html|tsx)|public/.*)$")
 WEB_OPENAPI = re.compile(r"^web/openapi\.json$")
+# What every browser driver passes before its first press: the setup dialog, the Shell and its routes, and the shared
+# helper that closes setup (openAppWithSetupClosed). A change here is a change to every web E2E lane's first steps.
+SETUP_ROUTING = re.compile(
+    r"^web/(?:src/onboarding/.*|src/layout/Shell\.tsx|src/(?:layout|lib)/navigation\.ts"
+    r"|src/messages/(?:onboarding|shell)\.ts|e2e/chat-ready\.mjs)$"
+)
 PY_SRC = re.compile(r"^src/heinzel/(?:modules|heads)/.*\.py$")
 PY_TEST = re.compile(r"^tests/(unit|integration|e2e)/.*_test\.py$")
 PY_SUPPORT = re.compile(r"^tests/(unit|integration|e2e)/.*\.py$")  # a helper next to the tests: run its directory
@@ -209,9 +218,18 @@ class Repo:
         web_1 = [f for f in web if f in web_1_files]
         web_3_files = (make_variable(text, "E2E_WEB_3_FILES") or "").split()
         web_3 = [f for f in web if f in web_3_files]
-        web_2 = [f for f in web if f not in web_1 and f not in web_3]
+        web_4_files = (make_variable(text, "E2E_WEB_4_FILES") or "").split()
+        web_4 = [f for f in web if f in web_4_files and f not in web_1 and f not in web_3]
+        web_2 = [f for f in web if f not in web_1 and f not in web_3 and f not in web_4]
         cli = [f for f in all_e2e if f not in web and f not in supervised_files]
-        return {"cli": cli, "supervised": supervised_files, "web-1": web_1, "web-2": web_2, "web-3": web_3}
+        return {
+            "cli": cli,
+            "supervised": supervised_files,
+            "web-1": web_1,
+            "web-2": web_2,
+            "web-3": web_3,
+            "web-4": web_4,
+        }
 
     @functools.cached_property
     def script_owners(self) -> dict[str, list[str]]:
@@ -285,7 +303,8 @@ class Repo:
 
 
 CLIP = 12  # paths shown per list in the text summary
-ALL_LANES = ["cli", "supervised", "web-1", "web-2", "web-3"]
+WEB_LANES = ["web-1", "web-2", "web-3", "web-4"]
+ALL_LANES = ["cli", "supervised", *WEB_LANES]
 
 
 class Selection:
@@ -328,7 +347,7 @@ def _select_python_source(repo: Repo, sel: Selection, py_src: list[str]) -> None
         f"{len(py_src)} python source file(s): {len(related)} unit/integration test file(s) import or match them"
     )
     # The API serves the browser: any module or head change can change what the web E2E lanes see.
-    sel.lanes.update({"web-1", "web-2", "web-3"})
+    sel.lanes.update(WEB_LANES)
     if any(CLI_LANE_PY.search(p) for p in py_src):
         sel.lanes.add("cli")
     if any(re.search(r"heads/(?:web|cli)/|modules/ui/", p) for p in py_src):
@@ -379,7 +398,7 @@ def _select_web_source(repo: Repo, sel: Selection, web_src: list[str]) -> None:
     else:
         sel.vitest = (sel.vitest or set()) | set(selected)
         sel.reasons.append(f"{len(web_src)} web source file(s): {len(selected)} Vitest file(s) import them")
-    sel.lanes.update({"web-1", "web-2", "web-3"})
+    sel.lanes.update(WEB_LANES)
     if any(re.search(r"web/src/(?:updates|lifecycle|pwa)/", p) for p in web_src):
         sel.jobs.add("macos-smoke")  # the auto-update and lifecycle paths are native-sensitive
     if any(re.search(r"web/src/plugins/", p) for p in web_src):
@@ -396,11 +415,20 @@ def _select_web_e2e(repo: Repo, sel: Selection, web_e2e: list[str]) -> None:
         elif path.endswith(".test.mjs"):
             sel.vitest = None if sel.vitest is None else sel.vitest | {path}
         else:
-            sel.lanes.update({"supervised", "web-1", "web-2", "web-3"})
+            sel.lanes.update({"supervised", *WEB_LANES})
             sel.reasons.append(f"{path}: no tests/e2e owner found, all browser lanes")
 
 
+def _select_setup_routing(sel: Selection, changed: list[str]) -> None:
+    gating = [p for p in changed if SETUP_ROUTING.match(p)]
+    if gating:
+        sel.lanes.update({"supervised", *WEB_LANES})
+        sel.jobs.add("macos-e2e")
+        sel.reasons.append(f"{len(gating)} onboarding, setup or Shell routing file(s): every web E2E lane, macOS too")
+
+
 def _select_web(repo: Repo, sel: Selection, changed: list[str]) -> None:
+    _select_setup_routing(sel, changed)
     web_src = [p for p in changed if WEB_SRC.match(p)]
     web_e2e = [p for p in changed if WEB_E2E.match(p)]
     openapi = [p for p in changed if WEB_OPENAPI.match(p)]
@@ -416,7 +444,7 @@ def _select_web(repo: Repo, sel: Selection, changed: list[str]) -> None:
             repo.python_tests_for(["src/heinzel/heads/api/__init__.py"])
             or ["tests/integration/api_input_schema_test.py"]
         )
-        sel.lanes.update({"web-1", "web-2", "web-3"})
+        sel.lanes.update(WEB_LANES)
         sel.reasons.append("web/openapi.json: the API's tests and all browser lanes")
 
 

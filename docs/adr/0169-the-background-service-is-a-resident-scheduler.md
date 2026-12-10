@@ -66,11 +66,9 @@ isolates each run.
 7. **Status.** `DaemonStatus` gains `mode`, `supervisor{pid,since,version}`, `tasks[{id,trigger,next,running,last,
    failing,rss_mb}]`, `keeping[{label,memory_mb,since}]` and `overdue`; the Background service pane shows why it keeps
    running.
-8. **Default and migration.** `install` writes the resident unit unless `--mode tick` is given. A manager-bound tick
-   of a new version whose tick unit is exactly what this version renders (byte-identical, owned by its profile) starts
-   one detached `hz system daemon migrate --after-pid PID` per version, which waits for the tick to end and installs the
-   resident unit through the ordinary verified install. A changed unit is never replaced; status and doctor report
-   it. `daemon.mode = "tick"` keeps the tick.
+8. **Default.** `install` writes the resident unit unless `--mode tick` is given; `daemon.mode = "tick"` keeps the
+   tick. A changed unit is never replaced; status and doctor report it.
+   [ADR 0180](0180-updates-start-from-0-9-66-or-later.md) removed the automatic move of an installed tick unit.
 9. **Reminders.** Reminders are the resident task `org:calendar-reminders`, wrapping 0126's worker cycle under its
    consent and maintenance locks. The task removes the profile's 0126 unit only when it runs itself (so the resident
    service owns the profile) and only if that unit is byte-identical to what Heinzel wrote; a changed one is kept and

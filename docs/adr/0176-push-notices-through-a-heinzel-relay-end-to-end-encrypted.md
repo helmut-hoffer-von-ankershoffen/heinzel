@@ -5,6 +5,7 @@ implementation: partial
 decision-makers: owner (transport, content, events, actions), architect (shape)
 amends: 0043
 amends-0043: notices may also reach the person's iPhone, iPad and Mac as end-to-end encrypted pushes
+amended-by: 0181
 related: 0027, 0046, 0068, 0115, 0120, 0160, 0170
 ---
 
@@ -87,11 +88,18 @@ the apps CryptoKit's `HPKE` (`Curve25519_SHA256_ChachaPoly`); a fixture made by 
 minutes ahead), and for a notice
 its id, title, body (cut to fit), the Heinzel's name, route, kind and the actions offered; for `clear` the ids seen.
 
-**Relay API** (`https://push.heinzel.team/v1`, in `relay/push/`: one implementation. The supported deployment is a
-small container with Node's HTTP/2 client, which keeps counters and seen signatures in one process, so limits and the
-replay check are exact. The Cloudflare Worker variant is not supported: APNs takes HTTP/2 only and Cloudflare documents
-Worker subrequests over HTTP/1.1, and its KV is eventually consistent, so its limits and replay check are only
-approximate: two edges can each accept the same signature once.) Every request but enrolment is
+**Relay API** (`https://push.heinzel.team/v1`, in `relay/push/`): one implementation. The supported deployment is a
+Cloudflare Worker on the custom domain `push.heinzel.team` (no `workers.dev` address, no request logs). Cloudflare
+documents Worker subrequests over HTTP/1.1 and APNs takes HTTP/2 only, so this record first ruled the Worker out; a
+throwaway Worker then reached APNs, 4 of 4 requests answered `403 InvalidProviderToken`, APNs'
+own refusal of a test token.
+
+The Worker keeps all its state in one SQLite-backed Durable Object, whose storage calls are synchronous,
+so limits and the replay check are exact; KV, eventually consistent, is not used. It fits the Workers Free plan, which
+offers only SQLite-backed Durable Objects. A small container with Node's HTTP/2 client, counters in memory, is the
+fallback.
+
+Every request but enrolment is
 signed by the install: Ed25519 over method, path, timestamp and the body's SHA-256, within five minutes, in canonical
 base64url only (the last character's unused bits must be zero, so a signature has one spelling), each signature
 accepted once (remembered for ten minutes; a replay answers 409), at most 120 signed requests a minute per install
@@ -116,10 +124,24 @@ transport error included, answers 500 or 502 without detail.
   notice id, the same for every device, so a later push replaces an earlier one.
 - Rate limits: 20 enrolments an hour per address (behind a trusted proxy, the right-most forwarded address), 300
   pushes an hour and 3,000 a day per install, 60 an hour per route; answers 429 with `Retry-After`. Bodies over 4 KB
-  are refused. The container keeps counters and seen signatures in memory, routing in one 0600 file.
+  are refused, the stream cancelled at the first byte too many. An IPv6 address counts by its /64. The Worker keeps
+  counters, seen signatures and routing in its Durable Object's SQLite; the container keeps counters and seen
+  signatures in memory, routing in one 0600 file.
 - APNs `410 Unregistered` or `BadDeviceToken` deletes the route and answers `410`: hz then drops the device.
 - The relay stores no payload, keeps no request logs (observability off, no `console` in its sources) and holds the
   APNs key, its key id and team id as Worker secrets; none of them is in the repository.
+
+**The relay is off until switched on.** `[system.notify] push` (user scope, Settings > Notifications > Push to your
+devices, default off) is the one switch for access to the relay, for new and existing installs alike; the preview
+feature gates it while dark. Off, hz does not enrol, register a route or push. A device may still register with hz over
+the paired connection, so its action key ([0181](0181-a-paired-devices-action-key-signs-background-actions.md)) works;
+it is kept on this machine only. Switched on, hz registers the routes of the devices it holds, without the apps
+registering again.
+
+Switched off, hz removes the routes it registered (the only requests sent while off), retrying until
+the relay confirms; this includes routes registered before the switch existed. Both happen when Settings next reads the
+push status or at the daemon's next tick. The install's enrolment is not withdrawn: the relay has no request for that,
+and an unused install key expires after 90 days.
 
 **Token rotation and unregister.** While a workspace is on, its page registers this device again on every load and
 whenever the app reports a new APNs token; the same device id updates its route. "Stop pushing to this device" (or
@@ -127,8 +149,14 @@ removing this device's row) forgets the workspace's key in the app and unregiste
 route at the relay; a `410` drops it too. After a reinstall (the Keychain outlives the app, its storage does not) the
 app forgets every key and makes new ones.
 
+**Removal sticks.** A device removed from the list (Settings or `push-unregister`) is remembered by its device id, and
+its registrations are refused, action key included, until the person chooses Allow again (`push-allow`). A device
+switching itself off sends `own`, because its app forgets that id, so it is not listed. The block follows the app's
+device id, not the hardware: switching push off and on again on the device, or reinstalling, makes a new id. It is not
+revocation; unpairing the device is.
+
 **Which notices, when, shown once.** Everything that pops up today is also pushed under the same policy (kinds, quiet
-mode, working hours, rate limit); `[system.notify] push` switches pushing on (off by default while dark) and
+mode, working hours, rate limit); `[system.notify] push` switches the relay and pushing on (off by default) and
 `push_<kind>` each kind (on by default). A notice is pushed when it is due, unless a head watches (the open web app
 shows it) or it was already shown. When the web app shows or acknowledges it, hz sends `clear` to every device it went to, which
 removes it from Notification Center. The Mac app takes the same pushes and posts them itself; it is the app, not the
@@ -140,6 +168,26 @@ page: Reply sends the text into that chat at once, as `compose` does
 ([0170](0170-native-actions-and-chat-links-contract-v1.md)); Approve and Reject open the notice's review, where the
 existing approval path decides. Nothing acts through the relay or from a locked device.
 
+**Amended by [0181](0181-a-paired-devices-action-key-signs-background-actions.md): actions from the background.** A
+device whose action key has the scope acts without opening the app, signing `POST /api/_web/device-action/reply` or
+`/decide`. Its own sealed copy of the notice carries a one-use `grant` (32 base64url characters), bound at hz to that
+device, the notice, the actions it allows, the digest of the terms shown, and 12 hours; the grant is kept hashed and is
+useless without the device's key. A device without the key or scope gets the notice as before.
+
+- Reply (`{grant, text, id}`): the text goes into the notice's chat as the composer sends it (at most 4,000
+  characters, else `invalid` and nothing is sent; `id` is the request id, and a retry with the same id and text is the
+  same message). Acceptance is the answer; the turn runs after it.
+- Decide (`{grant, decision, digest}`): offered only when the notice's source can show exact terms. The payload carries
+  `digest` and `direct`, and the complete `terms` only when they fit in 1,400 bytes; terms are never cut. **The
+  `direct` rule** (owner): Approve acts from the notification, after device unlock, only with a `direct`
+  grant; otherwise it opens the review. Reject is always allowed. hz reads the terms again before acting: a digest other
+  than the one granted and sent answers `refused` (409) and nothing is decided; the decision goes through the source's
+  own human approval path with the actor "paired device NAME, from a notification".
+- The first use spends the grant and every other grant of that notice; on success hz sends `clear` to the other
+  devices it went to. A spent, expired, unknown or another device's grant, or Approve with a grant that isn't `direct`,
+  answers `refused` (403). A grant store that can't be read refuses and is never rewritten, and pushes then go without
+  grants.
+
 **Dark.** Behind the feature `push_notices`: off, hz registers no device, sends nothing, and Settings shows nothing.
 
 ### Consequences
@@ -149,13 +197,16 @@ existing approval path decides. Nothing acts through the relay or from a locked 
 - Bad: a new service the project must run, pay for and keep up; until then the feature stays dark.
 - Bad: a new direct dependency (`cryptography`, already installed through `mcp`); the relay learns when notices happen.
 - Bad: Debug and development builds can't receive pushes while the only APNs key is Production-only.
-- Bad: Approve and Reject open the review rather than deciding from the banner: the review's exact terms are the trusted
-  boundary ([0068](0068-human-approval-proofs-and-head-parity.md), [0120](0120-channels-carry-notices-and-approval-claims.md)), and a decision without them would bypass it.
+- Bad: Approve opens the review rather than deciding from the banner unless the notice shows the complete exact terms
+  (the `direct` rule, amended by 0181): the review's exact terms are the trusted boundary
+  ([0068](0068-human-approval-proofs-and-head-parity.md), [0120](0120-channels-carry-notices-and-approval-claims.md)),
+  and a decision without them would bypass it. Approving from a notification is still weaker than the in-app review,
+  bounded by the `direct` rule, the digest and the one-use grant.
 - Bad: iOS throttles background pushes, so `clear` is best effort.
 
 ### Confirmation
 
-Unit tests of the sender fail when a payload leaves hz unencrypted, a switched-off kind or a watched notice is pushed,
+Unit tests of the sender fail when anything is sent to the relay while push is off (other than removing routes), a payload leaves hz unencrypted, a switched-off kind or a watched notice is pushed,
 a shown notice sends no `clear`, or a `410` keeps the device; a Python-made fixture must open in the Swift decryption
 test. The relay's Node test suite fails when an unsigned, stale or foreign request, a sandbox route or another topic is
 accepted, a limit is not enforced, or a body is logged or stored.
@@ -174,3 +225,10 @@ Still to do by the owner: run `scripts/apple_push_profiles.py` and then `scripts
 new secret `HEINZEL_IOS_NOTIFICATIONS_PROFILE_B64` (and the refreshed app profiles) next to those of ADR 0172, deploy
 the relay with its secrets, and switch `push_notices` on. The app declares no non-exempt encryption today; whether
 HPKE through CryptoKit changes that answer is the owner's export-compliance call.
+
+The meeting countdown (feature `attention_countdown`) also uses this path, for iPhones and iPads only: the reminders
+task pushes the step that is due, sealed like a notice and never stored as one, once per object, step and time, at
+most 20 an hour, under one opaque collapse id per countdown. It follows the same switches plus `push_calendar` and
+quiet mode. A collapse id cannot replace the phone's own scheduled notification without naming the step to the relay,
+and would ring again if it did. Instead the app and the notification extension claim each step in the shared Keychain
+(an atomic add); a push whose step is claimed, or that cannot tell, is shown silently.

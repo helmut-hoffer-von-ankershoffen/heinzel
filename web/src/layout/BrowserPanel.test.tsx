@@ -234,6 +234,8 @@ it("the address shows the active page after navigation without duplicating it be
   Object.defineProperty(window, "heinzelDesktop", { value: { browser }, configurable: true });
   render(<BrowserPanel active onClose={vi.fn()} />);
   const address = screen.getByRole("textbox", { name: "Website address" });
+  // The page icon, when there is one, belongs inside the address field, not beside it.
+  expect(address.closest("[data-browser-address]")).not.toBeNull();
   fireEvent.change(address, { target: { value: "example.com" } });
   expect(address).toHaveValue("example.com");
   fireEvent.click(screen.getByRole("button", { name: "Open this address" }));
@@ -252,6 +254,8 @@ it("a completed navigation does not replace a newer address edit", async () => {
   Object.defineProperty(window, "heinzelDesktop", { value: { browser }, configurable: true });
   render(<BrowserPanel active onClose={vi.fn()} />);
   const address = screen.getByRole("textbox", { name: "Website address" });
+  // The page icon, when there is one, belongs inside the address field, not beside it.
+  expect(address.closest("[data-browser-address]")).not.toBeNull();
   fireEvent.change(address, { target: { value: "example.com" } });
   fireEvent.click(screen.getByRole("button", { name: "Open this address" }));
   fireEvent.change(address, { target: { value: "next.example.com" } });
@@ -282,9 +286,8 @@ it("opens Browser settings and places the address action next to its field", () 
   const settings = vi.fn();
   Object.defineProperty(window, "heinzelDesktop", { value: { browser }, configurable: true });
   render(<BrowserPanel active={false} onClose={vi.fn()} onSettings={settings} />);
-  expect(screen.getByRole("textbox", { name: "Website address" }).nextElementSibling).toBe(
-    screen.getByRole("button", { name: "Open this address" }),
-  );
+  const field = screen.getByRole("textbox", { name: "Website address" }).closest("[data-browser-address]");
+  expect(field?.nextElementSibling).toBe(screen.getByRole("button", { name: "Open this address" }));
   fireEvent.click(screen.getByRole("button", { name: "More browser actions" }));
   fireEvent.click(screen.getByRole("button", { name: "Browser settings" }));
   expect(settings).toHaveBeenCalledOnce();
@@ -879,3 +882,22 @@ it.each([
     await waitFor(() => expect(answered).toEqual([`${action}:${cardA.id}`, `${action}:${cardB.id}`]));
   },
 );
+
+it("shows the page's icon beside the address, and none while another address is typed", async () => {
+  const icon = "data:image/png;base64,iVBORw0KGgo=";
+  const tab = { id: "t-00000001", owner: "person", selected: true, status: "ready", title: "Page" };
+  const browser = vi.fn(async () => ({
+    status: "ready",
+    url: "https://icons.example.com/",
+    tabs: [{ ...tab, url: "https://icons.example.com/", favicon: icon }],
+    selected: tab.id,
+  }));
+  Object.defineProperty(window, "heinzelDesktop", { value: { browser }, configurable: true });
+  render(<BrowserPanel active onClose={vi.fn()} />);
+  const address = await screen.findByRole("textbox", { name: "Website address" });
+  await waitFor(() => expect(address).toHaveValue("https://icons.example.com/"));
+  const beside = () => address.parentElement?.querySelector(':scope > img[data-favicon="image"]');
+  expect(beside()).toHaveAttribute("src", icon);
+  fireEvent.change(address, { target: { value: "other.example.com" } });
+  expect(beside()).toBeNull();
+});

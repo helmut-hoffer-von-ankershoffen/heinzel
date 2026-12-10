@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: desktop-swift-admit-release desktop-swift-sign-release desktop-electron-sign-release desktop-electron-notarize desktop-bind-signed-release-assets ci-macos-arm help pyyaml install setup release-local doctor tools-verify check check-fast check-push linux-user-manager-proof preflight fix lint format typecheck test test-parallel commits test-all-pythons test-unit test-integration test-perf apple-integration-prepare test-macos-specific test-apple-ci build-apple-ci test-macos-smoke test-notifier test-quarantine quarantine-check quarantine-plan test-e2e test-upgrade e2e-prepare test-browser-deps audit licenses secrets template-test template-sync docs attributions fuzz demo terminal-art notifier icons web-build web-dev test-web test-site managed-backend-setup managed-backend-static managed-backend-check desktop-electron-test desktop-electron-sandbox desktop-electron-native desktop-browser-journey desktop-electron-package desktop-swift-package desktop-bind-release-assets build pypi-clean-build-marker changelog ci-logs pr review sync docs-plugins docs-record docs-site docs-stage-apple-association docs-catalog docs-vendor docs-site-check docs-publish-check design-check release clean
+.PHONY: desktop-swift-admit-release desktop-swift-sign-release desktop-electron-sign-release desktop-electron-notarize desktop-bind-signed-release-assets ci-macos-arm help pyyaml install setup release-local doctor tools-verify check check-fast check-push linux-user-manager-proof preflight fix lint format typecheck test test-parallel commits test-all-pythons test-unit test-integration test-perf apple-integration-prepare test-macos-specific test-apple-ci build-apple-ci mac-dev build-apple-ios-ci test-macos-smoke test-notifier test-quarantine quarantine-check quarantine-plan test-e2e test-upgrade e2e-prepare web-pnpm test-browser-deps audit licenses secrets template-test template-sync docs attributions fuzz demo terminal-art notifier icons web-build web-dev test-web test-site managed-backend-setup managed-backend-static managed-backend-check desktop-electron-test desktop-electron-sandbox desktop-electron-native desktop-browser-journey desktop-electron-package desktop-swift-package desktop-bind-release-assets build pypi-clean-build-marker changelog ci-logs pr review sync docs-plugins docs-record docs-site docs-stage-apple-association docs-catalog docs-vendor docs-site-check docs-publish-check design-check release clean
 
 # Quiet by default: one line per passing step, the tail of a failing one. VERBOSE=1 streams everything.
 # A step starting with & runs concurrently with the one before it; the first failure cancels the rest.
@@ -115,10 +115,24 @@ check-fast: ## Seconds-fast feedback for the edit loop: format, lint, contracts,
 # The pre-push hook calls this: lint, format, types, contracts, lock and template parity, docs and attributions, and the unit
 # tests of UNIT_TARGETS only (the hook passes the ones related to the change). No web tests, no managed backend, no -x:
 # PR CI runs the full suites. Without UNIT_TARGETS this would run the whole unit suite, so the hook always passes some.
+# Structure ratchets over the whole tree, seconds together: a change anywhere can break them and the import graph
+# does not relate them to it, so every push runs them (scripts/preflight_standards.txt lists them for `sm check`).
+PUSH_RATCHETS := tests/unit/contexts_test.py \
+	tests/unit/cross_version_imports_test.py \
+	tests/unit/file_size_test.py \
+	tests/unit/head_harness_ratchet_test.py \
+	tests/unit/kernel/lazy_modules_test.py \
+	tests/unit/kernel_definitions_ratchet_test.py \
+	tests/unit/modules/deferred_render_test.py \
+	tests/unit/modules/system/render_import_test.py \
+	tests/unit/real_system_test.py \
+	tests/unit/release_pins_test.py \
+	tests/unit/testing_test.py \
+	tests/unit/tools_reference_test.py
 check-push: ## Pre-push gate: check-fast without the web and managed suites, unit tests of the changed contexts only (UNIT_TARGETS)
 	@test -n "$(UNIT_TARGETS)" || { echo "check-push needs UNIT_TARGETS (the hook passes the related tests); make check-fast runs everything" >&2; exit 2; }
 	@$(MAKE) --no-print-directory check-fast WEB_TESTS= MANAGED_CHECK= UNIT_STOP= STEPS_KEEP_GOING=1 \
-		FAST_TYPES='"&lock=uv lock --check" $(if $(FAST_TYPES),$(FAST_TYPES),$(TYPES))' UNIT_TARGETS='$(UNIT_TARGETS)'
+		FAST_TYPES='"&lock=uv lock --check" $(if $(FAST_TYPES),$(FAST_TYPES),$(TYPES))' UNIT_TARGETS='$(sort $(UNIT_TARGETS) $(wildcard $(PUSH_RATCHETS)))'
 
 preflight: ## What CI checks, before you push: check with coverage, template, build, commits (PREFLIGHT=full adds e2e, audit)
 	@uv run --quiet --script scripts/scoped_checks.py early-preflight --base "$(BASE)"
@@ -280,25 +294,24 @@ test: ## Run unit and integration tests with coverage on 4 workers (offline; wha
 TEST_LEVELS ?= unit or integration
 # macOS runners have 3 vCPUs shared with browsers and subprocesses; fewer workers keep the fixed time budgets honest there.
 PARALLEL_WORKERS := $(if $(filter Darwin,$(shell uname -s)),3,4)
-# Core Linux retirement mitigation: the owning module showed scheduling sensitivity with four workers.
-# Keep its real durability checks serial; the original full-suite timeout cause remains unresolved.
-SERIAL_RETIREMENT_TEST :=
 PARALLEL_HOST_OS := $(shell uname -s)
 UNIT_SESSION_TIMEOUT := 420
 PARALLEL_STEPS := $(STEPS)
 ifeq ($(PARALLEL_HOST_OS):$(TEST_LEVELS),Darwin:unit)
-UNIT_SESSION_TIMEOUT := 600
-PARALLEL_STEPS := @STEP_TIMEOUT=660 $(patsubst @%,%,$(STEPS))
+UNIT_SESSION_TIMEOUT := 660
+PARALLEL_STEPS := @STEP_TIMEOUT=720 $(patsubst @%,%,$(STEPS))
 endif
 ifeq ($(PARALLEL_HOST_OS),Linux)
-SERIAL_RETIREMENT_TEST := $(if $(filter unit,$(TEST_LEVELS)),tests/unit/modules/daemon_legacy_retirement_test.py)
 PARALLEL_STEPS := @STEP_TIMEOUT=420 $(patsubst @%,%,$(STEPS))
 endif
+# CI's macOS cells each run two of four sessions (INTEGRATION_SESSIONS); everything else runs halves 1 and 2.
+INTEGRATION_SESSIONS ?= 1 2
+INTEGRATION_SHARDS ?= 2
 # The integration level runs as two sequential pytest sessions (--integration-half 1 and 2), each under its own cap,
 # in the one CI job, so the job names and counts stay as they were.
-test-parallel: ## Unit and integration tests on 4 workers (3 on macOS), stopping at the first failure; no coverage (the CI test matrix)
+test-parallel: ## Unit and integration tests on 4 workers (3 on macOS), stopping after 25 failures; no coverage (the CI test matrix)
 	@echo "Runner: $$(getconf _NPROCESSORS_ONLN) CPUs"
-	$(PARALLEL_STEPS) $(if $(filter-out integration,$(TEST_LEVELS)),"tests=$(if $(SERIAL_RETIREMENT_TEST),uv run pytest $(SERIAL_RETIREMENT_TEST) -m '($(TEST_LEVELS)) and not perf' -n 1 --max-worker-restart=0 -x -q --session-timeout=420 --durations=20 && )uv run pytest -m '($(TEST_LEVELS)) and not perf' $(if $(SERIAL_RETIREMENT_TEST),--ignore=$(SERIAL_RETIREMENT_TEST) )-n $(PARALLEL_WORKERS) -x -q --session-timeout=$(UNIT_SESSION_TIMEOUT) --durations=20",$(foreach half,1 2,"integration-$(half)=uv run pytest -m '(integration) and not perf' --integration-half=$(half) -n $(PARALLEL_WORKERS) -x -q --session-timeout=420 --durations=20"))
+	$(PARALLEL_STEPS) $(if $(filter-out integration,$(TEST_LEVELS)),"tests=uv run pytest -m '($(TEST_LEVELS)) and not perf' -n $(PARALLEL_WORKERS) --maxfail=25 -q --session-timeout=$(UNIT_SESSION_TIMEOUT) --durations=20",$(foreach half,$(INTEGRATION_SESSIONS),"integration-$(half)=uv run pytest -m '(integration) and not perf' --integration-half=$(half) $(if $(filter-out 2,$(INTEGRATION_SHARDS)),--integration-shards=$(INTEGRATION_SHARDS) )-n $(PARALLEL_WORKERS) --maxfail=25 -q --session-timeout=420 --durations=20"))
 
 commits: ## Commit messages since BASE, and $$TITLE and $$BRANCH when set: conventional, no confidential terms
 	$(STEPS) \
@@ -320,11 +333,11 @@ test-perf: ## Run the performance tests (timing assertions such as linear time);
 	$(STEPS) "perf=uv run pytest -m perf -q --session-timeout=120"
 
 test-macos-specific: ## Tests that exercise only macOS behaviour, serially (CI's required macOS job; build the notifier first: make notifier)
-	$(STEPS) "macos=uv run pytest -m macos_specific -q -p no:cacheprovider --durations=10 --session-timeout=420"
+	$(STEPS) "macos=uv run pytest -m macos_specific -q -p no:cacheprovider --durations=10 --session-timeout=570"
 
 test-apple-ci: ## Verify iOS widget source configuration and required Apple fixtures
 	uv run --frozen --no-sync python apple/scripts/widget_configuration.py source
-	uv run --frozen --no-sync pytest -m macos_specific tests/integration/apple_activity_catalog_test.py tests/integration/apple_audio_samples_test.py tests/integration/apple_browser_clear_test.py tests/integration/apple_local_service_test.py tests/integration/apple_prompt_lifecycle_test.py -q --junitxml=reports/apple-ci.xml
+	uv run --frozen --no-sync pytest -m macos_specific tests/integration/apple_activity_catalog_test.py tests/integration/apple_audio_samples_test.py tests/integration/apple_browser_clear_test.py tests/integration/apple_local_service_test.py tests/integration/apple_prompt_lifecycle_test.py tests/integration/apple_workspace_starter_test.py -q --junitxml=reports/apple-ci.xml
 	uv run --script scripts/check_apple_ci.py reports/apple-ci.xml
 
 apple-integration-prepare: ## Build the Debug Mac app the integration probes verify and reuse, before the timed sessions
@@ -334,8 +347,14 @@ apple-integration-prepare: ## Build the Debug Mac app the integration probes ver
 build-apple-ci: ## Compile the unsigned Swift Release app on macOS CI
 	xcodebuild -project apple/Heinzel.xcodeproj -scheme Heinzel -configuration Release -destination 'generic/platform=macOS' ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
 
+mac-dev: ## Build the Mac app, install it as "Heinzel Dev" beside the released app and launch it, no tests: WORKTREE=dir, BACKEND=live|dev, WEB=bundle|vite
+	@apple/scripts/mac-dev $(if $(WORKTREE),--worktree "$(WORKTREE)") $(if $(BACKEND),--backend $(BACKEND)) $(if $(WEB),--web $(WEB)) $(MAC_DEV_ARGS)
+
+build-apple-ios-ci: ## Compile the unsigned Swift iOS Release app: catches macOS-only code outside #if os(macOS)
+	xcodebuild build -project apple/Heinzel.xcodeproj -scheme Heinzel -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO -quiet
+
 test-macos-smoke: ## A pull request's macOS check: the CLI starts and the macOS-only tests pass, serially (make notifier first for its launches)
-	$(STEPS) "cli=uv run hz --version && uv run hz --help >/dev/null" "macos=uv run pytest -m macos_specific -q -p no:cacheprovider --durations=10 --session-timeout=420"
+	$(STEPS) "cli=uv run hz --version && uv run hz --help >/dev/null" "macos=uv run pytest -m macos_specific -q -p no:cacheprovider --durations=10 --session-timeout=570"
 
 test-notifier: ## Real Heinzel Notifier launches leave no process behind (macOS; build it first: make notifier)
 	$(STEPS) "notifier=uv run pytest tests/e2e/notifier_instances_test.py -q -p no:cacheprovider -o timeout=120"
@@ -353,6 +372,9 @@ test-quarantine: ## Run only the quarantined tests, retrying a failure up to 3 t
 	@if $(QUARANTINE) plan | grep -qx 'browsers=true'; then $(MAKE) --no-print-directory e2e-prepare; else uv run --quiet --script scripts/build.py sync; fi
 	@uv run --frozen --no-sync --no-build python scripts/quarantine.py run --attempts 3
 
+web-pnpm: ## Fetch the pinned pnpm alone; with GH_TOKEN, gh covers a refused anonymous download (CI)
+	@$(TOOLS) install pnpm
+
 test-browser-deps: ## Install Chromium and WebKit; include Linux host libraries when needed
 	@if [ "$$(uname -s)" = Linux ]; then \
 		$(WEB) exec playwright-core install --with-deps chromium webkit; \
@@ -367,17 +389,27 @@ E2E_SUPERVISED := tests/e2e/ui_service_test.py tests/e2e/ui_service_browser_test
 E2E_WEB_CANDIDATES := $(sort $(shell grep -lE 'playwright|_browser_ready|_browser_result|_mounted|connector_bindings_test import|web_build' tests/e2e/*_test.py 2>/dev/null))
 E2E_WEB := $(filter-out $(E2E_SUPERVISED),$(E2E_WEB_CANDIDATES))
 E2E_WORKERS := $(if $(filter Darwin,$(shell uname -s)),2,3)
-E2E_PYTEST := uv run pytest -m e2e -n $(E2E_WORKERS) -q --session-timeout=600 -x
+E2E_HOST_OS := $(shell uname -s)
+# Hosted macOS needs 750 s: 1.25 x its measured p95 (tests/fixtures/ci/macos_sessions.toml); Linux keeps 600 s.
+E2E_SESSION_TIMEOUT := $(if $(filter Darwin,$(E2E_HOST_OS)),750,600)
+E2E_PYTEST := uv run pytest -m e2e -n $(E2E_WORKERS) -q --session-timeout=$(E2E_SESSION_TIMEOUT) --maxfail=25
+# scripts/steps.py kills a step at STEP_TIMEOUT (default 600 s); it must outlast the session budget so pytest's own
+# report ends a slow lane. The 0.9.78 candidate's web-2 was killed at 600 s under the 750 s macOS budget.
+E2E_STEP_TIMEOUT := $(shell expr $(E2E_SESSION_TIMEOUT) + 60)
 # Keep the mounted app sweep in its existing lane when a supervised journey uses a browser helper.
 # Classifying installed-server journeys first keeps their cold starts apart from unrelated browser builds.
-# Rebalance the measured macOS browser work without changing worker counts or deadlines.
-E2E_WEB_1_FILES := tests/e2e/web_ui_test.py
-E2E_WEB_3_FILES := tests/e2e/scheduled_connected_test.py
+# The browser lanes follow the measured hosted macOS time per file (tests/fixtures/ci/macos_e2e_files.toml, from the
+# 0.9.78 candidate's logs): each lane's estimate stays at or below 70% of its macOS session budget
+# (tests/unit/ci_e2e_lanes_test.py). web-2 takes every file no other lane names, so a new browser file lands there.
+E2E_WEB_1_FILES := tests/e2e/web_ui_test.py tests/e2e/scheduled_notification_review_test.py tests/e2e/calendar_event_detail_test.py tests/e2e/widget_detail_test.py tests/e2e/activity_share_test.py
+E2E_WEB_3_FILES := tests/e2e/generic_agent_chat_test.py
 E2E_WEB_3_NODE := tests/e2e/web_ui_test.py::test_mobile_touch_viewports_keep_navigation_settings_and_chat_reachable
+E2E_WEB_4_FILES := tests/e2e/scheduled_connected_test.py tests/e2e/activity_doctor_test.py tests/e2e/daemon_browser_proof_test.py tests/e2e/connector_bindings_test.py tests/e2e/onboarding_team_name_test.py tests/e2e/audio_visualizer_test.py tests/e2e/from_claude_switch_test.py
 E2E_WEB_1 := $(filter $(E2E_WEB_1_FILES),$(E2E_WEB))
 E2E_WEB_3 := $(filter $(E2E_WEB_3_FILES),$(E2E_WEB))
-E2E_WEB_2 := $(filter-out $(E2E_WEB_1) $(E2E_WEB_3),$(E2E_WEB))
-E2E_SELECT := $(if $(filter cli,$(SUITE)),$(foreach f,$(E2E_WEB) $(E2E_SUPERVISED), --ignore=$(f)))$(if $(filter supervised,$(SUITE)), $(E2E_SUPERVISED))$(if $(filter web-1,$(SUITE)),$(foreach f,$(E2E_WEB_1), $(f)) --deselect=$(E2E_WEB_3_NODE))$(if $(filter web-2,$(SUITE)),$(foreach f,$(E2E_WEB_2), $(f)))$(if $(filter web-3,$(SUITE)),$(foreach f,$(E2E_WEB_3), $(f)) $(E2E_WEB_3_NODE))
+E2E_WEB_4 := $(filter $(E2E_WEB_4_FILES),$(E2E_WEB))
+E2E_WEB_2 := $(filter-out $(E2E_WEB_1) $(E2E_WEB_3) $(E2E_WEB_4),$(E2E_WEB))
+E2E_SELECT := $(if $(filter cli,$(SUITE)),$(foreach f,$(E2E_WEB) $(E2E_SUPERVISED), --ignore=$(f)))$(if $(filter supervised,$(SUITE)), $(E2E_SUPERVISED))$(if $(filter web-1,$(SUITE)),$(foreach f,$(E2E_WEB_1), $(f)) --deselect=$(E2E_WEB_3_NODE))$(if $(filter web-2,$(SUITE)),$(foreach f,$(E2E_WEB_2), $(f)))$(if $(filter web-3,$(SUITE)),$(foreach f,$(E2E_WEB_3), $(f)) $(E2E_WEB_3_NODE))$(if $(filter web-4,$(SUITE)),$(foreach f,$(E2E_WEB_4), $(f)))
 
 UPGRADE_RECEIPT := reports/acceptance/upgrade.json
 test-upgrade: ## Lane B: the published release updates itself in place to dist's wheel (network, private home; CI job upgrade)
@@ -389,16 +421,17 @@ test-upgrade: ## Lane B: the published release updates itself in place to dist's
 		"$$(uv python find 3.15)" -I scripts/acceptance/scenario.py --summary $(UPGRADE_RECEIPT) >> "$${GITHUB_STEP_SUMMARY:-/dev/stdout}"; \
 		exit $$status
 
-test-e2e: e2e-prepare ## Run end-to-end tests (needs network), on 3 workers (2 on macOS); SUITE=cli, supervised, web-1, web-2 or web-3 runs one part
+test-e2e: export STEP_TIMEOUT := $(E2E_STEP_TIMEOUT)
+test-e2e: e2e-prepare ## Run end-to-end tests (needs network), on 3 workers (2 on macOS); SUITE=cli, supervised, web-1, web-2, web-3 or web-4 runs one part
 	@echo "Runner: $$(getconf _NPROCESSORS_ONLN) CPUs"
-	$(STEPS) $(if $(filter supervised web-1 web-2 web-3,$(SUITE)),,"e2e-readme=$(E2E_PYTEST) tests/e2e/docs_test.py::test_readme_instructions") "e2e=$(E2E_PYTEST)$(E2E_SELECT) --deselect=tests/e2e/docs_test.py::test_readme_instructions"
+	$(STEPS) $(if $(filter supervised web-1 web-2 web-3 web-4,$(SUITE)),,"e2e-readme=$(E2E_PYTEST) tests/e2e/docs_test.py::test_readme_instructions") "e2e=$(E2E_PYTEST)$(E2E_SELECT) --deselect=tests/e2e/docs_test.py::test_readme_instructions"
 
 e2e-prepare: ## Prepare the locked controller and current build assets before end-to-end procedure deadlines
 	@uv run --quiet --script scripts/build.py sync
 	@set -eu; dir="$$(mktemp -d "$${TMPDIR:-/tmp}/heinzel-e2e.XXXXXXXX")"; trap 'rm -rf "$$dir"' EXIT; uv run --quiet --script scripts/build.py --wheel --out-dir "$$dir"
 
 audit: ## Audit runtime dependencies: known vulnerabilities (pip-audit) and licenses (.license-allowlist)
-	$(STEPS) "licenses=$(MAKE) --no-print-directory licenses" "&vulnerabilities=uv export --quiet --no-dev --no-emit-project --no-emit-package heinzel --format requirements-txt --output-file .audit-requirements.txt && uv run pip-audit --strict --disable-pip -r .audit-requirements.txt; status=\$$?; rm -f .audit-requirements.txt; exit \$$status" "&web-vulnerabilities=$(WEB) pnpm audit --prod"
+	$(STEPS) "licenses=$(MAKE) --no-print-directory licenses" "&vulnerabilities=uv export --quiet --no-dev --no-emit-project --no-emit-package heinzel --format requirements-txt --output-file .audit-requirements.txt && uv run pip-audit --strict --disable-pip --timeout 60 -r .audit-requirements.txt; status=\$$?; rm -f .audit-requirements.txt; exit \$$status" "&web-vulnerabilities=$(WEB) pnpm audit --prod"
 
 secrets: ## Scan the whole git history for credentials with gitleaks (the pre-commit hook scans each commit)
 	@$(TOOLS) run gitleaks git --redact --verbose --exit-code 1 .

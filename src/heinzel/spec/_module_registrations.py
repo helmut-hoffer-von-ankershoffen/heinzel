@@ -73,6 +73,7 @@ class CodeRegistrations:
         requires: Iterable[str] = (),
         optional: bool = False,
         health_on_demand: bool = False,
+        health_feature: str = "",
         audience: Audience = "expert",
         aliases: Iterable[str] = (),
         agents: AgentWrites | ByArguments | None = None,
@@ -93,6 +94,7 @@ class CodeRegistrations:
         requires: Iterable[str] = (),
         optional: bool = False,
         health_on_demand: bool = False,
+        health_feature: str = "",
         audience: Audience = "expert",
         aliases: Iterable[str] = (),
         agents: AgentWrites | ByArguments | None = None,
@@ -115,6 +117,8 @@ class CodeRegistrations:
                 when called. Read-only operations only.
             health_on_demand: Health-only deferral of own unpinned requirements when explicitly unbound.
                 Runtime validation and injection remain mandatory; this does not make execution optional.
+            health_feature: Health only: the preview feature the own requirements belong to. Listed only while it is
+                on; unmet for want of an adapter or a mode, they are no finding. Execution is unchanged.
             audience: `everyday` to list it in help, completion and the web app's navigation for everyone; `expert`
                 (the default) lists it in expert mode only. It runs either way (ADR 0041).
             aliases: Deprecated old CLI/MCP paths retained for one minor release, e.g. `["workflow run"]` (ADR 0051).
@@ -153,6 +157,7 @@ class CodeRegistrations:
                     requires=requirements,
                     optional=optional,
                     health_on_demand=health_on_demand,
+                    health_feature=health_feature,
                     audience=audience,
                     aliases=tuple(" ".join(a.split()) for a in old_paths),
                     agents=agents,

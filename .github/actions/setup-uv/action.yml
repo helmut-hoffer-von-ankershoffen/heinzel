@@ -41,6 +41,11 @@ runs:
         save-cache: ${{ inputs.save-cache }}
         cache-dependency-glob: ${{ inputs.cache-dependency-glob }}
         python-version: ${{ inputs.python-version }}
+    # Every later download of the job is tried more often: files.pythonhosted.org refused connections for longer than
+    # uv's default retries (bead cmr).
+    - name: Retry package downloads
+      shell: bash
+      run: echo 'UV_HTTP_RETRIES=8' >> "$GITHUB_ENV"
     - name: Record Node filesystem identity without starting it
       shell: bash
       run: |

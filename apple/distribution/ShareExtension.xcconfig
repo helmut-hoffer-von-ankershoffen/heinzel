@@ -1,0 +1,4 @@
+// The one switch for shipping the Send to Heinzel share extension in Release builds (signed archives and packages).
+// NO: it is neither signed nor embedded. Set YES once team.heinzel.apple.share has the app group
+// group.team.heinzel.apple.activity and its profiles are regenerated (apple/README.md). Debug builds always have it.
+HEINZEL_SHARE_IN_RELEASE = NO

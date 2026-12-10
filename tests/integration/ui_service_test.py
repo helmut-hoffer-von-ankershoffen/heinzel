@@ -1,7 +1,5 @@
 """Persistent web integration uses isolated files and fake service managers; it never alters the host's jobs."""
 
-import ast
-import hashlib
 import json
 import logging
 import os
@@ -451,6 +449,33 @@ def test_install_shows_its_steps_like_the_daemon_install(service):
     assert again.events == []  # nothing to do, nothing to show
 
 
+def test_uninstall_shows_its_steps_and_a_second_one_shows_none(service):
+    """`hz ui uninstall` tells its unload and removal as steps (c0z)."""
+    service, manager, port = service
+    service.install(port)
+    manager.fail_stop = True
+    refused = Phased()
+    with pytest.raises(HeinzelError):
+        service.uninstall(progress=refused)
+    told = [(event["id"], event["state"]) for event in refused.events if event["state"] != "pending"]
+    assert told == [("unload", "running"), ("unload", "failed")]
+
+    manager.fail_stop = False
+    phased = Phased()
+    assert service.uninstall(progress=phased).changed
+    assert [(event["id"], event["state"]) for event in phased.events] == [
+        ("unload", "pending"),
+        ("remove", "pending"),
+        ("unload", "running"),
+        ("unload", "done"),
+        ("remove", "running"),
+        ("remove", "done"),
+    ]
+    again = Phased()
+    assert service.uninstall(progress=again).changed is False
+    assert again.events == []
+
+
 def test_a_failed_load_ends_its_step_as_failed(service):
     service, manager, port = service
     manager.fail_load = True
@@ -774,7 +799,7 @@ def test_user_service_factory_captures_verified_uv_and_tool_prefix_without_loadi
     service, make_kernel, monkeypatch
 ):
     from heinzel.kernel import Installation
-    from heinzel.modules.system.lifecycle import _service, _user_web
+    from heinzel.modules.system.lifecycle import _installation_check, _service
 
     service, manager, _ = service
     expected = service.prefix / "bin/hz"
@@ -787,7 +812,7 @@ def test_user_service_factory_captures_verified_uv_and_tool_prefix_without_loadi
     monkeypatch.setattr(_service, "_run", lambda _: pytest.fail("No ambient subprocess"))
     verified = []
     monkeypatch.setattr(  # the factory of the person's own web service (`WebService.for_user`) verifies uv
-        _user_web, "verified_installed_path", lambda prefix: verified.append(prefix) or prefix / "bin/uv"
+        _installation_check, "verified_installed_path", lambda prefix: verified.append(prefix) or prefix / "bin/uv"
     )
     kernel = make_kernel(builtins=True)
     kernel.bind(
@@ -810,6 +835,59 @@ def test_user_service_factory_captures_verified_uv_and_tool_prefix_without_loadi
     assert created.verify()
     assert verified == [service.prefix]
     assert manager.calls == []
+    assert created.explain is not None
+    assert created.explain() is None
+
+
+PUBLISHED_WEB_SERVICE_KEYWORDS = frozenset(
+    {
+        "platform",
+        "runner",
+        "manager",
+        "which",
+        "uid",
+        "verify",
+        "prefix",
+        "uv",
+        "profile",
+        "unsupported",
+        "clock",
+        "sleep",
+        "repair",
+        "recovery",
+    }
+)
+"""The keywords `WebService` took in 0.9.74: an update loads the new factory into a process that keeps the old class."""
+
+
+def test_the_user_factory_passes_only_keywords_an_updating_process_accepts(service, make_kernel, monkeypatch):
+    """An update in place imports `_user_web` from the new installation; its call must fit the running `WebService`."""
+    from heinzel.kernel import Installation
+    from heinzel.modules.system.lifecycle import _user_web
+
+    service, _manager, _ = service
+    monkeypatch.setenv("HZ_STATE_DIR", str(service.directory.parent))
+    kernel = make_kernel(builtins=True)
+    kernel.bind(
+        Installation,
+        SimpleNamespace(
+            prefix=service.prefix,
+            is_tool=True,
+            startup_state_matches=lambda: True,
+            clear_stale_startup_pending=lambda: False,
+            tool_destination=lambda: (service.prefix.parent, service.executable.parent),
+        ),
+    )
+    service.prefix.mkdir(parents=True, exist_ok=True)
+    passed = {}
+
+    def published(*_args, **keywords):
+        passed.update(keywords)
+        return SimpleNamespace()
+
+    _user_web.user_web_service(published, kernel)
+    assert set(passed) <= PUBLISHED_WEB_SERVICE_KEYWORDS
+    assert callable(passed["verify"])
 
 
 def test_owned_service_home_below_root_sticky_tmp_is_supported_without_adopting_foreign_entries(service):
@@ -890,13 +968,12 @@ def test_default_attachment_uses_existing_private_service_instead_of_starting_a_
         control.close()
 
 
-@pytest.mark.parametrize("legacy", [False, True])
-def test_supervised_entry_keeps_its_generation_without_a_preview(make_kernel, monkeypatch, legacy):
+def test_supervised_entry_keeps_its_generation_without_a_preview(make_kernel, monkeypatch):
     from heinzel.heads import web
 
     calls = []
     monkeypatch.setattr(web, "serve", lambda *_args, **kwargs: calls.append(kwargs))
-    command = ["ui", *([] if legacy else ["serve"]), "--no-browser", "--port", "4321", "--supervised", "a" * 32]
+    command = ["ui", "serve", "--no-browser", "--port", "4321", "--supervised", "a" * 32]
     result = CliRunner().invoke(build(make_kernel(builtins=True)), command)
     assert result.exit_code == 0, result.output
     assert calls[0]["supervised"] == "a" * 32
@@ -1269,60 +1346,29 @@ def test_linux_unknown_stop_state_fails_immediately_and_retains_all_integration(
     assert len(stops) == 1
 
 
-def released_launcher(service, port, record, version):
-    """Run frozen publisher/git-derived renderer sources, independent of the current production generator."""
-    name = "published015" if version == "published015" else "main505"
-    path = Path(__file__).parents[1] / "fixtures/web-launcher-history" / f"{name}.json"
-    digests = {
-        "published015": "1946fc63448a85038859e23d1df5c3d170ef418ea9fbdfb810e37c60c4a74408",
-        "main505": "e11673d252ec65b544c60c0204580665c5a8378710fcf2b94ee798ecc19d3397",
-    }
-    assert hashlib.sha256(path.read_bytes()).hexdigest() == digests[name]
-    source = json.loads(path.read_text())
-    namespace = {"Path": Path, "shlex": shlex, "plistlib": plistlib, "LABEL": LABEL}
-    tree = ast.parse("\n\n".join(source[key] for key in ("session", "gates", "environment", "launcher", "unit")))
-    exec(compile(tree, str(path), "exec"), namespace)  # noqa: S102 - execute only SHA256-pinned historical renderer fixtures
-    assert namespace["_content"](service) == service.unit.read_text()
-    render = namespace["_launch_content"]
-    args = (service, port, record["generation"], record["profile"])
-    return render(*args) if name == "published015" else render(*args, legacy=version == "main505-legacy")
+UNBOUND_RECOVERY = ("/fixture/python", "a" * 64)
 
 
-@pytest.mark.parametrize("version", ["published015", "main505-canonical", "main505-legacy"])
-def test_released_launcher_remains_owned_but_changed_legacy_bytes_are_refused(service, version):
-    service, manager, port = service
-    service.install(port)
-    record = json.loads(service.marker.read_text())
-    old = released_launcher(service, port, record, version)
-    assert " ui serve --no-browser " in record["launcher"]
-    record["launcher"] = old
-    private_write(service.launcher, old)
-    private_write(service.marker, json.dumps(record))
-    assert service.status().installed
-    assert service.status().loaded
-    private_write(service.launcher, old + "# changed\n")
-    with pytest.raises(HeinzelError):
-        service.uninstall()
-    assert manager.loaded
-
-
-HISTORICAL_VERSIONS = ["published015", "main505-canonical", "main505-legacy"]
-
-
-def seed_released_service(service, version, *, previous_uv=False):
+def seed_unbound_service(service):
+    """An owned launcher written without the recovery binding this installation now selects: it needs transition."""
     selected, manager, port = service
     selected.install(port)
     record = json.loads(selected.marker.read_text())
-    current_uv = selected.uv
-    if previous_uv:
-        selected.uv = selected.home / "previous-uv/uv"
-        record["uv"] = str(selected.uv)
-    record["launcher"] = released_launcher(selected, port, record, version)
-    selected.uv = current_uv
-    private_write(selected.launcher, record["launcher"])
-    private_write(selected.marker, json.dumps(record))
+    selected.recovery = UNBOUND_RECOVERY
+    assert selected.historical_record(record)
     manager.calls.clear()
     return selected, manager, port, record
+
+
+def test_unbound_launcher_remains_owned_but_changed_bytes_are_refused(service):
+    selected, manager, _port, record = seed_unbound_service(service)
+    assert " ui serve --no-browser " in record["launcher"]
+    assert selected.status().installed
+    assert selected.status().loaded
+    private_write(selected.launcher, record["launcher"] + "# changed\n")
+    with pytest.raises(HeinzelError):
+        selected.uninstall()
+    assert manager.loaded
 
 
 def manager_effects(manager):
@@ -1333,9 +1379,8 @@ def manager_effects(manager):
     ]
 
 
-@pytest.mark.parametrize("version", HISTORICAL_VERSIONS)
-def test_explicit_install_migrates_actual_historical_tuple_and_both_shell_fences(service, version):
-    selected, manager, port, old = seed_released_service(service, version, previous_uv=True)
+def test_explicit_install_migrates_an_unbound_launcher_and_both_shell_fences(service):
+    selected, manager, port, old = seed_unbound_service(service)
     compatibility = selected.compatibility_gate()
     private_write(compatibility, "fixture fence")
     cold = subprocess.run(["/bin/sh", str(selected.launcher)], env={}, capture_output=True, check=False, timeout=5)
@@ -1346,7 +1391,7 @@ def test_explicit_install_migrates_actual_historical_tuple_and_both_shell_fences
     assert selected.install(port).changed
     new = json.loads(selected.marker.read_text())
     assert not selected.historical_record(new)
-    assert new["uv"] == str(selected.uv)
+    assert selected.recovery_interpreter() == UNBOUND_RECOVERY
     assert new["profile"] == old["profile"]
     assert new["generation"] != old["generation"]
     assert selected.unit.read_bytes() == before_unit
@@ -1359,9 +1404,88 @@ def test_explicit_install_migrates_actual_historical_tuple_and_both_shell_fences
     assert cold.returncode == 75
 
 
-@pytest.mark.parametrize("version", HISTORICAL_VERSIONS)
-def test_explicit_restart_migrates_before_requesting_any_old_runtime_restart(service, version):
-    selected, manager, _port, old = seed_released_service(service, version)
+def _seed_background_unit(service_factory):
+    """A macOS registration written by 0.9.73 or earlier: the throttled launchd Background job."""
+    selected, manager, port = service_factory("darwin")
+    selected.install(port)
+    record = json.loads(selected.marker.read_text())
+    assert plistlib.loads(record["content"].encode())["ProcessType"] == "Standard"
+    legacy = selected._content("Background")
+    record["content"] = legacy
+    private_write(selected.unit, legacy)
+    private_write(selected.marker, json.dumps(record))
+    manager.calls.clear()
+    return selected, manager, port, record
+
+
+def test_a_background_registration_is_owned_but_outdated_and_is_rewritten_by_install(service_factory):
+    selected, manager, port, old = _seed_background_unit(service_factory)
+    assert selected.status().installed
+    assert selected.historical_record(old)
+    assert selected.install(port, dry_run=True).dry_run
+    assert selected.unit.read_text() == old["content"]
+    assert selected.install(port).changed
+    new = json.loads(selected.marker.read_text())
+    assert not selected.historical_record(new)
+    assert plistlib.loads(selected.unit.read_bytes())["ProcessType"] == "Standard"
+    assert new["content"] == selected.unit.read_text()
+    assert new["generation"] != old["generation"]
+    assert new["profile"] == old["profile"]
+    assert manager_effects(manager)
+    assert selected.status().installed
+    assert not selected.install(port).changed
+
+
+def test_a_background_registration_is_rewritten_when_the_app_attaches(service_factory, monkeypatch):
+    selected, _manager, port, _old = _seed_background_unit(service_factory)
+    selected.recovery = UNBOUND_RECOVERY
+    monkeypatch.setattr("heinzel.modules.system.lifecycle._service.interpreter_matches", lambda *_: True)
+    migrated = []
+    monkeypatch.setattr(selected, "_transition", lambda action, **kw: migrated.append((action, kw["port"])))
+    selected._prepare_attachment(port)
+    assert migrated == [("migrate", port)]
+
+
+def test_a_migration_left_unfinished_by_0973_completes_and_then_rewrites_the_unit(service_factory, monkeypatch):
+    from heinzel.modules.system.lifecycle._launcher_transition import LauncherTransition
+
+    selected, _manager, port, old = _seed_background_unit(service_factory)
+    selected.recovery = UNBOUND_RECOVERY
+    original_phase, original_content = LauncherTransition.phase, type(selected)._content
+
+    def phase(transition, value):
+        original_phase(transition, value)
+        if value == "stopped":
+            msg = "fixture interruption"
+            raise OSError(msg)
+
+    with monkeypatch.context() as release_0973:
+        # 0.9.73 wrote the Background unit as current: its journal stages only the launcher and the marker.
+        release_0973.setattr(selected, "_content", lambda kind="Background": original_content(selected, kind))
+        release_0973.setattr(selected, "outdated_content", lambda _value: False)
+        release_0973.setattr(LauncherTransition, "phase", phase)
+        with pytest.raises(HeinzelError, match="incomplete"):
+            selected.install(port)
+    journal = json.loads((selected.directory / "launcher-transition.json").read_text())
+    assert len(journal["staged"]) == 2
+    assert journal["new"]["content"] == journal["old"]["content"] == old["content"]
+    assert host_maintenance_gate(selected.prefix).exists()
+    assert selected.install(port).changed
+    assert not (selected.directory / "launcher-transition.json").exists()
+    assert not host_maintenance_gate(selected.prefix).exists()
+    finished = json.loads(selected.marker.read_text())
+    assert finished["content"] == old["content"]
+    assert selected.historical_record(finished)
+    assert not selected.historical_record(finished, content=False)
+    assert selected.install(port).changed
+    assert plistlib.loads(selected.unit.read_bytes())["ProcessType"] == "Standard"
+    assert not selected.historical_record(json.loads(selected.marker.read_text()))
+    assert not host_maintenance_gate(selected.prefix).exists()
+    assert not selected.install(port).changed
+
+
+def test_explicit_restart_migrates_before_requesting_any_old_runtime_restart(service):
+    selected, manager, _port, old = seed_unbound_service(service)
     control = start_control(selected, int(old["port"]), restart=lambda: pytest.fail("The old runtime must not restart"))
     try:
         result = selected.restart()
@@ -1377,7 +1501,7 @@ def test_explicit_restart_migrates_before_requesting_any_old_runtime_restart(ser
 def test_interrupted_historical_migration_keeps_exact_fences_and_can_resume(service, monkeypatch, boundary):
     from heinzel.modules.system.lifecycle._launcher_transition import LauncherTransition
 
-    selected, manager, port, _old = seed_released_service(service, "published015")
+    selected, manager, port, _old = seed_unbound_service(service)
     original_phase, original_replace, original_unlink = LauncherTransition.phase, Path.replace, Path.unlink
 
     def phase(transition, value):
@@ -1417,6 +1541,40 @@ def test_interrupted_historical_migration_keeps_exact_fences_and_can_resume(serv
     assert not selected.compatibility_gate().exists()
     if boundary == "compatibility-cleared":
         assert manager_effects(manager) == effects_before
+
+
+@pytest.mark.parametrize("boundary", ["unit-replaced"])
+def test_interrupted_unit_migration_resumes_after_the_unit_swap(service_factory, monkeypatch, boundary):
+    selected, _manager, port, old = _seed_background_unit(service_factory)
+    original_replace = Path.replace
+
+    def replace(path, target):
+        result = original_replace(path, target)
+        if boundary == "unit-replaced" and path.name.endswith("-unit.new"):
+            msg = "fixture interruption"
+            raise OSError(msg)
+        return result
+
+    with monkeypatch.context() as interruption:
+        interruption.setattr(Path, "replace", replace)
+        with pytest.raises(HeinzelError, match="incomplete"):
+            selected.install(port)
+    journal = json.loads((selected.directory / "launcher-transition.json").read_text())
+    assert len(journal["staged"]) == 3
+    assert plistlib.loads(selected.unit.read_bytes())["ProcessType"] == "Standard"
+    assert json.loads(selected.marker.read_text()) == old
+    assert host_maintenance_gate(selected.prefix).exists()
+    assert selected.install(port).changed
+    new = json.loads(selected.marker.read_text())
+    assert new == journal["new"]
+    assert new["content"] == selected.unit.read_text()
+    assert plistlib.loads(selected.unit.read_bytes())["ProcessType"] == "Standard"
+    assert not selected.historical_record(new)
+    assert not (selected.directory / "launcher-transition.json").exists()
+    assert not host_maintenance_gate(selected.prefix).exists()
+    assert not selected.compatibility_gate().exists()
+    assert selected.status().installed
+    assert not selected.install(port).changed
 
 
 def test_install_refuses_an_oversized_registration_before_writing(service, monkeypatch):
@@ -1476,7 +1634,7 @@ def test_reopening_desktop_resumes_its_interrupted_launcher_migration(service, m
 def test_interrupted_historical_transition_refuses_changed_authority_before_new_effects(service, monkeypatch, change):
     from heinzel.modules.system.lifecycle._launcher_transition import LauncherTransition
 
-    selected, manager, port, _old = seed_released_service(service, "main505-canonical")
+    selected, manager, port, _old = seed_unbound_service(service)
     original = LauncherTransition.phase
 
     def stop_at_phase(transition, value):
@@ -1510,9 +1668,8 @@ def test_interrupted_historical_transition_refuses_changed_authority_before_new_
         assert not selected.compatibility_gate().exists()
 
 
-@pytest.mark.parametrize("version", HISTORICAL_VERSIONS)
-def test_explicit_uninstall_retires_historical_launcher_under_compatibility_fence(service, version):
-    selected, manager, _port, _old = seed_released_service(service, version)
+def test_explicit_uninstall_retires_an_unbound_launcher_under_compatibility_fence(service):
+    selected, manager, _port, _old = seed_unbound_service(service)
     retained = selected.directory / "retained-data"
     retained.write_text("pairing/consent retained")
     assert selected.uninstall().changed
@@ -1526,7 +1683,7 @@ def test_explicit_uninstall_retires_historical_launcher_under_compatibility_fenc
 
 
 @pytest.mark.parametrize("value", [None, "uv", "/fixture/uv", "/fixture/\x00uv", "/" + "a" * 4096])
-def test_removal_uses_only_a_bounded_absolute_historical_uv_spelling(service, value):
+def test_removal_uses_only_a_bounded_absolute_recorded_uv_spelling(service, value):
     selected, _manager, _port = service
     state = selected.directory.parent
     assert selected.removal_uv_hint(state) == Path("/usr/bin/uv")
@@ -1539,7 +1696,7 @@ def test_removal_uses_only_a_bounded_absolute_historical_uv_spelling(service, va
 
 
 def test_historical_service_dry_run_previews_migration_without_touching_manager(service):
-    selected, manager, port, _old = seed_released_service(service, "published015")
+    selected, manager, port, _old = seed_unbound_service(service)
     launcher = selected.launcher.read_bytes()
     preview = selected.install(port, dry_run=True)
     assert preview.dry_run
@@ -1551,10 +1708,11 @@ def test_historical_service_dry_run_previews_migration_without_touching_manager(
 
 @pytest.mark.parametrize("failure", ["unverified", "wrong port", "pending"])
 def test_historical_migration_refuses_before_any_manager_change(service, failure):
-    selected, manager, port, old = seed_released_service(service, "published015")
+    selected, manager, port, old = seed_unbound_service(service)
     if failure == "unverified":
         selected.verify = lambda: False
-        message = "Verify the selected standard Heinzel SDK"
+        selected.explain = lambda: "fixture part that failed. Its fix"
+        message = "Verify the selected standard Heinzel SDK .*: fixture part that failed. Its fix."
     elif failure == "wrong port":
         port = port + 1 if port < 65535 else port - 1
         message = "recorded port"
@@ -1568,7 +1726,7 @@ def test_historical_migration_refuses_before_any_manager_change(service, failure
 
 
 def test_historical_service_without_a_live_pid_requires_explicit_migration(service):
-    selected, manager, _port, _old = seed_released_service(service, "published015")
+    selected, manager, _port, _old = seed_unbound_service(service)
     manager.active = False
     with pytest.raises(HeinzelError, match="before opening"):
         selected.open_local()
@@ -1615,3 +1773,325 @@ def test_web_removal_cannot_finish_until_the_owned_job_is_stopped(service):
         guarded.finish()
     assert manager.active
     assert {path: path.read_bytes() for path in before} == before
+
+
+def linger(port):
+    """Leave a closed connection on `port` in TIME_WAIT, as the browser tabs of a stopped web server do."""
+    with socket.socket() as server:
+        server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        server.bind(("127.0.0.1", port))
+        server.listen()
+        client = socket.create_connection(("127.0.0.1", port))
+        accepted, _ = server.accept()
+        accepted.close()  # the server's side closes first, so its side of the connection lingers
+        client.close()
+    with socket.socket() as plain, pytest.raises(OSError, match="Address already in use"):
+        plain.bind(("127.0.0.1", port))  # the bare bind that used to fail the migration
+
+
+def test_a_migration_right_after_stopping_a_server_with_closed_connections_finishes_in_one_call(service):
+    selected, _manager, port, _old = seed_unbound_service(service)
+    linger(port)
+    assert selected.install(port).changed
+    assert not selected.historical_record(json.loads(selected.marker.read_text()))
+    assert not host_maintenance_gate(selected.prefix).exists()
+    assert not (selected.directory / "launcher-transition.json").exists()
+
+
+@pytest.mark.parametrize("boundary", ["stopped", "canonical", "loaded", "cleaned", "complete"])
+def test_a_transition_interrupted_in_each_phase_finishes_in_one_call_and_names_its_cause(
+    service, monkeypatch, boundary
+):
+    from heinzel.modules.system.lifecycle._launcher_transition import LauncherTransition
+
+    selected, _manager, port, _old = seed_unbound_service(service)
+    original = LauncherTransition.phase
+
+    def phase(transition, value):
+        original(transition, value)
+        if value == boundary:
+            msg = f"fixture interruption at {boundary}"
+            raise OSError(msg)
+
+    with monkeypatch.context() as interruption:
+        interruption.setattr(LauncherTransition, "phase", phase)
+        with pytest.raises(HeinzelError, match=rf"incomplete \(fixture interruption at {boundary}\)"):
+            selected.install(port)
+    linger(port)  # the stopped server's connections still linger when the person retries at once
+    assert selected.install(port).changed
+    assert not selected.historical_record(json.loads(selected.marker.read_text()))
+    assert not (selected.directory / "launcher-transition.json").exists()
+    assert not host_maintenance_gate(selected.prefix).exists()
+    assert not selected.compatibility_gate().exists()
+    assert not selected.install(port).changed
+
+
+def test_a_migration_waits_for_the_stopped_server_to_release_its_port(service):
+    selected, _manager, port, _old = seed_unbound_service(service)
+    clock = StopClock()
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", port))
+    listener.listen()
+    waited = []
+
+    def sleep(seconds):
+        waited.append(seconds)
+        clock.sleep(seconds)
+        if len(waited) == 3:
+            listener.close()  # the stopped process exits a moment after its manager forgot it
+
+    selected._clock, selected._sleep = clock.clock, sleep
+    try:
+        assert selected.install(port).changed
+    finally:
+        listener.close()
+    assert len(waited) >= 3
+    assert not selected.historical_record(json.loads(selected.marker.read_text()))
+
+
+def test_a_port_still_taken_names_the_cause_and_keeps_the_fences(service):
+    selected, _manager, port, _old = seed_unbound_service(service)
+    clock = StopClock()
+    selected._clock, selected._sleep = clock.clock, clock.sleep
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", port))
+        listener.listen()
+        with pytest.raises(HeinzelError, match=rf"incomplete \(Address already in use: .*127\.0\.0\.1:{port}\)"):
+            selected.install(port)
+    assert clock.now >= 30.0
+    assert host_maintenance_gate(selected.prefix).exists()
+    assert selected.install(port).changed
+
+
+@pytest.mark.parametrize("historical", ["unbound", "background"])
+def test_an_update_migrates_a_historical_launcher_from_its_restarted_server(service_factory, historical, monkeypatch):
+    """After an update the new code runs under the old launcher; it starts its own migration, outside its job."""
+    platform = "linux" if historical == "unbound" else "darwin"
+    if historical == "unbound":
+        selected, manager, port, old = seed_unbound_service(service_factory(platform))
+    else:
+        selected, manager, port, old = _seed_background_unit(service_factory)
+    spawned = []
+
+    def spawn(command):
+        # The detached `hz ui install --port N` of the new installation, run here against the same fakes.
+        spawned.append(list(command))
+        selected.install(int(command[command.index("--port") + 1]))
+
+    selected._spawn = spawn
+    control = start_control(selected, port)
+    try:
+        status = selected.status()
+        assert status.problem is not None
+        assert "needs migration" in status.problem
+        assert not selected.migrate_from_job("f" * 32)  # a server of another generation never migrates it
+        assert spawned == []
+        assert selected.migrate_from_job(old["generation"])
+    finally:
+        control.close()
+    install = [str(selected.executable), "ui", "install", "--port", str(port)]
+    if platform == "linux":
+        assert spawned == [["/fixture/systemd-run", "--user", "--scope", "--quiet", *install]]
+    else:
+        assert spawned == [install]
+    new = json.loads(selected.marker.read_text())
+    assert not selected.historical_record(new)
+    assert new["generation"] != old["generation"]
+    assert manager.loaded
+    replacement = start_control(selected, port)  # the job the migration loaded starts the new server
+    try:
+        status = selected.status()
+        assert status.ready
+        assert status.problem is None
+    finally:
+        replacement.close()
+    assert not selected.migrate_from_job(new["generation"])  # current: nothing more to do
+    assert len(spawned) == 1
+
+
+def test_the_restarted_server_leaves_a_pending_transition_to_its_command(service, monkeypatch):
+    from heinzel.modules.system.lifecycle._launcher_transition import LauncherTransition
+
+    selected, _manager, port, old = seed_unbound_service(service)
+    original = LauncherTransition.phase
+
+    def phase(transition, value):
+        original(transition, value)
+        if value == "stopped":
+            msg = "fixture interruption"
+            raise OSError(msg)
+
+    with monkeypatch.context() as interruption:
+        interruption.setattr(LauncherTransition, "phase", phase)
+        with pytest.raises(HeinzelError, match="incomplete"):
+            selected.install(port)
+    selected._spawn = lambda command: pytest.fail(f"no second migration may start: {command}")
+    assert not selected.migrate_from_job(old["generation"])
+
+
+def test_the_server_hook_never_raises_and_reports_a_started_migration(monkeypatch):
+    from heinzel.modules.system.lifecycle import _self_migration
+
+    calls = []
+
+    class Started:
+        def migrate_from_job(self, generation):
+            calls.append(generation)
+            return True
+
+    monkeypatch.setattr(_self_migration.WebService, "for_user", classmethod(lambda _cls, _kernel: Started()))
+    assert _self_migration.migrate_own_launcher(object(), "a" * 32)
+    assert calls == ["a" * 32]
+
+    def broken(_cls, _kernel):
+        msg = "fixture unverifiable installation"
+        raise HeinzelError(msg)
+
+    monkeypatch.setattr(_self_migration.WebService, "for_user", classmethod(broken))
+    assert not _self_migration.migrate_own_launcher(object(), "a" * 32)
+
+
+def _interrupt_at(monkeypatch, boundary):
+    """Stop a launcher change at `boundary` as a sleep or shutdown would, after that step was made durable."""
+    from heinzel.modules.system.lifecycle._launcher_transition import LauncherTransition
+
+    original_phase, original_publish, original_replace = (
+        LauncherTransition.phase,
+        LauncherTransition.publish,
+        Path.replace,
+    )
+
+    def fail():
+        msg = f"fixture interruption at {boundary}"
+        raise OSError(msg)
+
+    def phase(transition, value):
+        original_phase(transition, value)
+        if value == boundary:
+            fail()
+
+    def publish(transition):
+        original_publish(transition)
+        if boundary == "prepared":
+            fail()
+
+    def replace(path, target):
+        result = original_replace(path, target)
+        if boundary == "launcher-replaced" and path.name.endswith("-launcher.new"):
+            fail()
+        return result
+
+    monkeypatch.setattr(LauncherTransition, "phase", phase)
+    monkeypatch.setattr(LauncherTransition, "publish", publish)
+    monkeypatch.setattr(Path, "replace", replace)
+
+
+def _attach_ready(selected, port, monkeypatch):
+    controls = []
+    monkeypatch.setattr(selected, "_sleep", lambda _seconds: controls.append(start_control(selected, port)))
+    try:
+        return selected.attach(port)
+    finally:
+        for control in controls:
+            control.close()
+
+
+@pytest.mark.parametrize(
+    "boundary", ["prepared", "stopped", "launcher-replaced", "canonical", "loaded", "cleaned", "complete"]
+)
+def test_the_next_start_finishes_a_migration_interrupted_in_any_phase(service, monkeypatch, boundary):
+    """The owner's case: a sleep left launcher-transition.json; the app's attach finishes it, no command needed."""
+    selected, _manager, port, _old = seed_unbound_service(service)
+    with monkeypatch.context() as interruption:
+        _interrupt_at(interruption, boundary)
+        with pytest.raises(HeinzelError, match="incomplete"):
+            selected.install(port)
+    journal = selected.directory / "launcher-transition.json"
+    assert journal.exists()
+    problem = selected.status().problem
+    assert problem is not None
+    assert f"`hz ui install --port {port}`" in problem
+    assert "hz ui attach" not in problem
+    linger(port)
+    assert _attach_ready(selected, port, monkeypatch) == f"http://127.0.0.1:{port}/#token={TOKEN}"
+    assert not journal.exists()
+    assert not selected.historical_record(json.loads(selected.marker.read_text()))
+    assert not host_maintenance_gate(selected.prefix).exists()
+    assert not selected.compatibility_gate().exists()
+
+
+@pytest.mark.parametrize("boundary", ["prepared", "stopped", "retired"])
+def test_the_next_start_finishes_an_interrupted_removal_and_installs_again(service, monkeypatch, boundary):
+    """A removal the person asked for is finished as asked (data kept); the starting app then installs anew."""
+    selected, manager, port, old = seed_unbound_service(service)
+    retained = selected.directory / "retained-data"
+    retained.write_text("pairing/consent retained")
+    with monkeypatch.context() as interruption:
+        _interrupt_at(interruption, boundary)
+        with pytest.raises(HeinzelError, match="incomplete"):
+            selected.uninstall()
+    assert "Run `hz ui uninstall` to finish it" in (selected.status().problem or "")
+    linger(port)
+    assert _attach_ready(selected, port, monkeypatch) == f"http://127.0.0.1:{port}/#token={TOKEN}"
+    assert not (selected.directory / "launcher-transition.json").exists()
+    assert json.loads(selected.marker.read_text())["generation"] != old["generation"]
+    assert retained.read_text() == "pairing/consent retained"
+    assert not host_maintenance_gate(selected.prefix).exists()
+    assert manager.loaded
+
+
+@pytest.mark.parametrize("change", ["edited-journal", "foreign-fence", "edited-launcher"])
+def test_an_interrupted_migration_that_does_not_validate_is_refused_on_start_as_before(service, monkeypatch, change):
+    selected, manager, port, _old = seed_unbound_service(service)
+    with monkeypatch.context() as interruption:
+        _interrupt_at(interruption, "stopped")
+        with pytest.raises(HeinzelError, match="incomplete"):
+            selected.install(port)
+    journal = selected.directory / "launcher-transition.json"
+    if change == "edited-journal":
+        journal.write_text(journal.read_text() + " ")
+    elif change == "foreign-fence":
+        private_write(selected.compatibility_gate(), "foreign operation")
+    else:
+        private_write(selected.launcher, selected.launcher.read_text() + "# changed\n")
+    saved = journal.read_bytes()
+    before = manager_effects(manager)
+    with pytest.raises(HeinzelError) as refused:
+        selected.attach(port)
+    assert "hz ui attach" not in str(refused.value)
+    assert manager_effects(manager) == before
+    assert journal.read_bytes() == saved
+    assert host_maintenance_gate(selected.prefix).exists()
+    if change == "edited-journal":
+        assert str(journal) in str(refused.value)
+        assert str(journal) in (selected.status().problem or "")
+
+
+def test_a_restarted_server_finishes_the_interrupted_migration_to_its_own_generation(service, monkeypatch):
+    selected, _manager, port, old = seed_unbound_service(service)
+    with monkeypatch.context() as interruption:
+        _interrupt_at(interruption, "canonical")
+        with pytest.raises(HeinzelError, match="incomplete"):
+            selected.install(port)
+    pending = json.loads((selected.directory / "launcher-transition.json").read_text())
+    spawned = []
+
+    def spawn(command):
+        spawned.append(list(command))
+        selected.install(int(command[command.index("--port") + 1]))
+
+    selected._spawn = spawn
+    assert not selected.migrate_from_job(old["generation"])  # the old server's generation is not the new launcher's
+    assert spawned == []
+    linger(port)
+    assert selected.migrate_from_job(pending["new"]["generation"])
+    assert spawned[0][-3:] == ["install", "--port", str(port)]
+    assert not (selected.directory / "launcher-transition.json").exists()
+
+
+def test_recovery_is_nothing_without_a_pending_transition(service):
+    selected, manager, port = service
+    selected.install(port)
+    manager.calls.clear()
+    assert selected.recover_transition() is None
+    assert manager_effects(manager) == []

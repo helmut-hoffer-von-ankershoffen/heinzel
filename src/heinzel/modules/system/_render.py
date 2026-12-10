@@ -15,16 +15,16 @@ from rich.table import Table
 from rich.text import Text
 
 from heinzel.kernel._desktop_app import app_hint, label
-from heinzel.modules.system._models import ChannelReport, ModuleInfo, ReleaseCheck, SystemInfo, UpdateResult
+from heinzel.modules.system._models import (
+    ChannelReport,
+    KeptReport,
+    ModuleInfo,
+    ReleaseCheck,
+    SystemInfo,
+    ToolReference,
+    UpdateResult,
+)
 from heinzel.modules.system.updater._plugin_standing import standing
-
-if TYPE_CHECKING:
-    from heinzel.modules.system._models import ToolReference
-else:
-    try:
-        from heinzel.modules.system._models import ToolReference
-    except ImportError:  # an hz updated in place renders its update with its older, loaded models, which lack this one
-        ToolReference = Any
 
 if TYPE_CHECKING:  # read only through attributes: an hz updated in place renders with the old models (see below)
     from heinzel.kernel import HeadRefresh
@@ -39,8 +39,8 @@ def render_modules(modules: list[ModuleInfo]) -> RenderableType:
     for info in modules:
         lets = "\n".join(f"{kind}: {', '.join(names)}" for kind, names in info.lets.items())
         distribution = "built-in" if info.builtin else f"{info.distribution} {info.version}"
-        if info.repository and not info.builtin:
-            distribution += f"\n{info.repository}"
+        if not info.builtin and (where := info.installed_from or info.repository):
+            distribution += f"\n{where}"
         table.add_row(Text(info.qualname), Text(info.summary), Text(distribution), Text(lets))
     return table
 
@@ -98,24 +98,21 @@ def render_update(result: UpdateResult) -> RenderableType:
     """What the update did as one checklist and a summary line, or the plan a preview shows.
 
     The hz that ran `hz system update` imports this file only after uv replaced it with the new release's, while it
-    still holds its own `_models` in memory. So it names no model that is new, and reads a field that is new with a
-    default: an older hz updating itself must still print its result.
+    still holds its own `_models` in memory. So it imports no model and reads no field that 0.9.66, the oldest
+    release that updates (ADR 0180), lacks: a later one is read with a default.
     """
-    plan = getattr(result, "plan", None)
-    if getattr(result, "previewed", False):
+    plan = result.plan
+    if result.previewed:
         shown = [plan_text(plan)] if plan is not None else []
         return Text("\n".join([*shown, result.message, *(f"To update: {command}" for command in result.next)]))
-    if not hasattr(result, "after"):  # a result of an hz too old to say what it changed: its message, its plugins
-        plugins = [f"  {p.distribution}: {standing(p)}" for p in result.plugins]
-        return Text("\n".join([result.message, *(["Plugins:", *plugins] if plugins else [])]))
     rows = update_rows(result)
     width = max([27, *(len(label) + 2 for _, label, _ in rows)])
     lines = [f" {mark} {label:<{width}}{detail}".rstrip() for mark, label, detail in rows]
-    if not result.updated and getattr(result, "next", []):
+    if not result.updated and result.next:
         lines += result.message.splitlines()[1:]
     lines.append(_summary(result, warned=any(mark != CHECK for mark, _, _ in rows)))
-    lines += [f"To update: {command}" for command in getattr(result, "next", [])]
-    automatic = getattr(result, "automatic", None)
+    lines += [f"To update: {command}" for command in result.next]
+    automatic = result.automatic
     if result.updated and automatic is not None:
         lines.append(_automatic(automatic))
     if automatic is not None and automatic.enabled:
@@ -131,8 +128,8 @@ def update_rows(result: UpdateResult) -> list[tuple[str, str, str]]:
     """The checklist as (mark, label, detail): hz, plugins that changed or need a word, the rest as one, the rest."""
     moved = result.updated and result.after != result.before
     rows: list[tuple[str, str, str]] = []
-    heads = getattr(result, "heads", [])
-    if not result.updated and getattr(result, "next", []):  # left pinned: the message says how to move it
+    heads = result.heads
+    if not result.updated and result.next:  # left pinned: the message says how to move it
         rows.append((WARN, f"hz {result.after}", result.message.splitlines()[0]))
     elif moved:
         rows.append((CHECK, "hz", f"{result.before} → {result.after}"))
@@ -144,8 +141,8 @@ def update_rows(result: UpdateResult) -> list[tuple[str, str, str]]:
     for update in result.plugins:
         if update.status == "upgraded":
             rows.append((CHECK, update.distribution, f"{update.before or '?'} → {update.after or '?'}"))
-        elif update.status == "unchanged" and getattr(update, "checked", True):
-            if getattr(update, "pinned", None) is None:
+        elif update.status == "unchanged" and update.checked:
+            if update.pinned is None:
                 quiet += 1
             else:  # held where it is on purpose: a row of its own, no warning
                 rows.append((CHECK, update.distribution, _plugin_word(update)))
@@ -181,15 +178,15 @@ def _services_row(services: "list[HeadRefresh]", after: str) -> tuple[str, str, 
     if bad is not None:
         return (WARN if bad.status == "pending" else CROSS), label, bad.detail.removesuffix(".")
     ran = f"run {services[0].version or after}"
-    restarted = any(getattr(head, "restarted", None) for head in services)
+    restarted = any(head.restarted for head in services)
     return CHECK, label, f"restarted, {ran}" if restarted else ran
 
 
 def _app_row(head: "HeadRefresh", after: str) -> tuple[str, str, str]:
     """The desktop app's row: its variant and versions, whether it was quit and reopened, or what finishes it."""
     detail = head.detail.removesuffix(".")
-    before, running = getattr(head, "before", None), getattr(head, "was_running", None)
-    name, hint = label(getattr(head, "variant", None)), app_hint(head)
+    before, running = head.before, head.was_running
+    name, hint = label(head.variant), app_hint(head)
     if head.status == "failed":
         return CROSS, name, detail
     if head.status != "verified":
@@ -197,7 +194,7 @@ def _app_row(head: "HeadRefresh", after: str) -> tuple[str, str, str]:
     if not detail.startswith("Updated") and (before is None or before == after):
         return CHECK, f"{name} {after}", ("newest, running" if running else "newest") + hint
     words = (f"{before} → {after}" if before else f"updated to {after}") + (
-        ", quit and reopened" if getattr(head, "reopened", None) else ""
+        ", quit and reopened" if head.reopened else ""
     )
     return CHECK, name, words + hint
 
@@ -208,7 +205,7 @@ def _summary(result: UpdateResult, *, warned: bool) -> str:
         return f"Finished with warnings: the lines marked {WARN} or {CROSS} say what finishes the job."
     if not result.updated:
         return "Everything is up to date."
-    seconds = getattr(result, "seconds", None)
+    seconds = result.seconds
     took = f" in {seconds:.0f} s" if seconds is not None else ""
     return f"Updated to hz {result.after}{took}. What's new: hz system changelog --newer"
 
@@ -229,10 +226,10 @@ def plan_text(plan: "UpdatePlan") -> str:
         lines.append(f"  {plugin.distribution}: {head}{f'. {plugin.detail}' if plugin.detail else ''}")
     if plan.desktop:
         lines.append(
-            f"{label(getattr(plan, 'desktop_variant', None))}: updated with `hz app install`"
-            + (", quit and reopened because it is open." if getattr(plan, "desktop_running", False) else ".")
+            f"{label(plan.desktop_variant)}: updated with `hz app install`"
+            + (", quit and reopened because it is open." if plan.desktop_running else ".")
         )
-    if getattr(plan, "daemon", False):
+    if plan.daemon:
         lines.append("Daemon, web server: restarted when something changed or the daemon runs older code.")
     return "\n".join(lines)
 
@@ -251,9 +248,9 @@ Kept here, not imported: a published process renders its update with this file b
 
 def _schedule(automatic: "AutomaticUpdates") -> list[str]:
     """The web server's next automatic check, in local time, and what it holds back; nothing when it didn't answer."""
-    at = getattr(automatic, "next_check_at", None)
-    hold = getattr(automatic, "check_hold", None)
-    held = list(getattr(automatic, "not_accepted", None) or [])
+    at = automatic.next_check_at
+    hold = automatic.check_hold
+    held = list(automatic.not_accepted)
     try:
         local = at.astimezone() if at is not None else None
     except (ValueError, OverflowError, OSError):  # past this machine's calendar: say nothing rather than fail
@@ -279,6 +276,19 @@ def _automatic(automatic: "AutomaticUpdates") -> str:
     if automatic.enabled:
         return f"Automatic updates: on. {rule}"
     return f"Automatic updates: off. Turn them on with `hz system config set auto_update true`. {rule}"
+
+
+def render_kept(report: KeptReport) -> RenderableType:
+    """What changed, and each plugin kept as installed with how to undo it."""
+    lines = [report.message] if report.message else []
+    lines += [
+        f"Skipped: {plugin.distribution} {plugin.version or ''} (until its repository can be read; keep it for good: "
+        f"hz system keep {plugin.distribution})"
+        if plugin.once
+        else f"Kept: {plugin.distribution} {plugin.version or ''} (undo: hz system keep {plugin.distribution} --undo)"
+        for plugin in report.kept
+    ]
+    return Text("\n".join(lines or ["No plugin is kept at its installed version."]))
 
 
 def render_tools(reference: ToolReference) -> RenderableType:

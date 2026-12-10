@@ -6,6 +6,7 @@ import pytest
 
 from heinzel.modules.system.bookmark import _fetch
 from heinzel.modules.system.bookmark._fetch import (
+    MAX_SVG_BYTES,
     _RefusedError,
     fetch_favicon,
     icon_links,
@@ -69,7 +70,7 @@ def test_documentation_and_local_names_are_never_asked(monkeypatch, origin):
     assert fetch_favicon(origin, 6000) is None
 
 
-def test_the_page_names_its_icons_small_first_and_svg_is_skipped():
+def test_the_page_names_its_icons_small_first_then_its_svg():
     page = """<html><head>
       <link rel="apple-touch-icon" href="/touch.png">
       <link rel="icon" type="image/svg+xml" href="/icon.svg">
@@ -80,6 +81,7 @@ def test_the_page_names_its_icons_small_first_and_svg_is_skipped():
     </head></html>"""
     assert icon_links(page, "https://icons.fixture.net/home/") == [
         "https://icons.fixture.net/home/small.ico",
+        "https://icons.fixture.net/icon.svg",
         "https://cdn.icons.fixture.net/large.png",
         "https://icons.fixture.net/touch.png",
     ]
@@ -98,7 +100,11 @@ def test_a_large_ico_gives_up_its_largest_image_that_fits():
 def test_only_a_small_known_image_is_kept():
     assert keepable(PNG, 6000) == ("image/png", PNG)
     assert keepable(b"GIF89a....", 6000) == ("image/gif", b"GIF89a....")
-    assert keepable(b"<svg/>", 6000) is None
+    assert keepable(b"<svg/>", 6000) == ("image/svg+xml", b"<svg/>")
+    declared = b'\xef\xbb\xbf<?xml version="1.0"?>\n<!-- mark --><svg/>'
+    assert keepable(declared, 6000) == ("image/svg+xml", declared)
+    assert keepable(b"<!-- page --><html><svg></svg></html>", 6000) is None
+    assert keepable(b"<svg>" + b" " * MAX_SVG_BYTES, 6000) is None
     assert keepable(PNG + b"\x00" * 6000, 6000) is None
 
 

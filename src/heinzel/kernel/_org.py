@@ -10,6 +10,8 @@ from heinzel.spec import _org
 RecommendationKind = _org.RecommendationKind
 Recommendation = _org.Recommendation
 OrgContext = _org.OrgContext
+CalendarSpeaker = _org.CalendarSpeaker
+CalendarHeinzel = _org.CalendarHeinzel
 TeamPromise = _org.TeamPromise
 TeamPromises = _org.TeamPromises
 

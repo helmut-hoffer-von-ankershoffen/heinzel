@@ -96,7 +96,7 @@ import WebKit
             })
         precondition(labels == ["healthy", "Reconnecting…", "Reconnecting…", "healthy"])
         precondition(delays == [.seconds(2), .seconds(12), .seconds(2), .zero, .seconds(5), .seconds(12)])
-        for (problem, expected) in [(WorkspaceProblem.signIn, "Sign in"), (.denied, "Access denied")] {
+        for (problem, expected) in [(WorkspaceProblem.signIn, "Online · Sign in"), (.denied, "Access denied")] {
             await WorkspaceRemoteMonitor.run(recovery: nil, network: true, isCurrent: { true },
                 probe: { problem }, report: { event in
                     guard case .lost(let state) = event else { preconditionFailure("Authentication failure treated as healthy") }
@@ -118,54 +118,6 @@ import WebKit
         active = true
         await WorkspaceRemoteMonitor.run(recovery: state, network: true, isCurrent: { active },
             probe: { active = false; return nil }, report: { _ in preconditionFailure("Stale completion accepted") })
-    }
-
-    @MainActor static func verifyLegacyProfileMenu() async throws {
-        let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = .nonPersistent()
-        let view = WKWebView(frame: .zero, configuration: configuration)
-        let navigation = ScriptOnlyNavigation()
-        view.navigationDelegate = navigation
-        defer { withExtendedLifetime(navigation) {} }
-        _ = try await view.evaluateJavaScript("""
-            window.calls = 0;
-            window.allowOpen = false;
-            window.heinzelDesktop = {workspaces: {
-                currentName: async () => 'Studio',
-                open: async () => { calls++; return allowOpen; }
-            }};
-            document.body.innerHTML = '<dialog open><button aria-haspopup="menu" aria-expanded="false">Profile</button></dialog>';
-            window.trigger = document.querySelector('button');
-            trigger.onclick = () => {
-                const shown = trigger.getAttribute('aria-expanded') === 'true';
-                trigger.setAttribute('aria-expanded', String(!shown));
-                if (shown) document.querySelector('[role=menu]').remove();
-                else trigger.insertAdjacentHTML('afterend',
-                    '<div role="menu"><a role="menuitem" href="https://test.invalid/?settings=">Settings</a>' +
-                    (window.modern ? '<button role="menuitem">Workspaces</button>' : '') +
-                    '<a role="menuitem" href="https://test.invalid/profile">Profile</a></div>');
-            };
-            void 0;
-            """)
-        _ = try await view.evaluateJavaScript(WorkspaceLegacyProfileMenu.script)
-        let result: Any? = try await view.callAsyncJavaScript("""
-            const tick = () => new Promise(resolve => setTimeout(resolve, 10));
-            trigger.click();
-            await tick();
-            const item = document.querySelector('[role=menu] button');
-            if (item?.textContent !== 'Workspaces · Studio' || item.getAttribute('aria-haspopup') !== 'dialog') return document.body.innerHTML;
-            item.click(); item.click();
-            await tick();
-            if (calls !== 1 || item.disabled || !item.isConnected) return 'Denied open calls: ' + calls;
-            allowOpen = true;
-            item.click(); await tick();
-            if (calls !== 2 || trigger.getAttribute('aria-expanded') !== 'false') return 'Accepted open calls: ' + calls;
-            window.modern = true;
-            trigger.click(); await tick();
-            return document.querySelectorAll('[role=menu] button').length === 1 &&
-                document.querySelector('[role=menu] button').textContent === 'Workspaces';
-            """, arguments: [:], in: nil, contentWorld: .page)
-        precondition(result as? Bool == true, "Invalid profile menu: \(String(describing: result))")
     }
 
     @MainActor static func verifySupersededLifecycle(in view: WKWebView, for endpoint: Endpoint) async throws {
@@ -200,17 +152,13 @@ import WebKit
         }
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
-        if CommandLine.arguments[1] == "legacy-menu" {
-            try await verifyLegacyProfileMenu()
-            return
-        }
         let emptyShell = CommandLine.arguments[1] == "empty-shell"
         let pages = CommandLine.arguments.dropFirst(2).enumerated().map { index, address in
             WorkspacePage(endpoint: Endpoint(address + "/#token=" + String(repeating: "x", count: 40), loopback: true)!, id: index)
         }
         let recover = CommandLine.arguments[1] == "recover-draft"
         let rotate = CommandLine.arguments[1] == "rotated-lifecycle"
-        precondition(pages.count == (recover || rotate ? 1 : 8))
+        precondition(pages.count == (recover || rotate ? 1 : 9))
         let firstOpen = CommandLine.arguments[1] == "first-open"
         let fixture = SwitchFixture(firstOpen ? nil : pages[0])
         let host = NSHostingView(rootView: FixtureStack(fixture: fixture))
@@ -250,7 +198,7 @@ import WebKit
                     events.append(state.label(network: true))
                 }
             }, jitter: { 1 }, wait: { _ in })
-            precondition(events == ["healthy", "Unavailable · Reconnecting…", "healthy"])
+            precondition(events == ["healthy", "Reconnecting…", "healthy"])
             let restored = try await view.callAsyncJavaScript("""
                 return await Promise.race([window.restoration, new Promise(resolve => setTimeout(() => resolve(false), 2000))]);
                 """, arguments: [:], in: nil, contentWorld: .page) as? Bool
@@ -296,7 +244,14 @@ import WebKit
         let original = fixture.tabs[0]!
         _ = try await original.evaluateJavaScript("document.querySelector('textarea').value = 'Keep draft';")
 
-        for id in (emptyShell ? [5] : [1, 2, 3, 4, 7, 6]) {
+        // Nothing loaded is unreachable, never a wrong address: auto-retry must keep going.
+        let blank = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        let blocked = ScriptOnlyNavigation()
+        blank.navigationDelegate = blocked
+        defer { withExtendedLifetime(blocked) {} }
+        let nothing = await WorkspaceWebSession.issue(in: blank, for: pages[0].endpoint)
+        precondition(nothing == .unavailable, "A tab with no document: \(String(describing: nothing))")
+        for id in (emptyShell ? [5] : [1, 2, 3, 4, 7, 8, 6]) {
             if id == 6 {
                 // Supersede a signed-in tab before its application shell is ready.
                 let delayed = WorkspacePage(endpoint: pages[5].endpoint, id: pages.count)
@@ -325,6 +280,10 @@ import WebKit
             let candidate = fixture.tabs[id]!
             if id == 4 {
                 precondition(fixture.failed.contains(id))
+                // A host that never answered: unreachable, so recovery keeps retrying.
+                let unreachable = await WorkspaceWebSession.issue(in: candidate, for: pages[id].endpoint)
+                precondition(unreachable == .unavailable && unreachable?.canReconnectAutomatically == true,
+                             "Failed load: \(String(describing: unreachable))")
             } else {
                 if id != 1 {
                     _ = try await candidate.evaluateJavaScript("localStorage.setItem('hz.device', 'fixture-value');")
@@ -351,6 +310,7 @@ import WebKit
                 case 3: precondition(issue == .serviceUnavailable && issue?.revokesAccess == false)
                 case 5: precondition(issue == .unavailable && issue?.revokesAccess == false)
                 case 7: precondition(issue == .denied && issue?.revokesAccess == true)
+                case 8: precondition(issue == .wrongAddress, "404 lifecycle: \(String(describing: issue))")
                 default: precondition(issue == nil)
                 }
             }
@@ -365,6 +325,7 @@ import WebKit
                 precondition(draft as? String == "Keep draft")
             }
         }
+        if !emptyShell { print("PASS: an unreachable host stays retryable; only a host that answered 404 is a wrong address") }
         print("PASS: missing or revoked sign-in, unavailable host, failed navigation, empty shell and a superseded destination retain the draft; the signed-in destination keeps its tab")
     }
 }

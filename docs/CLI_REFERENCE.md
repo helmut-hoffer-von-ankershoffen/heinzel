@@ -843,6 +843,7 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `answer-chat`: Answer one authenticated user&#x27;s accepted...
 * `approve-release-draft`: Review the current edited section and...
 * `associate-artifact`: Associate a Google file locally; no...
+* `calendar-heinzel-choose`: (expert) Choose which personal Heinzel...
 * `chat`: Durably queue a message for this Heinzel;...
 * `chat-turn-state`: Read the recorded turn state; unresolved...
 * `check`: (expert) Check contracts and list every...
@@ -991,6 +992,23 @@ $ hz heinzel associate-artifact [OPTIONS] {session_id} {request_id} {kind} {ref}
 
 **Options**:
 
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel calendar-heinzel-choose`
+
+(expert) Choose which personal Heinzel speaks for your calendar: countdown, push and menu bar head.
+
+**Usage**:
+
+```console
+$ hz heinzel calendar-heinzel-choose [OPTIONS]
+```
+
+**Options**:
+
+* `--session-id <str>`: The personal Heinzel that keeps your calendar; none returns to the first one created.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -1827,7 +1845,8 @@ $ hz org [OPTIONS] COMMAND [ARGS]...
 **Commands**:
 
 * `agenda`: (expert) Show the meeting you are in now...
-* `calendar`: (expert) Show a week from your connected...
+* `calendar`: (expert) Show a week from your selected...
+* `calendar-contract`: (expert) Read this week through your...
 * `calendar-reminder-worker`: (expert) Run the supervised calendar...
 * `calendar-reminders-install`: (expert) Install a supervised worker;...
 * `calendar-reminders-status`: (expert) Show calendar reminder consent...
@@ -1837,7 +1856,7 @@ $ hz org [OPTIONS] COMMAND [ARGS]...
 
 ### `hz org agenda`
 
-(expert) Show the meeting you are in now and your next one, from your calendar, or how to connect one.
+(expert) Show the meeting you are in now and your next one, from your selected calendars (all by default).
 
 **Usage**:
 
@@ -1853,7 +1872,7 @@ $ hz org agenda [OPTIONS]
 
 ### `hz org calendar`
 
-(expert) Show a week from your connected calendar.
+(expert) Show a week from your selected calendars (all by default; `selection` overrides for this read).
 
 **Usage**:
 
@@ -1865,6 +1884,22 @@ $ hz org calendar [OPTIONS]
 
 * `--offset <int>`: Weeks before or after this week.  [default: 0]
 * `--selection <str>`: Calendar exclusions and their adapter as JSON.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz org calendar-contract`
+
+(expert) Read this week through your calendar connector; report what fills contract 2 and what is wrong.
+
+**Usage**:
+
+```console
+$ hz org calendar-contract [OPTIONS]
+```
+
+**Options**:
+
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -2209,9 +2244,10 @@ $ hz system [OPTIONS] COMMAND [ARGS]...
 * `connector`: (expert) Show whether each connector is...
 * `credential`: (expert) Store and check the credentials...
 * `daemon`: (expert) Run modules&#x27; jobs in the...
-* `doctor`: Run every module&#x27;s health checks; exits...
+* `doctor`: Check that Heinzelmännchen and its modules...
 * `expert`: Expert mode: list every command, or just...
 * `info`: (expert) Show versions, interpreter,...
+* `keep`: Keep a plugin from git at its installed...
 * `layer`: (expert) Show the layer plugins installed...
 * `modules`: (expert) List every module and the lets it...
 * `notify`: (expert) Pop up what deserves your...
@@ -3123,10 +3159,10 @@ $ hz system daemon [OPTIONS] COMMAND [ARGS]...
 
 **Commands**:
 
+* `allow-background`: (expert) Open System Settings where you...
 * `install`: (expert) Install and load the background...
 * `jobs`: (expert) List every job with its schedule,...
 * `logs`: (expert) Show the latest lines of the...
-* `migrate`: (expert) Move an unchanged tick install to...
 * `pause`: (expert) Pause the daemon: ticks run no...
 * `restart`: (expert) Restart the daemon so it runs...
 * `resume`: (expert) Resume a paused daemon.
@@ -3136,6 +3172,22 @@ $ hz system daemon [OPTIONS] COMMAND [ARGS]...
 * `status`: (expert) Check-ins need a resumed daemon...
 * `tick`: (expert) Run the jobs that are due and...
 * `uninstall`: (expert) Unload and remove the daemon&#x27;s...
+
+#### `hz system daemon allow-background`
+
+(expert) Open System Settings where you allow Heinzel in the background.
+
+**Usage**:
+
+```console
+$ hz system daemon allow-background [OPTIONS]
+```
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
 
 #### `hz system daemon install`
 
@@ -3186,23 +3238,6 @@ $ hz system daemon logs [OPTIONS]
 **Options**:
 
 * `--lines <int>`: How many of the latest lines to show.  [default: 50]
-* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
-* `--json`: Shorthand for --format json, for scripts and agents.
-* `--help`: Show this message and exit.
-
-#### `hz system daemon migrate`
-
-(expert) Move an unchanged tick install to the resident background service.
-
-**Usage**:
-
-```console
-$ hz system daemon migrate [OPTIONS]
-```
-
-**Options**:
-
-* `--after-pid <int>`: Wait until this process ended first.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -3365,12 +3400,70 @@ $ hz system daemon uninstall [OPTIONS]
 
 ### `hz system doctor`
 
-Run every module&#x27;s health checks; exits with 1 if anything is down.
+Check that Heinzelmännchen and its modules are healthy.
 
 **Usage**:
 
 ```console
-$ hz system doctor [OPTIONS]
+$ hz system doctor [OPTIONS] COMMAND [ARGS]...
+```
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+**Commands**:
+
+* `activity`: (expert) Show where the long-lived hz...
+* `fix`: Repair the installation, the daemon and...
+* `heal`: (expert) Check the background services and...
+
+#### `hz system doctor activity`
+
+(expert) Show where the long-lived hz processes spend their CPU time, by connector, job, area and head.
+
+**Usage**:
+
+```console
+$ hz system doctor activity [OPTIONS]
+```
+
+**Options**:
+
+* `--window <int>`: How far back to look, in seconds: 60, 300 or 3600.  [default: 300]
+* `--pid <int>`: Show only the hz process with this process id.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system doctor fix`
+
+Repair the installation, the daemon and the web service; in a terminal it guides you step by step.
+
+**Usage**:
+
+```console
+$ hz system doctor fix [OPTIONS]
+```
+
+**Options**:
+
+* `--dry-run / --no-dry-run`: Only say what is wrong and what each fix would do.  [default: no-dry-run]
+* `--yes / --no-yes`: Don&#x27;t ask: apply only the automatic fixes, which remove doubt and never change software.  [default: no-yes]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system doctor heal`
+
+(expert) Check the background services and repair what hz may repair by itself, rate limited.
+
+**Usage**:
+
+```console
+$ hz system doctor heal [OPTIONS]
 ```
 
 **Options**:
@@ -3444,6 +3537,24 @@ $ hz system info [OPTIONS]
 
 **Options**:
 
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz system keep`
+
+Keep a plugin from git at its installed version in every update, or undo that with `--undo`.
+
+**Usage**:
+
+```console
+$ hz system keep [OPTIONS]
+```
+
+**Options**:
+
+* `--plugin <str>`: The plugin from git to keep as installed; without it, lists the kept ones.
+* `--undo / --no-undo`: Let the plugin update again.  [default: no-undo]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -3538,8 +3649,9 @@ $ hz system notify [OPTIONS] COMMAND [ARGS]...
 * `install`: (expert) Install the native notifier...
 * `list`: (expert) Show the latest notices, whether...
 * `push`: (expert) Show whether notices are also...
-* `push-unregister`: (expert) Stop pushing to a device: forget...
-* `recover`: (expert) Recover a durable notification...
+* `push-allow`: (expert) Let a removed device register for...
+* `push-unregister`: (expert) Remove a device: forget it here...
+* `resolve`: (expert) Resolve shown notices whose...
 * `settings`: (expert) Open the system&#x27;s notification...
 * `test`: (expert) Record a test notice, report each...
 
@@ -3646,9 +3758,29 @@ $ hz system notify push [OPTIONS]
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
+#### `hz system notify push-allow`
+
+(expert) Let a removed device register for pushes again.
+
+**Usage**:
+
+```console
+$ hz system notify push-allow [OPTIONS] {device}
+```
+
+**Arguments**:
+
+* `device <str>`: The removed device&#x27;s id, from `push`.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
 #### `hz system notify push-unregister`
 
-(expert) Stop pushing to a device: forget it here and at the relay.
+(expert) Remove a device: forget it here and at the relay, and refuse it until `push-allow`.
 
 **Usage**:
 
@@ -3662,23 +3794,24 @@ $ hz system notify push-unregister [OPTIONS] {device}
 
 **Options**:
 
+* `--own / --no-own`: The device switched itself off: forget it without refusing its id later.  [default: no-own]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
-#### `hz system notify recover`
+#### `hz system notify resolve`
 
-(expert) Recover a durable notification store whose replay keys a legacy notice list replaced.
+(expert) Resolve shown notices whose condition holds, such as &quot;hz X is available&quot; once X is installed.
 
 **Usage**:
 
 ```console
-$ hz system notify recover [OPTIONS]
+$ hz system notify resolve [OPTIONS]
 ```
 
 **Options**:
 
-* `--apply / --no-apply`: Archive the store and start a new replay-key set; without it only report.  [default: no-apply]
+* `--apply / --no-apply`: Resolve the notices whose condition holds; without it only report how many.  [default: no-apply]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -3745,7 +3878,8 @@ $ hz system plugin [OPTIONS] COMMAND [ARGS]...
 * `new`: (expert) Scaffold a plugin repository from...
 * `operation`: (expert) Read the status and result of a...
 * `pending`: (expert) List plugins changed on this...
-* `remove`: (expert) Remove a plugin.
+* `refresh`: (expert) Update a plugin from its local...
+* `remove`: (expert) Remove a plugin; one that is...
 * `repair`: (expert) Install every plugin an installed...
 * `restore`: (expert) Add back the recorded plugins the...
 * `sdk`: (expert) Export the versioned plugin view...
@@ -3767,7 +3901,7 @@ $ hz system plugin add [OPTIONS] {spec}
 
 **Arguments**:
 
-* `spec <str>`: A first-party plugin by name (`github`, `acme`), a PyPI package named heinzel-&lt;name&gt; (`heinzel-crm==1.2.0`), or a git repository over https (`git+https://github.com/acme-example/heinzel-crm@v1.0.0`), or a git repository on this machine: an absolute path or `~/...` (`~/Code/heinzel-crm`), or `git+file:///abs/path@v1.0.0#subdirectory=dir`; it installs the commit of the ref (else HEAD), not editable, and moving to a newer commit means adding it again. Private GitHub repositories use your gh login. If the repository&#x27;s distribution name cannot be resolved, provide its actual name in a named requirement, such as `heinzel-example @ git+https://example.com/repository`. Pass `requirement` from an earlier answer to install exactly what it showed.  [required]
+* `spec <str>`: A first-party plugin by name (`github`, `acme`), a PyPI package named heinzel-&lt;name&gt; (`heinzel-crm==1.2.0`), or a git repository over https (`git+https://github.com/acme-example/heinzel-crm@v1.0.0`), or a git repository on this machine: an absolute path or `~/...` (`~/Code/heinzel-crm`), or `git+file:///abs/path@v1.0.0#subdirectory=dir`; it installs the commit of the ref (else HEAD), not editable, and moving to a newer commit means adding it again (pull first: only what is committed is installed). A plain path works when the repository holds one plugin; from one that holds several, pick with `&quot;heinzel-&lt;name&gt; @ git+file:///abs/path&quot;` or `&quot;git+file:///abs/path#subdirectory=plugins/heinzel-&lt;name&gt;&quot;`. Private GitHub repositories use your gh login. If the repository&#x27;s distribution name cannot be resolved, provide its actual name in a named requirement, such as `heinzel-example @ git+https://example.com/repository`. Pass `requirement` from an earlier answer to install exactly what it showed.  [required]
 
 **Options**:
 
@@ -4056,9 +4190,30 @@ $ hz system plugin pending [OPTIONS]
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
+#### `hz system plugin refresh`
+
+(expert) Update a plugin from its local checkout or folder; automatic updates never do.
+
+**Usage**:
+
+```console
+$ hz system plugin refresh [OPTIONS] {distribution}
+```
+
+**Arguments**:
+
+* `distribution <str>`: Distribution name, as `hz system plugin list` shows it.  [required]
+
+**Options**:
+
+* `--preview / --no-preview`: Only say whether the update would work; change nothing.  [default: no-preview]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
 #### `hz system plugin remove`
 
-(expert) Remove a plugin.
+(expert) Remove a plugin; one that is recorded but not installed is only forgotten.
 
 **Usage**:
 
@@ -5042,6 +5197,7 @@ $ hz system ui [OPTIONS] COMMAND [ARGS]...
 * `list`: (expert) List every contribution to the...
 * `navigation`: (expert) List active providers&#x27; navigation...
 * `restore`: (expert) Bring back every contribution you...
+* `select`: (expert) Choose which view a Today card...
 * `show`: (expert) Show a contribution in a slot of...
 * `status`: (expert) List the status items modules add...
 * `views`: (expert) List active installed views,...
@@ -5134,6 +5290,27 @@ $ hz system ui restore [OPTIONS]
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
+#### `hz system ui select`
+
+(expert) Choose which view a Today card with several views shows; the web app remembers it the same way.
+
+**Usage**:
+
+```console
+$ hz system ui select [OPTIONS] {item} {view}
+```
+
+**Arguments**:
+
+* `item <str>`: The contribution, by id (`&lt;module&gt;:&lt;name&gt;`), e.g. `clock:primary-zone`.  [required]
+* `view <str>`: The view, by its `id` in `hz system ui widgets`, e.g. `cores`.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
 #### `hz system ui show`
 
 (expert) Show a contribution in a slot of the web app, such as the clock in the sidebar.
@@ -5217,6 +5394,8 @@ $ hz system uninstall [OPTIONS]
 
 **Options**:
 
+* `--dry-run / --no-dry-run`: Show what would go and what would stay; change nothing.  [default: no-dry-run]
+* `--yes / --no-yes`: Do not ask for confirmation at a terminal.  [default: no-yes]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -5238,6 +5417,7 @@ $ hz system update [OPTIONS]
 * `--plan <str>`: The `token` of the plan that was shown (`--preview`). The update then installs exactly that plan; if a release appeared since, it changes nothing and answers with the new plan.
 * `--preview / --no-preview`: Only show what the update would change (`plan`); nothing is installed.  [default: no-preview]
 * `--keep-pins / --no-keep-pins`: Leave plugins pinned to an exact version or a commit where they are.  [default: no-keep-pins]
+* `--skip <list[str]>`: Skip this plugin from git: it stays at its installed version, installed from its own files, and its repository is not needed; hz and the other plugins update. Repeatable. Once its repository can be read again, an update (automatic ones too) takes it from there. `hz system keep` keeps it for good.
 * `--desktop-app / --no-desktop-app`: Whether to bring an installed desktop app along with `hz app install`; `--no-desktop-app` leaves it.  [default: desktop-app]
 * `--desktop-app-restart / --no-desktop-app-restart`: Whether an open desktop app is quit and reopened so it can be replaced. `--no-desktop-app-restart` never quits it: it then installs when you quit it. The app&#x27;s own service never quits the app, whatever this says.  [default: desktop-app-restart]
 * `--daemon / --no-daemon`: Whether the daemon and the web server are restarted onto what was installed. `--no-daemon` leaves them running and says which version they still run.  [default: daemon]
@@ -5370,7 +5550,7 @@ $ hz team add [OPTIONS] {handle}
 
 ### `hz team adopt`
 
-(expert) Make an existing checkout your team repository; replaces the deprecated `heinzel.team_repository`.
+(expert) Make an existing checkout your team repository.
 
 **Usage**:
 

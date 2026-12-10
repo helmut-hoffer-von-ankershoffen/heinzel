@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
+import { FIXTURES } from "@/calendar/fixtures";
 import { doctorCards, eventCards, jobCards, type TodayCard } from "@/chat/today";
 import { assertActionStructure } from "@/components/PaneActions";
 import { base } from "@/test/chat";
@@ -76,7 +77,7 @@ describe("Home", () => {
     const card = (await screen.findByRole("heading", { name: "Doctor: 11 checks need attention" })).closest(
       "li",
     ) as HTMLElement;
-    expect(within(card).getByText(/system\.doctor check0/)).toBeInTheDocument();
+    expect(within(card).getByText(/check0, check1, check2/)).toBeInTheDocument();
   });
 
   it("keeps a down Doctor card visible while setup is open", async () => {
@@ -89,7 +90,28 @@ describe("Home", () => {
     });
     renderAt("/?onboarding");
     await screen.findByRole("dialog", { name: "Set up hz" });
-    expect(await screen.findByRole("heading", { name: "Doctor: 1 checks need attention" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Doctor: 1 check needs attention" })).toBeInTheDocument();
+  });
+
+  it("starts the grid with the meeting tile, which opens the sidebar and goes away while it is open", async () => {
+    mockApi({ ...base, "/api/org/meetings": FIXTURES["now-on-time-then"] });
+    const user = userEvent.setup();
+    renderAt("/");
+    const tile = (await screen.findByRole("region", { name: /^Now/ })).closest("li") as HTMLElement;
+    expect(tile.parentElement?.firstElementChild).toBe(tile);
+    const open = within(tile).getByRole("button", { name: "Open calendar" });
+    // The calendar is the tile's page: it opens from the corner, as on every card with a page (bead mkzdb).
+    expect(open.closest("[data-pane-chrome]")).not.toBeNull();
+    await user.click(open);
+    expect(await screen.findByRole("region", { name: "Calendar" })).toBeInTheDocument();
+    expect(document.querySelector('[data-widget="meeting-tile"]')).toBeNull();
+  });
+
+  it("leaves the tile out when there is no meeting", async () => {
+    mockApi({ ...base, "/api/org/meetings": FIXTURES.nothing });
+    renderAt("/");
+    await screen.findByRole("heading", { level: 1, hidden: true });
+    expect(document.querySelector('[data-widget="meeting-tile"]')).toBeNull();
   });
 
   it("shows the warn Doctor card while setup is closed", async () => {
@@ -232,7 +254,7 @@ describe("Home", () => {
     const card = (await screen.findByRole("heading", { name: "Doctor: 2 checks need attention" })).closest(
       "li",
     ) as HTMLElement;
-    expect(within(card).getByText("system.doctor uv, org profile")).toBeInTheDocument();
+    expect(within(card).getByText("uv, profile")).toBeInTheDocument();
     expect(within(card).getByRole("link", { name: "Open" })).toHaveAttribute("href", "/doctor");
   });
 
@@ -260,7 +282,9 @@ describe("Home", () => {
     expect(within(card).getAllByRole("link", { name: /^Run \d failed/ })).toHaveLength(3);
     const all = within(card).getByRole("link", { name: "All notifications" });
     expect(all).toHaveAttribute("href", "/?panel=notifications");
-    expect(all).toHaveTextContent("All notifications");
+    // Its page opens from the corner, as on every card with a page (bead mkzdb).
+    expect(all.closest("[data-pane-chrome]")).not.toBeNull();
+    expect(all).toHaveAttribute("data-widget-open");
     assertActionStructure(card);
     await expectAccessible(container);
   });

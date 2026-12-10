@@ -80,6 +80,8 @@ class Plan:
     """When the last automatic update failed; None once one worked (zeqvc)."""
     failed_reason: str | None = None
     """Why it failed, one short sentence without paths (`failure_reason`)."""
+    blocked: str | None = None
+    """Why the pending news waits for the person's choice about a plugin: said once, and nothing counts down."""
 
     @property
     def pending(self) -> bool:
@@ -110,6 +112,7 @@ class Plan:
             "core_held": self.core_held,
             "failed_at": stamp(self.failed_at),
             "failed_reason": self.failed_reason,
+            "blocked": self.blocked,
         }
 
     @classmethod
@@ -167,6 +170,7 @@ class Plan:
             held_plugins=texts("held_plugins"),
             failed_at=when("failed_at"),
             failed_reason=text("failed_reason"),
+            blocked=text("blocked"),
             core_held=text("core_held"),
         )
 
@@ -194,8 +198,9 @@ def found(plan: Plan, core: str | None, plugins: dict[str, str], now: datetime) 
         core, plugins = None, {}
     if core == plan.core and plugins == plan.plugins:
         return
-    first_news = not plan.pending
+    first_news = not plan.pending or plan.blocked is not None
     plan.core, plan.plugins = core, dict(plugins)
+    plan.blocked = None  # other news is tried once
     if core is None and not plugins:
         plan.window_at = plan.apply_at = None
         plan.postponements = 0
@@ -212,7 +217,7 @@ def step(plan: Plan, now: datetime, *, busy: bool) -> bool:
     The countdown starts only when nothing is busy, and work that starts during it cancels it until all is idle again,
     when a fresh countdown warns every window once more.
     """
-    if not plan.pending or plan.applying or plan.window_at is None:
+    if not plan.pending or plan.applying or plan.window_at is None or plan.blocked is not None:
         return False
     if plan.retry_at is not None and now < plan.retry_at:
         plan.apply_at = None
@@ -238,6 +243,20 @@ def postpone(plan: Plan, now: datetime) -> None:
     plan.postponements += 1
 
 
+def block(plan: Plan, why: str) -> None:
+    """Keep the news and say once why it waits; nothing counts down or retries until that changes."""
+    plan.blocked = plan.message = why
+    plan.applying = False
+    plan.apply_at = plan.restarting_to = plan.retry_at = None
+    plan.postponements = 0
+
+
+def unblock(plan: Plan, now: datetime) -> None:
+    """What the news waited for is gone: it waits for its window again."""
+    plan.blocked = plan.message = None
+    plan.window_at = now
+
+
 def failed(plan: Plan, message: str, now: datetime, running: str | None = None, reason: str | None = None) -> None:
     """Keep the news, wait at least six hours, and say what happened once, naming the version still `running`.
 
@@ -254,13 +273,24 @@ def failed(plan: Plan, message: str, now: datetime, running: str | None = None, 
     plan.message = message
 
 
+_SUCCESS = "hz is up to date: {version}, updated automatically."
+_SUCCEEDED = re.compile(re.escape(_SUCCESS).replace(re.escape("{version}"), "(.+)"))
+
+
+def success_message(running: str) -> str:
+    """The one plain message after an update that worked."""
+    return _SUCCESS.format(version=running)
+
+
 def done(plan: Plan, message: str) -> None:
     """Forget what was pending after an update that worked, keeping the message that says so and what is followed."""
     plan.__dict__.update(Plan(message=message, followed=list(plan.followed)).__dict__)
 
 
 def settle(plan: Plan, running: str, now: datetime) -> None:
-    """At a server's start: forget what the installation already has, and a failure another version reported.
+    """At a server's start: forget what the installation already has, and what another version reported.
+
+    An unread success message naming another version than `running` is no longer true, so it goes.
 
     hz may have been updated by other means since (`hz system update`, the footer, another server): news of a release
     that is not newer than `running` is done, and its failure, or one reported while another version ran, is history.
@@ -269,6 +299,9 @@ def settle(plan: Plan, running: str, now: datetime) -> None:
     """
     if plan.applying or plan.restarting_to is not None:
         return
+    succeeded = _SUCCEEDED.fullmatch(plan.message or "")
+    if succeeded and succeeded[1] != running:
+        plan.message = None
     done_news = plan.core is not None and not_newer(plan.core, running)
     if done_news:
         plan.core, plan.commit = None, None
@@ -315,8 +348,9 @@ class PluginHold(BaseModel):
     """One installed plugin that automatic updates leave alone, and why, in the words the Updates pane needs."""
 
     name: str = Field(description="The plugin's distribution name.")
-    why: Literal["pinned", "source"] = Field(
-        description="pinned: someone holds it to one version; source: it is installed from git, a folder or a URL."
+    why: Literal["pinned", "source", "kept"] = Field(
+        description="pinned: someone holds it to one version; source: it is installed from git, a folder or a URL; "
+        "kept: you keep it as installed (`hz system keep`)."
     )
     version: str | None = Field(default=None, description="The version a pinned plugin is held to.")
     how: Literal["git", "folder", "link"] | None = Field(

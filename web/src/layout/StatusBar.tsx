@@ -6,6 +6,7 @@ import { ExternalLink, Info as InfoIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { requestMenuAction } from "@/about/menu";
 import { useChangelog, useInfo, useReleased } from "@/api/queries";
+import { eventLink, useMeetings } from "@/calendar/meetings";
 import { NATIVE_FOOTER, StatusItems, useShown } from "@/components/Contributions";
 import { FooterItem } from "@/components/FooterItem";
 import { FooterLayout, FooterMore, FooterPart } from "@/components/FooterLayout";
@@ -18,11 +19,10 @@ import { releaseTime } from "@/lib/releaseTime";
 import { installedTime, zoneDateTime } from "@/lib/zoneTime";
 import { UpdateStatus } from "../features/runtime/UpdateStatus";
 import { CalendarGlyph } from "./CalendarGlyph";
-import { CalendarPaneBody, useCalendarPane } from "./CalendarPane";
+import { CalendarFooterBody, useCalendarPane } from "./CalendarPane";
 import { calendarActions } from "./CalendarSummary";
 import { DurableHeinzelStatus } from "./DurableHeinzelStatus";
 import { HealthStatus } from "./HealthStatus";
-import { NativeFooterSlot, useNativeFooter } from "./nativeFooter";
 import { PluginsPending } from "./PluginsPending";
 
 function useNow(): Date {
@@ -146,9 +146,12 @@ function ReleaseNotes({ version }: { version: string }) {
 function MeetingItem({ now, onOpen }: { now: Date; onOpen: () => void }) {
   const ms = now.getTime();
   const pane = useCalendarPane(ms);
+  const cards = useMeetings();
   const meeting = useShown("org:meeting", "footer");
   if (!meeting) return null;
   const { model, active, upcoming, agenda } = pane;
+  const url = eventLink(cards.data?.first ?? null, cards.data);
+  const webLink = url && cards.data?.web_label ? { label: cards.data.web_label, url } : null;
   const unavailable = model.kind === "unknown";
   return (
     // Opening the calendar closes this pane, so it never stays over the panel it opened.
@@ -160,10 +163,17 @@ function MeetingItem({ now, onOpen }: { now: Date; onOpen: () => void }) {
       className="px-0"
       paneName="Calendar summary"
       hideHeading
-      actions={calendarActions({ active, upcoming, onOpen, writable: agenda.data?.writable, full: pane.full })}
+      actions={calendarActions({
+        active,
+        upcoming,
+        onOpen,
+        writable: agenda.data?.writable,
+        full: pane.full,
+        link: webLink,
+      })}
       popoverClassName="w-[min(24rem,calc(var(--hz-viewport-width,100vw)_-_2rem))]"
     >
-      <CalendarPaneBody pane={pane} now={ms} />
+      <CalendarFooterBody pane={pane} now={ms} />
     </FooterItem>
   );
 }
@@ -171,34 +181,24 @@ function MeetingItem({ now, onOpen }: { now: Date; onOpen: () => void }) {
 export function StatusBar({ onOpenCalendar = () => {} }: { onOpenCalendar?: () => void }) {
   const info = useInfo();
   const now = useNow();
-  const native = useNativeFooter();
   return (
     <>
       <AutoUpdate />
-      <FooterLayout
-        className="h-12 shrink-0 gap-2 overflow-visible border-t-[0.5px] border-foreground/20 px-4 text-ui text-muted-foreground"
-        style={
-          native ? { height: 48 + native.bottom, paddingBottom: native.bottom, paddingLeft: native.width } : undefined
-        }
-      >
-        {native && <NativeFooterSlot metrics={native} />}
-        {!native && (
-          <FooterPart id="@version" priority={950} className="mr-auto">
-            {info.data && (
-              <FooterItem
-                label={`v${info.data.version}`}
-                state="off"
-                text={`v${info.data.version}`}
-                align="left"
-                freeform="The about card links to its release on GitHub and the release notes are prose with their own links."
-                popoverClassName="w-[min(28rem,calc(var(--hz-viewport-width,100vw)_-_2rem))]"
-              >
-                <ReleaseNotes version={info.data.version} />
-              </FooterItem>
-            )}
-          </FooterPart>
-        )}
-        {native && <div className="mr-auto" />}
+      <FooterLayout className="h-12 shrink-0 gap-2 overflow-visible border-t-[0.5px] border-foreground/20 px-4 text-ui text-muted-foreground">
+        <FooterPart id="@version" priority={950} className="mr-auto">
+          {info.data && (
+            <FooterItem
+              label={`v${info.data.version}`}
+              state="off"
+              text={`v${info.data.version}`}
+              align="left"
+              freeform="The about card links to its release on GitHub and the release notes are prose with their own links."
+              popoverClassName="w-[min(28rem,calc(var(--hz-viewport-width,100vw)_-_2rem))]"
+            >
+              <ReleaseNotes version={info.data.version} />
+            </FooterItem>
+          )}
+        </FooterPart>
         <FooterPart id="@plugins-pending" priority={110} label={t("pluginsPending.title")}>
           <PluginsPending />
         </FooterPart>

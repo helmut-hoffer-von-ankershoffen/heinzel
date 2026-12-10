@@ -39,6 +39,7 @@
     <key>HeinzelWidgetGroup</key><string>$(HEINZEL_WIDGET_GROUP)</string>
     <key>HeinzelWidgetEnrollmentEnabled</key><true/>
     <key>HeinzelWidgetKeychainGroup</key><string>$(AppIdentifierPrefix)team.heinzel.widget</string>
+    <key>NSSupportsLiveActivities</key><true/>
     <key>HeinzelPushEnabled</key><string>$(HEINZEL_PUSH)</string>
     <key>HeinzelPushKeychainGroup</key><string>$(AppIdentifierPrefix)team.heinzel.push</string>
 </dict></plist>

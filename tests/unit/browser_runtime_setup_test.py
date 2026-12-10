@@ -78,7 +78,8 @@ def test_ci_browser_dependencies_use_the_verified_primary_archive_before_install
     assert archive["run"] == verified["run"]
     assert "continue-on-error" not in archive
     assert steps.index(archive) < steps.index(install)
-    assert workflow["jobs"]["e2e"]["timeout-minutes"] == 15
+    # Linux 15, macOS 18 (ci_macos_budget_test)
+    assert workflow["jobs"]["e2e"]["timeout-minutes"] == "${{ contains(matrix.os, 'macos') && 18 || 15 }}"
 
 
 def test_candidate_ubuntu_browser_lanes_use_the_docs_verified_mirror():
@@ -104,7 +105,8 @@ def test_candidate_ubuntu_browser_lanes_use_the_docs_verified_mirror():
     )
     assert "continue-on-error" not in alternate
     assert steps.index(primary) < steps.index(alternate) < steps.index(installer)
-    assert workflow["jobs"]["e2e"]["timeout-minutes"] == 15
+    # Linux 15, macOS 18 (ci_macos_budget_test)
+    assert workflow["jobs"]["e2e"]["timeout-minutes"] == "${{ contains(matrix.os, 'macos') && 18 || 15 }}"
 
 
 def test_docs_browser_dependencies_use_primary_archive_without_changing_signed_package_sources(tmp_path):
@@ -168,3 +170,23 @@ def test_docs_browser_dependencies_use_primary_archive_without_changing_signed_p
     assert '"webkit",' in installer
     assert '"--with-deps"' in installer
     assert "timeout=600" in installer
+
+
+@pytest.mark.parametrize(
+    ("workflow", "job"),
+    [("ci.yml", "e2e"), ("ci.yml", "quarantine"), ("ci.yml", "focused-tests"), ("focused-job.yml", "focused")],
+)
+def test_the_browser_installer_finds_pnpm_fetched_with_a_step_scoped_read_only_token(workflow, job):
+    """Hosted runners get HTTP 403 for the release asset; only the pinned download may hold the token."""
+    parsed = yaml.safe_load((REPO / ".github/workflows" / workflow).read_text())
+    steps = parsed["jobs"][job]["steps"]
+    [install] = [step for step in steps if step.get("run") == "make test-browser-deps"]
+    fetch = steps[steps.index(install) - 1]
+    assert fetch["run"] == "make web-pnpm"
+    assert fetch.get("if") == install.get("if")
+    assert fetch["env"] == {"GH_TOKEN": "${{ github.token }}"}
+    assert "env" not in install
+    assert parsed["jobs"][job].get("permissions", parsed["permissions"]) in ({}, {"contents": "read"})  # never more
+    makefile = (REPO / "Makefile").read_text()
+    assert "\n\t@$(TOOLS) install pnpm\n" in makefile.split("\nweb-pnpm: ", 1)[1].split("\n\n", 1)[0] + "\n"
+    assert "make web-pnpm" not in (REPO / "template/.github/workflows/ci.yml.jinja").read_text()

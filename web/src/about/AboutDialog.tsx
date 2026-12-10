@@ -7,8 +7,10 @@ import { useInfo, useWorkspaceVersion } from "@/api/queries";
 import { HeinzelSwarm } from "@/components/HeinzelSwarm";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { t } from "@/i18n";
+import { shownSource } from "@/lib/shownSource";
 import { loadedFrontend, surfaceDetails } from "@/lib/surfaceDiagnostics";
 import { installedTime } from "@/lib/zoneTime";
+import { type Machine, machineRows } from "./machine";
 import { onMenuAction } from "./menu";
 import { RecentClients } from "./RecentClients";
 
@@ -67,6 +69,16 @@ export function desktopApp(info: Info, desktop: Desktop | null): { name: string;
 const isFirstParty = (repository: string | null) =>
   repository?.startsWith("https://github.com/helmut-hoffer-von-ankershoffen/") === true;
 
+/** What a plugin was installed from; its metadata's repository only for an install from an index. */
+const sourceOf = (plugin: { installed_from?: string | null; repository: string | null }) =>
+  plugin.installed_from ?? plugin.repository;
+
+/** ` <source>` for the copied details; nothing when no source is known. */
+const sourceDetail = (plugin: Parameters<typeof sourceOf>[0]) => {
+  const source = sourceOf(plugin);
+  return source ? ` ${shownSource(source)}` : "";
+};
+
 /** The installed plugins, one row per distribution, as the API lists them. */
 export const pluginsOf = (info: Info) => info.plugins ?? [];
 
@@ -76,6 +88,7 @@ export function detailsText(
   desktop: Desktop | null,
   frontend: string | null = null,
   surfaces: string[] = [],
+  machine: Machine | null = null,
 ): string {
   const lines = [`hz ${info.version}`];
   if (info.repository) lines.push(`repository ${info.repository}`);
@@ -85,6 +98,7 @@ export function detailsText(
     `installation ${info.installation}${info.installed ? ` (installed ${info.installed})` : ""}`,
     `background service running ${info.version}`,
   );
+  if (machine) for (const [label, value] of machineRows(machine)) lines.push(`${label.toLowerCase()} ${value}`);
   const app = desktopApp(info, desktop);
   if (app) lines.push(`desktop ${app.name} ${app.path}`);
   lines.push(`client ${clientLabel(clientHere())}`);
@@ -100,7 +114,7 @@ export function detailsText(
   lines.push(...surfaces);
   for (const plugin of pluginsOf(info))
     lines.push(
-      `plugin ${plugin.name} ${plugin.version} ${plugin.source}${plugin.installed ? ` installed ${plugin.installed}` : ""}${plugin.repository ? ` ${plugin.repository}` : ""}`,
+      `plugin ${plugin.name} ${plugin.version} ${plugin.source}${plugin.installed ? ` installed ${plugin.installed}` : ""}${sourceDetail(plugin)}`,
     );
   return lines.join("\n");
 }
@@ -134,16 +148,17 @@ export function AboutDialog() {
   const version = useWorkspaceVersion(open);
   const answeringVersion = version.data?.web?.version ?? info.data?.version;
   const installedCore = version.data?.installed?.version?.trim();
+  const machine = version.data?.machine ?? null;
   const desktop = useDesktop(true);
   const [copied, setCopied] = useState(false);
   const titleId = useId();
   const installed = info.data ? desktopApp(info.data, null) : null;
   const application = currentApplication(desktop.data ?? null);
-  const details = info.data ? detailsText(info.data, desktop.data ?? null, loadedAsset, surfaceDetails()) : null;
   const currentDetails = useCallback(
-    () => (info.data ? detailsText(info.data, desktop.data ?? null, loadedAsset, surfaceDetails()) : null),
-    [info.data, desktop.data],
+    () => (info.data ? detailsText(info.data, desktop.data ?? null, loadedAsset, surfaceDetails(), machine) : null),
+    [info.data, desktop.data, machine],
   );
+  const details = currentDetails();
   useEffect(
     () =>
       onMenuAction(["about", "copy"], (action, event) => {
@@ -269,8 +284,15 @@ export function AboutDialog() {
                 {!application && !installed && <Row label={t("about.client")}>{t("about.browser")}</Row>}
                 <Row label={t("about.daemon")}>{t("about.daemonRunning", { version: data.version })}</Row>
                 <Row label={t("about.python")}>{data.python_version}</Row>
-                <Row label={t("about.platform")}>{data.platform}</Row>
+                {/* An older server reports no machine facts; its platform string stays then. */}
+                {!machine && <Row label={t("about.platform")}>{data.platform}</Row>}
                 <Row label={t("about.installation")}>{data.installation}</Row>
+                {machine &&
+                  machineRows(machine).map(([label, value]) => (
+                    <Row key={label} label={label}>
+                      {value}
+                    </Row>
+                  ))}
                 {data.latest_release && data.latest_release !== data.version && (
                   <Row label={t("about.latest")}>{data.latest_release}</Row>
                 )}
@@ -297,7 +319,7 @@ export function AboutDialog() {
                           {/* The source on the left, its tag at the column's right edge: the tags line up. */}
                           <div className="flex items-center justify-between gap-1">
                             <span className="whitespace-nowrap">{plugin.source}</span>
-                            {isFirstParty(plugin.repository) && (
+                            {isFirstParty(sourceOf(plugin)) && (
                               <span
                                 data-first-party=""
                                 className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] whitespace-nowrap"

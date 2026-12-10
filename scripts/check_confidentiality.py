@@ -116,9 +116,10 @@ def _git(*args: str) -> str:
         msg = "Git is required to inspect repository content"
         raise RuntimeError(msg)
     # Fixed Git operations with operand boundaries
-    return subprocess.run(  # noqa: S603
-        [executable, *args], check=True, capture_output=True, text=True, errors="replace", timeout=60
-    ).stdout
+    output = subprocess.run([executable, *args], check=True, capture_output=True, timeout=60).stdout  # noqa: S603
+    # Decoded here, not in text mode: that reads a lone CR as a line end and shifts a diff's hunks (IndexError, or
+    # added lines nobody scans).
+    return output.decode("utf-8", errors="replace")
 
 
 def _revision(name: str) -> str:

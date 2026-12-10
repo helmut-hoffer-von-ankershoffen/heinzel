@@ -19,10 +19,10 @@ PYPROJECT_HEAD = ROOT / "scripts" / "template_pyproject_head.toml.tmpl"
 
 
 def _plugin_test_suites(text: str) -> str:
-    """Remove Core's owning-unit mitigation and E2E partitions from plugin test commands."""
-    # This measured mitigation owns a Core-only module; plugin lanes keep their original complete command.
+    """Remove Core's per-host unit budgets and E2E partitions from plugin test commands."""
+    # The measured budgets belong to Core's suite; plugin lanes keep the plain complete command.
     text = re.sub(
-        r"# Core Linux retirement mitigation:[^\n]*\n(?:[^\n]*\n)*?test-parallel:[^\n]*\n(?:\t[^\n]*\n)+",
+        r"PARALLEL_HOST_OS :=[^\n]*\n(?:[^\n]*\n)*?test-parallel:[^\n]*\n(?:\t[^\n]*\n)+",
         "test-parallel: ## Unit and integration tests on 4 workers (3 on macOS), "
         "stopping at the first failure; no coverage (the CI test matrix)\n"
         '\t@echo "Runner: $$(getconf _NPROCESSORS_ONLN) CPUs"\n'
@@ -76,6 +76,8 @@ def _without_desktop_recipes(text: str) -> str:
         "desktop-electron-package",
         "test-apple-ci",
         "build-apple-ci",
+        "mac-dev",
+        "build-apple-ios-ci",
         "apple-integration-prepare",  # the core's Mac app, built before the timed sessions
         "test-macos-specific",  # the core's notifier, launchd and Finder tests
         "test-macos-smoke",  # the same tests, as a pull request's macOS check
@@ -172,9 +174,9 @@ def makefile() -> str:
         text,
     )
     # The web head's app (web/, ADR 0039): plugins bring operations, not UI.
-    text = text.replace(" web-build web-dev test-web test-site", "").replace(" test-browser-deps", "")
+    text = text.replace(" web-build web-dev test-web test-site", "").replace(" web-pnpm test-browser-deps", "")
     text = re.sub(r"\n# The web head's app in web/.*?\nWEB_TESTS := [^\n]*", "", text, flags=re.DOTALL)
-    text = re.sub(r"\n(web-build|web-dev|test-web|test-site|test-browser-deps):.*?\n(?:\t.*\n)+", "\n", text)
+    text = re.sub(r"\n(web-build|web-dev|test-web|test-site|web-pnpm|test-browser-deps):.*?\n(?:\t.*\n)+", "\n", text)
     text = re.sub(r"\n\t\t\$\(WEB_LINT\) \$\(WEB_TYPES\) \\", "", text)
     text = re.sub(
         r" \$\(WEB_(LINT|TYPES|TESTS)\)"
@@ -189,6 +191,9 @@ def makefile() -> str:
     text = text.replace("@$(TOOLS) install build web", "@$(TOOLS) install")
     text = text.replace("build: web-build ## ", "build: ## ").replace("; the web app first)", ")")
     text = text.replace(" src/heinzel/heads/web/static", "")
+    # The structure ratchets are tests of the core's own tree.
+    text = re.sub(r"\n# Structure ratchets over the whole tree.*?(?=\ncheck-push: )", "", text, flags=re.DOTALL)
+    text = text.replace("$(sort $(UNIT_TARGETS) $(wildcard $(PUSH_RATCHETS)))", "$(UNIT_TARGETS)")
     # Native process ownership belongs to the core; plugins carry neither its code nor build dependencies.
     text = text.replace(" managed-backend-setup managed-backend-static managed-backend-check", "")
     text = re.sub(
@@ -204,7 +209,7 @@ def makefile() -> str:
     # Likewise the macOS-specific tests: the notifier, launchd service and Finder code are the core's.
     text = re.sub(r"(?m)^(\.PHONY:.*?) notifier\b", r"\1", text)
     text = re.sub(
-        r"\n(?:notifier|test-apple-ci|build-apple-ci|apple-integration-prepare|test-macos-specific|test-macos-smoke)"
+        r"\n(?:notifier|test-apple-ci|build-apple-ci|mac-dev|build-apple-ios-ci|apple-integration-prepare|test-macos-specific|test-macos-smoke)"
         r":.*?\n(?:\t.*\n)+",
         "\n",
         text,
@@ -239,6 +244,12 @@ def _without_batch_admission(text: str) -> str:
 def _without_core_browser_setup(text: str) -> str:
     """Plugins have neither the core web head nor its browser dependency steps."""
     text = re.sub(
+        r"\n      - name: Fetch the pinned pnpm for the browser installer\n"
+        r"(?:        if: [^\n]*\n)?        run: [^\n]*\n        env:\n          GH_TOKEN: [^\n]*",
+        "",
+        text,
+    )
+    text = re.sub(
         r"\n      - name: (?:Use Ubuntu's primary archive for browser dependencies|"
         r"Select the verified alternate mirror for Ubuntu browser dependencies)\n"
         r"        if: [^\n]*\n        run: [^\n]*",
@@ -272,14 +283,24 @@ def _without_release_candidate(text: str) -> str:
         text,
     )
     text = text.replace(
-        "    # Integration runs two 420-second sessions; macOS unit allows 600 seconds plus reporting and setup.\n"
-        "    timeout-minutes: ${{ (matrix.levels == 'integration' || "
-        "(contains(matrix.os, 'macos') && matrix.levels == 'unit')) && 15 || 10 }}",
+        "    # Integration runs two 420-second sessions; macOS unit allows 660 seconds plus reporting and setup. "
+        "A macOS integration\n    # cell needs its Debug app build, one session at its budget and the other at its p95 "
+        "(tests/fixtures/ci/macos_sessions.toml).\n"
+        "    timeout-minutes: ${{ contains(matrix.os, 'macos') && matrix.levels == 'integration' && 17 || "
+        "(matrix.levels == 'integration' || (contains(matrix.os, 'macos') && matrix.levels == 'unit')) && 15 || 10 }}",
         "    timeout-minutes: 10",
+    )
+    # Core's measured macOS e2e budget (tests/fixtures/ci/macos_sessions.toml); a plugin's suite keeps 15 minutes.
+    text = text.replace(
+        "    # macOS: setup and browsers, the README check and the 750 s session budget "
+        "(tests/fixtures/ci/macos_sessions.toml).\n"
+        "    timeout-minutes: ${{ contains(matrix.os, 'macos') && 18 || 15 }}",
+        "    timeout-minutes: 15",
     )
     text = text.replace(" && needs.changes.outputs.full_ci != 'true'", "")
     text = text.replace(" && needs.changes.outputs.macos_full != 'true'", "")
     text = text.replace(" && needs.changes.outputs.full_release != 'true'", "")
+    text = text.replace(" && needs.changes.outputs.full_matrix != 'true'", "")
     return re.sub(r"\n {2}release-candidate-source:\n.*?(?=\n {2}ci-ok:)", "", text, flags=re.DOTALL)
 
 
@@ -379,12 +400,30 @@ def _without_core_apple_prepare(text: str) -> str:
     )
 
 
+def _without_macos_integration_shards(text: str) -> str:
+    """Plugins keep one macOS integration cell: only the core's suite outgrew one job."""
+    cell = '{{"os":"macos-latest","python":"3.15","levels":"integration","shard":"{}","sessions":"{}"}}'
+    cells = ",".join(cell.format(*pair) for pair in (("1", "1 2"), ("2", "3 4")))
+    text = text.replace(cells, '{"os":"macos-latest","python":"3.15","levels":"integration"}')
+    text = text.replace("${{ matrix.shard && format(' {0}', matrix.shard) || '' }}", "")
+    text = re.sub(r"(?m)^ {10}INTEGRATION_(?:SESSIONS|SHARDS): [^\n]*\n", "", text)
+    return re.sub(
+        r"(?m)^ {8}# macOS has 3 vCPU[^\n]*\n(?: {8}# [^\n]*\n){1}",
+        "        # macOS has 3 vCPU, so unit and integration run in separate cells.\n",
+        text,
+    )
+
+
 def ci_workflow() -> str:
     """The CI workflow without the template job; the build check looks for the plugin package."""
     text = _without_focused_admission(
         _without_main_lanes(
             _without_core_coverage_floor(
-                _without_homepage_routing((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+                _without_homepage_routing(
+                    _without_macos_integration_shards(
+                        (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+                    )
+                )
             )
         )
     )
@@ -448,7 +487,7 @@ def ci_workflow() -> str:
     # Core supervised/browser partitions do not exist in plugins: keep one complete E2E job per OS.
     text = text.replace("End-to-end ${{ matrix.suite }} (", "End-to-end (")
     text = re.sub(
-        r"(?m)^        # Core E2E lanes:[^\n]*\n        suite: \[cli, supervised, web-1, web-2, web-3\]\n"
+        r"(?m)^        # Core E2E lanes:[^\n]*\n        suite: \[cli, supervised, web-1, web-2, web-3, web-4\]\n"
         r"|^        env:\n          # Create the CLI test venv[^\n]*\n          UV_PYTHON_PREFERENCE: [^\n]*\n",
         "",
         text,
@@ -465,7 +504,7 @@ def ci_workflow() -> str:
     )
     text = re.sub(r"\n      - name: Unpack Heinzel Notifier into the package\n[^\n]*\n[^\n]*", "", text)
     text = re.sub(r"\n      - name: Check the wheel ships Heinzel Notifier\n[^\n]*\n[^\n]*", "", text)
-    text = text.replace(", notifier, macos-specific, macos-smoke, electron, build]", ", build]")
+    text = text.replace(", notifier, macos-specific, macos-apple, macos-smoke, electron, build]", ", build]")
     # Consumer compatibility belongs to core's public-contract release, never a plugin's own edit loop.
     text = re.sub(r"\n  consumer-(?:plan|check):\n.*?(?=\n  [a-z-]+:)", "\n", text, flags=re.DOTALL)
     text = re.sub(r"\n  local-plugin-(?:plan|check):\n.*?(?=\n  [a-z-]+:)", "\n", text, flags=re.DOTALL)
@@ -479,6 +518,7 @@ def ci_workflow() -> str:
         "template",
         "notifier",
         "macos-specific",
+        "macos-apple",
         "macos-smoke",
         "electron",
         "consumer-plan",

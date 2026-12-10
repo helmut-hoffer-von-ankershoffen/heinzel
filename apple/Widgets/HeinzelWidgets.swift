@@ -14,6 +14,8 @@ struct HeinzelWidgets: WidgetBundle {
         WorkspaceWidget()
         #if os(iOS)
         ConnectionHelpWidget()
+        MeetingLiveActivity()
+        WorkLiveActivity()
         #endif
         ActivityWidget()
         PinnedHeinzelWidget()
@@ -288,7 +290,7 @@ private struct ActivityWidgetView: View {
                         .font(.title2.weight(.semibold))
                         .widgetAccentable()
                     if snapshot.waiting > 0 {
-                        Label("\(snapshot.waiting) need attention", systemImage: "bell.badge")
+                        Label(ActivityWidgetData.attentionSummary(snapshot.waiting), systemImage: "bell.badge")
                             .font(.subheadline)
                     }
                     Spacer(minLength: 0)
@@ -1168,18 +1170,25 @@ private struct SoundscapeWidgetView: View {
         .accessibilityValue(Text(fraction, format: .percent.precision(.fractionLength(0))))
     }
 
+    // A widget is not re-rendered while it plays: only the system's timer views move, so the advancing bar is a
+    // ProgressView over the track's interval. A paused or ended track needs no timer and keeps the static bar.
     @ViewBuilder private var playbackProgress: some View {
         if let state, state.selectedID != nil, let position = state.position, let duration = state.duration, duration > 0 {
+            let running = state.advancing ? state.playbackOrigin.map { $0...$0.addingTimeInterval(duration) } : nil
             Group {
-                if state.advancing, let origin = state.playbackOrigin {
-                    TimelineView(.periodic(from: origin, by: 5)) { context in
-                        positionBar(seconds: context.date.timeIntervalSince(origin), duration: duration)
-                    }
+                if let running, running.upperBound > .now {
+                    ProgressView(timerInterval: running, countsDown: false,
+                                 label: { EmptyView() }, currentValueLabel: { EmptyView() })
+                        .progressViewStyle(.linear)
+                        .labelsHidden()
+                        .tint(.accentColor)
+                        .accessibilityLabel("Track playback progress")
                 } else {
-                    positionBar(seconds: position, duration: duration)
+                    positionBar(seconds: running == nil ? position : duration, duration: duration)
                 }
             }
             .frame(height: 4)
+            .clipShape(Capsule())
         }
     }
 
@@ -1236,16 +1245,7 @@ private struct SoundscapeWidgetView: View {
         return "\(progress), downloading album \(downloadFraction.formatted(.percent))"
     }
 
-    private var downloadStatus: String {
-        switch state?.phase {
-        case "downloading": "Downloading"
-        case "paused": "Paused"
-        case "cancelled": "Cancelled"
-        case "failed": "Failed"
-        case "ready": "Incomplete"
-        default: "Download status unknown"
-        }
-    }
+    private var downloadStatus: String { SoundscapeDownload.status(state?.phase) }
 
     private var transport: some View {
         HStack(spacing: 0) {

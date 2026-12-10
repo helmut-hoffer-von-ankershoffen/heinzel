@@ -7,12 +7,15 @@ the web launcher exited 75 at every start and update, install and restart all re
 A marker is recovered only while the caller holds the daemon lifecycle lock (so no live mutation scope exists) and
 only with all of this evidence:
 
-- the marker is an exact, owner-private record this code or a released version wrote: the legacy `{"token"}` form or
-  the current `{"token", "pid", "boot"}` form;
-- its owner provably ended: it was written in an earlier boot (a different recorded boot identity, or, for the legacy
-  form, a modification time before the current boot), or in this boot by a recorded process id that no longer exists;
+- the marker is an exact, owner-private record this code wrote: the `{"token", "pid", "boot"}` form, which every
+  release that can still update writes (0.9.66 or later, ADR 0180);
+- its owner provably ended: it was written in an earlier boot (a different recorded boot identity, or, when no
+  identity was recorded, a modification time before the current boot), or in this boot by a recorded process id that
+  no longer exists;
 - no other installation gate or rollback copy remains, and any new handover request belongs to the verified mutation;
-- the installed tool matches its durable startup checkpoint, which updates write only for a verified generation.
+- the installed tool matches its durable startup checkpoint, which updates write only for a verified generation; or
+  the mutation was a keep, skip or undo of a plugin on an installation that had no matching checkpoint to begin with,
+  and its copy of the tool folder has been put back or retired.
 
 The marker is not deleted: it is moved, with its exact bytes, to an archive beside it, after a receipt names the
 evidence. No profile, ownership, authentication, notification or session data is read or changed.
@@ -40,6 +43,7 @@ from typing import TYPE_CHECKING, cast
 
 from heinzel import HeinzelError
 from heinzel.kernel import Installation, installation_mutation_paths
+from heinzel.kernel._install_source import unrecorded_change
 from heinzel.modules.system.daemon._mutation_scope import MutationHandover
 from heinzel.modules.system.daemon._recovery_files import RecoveryFile, path_absent, recovery_file, rename_exclusive
 
@@ -65,7 +69,7 @@ class MutationOwner:
     """Who wrote a pending mutation marker, as far as its exact recorded form says."""
 
     token: str
-    pid: int | None
+    pid: int
     boot: str | None
 
 
@@ -78,7 +82,7 @@ def mutation_record(token: str, pid: int, boot: str | None) -> dict[str, str | i
 
 
 def parse_marker(content: bytes) -> MutationOwner | None:
-    """Accept only the exact indented forms written by `DaemonService._write_state`, else None."""
+    """Accept only the exact indented form written by `DaemonService._write_state`, else None."""
     try:
         parsed: object = json.loads(content)
     except ValueError:
@@ -89,8 +93,6 @@ def parse_marker(content: bytes) -> MutationOwner | None:
     token, pid, boot = value.get("token"), value.get("pid"), value.get("boot")
     if not isinstance(token, str) or _TOKEN.fullmatch(token) is None:
         return None
-    if set(value) == {"token"}:
-        return MutationOwner(token, None, None)
     if (
         set(value) - {"token", "pid", "boot"}
         or not isinstance(pid, int)
@@ -103,7 +105,7 @@ def parse_marker(content: bytes) -> MutationOwner | None:
 
 
 def marker_token_matches(content: bytes, token: str) -> bool:
-    """Whether `content` is an exact marker form holding `token`."""
+    """Whether `content` is the exact marker form holding `token`."""
     owner = parse_marker(content)
     return owner is not None and secrets.compare_digest(owner.token, token)
 
@@ -182,7 +184,7 @@ def owner_ended(owner: MutationOwner, marker: RecoveryFile, evidence: Evidence) 
     earlier = by_identity if by_identity is not None else by_time
     if earlier:
         return "previous-boot"
-    if earlier is False and owner.pid is not None and owner.pid != os.getpid() and not evidence.exists(owner.pid):
+    if earlier is False and owner.pid != os.getpid() and not evidence.exists(owner.pid):
         return "owner-exited"
     return None
 
@@ -203,9 +205,10 @@ def _handover_request(daemon: Path) -> RecoveryFile | None:
     return None if path_absent(request) else recovery_file(request)
 
 
-def _verified_generation(installation: Installation) -> str | None:
+def _verified_generation(installation: Installation, state: Path, since_ns: int) -> str | None:
     before = installation.startup_fingerprint()
-    if not installation.startup_state_matches() or installation.startup_fingerprint() != before:
+    vouched = installation.startup_state_matches() or unrecorded_change(state, since_ns)
+    if not vouched or installation.startup_fingerprint() != before:
         return None
     return before
 
@@ -231,14 +234,14 @@ def _assess(state: Path, installation: Installation, observe: Callable[[], Evide
         reason = owner_ended(owner, marker, evidence)
         if reason is None or not _other_gates_absent(state, installation):
             return None
-        generation = _verified_generation(installation)
+        generation = _verified_generation(installation, state, marker.modified_ns)
         if generation is None or recovery_file(path) != marker:
             return None
         handover = _handover_request(path.parent)
         if (
             handover is not None
             and handover.modified_ns >= marker.modified_ns
-            and (owner.pid is None or not MutationHandover(owner.token, generation).matches(handover.content))
+            and not MutationHandover(owner.token, generation).matches(handover.content)
         ):
             return None
     except (OSError, HeinzelError):
@@ -276,7 +279,7 @@ def recover_abandoned_mutation(
         "recovered_at": clock().astimezone(UTC).isoformat(),
         "evidence": found.reason,
         "marker": marker.facts(),
-        "marker_form": "legacy-token" if owner.pid is None else "owner",
+        "marker_form": "owner",
         "recorded_pid": owner.pid,
         "recorded_boot": owner.boot,
         "current_boot": evidence.current_boot,
@@ -295,7 +298,7 @@ def recover_abandoned_mutation(
     if (
         _handover_request(daemon) != found.handover
         or not _other_gates_absent(state, installation)
-        or _verified_generation(installation) != found.generation
+        or _verified_generation(installation, state, marker.modified_ns) != found.generation
     ):
         msg = "The installation or handover request changed before recovering the mutation."
         raise HeinzelError(msg)

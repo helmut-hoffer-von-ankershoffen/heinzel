@@ -350,3 +350,10 @@ function paneLayout(initial: { width: number; line: number; lead: number }) {
     },
   };
 }
+
+it("lets a list row carry the actions for its own item, and nothing else outside the row or chrome", () => {
+  const pane = document.createElement("section");
+  pane.innerHTML =
+    '<div data-row-actions=""><button type="button">Update heinzel-acme</button></div><button type="button">Stray</button>';
+  expect(actionStructureProblems(pane)).toEqual(['"Stray" is outside the action row']);
+});

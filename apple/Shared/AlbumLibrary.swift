@@ -567,10 +567,9 @@ final class AlbumLibrary {
         URL(string: "heinzel-album://film/\(approvedFilmHash).mp4")!
     }
 
-    // The web page's CSP comes from the workspace's own `hz` version: until every `hz` admits the band site's new
-    // address, the page streams the film from the previous one, which keeps serving it.
+    // Every workspace's page admits this address in its content security policy.
     static var approvedFilmStreamURL: URL {
-        URL(string: "https://latentheinzels.heinzel.team/media/sha256/\(approvedFilmHash).mp4")!
+        URL(string: "https://latent-heinzels.heinzel.team/media/sha256/\(approvedFilmHash).mp4")!
     }
 
     // Never resolve a path supplied by a web document.

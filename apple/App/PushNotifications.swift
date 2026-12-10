@@ -15,9 +15,13 @@ import UIKit
 /// the workspace is on, and when APNs gives this device a new token. Turning it off forgets the key here and the page
 /// unregisters the device at hz. After a reinstall (the Keychain outlives the app) every key is made anew.
 ///
-/// The extension shows iOS pushes; on a Mac the app opens them itself and posts the notice. Every action needs unlock
-/// and opens the app: Reply sends its text through the v1 `compose` envelope (ADR 0170), Approve and Reject open the
-/// notice's review. Nothing goes back through the relay.
+/// A paired page also registers the workspace's action key (ADR 0181), for background actions: `DeviceActionSigner.ready`.
+///
+/// The extension shows iOS pushes; on a Mac the app opens them itself and posts the notice. Every action needs unlock.
+/// A notice with a grant is answered in the background with the action key, straight to its workspace: Reply, Reject,
+/// and Approve when the notification shows the complete terms. Without a grant, actions open the app: Reply sends its
+/// text through the v1 `compose` envelope (ADR 0170), Approve and Reject open the notice's review. Nothing goes back
+/// through the relay.
 @MainActor
 final class PushNotifications {
     static let shared = PushNotifications()
@@ -29,8 +33,11 @@ final class PushNotifications {
     private let scopesKey = "heinzelPushWorkspaces"
     private let tokenKey = "heinzelPushToken"
     private let installKey = "heinzelPushInstall"
+    private let shareKey = "heinzelShareWorkspaces"
     private var tokenWaiters: [CheckedContinuation<Data?, Never>] = []
     private var replies = PushReplyQueue()
+    /// The Mac's own service listens on a new port at each launch: the app says where it is now.
+    var localOrigin: () -> URL? = { nil }
 
     static var enabledInBuild: Bool {
         Bundle.main.object(forInfoDictionaryKey: "HeinzelPushEnabled") as? String == "YES" && PushKeyStore.current != nil
@@ -62,43 +69,81 @@ final class PushNotifications {
     }
 
     private func installCategories() {
-        let reply = UNTextInputNotificationAction(
-            identifier: PushCategory.replyAction, title: "Reply", options: [.authenticationRequired, .foreground],
-            textInputButtonTitle: "Send", textInputPlaceholder: "Your answer"
-        )
-        let approve = UNNotificationAction(
-            identifier: PushCategory.approveAction, title: "Approve", options: [.authenticationRequired, .foreground]
-        )
-        let reject = UNNotificationAction(
-            identifier: PushCategory.rejectAction, title: "Reject",
-            options: [.authenticationRequired, .foreground, .destructive]
-        )
+        func reply(_ options: UNNotificationActionOptions) -> UNNotificationAction {
+            UNTextInputNotificationAction(
+                identifier: PushCategory.replyAction, title: "Reply", options: options,
+                textInputButtonTitle: "Send", textInputPlaceholder: "Your answer"
+            )
+        }
+        func action(_ id: String, _ title: String, _ options: UNNotificationActionOptions) -> UNNotificationAction {
+            UNNotificationAction(identifier: id, title: title, options: options)
+        }
+        func category(_ id: String, _ actions: [UNNotificationAction]) -> UNNotificationCategory {
+            UNNotificationCategory(identifier: id, actions: actions, intentIdentifiers: [])
+        }
+        let unlock: UNNotificationActionOptions = [.authenticationRequired]
+        let opens: UNNotificationActionOptions = [.authenticationRequired, .foreground]
+        let approve = PushCategory.approveAction, reject = PushCategory.rejectAction
+        let directReject = action(reject, "Reject", [.authenticationRequired, .destructive])
         center.setNotificationCategories([
-            UNNotificationCategory(identifier: PushCategory.reply, actions: [reply], intentIdentifiers: []),
-            UNNotificationCategory(identifier: PushCategory.decide, actions: [approve, reject], intentIdentifiers: []),
+            category(PushCategory.reply, [reply(opens)]),
+            category(PushCategory.replyDirect, [reply(unlock)]),
+            category(PushCategory.decide, [
+                action(approve, "Approve", opens), action(reject, "Reject", opens.union(.destructive)),
+            ]),
+            category(PushCategory.decideDirect, [action(approve, "Approve", unlock), directReject]),
+            category(PushCategory.decideReview, [action(PushCategory.reviewAction, "Review", opens), directReject]),
         ])
+        #if os(iOS)
+        // Setting replaces every category: the countdown's go back beside these.
+        Task { await AttentionNotifications.register() }
+        #endif
     }
 
-    private func registration(for identity: PushKeyStore.Identity, token: String) -> [String: Any] {
+    /// `action_key` goes only to a page that sends its paired device token: hz refuses it from any other (ADR 0181),
+    /// and the refusal would take the push registration with it.
+    private func registration(
+        for identity: PushKeyStore.Identity, token: String, paired: Bool
+    ) -> [String: Any] {
         #if DEBUG
         let environment = "sandbox"
         #else
         let environment = "production"
         #endif
-        #if os(macOS)
-        let platform = "macos", name = "Mac"
-        #else
-        let platform = "ios", name = UIDevice.current.model
-        #endif
-        return [
+        let (platform, name) = Self.deviceKind
+        var registration: [String: Any] = [
             "device": identity.device, "name": name, "platform": platform, "environment": environment,
             "topic": Bundle.main.bundleIdentifier ?? "", "token": token,
             "public_key": identity.agreement.publicKey.rawRepresentation.base64URL,
         ]
+        if paired, let key = PushKeyStore.current?.loadOrCreateActionKey(workspace: identity.workspace) {
+            registration["action_key"] = key.publicKey.rawRepresentation.base64URL
+            registration["action_scopes"] = ["attention", "notice.reply", "notice.decide", "share.send"]
+        }
+        return registration
+    }
+
+    private static var deviceKind: (platform: String, name: String) {
+        #if os(macOS)
+        ("macos", "Mac")
+        #else
+        ("ios", UIDevice.current.model)
+        #endif
+    }
+
+    /// The action key alone (ADR 0181), for a paired page whose workspace has no push here: the countdown's buttons
+    /// are signed with it. Needs only the push keychain, no push build, permission or APNs token, and registers
+    /// nothing for pushes: no token, public key, topic or environment. NSNull unless the page is paired.
+    func keyOnly(scope: String, paired: Bool) -> Any {
+        guard paired, let store = PushKeyStore.current, let identity = store.loadOrCreate(workspace: scope),
+              let key = store.loadOrCreateActionKey(workspace: scope) else { return NSNull() }
+        let (platform, name) = Self.deviceKind
+        return PushKeyStore.keyOnlyRegistration(
+            identity: identity, actionKey: key, name: name, platform: platform, shares: takesShares(scope: scope))
     }
 
     /// What the page registers, or `["problem": …]` in words: the person turned push on for this workspace.
-    func enable(scope: String) async -> [String: Any] {
+    func enable(scope: String, paired: Bool = false) async -> [String: Any] {
         guard Self.enabledInBuild, let store = PushKeyStore.current else {
             return ["problem": "This build of Heinzel can't receive pushes."]
         }
@@ -112,14 +157,23 @@ final class PushNotifications {
             return ["problem": "The device key could not be kept."]
         }
         scopes.insert(scope)
-        return registration(for: identity, token: token.map { String(format: "%02x", $0) }.joined())
+        return registration(for: identity, token: token.map { String(format: "%02x", $0) }.joined(), paired: paired)
     }
 
+    /// What the page says its hz does with `share_to_heinzel`; off until it says so.
+    func setShares(_ on: Bool, scope: String) {
+        var workspaces = Set(defaults.stringArray(forKey: shareKey) ?? [])
+        if on { workspaces.insert(scope) } else { workspaces.remove(scope) }
+        defaults.set(workspaces.sorted(), forKey: shareKey)
+    }
+
+    func takesShares(scope: String) -> Bool { defaults.stringArray(forKey: shareKey)?.contains(scope) == true }
+
     /// What the page registers again while this workspace is on (each load, a new token); NSNull when it is off.
-    func status(scope: String) -> Any {
+    func status(scope: String, paired: Bool = false) -> Any {
         guard Self.enabledInBuild, scopes.contains(scope), let token,
               let identity = PushKeyStore.current?.load(workspace: scope) else { return NSNull() }
-        return registration(for: identity, token: token)
+        return registration(for: identity, token: token, paired: paired)
     }
 
     /// Turn push off for this workspace: its key is forgotten here, and the page unregisters the device id at hz.
@@ -206,7 +260,8 @@ final class PushNotifications {
         init?(_ response: UNNotificationResponse) {
             let raw = response.notification.request.content.userInfo
             var info: [String: String] = [:]
-            for key in ["notice", "path", "session", "heinzel", "workspace"] { info[key] = raw[key] as? String }
+            for key in ["notice", "path", "session", "heinzel", "workspace", "grant", "digest", "direct", "replyText",
+                        "replyID"] { info[key] = raw[key] as? String }
             guard info["notice"] != nil, info["path"] != nil, info["workspace"] != nil else { return nil }
             action = response.actionIdentifier
             self.info = info
@@ -214,22 +269,78 @@ final class PushNotifications {
         }
     }
 
-    /// Act on a push notification's response in the workspace that sent it: reply, or open the notice's review.
-    func respond(_ response: Response) {
-        guard let path = response.info["path"], let scope = response.info["workspace"], scopes.contains(scope) else {
-            return
+    /// Act on a push notification's response in the workspace that sent it: in the background with the action key,
+    /// or by opening the app. Returns when it is done, which is what keeps a background launch running.
+    func respond(_ response: Response) async {
+        let info = response.info
+        guard let path = info["path"], let scope = info["workspace"], scopes.contains(scope) else { return }
+        let step = PushStep.of(action: response.action, info: info, text: response.text, unlocked: sessionUnlocked,
+                               tap: UNNotificationDefaultActionIdentifier)
+        #if os(iOS)
+        let background = UIApplication.shared.beginBackgroundTask()
+        defer { UIApplication.shared.endBackgroundTask(background) }
+        #endif
+        switch step {
+        case .reply(let grant, let text, let id):
+            if await client(scope)?.reply(grant: grant, text: text, id: id) != .sent {
+                await post(PushFollowUp.unsent(info: info, grant: grant, text: text, id: id), about: info)
+            }
+        case .retryReply(let grant, let text, let id):
+            open(scope: scope, path: path)
+            switch await client(scope)?.reply(grant: grant, text: text, id: id) {
+            case .sent: break
+            // hz may already have it: keep it under the same id rather than send a second message.
+            case .unconfirmed: await post(PushFollowUp.unsent(info: info, grant: grant, text: text, id: id), about: info)
+            case .refused, nil: compose(text, info: info, scope: scope, path: path)
+            }
+        case .decide(let grant, let digest, let approve):
+            let outcome = await client(scope)?.decide(grant: grant, digest: digest, approve: approve)
+            let said = switch outcome {
+            case .done(let text), .failed(let text): text
+            case nil: "Not decided. Open Heinzel to review."
+            }
+            await post(PushFollowUp.content(said, info: info), about: info)
+        case .compose(let text):
+            compose(text, info: info, scope: scope, path: path)
+        case .open:
+            // The review decides, with its exact terms (ADR 0068).
+            open(scope: scope, path: path)
+        case .ignore: break
         }
-        switch response.action {
-        case PushCategory.replyAction:
-            guard let text = response.text,
-                  let envelope = PushReply.envelope(id: UUID(), userInfo: response.info, text: text) else { return }
-            replies.put(scope: scope, envelope: envelope)
-            WorkspaceNotifications.shared.open(scope: scope, path: path)
-        case UNNotificationDefaultActionIdentifier, PushCategory.approveAction, PushCategory.rejectAction:
-            // The review decides, with its exact terms (ADR 0068): the notification only opens it.
-            WorkspaceNotifications.shared.open(scope: scope, path: path)
-        default: break
-        }
+    }
+
+    private func client(_ scope: String) -> DeviceActionClient? {
+        guard let signer = DeviceActionSigner.ready(workspace: scope),
+              let origin = scope == "local" ? localOrigin() : URL(string: scope) else { return nil }
+        return DeviceActionClient(origin: origin, signer: signer)
+    }
+
+    private func post(_ content: UNNotificationContent, about info: [String: String]) async {
+        let id = "push-result:" + (info["notice"] ?? "")
+        try? await center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
+    }
+
+    private func compose(_ text: String, info: [String: String], scope: String, path: String) {
+        guard let envelope = PushReply.envelope(id: UUID(), userInfo: info, text: text) else { return }
+        replies.put(scope: scope, envelope: envelope)
+        open(scope: scope, path: path)
+    }
+
+    private func open(scope: String, path: String) {
+        #if os(macOS)
+        NSApplication.shared.activate()
+        #endif
+        WorkspaceNotifications.shared.open(scope: scope, path: path)
+    }
+
+    /// A Mac acts on a decision only while its session is unlocked; unknown counts as locked.
+    private var sessionUnlocked: Bool {
+        #if os(macOS)
+        guard let session = CGSessionCopyCurrentDictionary() as? [String: Any] else { return false }
+        return session["CGSSessionScreenIsLocked"] as? Bool != true
+        #else
+        true
+        #endif
     }
 
     /// The reply waiting for this workspace's page, once; another workspace's page gets nothing.
@@ -253,6 +364,8 @@ final class PushAppDelegate: NSObject, UIApplicationDelegate {
     ) async -> UIBackgroundFetchResult {
         guard let sealed = userInfo["e"] as? String, let hint = userInfo["k"] as? String else { return .noData }
         await PushNotifications.shared.received(remote: sealed, hint: hint)
+        // A background push is also a chance to bring the countdown up to date.
+        await AttentionPhone.shared?.refresh()
         return .newData
     }
 }

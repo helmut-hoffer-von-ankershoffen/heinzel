@@ -3,6 +3,7 @@
 // `hz system update --preview`).
 import { useId } from "react";
 import type { SchemaPluginPlan, SchemaUpdatePlan } from "@/api/client";
+import { PluginKeep } from "@/features/runtime/updates/PluginKeep";
 import { type MessageKey, t } from "@/i18n";
 import { Switch } from "@/layout/SettingControls";
 
@@ -28,7 +29,14 @@ export function UpdatePlanDetails({
   plan,
   desktop,
   onDesktop,
-}: Readonly<{ plan: SchemaUpdatePlan; desktop: boolean; onDesktop: (on: boolean) => void }>) {
+  onChoice,
+}: Readonly<{
+  plan: SchemaUpdatePlan;
+  desktop: boolean;
+  onDesktop: (on: boolean) => void;
+  /** A plugin was kept or let go: the plan has to be read again. */
+  onChoice?: () => void;
+}>) {
   const labelId = useId();
   return (
     <div className="mt-2 space-y-2 text-sm">
@@ -36,9 +44,12 @@ export function UpdatePlanDetails({
       {(plan.plugins ?? []).length > 0 && (
         <ul aria-label={t("updates.plan.plugins")} className="space-y-1">
           {(plan.plugins ?? []).map((plugin) => (
-            <li key={plugin.distribution}>
-              {pluginLine(plugin)}
+            <li key={plugin.distribution} className="break-words">
+              <span className={plugin.action === "unreadable" ? "text-bad" : undefined}>{pluginLine(plugin)}</span>
               {plugin.detail && <span className="block text-xs text-muted-foreground">{plugin.detail}</span>}
+              {(plugin.action === "unreadable" || plugin.remembered) && (
+                <PluginKeep name={plugin.distribution} undo={plugin.remembered === true} onChanged={onChoice} />
+              )}
             </li>
           ))}
         </ul>

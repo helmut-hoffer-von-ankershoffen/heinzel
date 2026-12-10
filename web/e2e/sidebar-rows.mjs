@@ -44,6 +44,63 @@ const measure = (page) =>
     };
   });
 
+/** The titles of the tree's rows, top to bottom. */
+const order = (view) =>
+  view
+    .getByRole("tree", { name: "Bookmarks" })
+    .getByRole("treeitem")
+    .evaluateAll((items) => items.map((item) => item.textContent?.trim()));
+
+/** The grip of a row and the row's box, once the row is in view. */
+async function gripOf(view, title) {
+  const row = view.getByRole("tree", { name: "Bookmarks" }).getByRole("treeitem", { name: title });
+  await row.scrollIntoViewIfNeeded();
+  const box = await row.boundingBox();
+  return { grip: view.locator(`[data-bookmark-grip="${await row.getAttribute("data-bookmark")}"]`), box };
+}
+
+/**
+ * Drag a row by its grip to the top edge of another: a mouse on desktop, the pointer events of a finger on a phone (the
+ * engines have no scriptable touch drag), with `inProgress` called while the drop line is shown.
+ */
+async function dragBefore(view, touch, title, target, inProgress) {
+  const from = await gripOf(view, title);
+  const to = await gripOf(view, target);
+  const startX = from.box.x + from.box.width - 16;
+  const startY = from.box.y + from.box.height / 2;
+  const endY = to.box.y + 4;
+  const fire = (type, y) =>
+    from.grip.evaluate(
+      (grip, args) =>
+        grip.dispatchEvent(
+          new PointerEvent(args.type, {
+            bubbles: true,
+            pointerId: 7,
+            pointerType: "touch",
+            isPrimary: true,
+            button: 0,
+            clientX: args.x,
+            clientY: args.y,
+          }),
+        ),
+      { type, x: startX, y },
+    );
+  if (!touch) {
+    await view.mouse.move(startX, startY);
+    await view.mouse.down();
+    await view.mouse.move(startX, (startY + endY) / 2, { steps: 4 });
+    await view.mouse.move(startX, endY, { steps: 4 });
+  } else {
+    await fire("pointerdown", startY);
+    await fire("pointermove", (startY + endY) / 2);
+    await fire("pointermove", endY);
+  }
+  await view.locator("[data-drop]").first().waitFor({ state: "attached" });
+  await inProgress();
+  if (!touch) await view.mouse.up();
+  else await fire("pointerup", endY);
+}
+
 try {
   // Three bookmarks, added in the manager like a person would; their sites are reserved names hz never asks.
   const setup = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
@@ -94,6 +151,51 @@ try {
     );
     await view.screenshot({ path: join(shots, `sidebar-rows-${engineName}-${name}.png`) });
     result.viewports[name] = { row, gap: facts.linkGaps[0] };
+
+    // Reordering in place: Alt+Down moves the focused row and says so, a grip drag moves another, hz keeps both.
+    assert.equal(await view.locator("[data-bookmark-grip]").count(), 3, `${name}: a grip on every row`);
+    const first = await order(view);
+    await tree.getByRole("treeitem").first().focus();
+    await view.keyboard.press("Alt+ArrowDown");
+    await view.getByText(/^Moved .* to position 2 of 3\.$/).waitFor({ state: "attached" });
+    assert.deepEqual(await order(view), [first[1], first[0], first[2]], `${name}: Alt+Down moved the first row down`);
+    assert.equal(
+      await view.evaluate(() => document.activeElement?.textContent?.trim()),
+      first[0],
+      `${name}: focus kept`,
+    );
+    await view.keyboard.press("Alt+ArrowUp");
+    await view.getByText(/^Moved .* to position 1 of 3\.$/).waitFor({ state: "attached" });
+    assert.deepEqual(await order(view), first, `${name}: Alt+Up moved it back`);
+    for (const scheme of ["light", "dark"]) {
+      await view.emulateMedia({ colorScheme: scheme });
+      const before = await order(view);
+      const last = before[2];
+      await dragBefore(view, touch, last, before[0], () =>
+        view.screenshot({ path: join(shots, `sidebar-drag-${engineName}-${name}-${scheme}-in-progress.png`) }),
+      );
+      await view.getByText(/^Moved .* to position 1 of 3\.$/).waitFor({ state: "attached" });
+      assert.deepEqual(await order(view), [last, before[0], before[1]], `${name} ${scheme}: dragged to the top`);
+      await view.screenshot({ path: join(shots, `sidebar-drag-${engineName}-${name}-${scheme}-after.png`) });
+    }
+    const dragged = await order(view);
+    await view.reload();
+    await settled(view);
+    if (touch && (await expand.count())) await expand.first().tap();
+    await tree.getByRole("treeitem").nth(2).waitFor();
+    assert.deepEqual(await order(view), dragged, `${name}: hz kept the new order over a reload`);
+    await view.evaluate(axe);
+    const again = await view.evaluate(() =>
+      window.axe.run(document.querySelector('nav[aria-label="Main"]'), {
+        runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
+      }),
+    );
+    assert.deepEqual(
+      again.violations.map((item) => item.id),
+      [],
+      `${name}: accessibility after reordering`,
+    );
+    result.viewports[name].reordered = true;
     await context.close();
   }
 } finally {

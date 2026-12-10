@@ -502,6 +502,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/calendar-heinzel-choose": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Choose which personal Heinzel speaks for your calendar: countdown, push and menu bar head.
+         * @description Choose which personal Heinzel speaks for your calendar: countdown, push and menu bar head.
+         *
+         *     Raises:
+         *         HeinzelError: If the choice is not a Heinzel that can speak.
+         */
+        post: operations["heinzel_calendar_heinzel_choose"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/chat": {
         parameters: {
             query?: never;
@@ -1907,12 +1930,32 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Show the meeting you are in now and your next one, from your calendar, or how to connect one.
-         * @description Show the meeting you are in now and your next one, from your calendar, or how to connect one.
+         * Show the meeting you are in now and your next one, from your selected calendars (all by default).
+         * @description Show the meeting you are in now and your next one, from your selected calendars (all by default).
          */
         get: operations["org_agenda"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/org/attention-web-act": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer the meeting countdown from a signed-in web session, under a paired device's rules.
+         * @description Answer the meeting countdown from a signed-in web session, under a paired device's rules.
+         */
+        post: operations["org_attention_web_act"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1927,8 +1970,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Show a week from your connected calendar.
-         * @description Show a week from your connected calendar.
+         * Show a week from your selected calendars (all by default; `selection` overrides for this read).
+         * @description Show a week from your selected calendars (all by default; `selection` overrides for this read).
          *
          *     Raises:
          *         HeinzelError: If the calendar selection is invalid.
@@ -1936,6 +1979,26 @@ export interface paths {
         get: operations["org_calendar"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/org/calendar-choose": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Choose which calendars every surface reads; calendars not listed, also later ones, are read.
+         * @description Choose which calendars every surface reads; calendars not listed, also later ones, are read.
+         */
+        post: operations["org_calendar_choose"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1995,10 +2058,53 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Read a calendar week with the browser's current calendar exclusions.
-         * @description Read a calendar week with the browser's current calendar exclusions.
+         * Read a calendar week; exclusions in the request win, else the selection kept on the server applies.
+         * @description Read a calendar week; exclusions in the request win, else the selection kept on the server applies.
          */
         post: operations["org_calendar_selection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/org/calendar-working-location": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set where you work on one day: at home, in an office or at a place you name.
+         * @description Set where you work on one day: at home, in an office or at a place you name.
+         *
+         *     Raises:
+         *         HeinzelError: If a custom place has no name.
+         */
+        post: operations["org_calendar_working_location"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/org/meetings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show the meeting cards: what runs now or comes next, what follows, and what may be done.
+         * @description Show the meeting cards: what runs now or comes next, what follows, and what may be done.
+         */
+        get: operations["org_meetings"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2823,6 +2929,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/daemon/allow-background": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open System Settings where you allow Heinzel in the background.
+         * @description Open System Settings where you allow Heinzel in the background.
+         */
+        post: operations["system_daemon_allow_background"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/daemon/install": {
         parameters: {
             query?: never;
@@ -3030,6 +3156,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/doctor/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show where the long-lived hz processes spend their CPU time, by connector, job, area and head.
+         * @description Show where the long-lived hz processes spend their CPU time, by connector, job, area and head.
+         *
+         *     Raises:
+         *         HeinzelError: If the window is not 60, 300 or 3600 seconds.
+         */
+        get: operations["system_doctor_activity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/expert": {
         parameters: {
             query?: never;
@@ -3104,6 +3253,34 @@ export interface paths {
         get: operations["system_info"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/keep": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep a plugin from git at its installed version in every update, or undo that with `--undo`.
+         * @description Keep a plugin from git at its installed version in every update, or undo that with `--undo`.
+         *
+         *     Without a name, lists the kept and the skipped ones. At once, the plugin is installed from its own installed
+         *     files, so its repository is not needed any more: not to update hz or other plugins, automatically too, nor to add
+         *     or remove a plugin. Use it for a repository that became private or was deleted. Undoing takes it from its
+         *     repository again, which must be readable.
+         *
+         *     Raises:
+         *         HeinzelError: If no installed plugin from git has that name, or its repository can't be read on `--undo`.
+         */
+        post: operations["system_keep"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3259,6 +3436,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/notify/push-allow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Let a removed device register for pushes again.
+         * @description Let a removed device register for pushes again.
+         */
+        post: operations["system_notify_push_allow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/notify/push-register": {
         parameters: {
             query?: never;
@@ -3272,8 +3469,12 @@ export interface paths {
          * Register this device for pushes, or give it a new APNs token; the same device keeps its route.
          * @description Register this device for pushes, or give it a new APNs token; the same device keeps its route.
          *
+         *     Without `token`, `public_key`, `topic` and `environment` it is a key-only registration (ADR 0181): the device
+         *     gets an action key for the countdown, never a push, and nothing goes to the relay.
+         *
          *     Raises:
-         *         HeinzelError: If the feature is off, or the relay refused the device.
+         *         HeinzelError: If the feature is off, the action key is invalid or not from a paired device, or the relay
+         *             refused the device.
          */
         post: operations["system_notify_push_register"];
         delete?: never;
@@ -3292,8 +3493,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Stop pushing to a device: forget it here and at the relay.
-         * @description Stop pushing to a device: forget it here and at the relay.
+         * Remove a device: forget it here and at the relay, and refuse it until `push-allow`.
+         * @description Remove a device: forget it here and at the relay, and refuse it until `push-allow`.
          */
         post: operations["system_notify_push_unregister"];
         delete?: never;
@@ -3591,6 +3792,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/plugin/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Update a plugin from its local checkout or folder; automatic updates never do.
+         * @description Update a plugin from its local checkout or folder; automatic updates never do.
+         *
+         *     A git checkout is fetched and fast-forwarded only when its tree is clean and its branch tracks a remote branch;
+         *     otherwise this refuses and says why and what to do. Then the plugin is installed again from the checkout. A folder
+         *     is installed again as it is. Restart hz afterwards to load the new code.
+         *
+         *     Raises:
+         *         HeinzelError: If the plugin is not installed from such a source, or the update is blocked.
+         */
+        post: operations["system_plugin_refresh"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/plugin/remove": {
         parameters: {
             query?: never;
@@ -3601,8 +3829,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Remove a plugin.
-         * @description Remove a plugin.
+         * Remove a plugin; one that is recorded but not installed is only forgotten.
+         * @description Remove a plugin; one that is recorded but not installed is only forgotten.
          */
         post: operations["system_plugin_remove"];
         delete?: never;
@@ -3650,8 +3878,9 @@ export interface paths {
          *
          *     `uv tool install --reinstall` or a new interpreter rebuilds the tool environment without the plugins added to
          *     it. The history (`plugins.jsonl`) still says which were added and not removed: this adds exactly those back in one
-         *     run, an exact index pin as a floor so it follows releases again, a git plugin at its recorded commit. It never signs
-         *     in. Running servers load them after a restart.
+         *     run, an exact index pin as a floor so it follows releases again, a git plugin at its recorded commit. One whose
+         *     local path no longer exists is reported and left out; `hz system plugin remove` forgets a plugin you don't want
+         *     back. It never signs in. Running servers load them after a restart.
          */
         post: operations["system_plugin_restore"];
         delete?: never;
@@ -4583,6 +4812,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/ui/select": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Choose which view a Today card with several views shows; the web app remembers it the same way.
+         * @description Choose which view a Today card with several views shows; the web app remembers it the same way.
+         *
+         *     Raises:
+         *         HeinzelError: If no widget has that id, or `view` is no view's name.
+         */
+        post: operations["system_ui_select"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/ui/show": {
         parameters: {
             query?: never;
@@ -4702,14 +4954,21 @@ export interface paths {
          *     installed version.
          *
          *     Plugins are updated in the same run, each from the install spec it was added with (a git spec pinned to `@main`
-         *     gets its newest commit). A plugin that doesn't allow the new hz never blocks it: it is kept at its version if that
-         *     still works, else taken out with the command that brings it back. The result reports each plugin.
+         *     gets its newest commit). A plugin that doesn't allow the new hz is kept at its version if that still works, else
+         *     taken out with the command that brings it back; a skipped or kept one is never taken out (below). The result
+         *     reports each plugin.
          *     Following a repository's default branch or the package index, uv upgrades it. If a plugin doesn't allow the new
          *     version, the error names it and the previous version stays installed.
          *
          *     The daemon and the web server restart onto the new version when hz or a plugin changed, or when the daemon runs
          *     older code than is installed (`--no-daemon` leaves them). The desktop app is replaced with `hz app install`; an open
          *     app is quit and reopened (`--no-desktop-app-restart`: it installs when you quit it, `--no-desktop-app`: left alone).
+         *
+         *     A plugin whose GitHub repository can't be read (private, deleted, no access, no network) stops the update before
+         *     anything changes and is named with why. `--skip NAME` updates everything else and keeps that plugin as installed;
+         *     `hz system keep NAME` does so in every update, automatic ones too. A skipped or kept plugin is never taken out: when
+         *     it doesn't allow the new hz, the update is refused, naming it and the two ways out (let it update again, or remove
+         *     it yourself).
          *
          *     Why it is not always automatic: automatic updates (setting `auto_update`, `hz system config set auto_update true`)
          *     run in the web server. About every 30 minutes it looks for the newest published stable release (not a draft or
@@ -5372,6 +5631,107 @@ export interface components {
             turn_id: string;
         };
         /**
+         * ActivityBucket
+         * @description CPU time of one kind of work in a window.
+         */
+        ActivityBucket: {
+            /**
+             * Cpu Percent
+             * @description Percent of one core over the window; can exceed 100.
+             */
+            cpu_percent: number;
+            /**
+             * Kind
+             * @description What the bucket counts.
+             * @enum {string}
+             */
+            kind: "connector" | "job" | "operation" | "internal" | "library" | "native" | "other";
+            /**
+             * Name
+             * @description The connector, job (`<module>:<job>`), operation, core area, library package, or `native/unattributed`, `diagnostics (this view)` or `other`.
+             */
+            name: string;
+            /**
+             * Plugin
+             * @description The plugin distribution that owns it; none for the core.
+             */
+            plugin?: string | null;
+            /**
+             * Share
+             * @description Fraction of the process's CPU time in the window, 0 to 1.
+             */
+            share: number;
+        };
+        /**
+         * ActivityOverview
+         * @description Where the long-lived hz processes spend their CPU time in one window, with a sentence saying so.
+         */
+        ActivityOverview: {
+            /** @description CPU time of everything Heinzel runs, by kind: Python, Mac app, graphics and media, web content, tools and other, each kind naming its processes. */
+            compute?: components["schemas"]["ComputeBreakdown"] | null;
+            /** @description The processes, each with the chosen window only. */
+            report: components["schemas"]["ActivityReport"];
+            /**
+             * Verdict
+             * @description One plain sentence about the busiest process.
+             */
+            verdict: string;
+            /**
+             * Window
+             * @description Which window the buckets and heads show, in seconds.
+             * @enum {integer}
+             */
+            window: 60 | 300 | 3600;
+        };
+        /**
+         * ActivityReport
+         * @description Every long-lived hz process on this computer, and what kept the report from being complete.
+         */
+        ActivityReport: {
+            /**
+             * Problems
+             * @description What could not be read, in plain words (a stale snapshot, a clock that failed).
+             */
+            problems?: string[];
+            /**
+             * Processes
+             * @description The reporting hz processes.
+             */
+            processes?: components["schemas"]["ProcessActivity"][];
+        };
+        /**
+         * ActivityWindow
+         * @description One window of a process: its CPU time and how it splits, the busiest first.
+         */
+        ActivityWindow: {
+            /**
+             * Buckets
+             * @description The busiest kinds of work, largest first.
+             */
+            buckets?: components["schemas"]["ActivityBucket"][];
+            /**
+             * Covered Seconds
+             * @description How much of the window the sampler saw; less than `seconds` right after the process started.
+             */
+            covered_seconds: number;
+            /**
+             * Cpu Percent
+             * @description The process's CPU, percent of one core over what was covered.
+             */
+            cpu_percent: number;
+            /**
+             * Heads
+             * @description Who asked: the share per head.
+             */
+            heads?: components["schemas"]["HeadShare"][];
+            /**
+             * Seconds
+             * @description How far the window reaches back.
+             * @enum {integer}
+             */
+            seconds: 60 | 300 | 3600;
+        };
+        /**
          * AdapterCandidate
          * @description An adapter that can serve a capability, and the state of its connector.
          */
@@ -5488,12 +5848,22 @@ export interface components {
             /** @description The event in progress now, not all-day and not cancelled; the one that started last if several overlap; none if you are free. */
             current?: components["schemas"]["Event"] | null;
             /**
+             * Current Where
+             * @description Where `current` is as one short line, as the Mac's countdown shows it: the room nearest you, "+N" for other rooms, or the video service when it has no room; none when neither is known.
+             */
+            current_where?: string | null;
+            /**
              * Fix
              * @description The command that connects a calendar when none is; none otherwise (`problem` says what to do).
              */
             fix?: string | null;
             /** @description The first event starting after now, not all-day and not cancelled, until the end of tomorrow; none if there is none. */
             next?: components["schemas"]["Event"] | null;
+            /**
+             * Next Where
+             * @description Where `next` is as one short line, as `current_where` says it; none when unknown.
+             */
+            next_where?: string | null;
             /**
              * Now
              * Format: date-time
@@ -5510,6 +5880,16 @@ export interface components {
              * @description Your IANA time zone when known.
              */
             timezone?: string | null;
+            /**
+             * Web Label
+             * @description The calendar's name for "Open in ...", e.g. Google Calendar; none without one.
+             */
+            web_label?: string | null;
+            /**
+             * Web Today
+             * @description The https address of today's day view in the calendar's web app; none without one.
+             */
+            web_today?: string | null;
             /**
              * Writable
              * @description Whether the bound calendar adapter declares write: true when it does, false when it is read-only; none when no usable calendar is bound. Says nothing about the granted sign-in scope.
@@ -5757,6 +6137,24 @@ export interface components {
             state: "retained" | "expired";
         };
         /**
+         * AttentionAnswer
+         * @description The HTTP status and body that answer one action.
+         */
+        AttentionAnswer: {
+            /**
+             * Body
+             * @description The JSON body.
+             */
+            body: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /**
+             * Status
+             * @description The HTTP status.
+             */
+            status: number;
+        };
+        /**
          * AutomaticUpdates
          * @description The automatic-updates setting, as an update run by hand reports it.
          */
@@ -5913,6 +6311,22 @@ export interface components {
             revision: number;
         };
         /**
+         * BackgroundSettings
+         * @description What `allow-background` opened.
+         */
+        BackgroundSettings: {
+            /**
+             * Message
+             * @description Where to allow Heinzel in the background.
+             */
+            message: string;
+            /**
+             * Opened
+             * @description Whether System Settings was opened at the page.
+             */
+            opened: boolean;
+        };
+        /**
          * BindingResult
          * @description One capability a playbook recommends a connector for, and what setup did about it.
          */
@@ -6017,6 +6431,22 @@ export interface components {
             restorable?: string[];
         };
         /**
+         * CalendarChosen
+         * @description The calendars switched off for one adapter, as now kept.
+         */
+        CalendarChosen: {
+            /**
+             * Adapter
+             * @description The adapter whose calendar ids these are.
+             */
+            adapter: string;
+            /**
+             * Excluded
+             * @description Ids of the calendars that are not read; all others are.
+             */
+            excluded: string[];
+        };
+        /**
          * CalendarReminderStatus
          * @description Whether calendar reads are enabled and what the supervisor reports.
          */
@@ -6065,6 +6495,41 @@ export interface components {
             title: string;
         };
         /**
+         * CalendarSpeaker
+         * @description The personal Heinzel that keeps the owner's calendar: who speaks the countdown, and how it looks.
+         */
+        CalendarSpeaker: {
+            /** Hat */
+            hat?: string | null;
+            /** Name */
+            name: string;
+            /** Session */
+            session: string;
+        };
+        /**
+         * CalendarWeb
+         * @description Where the calendar's own web app shows the days of a week, for "Open in <Calendar>".
+         */
+        CalendarWeb: {
+            /**
+             * Days
+             * @description The https address of the day view for each day asked about.
+             */
+            days: {
+                [key: string]: string;
+            };
+            /**
+             * Label
+             * @description The calendar's name, e.g. `Google Calendar`; the button reads `Open in <label>`.
+             */
+            label: string;
+            /**
+             * Week
+             * @description The https address of the week view for the week asked about.
+             */
+            week: string;
+        };
+        /**
          * CalendarWeek
          * @description A bounded week of calendar events or an explanation why it could not be read.
          */
@@ -6084,6 +6549,11 @@ export interface components {
              * @description Non-cancelled events overlapping the week.
              */
             events?: components["schemas"]["CalendarWeekEvent"][];
+            /**
+             * Excluded
+             * @description Ids of the calendars switched off for this adapter; the rest are read.
+             */
+            excluded?: string[];
             /**
              * Fix
              * @description A command to connect a calendar, if available.
@@ -6116,6 +6586,14 @@ export interface components {
              * @description Selected calendars that could not be read.
              */
             warnings?: string[];
+            /** @description Where the calendar's own web app shows this week and each of its days; none when the adapter has no web app or doesn't say. */
+            web?: components["schemas"]["CalendarWeb"] | null;
+            /**
+             * Working Location Editable
+             * @description Whether the working location of a day can be set here: the bound adapter defines `set_working_location` and may write the calendar. Says nothing about the granted sign-in scope.
+             * @default false
+             */
+            working_location_editable: boolean;
         };
         /**
          * CalendarWeekEvent
@@ -6130,14 +6608,24 @@ export interface components {
             all_day: boolean;
             /**
              * Attendees
-             * @description Who is invited, the user included.
+             * @description Who is invited, the user included, rooms not; a plain `Participant` is a guest whose answer is not known.
              */
-            attendees?: components["schemas"]["Participant"][];
+            attendees?: components["schemas"]["Invitee"][];
             /**
              * Calendar Id
              * @description Source calendar id, when reading several calendars.
              */
             calendar_id?: string | null;
+            /**
+             * Color
+             * @description The color the user gave this entry, as sRGB hex `#rrggbb` in lower case; the connector resolves the vendor's color ids. None keeps the calendar's own look; anything that isn't such a color counts as none.
+             */
+            color?: string | null;
+            /**
+             * Color Label
+             * @description The name of that color or of the label it stands for, one line of at most 100 characters; none without one.
+             */
+            color_label?: string | null;
             /**
              * Conference Id
              * @description Identifier of the conference it is held in, in the meeting tool's notation (a Zoom meeting number taken from the conferencing data, location or description; a Meet code), so that the `Meeting` with the same `conference_id` and an overlapping time is this event's meeting; none without conferencing.
@@ -6149,16 +6637,34 @@ export interface components {
              */
             conference_url?: string | null;
             /**
+             * Description
+             * @description The invitation's notes as plain text, up to 2000 characters; none if there are none, and always none when `private` is set. Written by whoever sent the invitation (contract 2).
+             */
+            description?: string | null;
+            /**
              * End
              * Format: date-time
              * @description When it ends, exclusive; the next midnight for an all-day event.
              */
             end: string;
             /**
+             * Free
+             * @description Whether the entry shows as free and blocks no time (Google's `transparent`); false when the vendor doesn't say. A free entry is never a meeting.
+             * @default false
+             */
+            free: boolean;
+            /**
              * Id
              * @description Identifier of this occurrence in the adapter's notation.
              */
             id: string;
+            /**
+             * Kind
+             * @description What sort of entry it is, in vendor-neutral words: `default` (a meeting or plain event), `focus_time`, `out_of_office`, `working_location` (where the user works that day), `task` (a to-do with a due time), `birthday`, or `from_gmail` (created from a mail). Only `default` and `from_gmail` count as meetings.
+             * @default default
+             * @enum {string}
+             */
+            kind: "default" | "focus_time" | "out_of_office" | "working_location" | "task" | "birthday" | "from_gmail";
             /**
              * Location
              * @description Where it takes place, in the event's words; none if unset.
@@ -6173,10 +6679,21 @@ export interface components {
             /** @description Who organizes it; none if the vendor doesn't say. */
             organizer?: components["schemas"]["Participant"] | null;
             /**
+             * Private
+             * @description Whether the vendor marks the event private or confidential (contract 2).
+             * @default false
+             */
+            private: boolean;
+            /**
              * Response
              * @description The user's own answer to the invitation: one of `RESPONSES`, or `pending` while unanswered; none when the user is not among the attendees.
              */
             response?: ("accepted" | "declined" | "tentative" | "pending") | null;
+            /**
+             * Rooms
+             * @description Booked rooms and other resources, by display name; none if there are none or the vendor doesn't say (contract 2).
+             */
+            rooms?: string[];
             /**
              * Start
              * Format: date-time
@@ -6190,6 +6707,11 @@ export interface components {
              */
             status: string;
             /**
+             * Timezone
+             * @description The IANA zone the entry's own times are set in (Google's `start.timeZone`); none when the vendor doesn't say. An entry from 00:00 to 00:00 one or more days later in it is all-day.
+             */
+            timezone?: string | null;
+            /**
              * Title
              * @description Title (summary) of the event.
              */
@@ -6199,6 +6721,13 @@ export interface components {
              * @description Where people open it; none if it has no web address.
              */
             url?: string | null;
+            /**
+             * Withheld
+             * @description Fields the connector left out on purpose, so a window can say so (contract 2).
+             */
+            withheld?: ("description" | "attendees" | "location" | "rooms" | "conference")[];
+            /** @description Where the user works during this entry's span (home, office or a named place); only on kind `working_location`, and none when the vendor doesn't say. */
+            working_location?: components["schemas"]["WorkingLocation"] | null;
         };
         /**
          * CalendarWeekSelection
@@ -6622,9 +7151,9 @@ export interface components {
             at: string;
             /**
              * Value
-             * @description The value at that point, in the chart's unit.
+             * @description The value at that point, in the chart's unit; none is a gap.
              */
-            value: number;
+            value: number | null;
         };
         /**
          * ChartRange
@@ -6641,6 +7170,22 @@ export interface components {
              * @description Bottom of the band, in the chart's unit.
              */
             low: number;
+        };
+        /**
+         * ChartStrip
+         * @description One row of a heat strip: how busy one thing was at each point of the chart, e.g. one processor core.
+         */
+        ChartStrip: {
+            /**
+             * Label
+             * @description What the row is, up to 16 characters, e.g. `Core 1`.
+             */
+            label: string;
+            /**
+             * Values
+             * @description One value from 0 to 1 per point of `series`; none is a gap.
+             */
+            values: (number | null)[];
         };
         /**
          * ChartWidget
@@ -6679,6 +7224,11 @@ export interface components {
              * @description Room in the Today grid; each kind has a default.
              */
             size?: ("small" | "medium" | "wide") | null;
+            /**
+             * Strips
+             * @description Rows of a heat strip over the same points, e.g. one per core; the app draws them in place of the line, and `series` stays the overall figure.
+             */
+            strips?: components["schemas"]["ChartStrip"][] | null;
             /**
              * Summary
              * @description The chart in words for people who can't see it, e.g. `Warms to 18° by 15:00`.
@@ -7485,6 +8035,106 @@ export interface components {
             why_not_scheduled: string | null;
         };
         /**
+         * ComputeBreakdown
+         * @description Where the CPU time of everything Heinzel runs went in one window, by kind of process.
+         */
+        ComputeBreakdown: {
+            /**
+             * Estimated
+             * @description True when some figures are averages since process start.
+             * @default false
+             */
+            estimated: boolean;
+            /**
+             * Families
+             * @description Each kind, fixed order.
+             */
+            families?: components["schemas"]["ComputeFamily"][];
+            /**
+             * Window
+             * @description The window, in seconds.
+             */
+            window: number;
+        };
+        /**
+         * ComputeFamily
+         * @description CPU time of one kind of process in the window.
+         */
+        ComputeFamily: {
+            /**
+             * Cpu Percent
+             * @description Percent of one core over the window; can exceed 100.
+             */
+            cpu_percent: number;
+            /**
+             * Cpu Seconds
+             * @description CPU time in the window, in seconds.
+             */
+            cpu_seconds: number;
+            /**
+             * Members
+             * @description Its busiest processes, up to twelve, the busiest first.
+             */
+            members?: components["schemas"]["ComputeMember"][];
+            /**
+             * Name
+             * @description Python, Mac app, Graphics and media, Web content, Tools or Other.
+             * @enum {string}
+             */
+            name: "Python" | "Mac app" | "Graphics and media" | "Web content" | "Tools" | "Other";
+            /**
+             * Processes
+             * @description Processes of this kind now.
+             */
+            processes: number;
+            /**
+             * Share
+             * @description Fraction of all these processes' CPU time, 0 to 1.
+             */
+            share: number;
+        };
+        /**
+         * ComputeMember
+         * @description One process of a family: what it is in words, who started it, and its CPU time in the window.
+         */
+        ComputeMember: {
+            /**
+             * Cpu Percent
+             * @description Percent of one core over the window.
+             */
+            cpu_percent: number;
+            /**
+             * Cpu Seconds
+             * @description CPU time in the window, in seconds.
+             */
+            cpu_seconds: number;
+            /**
+             * Name
+             * @description What it is, e.g. `Heinzel app`, `WebKit networking` or `hz daemon`.
+             */
+            name: string;
+            /**
+             * Parent
+             * @description Who started it or is responsible for it, in words.
+             */
+            parent?: string | null;
+            /**
+             * Pid
+             * @description The process id.
+             */
+            pid: number;
+            /**
+             * Process
+             * @description The process name as the system shows it, e.g. `com.apple.WebKit.Networking`.
+             */
+            process: string;
+            /**
+             * Share
+             * @description Fraction of all Heinzel's CPU time in the window, 0 to 1.
+             */
+            share: number;
+        };
+        /**
          * ConfigFileInfo
          * @description A configuration file in precedence order.
          */
@@ -8050,6 +8700,8 @@ export interface components {
             defaults: {
                 [key: string]: boolean;
             };
+            /** @description A widget's detail page, which its card's Open button goes to; none: no Open button. */
+            detail?: components["schemas"]["Navigate"] | null;
             /**
              * Id
              * @description `<module>:<name>`, e.g. `clock:primary-zone`.
@@ -8182,6 +8834,32 @@ export interface components {
             skipped: number;
         };
         /**
+         * CountdownRef
+         * @description The meeting countdown's object a web action names (`attention-web-act`): its id, revision and switches.
+         */
+        CountdownRef: {
+            /**
+             * Id
+             * @description The countdown object's id.
+             */
+            id: string;
+            /**
+             * Muted
+             * @description Whether sounds are off for it.
+             */
+            muted: boolean;
+            /**
+             * Rev
+             * @description Its revision; an action names the one it saw.
+             */
+            rev: number;
+            /**
+             * Skip
+             * @description Whether it shows no window and makes no sound.
+             */
+            skip: boolean;
+        };
+        /**
          * CredentialDoc
          * @description A credential a module needs: its name and purpose, never a value (ADR 0030).
          */
@@ -8310,6 +8988,11 @@ export interface components {
              */
             alarming?: string[];
             /**
+             * Blocked Page
+             * @description While macOS or the organization blocks Heinzel in the background: the settings page where the person allows it.
+             */
+            blocked_page?: string | null;
+            /**
              * Executable
              * @description The shim the unit runs, as installed.
              */
@@ -8390,6 +9073,11 @@ export interface components {
              * @description The platform's service manager: darwin (launchd) or linux (systemd).
              */
             platform: string;
+            /**
+             * Repaired At
+             * @description When the background repair (`hz system doctor heal`) last repaired it by itself.
+             */
+            repaired_at?: string | null;
             /** @description The resident supervisor, while its heartbeat is fresh. */
             supervisor?: components["schemas"]["Supervisor"] | null;
             /**
@@ -9103,9 +9791,19 @@ export interface components {
             all_day: boolean;
             /**
              * Attendees
-             * @description Who is invited, the user included.
+             * @description Who is invited, the user included, rooms not; a plain `Participant` is a guest whose answer is not known.
              */
-            attendees?: components["schemas"]["Participant"][];
+            attendees?: components["schemas"]["Invitee"][];
+            /**
+             * Color
+             * @description The color the user gave this entry, as sRGB hex `#rrggbb` in lower case; the connector resolves the vendor's color ids. None keeps the calendar's own look; anything that isn't such a color counts as none.
+             */
+            color?: string | null;
+            /**
+             * Color Label
+             * @description The name of that color or of the label it stands for, one line of at most 100 characters; none without one.
+             */
+            color_label?: string | null;
             /**
              * Conference Id
              * @description Identifier of the conference it is held in, in the meeting tool's notation (a Zoom meeting number taken from the conferencing data, location or description; a Meet code), so that the `Meeting` with the same `conference_id` and an overlapping time is this event's meeting; none without conferencing.
@@ -9117,16 +9815,34 @@ export interface components {
              */
             conference_url?: string | null;
             /**
+             * Description
+             * @description The invitation's notes as plain text, up to 2000 characters; none if there are none, and always none when `private` is set. Written by whoever sent the invitation (contract 2).
+             */
+            description?: string | null;
+            /**
              * End
              * Format: date-time
              * @description When it ends, exclusive; the next midnight for an all-day event.
              */
             end: string;
             /**
+             * Free
+             * @description Whether the entry shows as free and blocks no time (Google's `transparent`); false when the vendor doesn't say. A free entry is never a meeting.
+             * @default false
+             */
+            free: boolean;
+            /**
              * Id
              * @description Identifier of this occurrence in the adapter's notation.
              */
             id: string;
+            /**
+             * Kind
+             * @description What sort of entry it is, in vendor-neutral words: `default` (a meeting or plain event), `focus_time`, `out_of_office`, `working_location` (where the user works that day), `task` (a to-do with a due time), `birthday`, or `from_gmail` (created from a mail). Only `default` and `from_gmail` count as meetings.
+             * @default default
+             * @enum {string}
+             */
+            kind: "default" | "focus_time" | "out_of_office" | "working_location" | "task" | "birthday" | "from_gmail";
             /**
              * Location
              * @description Where it takes place, in the event's words; none if unset.
@@ -9141,10 +9857,21 @@ export interface components {
             /** @description Who organizes it; none if the vendor doesn't say. */
             organizer?: components["schemas"]["Participant"] | null;
             /**
+             * Private
+             * @description Whether the vendor marks the event private or confidential (contract 2).
+             * @default false
+             */
+            private: boolean;
+            /**
              * Response
              * @description The user's own answer to the invitation: one of `RESPONSES`, or `pending` while unanswered; none when the user is not among the attendees.
              */
             response?: ("accepted" | "declined" | "tentative" | "pending") | null;
+            /**
+             * Rooms
+             * @description Booked rooms and other resources, by display name; none if there are none or the vendor doesn't say (contract 2).
+             */
+            rooms?: string[];
             /**
              * Start
              * Format: date-time
@@ -9158,6 +9885,11 @@ export interface components {
              */
             status: string;
             /**
+             * Timezone
+             * @description The IANA zone the entry's own times are set in (Google's `start.timeZone`); none when the vendor doesn't say. An entry from 00:00 to 00:00 one or more days later in it is all-day.
+             */
+            timezone?: string | null;
+            /**
              * Title
              * @description Title (summary) of the event.
              */
@@ -9167,6 +9899,13 @@ export interface components {
              * @description Where people open it; none if it has no web address.
              */
             url?: string | null;
+            /**
+             * Withheld
+             * @description Fields the connector left out on purpose, so a window can say so (contract 2).
+             */
+            withheld?: ("description" | "attendees" | "location" | "rooms" | "conference")[];
+            /** @description Where the user works during this entry's span (home, office or a named place); only on kind `working_location`, and none when the vendor doesn't say. */
+            working_location?: components["schemas"]["WorkingLocation"] | null;
         };
         /**
          * ExpertMode
@@ -9626,6 +10365,8 @@ export interface components {
              * @description What the entry is, up to 16 characters, e.g. `Sun`.
              */
             label: string;
+            /** @description A sparkline under the value; the entry is then drawn as a tile with a big value. */
+            spark?: components["schemas"]["Sparkline"] | null;
             /** @description A thin 24-hour strip under the entry, e.g. working hours in its time zone and now. */
             timeline?: components["schemas"]["Timeline"] | null;
             /**
@@ -9674,10 +10415,19 @@ export interface components {
              */
             label: string;
             /**
+             * Row Layout
+             * @description How the rows sit: `columns` side by side, or `stacked` one below the other, each with its text on one line and its timeline or sparkline below at full card width, so all strips share both edges.
+             * @default columns
+             * @enum {string}
+             */
+            row_layout: "columns" | "stacked";
+            /**
              * Rows
              * @description Up to five compact entries under the value, e.g. the next days of a forecast; each label once.
              */
             rows?: components["schemas"]["GraphicRow"][];
+            /** @description A stacked bar with a legend under the rows. */
+            shares?: components["schemas"]["ShareBar"] | null;
             /**
              * Size
              * @description Room in the Today grid; each kind has a default.
@@ -9695,6 +10445,42 @@ export interface components {
              * @description The big figure as shown, up to 16 characters, e.g. `12 min`.
              */
             value: string;
+        };
+        /**
+         * GuestGroups
+         * @description The guests of an event by their answer, as display names; the owner is first in their group, as `You`.
+         */
+        GuestGroups: {
+            /**
+             * Accepted
+             * @description Who said yes.
+             */
+            accepted?: string[];
+            /**
+             * Declined
+             * @description Who said no; the windows show the count, the names are a tooltip.
+             */
+            declined?: string[];
+            /**
+             * Pending
+             * @description Who has not answered.
+             */
+            pending?: string[];
+            /**
+             * Tentative
+             * @description Who said maybe.
+             */
+            tentative?: string[];
+            /**
+             * Unknown
+             * @description Everyone, filled instead of the four when no guest has an answer.
+             */
+            unknown?: string[];
+            /**
+             * You
+             * @description Where the owner is in their group: 0, as they come first there (named `You`); none when the owner is not among the guests.
+             */
+            you?: number | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -9754,6 +10540,28 @@ export interface components {
              * @description The desktop app only: whether it was open before.
              */
             was_running?: boolean | null;
+        };
+        /**
+         * HeadShare
+         * @description CPU time of the work one head asked for in a window.
+         */
+        HeadShare: {
+            /**
+             * Cpu Percent
+             * @description Percent of one core over the window; can exceed 100.
+             */
+            cpu_percent: number;
+            /**
+             * Head
+             * @description The head the work came through.
+             * @enum {string}
+             */
+            head: "mcp" | "rest" | "scheduler" | "cli" | "other";
+            /**
+             * Share
+             * @description Fraction of the process's CPU time in the window, 0 to 1.
+             */
+            share: number;
         };
         /**
          * HealthReport
@@ -10219,6 +11027,11 @@ export interface components {
              */
             installed: string | null;
             /**
+             * Installed From
+             * @description What it was installed from, unless from an index: a local path or a repository URL, with `#subdirectory=` and the short git commit.
+             */
+            installed_from?: string | null;
+            /**
              * Name
              * @description Distribution name.
              */
@@ -10256,6 +11069,33 @@ export interface components {
              * @description Directory the skill was copied to or removed from.
              */
             target: string;
+        };
+        /**
+         * Invitee
+         * @description A guest of an event: who they are and, when the vendor says, how they answered.
+         */
+        Invitee: {
+            /**
+             * Email
+             * @description Email address, the key a directory of record joins on; none if the vendor hides it.
+             */
+            email?: string | null;
+            /**
+             * Name
+             * @description Display name as the vendor shows it; none if it doesn't.
+             */
+            name?: string | null;
+            /**
+             * Optional
+             * @description Whether they are invited as optional.
+             * @default false
+             */
+            optional: boolean;
+            /**
+             * Response
+             * @description This guest's answer: one of `RESPONSES`; none when the vendor doesn't say.
+             */
+            response?: ("accepted" | "declined" | "tentative" | "pending") | null;
         };
         /**
          * ItemNotificationPolicy
@@ -10410,6 +11250,45 @@ export interface components {
              * @description Since when its current run goes.
              */
             since?: string | null;
+        };
+        /**
+         * KeptPlugin
+         * @description A plugin held at its installed version: kept by choice, or skipped.
+         */
+        KeptPlugin: {
+            /**
+             * Distribution
+             * @description Distribution name, e.g. heinzel-clock.
+             */
+            distribution: string;
+            /**
+             * Once
+             * @description Skipped rather than kept: it updates again by itself once its repository can be read.
+             * @default false
+             */
+            once: boolean;
+            /**
+             * Version
+             * @description Version installed; none if it couldn't be told.
+             */
+            version: string | null;
+        };
+        /**
+         * KeptReport
+         * @description The plugins kept at their installed version, and what the call changed.
+         */
+        KeptReport: {
+            /**
+             * Kept
+             * @description Each kept plugin.
+             */
+            kept?: components["schemas"]["KeptPlugin"][];
+            /**
+             * Message
+             * @description What changed; empty when the call only listed.
+             * @default
+             */
+            message: string;
         };
         /**
          * KeyState
@@ -10742,6 +11621,11 @@ export interface components {
              */
             effect?: (components["schemas"]["Navigate"] | components["schemas"]["OpenUrl"] | components["schemas"]["RunOperation"] | components["schemas"]["RunCommand"]) | null;
             /**
+             * Live
+             * @description A time the app renders after `text` and keeps current.
+             */
+            live?: (components["schemas"]["LiveClock"] | components["schemas"]["LiveTime"] | components["schemas"]["LiveUntil"]) | null;
+            /**
              * Text
              * @description The line, e.g. `Review the Acme roadmap`.
              */
@@ -10947,6 +11831,93 @@ export interface components {
              * @description Sum of your editing estimates; none if you gave none.
              */
             total_edit_minutes: number | null;
+        };
+        /**
+         * MeetingCard
+         * @description One card: a meeting, how it stands now and what may be done about it.
+         */
+        MeetingCard: {
+            /**
+             * Can
+             * @description What the meeting countdown offers for this meeting now: join, late, decline, extend, ended, gonext. Empty when the countdown is off.
+             */
+            can?: ("join" | "late" | "decline" | "ended" | "gonext" | "extend" | "mute" | "skip")[];
+            /** @description The meeting, as the calendar connector gave it. */
+            event: components["schemas"]["Event"];
+            /** @description Its guests by answer. */
+            guests: components["schemas"]["GuestGroups"];
+            /**
+             * Kind
+             * @description `now` while it runs, `ended` just after, `next` before it, `then` for the second.
+             * @enum {string}
+             */
+            kind: "now" | "next" | "ended" | "then";
+            /**
+             * Late
+             * @description `now` only: it started under 15 minutes ago and join is offered.
+             * @default false
+             */
+            late: boolean;
+            /**
+             * Relation
+             * @description `then` only: `back_to_back` when it starts within a minute of the first card's end, `overlap` when it starts before that.
+             */
+            relation?: ("back_to_back" | "overlap") | null;
+        };
+        /**
+         * MeetingCards
+         * @description The cards of every surface, and what they need to say so in words.
+         */
+        MeetingCards: {
+            /** @description The countdown object to act on; none when the countdown is off or finished. */
+            countdown?: components["schemas"]["CountdownRef"] | null;
+            /**
+             * Countdown Target
+             * @description The epoch second the countdown counts to, while one runs.
+             */
+            countdown_target?: number | null;
+            /** @description NOW, ENDED or NEXT; none when nothing is running or coming. */
+            first: components["schemas"]["MeetingCard"] | null;
+            /**
+             * Fix
+             * @description The command that connects a calendar, when none is.
+             */
+            fix?: string | null;
+            /**
+             * Now
+             * Format: date-time
+             * @description When it was read.
+             */
+            now: string;
+            /**
+             * Problem
+             * @description Why there are no cards: no calendar, or it can't be read.
+             */
+            problem?: string | null;
+            /** @description THEN: the meeting after the first, until the end of tomorrow. */
+            then: components["schemas"]["MeetingCard"] | null;
+            /**
+             * Timezone
+             * @description Your IANA time zone when known.
+             */
+            timezone?: string | null;
+            /**
+             * V
+             * @description The body's version.
+             * @default 1
+             * @constant
+             */
+            v: 1;
+            /**
+             * Web Label
+             * @description The calendar's name for `Open in ...`, e.g. Google Calendar.
+             */
+            web_label?: string | null;
+            /**
+             * Web Today
+             * @description The https address of today in the calendar's web app.
+             */
+            web_today?: string | null;
         };
         /**
          * MemberView
@@ -11252,6 +12223,11 @@ export interface components {
              * @description Distribution that ships the module; `hz` for built-ins.
              */
             distribution: string;
+            /**
+             * Installed From
+             * @description For a plugin not from an index: the local path or repository URL installed from.
+             */
+            installed_from?: string | null;
             /**
              * Lets
              * @description Names of the advertised lets, by kind.
@@ -12249,6 +13225,11 @@ export interface components {
              */
             done: boolean;
             /**
+             * Message
+             * @description For a `remove` of a recorded plugin that was not installed: that it was only forgotten.
+             */
+            message?: string | null;
+            /**
              * Needs
              * @description For a confirmed add or a repair: each plugin it required or recommended, with its result.
              */
@@ -12366,6 +13347,11 @@ export interface components {
              * @description Its source repository, from its metadata.
              */
             homepage?: string | null;
+            /**
+             * Installed From
+             * @description What it was installed from, unless from an index: a local path or a repository URL, with `#subdirectory=` and the short git commit.
+             */
+            installed_from?: string | null;
             /**
              * Kinds
              * @description What the plugin is, any of four, always in this order: `connector` when it brings adapters (`capabilities` isn't empty); `theme` when it offers themes; `capability` when it has an operation of its own besides the `info` every plugin from the template gets (e.g. `hz clock`); `playbook` when it ships one. In the web app `Capability` means such a feature of its own, while `capabilities` above names the integration interfaces (tracker, calendar, ...) a connector implements.
@@ -12703,10 +13689,10 @@ export interface components {
         PluginPlan: {
             /**
              * Action
-             * @description `update` (a newer release was found; a pin to the installed version or commit moves with it), `current` (asked, nothing newer), `refresh` (it follows a branch or a range, which the update asks again) or `kept` (its source is a tag, a branch commit without release tags, a folder or a URL, it is installed newer than its newest stable release, or it couldn't be asked: an update leaves it as it is).
+             * @description `update` (a newer release was found; a pin to the installed version or commit moves with it), `current` (asked, nothing newer), `refresh` (it follows a branch or a range, which the update asks again) or `kept` (its source is a tag, a branch commit without release tags, a folder or a URL, it is installed newer than its newest stable release, it couldn't be asked, it was skipped or it is kept by choice: an update leaves it as it is) or `unreadable` (its repository can't be read: skip or keep it, or the update stops).
              * @enum {string}
              */
-            action: "update" | "current" | "refresh" | "kept";
+            action: "update" | "current" | "refresh" | "kept" | "unreadable";
             /**
              * Detail
              * @description Why, in one plain line: what it is pinned to or why it was not asked.
@@ -12729,10 +13715,69 @@ export interface components {
              */
             moves_to?: string | null;
             /**
+             * Remembered
+             * @description Set when you chose to keep it at its installed version (`hz system keep`).
+             */
+            remembered?: boolean | null;
+            /**
              * Target
              * @description The newer release it would move to; none if it stays.
              */
             target?: string | null;
+        };
+        /**
+         * PluginRefresh
+         * @description What updating one plugin from its checkout or folder would do, or did (ADR 0116, amended).
+         */
+        PluginRefresh: {
+            /**
+             * Available
+             * @description The commit installed now or ready to install, shortened.
+             */
+            available?: string | null;
+            /**
+             * Distribution
+             * @description The installed distribution.
+             */
+            distribution: string;
+            /**
+             * Fix
+             * @description What to do about that, when blocked.
+             */
+            fix?: string | null;
+            /**
+             * Installed
+             * @description The commit installed before, shortened.
+             */
+            installed?: string | null;
+            /**
+             * Message
+             * @description One plain sentence about the state.
+             */
+            message: string;
+            /**
+             * Reason
+             * @description Why it can't be updated, when blocked.
+             */
+            reason?: string | null;
+            /**
+             * Restart Required
+             * @description Whether running servers load it after a restart.
+             * @default false
+             */
+            restart_required: boolean;
+            /**
+             * Source
+             * @description Where it is installed from: a git checkout on this machine, a folder, or something else.
+             * @enum {string}
+             */
+            source: "git" | "folder" | "other";
+            /**
+             * State
+             * @description ready: an update would run (preview); blocked: it can't, see reason and fix; current: the checkout has nothing newer; updated: installed again from the checkout.
+             * @enum {string}
+             */
+            state: "ready" | "blocked" | "current" | "updated";
         };
         /**
          * PluginRepair
@@ -12777,7 +13822,7 @@ export interface components {
             message: string;
             /**
              * Missing
-             * @description Each recorded plugin that is not installed, in history order.
+             * @description Each recorded plugin that is not installed and can be added, in history order.
              */
             missing: components["schemas"]["RecordedPlugin"][];
             /**
@@ -12790,6 +13835,11 @@ export interface components {
              * @description Whether a running server must restart to load what was added.
              */
             restart_required: boolean;
+            /**
+             * Unavailable
+             * @description Each recorded plugin left out because its local path no longer exists.
+             */
+            unavailable?: components["schemas"]["RecordedPlugin"][];
         };
         /**
          * PluginScreenshot
@@ -12962,10 +14012,10 @@ export interface components {
             reason?: string | null;
             /**
              * Status
-             * @description `upgraded` (a newer version or commit is installed), `unchanged` (it is as new as its install spec allows) or `failed` (it couldn't be moved to the new hz; see `reason`).
+             * @description `upgraded` (a newer version or commit is installed), `unchanged` (it is as new as its install spec allows), `failed` (it couldn't be moved to the new hz; see `reason`) or `skipped` (kept as installed, its repository not read).
              * @enum {string}
              */
-            status: "upgraded" | "unchanged" | "failed";
+            status: "upgraded" | "unchanged" | "failed" | "skipped";
         };
         /**
          * PluginWrite
@@ -13190,6 +14240,100 @@ export interface components {
             ready: boolean;
         };
         /**
+         * ProcessActivity
+         * @description One long-lived hz process: its facts, its three windows and its sampler.
+         */
+        ProcessActivity: {
+            /** @description Process id, role, memory and children. */
+            facts: components["schemas"]["ProcessFacts"];
+            /**
+             * Sampled At
+             * Format: date-time
+             * @description When the process last wrote its snapshot.
+             */
+            sampled_at: string;
+            /** @description How the sampler is doing. */
+            sampler: components["schemas"]["SamplerState"];
+            /**
+             * Windows
+             * @description One entry per kept time window.
+             */
+            windows?: components["schemas"]["ActivityWindow"][];
+        };
+        /**
+         * ProcessFacts
+         * @description What the operating system says about the process; read on request, not by the sampler.
+         */
+        ProcessFacts: {
+            /**
+             * Children
+             * @description Child processes, all levels.
+             */
+            children: number;
+            /**
+             * Name
+             * @description The process name as the operating system shows it.
+             */
+            name: string;
+            /**
+             * Open Files
+             * @description Open file descriptors, where the system says.
+             */
+            open_files?: number | null;
+            /**
+             * Parent Name
+             * @description The parent's process name only.
+             */
+            parent_name?: string | null;
+            /**
+             * Parent Pid
+             * @description The parent process id, if known.
+             */
+            parent_pid?: number | null;
+            /**
+             * Peak Rss Mb
+             * @description Peak resident memory, where the system says.
+             */
+            peak_rss_mb?: number | null;
+            /**
+             * Pid
+             * @description The process id.
+             */
+            pid: number;
+            /**
+             * Role
+             * @description Which hz process this is.
+             * @enum {string}
+             */
+            role: "web" | "daemon" | "mcp" | "job";
+            /**
+             * Rss Mb
+             * @description Resident memory now, in megabytes.
+             */
+            rss_mb: number;
+            /**
+             * Started At
+             * Format: date-time
+             * @description When the process started.
+             */
+            started_at: string;
+            /**
+             * Threads
+             * @description Threads in the process.
+             */
+            threads: number;
+            /**
+             * Top Children
+             * @description Names of the busiest children, never commands.
+             */
+            top_children?: string[];
+            /**
+             * Uptime Seconds
+             * @description Seconds since the process started.
+             */
+            uptime_seconds: number;
+        };
+        /**
          * Profile
          * @description Your profile as hz knows it, and what is still missing.
          */
@@ -13370,6 +14514,11 @@ export interface components {
          */
         PushDeviceView: {
             /**
+             * Actions
+             * @description What it may do from a notification with its action key; empty: nothing.
+             */
+            actions?: ("notice.reply" | "notice.decide" | "share.send" | "attention")[];
+            /**
              * Device
              * @description The device's own id, random, made by the app.
              */
@@ -13424,6 +14573,17 @@ export interface components {
              * @description Whether `[system.notify] push` is on.
              */
             on: boolean;
+            /**
+             * Removed
+             * @description Devices removed from the list, refused until allowed again.
+             */
+            removed?: components["schemas"]["RemovedDevice"][];
+            /**
+             * Share
+             * @description Whether Send to Heinzel (`share_to_heinzel`) is on here.
+             * @default false
+             */
+            share: boolean;
         };
         /**
          * Pushed
@@ -13906,6 +15066,28 @@ export interface components {
             version: string;
         };
         /**
+         * RemovedDevice
+         * @description A device removed from the list: its registrations are refused until it is allowed again.
+         */
+        RemovedDevice: {
+            /**
+             * Device
+             * @description The device's own id.
+             */
+            device: string;
+            /**
+             * Name
+             * @description What the app called it.
+             */
+            name: string;
+            /**
+             * Platform
+             * @description `ios` (iPhone and iPad) or `macos`.
+             * @enum {string}
+             */
+            platform: "ios" | "macos";
+        };
+        /**
          * RendererBlock
          * @description Validated data for an installed renderer; executable markup is never a message block.
          */
@@ -14233,6 +15415,34 @@ export interface components {
              * @description The operation's name in its module, e.g. `sync`.
              */
             operation: string;
+        };
+        /**
+         * SamplerState
+         * @description How the sampler runs: its rate, its own cost and how exact its shares are.
+         */
+        SamplerState: {
+            /**
+             * Interval Ms
+             * @description Time between samples; 0 when paused or off.
+             */
+            interval_ms: number;
+            /**
+             * Overhead Percent
+             * @description The sampler's own CPU, percent of one core over 60 seconds.
+             */
+            overhead_percent: number;
+            /**
+             * Precision
+             * @description Whether per-thread CPU is measured or estimated.
+             * @enum {string}
+             */
+            precision: "exact" | "estimated";
+            /**
+             * State
+             * @description Whether the sampler is running, paused or off.
+             * @enum {string}
+             */
+            state: "running" | "slowed" | "paused" | "off";
         };
         /**
          * Scene
@@ -15184,6 +16394,43 @@ export interface components {
             summary: string;
         };
         /**
+         * ShareBar
+         * @description One full-width stacked bar of how a whole divides, with a legend; `summary` says it in words.
+         */
+        ShareBar: {
+            /**
+             * Segments
+             * @description Up to six parts.
+             */
+            segments: components["schemas"]["ShareSegment"][];
+            /**
+             * Summary
+             * @description The bar in words for people who can't see it, up to 160 characters, e.g. `mail 61%, 3 others 39%`.
+             */
+            summary: string;
+        };
+        /**
+         * ShareSegment
+         * @description One part of a share bar: its whole name (the app wraps it where its row runs out of room), its share.
+         */
+        ShareSegment: {
+            /**
+             * Detail
+             * @description What kind of part it is, e.g. `scheduled job`.
+             */
+            detail?: string | null;
+            /**
+             * Label
+             * @description What the part is, its whole name, e.g. `Calendar reminders`.
+             */
+            label: string;
+            /**
+             * Share
+             * @description Its fraction of the whole, 0 to 1.
+             */
+            share: number;
+        };
+        /**
          * SignInFlow
          * @description A sign-in hz runs for the person through the vendor's tool; the consent click on the vendor's page is theirs.
          */
@@ -15269,6 +16516,18 @@ export interface components {
              * @default
              */
             account: string;
+            /**
+             * Configure
+             * @description What the person must change on the vendor's side that no sign-in can, such as an app's redirect address; empty if nothing.
+             * @default
+             */
+            configure: string;
+            /**
+             * Configure Url
+             * @description The vendor's https page where `configure` is done; empty if there is none.
+             * @default
+             */
+            configure_url: string;
             /**
              * Grants
              * @description Every declared grant and its state.
@@ -15889,7 +17148,7 @@ export interface components {
             title: string;
             /**
              * Tracks
-             * @description Tracks to play in order, before the stream; empty while the feature `native_audio` is off.
+             * @description Tracks to play in order, before the stream.
              */
             tracks?: components["schemas"]["SoundTrackView"][];
         };
@@ -16019,6 +17278,24 @@ export interface components {
              * @constant
              */
             status: "suggested";
+        };
+        /**
+         * Sparkline
+         * @description A small line without axes, with a dot on its latest value; `summary` is its text alternative.
+         */
+        Sparkline: {
+            /** @description The bottom and top of the line, e.g. 0 and 100; left out, its own extremes. */
+            scale?: components["schemas"]["ChartRange"] | null;
+            /**
+             * Summary
+             * @description The line in words for people who can't see it, e.g. `12 to 85 % in an hour, now 40 %`.
+             */
+            summary: string;
+            /**
+             * Values
+             * @description Left to right, oldest first; none is a gap.
+             */
+            values: (number | null)[];
         };
         /**
          * StackView
@@ -16729,6 +18006,12 @@ export interface components {
             /** @description The logo the theme ships (`[logo]` in its file), SVG files beside it; none if not. */
             logo?: components["schemas"]["ThemeLogo"] | null;
             /**
+             * Mark Beside Team Name
+             * @description Show the logo's square `mark` beside the team name in the sidebar. Nothing without a `mark`.
+             * @default false
+             */
+            mark_beside_team_name: boolean;
+            /**
              * Name
              * @description Lowercase words joined by dashes, e.g. `acme`.
              */
@@ -17369,6 +18652,12 @@ export interface components {
             light: components["schemas"]["ThemeColours"];
             /** @description The theme's logo; none if it ships none. */
             logo?: components["schemas"]["ThemeLogoView"] | null;
+            /**
+             * Mark Beside Team Name
+             * @description Whether to show the logo's square mark beside the team name in the sidebar.
+             * @default false
+             */
+            mark_beside_team_name: boolean;
             /**
              * Module
              * @description The qualified name of the module offering it; none for the built-in one.
@@ -18309,11 +19598,18 @@ export interface components {
          * @description A widget, or the problem that keeps it from showing.
          */
         WidgetEntry: {
+            /** @description The page the card's Open button goes to; none: no Open button. A view's own `detail` wins. */
+            detail?: components["schemas"]["Navigate"] | null;
             /**
              * Id
              * @description `<module>:<name>`, what `--item` takes, e.g. `clock:primary-zone`.
              */
             id: string;
+            /**
+             * Menu Bar
+             * @description The room it asks in the Mac's menu bar window; none: not offered there.
+             */
+            menu_bar?: ("small" | "medium" | "wide") | null;
             /**
              * Module
              * @description The qualified name of the contributing module, e.g. `clock`.
@@ -18340,6 +19636,11 @@ export interface components {
              */
             refresh: number;
             /**
+             * Selected
+             * @description The `id` of the view the person last chose.
+             */
+            selected?: string | null;
+            /**
              * Slots
              * @description Each slot it may show in, and whether it does: what the app filters by.
              */
@@ -18347,10 +19648,64 @@ export interface components {
                 [key: string]: boolean;
             };
             /**
+             * Title
+             * @description What people know it by: its own title, else its name in words.
+             * @default
+             */
+            title: string;
+            /**
+             * Views
+             * @description Every view of a card with several, the first one's widget being `widget`.
+             */
+            views?: components["schemas"]["WidgetView"][] | null;
+            /**
              * Widget
-             * @description What to show; none when there is nothing to show.
+             * @description What to show, the first view of a card with several; none when there is nothing.
              */
             widget?: (components["schemas"]["CardWidget"] | components["schemas"]["ListWidget"] | components["schemas"]["MetricWidget"] | components["schemas"]["ProgressWidget"] | components["schemas"]["GraphicWidget"] | components["schemas"]["ChartWidget"]) | null;
+        };
+        /**
+         * WidgetView
+         * @description One view of a widget card: a widget with a name for its dot.
+         */
+        WidgetView: {
+            /** @description The page this view opens from the card's Open button, when it differs from the widget's `detail`, e.g. `Navigate(path="/doctor/activity")`. */
+            detail?: components["schemas"]["Navigate"] | null;
+            /**
+             * Id
+             * @description Stable name of the view, e.g. `cores`; the person's choice is remembered by it.
+             */
+            id: string;
+            /**
+             * Label
+             * @description What the view is called, e.g. `Cores, last hour`.
+             */
+            label: string;
+            /**
+             * Widget
+             * @description What it shows.
+             */
+            widget: components["schemas"]["CardWidget"] | components["schemas"]["ListWidget"] | components["schemas"]["MetricWidget"] | components["schemas"]["ProgressWidget"] | components["schemas"]["GraphicWidget"] | components["schemas"]["ChartWidget"];
+        };
+        /**
+         * WorkingLocation
+         * @description Where the user works for a span of time: at home, in an office, or somewhere else they name.
+         *
+         *     On an `Event` of kind `working_location` its span is the event's `start` and `end`; at most one applies at a time.
+         *     `Calendar.set_working_location` takes one for a whole day.
+         */
+        WorkingLocation: {
+            /**
+             * Label
+             * @description The office's or the place's name as the user sees it, one line of at most 100 characters; none for home, and optional for an office.
+             */
+            label?: string | null;
+            /**
+             * Type
+             * @description `home`, `office` (a building the organization knows) or `custom` (a place the user names).
+             * @enum {string}
+             */
+            type: "home" | "office" | "custom";
         };
         /**
          * WorkspaceDaemonVersion
@@ -18430,12 +19785,75 @@ export interface components {
             version?: string | null;
         };
         /**
+         * WorkspaceMachine
+         * @description The computer the answering server runs on; no host name, user name or hardware identifier.
+         */
+        WorkspaceMachine: {
+            /**
+             * Architecture
+             * @description Processor architecture.
+             */
+            architecture?: string | null;
+            /**
+             * Cpu Cores
+             * @description Physical cores, else the logical count.
+             */
+            cpu_cores?: number | null;
+            /**
+             * Disk Free
+             * @description Bytes free on that volume.
+             */
+            disk_free?: number | null;
+            /**
+             * Disk Total
+             * @description Bytes on the volume Heinzel is installed on.
+             */
+            disk_total?: number | null;
+            /**
+             * Install Dir
+             * @description Where the running Heinzel is installed, the home folder written as `~`.
+             */
+            install_dir?: string | null;
+            /**
+             * Load 1M
+             * @description Load average over one minute.
+             */
+            load_1m?: number | null;
+            /**
+             * Memory Available
+             * @description Bytes of memory available now.
+             */
+            memory_available?: number | null;
+            /**
+             * Memory Total
+             * @description Bytes of memory.
+             */
+            memory_total?: number | null;
+            /**
+             * Os Build
+             * @description macOS build, or the kernel release elsewhere.
+             */
+            os_build?: string | null;
+            /**
+             * Os Name
+             * @description Operating system; on Linux the distribution's pretty name.
+             */
+            os_name?: string | null;
+            /**
+             * Os Version
+             * @description Operating system version; null on Linux.
+             */
+            os_version?: string | null;
+        };
+        /**
          * WorkspaceVersion
          * @description Version facts read on this request, with missing evidence represented as null.
          */
         WorkspaceVersion: {
             daemon: components["schemas"]["WorkspaceDaemonVersion"];
             installed: components["schemas"]["WorkspaceInstalledVersion"];
+            /** @description Facts about the server's computer. */
+            machine?: components["schemas"]["WorkspaceMachine"] | null;
             /**
              * Observed At
              * Format: date-time
@@ -18682,6 +20100,14 @@ export interface components {
              * @description The stable personal session id returned by new-chat or sessions.
              */
             session_id: string;
+        };
+        /** heinzel_calendar_heinzel_choose_Input */
+        heinzel_calendar_heinzel_choose_Input: {
+            /**
+             * Session Id
+             * @description The personal Heinzel that keeps your calendar; none returns to the first one created.
+             */
+            session_id?: string | null;
         };
         /** heinzel_chat_Input */
         heinzel_chat_Input: {
@@ -19301,9 +20727,50 @@ export interface components {
              */
             session_id: string;
         };
+        /** org_attention_web_act_Input */
+        org_attention_web_act_Input: {
+            /**
+             * Body
+             * @description The action, JSON, as the signed route takes it.
+             */
+            body: string;
+        };
+        /** org_calendar_choose_Input */
+        org_calendar_choose_Input: {
+            /**
+             * Adapter
+             * @description The calendar adapter.
+             */
+            adapter: string;
+            /**
+             * Excluded
+             * @description Ids of the calendars to leave out; an empty list reads every calendar.
+             */
+            excluded: string[];
+        };
         /** org_calendar_selection_Input */
         org_calendar_selection_Input: {
             selection: components["schemas"]["CalendarWeekSelection"];
+        };
+        /** org_calendar_working_location_Input */
+        org_calendar_working_location_Input: {
+            /**
+             * Day
+             * Format: date
+             * @description The day, in your time zone.
+             */
+            day: string;
+            /**
+             * Label
+             * @description The office's or the place's name; none for home.
+             */
+            label?: string | null;
+            /**
+             * Type
+             * @description Home, an office, or a place you name.
+             * @enum {string}
+             */
+            type: "home" | "office" | "custom";
         };
         /** system_claude_acknowledge_Input */
         system_claude_acknowledge_Input: {
@@ -19375,6 +20842,16 @@ export interface components {
         /** system_notify_push_register_Input */
         system_notify_push_register_Input: {
             /**
+             * Action Key
+             * @description The device's Ed25519 public key for this workspace, base64url: it signs background actions from a notification (ADR 0181). Only a paired device may register one; leaving it out removes it.
+             */
+            action_key?: string | null;
+            /**
+             * Action Scopes
+             * @description What the action key may do, each switched on separately.
+             */
+            action_scopes?: ("notice.reply" | "notice.decide" | "share.send" | "attention")[] | null;
+            /**
              * Device
              * @description The device's own id, a UUID the app made.
              */
@@ -19382,9 +20859,8 @@ export interface components {
             /**
              * Environment
              * @description The APNs environment of the app's build.
-             * @enum {string}
              */
-            environment: "production" | "sandbox";
+            environment?: ("production" | "sandbox") | null;
             /**
              * Name
              * @description What the device is called, such as `iPhone`.
@@ -19400,17 +20876,17 @@ export interface components {
              * Public Key
              * @description The device's X25519 public key, base64url.
              */
-            public_key: string;
+            public_key?: string | null;
             /**
              * Token
              * @description The device's APNs token, hexadecimal.
              */
-            token: string;
+            token?: string | null;
             /**
              * Topic
              * @description The app's bundle id.
              */
-            topic: string;
+            topic?: string | null;
         };
         /** system_runner_chat_propose_release_draft_share_Input */
         system_runner_chat_propose_release_draft_share_Input: {
@@ -19472,6 +20948,10 @@ export type SchemaAccessUse = components['schemas']['AccessUse'];
 export type SchemaActionEntry = components['schemas']['ActionEntry'];
 export type SchemaActionPreview = components['schemas']['ActionPreview'];
 export type SchemaActionProposal = components['schemas']['ActionProposal'];
+export type SchemaActivityBucket = components['schemas']['ActivityBucket'];
+export type SchemaActivityOverview = components['schemas']['ActivityOverview'];
+export type SchemaActivityReport = components['schemas']['ActivityReport'];
+export type SchemaActivityWindow = components['schemas']['ActivityWindow'];
 export type SchemaAdapterCandidate = components['schemas']['AdapterCandidate'];
 export type SchemaAdapterDoc = components['schemas']['AdapterDoc'];
 export type SchemaAdapterInfo = components['schemas']['AdapterInfo'];
@@ -19482,16 +20962,21 @@ export type SchemaAgentWrites = components['schemas']['AgentWrites'];
 export type SchemaAssetTypeDoc = components['schemas']['AssetTypeDoc'];
 export type SchemaAssetView = components['schemas']['AssetView'];
 export type SchemaAttachmentRef = components['schemas']['AttachmentRef'];
+export type SchemaAttentionAnswer = components['schemas']['AttentionAnswer'];
 export type SchemaAutomaticUpdates = components['schemas']['AutomaticUpdates'];
 export type SchemaAvailablePlugin = components['schemas']['AvailablePlugin'];
 export type SchemaAvatar = components['schemas']['Avatar'];
 export type SchemaAvatarSlot = components['schemas']['AvatarSlot'];
 export type SchemaBackendBinding = components['schemas']['BackendBinding'];
+export type SchemaBackgroundSettings = components['schemas']['BackgroundSettings'];
 export type SchemaBindingResult = components['schemas']['BindingResult'];
 export type SchemaBookmark = components['schemas']['Bookmark'];
 export type SchemaBookmarkList = components['schemas']['BookmarkList'];
+export type SchemaCalendarChosen = components['schemas']['CalendarChosen'];
 export type SchemaCalendarReminderStatus = components['schemas']['CalendarReminderStatus'];
 export type SchemaCalendarSource = components['schemas']['CalendarSource'];
+export type SchemaCalendarSpeaker = components['schemas']['CalendarSpeaker'];
+export type SchemaCalendarWeb = components['schemas']['CalendarWeb'];
 export type SchemaCalendarWeek = components['schemas']['CalendarWeek'];
 export type SchemaCalendarWeekEvent = components['schemas']['CalendarWeekEvent'];
 export type SchemaCalendarWeekSelection = components['schemas']['CalendarWeekSelection'];
@@ -19509,6 +20994,7 @@ export type SchemaChannelReport = components['schemas']['ChannelReport'];
 export type SchemaChannelTarget = components['schemas']['ChannelTarget'];
 export type SchemaChartPoint = components['schemas']['ChartPoint'];
 export type SchemaChartRange = components['schemas']['ChartRange'];
+export type SchemaChartStrip = components['schemas']['ChartStrip'];
 export type SchemaChartWidget = components['schemas']['ChartWidget'];
 export type SchemaChatAction = components['schemas']['ChatAction'];
 export type SchemaChatContext = components['schemas']['ChatContext'];
@@ -19528,6 +21014,9 @@ export type SchemaClaudeScan = components['schemas']['ClaudeScan'];
 export type SchemaClaudeSummary = components['schemas']['ClaudeSummary'];
 export type SchemaColourDoc = components['schemas']['ColourDoc'];
 export type SchemaCompiledContract = components['schemas']['CompiledContract'];
+export type SchemaComputeBreakdown = components['schemas']['ComputeBreakdown'];
+export type SchemaComputeFamily = components['schemas']['ComputeFamily'];
+export type SchemaComputeMember = components['schemas']['ComputeMember'];
 export type SchemaConfigFileInfo = components['schemas']['ConfigFileInfo'];
 export type SchemaConfigReport = components['schemas']['ConfigReport'];
 export type SchemaConfigRevealed = components['schemas']['ConfigRevealed'];
@@ -19549,6 +21038,7 @@ export type SchemaCookieImportResult = components['schemas']['CookieImportResult
 export type SchemaCookieRemoval = components['schemas']['CookieRemoval'];
 export type SchemaCookieSite = components['schemas']['CookieSite'];
 export type SchemaCookieSites = components['schemas']['CookieSites'];
+export type SchemaCountdownRef = components['schemas']['CountdownRef'];
 export type SchemaCredentialDoc = components['schemas']['CredentialDoc'];
 export type SchemaCredentialInfo = components['schemas']['CredentialInfo'];
 export type SchemaCrossHistoryPage = components['schemas']['CrossHistoryPage'];
@@ -19591,8 +21081,10 @@ export type SchemaGraphMetadata = components['schemas']['GraphMetadata'];
 export type SchemaGraphNode = components['schemas']['GraphNode'];
 export type SchemaGraphicRow = components['schemas']['GraphicRow'];
 export type SchemaGraphicWidget = components['schemas']['GraphicWidget'];
+export type SchemaGuestGroups = components['schemas']['GuestGroups'];
 export type SchemaHttpValidationError = components['schemas']['HTTPValidationError'];
 export type SchemaHeadRefresh = components['schemas']['HeadRefresh'];
+export type SchemaHeadShare = components['schemas']['HeadShare'];
 export type SchemaHealthReport = components['schemas']['HealthReport'];
 export type SchemaHeinzelAppearance = components['schemas']['HeinzelAppearance'];
 export type SchemaHeinzelList = components['schemas']['HeinzelList'];
@@ -19610,11 +21102,14 @@ export type SchemaInputSnapshotView = components['schemas']['InputSnapshotView']
 export type SchemaInstalled = components['schemas']['Installed'];
 export type SchemaInstalledPlugin = components['schemas']['InstalledPlugin'];
 export type SchemaInstalledSkill = components['schemas']['InstalledSkill'];
+export type SchemaInvitee = components['schemas']['Invitee'];
 export type SchemaItemNotificationPolicy = components['schemas']['ItemNotificationPolicy'];
 export type SchemaJobDoc = components['schemas']['JobDoc'];
 export type SchemaJobInfo = components['schemas']['JobInfo'];
 export type SchemaJsonValue = components['schemas']['JsonValue'];
 export type SchemaKeeping = components['schemas']['Keeping'];
+export type SchemaKeptPlugin = components['schemas']['KeptPlugin'];
+export type SchemaKeptReport = components['schemas']['KeptReport'];
 export type SchemaKeyState = components['schemas']['KeyState'];
 export type SchemaLastTest = components['schemas']['LastTest'];
 export type SchemaLayerDoc = components['schemas']['LayerDoc'];
@@ -19635,6 +21130,8 @@ export type SchemaLogLine = components['schemas']['LogLine'];
 export type SchemaLogin = components['schemas']['Login'];
 export type SchemaManualInstall = components['schemas']['ManualInstall'];
 export type SchemaMeasurements = components['schemas']['Measurements'];
+export type SchemaMeetingCard = components['schemas']['MeetingCard'];
+export type SchemaMeetingCards = components['schemas']['MeetingCards'];
 export type SchemaMemberView = components['schemas']['MemberView'];
 export type SchemaMessageAccepted = components['schemas']['MessageAccepted'];
 export type SchemaMetricWidget = components['schemas']['MetricWidget'];
@@ -19682,6 +21179,7 @@ export type SchemaPluginPage = components['schemas']['PluginPage'];
 export type SchemaPluginPending = components['schemas']['PluginPending'];
 export type SchemaPluginPendingChange = components['schemas']['PluginPendingChange'];
 export type SchemaPluginPlan = components['schemas']['PluginPlan'];
+export type SchemaPluginRefresh = components['schemas']['PluginRefresh'];
 export type SchemaPluginRepair = components['schemas']['PluginRepair'];
 export type SchemaPluginRestore = components['schemas']['PluginRestore'];
 export type SchemaPluginScreenshot = components['schemas']['PluginScreenshot'];
@@ -19696,6 +21194,8 @@ export type SchemaPrerequisiteCheck = components['schemas']['PrerequisiteCheck']
 export type SchemaPrerequisiteDefinition = components['schemas']['PrerequisiteDefinition'];
 export type SchemaPrerequisiteDoc = components['schemas']['PrerequisiteDoc'];
 export type SchemaPrerequisiteReport = components['schemas']['PrerequisiteReport'];
+export type SchemaProcessActivity = components['schemas']['ProcessActivity'];
+export type SchemaProcessFacts = components['schemas']['ProcessFacts'];
 export type SchemaProfile = components['schemas']['Profile'];
 export type SchemaProfileProposal = components['schemas']['ProfileProposal'];
 export type SchemaProgressWidget = components['schemas']['ProgressWidget'];
@@ -19719,6 +21219,7 @@ export type SchemaReleaseFeedBaseline = components['schemas']['ReleaseFeedBaseli
 export type SchemaReleaseFeedIdentity = components['schemas']['ReleaseFeedIdentity'];
 export type SchemaReleaseNotes = components['schemas']['ReleaseNotes'];
 export type SchemaReleaseTime = components['schemas']['ReleaseTime'];
+export type SchemaRemovedDevice = components['schemas']['RemovedDevice'];
 export type SchemaRendererBlock = components['schemas']['RendererBlock'];
 export type SchemaRequirementStatus = components['schemas']['RequirementStatus'];
 export type SchemaResolveWhen = components['schemas']['ResolveWhen'];
@@ -19730,6 +21231,7 @@ export type SchemaRowAction = components['schemas']['RowAction'];
 export type SchemaRunCommand = components['schemas']['RunCommand'];
 export type SchemaRunMeasure = components['schemas']['RunMeasure'];
 export type SchemaRunOperation = components['schemas']['RunOperation'];
+export type SchemaSamplerState = components['schemas']['SamplerState'];
 export type SchemaScene = components['schemas']['Scene'];
 export type SchemaSceneStep = components['schemas']['SceneStep'];
 export type SchemaScheduleBinding = components['schemas']['ScheduleBinding'];
@@ -19754,6 +21256,8 @@ export type SchemaSettingInfo = components['schemas']['SettingInfo'];
 export type SchemaSettingRevealed = components['schemas']['SettingRevealed'];
 export type SchemaSetupBind = components['schemas']['SetupBind'];
 export type SchemaSetupDoc = components['schemas']['SetupDoc'];
+export type SchemaShareBar = components['schemas']['ShareBar'];
+export type SchemaShareSegment = components['schemas']['ShareSegment'];
 export type SchemaSignInFlow = components['schemas']['SignInFlow'];
 export type SchemaSignInProgress = components['schemas']['SignInProgress'];
 export type SchemaSignInStatus = components['schemas']['SignInStatus'];
@@ -19778,6 +21282,7 @@ export type SchemaSourceFailure = components['schemas']['SourceFailure'];
 export type SchemaSourceSetItem = components['schemas']['SourceSetItem'];
 export type SchemaSourceSetSuggestion = components['schemas']['SourceSetSuggestion'];
 export type SchemaSourceSuggestion = components['schemas']['SourceSuggestion'];
+export type SchemaSparkline = components['schemas']['Sparkline'];
 export type SchemaStackView = components['schemas']['StackView'];
 export type SchemaStateStatus = components['schemas']['StateStatus'];
 export type SchemaStatus = components['schemas']['Status'];
@@ -19839,8 +21344,11 @@ export type SchemaWakeScheduleView = components['schemas']['WakeScheduleView'];
 export type SchemaWeek = components['schemas']['Week'];
 export type SchemaWidgetAction = components['schemas']['WidgetAction'];
 export type SchemaWidgetEntry = components['schemas']['WidgetEntry'];
+export type SchemaWidgetView = components['schemas']['WidgetView'];
+export type SchemaWorkingLocation = components['schemas']['WorkingLocation'];
 export type SchemaWorkspaceDaemonVersion = components['schemas']['WorkspaceDaemonVersion'];
 export type SchemaWorkspaceInstalledVersion = components['schemas']['WorkspaceInstalledVersion'];
+export type SchemaWorkspaceMachine = components['schemas']['WorkspaceMachine'];
 export type SchemaWorkspaceVersion = components['schemas']['WorkspaceVersion'];
 export type SchemaWorkspaceWebVersion = components['schemas']['WorkspaceWebVersion'];
 export type SchemaAiAccessRemoveKeyInput = components['schemas']['ai_access_remove_key_Input'];
@@ -19854,6 +21362,7 @@ export type SchemaHeinzelApproveConnectedReadInput = components['schemas']['hein
 export type SchemaHeinzelApproveConnectedReadSetInput = components['schemas']['heinzel_approve_connected_read_set_Input'];
 export type SchemaHeinzelApproveModelGrantInput = components['schemas']['heinzel_approve_model_grant_Input'];
 export type SchemaHeinzelAssociateArtifactInput = components['schemas']['heinzel_associate_artifact_Input'];
+export type SchemaHeinzelCalendarHeinzelChooseInput = components['schemas']['heinzel_calendar_heinzel_choose_Input'];
 export type SchemaHeinzelChatInput = components['schemas']['heinzel_chat_Input'];
 export type SchemaHeinzelIndexedConversationSearchInput = components['schemas']['heinzel_indexed_conversation_search_Input'];
 export type SchemaHeinzelNewChatInput = components['schemas']['heinzel_new_chat_Input'];
@@ -19885,7 +21394,10 @@ export type SchemaHeinzelSearchAgentConversationsInput = components['schemas']['
 export type SchemaHeinzelSearchConversationInput = components['schemas']['heinzel_search_conversation_Input'];
 export type SchemaHeinzelSetLevelInput = components['schemas']['heinzel_set_level_Input'];
 export type SchemaHeinzelShareDraftLinkInput = components['schemas']['heinzel_share_draft_link_Input'];
+export type SchemaOrgAttentionWebActInput = components['schemas']['org_attention_web_act_Input'];
+export type SchemaOrgCalendarChooseInput = components['schemas']['org_calendar_choose_Input'];
 export type SchemaOrgCalendarSelectionInput = components['schemas']['org_calendar_selection_Input'];
+export type SchemaOrgCalendarWorkingLocationInput = components['schemas']['org_calendar_working_location_Input'];
 export type SchemaSystemClaudeAcknowledgeInput = components['schemas']['system_claude_acknowledge_Input'];
 export type SchemaSystemClaudeDisableInput = components['schemas']['system_claude_disable_Input'];
 export type SchemaSystemClaudeEnableInput = components['schemas']['system_claude_enable_Input'];
@@ -20632,6 +22144,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PersonalArtifact"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_calendar_heinzel_choose: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_calendar_heinzel_choose_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarSpeaker"] | null;
                 };
             };
             /** @description Validation Error */
@@ -22936,6 +24481,39 @@ export interface operations {
             };
         };
     };
+    org_attention_web_act: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["org_attention_web_act_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttentionAnswer"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     org_calendar: {
         parameters: {
             query?: {
@@ -22957,6 +24535,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CalendarWeek"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    org_calendar_choose: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["org_calendar_choose_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarChosen"];
                 };
             };
             /** @description Validation Error */
@@ -23051,6 +24662,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    org_calendar_working_location: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["org_calendar_working_location_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Event"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    org_meetings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetingCards"];
                 };
             };
         };
@@ -24210,6 +25874,26 @@ export interface operations {
             };
         };
     };
+    system_daemon_allow_background: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackgroundSettings"];
+                };
+            };
+        };
+    };
     system_daemon_install: {
         parameters: {
             query?: {
@@ -24461,6 +26145,40 @@ export interface operations {
             };
         };
     };
+    system_doctor_activity: {
+        parameters: {
+            query?: {
+                /** @description How far back to look, in seconds: 60, 300 or 3600. */
+                window?: number;
+                /** @description Show only the hz process with this process id. */
+                pid?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityOverview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     system_expert: {
         parameters: {
             query?: never;
@@ -24537,6 +26255,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SystemInfo"];
+                };
+            };
+        };
+    };
+    system_keep: {
+        parameters: {
+            query?: {
+                /** @description The plugin from git to keep as installed; without it, lists the kept ones. */
+                plugin?: string | null;
+                /** @description Let the plugin update again. */
+                undo?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeptReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -24721,6 +26473,38 @@ export interface operations {
             };
         };
     };
+    system_notify_push_allow: {
+        parameters: {
+            query: {
+                /** @description The removed device's id, from `push`. */
+                device: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     system_notify_push_register: {
         parameters: {
             query?: never;
@@ -24759,6 +26543,8 @@ export interface operations {
             query: {
                 /** @description The device's id, from `push`. */
                 device: string;
+                /** @description The device switched itself off: forget it without refusing its id later. */
+                own?: boolean;
             };
             header?: never;
             path?: never;
@@ -24850,7 +26636,7 @@ export interface operations {
     system_plugin_add: {
         parameters: {
             query: {
-                /** @description A first-party plugin by name (`github`, `acme`), a PyPI package named heinzel-<name> (`heinzel-crm==1.2.0`), or a git repository over https (`git+https://github.com/acme-example/heinzel-crm@v1.0.0`), or a git repository on this machine: an absolute path or `~/...` (`~/Code/heinzel-crm`), or `git+file:///abs/path@v1.0.0#subdirectory=dir`; it installs the commit of the ref (else HEAD), not editable, and moving to a newer commit means adding it again. Private GitHub repositories use your gh login. If the repository's distribution name cannot be resolved, provide its actual name in a named requirement, such as `heinzel-example @ git+https://example.com/repository`. Pass `requirement` from an earlier answer to install exactly what it showed. */
+                /** @description A first-party plugin by name (`github`, `acme`), a PyPI package named heinzel-<name> (`heinzel-crm==1.2.0`), or a git repository over https (`git+https://github.com/acme-example/heinzel-crm@v1.0.0`), or a git repository on this machine: an absolute path or `~/...` (`~/Code/heinzel-crm`), or `git+file:///abs/path@v1.0.0#subdirectory=dir`; it installs the commit of the ref (else HEAD), not editable, and moving to a newer commit means adding it again (pull first: only what is committed is installed). A plain path works when the repository holds one plugin; from one that holds several, pick with `"heinzel-<name> @ git+file:///abs/path"` or `"git+file:///abs/path#subdirectory=plugins/heinzel-<name>"`. Private GitHub repositories use your gh login. If the repository's distribution name cannot be resolved, provide its actual name in a named requirement, such as `heinzel-example @ git+https://example.com/repository`. Pass `requirement` from an earlier answer to install exactly what it showed. */
                 spec: string;
                 /** @description Install it. Without it, nothing is installed: the answer shows the source, version and publisher to confirm first, because a plugin runs with your rights. */
                 confirm?: boolean;
@@ -25197,6 +26983,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PluginPending"];
+                };
+            };
+        };
+    };
+    system_plugin_refresh: {
+        parameters: {
+            query: {
+                /** @description Distribution name, as `hz system plugin list` shows it. */
+                distribution: string;
+                /** @description Only say whether the update would work; change nothing. */
+                preview?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginRefresh"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -26637,6 +28457,40 @@ export interface operations {
             };
         };
     };
+    system_ui_select: {
+        parameters: {
+            query: {
+                /** @description The contribution, by id (`<module>:<name>`), e.g. `clock:primary-zone`. */
+                item: string;
+                /** @description The view, by its `id` in `hz system ui widgets`, e.g. `cores`. */
+                view: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContributionInfo"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     system_ui_show: {
         parameters: {
             query: {
@@ -26772,6 +28626,8 @@ export interface operations {
                 keep_pins?: boolean;
                 /** @description Earlier name of `desktop_app`: false leaves the desktop app alone. */
                 desktop?: boolean | null;
+                /** @description Skip this plugin from git: it stays at its installed version, installed from its own files, and its repository is not needed; hz and the other plugins update. Repeatable. Once its repository can be read again, an update (automatic ones too) takes it from there. `hz system keep` keeps it for good. */
+                skip?: string[];
                 /** @description Whether to bring an installed desktop app along with `hz app install`; `--no-desktop-app` leaves it. */
                 desktop_app?: boolean;
                 /** @description Whether an open desktop app is quit and reopened so it can be replaced. `--no-desktop-app-restart` never quits it: it then installs when you quit it. The app's own service never quits the app, whatever this says. */

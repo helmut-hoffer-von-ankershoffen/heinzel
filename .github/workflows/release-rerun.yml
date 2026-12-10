@@ -1,16 +1,17 @@
 name: Release candidate rerun
 
-# One automatic failed-jobs rerun of a release PR's CI run (ADR 0172, scripts/release_rerun.py): only when attempt 1
-# failed and every failed job matches an in-date KNOWN flake of .github/known-flakes.toml by job name and log
-# signature. Attempt 2 leaves the publisher's last attempt (MAX_ATTEMPTS = 3) to a person; an UNKNOWN failure stays red.
-# It runs the default branch's reviewed script and reads only the run's job metadata and logs: no code of the run
-# is checked out or executed.
+# Automatic failed-jobs reruns of a CI run (ADR 0172, scripts/release_rerun.py). An infrastructure failure (no runner,
+# or a fetch or artifact step) is rerun on any branch, on attempts 1 and 2. A stray failure of at most two jobs on main
+# is rerun once. A release candidate's other failures are
+# rerun once, on attempt 1, only when each matches an in-date KNOWN flake of .github/known-flakes.toml by job name and
+# log signature; an UNKNOWN failure stays red.
+# It runs the default branch's reviewed script and reads only the run's job metadata, annotations and logs: no code of
+# the run is checked out or executed.
 
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers] reads job metadata and logs only; runs main's reviewed script
     workflows: [CI]
     types: [completed]
-    branches: ["release/v*"]
 
 permissions: {}
 
@@ -20,15 +21,16 @@ concurrency:
 
 jobs:
   rerun:
-    name: Rerun known-flake failures of the release candidate once
+    name: Rerun infrastructure failures and known candidate flakes
     if: >-
       github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' &&
-      github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1
+      github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 3
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
-      actions: write # rerun the failed jobs of the candidate run
+      actions: write # rerun the failed jobs of the CI run
+      checks: read # the annotations that say a job never got a runner
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,7 +43,7 @@ jobs:
         env:
           RELEASE_HOLD: ${{ vars.RELEASE_HOLD }}
         run: python3 -I scripts/release_control.py gate rerun
-      - name: Decide from the registry and the failed jobs' logs, and rerun only known flakes
+      - name: Decide from the failed jobs, and rerun infrastructure failures and known flakes
         env:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ github.event.workflow_run.id }}

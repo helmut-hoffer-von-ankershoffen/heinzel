@@ -31,6 +31,7 @@ does not inherit it.
 | `update_channel` | `HZ_UPDATE_CHANNEL` | `'stable'` | What updating moves to. Stable has passed acceptance. Edge is every green change, sooner and less tested. Choosing a channel installs nothing until you update. Going back to stable never downgrades: edge stays installed until stable is as new, and your data stays as it is. Choices: stable, edge, main. |
 | `features` | `HZ_FEATURES` | `frozenset()` | Unfinished work to switch on by name; it may change or break. In the environment, separate them with commas. |
 | `disabled_modules` | `HZ_DISABLED_MODULES` | `frozenset()` | Modules Heinzelmännchen doesn't load, with their submodules. In the environment, separate them with commas. |
+| `activity_sampling` | `HZ_ACTIVITY_SAMPLING` | `True` | Keep a running count of what Heinzelmännchen spends its processor time on, by connector, job and request, for Doctor and Today. It slows down or pauses by itself if counting costs more than one percent. Turn it off only if you suspect the count itself. Takes effect when hz starts again. Never read from a project's hz.toml. |
 | `ui_port` | `HZ_UI_PORT` | `8737` | The port the web app is served on, reachable from this computer only. It stays the same so an installed app keeps its address. Never read from a project's hz.toml. |
 | `ui_allowed_origins` | `HZ_UI_ALLOWED_ORIGINS` | `frozenset()` | Exact HTTPS origins allowed by the authenticated web app behind a private reverse proxy. The listener stays on this computer. Restart and apply after changing this user-only setting. In the environment, separate origins with commas. Example: "https://workstation.example.ts.net". Never read from a project's hz.toml. |
 | `mcp_http` | `HZ_MCP_HTTP` | `False` | Serve Heinzel's tools to outside agents (Claude Code, Codex, Cursor) at /mcp on the web app's address, with a token for each agent. Off by default; the web app follows it at once, and nothing else has to run. Heinzels in hz never need it. Never read from a project's hz.toml. |
@@ -91,7 +92,6 @@ does not inherit it.
 | Key | Environment variable | Default | Description |
 | --- | --- | --- | --- |
 | `user_dir` | `HZ_HEINZEL__USER_DIR` | platform-specific | The folder of your own contracts; those with a schedule run on your daemon. Never read from a project's hz.toml. |
-| `team_repository` | `HZ_HEINZEL__TEAM_REPOSITORY` | `None` | Deprecated: joining or adopting a team with hz now sets your team's checkout. A checkout of your team's state repository, used when no team checkout is set; its contracts are in the workflows folder. Never read from a project's hz.toml. |
 | `schedule_team` | `HZ_HEINZEL__SCHEDULE_TEAM` | platform-specific | Team contracts your daemon runs on their schedule, by name; add @sha256: and a hash to run only the version you approved. The others run only when started by hand, so a team's contracts don't run on everyone's daemon. Never read from a project's hz.toml. |
 | `max_usd` | `HZ_HEINZEL__MAX_USD` | `1.0` | The most one run of a contract may cost in US dollars, scheduled or by hand, whatever the contract asks for. A scheduled run's retries share it. Never read from a project's hz.toml. |
 | `session_max_usd` | `HZ_HEINZEL__SESSION_MAX_USD` | `2.0` | The most one saved chat with a Heinzel may cost in US dollars on direct API replies. Never read from a project's hz.toml. |
@@ -111,6 +111,13 @@ does not inherit it.
 | `coding_agent` | `HZ_ORG__CODING_AGENT` | `None` | The coding agent you write drafts with. Choices: claude-code, command, none. Never read from a project's hz.toml. |
 | `name` | `HZ_ORG__NAME` | `None` | Your name, from your Google or GitHub sign-in. It stays on this computer, never in a repository. Never read from a project's hz.toml. |
 | `email` | `HZ_ORG__EMAIL` | `None` | Your work email, from your Google sign-in. It stays on this computer, never in a repository. Example: "mira@example.com". Never read from a project's hz.toml. |
+
+## `[org.countdown]`
+
+| Key | Environment variable | Default | Description |
+| --- | --- | --- | --- |
+| `extend_notify_slack` | `HZ_ORG_COUNTDOWN__EXTEND_NOTIFY_SLACK` | `False` | If extending makes you late, Slack-message your next meeting's organizer (yours: its first accepted guest); needs the Slack app reinstalled from its current manifest, which reads people's email. Never read from a project's hz.toml. |
+| `extend_updates_calendar` | `HZ_ORG_COUNTDOWN__EXTEND_UPDATES_CALENDAR` | `False` | Move the end of a meeting you organize, and the start of your next one if you organize it, to the new end; only that occurrence, and its guests get the calendar's usual update. Never read from a project's hz.toml. |
 
 ## `[report]`
 
@@ -172,7 +179,7 @@ does not inherit it.
 | `chat_notifications` | `HZ_SYSTEM_NOTIFY__CHAT_NOTIFICATIONS` | `False` | Also send every notice that pops up to your own direct messages, through your chat connector, if it can. The app keeps showing them. Never read from a project's hz.toml. |
 | `chat_questions` | `HZ_SYSTEM_NOTIFY__CHAT_QUESTIONS` | `False` | Also ask a Heinzel's questions in your own direct messages, through your chat connector, if it can: its whole message, which may quote what it read. The first answer counts, in the app or in chat. Never read from a project's hz.toml. |
 | `chat_wait_minutes` | `HZ_SYSTEM_NOTIFY__CHAT_WAIT_MINUTES` | `5` | How long a question waits for your answer in chat; then it stays open in the app. Never read from a project's hz.toml. |
-| `push` | `HZ_SYSTEM_NOTIFY__PUSH` | `False` | Also push every notice that pops up to the iPhone, iPad and Mac apps you registered, end-to-end encrypted through the Heinzel push relay. Needs the preview feature push_notices. Never read from a project's hz.toml. |
+| `push` | `HZ_SYSTEM_NOTIFY__PUSH` | `False` | Also push every notice that pops up to the iPhone, iPad and Mac apps you registered, end-to-end encrypted through the Heinzel push relay. Off, nothing is sent to the relay. Needs the preview feature push_notices. Never read from a project's hz.toml. |
 | `push_draft` | `HZ_SYSTEM_NOTIFY__PUSH_DRAFT` | `True` | Push drafts to approve to your devices too, when push is on. Never read from a project's hz.toml. |
 | `push_heinzel` | `HZ_SYSTEM_NOTIFY__PUSH_HEINZEL` | `True` | Push Heinzel notifications to your devices too, when push is on. Never read from a project's hz.toml. |
 | `push_failed` | `HZ_SYSTEM_NOTIFY__PUSH_FAILED` | `True` | Push failed runs to your devices too, when push is on. Never read from a project's hz.toml. |
@@ -253,6 +260,7 @@ does not inherit it.
 | Key | Environment variable | Default | Description |
 | --- | --- | --- | --- |
 | `contributions` | `HZ_SYSTEM_UI__CONTRIBUTIONS` | platform-specific | Which status items, actions and widgets show in which place of the app; anything you leave out keeps the place its module chose. Never read from a project's hz.toml. |
+| `views` | `HZ_SYSTEM_UI__VIEWS` | platform-specific | Which view each Today card with several views shows, as you last left it. Never read from a project's hz.toml. |
 | `audio_visualizer` | `HZ_SYSTEM_UI__AUDIO_VISUALIZER` | `True` | Show the audio visualizer at the right edge of the app. On by default; the sounds Heinzel plays itself need no permission, and nothing is captured from other audio until you share a tab or use the microphone. Styles are chosen in Appearance. Never read from a project's hz.toml. |
 
 ## `[team]`

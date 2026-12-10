@@ -1,5 +1,9 @@
 """The daemon module: run modules' jobs in the background, supervised by launchd or systemd (ADR 0020)."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.daemon._heal_note",
+]
+
 from datetime import datetime
 from typing import Annotated, Literal
 
@@ -10,15 +14,14 @@ from heinzel import Check, HeinzelError, Kernel, Module
 from heinzel.kernel import (
     DaemonAttestation,
     DaemonInstallationLifecycle,
-    DaemonLegacyRecovery,
     DaemonOverview,
-    DaemonPackageHandoverRecovery,
-    DaemonRecoverySelection,
     HostServiceManager,
     parse_duration,
 )
+from heinzel.modules.system.daemon._heal_note import open_background_settings, with_note
 from heinzel.modules.system.daemon._maintenance import SystemHostServiceManager
 from heinzel.modules.system.daemon._models import (
+    BackgroundSettings,
     DaemonSettings,
     DaemonStatus,
     Disposition,
@@ -104,28 +107,6 @@ module.service(DaemonOverview, DaemonOverviewService)
 module.service(DaemonAttestation, _attestation)
 
 
-def _legacy_recovery(service: DaemonService, kernel: Kernel) -> DaemonLegacyRecovery:
-    """Expose only the explicit candidate recovery port, never an ordinary operation."""
-    from heinzel.modules.system.daemon._legacy_retirement import LegacyRetirement  # noqa: PLC0415 - explicit recovery only
-
-    recovery = LegacyRetirement(service, kernel.resolve(DaemonRecoverySelection))
-    return DaemonLegacyRecovery(recovery.plan, recovery.retire, recovery.restore_plan, recovery.restore)
-
-
-module.service(DaemonLegacyRecovery, _legacy_recovery)
-
-
-def _package_recovery_port(service: DaemonService, kernel: Kernel) -> DaemonPackageHandoverRecovery:
-    """Expose a separate, explicit forward recovery without old-SDK execution."""
-    from heinzel.modules.system.daemon._package_handover_recovery import (  # noqa: PLC0415 - explicit recovery only
-        PackageHandoverRecovery,
-    )
-
-    recovery = PackageHandoverRecovery(service, kernel.resolve(DaemonRecoverySelection))
-    return DaemonPackageHandoverRecovery(recovery.plan, recovery.resume)
-
-
-module.service(DaemonPackageHandoverRecovery, _package_recovery_port)
 module.service(DaemonInstallationLifecycle, _installation_lifecycle)
 
 INTERVAL_PATTERN = r"^[1-9][0-9]*m$|^1h$"
@@ -182,7 +163,14 @@ def status(service: DaemonService) -> DaemonStatus:
     records the installed version; a manual tick cannot establish that proof. Use the install command to correct a
     slower cadence.
     """
-    return service.status()
+    return with_note(service.status(), service.state_dir)
+
+
+# Opens a window on the machine hz runs on, for the person who clicked: the CLI and the web app, not agents.
+@module.operation(name="allow-background", read_only=False, heads={"cli", "web"})
+def allow_background() -> BackgroundSettings:
+    """Open System Settings where you allow Heinzel in the background."""
+    return open_background_settings()
 
 
 # In the web app's status bar (ADR 0056): persistence changes require explicit confirmation in the app.
@@ -212,17 +200,6 @@ def tick(
 ) -> TickReport:
     """Run the jobs that are due and write a receipt for each; exits with 1 if any job failed."""
     return service.tick(dry_run=dry_run, job=job)
-
-
-# Started by a manager-bound tick of a new version (ADR 0169): waits for that tick to end, then installs the resident
-# unit through the ordinary verified install. The CLI only.
-@module.operation(read_only=False, heads={"cli"})
-def migrate(
-    service: DaemonService,
-    after_pid: Annotated[int | None, Field(description="Wait until this process ended first.", ge=1)] = None,
-) -> Restarted:
-    """Move an unchanged tick install to the resident background service."""
-    return service.migrate(after_pid)
 
 
 # What launchd or systemd runs in resident mode (ADR 0169); a person runs it with --foreground. The CLI only: it
@@ -302,6 +279,7 @@ __all__ = [
     "DaemonStatus",
     "Installed",
     "JobInfo",
+    "Kernel",
     "LogLine",
     "Receipt",
     "TickReport",

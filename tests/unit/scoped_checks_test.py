@@ -1,7 +1,9 @@
+import ast
 import hashlib
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -22,11 +24,14 @@ sys.path.insert(0, str(REPO / "scripts"))
 import related_tests as scoped_related  # noqa: E402 - needs the scripts path above
 import steps as step_runner  # noqa: E402 - the same named-step runner used by the hook
 
+_real_configured_push_check = scoped.configured_push_check
+
 
 @pytest.fixture(autouse=True)
 def _without_host_gate(monkeypatch):
     """Keep mocked dispatch independent of the caller's gate and source-bound hook packet."""
     monkeypatch.setattr(scoped.shutil, "which", lambda _: None)
+    monkeypatch.setattr(scoped, "configured_push_check", lambda: "")  # the clone's opt-in never decides here
     monkeypatch.delenv("HZ_LOCAL_TEST_SCOPE", raising=False)
     monkeypatch.delenv("HZ_LOCAL_TEST_SCOPE_SHA256", raising=False)
     monkeypatch.delenv("HZ_LOCAL_MIXED_SCOPE", raising=False)
@@ -481,6 +486,29 @@ def test_reading_imports_walks_only_statement_blocks_so_a_cold_graph_stays_cheap
     assert sorted(found) == [(False, "b"), (False, "c"), (False, "d"), (False, "e"), (False, "g"), (True, "a")]
 
 
+def test_an_import_only_type_checkers_read_is_no_dependency_but_its_else_branch_is():
+    text = "if TYPE_CHECKING:\n    import a\nelse:\n    import b\nif typing.TYPE_CHECKING:\n    import c\n"
+    text += "if not TYPE_CHECKING:\n    import d\n"
+    found = sorted(node.names[0].name for _, node in scoped_related.import_statements(text))
+    assert found == ["b", "d"]
+
+
+def test_a_leaf_service_change_selects_its_own_tests_not_the_whole_unit_suite():
+    """Bead ytb6d: an annotation-only import and `scaled` from the fixture plugin selected 380 of 591 test files for
+    a change to `_attention.py`, so the push ran nearly the whole unit suite into its 120 s session limit."""
+    related = scoped_related.related_tests(["src/heinzel/services/core/_attention.py"]) or []
+    assert "tests/unit/modules/attention_plan_test.py" in related
+    assert 0 < len(related) < 40
+    assert "tests/unit/ci_test.py" not in (scoped_related.related_tests(["src/heinzel/kernel/_kernel.py"]) or [])
+
+
+def test_a_test_asking_for_a_plugin_fixture_depends_on_the_plugin_and_a_plugin_change_runs_everything():
+    graph = scoped_related.graph()
+    assert scoped_related.TESTING_PLUGIN in graph.imports["tests/unit/conformance_test.py"]
+    assert scoped_related.TESTING_PLUGIN not in graph.imports["tests/unit/ci_test.py"]
+    assert scoped_related.related_tests([scoped_related.TESTING_PLUGIN]) is None
+
+
 def test_every_import_resolves_to_a_file_of_the_tree_even_on_a_case_insensitive_disk():
     """`from heinzel import Kernel` once resolved to a `heinzel/Kernel` package only a macOS disk claims."""
     graph = scoped_related.graph()
@@ -643,7 +671,8 @@ def test_direct_make_guards_include_branch_and_uncommitted_inputs(monkeypatch, m
 
 
 def test_early_ci_guards_use_whole_owning_files_so_test_renames_do_not_break_preflight():
-    commands = scoped.early_guard_commands([".github/workflows/ci.yml", "src/heinzel/kernel/example.py"])
+    *commands, generated = scoped.early_guard_commands([".github/workflows/ci.yml", "src/heinzel/kernel/example.py"])
+    assert generated[4:5] == ["scripts/steps.py"]
     assert [command[3:-5] for command in commands] == [
         ["tests/unit/ci_test.py"],
         ["tests/unit/standards_test.py::test_tests_and_template_use_only_variables_something_reads"],
@@ -655,7 +684,7 @@ def test_early_ci_guards_use_whole_owning_files_so_test_renames_do_not_break_pre
         ],
         ["tests/integration/e2e_lane_partition_test.py", "tests/e2e", "-m", "integration"],
     ]
-    assert all(command[-5:] == ["-n", "2", "-x", "-q", "--session-timeout=120"] for command in commands)
+    assert all(command[-5:] == ["-n", "auto", "-x", "-q", "--session-timeout=120"] for command in commands)
 
 
 @pytest.mark.parametrize("failed_group", [0, 1, 2])
@@ -959,3 +988,184 @@ def test_check_push_target_refuses_the_whole_suite_and_keeps_check_fast_for_huma
 )
 def test_owned_homepage_inputs_keep_existing_document_push_plan(path):
     assert scoped.scoped_steps([path]) == scoped.DOCS_STEPS
+
+
+def test_every_push_check_also_runs_the_structure_ratchets_and_sm_check_lists_them():
+    """The import graph relates no change to a whole-tree ratchet, so they failed only in CI."""
+    dry = subprocess.run(
+        ["make", "--no-print-directory", "-n", "check-push", "UNIT_TARGETS=tests/unit/ship_test.py"],
+        cwd=REPO,
+        env=scoped.hook_free_environment(),
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=scaled(10),
+    ).stdout
+    [unit] = [line for line in dry.splitlines() if "unit=uv run pytest " in line]
+    listed = (REPO / "scripts/preflight_standards.txt").read_text().splitlines()
+    patterns = [line for line in listed if line and not line.startswith("#")]
+    assert all(list(REPO.glob(pattern)) for pattern in patterns)
+    covered = {path.relative_to(REPO).as_posix() for pattern in patterns for path in REPO.glob(pattern)}
+    for name in ("file_size_test", "kernel/lazy_modules_test", "modules/deferred_render_test", "testing_test"):
+        path = f"tests/unit/{name}.py"
+        assert path in unit.split()
+        assert path in covered
+    ratchets = (REPO / "Makefile").read_text().split("PUSH_RATCHETS := ", 1)[1].split("\ncheck-push", 1)[0]
+    for path in ratchets.replace("\\", " ").split():
+        assert path in unit.split()
+        assert path in covered
+    assert "PUSH_RATCHETS" not in (REPO / "template/Makefile").read_text()
+
+
+@pytest.mark.parametrize(
+    ("platform", "actions", "skipped"), [("darwin", None, True), ("darwin", "true", False), ("linux", None, False)]
+)
+def test_the_desktop_installation_cases_never_run_on_a_local_mac(monkeypatch, platform, actions, skipped):
+    """They can raise a macOS dialog on the screen; hosted CI keeps running every one of them."""
+    monkeypatch.setattr(sys, "platform", platform)
+    if actions is None:
+        monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    else:
+        monkeypatch.setenv("GITHUB_ACTIONS", actions)
+    source = (REPO / "tests/unit/heads/desktop_installation_test.py").read_text()
+    [marks] = [node for node in ast.parse(source).body if isinstance(node, ast.Assign) and _names(node, "pytestmark")]
+    found = eval(  # noqa: S307 - the repository's own marker expression, without importing the desktop test module
+        compile(ast.Expression(marks.value), "pytestmark", "eval"), {"os": os, "sys": sys, "pytest": pytest}
+    )
+    assert [mark.args[0] for mark in found if mark.name == "skipif"] == [skipped]
+
+
+def _names(node, name):
+    return any(isinstance(target, ast.Name) and target.id == name for target in node.targets)
+
+
+def test_sm_check_and_the_push_hook_run_the_same_generated_file_checks():
+    """`sm check` runs the early guards and the standards list: `make check-push` holds no other generated check."""
+    recipe = (REPO / "Makefile").read_text(encoding="utf-8").split("\ncheck-fast:", 1)[1].split("\n\n", 1)[0]
+    checks = [step for step in re.findall(r'"(&[^"]+ --check)"', recipe) if not step.startswith("&template=")]
+    assert [step.lstrip("&") for step in checks] == [step.lstrip("&") for step in scoped.GENERATED_CHECKS]
+    [guard] = scoped.generated_check_commands([".github/workflows/ci.yml"])
+    assert guard[-len(scoped.GENERATED_CHECKS) :] == scoped.GENERATED_CHECKS
+    assert guard in scoped.early_guard_commands([".github/workflows/ci.yml"])
+    listed = (REPO / "scripts/preflight_standards.txt").read_text(encoding="utf-8").splitlines()
+    [fallback] = [
+        arg for arg in scoped.python_overrides([".github/workflows/ci.yml"]) if arg.startswith("UNIT_TARGETS=")
+    ]
+    assert fallback.removeprefix("UNIT_TARGETS=") in listed
+
+
+@pytest.mark.parametrize("changed", [[], ["README.md"], ["web/src/app.tsx"], ["plugins/demo/x.py"]])
+def test_the_generated_file_checks_stay_out_of_other_lanes(changed):
+    assert not any("scripts/steps.py" in command for command in scoped.early_guard_commands(changed))
+
+
+@pytest.fixture
+def push_config(monkeypatch, tmp_path):
+    """A clone whose git config names a push-check value, and an absolute `sm` on PATH."""
+    sm = str(tmp_path / "sm")
+    monkeypatch.setattr(scoped.shutil, "which", lambda name: sm if name == "sm" else None)
+    monkeypatch.delenv(scoped.DELEGATED, raising=False)
+    value = {"config": "sm"}
+    monkeypatch.setattr(scoped, "configured_push_check", lambda: value["config"])
+    return sm, value
+
+
+def test_the_push_check_setting_is_read_from_git_config_without_the_hooks_git_variables(monkeypatch):
+    seen = []
+
+    def run(command, **kwargs):
+        seen.append((command, kwargs["env"]))
+        return subprocess.CompletedProcess(command, 0, " sm\n", "")
+
+    monkeypatch.setattr(scoped.subprocess, "run", run)
+    monkeypatch.setenv("GIT_DIR", "/elsewhere")
+    assert _real_configured_push_check() == "sm"
+    ((command, env),) = seen
+    assert command == ["git", "config", "--get", "hz.pushCheck"]
+    assert "GIT_DIR" not in env
+    unset = subprocess.CompletedProcess(["git"], 1, None, "")
+    monkeypatch.setattr(scoped.subprocess, "run", lambda *_, **__: unset)
+    assert _real_configured_push_check() == ""
+
+
+def push_args(*extra: str):
+    return scoped.argparse.Namespace(
+        mode="push",
+        base="origin/main",
+        show_python_push_plan="--show-python-push-plan" in extra,
+        show_mixed_push_plan=False,
+    )
+
+
+def test_the_push_check_is_handed_to_sm_once_when_the_clone_opts_in(push_config, monkeypatch):
+    sm, _ = push_config
+    sha = "a" * 40
+    monkeypatch.setattr(scoped, "resolve_base", lambda base: sha)
+    parser = scoped.argparse.ArgumentParser()
+    assert scoped.delegated_push(parser, push_args()) == [sm, "check", "--push-hook", "--base", sha]
+
+
+def test_the_handed_over_base_must_be_a_real_revision(push_config, monkeypatch):
+    def refuse(base):
+        raise ValueError(base)
+
+    monkeypatch.setattr(scoped, "resolve_base", refuse)
+    with pytest.raises(SystemExit):
+        scoped.delegated_push(scoped.argparse.ArgumentParser(), push_args())
+
+
+@pytest.mark.parametrize("config", ["", "local"])
+def test_without_the_opt_in_the_push_check_runs_here(push_config, config):
+    _, value = push_config
+    value["config"] = config
+    assert scoped.delegated_push(scoped.argparse.ArgumentParser(), push_args()) is None
+
+
+def test_the_handed_over_run_previews_and_reviewed_scopes_never_hand_over_again(push_config, monkeypatch):
+    parser = scoped.argparse.ArgumentParser()
+    assert scoped.delegated_push(parser, push_args("--show-python-push-plan")) is None
+    other = push_args()
+    other.mode = "fast"
+    assert scoped.delegated_push(parser, other) is None
+    monkeypatch.setenv("HZ_LOCAL_TEST_SCOPE", "packet.json")
+    assert scoped.delegated_push(parser, push_args()) is None
+    monkeypatch.delenv("HZ_LOCAL_TEST_SCOPE")
+    monkeypatch.setenv(scoped.DELEGATED, "1")
+    assert scoped.delegated_push(parser, push_args()) is None
+
+
+def test_an_unknown_push_check_value_is_a_usage_error(push_config):
+    _, value = push_config
+    value["config"] = "elsewhere"
+    with pytest.raises(SystemExit) as stopped:
+        scoped.delegated_push(scoped.argparse.ArgumentParser(), push_args())
+    assert stopped.value.code == 2
+
+
+def test_without_sm_on_path_the_opted_in_push_check_runs_here_and_says_so(push_config, monkeypatch, capsys):
+    monkeypatch.setattr(scoped.shutil, "which", lambda _: None)
+    assert scoped.delegated_push(scoped.argparse.ArgumentParser(), push_args()) is None
+    assert "runs here" in capsys.readouterr().err
+
+
+def test_main_exits_with_the_handed_over_runs_code_and_marks_it_delegated(push_config, monkeypatch):
+    sm, _ = push_config
+    calls = []
+    configured = scoped.subprocess.run
+
+    def run(command, **kwargs):
+        if command[0] == sm:
+            calls.append((command, kwargs["env"]))
+            assert kwargs["timeout"] == scoped.GATE_MAX_WAIT + scoped.PUSH_TIMEOUT + scoped.HANDOVER_SETUP
+            return subprocess.CompletedProcess(command, 7)
+        return configured(command, **kwargs)
+
+    monkeypatch.setattr(scoped.subprocess, "run", run)
+    monkeypatch.setattr(scoped, "resolve_base", lambda base: "b" * 40)
+    monkeypatch.setattr(sys, "argv", ["scoped_checks.py", "push"])
+    with pytest.raises(SystemExit) as stopped:
+        scoped.main()
+    assert stopped.value.code == 7
+    ((command, env),) = calls
+    assert command == [sm, "check", "--push-hook", "--base", "b" * 40]
+    assert env[scoped.DELEGATED] == "1"

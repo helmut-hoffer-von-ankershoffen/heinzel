@@ -637,6 +637,25 @@ def resolve_tree() -> str:
     return subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], cwd=ROOT, text=True, timeout=30).strip()  # noqa: S607
 
 
+# The generated-file checks of `make check-fast`, which `make check-push` runs on every Python-lane push. They are also
+# an early guard, because `sm check` runs the early guards: a head it passes cannot fail the push on one of them.
+GENERATED_CHECKS = [
+    "docs=env -u HZ_SYSTEM_AGENT__SKILL_DIRS uv run python scripts/generate_docs.py --check",
+    "&design=uv run python scripts/design_tokens.py --check",
+    "&release-policy=uv run --script scripts/release_policy.py --check",
+    "&main-schedule-policy=uv run --no-sync python scripts/main_schedule_policy.py --check",
+    "&demo=uv run --script scripts/demo_tape.py --check",
+    "&attributions=uv run --quiet --script scripts/attributions.py --check",
+]
+
+
+def generated_check_commands(changed: list[str]) -> list[list[str]]:
+    """The generated-file checks, for a change the docs and web steps do not cover; Core only, no generated project."""
+    if not changed or scoped_steps(changed) is not None or not (ROOT / "scripts/main_schedule_policy.py").is_file():
+        return []
+    return [["uv", "run", "--quiet", "--script", "scripts/steps.py", *GENERATED_CHECKS]]
+
+
 def early_guard_commands(changed: list[str]) -> list[list[str]]:
     """Existing owning assertions, before preparation; none replace a full-gate step.
 
@@ -707,7 +726,9 @@ def early_guard_commands(changed: list[str]) -> list[list[str]]:
                 ["tests/integration/e2e_lane_partition_test.py", E2E_DIRECTORY, "-m", "integration"],
             ]
         )
-    return [["uv", "run", "pytest", *group, "-n", "2", "-x", "-q", "--session-timeout=120"] for group in groups]
+    # Every core: on a loaded host two workers took 127 s for ci_test.py alone, past the session's own limit.
+    commands = [["uv", "run", "pytest", *group, "-n", "auto", "-x", "-q", "--session-timeout=120"] for group in groups]
+    return [*commands, *generated_check_commands(changed)]
 
 
 MODES = ("fast", "preflight", "push", "early-fast", "early-preflight")
@@ -841,6 +862,60 @@ def arguments() -> tuple[argparse.ArgumentParser, argparse.Namespace]:
     return parser, args
 
 
+PUSH_CHECK_KEY = "hz.pushCheck"  # git config: `sm` hands the push check to `sm check --push-hook` (its validation host)
+DELEGATED = "HZ_DEV_VALIDATE_DELEGATED"  # the handed-over run: it runs the checks, it does not hand over again
+HANDOVER_SETUP = 1200  # seconds the handed-over run may spend sending the tree and installing dependencies
+SCOPE_KEYS = (
+    "HZ_LOCAL_TEST_SCOPE",
+    "HZ_LOCAL_TEST_SCOPE_SHA256",
+    "HZ_LOCAL_MIXED_SCOPE",
+    "HZ_LOCAL_MIXED_SCOPE_SHA256",
+)
+
+
+def configured_push_check() -> str:
+    """This clone's `git config hz.pushCheck` ("" when unset)."""
+    found = subprocess.run(  # noqa: S603 - repository Git, fixed arguments
+        ["git", "config", "--get", PUSH_CHECK_KEY],  # noqa: S607 - repository Git from PATH
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+        env=hook_free_environment(),
+    )
+    return (found.stdout or "").strip() if found.returncode == 0 else ""
+
+
+def delegated_push(parser: argparse.ArgumentParser, args: argparse.Namespace) -> list[str] | None:
+    """The command that runs this same push check elsewhere, or None to run it here.
+
+    Opt-in per clone: `git config hz.pushCheck sm` hands the ordinary push check, once, to `sm check --push-hook`,
+    which runs this script in push mode with the same base on the host's validation machine (or here when that machine
+    is unreachable) and returns its exit code. Previews, reviewed local scopes (their packets are files on this machine)
+    and the handed-over run itself always run here.
+    """
+    previews = args.show_python_push_plan or args.show_mixed_push_plan
+    if args.mode != "push" or previews or os.environ.get(DELEGATED) == "1":
+        return None
+    if any(key in os.environ for key in SCOPE_KEYS):
+        return None
+    configured = configured_push_check()
+    if configured in ("", "local"):
+        return None
+    if configured != "sm":
+        parser.error(f"git config {PUSH_CHECK_KEY} takes sm or local, not {configured!r}")
+    sm = shutil.which("sm")
+    if sm is None or not Path(sm).is_absolute():
+        print(f"git config {PUSH_CHECK_KEY} is sm but `sm` is not on PATH: the push check runs here", file=sys.stderr)
+        return None
+    try:
+        base = resolve_base(args.base)  # only a canonical commit id reaches the handed-over command line
+    except (ValueError, subprocess.CalledProcessError):
+        parser.error("Use a valid commit revision for --base")
+    return [sm, "check", "--push-hook", "--base", base]
+
+
 def check_inputs(parser: argparse.ArgumentParser, args: argparse.Namespace) -> tuple[str, list[str], bool]:
     """Resolve the ordinary command's base and changes without altering default selection."""
     early = args.mode.startswith("early-")
@@ -857,6 +932,15 @@ def check_inputs(parser: argparse.ArgumentParser, args: argparse.Namespace) -> t
 def main() -> None:
     """Preserve core checks and common policies while selecting independent owning plugin work."""
     parser, args = arguments()
+    if (delegate := delegated_push(parser, args)) is not None:
+        # The handed-over run may first send the tree and install dependencies on the validation host.
+        handed = subprocess.run(  # noqa: S603 - absolute sm, fixed arguments
+            delegate,
+            check=False,
+            env={**os.environ, DELEGATED: "1"},
+            timeout=GATE_MAX_WAIT + PUSH_TIMEOUT + HANDOVER_SETUP,
+        )
+        sys.exit(handed.returncode)
     if args.mode.startswith("early-") and configured_mixed_early_guards(parser):
         return
     base, changed, early = check_inputs(parser, args)

@@ -201,3 +201,18 @@ data.
 - Amendment, 2026-11-28: `hz system ui restore` runs on the web head too, as `POST /system/ui/restore`. The app
   still lists every hidden widget by name; its Restore all now brings them back in one write instead of one `show`
   per widget, so it can't stop half done. Restoring one widget still goes through `show`.
+
+- Amendment, 2026-12-05: a widget view may return `WidgetViews`, up to six named widgets of one card that the person
+  flips between. The wire entry keeps `widget` (the first view) and adds `views` and `selected`, so older apps and
+  plugins are unaffected. The choice is a write, `hz system ui select <id> <view>`, kept in `[system.ui] views` in the
+  user file beside the shown and hidden choices. Existing shapes grow instead of new kinds: a `GraphicRow` may carry a
+  `Sparkline`, a `ChartWidget` may carry heat strips, a chart point may be `None` (a gap), and a chart holds up to 60
+  points, an hour at one a minute. A `GraphicWidget` may set `row_layout` to `stacked` (default `columns`): rows one
+  below the other, each strip at full card width, so strips of different rows can be compared.
+
+- Amendment (0.9.73): a widget may ask for a section of the Mac's menu bar window: `@module.widget(...,
+  menu_bar="small" | "medium" | "wide")` (the same sizes as the Today grid; none by default, so the widget is not
+  offered there). The size is not a slot: whether the section shows, and in which order, is the person's choice on that
+  Mac. `today=False` makes a widget made for the menu bar start hidden on Today (`slots={"today": False}`). A `ListEntry`
+  may carry a `live` value, so a world clock ticks. The wire `WidgetEntry` grows `menu_bar` and `title` (the widget's
+  own title, else its name in words) and `hz system ui widgets` shows a "Menu bar" column. All additions are optional.

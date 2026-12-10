@@ -1,6 +1,7 @@
 """The plugin module: find, add, remove, enable, disable, list and scaffold plugins."""
 
 __lazy_modules__ = [
+    "heinzel.modules.system.plugin._refresh_models",
     "heinzel.modules.system.plugin._setup_models",
 ]
 
@@ -31,6 +32,7 @@ from heinzel.modules.system.plugin._models import (
     PluginShowcase,
     PluginUnpin,
 )
+from heinzel.modules.system.plugin._refresh_models import PluginRefresh
 from heinzel.modules.system.plugin._service import TEMPLATE, PluginService
 from heinzel.modules.system.plugin._setup import SetupService
 from heinzel.modules.system.plugin._setup_models import Checklist, SetupBind, SetupResult
@@ -55,6 +57,13 @@ def render_unpin(result: PluginUnpin) -> RenderableType:
     from heinzel.modules.system.plugin._render import render_unpin  # noqa: PLC0415 - CLI presentation is loaded only when rendered
 
     return render_unpin(result)
+
+
+def render_refresh(result: PluginRefresh) -> RenderableType:
+    """What updating a plugin from its checkout did or would do, with the fix when it can't."""
+    from heinzel.modules.system.plugin._render import render_refresh  # noqa: PLC0415 - CLI presentation is loaded only when rendered
+
+    return render_refresh(result)
 
 
 def render_list(plugins: list[PluginInfo]) -> RenderableType:
@@ -183,7 +192,10 @@ def add(  # noqa: PLR0913, PLR0917 - one parameter per option of the operation
             "(`git+https://github.com/acme-example/heinzel-crm@v1.0.0`), or a git repository on this machine: "
             "an absolute path or `~/...` (`~/Code/heinzel-crm`), or "
             "`git+file:///abs/path@v1.0.0#subdirectory=dir`; it installs the commit of the ref (else HEAD), not "
-            "editable, and moving to a newer commit means adding it again. Private GitHub repositories use your gh "
+            "editable, and moving to a newer commit means adding it again (pull first: only what is committed is "
+            "installed). A plain path works when the repository holds one plugin; from one that holds several, pick "
+            'with `"heinzel-<name> @ git+file:///abs/path"` or '
+            '`"git+file:///abs/path#subdirectory=plugins/heinzel-<name>"`. Private GitHub repositories use your gh '
             "login. If the repository's distribution name cannot be resolved, provide its actual name in a named "
             "requirement, such as `heinzel-example @ git+https://example.com/repository`. Pass `requirement` from an "
             "earlier answer to install exactly what it showed."
@@ -284,8 +296,9 @@ def restore(
 
     `uv tool install --reinstall` or a new interpreter rebuilds the tool environment without the plugins added to
     it. The history (`plugins.jsonl`) still says which were added and not removed: this adds exactly those back in one
-    run, an exact index pin as a floor so it follows releases again, a git plugin at its recorded commit. It never signs
-    in. Running servers load them after a restart.
+    run, an exact index pin as a floor so it follows releases again, a git plugin at its recorded commit. One whose
+    local path no longer exists is reported and left out; `hz system plugin remove` forgets a plugin you don't want
+    back. It never signs in. Running servers load them after a restart.
     """
     return service.restore(confirm=confirm)
 
@@ -311,6 +324,24 @@ def unpin(
     only its version requirement, so future ordinary updates may move it. Git, local and constrained sources refuse.
     """
     return service.unpin(distribution, confirm=confirm)
+
+
+@module.operation(read_only=False, heads=CHANGES, render=render_refresh, agents="approve")
+def refresh(
+    service: PluginService,
+    distribution: Distribution,
+    preview: Annotated[bool, Field(description="Only say whether the update would work; change nothing.")] = False,
+) -> PluginRefresh:
+    """Update a plugin from its local checkout or folder; automatic updates never do.
+
+    A git checkout is fetched and fast-forwarded only when its tree is clean and its branch tracks a remote branch;
+    otherwise this refuses and says why and what to do. Then the plugin is installed again from the checkout. A folder
+    is installed again as it is. Restart hz afterwards to load the new code.
+
+    Raises:
+        HeinzelError: If the plugin is not installed from such a source, or the update is blocked.
+    """
+    return service.refresh(distribution, preview=preview)
 
 
 @module.operation(heads=CHANGES)
@@ -351,7 +382,7 @@ def develop(
 
 @module.operation(read_only=False, heads=CHANGES, render=render_change, agents="approve")
 def remove(service: PluginService, distribution: Distribution) -> PluginChange:
-    """Remove a plugin."""
+    """Remove a plugin; one that is recorded but not installed is only forgotten."""
     return service.remove(distribution)
 
 

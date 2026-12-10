@@ -9,7 +9,7 @@ import json
 import os
 import re
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -116,12 +116,15 @@ def source_plugins(pins: list[CorePin], followed: set[str]) -> list[str]:
     )
 
 
-def plugin_holds(pins: list[CorePin], followed: set[str]) -> list[PluginHold]:
+def plugin_holds(pins: list[CorePin], followed: set[str], kept: Collection[str] = ()) -> list[PluginHold]:
     """Describe installed plugins automatic updates leave alone."""
     # A commit pin whose repository tags its releases updates by itself (ADR 0137), as in `by_hand`.
     holds: list[PluginHold] = []
     for pin in pins:
         name = pin.name
+        if canonical_name(name) in kept:
+            holds.append(PluginHold(name=name, why="kept"))
+            continue
         if pin.kind == "commit" and canonical_name(name) in followed:
             continue
         if pin.kind == "index":

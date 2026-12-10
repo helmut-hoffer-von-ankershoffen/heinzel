@@ -843,7 +843,7 @@ def check_mobile_result(section, result):
         assert result["cases"] == []
         assert result["dockedPlayer"]["popOutUsable"] is True
         assert result["iphoneControls"] == {"deviceVolume": True, "notificationTest": True, "serverActionsHidden": True}
-        assert result["topbar"] == {"titleWhole": True, "countClearOfMascot": True}
+        assert result["topbar"] == {"titleWhole": True, "countClearOfMascot": True, "audioReachable": True}
     elif section == "native-layout":
         assert result["nativeLayout"] == {"compact": True, "widePad": True, "navigation": True, "calendar": True}
     elif section == "updates-actions":
@@ -868,7 +868,7 @@ def report_mobile_time(capfd, section, begun):
 def prepare_mobile_section(env, section):
     """Set the section's server up; return its fixture check and whether it runs in WebKit."""
     if section in NATIVE_AUDIO_SECTIONS:
-        env |= {"HZ_FEATURES": "native_audio", "HZ_SYSTEM_SOUND__NAME": "fixture-album"}
+        env |= {"HZ_SYSTEM_SOUND__NAME": "fixture-album"}
         return verify_tracks_fixture, section.endswith("webkit")
     engine = os.environ.get("PLAYWRIGHT_BROWSER")
     return verify_stream_fixture, section == "share-webkit" or (section != "share-chromium" and engine == "webkit")
@@ -946,7 +946,7 @@ def test_mobile_touch_viewports_keep_navigation_settings_and_chat_reachable(envi
     check_mobile_result(section, result)
 
 
-def drive_ui_script(env, tmp_path, script, *, engine="chromium"):
+def drive_ui_script(env, tmp_path, script, *, engine="chromium", args=()):
     """Run one Playwright script of web/e2e against a real `hz ui` and return its last line of JSON."""
     web_build.ensure_built()
     run = [sys.executable, str(REPO / "scripts" / "web_build.py")]
@@ -976,7 +976,7 @@ def drive_ui_script(env, tmp_path, script, *, engine="chromium"):
         assert "#token=" in url
         verify_stream_fixture(url)
         driven = subprocess.run(
-            [*run, "exec", "node", f"e2e/{script}", url, str(shots)],
+            [*run, "exec", "node", f"e2e/{script}", url, str(shots), *args],
             cwd=REPO,
             capture_output=True,
             text=True,
@@ -1019,6 +1019,26 @@ def test_soundscape_player_visible_on_iphone_webkit(environment, tmp_path):
     env, _recorded = environment
     result = drive_ui_script(env, tmp_path, "phone-mounted.mjs", engine="webkit")
     assert [case["viewport"]["width"] for case in result["evidence"] if case["passed"]] == [390, 667]
+
+
+@pytest.mark.timeout(600)
+@pytest.mark.parametrize("engine", ["webkit", "chromium"])
+def test_phone_drawer_scrolls_its_list_pins_the_account_row_and_keeps_the_page_still(environment, tmp_path, engine):
+    """The phone drawer is the viewport high; its list scrolls to the last item, the page behind never moves.
+
+    The account menu opens above the account row, inside the viewport, and scrolls when taller than the room.
+    """
+    env, _recorded = environment
+    result = drive_ui_script(env | {"HZ_EXPERT": "true"}, tmp_path, "drawer-layout.mjs", engine=engine, args=(engine,))
+
+    case = {"listScrolls": True, "pinned": True, "menuInside": True, "pageStill": True}
+    assert [{key: entry[key] for key in case} for entry in result["cases"]] == [case] * 3
+    assert [entry["viewport"] for entry in result["cases"]] == [
+        {"width": 375, "height": 812},
+        {"width": 390, "height": 844},
+        {"width": 375, "height": 420},
+    ]
+    assert result["cases"][-1]["menuScrolls"] is True
 
 
 @pytest.mark.timeout(600)
@@ -1107,7 +1127,7 @@ def gallery_profile_preflight(backend_env, tmp_path, denied):
     json.loads(neutral_doctor.stdout)
     Path(neutral_env["HZ_GALLERY_INITIALIZED"]).unlink()
     neutral_ui = subprocess.Popen(
-        [sys.executable, "-m", "heinzel", "ui", "--port", "0", "--no-browser"],
+        [sys.executable, "-m", "heinzel", "ui", "serve", "--port", "0", "--no-browser"],
         cwd=REPO,
         env=neutral_env,
         stdout=subprocess.PIPE,
@@ -1191,7 +1211,10 @@ def test_plugin_gallery_is_lazy_accessible_and_responsive_in_both_engines(enviro
         pytest.skip("Non-capture fixture preflight only; gallery assertions were not run")
     initialized.unlink()
     ui = subprocess.Popen(
-        [sys.executable, "-m", "heinzel", "ui", "--port", "0"], cwd=REPO, env=backend_env, stderr=subprocess.PIPE
+        [sys.executable, "-m", "heinzel", "ui", "serve", "--port", "0"],
+        cwd=REPO,
+        env=backend_env,
+        stderr=subprocess.PIPE,
     )
     output = MobileServerOutput(ui)
     token = ""
@@ -1233,7 +1256,7 @@ def test_calendar_panel_on_phone_and_desktop_in_both_browsers(environment, tmp_p
     for engine in ("chromium", "webkit"):
         subprocess.run([*run, "exec", "playwright-core", "install", engine], cwd=REPO, check=True, timeout=scaled(600))
     ui = subprocess.Popen(
-        [sys.executable, "-m", "heinzel", "ui", "--port", "0"], cwd=REPO, env=env, stderr=subprocess.PIPE
+        [sys.executable, "-m", "heinzel", "ui", "serve", "--port", "0"], cwd=REPO, env=env, stderr=subprocess.PIPE
     )
     capture = MobileServerOutput(ui)
     try:
@@ -1282,7 +1305,8 @@ def test_desktop_title_bar_row_in_mounted_chromium_and_unchanged_browser(environ
 def test_sidebar_bookmark_rows_match_the_navigation_rows_on_desktop_and_phones(
     environment, tmp_path, monkeypatch, engine
 ):
-    """Bookmark rows have the navigation rows' height, gap and touch target (44 px on phones), and pass axe."""
+    """Bookmark rows have the navigation rows' height, gap and touch target (44 px on phones), reorder by Alt+arrows and
+    by a grip drag that hz keeps, and pass axe."""
     env, _recorded = environment
     monkeypatch.setenv("PLAYWRIGHT_BROWSER", engine)
     result = drive_ui_script(env, tmp_path, "sidebar-rows.mjs", engine=engine)
@@ -1290,6 +1314,8 @@ def test_sidebar_bookmark_rows_match_the_navigation_rows_on_desktop_and_phones(
     assert set(result["viewports"]) == {"desktop", "phone-portrait", "phone-landscape"}
     assert result["viewports"]["phone-portrait"]["row"] >= 44
     assert result["viewports"]["phone-landscape"]["row"] >= 44
+    # Alt+arrows and the grip drag reorder the rows, hz keeps the order over a reload, and axe stays clean.
+    assert all(view["reordered"] for view in result["viewports"].values())
 
 
 @pytest.mark.timeout(600)

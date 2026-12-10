@@ -177,7 +177,7 @@ struct Endpoint: Equatable {
         return URLSession(configuration: configuration, delegate: RefuseRedirects(), delegateQueue: nil)
     }
 
-    /// The route that answers the running version without a sign-in (0.9.59 and later; older hosts answer 401 or 404).
+    /// The route that answers the running version without a sign-in.
     static let publicVersionRoute = "api/workspace-version/public"
 
     /// The version the workspace runs now, read without a credential, so a listed row that is not signed in shows it.
@@ -252,21 +252,42 @@ struct Endpoint: Equatable {
     }
 
     #if os(macOS)
-    func sharedSignInOrigin() async throws -> Endpoint? {
-        guard origin.scheme == "http", let token else { return nil }
+    enum SharedSignIn {
+        case ready(Endpoint)
+        case off
+        case notReady
+    }
+
+    func sharedSignIn() async throws -> SharedSignIn {
+        guard origin.scheme == "http", let token else { return .notReady }
         let (body, status) = try await readAuthenticatedAPI("api/tailscale/status")
-        guard status == 200, let sharing = try? JSONDecoder().decode(Sharing.self, from: body),
-              sharing.state == "ready", let address = sharing.origin,
+        let sharing = try? JSONDecoder().decode(Sharing.self, from: body)
+        switch CloudSharingPlan.decide(httpStatus: status, state: sharing?.state,
+                                       desiredEnabled: sharing?.desired_enabled) {
+        case .remove: return .off
+        case .keep: return .notReady
+        case .publish: break
+        }
+        guard let address = sharing?.origin,
               let target = Endpoint(address), target.token == nil, target.origin.scheme == "https",
               target.origin.host()?.hasSuffix(".ts.net") == true,
-              let remote = Endpoint(target.origin.absoluteString + "/#token=" + token) else { return nil }
+              let remote = Endpoint(target.origin.absoluteString + "/#token=" + token) else { return .notReady }
         // Serve can point at a different hz process on this Mac. Check the private
         // HTTPS endpoint accepts this exact sign-in before publishing it.
         async let localIdentity = readLifecycle()
         async let remoteIdentity = remote.readLifecycle()
         let (local, shared) = try await (localIdentity, remoteIdentity)
         guard local.instance == shared.instance else { throw ConnectionError.authentication }
-        return target
+        return .ready(target)
+    }
+
+    /// The private address this Mac's own backend reports, folded into what was remembered (read only).
+    func ownSharingOrigin(previous: String) async -> String {
+        guard origin.scheme == "http", token != nil,
+              let (body, status) = try? await readAuthenticatedAPI("api/tailscale/status") else { return previous }
+        let sharing = try? JSONDecoder().decode(Sharing.self, from: body)
+        return CloudSharingPlan.ownOrigin(previous: previous, httpStatus: status, state: sharing?.state,
+                                         desiredEnabled: sharing?.desired_enabled, origin: sharing?.origin)
     }
 
     /// Ask this Mac's host for a named device token with the session token (`POST /api/_web/device`, ADR 0046).
@@ -279,11 +300,6 @@ struct Endpoint: Equatable {
         return paired.token
     }
 
-    /// A device token forgets itself (`DELETE /api/_web/device`); best effort when switching sync off or rotating.
-    func revokeDeviceToken() async {
-        _ = try? await readAuthenticatedAPI("api/_web/device", method: "DELETE")
-    }
-
     private struct Paired: Decodable {
         let token: String
     }
@@ -291,8 +307,15 @@ struct Endpoint: Equatable {
     private struct Sharing: Decodable {
         let state: String
         let origin: String?
+        let desired_enabled: Bool?
     }
     #endif
+
+    /// A device token forgets itself (`DELETE /api/_web/device`); best effort when switching sync off, rotating or
+    /// removing an iCloud workspace.
+    func revokeDeviceToken() async {
+        _ = try? await readAuthenticatedAPI("api/_web/device", method: "DELETE")
+    }
 
     private func readAuthenticatedAPI(_ route: String, method: String = "GET", body: Data? = nil) async throws -> (Data, Int) {
         guard let token else { throw ConnectionError.authentication }
@@ -360,7 +383,7 @@ struct WorkspaceHostProbe {
         issue = WorkspaceProblem(navigationError: error)
     }
 
-    /// Results are discarded on every path change. A response on this path is stronger
+    /// Results are discarded when the network is lost. A response on this path is stronger
     /// evidence for its origin than the system's general internet route.
     static func routeAvailable(networkAvailable: Bool?, probe: Self?) -> Bool? {
         probe?.reachability == .online ? true : networkAvailable
@@ -393,16 +416,16 @@ struct WorkspaceRemoteRecovery {
         return min(40, [0.0, 5, 10, 20, 40][interval] * jitter)
     }
 
+    /// The same words as the directory row (WorkspaceRowState).
     func label(network: Bool?) -> String {
-        if paused { return "Paused" }
         switch issue {
-        case .signIn: return "Sign in"
+        case .signIn: return "Online · Sign in"
         case .denied: return "Access denied"
-        case .wrongAddress: return "Check workspace address"
-        case .insecure: return "Secure connection unavailable"
+        case .wrongAddress: return "Check address"
+        case .insecure: return "Certificate problem"
         default:
-            if network == false { return "Waiting for network" }
-            return issue == .serviceUnavailable ? "Unavailable · Reconnecting…" : "Reconnecting…"
+            if paused { return "Paused" }
+            return network == false ? "Waiting for network" : "Reconnecting…"
         }
     }
 }
@@ -411,6 +434,9 @@ enum WorkspaceProblem {
     case offline, unavailable, serviceUnavailable, slow, signIn, denied, wrongAddress, insecure, interrupted
 
     var revokesAccess: Bool { self == .signIn || self == .denied }
+
+    /// The host answered but this session cannot continue without the user: it is no longer the workspace you are in.
+    var blocksSession: Bool { self == .signIn || self == .denied || self == .wrongAddress || self == .insecure }
 
     init(navigationError: Error) {
         switch (navigationError as? URLError)?.code {
@@ -462,6 +488,19 @@ enum WorkspaceProblem {
         }
     }
 
+    /// `detail`, with Tailscale advice for an unreachable host on a tailnet.
+    func detail(at origin: URL) -> String {
+        self == .unavailable && origin.host()?.hasSuffix(".ts.net") == true
+            ? "Check Tailscale and make sure the host computer is awake. Heinzel will try again."
+            : detail
+    }
+
+    /// What a failed connection check says: the title, followed by the advice when the address calls for its own.
+    func failureText(at origin: URL) -> String {
+        let advice = detail(at: origin)
+        return advice == detail ? title : title + ". " + advice
+    }
+
     var icon: String {
         switch self {
         case .offline: "wifi.slash"
@@ -497,7 +536,7 @@ final class RefuseRedirects: NSObject, URLSessionTaskDelegate {
 }
 
 enum ConnectionError: LocalizedError {
-    case authentication, accessDenied, unverifiedWorkspace, missingCLI, managedInstall, startup, stopped, outdatedCLI
+    case authentication, accessDenied, unverifiedWorkspace, missingCLI, startup, stopped
 
     var errorDescription: String? {
         switch self {
@@ -505,10 +544,8 @@ enum ConnectionError: LocalizedError {
         case .accessDenied: WorkspaceProblem.denied.detail
         case .unverifiedWorkspace: "The workspace could not confirm its status. Try connecting again."
         case .missingCLI: "Install Heinzel with uvx heinzel@latest, or connect to an existing server."
-        case .managedInstall: "The installed Heinzel service is unavailable or in use. Close other Heinzel apps and try again. If the problem persists, run hz app install --flavor=swift."
-        case .startup: "The local Heinzel service could not start. Run hz ui attach in Terminal to see why."
+        case .startup: "The local Heinzel service could not start. Run hz ui status in Terminal: it names the cause and the command that fixes it."
         case .stopped: "The local Heinzel service stopped. Start it again to return to the workspace."
-        case .outdatedCLI: "This hz is too old for the app. Run hz system update in Terminal, then open the app again."
         }
     }
 }
@@ -574,5 +611,31 @@ struct ExternalLinkHandoff {
         if let openedAt, openedAt.duration(to: time) < .seconds(2) { return nil }
         openedAt = time
         return target
+    }
+}
+
+/// What one answer of `api/tailscale/status` means for the iCloud item this Mac published.
+enum CloudSharingPlan {
+    enum Action: Equatable { case publish, keep, remove }
+
+    /// Only sharing the owner switched off (`off` and no longer requested) removes the item. A requested but missing
+    /// mapping, a signed-out or silent Tailscale, an error reply or an unknown state is temporary: keep it.
+    static func decide(httpStatus: Int, state: String?, desiredEnabled: Bool?) -> Action {
+        guard httpStatus == 200 else { return .keep }
+        if state == "ready" { return .publish }
+        return state == "off" && desiredEnabled == false ? .remove : .keep
+    }
+
+    /// The private address this Mac answers on, published or not. Only a definite answer changes what is remembered.
+    static func ownOrigin(previous: String, httpStatus: Int, state: String?, desiredEnabled: Bool?,
+                          origin: String?) -> String {
+        switch decide(httpStatus: httpStatus, state: state, desiredEnabled: desiredEnabled) {
+        case .remove: return ""
+        case .keep: return previous
+        case .publish:
+            guard let origin, let target = Endpoint(origin), target.token == nil,
+                  target.origin.scheme == "https" else { return previous }
+            return target.origin.absoluteString
+        }
     }
 }

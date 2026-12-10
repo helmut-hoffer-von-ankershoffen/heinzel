@@ -139,21 +139,10 @@ def on_calendar(minutes: int) -> str:
 
 def systemd_service(executable: Path, profile: Mapping[str, str] | None = None, *, resident: bool = False) -> str:
     """The oneshot service that runs one tick, or the resident supervisor's service."""
-    return _systemd_service(executable, profile, resident=resident, kill_mode=True)
+    return _systemd_service(executable, profile, resident=resident)
 
 
-def released_systemd_services(
-    executable: Path, profile: Mapping[str, str] | None = None, *, resident: bool = False
-) -> set[str]:
-    """Service texts an older release wrote for this executable and profile, still recognized as this profile's own.
-
-    Up to 0.9.58 the tick service had no `KillMode=process`, so systemd killed the self-chat helper with the tick's
-    cgroup (re7g). Only that exact text is accepted; the resident service has had one text since it shipped.
-    """
-    return set() if resident else {_systemd_service(executable, profile, resident=False, kill_mode=False)}
-
-
-def _systemd_service(executable: Path, profile: Mapping[str, str] | None, *, resident: bool, kill_mode: bool) -> str:
+def _systemd_service(executable: Path, profile: Mapping[str, str] | None, *, resident: bool) -> str:
     arguments = SERVE if resident else TICK
     command = shlex.join([str(executable), *arguments]).replace("%", "%%")  # systemd expands % specifiers
     routing = ""
@@ -197,7 +186,8 @@ def _systemd_service(executable: Path, profile: Mapping[str, str] | None, *, res
         "StandardOutput=null\n"
         f"Nice={NICE}\n"
         "IOSchedulingClass=idle\n"
-        f"TimeoutStartSec={TICK_TIMEOUT}\n" + ("KillMode=process\n" if kill_mode else "")
+        f"TimeoutStartSec={TICK_TIMEOUT}\n"
+        "KillMode=process\n"
         # A detached helper (the self-chat question) leaves the session, not the cgroup: let it outlive the tick.
     )
 

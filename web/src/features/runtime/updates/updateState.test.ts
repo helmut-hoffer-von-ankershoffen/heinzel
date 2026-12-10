@@ -135,13 +135,20 @@ it("gives Heinzel and each plugin its own line when they differ", () => {
     "Heinzelmännchen 0.9.28 is available",
     "heinzel-weather 0.9.3 is available",
     "heinzel-google is pinned to 0.9.1; updates skip it",
-    "heinzel-acme from git isn't updated by Heinzelmännchen",
+    "heinzel-acme from git: you update it yourself",
   ]);
   expect(view.count).toBe(2);
   expect(view.tone).toBe("warn");
 });
 
-it("groups plugins Heinzel doesn't update by source into one line with the one command", () => {
+it("says a plugin kept at its installed version by choice, and offers to let it update again", () => {
+  const view = describe({ ...base, plan: { ...plan, holds: [{ name: "heinzel-example", why: "kept" }] } });
+  const row = view.rows.find((found) => found.id.startsWith("hold"));
+  expect(row?.text).toBe("heinzel-example stays at its installed version by your choice");
+  expect(row?.keep).toBe("heinzel-example");
+});
+
+it("gives each plugin from git or a folder its own line with an Update action", () => {
   const view = describe({
     ...base,
     plan: {
@@ -149,28 +156,15 @@ it("groups plugins Heinzel doesn't update by source into one line with the one c
       holds: [
         { name: "heinzel-a", why: "source", how: "git" },
         { name: "heinzel-b", why: "source", how: "git" },
-        { name: "heinzel-c", why: "source", how: "git" },
-        { name: "heinzel-d", why: "source", how: "git" },
         { name: "heinzel-e", why: "source", how: "folder" },
       ],
     },
   });
   const held = view.rows.filter((row) => row.id.startsWith("hold"));
-  expect(held).toEqual([
-    {
-      id: "hold:git",
-      tone: "off",
-      text: "4 plugins from git update only by hand",
-      detail: "heinzel-a, heinzel-b, heinzel-c, heinzel-d. To update one, add it again under Plugins.",
-      unpin: undefined,
-    },
-    {
-      id: "hold:heinzel-e",
-      tone: "off",
-      text: "heinzel-e from a folder isn't updated by Heinzelmännchen",
-      detail: undefined,
-      unpin: undefined,
-    },
+  expect(held.map((row) => [row.id, row.text, row.refresh])).toEqual([
+    ["hold:heinzel-a", "heinzel-a from git: you update it yourself", "heinzel-a"],
+    ["hold:heinzel-b", "heinzel-b from git: you update it yourself", "heinzel-b"],
+    ["hold:heinzel-e", "heinzel-e from a folder: you update it yourself", "heinzel-e"],
   ]);
   for (const row of held) expect(row.text.length).toBeLessThanOrEqual(60);
 });
@@ -197,10 +191,7 @@ it("describes folders and links, progress, and a failed update with its reason",
       },
     }),
   ).toEqual(
-    expect.arrayContaining([
-      "a from a folder isn't updated by Heinzelmännchen",
-      "b from a link isn't updated by Heinzelmännchen",
-    ]),
+    expect.arrayContaining(["a from a folder: you update it yourself", "b from a link: you update it yourself"]),
   );
   expect(describe({ ...base, phase: "Installing" }).rows[0]).toMatchObject({ text: "Installing", busy: true });
   expect(describe({ ...base, plan: { ...plan, phase: "applying" } }).rows[0]?.text).toBe("Updating Heinzelmännchen…");

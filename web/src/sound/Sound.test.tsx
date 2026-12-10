@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SchemaSoundList, SchemaSoundscapeView } from "@/api/client";
@@ -7,7 +7,7 @@ import { acmeTheme, shell, themeList } from "@/test/fixtures";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 import { needsReload, page, pendingResume, rememberPagePolicy, resetPagePolicy } from "./queries";
-import { duck, resetSound, soundState } from "./store";
+import { duck, pause, resetSound, soundState } from "./store";
 import { rememberYouTubeAccount } from "./stream";
 
 const ORIGIN = "https://www.youtube-nocookie.com";
@@ -474,6 +474,44 @@ describe("Sound", () => {
     await waitFor(() => expect(soundState()).toMatchObject({ playing: true, soundscape: "fixture-radio" }));
     expect(await screen.findByTitle("Fixture radio player")).toBeInTheDocument();
     expect(pendingResume()).toBeNull(); // once
+  });
+
+  it("in the Mac app, plays again on start what played when the app closed, and forgets it on Pause (5325r)", async () => {
+    vi.stubGlobal("heinzelDesktop", { clientFlavor: "native", clientOS: "macOS" });
+    try {
+      soundApi("fixture-radio");
+      const user = userEvent.setup();
+      renderAt("/");
+      await playSound(user, "Fixture radio");
+      await waitFor(() =>
+        expect(JSON.parse(localStorage.getItem("hz.sound.last") ?? "null")).toEqual({
+          kind: "soundscape",
+          name: "fixture-radio",
+        }),
+      );
+      // The app closes and starts again: no click.
+      cleanup();
+      resetSound();
+      renderAt("/");
+      await waitFor(() => expect(soundState()).toMatchObject({ playing: true, started: true }));
+      expect(await screen.findByTitle("Fixture radio player")).toBeInTheDocument();
+      // Pause, from any of its buttons: the next start stays quiet.
+      act(() => pause());
+      await waitFor(() => expect(localStorage.getItem("hz.sound.last")).toBeNull());
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("in a browser, nothing plays on start without a click, even with a remembered soundscape", async () => {
+    localStorage.setItem("hz.sound.last", JSON.stringify({ kind: "soundscape", name: "fixture-radio" }));
+    soundApi("fixture-radio");
+    renderAt("/");
+    await speaker(/^Choose a soundscape$/);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(soundState().playing).toBe(false);
   });
 
   it("ignores a stale or foreign resume note", async () => {

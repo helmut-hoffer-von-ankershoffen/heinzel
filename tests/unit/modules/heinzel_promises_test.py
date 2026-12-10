@@ -18,7 +18,7 @@ def test_valid_team_contracts_promise_their_artifact_and_personal_or_broken_ones
     shutil.copytree(TEAM, team / "workflows")
     (team / "workflows" / "broken.prose.md").write_text("---\nname: broken\n---\n", encoding="utf-8")
     shutil.copytree(TEAM, me)
-    data = {"heinzel": {"user_dir": str(me), "team_repository": str(team)}}
+    data = {"heinzel": {"user_dir": str(me)}, "team": {"checkout": str(team)}}
     kernel = make_kernel(builtins=True, config=Config(files=(), data=data))
     service = HeinzelService(
         kernel, kernel.resolve(HeinzelSettings), Config(files=(), data={}).settings(Settings, "hz")

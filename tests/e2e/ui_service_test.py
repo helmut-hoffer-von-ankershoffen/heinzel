@@ -12,14 +12,14 @@ import httpx
 import pytest
 
 from heinzel import Progress
-from heinzel.kernel import Installation, private_write
+from heinzel.kernel import Installation
 from heinzel.modules.system.lifecycle._profile import default_profile
 from heinzel.modules.system.lifecycle._recovery_launcher import interpreter
 from heinzel.testing import scaled
 from tests.e2e._ui_service import RunningService, startup_diagnostics
 from tests.e2e.tool_install_test import sandbox, seed_uv_cache, wheel
 from tests.integration.auto_update_real_uv_test import wheel as fixture_wheel
-from tests.integration.ui_service_test import released_launcher, service, service_factory
+from tests.integration.ui_service_test import service, service_factory
 
 __all__ = ["sandbox", "seed_uv_cache", "service", "service_factory", "wheel"]
 
@@ -252,7 +252,7 @@ def test_installed_supervisor_recovers_its_server_after_the_update_owner_is_kill
 
 
 def prepare_historical_recovery(service, sandbox):
-    """Set up normal continuity and migrate an independently pinned old launcher."""
+    """Set up normal continuity and migrate a launcher that has no recovery binding yet."""
     # This fixture's diagnostic .pth executes code at startup, which the real updater correctly refuses.
     [site] = list((service.prefix / "lib").glob("python*/site-packages"))
     for suffix in (".pth", ".py"):
@@ -268,16 +268,13 @@ def prepare_historical_recovery(service, sandbox):
     installation.record_startup_state(expected=installation.startup_fingerprint())
     state = service.directory.parent
 
-    # Recreate the published launcher with its independently pinned renderer, then use the supported migration.
+    # The launcher was written without a recovery binding; bind one through the supported migration.
     old = json.loads(service.marker.read_text())
     port = service.status().port
     assert port is not None
-    old["launcher"] = released_launcher(service, port, old, "published015")
-    private_write(service.launcher, old["launcher"])
-    private_write(service.marker, json.dumps(old))
-    assert service.historical_record(old)
     service.recovery = interpreter(service.prefix)
     assert service.recovery is not None
+    assert service.historical_record(old)
     service.install(port)
     assert not service.historical_record(json.loads(service.marker.read_text()))
     assert service.recovery_ready(state)

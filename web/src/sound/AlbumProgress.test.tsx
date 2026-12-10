@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { AlbumProgress } from "./AlbumProgress";
@@ -47,4 +49,11 @@ it("commits a pointer scrub once on release", () => {
   expect(onSeek).not.toHaveBeenCalled();
   fireEvent.pointerUp(slider);
   expect(onSeek).toHaveBeenCalledExactlyOnceWith(100);
+});
+
+it("draws the unplayed part of the track in a colour that is not a surface colour", () => {
+  const css = readFileSync(join(process.cwd(), "src/sound/album-progress.css"), "utf8"); // vitest runs in web/
+  const track = css.slice(css.indexOf(".album-seek-track {"), css.indexOf(".album-seek-played {"));
+  expect(track).toContain("inset-inline: 7px");
+  expect(track).toMatch(/background: color-mix\(in srgb, var\(--color-muted-foreground\) \d+%, transparent\)/);
 });

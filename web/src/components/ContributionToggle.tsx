@@ -107,6 +107,11 @@ function authenticatedUrl(origin: string | null): string | null {
   return link.href;
 }
 
+/** The link as the pane shows it, safe to look at and screenshot; Copy, Share and Open keep the whole link. */
+function masked(link: string | null): string | null {
+  return link?.replace(/(#token=).+$/, "$1••••••••") ?? null;
+}
+
 function workspaceAppLink(origin: string | null): string | null {
   if (!origin) return null;
   const style = (window as Window & { heinzelDesktop?: { workspaceLinkStyle?: unknown } }).heinzelDesktop
@@ -376,7 +381,7 @@ export function ContributionToggle({ control, refresh, applySettings, actions, p
       >
         {note}
       </p>
-      {url && <p className="break-all font-mono text-xs">{displayUrl}</p>}
+      {url && <p className="break-all font-mono text-xs">{masked(displayUrl)}</p>}
       {error && (
         <p role="alert" className="text-xs text-bad">
           {errorLine}

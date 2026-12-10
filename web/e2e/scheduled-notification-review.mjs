@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { openChatJourney, recurringTurns, runDaemonTurn, startChatJourney } from "./chat-ready.mjs";
+import { openChatJourney, recurringTurns, runDaemonTurn, startChatJourney, tick } from "./chat-ready.mjs";
 
 const { axe, browser, context, page, token, url } = await openChatJourney();
 try {
@@ -58,7 +58,7 @@ try {
   if (process.argv[5] === "uncertain") {
     const inspect = activity.getByRole("button", { name: "Inspect or set aside outcome" });
     assert.equal(await inspect.isEnabled(), false);
-    await activity.getByRole("checkbox", { name: /I understand this notice may already have been queued/ }).check();
+    await tick(activity.getByRole("checkbox", { name: /I understand this notice may already have been queued/ }));
     await inspect.click();
     await activity.getByText(/Topic: example · abandoned/).waitFor();
   } else {

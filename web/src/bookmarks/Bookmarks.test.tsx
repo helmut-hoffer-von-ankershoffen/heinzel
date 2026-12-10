@@ -12,6 +12,7 @@ import { BookmarkNavigation } from "./BookmarkNavigation";
 import { BookmarkBar } from "./BookmarkStar";
 import { Favicon } from "./Favicon";
 import { forgetAskedFavicons } from "./queries";
+import { movedList } from "./tree";
 
 const ICON = "data:image/png;base64,iVBORw0KGgo=";
 const tree = (): SchemaBookmarkList => ({
@@ -203,6 +204,89 @@ describe("the navigation's bookmarks", () => {
     await at("Docs");
     await user.keyboard("{ArrowDown}{Enter}"); // Enter on a folder toggles it
     await waitFor(() => expect(names()).toEqual(["Docs", "Work", "Tracker", "News"]));
+  });
+
+  /** A move answer that really reorders, as hz does. */
+  const reordering = () => {
+    let current = tree();
+    const writes: [string, Record<string, string>][] = [];
+    return {
+      writes,
+      "/api/system/bookmark/list": () => current,
+      "/api/system/bookmark/move": (request: Request) => {
+        const query = Object.fromEntries(new URL(request.url).searchParams);
+        writes.push(["move", query]);
+        current = movedList(current, query.entry ?? "", { parent: query.parent ?? null, before: query.before ?? null });
+        return current;
+      },
+    };
+  };
+
+  it("reorders with Alt and the arrows, shows it, says where it went and keeps focus", async () => {
+    const { writes, ...answers } = reordering();
+    bookmarkApi(tree(), answers);
+    const user = userEvent.setup();
+    const { items, names } = await openTree();
+    (items()[0] as HTMLElement).focus();
+    await user.keyboard("{Alt>}{ArrowDown}{/Alt}");
+    await waitFor(() => expect(names()).toEqual(["Work", "Docs", "News"]));
+    expect(writes.at(-1)).toEqual(["move", { entry: "b-1", before: "b-4" }]);
+    expect(document.querySelector("[data-bookmarks-said]")).toHaveTextContent("Moved Docs to position 2 of 3.");
+    expect(document.activeElement).toHaveTextContent("Docs");
+    await user.keyboard("{Alt>}{ArrowDown}{/Alt}");
+    await waitFor(() => expect(names()).toEqual(["Work", "News", "Docs"]));
+    await user.keyboard("{Alt>}{ArrowDown}{/Alt}");
+    expect(document.querySelector("[data-bookmarks-said]")).toHaveTextContent("Docs is already last.");
+    await user.keyboard("{Alt>}{ArrowUp}{/Alt}");
+    await waitFor(() => expect(names()).toEqual(["Work", "Docs", "News"]));
+  });
+
+  it("puts the earlier order back and says so when hz refuses a move", async () => {
+    bookmarkApi(tree(), { "/api/system/bookmark/move": () => Response.json({ detail: "Nope" }, { status: 400 }) });
+    const user = userEvent.setup();
+    const { items, names } = await openTree();
+    (items()[0] as HTMLElement).focus();
+    await user.keyboard("{Alt>}{ArrowDown}{/Alt}");
+    await waitFor(() =>
+      expect(document.querySelector("[data-bookmarks-said]")).toHaveTextContent("Docs could not be moved"),
+    );
+    expect(names()).toEqual(["Docs", "Work", "News"]);
+  });
+
+  it("drags by the grip: shows the drop line, moves on release, and Escape cancels", async () => {
+    const { writes, ...answers } = reordering();
+    bookmarkApi(tree(), answers);
+    const { tree: view, names } = await openTree();
+    const rect = (top: number) => ({ top, bottom: top + 40, left: 0, right: 200, width: 200, height: 40 }) as DOMRect;
+    const rows: Record<string, number> = { "b-1": 0, "b-2": 40, "b-4": 80 };
+    for (const [id, top] of Object.entries(rows))
+      (view.querySelector(`[data-bookmark="${id}"]`) as HTMLElement).getBoundingClientRect = () => rect(top);
+    view.getBoundingClientRect = () => rect(0);
+    const grip = view.querySelector('[data-bookmark-grip="b-1"]') as HTMLElement;
+    grip.setPointerCapture = vi.fn();
+    const line = () => view.querySelector("[data-drop]")?.getAttribute("data-drop") ?? null;
+    fireEvent.pointerDown(grip, { button: 0, pointerId: 1, clientY: 20 });
+    expect(document.querySelector("[data-bookmarks-said]")).toHaveTextContent("Dragging Docs");
+    fireEvent.pointerMove(grip, { pointerId: 1, clientY: 70 });
+    expect(line()).toBe("before");
+    expect(view.querySelector('[data-bookmark="b-4"]')?.parentElement).toHaveAttribute("data-drop", "before");
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(document.querySelector("[data-bookmarks-said]")).toHaveTextContent("Move of Docs cancelled.");
+    expect(line()).toBeNull();
+    fireEvent.pointerUp(grip, { pointerId: 1, clientY: 70 });
+    expect(writes.filter(([name]) => name === "move")).toEqual([]);
+    fireEvent.pointerDown(grip, { button: 0, pointerId: 1, clientY: 20 });
+    fireEvent.pointerMove(grip, { pointerId: 1, clientY: 130 });
+    expect(line()).toBe("after");
+    fireEvent.pointerUp(grip, { pointerId: 1, clientY: 130 });
+    await waitFor(() => expect(names()).toEqual(["Work", "News", "Docs"]));
+    expect(writes.at(-1)).toEqual(["move", { entry: "b-1" }]);
+  });
+
+  it("has no accessibility violations with the grips and the reorder hint", async () => {
+    bookmarkApi();
+    const { container } = await openTree();
+    await expectAccessible(container);
   });
 
   it("opens a bookmark in a new browser tab outside the desktop app", async () => {
@@ -657,8 +741,10 @@ describe("a favicon", () => {
   it("draws only a small data image, and the fallback for anything else or a broken one", () => {
     const { container, rerender } = render(<Favicon image="https://icons.example/x.png" />);
     expect(container.querySelector('[data-favicon="fallback"]')).not.toBeNull();
-    rerender(<Favicon image="data:image/svg+xml;base64,PHN2Zy8+" />);
+    rerender(<Favicon image="data:text/html;base64,PHN2Zy8+" />);
     expect(container.querySelector("img")).toBeNull();
+    rerender(<Favicon image="data:image/svg+xml;base64,PHN2Zy8+" />);
+    expect(container.querySelector("img")).toHaveAttribute("src", "data:image/svg+xml;base64,PHN2Zy8+");
     rerender(<Favicon image={ICON} />);
     const image = container.querySelector("img") as HTMLImageElement;
     expect(image).toHaveAttribute("src", ICON);

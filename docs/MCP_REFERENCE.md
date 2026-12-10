@@ -1200,66 +1200,6 @@ Module `heinzel`. Read-only. Result: `HeinzelList {directories: list[Directory],
 }
 ```
 
-## `workflow_list`
-
-Deprecated: use `heinzel_list`, which this runs; goes in the next minor release. List your Heinzelmännchen, one per contract: owner, schedule, state, last and next run.
-
-Read-only.
-
-```json
-{
-  "properties": {
-    "state": {
-      "anyOf": [
-        {
-          "enum": [
-            "scheduled",
-            "manual",
-            "blocked",
-            "broken"
-          ],
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "description": "Only Heinzelmännchen in this state: scheduled, manual, blocked, broken.",
-      "title": "State"
-    },
-    "contract": {
-      "anyOf": [
-        {
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "description": "Only contracts whose name or `<namespace>:<name>` contains this, e.g. `team:` or `weekly`.",
-      "title": "Contract"
-    },
-    "artifact": {
-      "anyOf": [
-        {
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "description": "Only those that maintain or read this artifact, e.g. `contract:team/weekly-report#report`.",
-      "title": "Artifact"
-    }
-  },
-  "title": "workflow_listArguments",
-  "type": "object"
-}
-```
-
 ## `heinzel_new`
 
 Write a starter contract, or a playbook's template (--template), into your contracts folder.
@@ -1318,64 +1258,6 @@ Module `heinzel`. Changes state. Result: `NewContract {file: string, namespace: 
 }
 ```
 
-## `workflow_new`
-
-Deprecated: use `heinzel_new`, which this runs; goes in the next minor release. Write a starter contract, or a playbook's template (--template), into your contracts folder.
-
-Changes state.
-
-```json
-{
-  "properties": {
-    "name": {
-      "description": "The contract's name: lowercase words joined by dashes, e.g. weekly-digest.",
-      "title": "Name",
-      "type": "string"
-    },
-    "team": {
-      "default": false,
-      "description": "Write it into the team repository's workflows/ instead of your own directory.",
-      "title": "Team",
-      "type": "boolean"
-    },
-    "template": {
-      "anyOf": [
-        {
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "description": "Start from a playbook's template contract, `<module>:<name>` (`hz heinzel playbooks` lists them), instead of the blank starter.",
-      "title": "Template"
-    },
-    "asset": {
-      "anyOf": [
-        {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "description": "Fill a template's artifact placeholder as type=reference, e.g. weekly-report=doc-123 (`hz heinzel discover` finds candidates); repeat for each.",
-      "title": "Asset"
-    }
-  },
-  "required": [
-    "name"
-  ],
-  "title": "workflow_newArguments",
-  "type": "object"
-}
-```
-
 ## `heinzel_playbooks`
 
 List the playbooks plugins contribute: artifact types, template contracts and recommended settings.
@@ -1386,20 +1268,6 @@ Module `heinzel`. Read-only. Result: `PlaybookList {playbooks: list[PlaybookView
 {
   "properties": {},
   "title": "heinzel_playbooksArguments",
-  "type": "object"
-}
-```
-
-## `workflow_playbooks`
-
-Deprecated: use `heinzel_playbooks`, which this runs; goes in the next minor release. List the playbooks plugins contribute: artifact types, template contracts and recommended settings.
-
-Read-only.
-
-```json
-{
-  "properties": {},
-  "title": "workflow_playbooksArguments",
   "type": "object"
 }
 ```
@@ -1432,34 +1300,6 @@ Module `heinzel`. Read-only. Result: `Discovery {playbooks: list[string], candid
 }
 ```
 
-## `workflow_discover`
-
-Deprecated: use `heinzel_discover`, which this runs; goes in the next minor release. Find candidates for each playbook's artifact types through your bound capabilities; reads only.
-
-Read-only.
-
-```json
-{
-  "properties": {
-    "playbook": {
-      "anyOf": [
-        {
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "description": "Only this module's playbook; every playbook's if omitted.",
-      "title": "Playbook"
-    }
-  },
-  "title": "workflow_discoverArguments",
-  "type": "object"
-}
-```
-
 ## `heinzel_show`
 
 Show a contract as the daemon runs it: schedule, requirements, adapters, readiness, next steps.
@@ -1479,29 +1319,6 @@ Module `heinzel`. Read-only. Result: `CompiledContract {name: string, namespace:
     "name"
   ],
   "title": "heinzel_showArguments",
-  "type": "object"
-}
-```
-
-## `workflow_show`
-
-Deprecated: use `heinzel_show`, which this runs; goes in the next minor release. Show a contract as the daemon runs it: schedule, requirements, adapters, readiness, next steps.
-
-Read-only.
-
-```json
-{
-  "properties": {
-    "name": {
-      "description": "The contract's name, or `<namespace>:<name>` (`team:` or `me:`) when both have it.",
-      "title": "Name",
-      "type": "string"
-    }
-  },
-  "required": [
-    "name"
-  ],
-  "title": "workflow_showArguments",
   "type": "object"
 }
 ```
@@ -1536,40 +1353,6 @@ Module `heinzel`. Read-only. Result: `DraftList {directory: string, drafts: list
     }
   },
   "title": "heinzel_draftsArguments",
-  "type": "object"
-}
-```
-
-## `workflow_drafts`
-
-Deprecated: use `heinzel_drafts`, which this runs; goes in the next minor release. List the drafts runs saved locally, newest first, with their paths and records, or show the newest.
-
-Read-only.
-
-```json
-{
-  "properties": {
-    "name": {
-      "anyOf": [
-        {
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "description": "Only this contract's drafts; every contract's if omitted.",
-      "title": "Name"
-    },
-    "latest": {
-      "default": false,
-      "description": "Print the newest draft instead of the list.",
-      "title": "Latest",
-      "type": "boolean"
-    }
-  },
-  "title": "workflow_draftsArguments",
   "type": "object"
 }
 ```
@@ -1652,84 +1435,6 @@ Module `heinzel`. Changes state. Result: `Sent {contract: string, draft: string,
 }
 ```
 
-## `workflow_sent`
-
-Deprecated: use `heinzel_sent`, which this runs; goes in the next minor release. Record how much of a draft you changed before sending it; `hz heinzel show` reports it.
-
-Changes state.
-
-```json
-{
-  "properties": {
-    "name": {
-      "description": "The contract's name, or `<namespace>:<name>` (`team:` or `me:`) when both have it.",
-      "title": "Name",
-      "type": "string"
-    },
-    "file": {
-      "anyOf": [
-        {
-          "format": "path",
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "description": "What you finally sent, saved as a text or Markdown file; or give --ref.",
-      "title": "File"
-    },
-    "ref": {
-      "anyOf": [
-        {
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "description": "The document the approved version lives in, read through the documents capability.",
-      "title": "Ref"
-    },
-    "draft": {
-      "anyOf": [
-        {
-          "format": "path",
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "description": "The draft it was edited from; the contract's newest draft if omitted.",
-      "title": "Draft"
-    },
-    "edit_minutes": {
-      "anyOf": [
-        {
-          "minimum": 0,
-          "type": "number"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "description": "Your own estimate of the minutes you spent editing; optional.",
-      "title": "Edit Minutes"
-    }
-  },
-  "required": [
-    "name"
-  ],
-  "title": "workflow_sentArguments",
-  "type": "object"
-}
-```
-
 ## `heinzel_graph`
 
 Show the workflow your contracts make: what each maintains and reads, cycles, unmaintained inputs.
@@ -1747,27 +1452,6 @@ Module `heinzel`. Read-only. Result: `ContractGraph {nodes: list[GraphNode], edg
     }
   },
   "title": "heinzel_graphArguments",
-  "type": "object"
-}
-```
-
-## `workflow_graph`
-
-Deprecated: use `heinzel_graph`, which this runs; goes in the next minor release. Show the workflow your contracts make: what each maintains and reads, cycles, unmaintained inputs.
-
-Read-only.
-
-```json
-{
-  "properties": {
-    "mermaid": {
-      "default": false,
-      "description": "Print only the Mermaid flowchart, to paste into a document or a pull request.",
-      "title": "Mermaid",
-      "type": "boolean"
-    }
-  },
-  "title": "workflow_graphArguments",
   "type": "object"
 }
 ```
@@ -1801,35 +1485,6 @@ Module `heinzel`. Read-only. Result: `CheckReport {files: list[string], diagnost
 }
 ```
 
-## `workflow_check`
-
-Deprecated: use `heinzel_check`, which this runs; goes in the next minor release. Check contracts and list every problem with file and line; exits with 1 on errors, so CI can gate.
-
-Read-only.
-
-```json
-{
-  "properties": {
-    "path": {
-      "anyOf": [
-        {
-          "format": "path",
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "description": "A contract file, or a directory searched for *.prose.md; every contract found if none.",
-      "title": "Path"
-    }
-  },
-  "title": "workflow_checkArguments",
-  "type": "object"
-}
-```
-
 ## `heinzel_wake`
 
 Wake a Heinzelmännchen now: fetch its inputs, run the agent, save the draft; nothing is published.
@@ -1859,35 +1514,6 @@ Module `heinzel`. Changes state. Result: `RunResult {dry_run: boolean, packet: P
 }
 ```
 
-## `workflow_run`
-
-Deprecated: use `heinzel_wake`, which this runs; goes in the next minor release. Wake a Heinzelmännchen now: fetch its inputs, run the agent, save the draft; nothing is published.
-
-Changes state.
-
-```json
-{
-  "properties": {
-    "name": {
-      "description": "The contract's name, or `<namespace>:<name>` (`team:` or `me:`) when both have it.",
-      "title": "Name",
-      "type": "string"
-    },
-    "dry_run": {
-      "default": false,
-      "description": "Only fetch the inputs and show the packet; run no agent.",
-      "title": "Dry Run",
-      "type": "boolean"
-    }
-  },
-  "required": [
-    "name"
-  ],
-  "title": "workflow_runArguments",
-  "type": "object"
-}
-```
-
 ## `heinzel_prune`
 
 Delete drafts and records older than `[heinzel] retention_days` (default 90); receipts are kept.
@@ -1909,27 +1535,6 @@ Module `heinzel`. Changes state. Result: `PruneReport {dry_run: boolean, retenti
 }
 ```
 
-## `workflow_prune`
-
-Deprecated: use `heinzel_prune`, which this runs; goes in the next minor release. Delete drafts and records older than `[heinzel] retention_days` (default 90); receipts are kept.
-
-Changes state.
-
-```json
-{
-  "properties": {
-    "dry_run": {
-      "default": false,
-      "description": "Only list what would be deleted; delete nothing.",
-      "title": "Dry Run",
-      "type": "boolean"
-    }
-  },
-  "title": "workflow_pruneArguments",
-  "type": "object"
-}
-```
-
 ## `org_show`
 
 Show your profile: who you are, your role, time zone and working hours, and what is still missing.
@@ -1946,9 +1551,9 @@ Module `org`. Read-only. Result: `Profile {handle: string \| null, role: string 
 
 ## `org_agenda`
 
-Show the meeting you are in now and your next one, from your calendar, or how to connect one.
+Show the meeting you are in now and your next one, from your selected calendars (all by default).
 
-Module `org`. Read-only. Result: `Agenda {now: string, timezone: string \| null, current: Event \| null, next: Event \| null, calendar: string \| null, problem: string \| null, fix: string \| null, writable: boolean \| null}`.
+Module `org`. Read-only. Result: `Agenda {now: string, timezone: string \| null, current: Event \| null, next: Event \| null, current_where: string \| null, next_where: string \| null, calendar: string \| null, problem: string \| null, fix: string \| null, writable: boolean \| null, web_label: string \| null, web_today: string \| null}`.
 
 ```json
 {
@@ -1960,9 +1565,9 @@ Module `org`. Read-only. Result: `Agenda {now: string, timezone: string \| null,
 
 ## `org_calendar`
 
-Show a week from your connected calendar.
+Show a week from your selected calendars (all by default; `selection` overrides for this read).
 
-Module `org`. Read-only. Result: `CalendarWeek {timezone: string \| null, since: string, until: string, events: list[CalendarWeekEvent], calendars: list[CalendarSource] \| null, adapter: string \| null, warnings: list[string], problem: string \| null, fix: string \| null}`.
+Module `org`. Read-only. Result: `CalendarWeek {timezone: string \| null, since: string, until: string, events: list[CalendarWeekEvent], calendars: list[CalendarSource] \| null, adapter: string \| null, excluded: list[string], warnings: list[string], problem: string \| null, fix: string \| null, web: CalendarWeb \| null, working_location_editable: boolean}`.
 
 ```json
 {
@@ -2538,7 +2143,7 @@ Module `system`. Read-only. Result: `SystemInfo {version: string, repository: st
 
 List every module and the lets it advertises.
 
-Module `system`. Read-only. Result: `list[ModuleInfo] {qualname: string, summary: string, distribution: string, version: string, builtin: boolean, repository: string \| null, lets: dict[string, list[string]]}`.
+Module `system`. Read-only. Result: `list[ModuleInfo] {qualname: string, summary: string, distribution: string, version: string, builtin: boolean, repository: string \| null, installed_from: string \| null, lets: dict[string, list[string]]}`.
 
 ```json
 {
@@ -2705,6 +2310,15 @@ Module `system`. Changes state. Result: `UpdateResult {before: string, after: st
       "hidden": true,
       "title": "Desktop"
     },
+    "skip": {
+      "default": [],
+      "description": "Skip this plugin from git: it stays at its installed version, installed from its own files, and its repository is not needed; hz and the other plugins update. Repeatable. Once its repository can be read again, an update (automatic ones too) takes it from there. `hz system keep` keeps it for good.",
+      "items": {
+        "type": "string"
+      },
+      "title": "Skip",
+      "type": "array"
+    },
     "desktop_app": {
       "default": true,
       "description": "Whether to bring an installed desktop app along with `hz app install`; `--no-desktop-app` leaves it.",
@@ -2725,6 +2339,40 @@ Module `system`. Changes state. Result: `UpdateResult {before: string, after: st
     }
   },
   "title": "system_updateArguments",
+  "type": "object"
+}
+```
+
+## `system_keep`
+
+Keep a plugin from git at its installed version in every update, or undo that with `--undo`.
+
+Module `system`. Changes state. Result: `KeptReport {kept: list[KeptPlugin], message: string}`.
+
+```json
+{
+  "properties": {
+    "plugin": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The plugin from git to keep as installed; without it, lists the kept ones.",
+      "title": "Plugin"
+    },
+    "undo": {
+      "default": false,
+      "description": "Let the plugin update again.",
+      "title": "Undo",
+      "type": "boolean"
+    }
+  },
+  "title": "system_keepArguments",
   "type": "object"
 }
 ```
@@ -3417,7 +3065,7 @@ Module `system.daemon`. Changes state. Result: `Restarted {restarted: boolean, v
 
 Check-ins need a resumed daemon with 5m ticks and a matching service version.
 
-Module `system.daemon`. Read-only. Result: `DaemonStatus {platform: string, installed: boolean, owned: boolean, loaded: boolean, paused: boolean, interval_minutes: integer \| null, executable: string \| null, last_tick: string \| null, last_tick_interval_minutes: integer \| null, jobs: integer, failing: list[string], alarming: list[string], version: string \| null, installed_version: string \| null, installed_at: string \| null, mode: string \| null, supervisor: Supervisor \| null, tasks: list[TaskInfo], keeping: list[Keeping], overdue: list[string], version_mismatch: boolean}`.
+Module `system.daemon`. Read-only. Result: `DaemonStatus {platform: string, installed: boolean, owned: boolean, loaded: boolean, paused: boolean, interval_minutes: integer \| null, executable: string \| null, last_tick: string \| null, last_tick_interval_minutes: integer \| null, jobs: integer, failing: list[string], alarming: list[string], version: string \| null, installed_version: string \| null, installed_at: string \| null, mode: string \| null, supervisor: Supervisor \| null, tasks: list[TaskInfo], keeping: list[Keeping], overdue: list[string], version_mismatch: boolean, repaired_at: string \| null, blocked_page: string \| null}`.
 
 ```json
 {
@@ -3559,6 +3207,41 @@ Module `system.doctor`. Read-only. Result: `HealthReport {status: Status, checks
 {
   "properties": {},
   "title": "system_doctorArguments",
+  "type": "object"
+}
+```
+
+## `system_doctor_activity`
+
+Show where the long-lived hz processes spend their CPU time, by connector, job, area and head.
+
+Module `system.doctor`. Read-only. Result: `ActivityOverview {verdict: string, window: 60 \| 300 \| 3600, report: ActivityReport, compute: ComputeBreakdown \| null}`.
+
+```json
+{
+  "properties": {
+    "window": {
+      "default": 300,
+      "description": "How far back to look, in seconds: 60, 300 or 3600.",
+      "title": "Window",
+      "type": "integer"
+    },
+    "pid": {
+      "anyOf": [
+        {
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Show only the hz process with this process id.",
+      "title": "Pid"
+    }
+  },
+  "title": "system_doctor_activityArguments",
   "type": "object"
 }
 ```
@@ -3733,7 +3416,7 @@ Module `system.notify`. Read-only. Result: `SelfChatStatus {adapter: string \| n
 
 Show whether notices are also pushed to your Apple devices, which kinds, and to which devices.
 
-Module `system.notify`. Read-only. Result: `PushStatus {feature: boolean, on: boolean, kinds: dict[string, boolean], devices: list[PushDeviceView], detail: string}`.
+Module `system.notify`. Read-only. Result: `PushStatus {feature: boolean, on: boolean, kinds: dict[string, boolean], devices: list[PushDeviceView], removed: list[RemovedDevice], detail: string, share: boolean}`.
 
 ```json
 {
@@ -3747,7 +3430,7 @@ Module `system.notify`. Read-only. Result: `PushStatus {feature: boolean, on: bo
 
 List installed plugins, enabled or not, with their source and the modules and adapters they bring.
 
-Module `system.plugin`. Read-only. Result: `list[PluginInfo] {distribution: string, version: string, modules: list[string], name: string, summary: string, source_kind: 'pypi' \| 'git' \| 'path' \| null, source_url: string \| null, source_path: string \| null, revision: string \| null, homepage: string \| null, first_party: boolean, private_repository: boolean \| null, enabled: boolean, error: string \| null, layers: list[PluginLayer], capabilities: list[string], playbooks: list[string], themes: list[string], kinds: list['connector' \| 'theme' \| 'capability' \| 'playbook']}`.
+Module `system.plugin`. Read-only. Result: `list[PluginInfo] {distribution: string, version: string, modules: list[string], name: string, summary: string, source_kind: 'pypi' \| 'git' \| 'path' \| null, source_url: string \| null, source_path: string \| null, revision: string \| null, installed_from: string \| null, homepage: string \| null, first_party: boolean, private_repository: boolean \| null, enabled: boolean, error: string \| null, layers: list[PluginLayer], capabilities: list[string], playbooks: list[string], themes: list[string], kinds: list['connector' \| 'theme' \| 'capability' \| 'playbook']}`.
 
 ```json
 {
@@ -3791,13 +3474,13 @@ Module `system.plugin`. Read-only. Result: `PluginShowcase {title: string, revis
 
 Show what a plugin would install, then add it with `--confirm`; adding it again replaces it.
 
-Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| 'develop' \| 'remove' \| 'enable' \| 'disable', done: boolean, distribution: string \| null, candidate: PluginCandidate \| null, plugins: list[PluginInfo], restart_required: boolean, next: list[string], previewed: boolean, operation_id: string \| null, needs: list[PluginNeed], bindings: list[PluginBinding], restart: HeadRefresh \| null}`.
+Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| 'develop' \| 'remove' \| 'enable' \| 'disable', done: boolean, distribution: string \| null, candidate: PluginCandidate \| null, plugins: list[PluginInfo], restart_required: boolean, next: list[string], previewed: boolean, operation_id: string \| null, message: string \| null, needs: list[PluginNeed], bindings: list[PluginBinding], restart: HeadRefresh \| null}`.
 
 ```json
 {
   "properties": {
     "spec": {
-      "description": "A first-party plugin by name (`github`, `acme`), a PyPI package named heinzel-<name> (`heinzel-crm==1.2.0`), or a git repository over https (`git+https://github.com/acme-example/heinzel-crm@v1.0.0`), or a git repository on this machine: an absolute path or `~/...` (`~/Code/heinzel-crm`), or `git+file:///abs/path@v1.0.0#subdirectory=dir`; it installs the commit of the ref (else HEAD), not editable, and moving to a newer commit means adding it again. Private GitHub repositories use your gh login. If the repository's distribution name cannot be resolved, provide its actual name in a named requirement, such as `heinzel-example @ git+https://example.com/repository`. Pass `requirement` from an earlier answer to install exactly what it showed.",
+      "description": "A first-party plugin by name (`github`, `acme`), a PyPI package named heinzel-<name> (`heinzel-crm==1.2.0`), or a git repository over https (`git+https://github.com/acme-example/heinzel-crm@v1.0.0`), or a git repository on this machine: an absolute path or `~/...` (`~/Code/heinzel-crm`), or `git+file:///abs/path@v1.0.0#subdirectory=dir`; it installs the commit of the ref (else HEAD), not editable, and moving to a newer commit means adding it again (pull first: only what is committed is installed). A plain path works when the repository holds one plugin; from one that holds several, pick with `\"heinzel-<name> @ git+file:///abs/path\"` or `\"git+file:///abs/path#subdirectory=plugins/heinzel-<name>\"`. Private GitHub repositories use your gh login. If the repository's distribution name cannot be resolved, provide its actual name in a named requirement, such as `heinzel-example @ git+https://example.com/repository`. Pass `requirement` from an earlier answer to install exactly what it showed.",
       "title": "Spec",
       "type": "string"
     },
@@ -3906,7 +3589,7 @@ Module `system.plugin`. Changes state. Result: `PluginRepair {needs: list[Plugin
 
 Add back the recorded plugins the environment lacks, as after a rebuilt tool environment.
 
-Module `system.plugin`. Changes state. Result: `PluginRestore {missing: list[RecordedPlugin], done: boolean, restart_required: boolean, next: list[string], message: string}`.
+Module `system.plugin`. Changes state. Result: `PluginRestore {missing: list[RecordedPlugin], unavailable: list[RecordedPlugin], done: boolean, restart_required: boolean, next: list[string], message: string}`.
 
 ```json
 {
@@ -3919,6 +3602,35 @@ Module `system.plugin`. Changes state. Result: `PluginRestore {missing: list[Rec
     }
   },
   "title": "system_plugin_restoreArguments",
+  "type": "object"
+}
+```
+
+## `system_plugin_refresh`
+
+Update a plugin from its local checkout or folder; automatic updates never do.
+
+Module `system.plugin`. Changes state. Result: `PluginRefresh {distribution: string, state: 'ready' \| 'blocked' \| 'current' \| 'updated', source: 'git' \| 'folder' \| 'other', message: string, reason: string \| null, fix: string \| null, installed: string \| null, available: string \| null, restart_required: boolean}`.
+
+```json
+{
+  "properties": {
+    "distribution": {
+      "description": "Distribution name, as `hz system plugin list` shows it.",
+      "title": "Distribution",
+      "type": "string"
+    },
+    "preview": {
+      "default": false,
+      "description": "Only say whether the update would work; change nothing.",
+      "title": "Preview",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "distribution"
+  ],
+  "title": "system_plugin_refreshArguments",
   "type": "object"
 }
 ```
@@ -3962,9 +3674,9 @@ Module `system.plugin`. Read-only. Result: `PluginOperation {operation_id: strin
 
 ## `system_plugin_remove`
 
-Remove a plugin.
+Remove a plugin; one that is recorded but not installed is only forgotten.
 
-Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| 'develop' \| 'remove' \| 'enable' \| 'disable', done: boolean, distribution: string \| null, candidate: PluginCandidate \| null, plugins: list[PluginInfo], restart_required: boolean, next: list[string], previewed: boolean, operation_id: string \| null, needs: list[PluginNeed], bindings: list[PluginBinding], restart: HeadRefresh \| null}`.
+Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| 'develop' \| 'remove' \| 'enable' \| 'disable', done: boolean, distribution: string \| null, candidate: PluginCandidate \| null, plugins: list[PluginInfo], restart_required: boolean, next: list[string], previewed: boolean, operation_id: string \| null, message: string \| null, needs: list[PluginNeed], bindings: list[PluginBinding], restart: HeadRefresh \| null}`.
 
 ```json
 {
@@ -3987,7 +3699,7 @@ Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| '
 
 Switch a plugin off without removing it, in `[hz] disabled_modules` of your user file.
 
-Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| 'develop' \| 'remove' \| 'enable' \| 'disable', done: boolean, distribution: string \| null, candidate: PluginCandidate \| null, plugins: list[PluginInfo], restart_required: boolean, next: list[string], previewed: boolean, operation_id: string \| null, needs: list[PluginNeed], bindings: list[PluginBinding], restart: HeadRefresh \| null}`.
+Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| 'develop' \| 'remove' \| 'enable' \| 'disable', done: boolean, distribution: string \| null, candidate: PluginCandidate \| null, plugins: list[PluginInfo], restart_required: boolean, next: list[string], previewed: boolean, operation_id: string \| null, message: string \| null, needs: list[PluginNeed], bindings: list[PluginBinding], restart: HeadRefresh \| null}`.
 
 ```json
 {
@@ -4010,7 +3722,7 @@ Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| '
 
 Switch a disabled plugin on again.
 
-Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| 'develop' \| 'remove' \| 'enable' \| 'disable', done: boolean, distribution: string \| null, candidate: PluginCandidate \| null, plugins: list[PluginInfo], restart_required: boolean, next: list[string], previewed: boolean, operation_id: string \| null, needs: list[PluginNeed], bindings: list[PluginBinding], restart: HeadRefresh \| null}`.
+Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| 'develop' \| 'remove' \| 'enable' \| 'disable', done: boolean, distribution: string \| null, candidate: PluginCandidate \| null, plugins: list[PluginInfo], restart_required: boolean, next: list[string], previewed: boolean, operation_id: string \| null, message: string \| null, needs: list[PluginNeed], bindings: list[PluginBinding], restart: HeadRefresh \| null}`.
 
 ```json
 {
@@ -4600,7 +4312,7 @@ Module `system.ui`. Read-only. Result: `list[ActionEntry] {id: string, module: s
 
 List the widgets modules add to the web app's Today screen, with what each shows now.
 
-Module `system.ui`. Read-only. Result: `list[WidgetEntry] {id: string, module: string, plugin: string \| null, order: integer, refresh: integer, slots: dict[string, boolean], problem: string \| null, widget: CardWidget \| ListWidget \| MetricWidget \| ProgressWidget \| GraphicWidget \| ChartWidget \| null}`.
+Module `system.ui`. Read-only. Result: `list[WidgetEntry] {id: string, module: string, plugin: string \| null, order: integer, refresh: integer, slots: dict[string, boolean], problem: string \| null, widget: CardWidget \| ListWidget \| MetricWidget \| ProgressWidget \| GraphicWidget \| ChartWidget \| null, views: list[WidgetView] \| null, selected: string \| null, menu_bar: 'small' \| 'medium' \| 'wide' \| null, title: string, detail: Navigate \| null}`.
 
 ```json
 {
@@ -4656,7 +4368,7 @@ Module `system.ui`. Read-only. Result: `list[NavEntry] {id: string, module: stri
 
 List every contribution to the web app, where it may show and whether it does; nothing runs.
 
-Module `system.ui`. Read-only. Result: `list[ContributionInfo] {id: string, module: string, kind: 'status' \| 'action' \| 'widget', title: string, slots: dict[string, boolean], defaults: dict[string, boolean], replaces: list[string]}`.
+Module `system.ui`. Read-only. Result: `list[ContributionInfo] {id: string, module: string, kind: 'status' \| 'action' \| 'widget', title: string, slots: dict[string, boolean], defaults: dict[string, boolean], replaces: list[string], detail: Navigate \| null}`.
 
 ```json
 {
@@ -4670,7 +4382,7 @@ Module `system.ui`. Read-only. Result: `list[ContributionInfo] {id: string, modu
 
 Show a contribution in a slot of the web app, such as the clock in the sidebar.
 
-Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, module: string, kind: 'status' \| 'action' \| 'widget', title: string, slots: dict[string, boolean], defaults: dict[string, boolean], replaces: list[string]}`.
+Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, module: string, kind: 'status' \| 'action' \| 'widget', title: string, slots: dict[string, boolean], defaults: dict[string, boolean], replaces: list[string], detail: Navigate \| null}`.
 
 ```json
 {
@@ -4706,7 +4418,7 @@ Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, 
 
 Hide a contribution from a slot of the web app, such as the clock from the footer.
 
-Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, module: string, kind: 'status' \| 'action' \| 'widget', title: string, slots: dict[string, boolean], defaults: dict[string, boolean], replaces: list[string]}`.
+Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, module: string, kind: 'status' \| 'action' \| 'widget', title: string, slots: dict[string, boolean], defaults: dict[string, boolean], replaces: list[string], detail: Navigate \| null}`.
 
 ```json
 {
@@ -4738,11 +4450,40 @@ Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, 
 }
 ```
 
+## `system_ui_select`
+
+Choose which view a Today card with several views shows; the web app remembers it the same way.
+
+Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, module: string, kind: 'status' \| 'action' \| 'widget', title: string, slots: dict[string, boolean], defaults: dict[string, boolean], replaces: list[string], detail: Navigate \| null}`.
+
+```json
+{
+  "properties": {
+    "item": {
+      "description": "The contribution, by id (`<module>:<name>`), e.g. `clock:primary-zone`.",
+      "title": "Item",
+      "type": "string"
+    },
+    "view": {
+      "description": "The view, by its `id` in `hz system ui widgets`, e.g. `cores`.",
+      "title": "View",
+      "type": "string"
+    }
+  },
+  "required": [
+    "item",
+    "view"
+  ],
+  "title": "system_ui_selectArguments",
+  "type": "object"
+}
+```
+
 ## `system_ui_restore`
 
 Bring back every contribution you hid from a slot, such as the widgets hidden from Today.
 
-Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, module: string, kind: 'status' \| 'action' \| 'widget', title: string, slots: dict[string, boolean], defaults: dict[string, boolean], replaces: list[string]}`.
+Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, module: string, kind: 'status' \| 'action' \| 'widget', title: string, slots: dict[string, boolean], defaults: dict[string, boolean], replaces: list[string], detail: Navigate \| null}`.
 
 ```json
 {
@@ -5002,7 +4743,7 @@ Module `team`. Read-only. Result: `TeamShow {repository: string \| null, checkou
 
 ## `team_adopt`
 
-Make an existing checkout your team repository; replaces the deprecated `heinzel.team_repository`.
+Make an existing checkout your team repository.
 
 Module `team`. Changes state. Result: `Adopted {repository: string \| null, checkout: string, written: list[string], next: list[string]}`.
 

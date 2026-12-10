@@ -578,13 +578,14 @@ describe("authenticated URL copy", () => {
     expect(screen.getByRole("button", { name: "Copy link" })).toBeVisible();
   });
 
-  it("shows and copies the usable session URL, including its fragment token", async () => {
+  it("shows the session URL with its token masked and copies the whole link", async () => {
     const user = userEvent.setup();
     const clipboard = vi.spyOn(navigator.clipboard, "writeText");
     localStorage.setItem("hz.device", "hzd_saved-device");
     const { container } = show(control({ checked: true, url: ORIGIN, sign_in_url: ORIGIN }));
     expect(clipboard).not.toHaveBeenCalled();
-    expect(container).toHaveTextContent(`${ORIGIN}/#token=session-for-tests`);
+    expect(container).toHaveTextContent(`${ORIGIN}/#token=••••••••`);
+    expect(container.textContent).not.toContain("session-for-tests");
     await user.click(screen.getByRole("button", { name: "Copy link" }));
     expect(clipboard).toHaveBeenLastCalledWith(`${ORIGIN}/#token=session-for-tests`);
     expect(screen.queryByRole("button", { name: "Copy sign-in link" })).not.toBeInTheDocument();
@@ -595,7 +596,7 @@ describe("authenticated URL copy", () => {
     const row = link.closest("[data-pane-actions]");
     expect(row).toHaveClass("border-t");
     expect(screen.getByRole("button", { name: "Copy link" }).closest("[data-pane-actions]")).toBe(row);
-    const url = screen.getByText(`${ORIGIN}/#token=session-for-tests`);
+    const url = screen.getByText(`${ORIGIN}/#token=••••••••`);
     expect(url.compareDocumentPosition(row as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(fetch).not.toHaveBeenCalled();
   });
@@ -629,7 +630,7 @@ describe("authenticated URL copy", () => {
     expect(screen.getByRole("link", { name: "Open" })).toHaveAttribute("href", `${ORIGIN}/`);
   });
 
-  it.each(["paired-only", "device-in-session"])("shows and copies the device token URL: %s", async (source) => {
+  it.each(["paired-only", "device-in-session"])("masks the device token it shows and copies it: %s", async (source) => {
     const user = userEvent.setup();
     const clipboard = vi.spyOn(navigator.clipboard, "writeText");
     localStorage.setItem("hz.device", "hzd_device-fixture");
@@ -637,7 +638,8 @@ describe("authenticated URL copy", () => {
     else sessionStorage.setItem("hz.token", "hzd_device-fixture");
     const { container } = show(control({ checked: true, url: ORIGIN, sign_in_url: ORIGIN }));
     const expected = `${ORIGIN}/#token=hzd_device-fixture`;
-    expect(container).toHaveTextContent(expected);
+    expect(container).toHaveTextContent(`${ORIGIN}/#token=••••••••`);
+    expect(container.textContent).not.toContain("hzd_device-fixture");
     expect(screen.getByRole("link", { name: "Open" })).toHaveAttribute("href", expected);
     await user.click(screen.getByRole("button", { name: "Copy link" }));
     expect(clipboard).toHaveBeenLastCalledWith(expected);
@@ -666,7 +668,7 @@ describe("authenticated URL copy", () => {
     const { container } = show(control({ checked: true, url: ORIGIN, sign_in_url: ORIGIN }));
     await user.click(screen.getByRole("button", { name: "Copy link" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not copy the link.");
-    expect(container).toHaveTextContent(`${ORIGIN}/#token=session-for-tests`);
+    expect(container.textContent).not.toContain("session-for-tests");
     expect(screen.getByRole("status")).not.toHaveTextContent("Copied");
   });
 });

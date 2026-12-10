@@ -19,7 +19,7 @@ from heinzel import HeinzelError, Kernel, Module, ModuleRecord, Progress, Settin
 from heinzel.heads.cli._progress import ConsoleProgress
 from heinzel.kernel import DEFAULT_THEME, HeadRefresh, Installation, Origin, WebHeadRefresh
 from heinzel.kernel._logging import record_fields
-from heinzel.modules.system.plugin import _receipts, _service, _sources
+from heinzel.modules.system.plugin import _change_guards, _receipts, _service, _sources
 from heinzel.modules.system.plugin._models import PluginCandidate, PluginInfo, PluginSettings
 from heinzel.modules.system.plugin._receipts import PluginReceipts
 from heinzel.modules.system.plugin._service import PluginService, distributions_in_spec
@@ -217,6 +217,42 @@ def test_installed_first_party_classification_uses_exact_repository_not_reserved
     Dist.name = distribution
     service.distributions = {distribution: Dist()}
     assert service.installed()[0].first_party is expected
+
+
+@pytest.mark.parametrize(
+    ("url", "source"),
+    [
+        ("file:///srv/example", "/srv/example#subdirectory=plugins/heinzel-clock (commit 0123456)"),
+        (
+            "https://github.com/acme-example/fork",
+            "https://github.com/acme-example/fork#subdirectory=plugins/heinzel-clock (commit 0123456)",
+        ),
+    ],
+    ids=["local", "fork"],
+)
+def test_a_local_or_fork_install_is_not_first_party_whatever_its_metadata_says(make_kernel, tmp_path, url, source):
+    class Dist:
+        name = "heinzel-clock"
+        version = "1.0.0"
+        metadata = types.MappingProxyType({})
+
+        def read_text(self, _filename):
+            vcs = {"commit_id": "0123456789abcdef"}
+            return json.dumps({"url": url, "vcs_info": vcs, "subdirectory": "plugins/heinzel-clock"})
+
+    origin = Origin("heinzel-clock", "1.0.0", builtin=False, url=_service.REPOSITORY)
+    record = ModuleRecord("clock", Module("clock", "A clock."), origin)
+    service = service_for(make_kernel, tmp_path, kernel=Kernel(make_kernel().settings, [record]))
+    service.distributions = {"heinzel-clock": Dist()}
+    [plugin] = service.installed()
+    assert (plugin.installed_from, plugin.homepage, plugin.first_party) == (source, _service.REPOSITORY, False)
+    from heinzel.modules.system.plugin._render import render_list
+
+    console = Console(record=True, width=300, file=io.StringIO())
+    console.print(render_list([plugin]))
+    shown = console.export_text()
+    assert ("/srv/example" if url.startswith("file:") else "acme-example/fork") in shown
+    assert "first-party" not in shown
 
 
 def test_adding_a_new_plugin_changes_requirements_without_refreshing_every_dependency(make_kernel, tool_env):
@@ -2713,6 +2749,38 @@ def test_git_runs_without_the_callers_git_environment(tmp_path, monkeypatch):
     assert _sources.from_local(_sources.parse(str(repository), origin="user")).revision == commit
 
 
+def test_a_local_repository_without_a_commit_says_to_commit_first(tmp_path):
+    repository = tmp_path / "heinzel-example"
+    repository.mkdir()
+    subprocess.run(["git", "init", "--quiet", str(repository)], check=True, timeout=scaled(10))
+    with pytest.raises(HeinzelError, match=r"has no commit yet.*Commit first: git -C"):
+        _sources.from_local(_sources.parse(str(repository), origin="user"))
+
+
+def test_a_local_repository_with_an_unknown_ref_names_it(tmp_path):
+    repository = tmp_path / "heinzel-example"
+    git_repository(repository, {"a.txt": "x"})
+    with pytest.raises(HeinzelError, match=r"no commit, branch or tag named 'v9\.9\.9'.*leave out @v9\.9\.9"):
+        _sources.from_local(_sources.parse(f"{repository.as_uri()}@v9.9.9", origin="user"))
+
+
+def test_a_local_collection_names_its_plugins_and_how_to_choose_a_local_one(tmp_path):
+    repository = tmp_path / "heinzel-examples"
+    entry = '[project.entry-points."heinzel.modules"]\nexample = "example"\n'
+    git_repository(
+        repository,
+        {
+            f"plugins/{name}/pyproject.toml": f'[project]\nname = "{name}"\nversion = "1.0.0"\n{entry}'
+            for name in ("heinzel-example-one", "heinzel-example-two")
+        },
+    )
+    with pytest.raises(HeinzelError) as caught:
+        _sources.from_local(_sources.parse(str(repository), origin="user"))
+    assert f"`name @ git+{repository.resolve().as_uri()}`" in str(caught.value)
+    assert "https" not in str(caught.value)
+    assert "It holds: heinzel-example-one, heinzel-example-two." in str(caught.value)
+
+
 def test_restart_web_without_a_web_service_restarts_nothing(make_kernel, tmp_path):
     service = service_for(make_kernel, tmp_path)
     assert service.restart_web() == HeadRefresh(head="web", status="not-installed")
@@ -2766,8 +2834,89 @@ def test_the_check_names_each_recorded_plugin_missing_from_the_environment_and_t
     assert (check.status, check.detail, check.fix) == (
         "degraded",
         "heinzel-crm is recorded but not installed",
-        "Run `hz system plugin restore`",
+        "Run `hz system plugin restore`, or `hz system plugin remove heinzel-crm` to forget it",
     )
+
+
+def test_remove_forgets_a_recorded_plugin_that_is_not_installed_without_running_uv(make_kernel, tool_env, monkeypatch):
+    service, runs = installing(make_kernel, tool_env, monkeypatch)
+    service._record("add", "heinzel-crm", requirement="heinzel-crm==1.1.0")
+    change = service.remove("Heinzel_CRM")
+    assert (change.done, change.restart_required, change.distribution, runs) == (True, False, "heinzel-crm", [])
+    assert change.message == (
+        "Forgot heinzel-crm: it was recorded but not installed. Nothing was uninstalled and no restart is needed."
+    )
+    assert (service.history()[-1].action, service.recorded(), service.missing_check().status) == ("remove", {}, "up")
+    from heinzel.modules.system.plugin._render import render_change
+
+    console = Console(width=300, record=True, file=io.StringIO())
+    console.print(render_change(change))
+    assert console.export_text().strip() == f"✓ {change.message}"
+    with pytest.raises(HeinzelError, match="is not an installed plugin"):
+        service.remove("heinzel-crm")  # neither installed nor recorded any more
+
+
+def test_forgetting_keeps_the_kept_copy_and_says_where_it_is(make_kernel, tool_env, monkeypatch):
+    service, _runs = installing(make_kernel, tool_env, monkeypatch)
+    wheel = (
+        service._kernel.settings.state_dir / "kept-wheels" / "heinzel-crm" / "0" / "heinzel_crm-1.0-py3-none-any.whl"
+    )
+    wheel.parent.mkdir(parents=True)
+    wheel.write_bytes(b"wheel")
+    service._record("add", "heinzel-crm", requirement="heinzel-crm")
+    assert f"Its kept copy stays at {wheel}." in service.remove("heinzel-crm").message
+    assert wheel.read_bytes() == b"wheel"
+
+
+def test_nothing_is_forgotten_after_a_keep_that_was_cut_short(make_kernel, tool_env, monkeypatch):
+    service, _runs = installing(make_kernel, tool_env, monkeypatch)
+    service._record("add", "heinzel-crm", requirement="heinzel-crm")
+    monkeypatch.setattr(_change_guards, "cut_short_change", lambda _state_dir: True)
+    with pytest.raises(HeinzelError, match="cut short"):
+        service.remove("heinzel-crm")
+    assert service.recorded() == {"heinzel-crm": "heinzel-crm"}
+
+
+@pytest.mark.parametrize("recorded", ["{uri}", "git+{uri}@v1.0.0"])
+def test_the_check_says_when_a_recorded_local_path_is_gone(make_kernel, tool_env, tmp_path, recorded):
+    service = service_for(make_kernel, tool_env)
+    gone = tmp_path / "heinzel gone"
+    requirement = f"heinzel-lost @ {recorded.format(uri=gone.as_uri())}"
+    service._record("add", "heinzel-lost", requirement=requirement)
+    check = service.missing_check()
+    assert check.detail == (
+        f"heinzel-lost is recorded but not installed; the local path of heinzel-lost no longer exists ({gone})"
+    )
+    assert check.fix == "Run `hz system plugin remove heinzel-lost` to forget it"
+    gone.mkdir()
+    assert "no longer exists" not in service.missing_check().detail
+
+
+def test_restore_leaves_out_a_gone_path_and_adds_the_others(make_kernel, tool_env, tmp_path, monkeypatch):
+    service, runs = installing(make_kernel, tool_env, monkeypatch)
+    gone = tmp_path / "gone"
+    service._record("develop", "heinzel-lost", requirement=str(gone))
+    only_gone = service.restore(confirm=True)
+    assert (only_gone.done, only_gone.missing, only_gone.next, runs) == (False, [], [], [])
+    assert only_gone.message.startswith("Nothing can be restored. Left out: ")
+    service._record("add", "heinzel-crm", requirement="heinzel-crm==1.1.0")
+    preview = service.restore()
+    assert ([p.distribution for p in preview.missing], preview.next) == (
+        ["heinzel-crm"],
+        ["hz system plugin restore --confirm"],
+    )
+    assert service.missing_check().fix == (
+        "Run `hz system plugin restore`, or forget them: `hz system plugin remove heinzel-lost`, "
+        "`hz system plugin remove heinzel-crm`"
+    )
+    result = service.restore(confirm=True)
+    [(command, _environment)] = runs
+    assert str(gone.as_uri()) not in " ".join(command)
+    assert ([p.distribution for p in result.missing], [p.distribution for p in result.unavailable]) == (
+        ["heinzel-crm"],
+        ["heinzel-lost"],
+    )
+    assert "`hz system plugin remove heinzel-lost` forgets it" in result.message
 
 
 def test_restore_without_confirm_installs_nothing_and_names_the_command(make_kernel, tool_env, monkeypatch):

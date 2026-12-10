@@ -11,14 +11,17 @@ holds, the notice is resolved and disappears from the list, Today and the unread
 history. Resolution never marks anything read: only the person does that (ADR 0043, amendment 2026-11-07).
 """
 
-from collections.abc import Callable, Generator, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, StringConstraints, model_validator
+
+if TYPE_CHECKING:
+    from heinzel.services.core._attention import CountdownAlert
 
 _PUBLISHED_MODULE = "heinzel.kernel._notifications"
 
@@ -305,6 +308,47 @@ class Notifications:
     def post_native(self) -> int:
         """Pop up the due notices as native notifications unless a head shows them; how many were posted."""
         raise NotImplementedError
+
+    def countdown_push_ready(self) -> bool:
+        """Whether the meeting countdown's steps could be pushed to an iPhone now; without `system.notify`, no."""
+        return False
+
+    def push_countdown(self, alert: "CountdownAlert") -> int:
+        """Push one countdown step to the iPhones, once; how many took it. Without `system.notify`, none."""
+        del alert
+        return 0
+
+    def trust_paired(self, paired: Callable[[str, datetime], bool]) -> None:
+        """Learn from the web head whether a paired device still stands (ADR 0181).
+
+        `paired(device, since)` says it is paired, was paired by `since` and is current, and raises when it cannot
+        tell. Until then no action key is accepted or replaced.
+        """
+        del paired
+
+    def add_device_action(
+        self,
+        name: str,
+        scope: str,
+        run: Callable[[str, bytes], tuple[int, dict[str, JsonValue]]],
+        enabled: Callable[[], bool],
+    ) -> None:
+        """Connect a background action under `scope`, there while `enabled` says; without `system.notify`, nothing."""
+        del name, scope, run, enabled
+
+    def has_device_action(self, name: str) -> bool:
+        """Whether a background action `name` exists and is switched on (ADR 0181); without `system.notify`, no."""
+        del name
+        return False
+
+    def device_action(self, name: str, headers: Mapping[str, str], body: bytes) -> tuple[int, dict[str, JsonValue]]:
+        """Run the background action `name` that a paired device's action key signed (ADR 0181): status and answer.
+
+        `headers` are the request's headers with lower-case names, each once. Refuses unless every check holds; here,
+        without `system.notify`, there is no action: 404.
+        """
+        del name, headers, body
+        return 404, {"error": "Not found"}
 
 
 notice_producer_scope.__module__ = _PUBLISHED_MODULE
