@@ -196,8 +196,8 @@ struct CountdownPresentation: Equatable {
     var compactSize: Double { counting ? [20, 22, 24, 26, 28, 28][shown.stage] : 20 }
     private let counting: Bool
 
-    /// Join is offered from one minute before the start.
-    static let joinLead = 60
+    /// Join is offered from this long before the start, as hz offers it.
+    static let joinLead = AttentionObject.joinLead
 
     init(_ object: AttentionObject, now: Date = .now,
          time: (Date) -> String = { $0.formatted(date: .omitted, time: .shortened) }) {
