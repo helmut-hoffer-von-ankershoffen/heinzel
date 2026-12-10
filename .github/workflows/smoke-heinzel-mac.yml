@@ -1,0 +1,24 @@
+name: Smoke heinzel-mac
+# One cheap job on a self-hosted Tart VM runner: proves the JIT runner, the VM image and the routing label.
+# Runs only on pushes to this smoke branch; never on main, pull requests or forks. No secrets, no checkout.
+on:
+  push:
+    branches: [ci/smoke-heinzel-mac]
+permissions: {}
+jobs:
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [mini, mini-pro]
+    name: Smoke (${{ matrix.host }})
+    runs-on: [self-hosted, heinzel-mac, "${{ matrix.host }}"]
+    timeout-minutes: 10
+    steps:
+      - name: Versions
+        run: |
+          sw_vers
+          xcodebuild -version
+          uname -m
+          sysctl -n hw.ncpu hw.memsize
+          df -h /
