@@ -1,6 +1,7 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import * as browser from "@/lib/browser";
 import { doctor, shell } from "@/test/fixtures";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
@@ -84,5 +85,45 @@ describe("Doctor", () => {
     mockApi({ ...shell, "/api/system/doctor": { status: 401, body: { error: "Refused: send the session token" } } });
     renderAt("/doctor");
     expect(await screen.findByRole("alert")).toHaveTextContent("Open the link the running `hz ui serve` printed");
+  });
+
+  it("offers a connector's own Sign in for its expired sign-in, and only that connector's (79dm)", async () => {
+    vi.spyOn(browser, "isLocalServer").mockReturnValue(true);
+    const expired = {
+      name: "sign-in",
+      status: "down",
+      detail: "Example Mail is not signed in, or its sign-in expired (invalid_grant).",
+      fix: "Sign in again: hz setup fictional-mail.",
+    };
+    const terminal = {
+      name: "wiki-sign-in",
+      status: "down",
+      detail: "Example Wiki sign-in expired.",
+      fix: "Run hz setup wiki.",
+    };
+    const { calls } = mockApi({
+      ...shell,
+      "/api/system/doctor": { status: "down", checks: { "fictional-mail": [expired], wiki: [terminal] } },
+      "/api/system/connector/list": {
+        connectors: [
+          { name: "fictional-mail", title: "Example Mail", sign_in: true, capabilities: [] },
+          // Serves the calendar, but no check names it: it never stands in for another connector.
+          {
+            name: "fictional-cal",
+            title: "Example Calendar",
+            sign_in: true,
+            capabilities: [{ capability: "calendar", used: true }],
+          },
+          { name: "wiki", title: "Example Wiki", sign_in: false, capabilities: [] },
+        ],
+      },
+    });
+    renderAt("/doctor");
+    const row = (await screen.findByText("sign-in")).closest("tr") as HTMLElement;
+    expect(await within(row).findByRole("button", { name: "Sign in to Example Mail" })).toBeInTheDocument();
+    const wiki = screen.getByText("wiki-sign-in").closest("tr") as HTMLElement;
+    expect(within(wiki).getByText(terminal.fix)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Sign in to Example (Calendar|Wiki)/ })).not.toBeInTheDocument();
+    expect(calls.some((call) => call.method === "POST")).toBe(false);
   });
 });
