@@ -85,6 +85,7 @@ from heinzel.modules.system.updater._schedule_plan import (
 from heinzel.modules.system.updater._schedule_plan import plan_phase as _phase
 from heinzel.modules.system.updater._schedule_policy import (
     CHECKS_OFF,
+    CORE_FALLBACKS,
     DEVELOPMENT,
     DEVELOPMENT_VARIABLES,
     PINNED,
@@ -95,6 +96,7 @@ from heinzel.modules.system.updater._schedule_policy import (
     error_reason,
     update_summary,
 )
+from heinzel.modules.system.updater._schedule_policy import core_candidates as _core_candidates
 from heinzel.modules.system.updater._schedule_policy import old_enough as _old_enough
 from heinzel.modules.system.updater._schedule_state import StateFiles
 from heinzel.modules.system.updater._schedule_state import locked as _locked
@@ -442,6 +444,9 @@ class Schedule(SchedulePluginNews):
 
         Acceptance is the release train's verdict on the published wheel, uploaded with the release; a release
         without it never installs itself, however old. `hz system update` doesn't ask.
+
+        While the newest release is too new or not accepted, the newest older one between the running hz and it that
+        is both counts: releases a few hours apart would otherwise keep every installation on its version for good.
         """
         source = self._kernel.resolve(ReleaseSource)
         latest = source.latest_version(TIMEOUT)
@@ -450,17 +455,36 @@ class Schedule(SchedulePluginNews):
         if version.is_prerelease or version.is_devrelease or version <= Version(self._version):
             return None, None, None
         index = self._kernel.resolve(PluginReleases) if self._kernel.provides(PluginReleases) else None
-        uploaded = index.release("heinzel", str(version), TIMEOUT) if index is not None else None
-        if not _old_enough(uploaded.uploaded_at if uploaded else None, settings.auto_update_min_age_hours, now):
+        if index is None:
             return None, None, None
-        with log_step(events, ACCEPTANCE_EVENT, operation="auto_update", step="acceptance", version=str(version)) as s:
-            if not source.accepted(str(version), TIMEOUT):
+        held: str | None = None
+        asked = 0
+        for candidate in _core_candidates(index, version, Version(self._version)):
+            if not _old_enough(candidate.uploaded_at, settings.auto_update_min_age_hours, now):
+                continue
+            verdict, commit = self._core_verdict(source, candidate.version)
+            if verdict == "accepted":
+                return candidate.version, commit, None
+            if verdict == "held" and held is None:
+                held = candidate.version
+            asked += 1
+            if asked >= CORE_FALLBACKS:
+                break
+        return None, None, held
+
+    def _core_verdict(self, source: ReleaseSource, version: str) -> tuple[str, str | None]:
+        """Whether hz `version` may install itself ("accepted"), waits for acceptance ("held") or never ("pre-release").
+
+        With "accepted", the commit its tag names for an installation from a tag, else None.
+        """
+        with log_step(events, ACCEPTANCE_EVENT, operation="auto_update", step="acceptance", version=version) as s:
+            if not source.accepted(version, TIMEOUT):
                 s.skip("not accepted")
-                return None, None, str(version)
+                return "held", None
         if not self._from_tag():
-            return str(version), None, None  # from PyPI: its release there is what counts, GitHub isn't asked again
-        facts = source.release_facts(str(version), TIMEOUT)
-        return (None, None, None) if facts.prerelease else (str(version), facts.commit, None)
+            return "accepted", None  # from PyPI: its release there is what counts, GitHub isn't asked again
+        facts = source.release_facts(version, TIMEOUT)
+        return ("pre-release", None) if facts.prerelease else ("accepted", facts.commit)
 
     def _check_plugins(self, settings: Settings, now: datetime) -> PluginNews:
         """Newer plugin releases old enough to install that can move with what they need, dependencies first."""

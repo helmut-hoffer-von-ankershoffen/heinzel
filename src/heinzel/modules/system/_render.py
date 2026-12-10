@@ -222,6 +222,7 @@ def plan_text(plan: "UpdatePlan") -> str:
             "current": f"already newest ({version})",
             "refresh": f"asked again ({version})",
             "kept": f"kept at {version}",
+            "unreadable": f"repository can't be read ({version})",
         }[plugin.action]
         lines.append(f"  {plugin.distribution}: {head}{f'. {plugin.detail}' if plugin.detail else ''}")
     if plan.desktop:

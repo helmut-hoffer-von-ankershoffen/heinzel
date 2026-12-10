@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from packaging.version import Version
 
 from heinzel import Settings
 from heinzel.heads import web
@@ -787,6 +788,66 @@ def test_the_age_of_hz_is_its_last_upload_to_pypi_not_its_github_release(make_ke
     kernel.bind(PluginReleases, Plugins(core_uploaded=START))  # on GitHub a week ago, on PyPI just now
     advance(made, clock, 5 * 60)
     assert made.plan.core is None
+
+
+class Train(Plugins):
+    """hz releases a few hours apart on PyPI, as the release train publishes them: the newest is always too new."""
+
+    def __init__(self, uploads):
+        super().__init__()
+        self.uploads = uploads
+
+    def release(self, name, version, timeout):
+        return PluginRelease(version, self.uploads[version]) if version in self.uploads else None
+
+    def releases(self, name, timeout):
+        found = sorted(self.uploads, key=Version, reverse=True)
+        return [PluginRelease(v, self.uploads[v]) for v in found] if name == "heinzel" else []
+
+
+class Accepting(Releases):
+    def __init__(self, latest, accepted):
+        super().__init__(latest=latest)
+        self.verdicts, self.asked = accepted, []
+
+    def accepted(self, version, timeout):
+        self.asked.append(version)
+        return version in self.verdicts
+
+
+def test_a_newer_release_too_new_never_holds_back_an_older_one_old_enough(make_kernel, tmp_path):
+    # 10 Dec: 0.9.81 was the newest at 09:51 and 21 minutes old, 0.9.80 almost six hours, 0.9.79 ten; 0.9.78 ran.
+    made, clock, _, kernel = updater(make_kernel, tmp_path)
+    uploads = {
+        "9.9.9": START - timedelta(minutes=21),
+        "9.9.8": START - timedelta(hours=5, minutes=56),
+        "9.9.7": START - timedelta(hours=10),
+        "9.9.6": START - timedelta(hours=20),
+        "1.0.0": START - timedelta(days=2),  # the running hz
+        "0.9.0": START - timedelta(days=9),
+    }
+    kernel.bind(PluginReleases, Train(uploads))
+    kernel.bind(ReleaseSource, releases := Accepting("9.9.9", {"9.9.9", "9.9.8", "9.9.7", "9.9.6"}))
+    made.check(clock.now)
+    assert (made.plan.core, made.plan.commit, made.plan.core_held) == ("9.9.7", COMMIT, None)
+    assert releases.asked == ["9.9.7"]  # the too-new ones are never asked for acceptance
+    clock.now = START + timedelta(hours=1)
+    made.check(clock.now)
+    assert made.plan.core == "9.9.8"  # once old enough, the next one moves the plan forward
+
+
+def test_an_older_release_counts_only_when_accepted_and_no_more_than_three_are_asked(make_kernel, tmp_path):
+    made, clock, _, kernel = updater(make_kernel, tmp_path)
+    uploads = {f"9.9.{n}": START - timedelta(hours=10 + n) for n in range(10)}
+    kernel.bind(PluginReleases, Train(uploads))
+    kernel.bind(ReleaseSource, releases := Accepting("9.9.9", {"9.9.7", "9.9.1"}))
+    made.check(clock.now)
+    assert (made.plan.core, made.plan.core_held) == ("9.9.7", None)
+    assert releases.asked == ["9.9.9", "9.9.8", "9.9.7"]
+    kernel.bind(ReleaseSource, releases := Accepting("9.9.9", {"9.9.1"}))
+    made.check(clock.now)
+    assert (made.plan.core, made.plan.core_held) == (None, "9.9.9")  # the newest held one is named
+    assert releases.asked == ["9.9.9", "9.9.8", "9.9.7"]
 
 
 def test_hz_missing_or_yanked_on_pypi_is_never_announced(make_kernel, tmp_path):

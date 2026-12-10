@@ -7,6 +7,7 @@ import inspect
 import json
 import logging
 import threading
+import typing
 from contextlib import contextmanager
 from types import SimpleNamespace
 
@@ -285,6 +286,14 @@ def test_the_plan_in_plain_lines():
         "Desktop app: updated with `hz app install`, quit and reopened because it is open.",
         "Daemon, web server: restarted when something changed or the daemon runs older code.",
     ]
+
+
+def test_the_plan_names_every_plugin_action_and_a_private_repository_never_crashes_the_preview():
+    actions = typing.get_args(PluginPlan.model_fields["action"].annotation)
+    plugins = [PluginPlan(distribution=f"heinzel-{a}", installed="1.0.0", action=a) for a in actions]
+    lines = plan_text(UpdatePlan(current="0.2.0", latest="0.2.0", core="hz 0.2.0", plugins=plugins)).splitlines()
+    assert len(lines) == 2 + len(actions)
+    assert "  heinzel-unreadable: repository can't be read (1.0.0)" in lines
 
 
 # The desktop app: a fake `hz app install`, never the real one.
