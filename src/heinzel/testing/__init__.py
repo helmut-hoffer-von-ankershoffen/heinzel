@@ -240,7 +240,8 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
             item.add_marker(pytest.mark.timeout(scaled(TIMEOUTS[CATEGORIES[_category_index(item)]])))
         elif scale != 1 and (marker.args or "timeout" in marker.kwargs):
             seconds = marker.args[0] if marker.args else marker.kwargs["timeout"]
-            item.add_marker(pytest.mark.timeout(seconds * scale), append=False)  # first marker wins
+            options = {key: value for key, value in marker.kwargs.items() if key != "timeout"}  # method, func_only
+            item.add_marker(pytest.mark.timeout(seconds * scale, **options), append=False)  # first marker wins
 
 
 def _category_index(item: pytest.Item) -> int:
