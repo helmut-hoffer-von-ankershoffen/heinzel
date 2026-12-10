@@ -28,6 +28,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.updater._update_steps",
 ]
 
+import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -88,6 +89,21 @@ from heinzel.modules.system.updater._update_rules import (
 )
 from heinzel.modules.system.updater._update_skip import SKIP
 from heinzel.modules.system.updater._update_steps import Steps, own_rows
+
+logger = logging.getLogger(__name__)
+
+
+def _started(trial: Callable[[str], bool], target: str) -> bool:
+    """Whether the trial start of `target` answered; a trial that breaks proves no start.
+
+    It must never raise: the update is put back either way, so its daemon mutation completes and never stays pending
+    under the still running web server (live on 0.9.78, the daemon stayed fenced for hours).
+    """
+    try:
+        return trial(target)
+    except (HeinzelError, OSError):
+        logger.warning("The trial start of hz %s failed; the update is put back.", target, exc_info=True)
+        return False
 
 
 class UpdateService(UpdateChannels):
@@ -221,7 +237,7 @@ class UpdateService(UpdateChannels):
                         )
                 except (HeinzelError, OSError) as exc:
                     return self._put_back(snapshot, (scope, plan), before, current, f"{exc}", refused=False)
-                if not trial(target):
+                if not _started(trial, target):
                     return self._put_back(snapshot, (scope, plan), before, current, None, refused=target)
                 result = UpdateResult(
                     before=current,
