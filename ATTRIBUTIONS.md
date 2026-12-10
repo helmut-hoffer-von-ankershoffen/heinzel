@@ -47,7 +47,7 @@ Installed with `hz`: the runtime dependencies of the core and of every first-par
 | [more-itertools](#more-itertools-1121) | 11.2.1 | MIT |
 | [opentelemetry-api](#opentelemetry-api-1452) | 1.45.2 | Apache-2.0 |
 | [packaging](#packaging-263) | 26.3 | Apache-2.0 OR BSD-2-Clause |
-| [platformdirs](#platformdirs-4148) | 4.14.8 | MIT |
+| [platformdirs](#platformdirs-4149) | 4.14.9 | MIT |
 | [pluggy](#pluggy-170) | 1.7.0 | MIT |
 | [psutil](#psutil-722) | 7.2.2 | BSD-3-Clause |
 | [pycparser](#pycparser-312) | 3.12 | BSD-3-Clause |
@@ -70,14 +70,14 @@ Installed with `hz`: the runtime dependencies of the core and of every first-par
 | [six](#six-1170) | 1.17.0 | MIT |
 | [sse-starlette](#sse-starlette-350) | 3.5.0 | BSD-3-Clause |
 | [starlette](#starlette-190) | 1.9.0 | BSD-3-Clause |
-| [tomlkit](#tomlkit-0152) | 0.15.2 | MIT |
+| [tomlkit](#tomlkit-0153) | 0.15.3 | MIT |
 | [truststore](#truststore-0105) | 0.10.5 | MIT |
-| [typer](#typer-0292) | 0.29.2 | MIT |
+| [typer](#typer-0293) | 0.29.3 | MIT |
 | [typing-extensions](#typing-extensions-4160) | 4.16.0 | PSF-2.0 |
 | [typing-inspection](#typing-inspection-044) | 0.4.4 | MIT |
 | [tzdata](#tzdata-20265) | 2026.5 | Apache-2.0 |
 | [uv](#uv-0137) | 0.13.7 | MIT OR Apache-2.0 |
-| [uvicorn](#uvicorn-0540) | 0.54.0 | BSD-3-Clause |
+| [uvicorn](#uvicorn-0550) | 0.55.0 | BSD-3-Clause |
 | [wsproto](#wsproto-132) | 1.3.2 | MIT |
 
 ### annotated-doc 0.0.5
@@ -1699,7 +1699,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 </details>
 
-### platformdirs 4.14.8
+### platformdirs 4.14.9
 
 - License: MIT
 - Homepage: <https://github.com/tox-dev/platformdirs>
@@ -2716,7 +2716,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 </details>
 
-### tomlkit 0.15.2
+### tomlkit 0.15.3
 
 - License: MIT
 - Homepage: <https://github.com/python-poetry/tomlkit>
@@ -2783,7 +2783,7 @@ THE SOFTWARE.
 
 </details>
 
-### typer 0.29.2
+### typer 0.29.3
 
 - License: MIT
 - Homepage: <https://github.com/fastapi/typer>
@@ -3622,7 +3622,7 @@ SOFTWARE.
 
 </details>
 
-### uvicorn 0.54.0
+### uvicorn 0.55.0
 
 - License: BSD-3-Clause
 - Homepage: <https://github.com/Kludex/uvicorn>
