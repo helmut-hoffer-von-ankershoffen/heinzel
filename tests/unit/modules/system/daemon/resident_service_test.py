@@ -255,3 +255,40 @@ def test_resume_job_is_consumed_by_the_next_loop(service, clock, tmp_path):
     assert not (service.state_dir / "resume-requests.json").exists()
     with pytest.raises(HeinzelError, match="No job"):
         service.resume_job("example:nothing")
+
+
+def test_a_quarantined_resident_task_never_stops_the_supervisor(make_kernel, settings, tmp_path, jobs, clock):
+    """The notebook's daemon stopped 17 minutes after org:calendar-reminders was quarantined: not by the quarantine."""
+    managed: list[list[str]] = []
+    service = DaemonService(
+        make_kernel(example=jobs),
+        settings,
+        DaemonSettings(unit_dir=tmp_path / "units", max_children=3),
+        platform="darwin",
+        clock=clock,
+        zone=BERLIN,
+        which=lambda name: f"/bin/{name}",
+        runner=lambda command: managed.append(list(command)) or pytest.fail(f"no manager command: {command}"),
+        quiescence_probe=lambda command: pytest.fail(str(command)),
+    )
+    started: list[str] = []
+
+    def spawner(task, _slot):
+        started.append(task)
+        child = Child(300 + len(started))
+        child.code = 1 if task == "example:keeper" else 0  # keeper exits with 1 at once, like the notebook's reminders
+        return child
+
+    def sleep(_seconds):
+        clock.now += timedelta(minutes=10)  # past every backoff
+
+    loops = 60
+    report = service.serve(foreground=True, spawner=spawner, sleep=sleep, loops=loops, drain_seconds=0)
+    assert report.loops == loops
+    state = json.loads((service.state_dir / "scheduler.json").read_text())
+    assert state["tasks"]["example:keeper"]["quarantined"]
+    keeper_runs = started.count("example:keeper")
+    quarantined_at = len(started) - started[::-1].index("example:keeper")
+    assert started[quarantined_at:].count("example:often") > 0  # the other tasks keep running afterwards
+    assert keeper_runs == 5  # quarantined after its fifth failure, then never started again
+    assert managed == []  # nothing asked launchd to unload or stop it

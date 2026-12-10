@@ -59,6 +59,9 @@ class LifecycleRepair:
     checks: tuple[tuple[str, Callable[[], RepairFinding | None]], ...]
     needs: Mapping[str, tuple[str, ...]] = field(default_factory=dict[str, tuple[str, ...]])
     """For a check, the earlier checks that must end healthy or fixed first; else it is `blocked-by` them."""
+    watch: Callable[[], list[str]] | None = None
+    """What the background watcher looks at every few minutes (`hz system doctor heal`): the problems, in plain words,
+    that warrant the automatic repairs; empty when the background services are healthy. None: nothing to watch."""
 
 
 # The kernel path stays the home of every class and function (pickles, resident processes).

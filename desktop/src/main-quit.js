@@ -15,6 +15,7 @@ export function registerQuitHandler() {
     ctx.stopping = true;
     ctx.permissions?.revoke();
     ctx.browserBridge.stop();
+    ctx.selfHeal?.stop();
     ctx.mediaPlayer.closeAll();
     ctx.miniBrowser.closeAll();
     ctx.workspaceAudio?.revoke();

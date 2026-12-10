@@ -1,9 +1,12 @@
 """The trial start of an announced update runs a real server process: an integration test (ADR 0116)."""
 
+import errno
 import json
+import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -79,6 +82,42 @@ def test_a_trial_start_that_answers_another_version_fails(tmp_path):
         announced.trial_start("1.0.0", timeout=scaled(30), command=[sys.executable, "-I", "-S", str(script), str(seen)])
         is False
     )
+
+
+def test_a_trial_start_whose_throwaway_folders_resist_deletion_still_answers(tmp_path, monkeypatch):
+    """Live on 0.9.78: deleting the scratch raised ENOTEMPTY and the update's mutation stayed pending for hours."""
+    config = tmp_path / "config"
+    config.mkdir()
+    (config / "hz.toml").write_text("[hz]\n")
+    monkeypatch.setenv("HZ_CONFIG_HOME", str(config))
+    real = shutil.rmtree
+    resisted: list[str] = []
+
+    def remove_directory(path):  # a file the trial's server still wrote appears while its folder is removed
+        raise OSError(errno.ENOTEMPTY, "Directory not empty", path)
+
+    def rmtree(path, *args, onexc=None, **kwargs):
+        if Path(path).name.startswith("hz-trial-") and onexc is not None:
+            resisted.append(str(path))
+            try:  # as shutil does: the handler runs while the error is being handled, and may re-raise it
+                remove_directory(path)
+            except OSError as exc:
+                onexc(remove_directory, path, exc)
+            return
+        real(path, *args, onexc=onexc, **kwargs)
+
+    monkeypatch.setattr(tempfile._shutil, "rmtree", rmtree)
+    seen, script = tmp_path / "seen.json", tmp_path / "trial.py"
+    script.write_text(TRIAL_SERVER)
+
+    answered = announced.trial_start(
+        "9.9.9", timeout=scaled(30), command=[sys.executable, "-I", "-S", str(script), str(seen)]
+    )
+
+    assert answered is True
+    assert resisted  # the deletion did fail, and the verdict stands
+    monkeypatch.undo()
+    real(resisted[0], ignore_errors=True)
 
 
 @pytest.mark.timeout(40)

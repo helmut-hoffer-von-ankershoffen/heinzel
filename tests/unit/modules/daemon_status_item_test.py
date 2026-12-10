@@ -87,7 +87,8 @@ def test_uninstall_is_an_operation_too():
 )
 def test_problems_are_bad_and_offer_the_logs(fields, text):
     item = status_item(daemon(**fields), NOW)
-    assert (item.text, item.tone, labels(item)) == (text, "bad", ["Logs", "Pause", "Uninstall"])
+    restart = ["Restart background service"] if fields == {"loaded": False} else []  # it loads one launchd lost
+    assert (item.text, item.tone, labels(item)) == (text, "bad", [*restart, "Logs", "Pause", "Uninstall"])
 
 
 def test_failing_jobs_are_listed():
@@ -135,9 +136,8 @@ def test_a_tick_from_an_older_hz_warns_and_offers_a_restart():
         "warn",
         ["Restart background service", "Logs", "Pause", "Uninstall"],
     )  # fmt: skip
-    assert f"The background service still runs hz 0.0.1; restart it to use {__version__}." in [
-        line.text for line in item.detail
-    ]
+    assert f"Runs hz 0.0.1; hz {__version__} is installed" in [line.text for line in item.detail]
+    assert not any("restart it" in line.text for line in item.detail)  # a fact, never an instruction
     restart = item.actions[0].effect
     assert isinstance(restart, RunOperation)
     assert restart.operation == "restart"

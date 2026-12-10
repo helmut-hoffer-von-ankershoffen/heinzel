@@ -1,7 +1,7 @@
 // The calendar pane's content and its state, shared by the footer's calendar item and the Mac menu bar panel, so
 // both read the same agenda query and draw the same Now, Next and Then. Only where it sits differs.
 
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { MeetingCards } from "@/calendar/MeetingCards";
 import { zoneTime } from "@/lib/zoneTime";
 import { useAgenda } from "./agenda";
@@ -10,6 +10,8 @@ import { type AgendaData, type GlyphModel, glyphModel } from "./calendarModel";
 import { SignInProblem } from "./SignInProblem";
 
 type Meeting = AgendaData["current"] & object;
+/** A meeting with its place line from hz's formatter. */
+type Placed = Meeting & SummaryEvent;
 
 export type CalendarPaneState = {
   agenda: ReturnType<typeof useAgenda>;
@@ -32,12 +34,19 @@ export function useCalendarPane(now: number): CalendarPaneState {
     if (boundary.length) void agenda.refetch();
   }, [agenda.refetch, boundary.length]);
   const model = glyphModel({ agenda: agenda.data, failed: agenda.isError, pending: agenda.isPending, now });
-  const events = [agenda.data?.current, agenda.data?.next].filter((e): e is Meeting => Boolean(e));
+  // Each meeting with its place line, built once per read so a render keeps the same objects.
+  const placed = useMemo(() => {
+    const data = agenda.data;
+    const placeOf = (event: Meeting | null | undefined, where: string | null | undefined): Placed | null =>
+      event ? { ...event, where } : null;
+    return { current: placeOf(data?.current, data?.current_where), next: placeOf(data?.next, data?.next_where) };
+  }, [agenda.data]);
+  const events = [placed.current, placed.next].filter((e): e is Placed => Boolean(e));
   const active =
     events
       .filter((e) => Date.parse(e.start) <= now && now < Date.parse(e.end))
       .sort((a, b) => Date.parse(b.start) - Date.parse(a.start))[0] ?? null;
-  const next = agenda.data?.next;
+  const next = placed.next;
   const upcoming = next && Date.parse(next.start) > now ? next : null;
   const full = !agenda.isPending && !agenda.isError && !agenda.data?.problem;
   return { agenda, model, active, upcoming, zone: agenda.data?.timezone, full };

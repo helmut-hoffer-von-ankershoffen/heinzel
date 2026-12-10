@@ -512,7 +512,10 @@ def test_injected_parameters_come_first(make_kernel):
 # Makefiles: every target is documented in `make help` and phony; Markdown names only targets that exist.
 
 MAKEFILES = {REPO / "Makefile": REPO, TEMPLATE / "Makefile": TEMPLATE}
-TARGET = re.compile(r"^([a-zA-Z0-9_-]+):(?!=)(.*)$", re.MULTILINE)
+# A target-specific variable (`target: export VAR := value`) adds no target: its rule line carries the help.
+TARGET = re.compile(
+    r"^([a-zA-Z0-9_-]+):(?!=)(?!\s*(?:export\s+|override\s+)?[A-Za-z_]\w*\s*[:+?]?=)(.*)$", re.MULTILINE
+)
 MAKE_IN_MARKDOWN = re.compile(r"`make ([a-z][a-z0-9-]*)")
 HISTORY = ("docs/adr/", "docs/research/", "CHANGELOG.md")  # records of their time, not instructions
 
@@ -526,7 +529,7 @@ def makefile_problems(text: str) -> list[str]:
 
 
 def test_finds_makefile_problems():
-    text = ".PHONY: a b\na: ## A\n\techo\nb:\n\techo\nc: ## C\n\techo\nX := 1\n"
+    text = ".PHONY: a b\na: export V := 1\na: ## A\n\techo\nb:\n\techo\nc: ## C\n\techo\nX := 1\n"
     assert makefile_problems(text) == ["b: no ## help", "c: not .PHONY"]
 
 

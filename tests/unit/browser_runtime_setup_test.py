@@ -78,7 +78,8 @@ def test_ci_browser_dependencies_use_the_verified_primary_archive_before_install
     assert archive["run"] == verified["run"]
     assert "continue-on-error" not in archive
     assert steps.index(archive) < steps.index(install)
-    assert workflow["jobs"]["e2e"]["timeout-minutes"] == 15
+    # Linux 15, macOS 18 (ci_macos_budget_test)
+    assert workflow["jobs"]["e2e"]["timeout-minutes"] == "${{ contains(matrix.os, 'macos') && 18 || 15 }}"
 
 
 def test_candidate_ubuntu_browser_lanes_use_the_docs_verified_mirror():
@@ -104,7 +105,8 @@ def test_candidate_ubuntu_browser_lanes_use_the_docs_verified_mirror():
     )
     assert "continue-on-error" not in alternate
     assert steps.index(primary) < steps.index(alternate) < steps.index(installer)
-    assert workflow["jobs"]["e2e"]["timeout-minutes"] == 15
+    # Linux 15, macOS 18 (ci_macos_budget_test)
+    assert workflow["jobs"]["e2e"]["timeout-minutes"] == "${{ contains(matrix.os, 'macos') && 18 || 15 }}"
 
 
 def test_docs_browser_dependencies_use_primary_archive_without_changing_signed_package_sources(tmp_path):

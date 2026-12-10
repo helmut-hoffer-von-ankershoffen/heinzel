@@ -16,7 +16,6 @@ import {
   type MeetingCards as Cards,
   cardLabel,
   eventLink,
-  groupGuests,
   guestLine,
   httpsOnly,
   joinText,
@@ -40,36 +39,21 @@ export function MeetingProvider({ children }: { children: ReactNode }) {
 
 export const useMeetingContext = () => useContext(MeetingContext);
 
-export function MeetingCards(props: { variant: Variant; selected?: CardEvent | null; onSelectBack?: () => void }) {
+export function MeetingCards(props: Readonly<{ variant: Variant }>) {
   const shared = useContext(MeetingContext);
   return shared ? <Cards_ {...props} state={shared} /> : <OwnCards {...props} />;
 }
 
-function OwnCards(props: { variant: Variant; selected?: CardEvent | null; onSelectBack?: () => void }) {
+function OwnCards(props: Readonly<{ variant: Variant }>) {
   return <Cards_ {...props} state={useMeetingState()} />;
 }
 
-const bare = (): Cards =>
-  // biome-ignore lint/suspicious/noThenProperty: `then` is the answer's own field
-  ({ v: 1, now: new Date().toISOString(), first: null, then: null }); // NOSONAR: `then` is the answer's own field
-
 const TONE = { ink: "text-foreground", warn: "text-warn" } as const;
 
-function Cards_({
-  variant,
-  selected,
-  onSelectBack,
-  state,
-}: {
-  variant: Variant;
-  selected?: CardEvent | null;
-  onSelectBack?: () => void;
-  state: MeetingState;
-}) {
+function Cards_({ variant, state }: { variant: Variant; state: MeetingState }) {
   const { query, now, offline } = state;
-  // A meeting picked from the week can be shown without the answer; nothing else about it needs the server.
-  const cards = state.cards ?? (selected ? bare() : undefined);
-  if (query.isPending && !selected) return <p className="text-sm text-muted-foreground">{t("calendar.loading")}</p>;
+  const cards = state.cards;
+  if (query.isPending) return <p className="text-sm text-muted-foreground">{t("calendar.loading")}</p>;
   // Never "Loading" for good: a failed or late answer says why, and the next refresh tries again.
   if (!cards) return <p className="text-sm">{query.error?.message || t("calendar.unavailable")}</p>;
   if (cards.problem)
@@ -89,28 +73,18 @@ function Cards_({
         )}
       </section>
     );
-  const chosen: MeetingCard | null = selected
-    ? { kind: "next", event: selected, guests: groupGuests(selected), can: [] }
-    : cards.first;
+  const chosen = cards.first;
   const full = variant === "window" || variant === "sidebar";
   return (
     <div className="space-y-3" data-variant={variant} data-offline={offline || undefined}>
       {chosen ? (
-        <FirstCard
-          card={chosen}
-          cards={cards}
-          now={now}
-          variant={variant}
-          state={state}
-          picked={Boolean(selected)}
-          onBack={onSelectBack}
-        />
+        <FirstCard card={chosen} cards={cards} now={now} variant={variant} state={state} />
       ) : (
         <Block label={{ text: t("calendar.card.nextBare"), tone: "ink" }}>
           <p className="text-[17px] text-foreground">{t("calendar.card.nothing")}</p>
         </Block>
       )}
-      {!selected && cards.then && (
+      {cards.then && (
         <ThenCard card={cards.then} first={cards.first} cards={cards} now={now} variant={variant} full={full} />
       )}
     </div>
@@ -165,43 +139,27 @@ function FirstCard({
   now,
   variant,
   state,
-  picked,
-  onBack,
 }: {
   card: MeetingCard;
   cards: Cards;
   now: number;
   variant: Variant;
   state: MeetingState;
-  picked: boolean;
-  onBack?: () => void;
 }) {
   const { event } = card;
-  const label: Label = picked
-    ? {
-        text: t("calendar.card.selected", {
-          when: `${dateLabel(dayKey(event.start, zoneOf(cards)))} ${clock(event.start, zoneOf(cards))}`,
-        }),
-        tone: "ink",
-      }
-    : cardLabel(card, now, cards);
+  const label: Label = cardLabel(card, now, cards);
   const compact = variant === "compact" || variant === "tile";
   const { acts, offline } = state;
   const join = conferenceLink(event.conference_url);
   const link = eventLink(card, cards);
   const title = event.title || t("calendar.noTitle");
-  const running = card.kind === "now" && !picked;
-  const ended = card.kind === "ended" && !picked;
+  const running = card.kind === "now";
+  const ended = card.kind === "ended";
   const may = (act: "late" | "extend" | "ended" | "gonext" | "decline") =>
-    !compact && !picked && !offline && acts.canAct && card.can.includes(act);
+    !compact && !offline && acts.canAct && card.can.includes(act);
   const back = cards.then?.relation === "back_to_back" && running;
   return (
     <Block label={label}>
-      {picked && onBack && (
-        <Button type="button" variant="ghost" size="sm" onClick={onBack} className="-ml-2 pointer-coarse:min-h-11">
-          {t("calendar.card.backToNow")}
-        </Button>
-      )}
       <div className="flex items-start gap-1.5">
         <h3 className={cn("min-w-0 flex-1 font-semibold break-words", running ? "text-[20px]" : "text-[17px]")}>
           {title}

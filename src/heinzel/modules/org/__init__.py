@@ -7,12 +7,16 @@ for `ProfileService` by type to learn who is acting.
 
 __lazy_modules__ = [
     "heinzel.modules.org._attention_service",
+    "heinzel.modules.org._extend_followup",
     "heinzel.modules.org._reminder_service",
     "heinzel.modules.org._reminder_worker",
 ]
 
-from collections.abc import Mapping
+import hashlib
+import logging
+from collections.abc import Callable, Mapping
 from datetime import date, datetime, time, timedelta
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError
@@ -24,8 +28,10 @@ from heinzel import (
     Calendar,
     CalendarHeinzel,
     Check,
+    Config,
     ConfigEditor,
     Event,
+    EventChange,
     HeinzelError,
     JobInactive,
     Kernel,
@@ -67,7 +73,9 @@ from heinzel.modules.org._contract_check import (
     contract_status,
     render_contract,
 )
+from heinzel.modules.org._extend_followup import WAIT, Extension, carry_out, in_background, plan, selves
 from heinzel.modules.org._meetings import MeetingCards, read_meetings
+from heinzel.modules.org._meetings_cache import Loaders, MeetingsCache
 from heinzel.modules.org._models import ROLES, OrgSettings, Profile
 from heinzel.modules.org._profile import ProfileService, ask_profile
 from heinzel.modules.org._reminder_maintenance import CalendarMaintenance
@@ -87,6 +95,7 @@ from heinzel.modules.org._reminder_worker import WorkerReads
 from heinzel.modules.org._reminder_worker import run as run_reminders
 from heinzel.modules.org._selection import CalendarChoice
 from heinzel.modules.org._sync import SyncItem, SyncReport, SyncService, render_sync
+from heinzel.modules.org.countdown import MeetingSettings
 from heinzel.services.core._attention import (
     AttentionAnswer,
     AttentionRead,
@@ -94,6 +103,8 @@ from heinzel.services.core._attention import (
     Speaker,
     speaker_of,
 )
+from heinzel.services.core._logging import get_logger, log_event
+from heinzel.services.session._self_chat import bounded
 
 
 def render_agenda(agenda: Agenda) -> RenderableType:
@@ -116,6 +127,7 @@ module.service(ProfileService, ProfileService.from_config)
 module.service(CalendarMaintenance)
 module.service(CalendarChoice)
 module.service(SyncService)
+module.service(MeetingsCache)
 
 CalendarOffset = Annotated[int, Field(ge=-52, le=52, description="Weeks before or after this week.")]
 CALENDAR_QUERY_LIMIT = 32_768
@@ -224,9 +236,12 @@ def calendar_reminders_status(notifications: Notifications, kernel: Kernel) -> C
     optional=True,
     health_feature="attention_countdown",
 )
-def attention_events(calendar: Calendar, view: CapabilityView, choice: CalendarChoice) -> CalendarEvents:
+def attention_events(
+    calendar: Calendar, view: CapabilityView, settings: OrgSettings, choice: CalendarChoice
+) -> CalendarEvents:
     """The events of your selected calendars around now, for the meeting countdown."""
-    return read_events(calendar, view, choice)
+    # The zone set in your profile, else this computer's: its city places a room on a day without a working location.
+    return read_events(calendar, view, choice, getattr(local_now(settings.timezone).tzinfo, "key", None))
 
 
 MAIL_WRITE = Requirement.parse("mail:write")
@@ -272,7 +287,92 @@ def _answer(kernel: Kernel, view: CapabilityView, body: str, via: Via) -> Attent
         sent = kernel.call(attention_send, to=draft.address, subject=draft.subject, text=draft.text)
         return bool(sent)
 
-    return serve_act(lambda: kernel.call(attention_events), body, _writes(view), deliver, _speaker(kernel), via)
+    extended = _follow_up(kernel, view)
+    return serve_act(
+        lambda: kernel.call(attention_events), body, _writes(view), deliver, _speaker(kernel), via, extended
+    )
+
+
+_MEETING_EVENTS = get_logger("heinzel.org.countdown")
+
+
+def _meeting_settings() -> tuple[MeetingSettings, str | None]:
+    """The `[org.countdown]` switches and the person's work email, read afresh from their own files (ADR 0185).
+
+    A project's hz.toml can't switch either on. Off when unreadable.
+    """
+    try:
+        config = Config.load(Path.home())
+        return config.settings(MeetingSettings, "org.countdown"), config.settings(OrgSettings, "org").email
+    except (HeinzelError, OSError, ValueError):
+        return MeetingSettings(), None
+
+
+def _follow_up(kernel: Kernel, view: CapabilityView) -> Callable[[Extension], None]:
+    """What an extend also does for others, started in the background; returns at once (ADR 0185)."""
+
+    def run(extension: Extension) -> None:
+        try:
+            settings, email = _meeting_settings()
+            if not (settings.extend_notify_slack or settings.extend_updates_calendar):
+                return
+            work = plan(
+                extension,
+                notify=settings.extend_notify_slack,
+                move=settings.extend_updates_calendar,
+                me=selves(extension.events, email),
+            )
+            carry_out(work, _sender(kernel) if work.notice else None, _updater(kernel, view), _teller(kernel))
+        except Exception:  # noqa: BLE001 - a follow-up never fails the extend, and it runs where nobody waits for it
+            log_event(_MEETING_EVENTS, "org.countdown.extend.failed", level=logging.ERROR, exc_info=True)
+
+    def start(extension: Extension) -> None:
+        in_background(lambda: run(extension))
+
+    return start
+
+
+def _sender(kernel: Kernel) -> Callable[[str, str], bool | None] | None:
+    """Send one line to a person through the bound chat adapter's `message_person`; None when it has none."""
+    channel = kernel.self_chat()
+    if channel is None or not channel.people:
+        return None
+
+    def send(to: str, text: str) -> bool | None:
+        return None if channel.message_person(to, text, wait=WAIT) is None else True
+
+    return send
+
+
+def _updater(kernel: Kernel, view: CapabilityView) -> Callable[[str, EventChange], object] | None:
+    """Change one occurrence through the bound calendar's `update_event`, waited for at most `WAIT` seconds."""
+    if view.serves(CALENDAR_WRITE)[1] is not None:
+        return None
+
+    def update(event: str, change: EventChange) -> object:
+        return bounded(
+            lambda: kernel.call(attention_move, event=event, start=change.start, end=change.end), WAIT, "calendar"
+        )
+
+    return update
+
+
+def _teller(kernel: Kernel) -> Callable[[str, str], None]:
+    """Show a failed follow-up as a calendar notice."""
+
+    def tell(title: str, line: str) -> None:
+        if not kernel.provides(Notifications):
+            return
+        kernel.resolve(Notifications).emit(
+            NoticeKind.CALENDAR,
+            title,
+            line,
+            route="/",
+            command="hz system config list",
+            key=f"meetings-extend:{hashlib.sha256(f'{title}{line}'.encode()).hexdigest()[:16]}",
+        )
+
+    return tell
 
 
 # The web app does what the native apps do (owner decision of 2026-12-06, ADR 0181): the same actions for a signed-in
@@ -304,6 +404,22 @@ def attention_send(mail: Mail, to: str, subject: str, text: str) -> str:
     """Send the approved countdown message to the meeting's organiser; the sent message's id."""
     drafted = mail.create_draft(MailDraft(to=[to], subject=subject, text=text))
     return mail.send_draft(drafted.id, drafted.content.message.id).id
+
+
+# What an extend does to the calendar when `org.countdown.extend_updates_calendar` is on (ADR 0185): only the follow-up
+# of a countdown extend calls it, for an occurrence the person organizes; no head or agent reaches it.
+@module.operation(
+    name="attention-move",
+    read_only=False,
+    private=True,
+    heads=set(),
+    agents="never",
+    requires=["calendar:write"],
+    health_feature="attention_countdown",
+)
+def attention_move(calendar: Calendar, event: str, start: datetime | None = None, end: datetime | None = None) -> Event:
+    """Move one occurrence of a meeting you organize; its guests get the calendar's usual update."""
+    return calendar.update_event(event, EventChange(start=start, end=end))
 
 
 @module.operation(
@@ -395,20 +511,36 @@ def _editable(week: CalendarWeek, view: CapabilityView) -> CalendarWeek:
 # and Today): the finished decision, so no client works out "late" or "back to back" itself. The countdown is asked
 # only while its feature is on; without it no card is late and none offers an action.
 @module.operation(private=True, heads={"web"}, requires=["calendar:read"], optional=True)
-def meetings(
-    calendar: Calendar, view: CapabilityView, settings: OrgSettings, choice: CalendarChoice, kernel: Kernel
+def meetings(  # noqa: PLR0913, PLR0917 - the injected lets
+    calendar: Calendar,
+    view: CapabilityView,
+    settings: OrgSettings,
+    choice: CalendarChoice,
+    kernel: Kernel,
+    cache: MeetingsCache,
 ) -> MeetingCards:
     """Show the meeting cards: what runs now or comes next, what follows, and what may be done."""
     now = local_now(settings.timezone)
-    found = read_agenda(calendar, view, now, choice)
-    week = None if found.problem is not None else read_week(calendar, view, now, 0, None, choice)
+    counting = countdown_enabled()
+    adapter = view.serves(CALENDAR)[0]
+    key = (settings.timezone, adapter, tuple(choice.excluded(adapter)) if adapter else (), counting)
+    loaders = Loaders(
+        agenda=lambda: read_agenda(calendar, view, local_now(settings.timezone), choice),
+        week=lambda: read_week(calendar, view, local_now(settings.timezone), 0, None, choice),
+        events=(lambda: read_events(calendar, view, choice)) if counting else None,
+        speaker=lambda: _speaker(kernel),
+    )
+    reads = cache.reads(key, loaders)
     item = None
-    if countdown_enabled():
+    if counting and reads.events is not None:
+        events = reads.events
         try:
-            item = kernel.call(attention).object
+            item = serve_read(lambda: events, _writes(view), reads.speaker).object
         except HeinzelError:
             item = None
-    return read_meetings(found, week if week is not None and week.problem is None else None, item, now, settings.email)
+    found = reads.agenda
+    week = reads.week if found.problem is None and reads.week is not None and reads.week.problem is None else None
+    return read_meetings(found, week, item, now, settings.email)
 
 
 @module.operation(

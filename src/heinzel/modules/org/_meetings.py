@@ -15,7 +15,7 @@ from pydantic import AwareDatetime, BaseModel, Field
 from heinzel import Event, Invitee
 from heinzel.kernel import clean_text
 from heinzel.modules.org._agenda import LOOKAHEAD_DAYS, Agenda, CalendarWeek
-from heinzel.services.core._attention import Act, Object
+from heinzel.services.core._attention import COUNTED_KINDS, Act, Object, is_meeting
 
 LATE_WINDOW = timedelta(minutes=15)
 """A meeting that started less than this long ago, with its join still offered, is one the person is late for."""
@@ -25,7 +25,6 @@ BACK_TO_BACK = timedelta(seconds=60)
 """A meeting starting this soon after another ends, or sooner, follows it directly."""
 OFFERED: tuple[Act, ...] = ("join", "late", "decline", "extend", "ended", "gonext")
 """The countdown's actions a card passes on; `mute` and `skip` belong to the countdown window alone."""
-_DECLINED = {"cancelled", "canceled"}
 _ANSWERS = ("accepted", "tentative", "pending", "declined")
 _YOU = "You"
 
@@ -153,21 +152,9 @@ def guest_groups(event: Event, owner_email: str | None) -> GuestGroups:
     return GuestGroups(**groups, you=0 if you else None)
 
 
-_MEETING_KINDS = frozenset({"default", "from_gmail"})
-"""Only these kinds are meetings; focus time, out of office, working location, tasks and birthdays are not."""
-
-
 def _plain(events: Iterable[Event]) -> list[Event]:
-    """Meetings that count: not all-day, cancelled or declined, with a real span."""
-    return [
-        e
-        for e in events
-        if not e.all_day
-        and e.kind in _MEETING_KINDS
-        and e.status.casefold() not in _DECLINED
-        and e.response != "declined"
-        and e.start.astimezone(UTC) < e.end.astimezone(UTC)
-    ]
+    """Meetings that count, by the countdown's rule (`is_meeting`)."""
+    return [e for e in events if is_meeting(e)]
 
 
 def _pool(agenda: Agenda, week: CalendarWeek | None) -> list[Event]:
@@ -276,7 +263,7 @@ def read_meetings(
     pool = _pool(agenda, week)
     cutoff = datetime.combine(now.date() + timedelta(days=LOOKAHEAD_DAYS), time(), tzinfo=now.tzinfo).astimezone(UTC)
     first: MeetingCard | None
-    current, coming = (e if e is not None and e.kind in _MEETING_KINDS else None for e in (agenda.current, agenda.next))
+    current, coming = (e if e is not None and e.kind in COUNTED_KINDS else None for e in (agenda.current, agenda.next))
     if current is not None:
         card = _card("now", current, owner_email, attention)
         first = card.model_copy(update={"late": _is_late(current, now, card.can)})

@@ -31,6 +31,10 @@ class Daemon(LifecycleRepair):
         self.disabled, self.is_loaded, self.recovers = disabled, loaded, recovers
         self.busy, self.paused_now = False, False
         self.ran: list[str] = []
+        self.states: dict[str, dict[str, str | int]] = {}
+
+    def _read_state(self, name: str) -> dict[str, str | int]:
+        return self.states.get(name, {})
 
     @property
     def paused(self) -> bool:
@@ -162,10 +166,11 @@ def test_a_daemon_not_loaded_is_restarted(tmp_path):
     assert daemon.load_finding() is None
 
 
-def test_a_paused_or_absent_daemon_is_left_alone(tmp_path):
+def test_a_paused_daemon_is_loaded_and_an_absent_one_left_alone(tmp_path):
     daemon = Daemon(tmp_path, loaded=False)
     daemon.paused_now = True
-    assert daemon.load_finding() is None
-    daemon.paused_now = False
+    finding = daemon.load_finding()
+    assert finding is not None
+    assert finding.automatic
     (daemon.state_dir / "install.json").unlink()
     assert daemon.load_finding() is None

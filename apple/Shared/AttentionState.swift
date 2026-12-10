@@ -20,8 +20,16 @@ struct AttentionObject: Codable, Equatable, Sendable {
 
     struct Next: Codable, Equatable, Sendable {
         let title: String
+        /// The location in full, as the calendar has it: the tooltip and the accessibility label.
         var place: String? = nil
+        /// Where it is as one short line, from hz's one formatter (`where`); nil from an hz before .79.
+        var placeLine: String? = nil
         var join: String? = nil
+
+        enum CodingKeys: String, CodingKey { case title, place, placeLine = "where", join }
+
+        /// The line under the title: hz's short line; from an older hz its full place, or "Video call" for a link.
+        var shownPlace: String? { placeLine ?? place ?? (joinURL != nil ? "Video call" : nil) }
 
         /// Only a plain https address is ever offered as a link to join.
         var joinURL: URL? {
@@ -85,12 +93,25 @@ struct AttentionRunning: Codable, Equatable, Sendable {
     let title: String
     let start: Int
     let end: Int
+    /// Where it is as one short line, from hz's one formatter; nil when unknown and from an hz before .79.
+    var placeLine: String? = nil
+
+    enum CodingKeys: String, CodingKey { case title, start, end, placeLine = "where" }
 
     /// "1 h 12" or "38 min" (minutes round up), then "9:59" in the last ten minutes; nil once it has ended.
     func timeLeft(at now: Date) -> String? {
         let seconds = end - Int(now.timeIntervalSince1970.rounded(.down))
         guard seconds > 0 else { return nil }
         if seconds < 600 { return "\(seconds / 60):" + String(format: "%02d", seconds % 60) }
+        let minutes = (seconds + 59) / 60
+        if minutes < 60 { return "\(minutes) min" }
+        return "\(minutes / 60) h " + String(format: "%02d", minutes % 60)
+    }
+
+    /// Until it starts: "4 min" or "1 h 05" (minutes round up); nil once it has begun.
+    func timeUntil(at now: Date) -> String? {
+        let seconds = start - Int(now.timeIntervalSince1970.rounded(.down))
+        guard seconds > 0 else { return nil }
         let minutes = (seconds + 59) / 60
         if minutes < 60 { return "\(minutes) min" }
         return "\(minutes / 60) h " + String(format: "%02d", minutes % 60)
@@ -102,6 +123,8 @@ struct AttentionResponse: Codable, Equatable, Sendable {
     var object: AttentionObject? = nil
     /// The meeting running now; nil between meetings and from an hz that doesn't send it.
     var running: AttentionRunning? = nil
+    /// The meeting that starts next within hz's read window; nil if none does and from an hz that doesn't send it.
+    var coming: AttentionRunning? = nil
     var draft: AttentionDraft? = nil
     /// Answers to `approve`: true only once the adapter confirmed the message or the decline.
     var sent: Bool? = nil
@@ -154,6 +177,10 @@ struct AttentionPresentation: Equatable, Sendable {
     /// `line` without what `detail` names, for a surface that shows both. A surface with one line shows `line`.
     let headline: String
     let detail: String
+    /// Where the next meeting is, one short line under `detail`; nil when there is no next one or no place.
+    let place: String?
+    /// `place` in full, for the tooltip and the accessibility label.
+    let placeFull: String?
     let countdown: String
     let colour: AttentionColour
     let macSound: AttentionMacSound
@@ -246,13 +273,15 @@ struct AttentionPresentation: Equatable, Sendable {
             detail = "Next: \(next) · \(clock(start))"
                 + (told ? " · told: you join \(clock(object.target))" : "")
         case .free:
-            let place = object.next?.joinURL != nil ? "video call" : object.next?.place
-            detail = "\(next) · \(clock(start))" + (place.map { " · \($0)" } ?? "") + (told ? " · told" : "")
+            detail = "\(next) · \(clock(start))" + (told ? " · told" : "")
         case .going:
             // The big clock already shows the start.
-            let place = object.next?.joinURL != nil ? "video call" : object.next?.place
-            detail = next + (place.map { " · \($0)" } ?? "")
+            detail = next
         }
+        // Wherever the detail names the next meeting, its place is the line under it.
+        let shownPlace = object.mode == .meetNone ? nil : object.next?.shownPlace
+        place = shownPlace
+        placeFull = shownPlace == nil ? nil : object.next?.place ?? shownPlace
 
         if object.mode == .going {
             countdown = clock(start)

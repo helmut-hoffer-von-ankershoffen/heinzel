@@ -190,6 +190,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      pull-requests: read # changelog_combines.py reads each combine member's own title
     outputs:
       pr: ${{ steps.open.outputs.pr }}
     env:
@@ -229,6 +230,7 @@ jobs:
           fi
       - name: Prepare the release commit on the gated tip
         env:
+          GH_TOKEN: ${{ github.token }} # read-only: the member titles of a combine, for one entry per change
           BUMP: ${{ needs.plan.outputs.bump }}
           INTRO: ${{ inputs.intro || needs.plan.outputs.intro }}
         run: |

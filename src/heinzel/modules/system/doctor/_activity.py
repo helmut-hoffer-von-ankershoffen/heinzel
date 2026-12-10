@@ -10,14 +10,15 @@ from rich.console import Group, RenderableType
 from rich.table import Table
 from rich.text import Text
 
-from heinzel import Check, GraphicWidget, ListEntry, ListWidget, Status, WidgetView, WidgetViews
-from heinzel.modules.system.doctor._compute import ComputeBreakdown
+from heinzel import Check, GraphicWidget, ListEntry, ListWidget, Navigate, Status, WidgetView, WidgetViews
+from heinzel.modules.system.doctor._compute import ComputeBreakdown, ComputeFamily
 from heinzel.services.core._activity import activity_report
 from heinzel.services.core._activity_recorder import label
 from heinzel.spec._activity import (
     ActivityBucket,
     ActivityReport,
     ActivityWindow,
+    BucketKind,
     ProcessActivity,
     WindowSeconds,
 )
@@ -37,6 +38,10 @@ ONE_CORE = 100.0
 """Percent of one core above which a figure is also said in cores."""
 TABLE_BUCKETS = 8
 NO_DATA = "Process activity is not available: no long-lived hz process has reported yet."
+DETAIL = "/doctor/activity"
+"""The Doctor's full page of process activity, which the Today card opens."""
+COMPUTE_DETAIL = "/doctor/activity?show=compute"
+"""The same page, scrolled to compute by kind: what the card's compute view opens."""
 
 
 def read_report(state_dir: Path) -> ActivityReport:
@@ -53,7 +58,8 @@ class ActivityOverview(BaseModel):
     report: ActivityReport = Field(description="The processes, each with the chosen window only.")
     compute: ComputeBreakdown | None = Field(
         default=None,
-        description="CPU time of everything Heinzel runs, by kind: Python, graphics and media, web content, other.",
+        description="CPU time of everything Heinzel runs, by kind: Python, Mac app, graphics and media, web content, "
+        "tools and other, each kind naming its processes.",
     )
 
 
@@ -185,7 +191,7 @@ def render(result: ActivityOverview) -> RenderableType:
 
 
 def _compute_table(compute: ComputeBreakdown) -> Table:
-    """Python, graphics and media, web content and other: processes, CPU time and share in the window."""
+    """Each kind of process and every member it names: processes, CPU time and share in the window."""
     title = f"Compute by kind, last {span(compute.window)}" + (" (estimated)" if compute.estimated else "")
     table = Table(title=title, title_justify="left")
     for column in ("Kind", "Processes", "CPU time", "CPU", "Share"):
@@ -198,6 +204,15 @@ def _compute_table(compute: ComputeBreakdown) -> Table:
             percent(family.cpu_percent),
             f"{family.share * 100:.0f}%",
         )
+        for member in family.members:
+            by = f", from {member.parent}" if member.parent else ""
+            table.add_row(
+                Text(f"  {member.name}{by}", style="dim"),
+                "",
+                f"{member.cpu_seconds:.1f} s",
+                percent(member.cpu_percent),
+                f"{member.share * 100:.0f}%",
+            )
     return table
 
 
@@ -208,10 +223,7 @@ def _compute_view(compute: ComputeBreakdown) -> WidgetView | None:
         return None
     total = sum(family.cpu_percent for family in compute.families)
     value, caption = _cores(total)
-    segments = [
-        ShareSegment(label=_short(family.name), share=family.share, detail=_short(f"{family.processes} processes"))
-        for family in families
-    ]
+    segments = [ShareSegment(label=family.name, share=family.share, detail=_members(family)) for family in families]
     words = ", ".join(f"{family.name} {family.share * 100:.0f}%" for family in families)
     graphic = GraphicWidget(
         label=_clip(f"Everything Heinzel runs, over {span(compute.window)}"),
@@ -219,10 +231,20 @@ def _compute_view(compute: ComputeBreakdown) -> WidgetView | None:
         caption=_clip(caption + (", estimated" if compute.estimated else "")),
         detail=_clip(f"Compute by kind: {words}", MAX_GRAPHIC_DETAIL),
         icon="activity",
-        shares=ShareBar(summary=_clip(f"Share of CPU time: {words}"), segments=segments),
+        shares=ShareBar(summary=_summary(segments), segments=segments),
         tone="neutral",
     )
-    return WidgetView(id="compute", label="Compute by kind", widget=graphic)
+    return WidgetView(id="compute", label="Compute by kind", widget=graphic, detail=Navigate(path=COMPUTE_DETAIL))
+
+
+def _members(family: ComputeFamily) -> str:
+    """What a family holds, its busiest three by name: `Heinzel app`, `gws, node and 2 more`; else its count."""
+    names = list(dict.fromkeys(member.name for member in family.members))
+    if not names:
+        return f"{family.processes} processes" if family.processes != 1 else "1 process"
+    top = ", ".join(names[:3])
+    more = family.processes - min(3, len(names))
+    return _clip(top + (f" and {more} more" if more > 0 else ""))
 
 
 def _facts_line(process: ProcessActivity) -> str:
@@ -280,11 +302,71 @@ def check_for(report: ActivityReport) -> Check:
 
 
 def _clip(text: str, limit: int = MAX_TEXT) -> str:
+    """A sentence cut to fit its field; names are never cut here: the app shortens them where room runs out."""
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
 def _short(text: str) -> str:
     return text if len(text) <= MAX_VALUE else text[: MAX_VALUE - 1] + "…"
+
+
+KIND_WORDS: dict[BucketKind, str] = {
+    "connector": "connector",
+    "job": "scheduled job",
+    "operation": "on request",
+    "internal": "Heinzel core",
+    "library": "library",
+    "native": "not attributed",
+    "other": "other work",
+}
+"""What a kind of bucket means, in the words a share bar's legend says beside the name."""
+
+
+def readable(name: str) -> str:
+    """A job's id as words: `org:calendar-reminders` as `Calendar reminders`.
+
+    A one-word job keeps its module's last name in front: `calendar:sync` is `Calendar sync`, not just `Sync`.
+    """
+    module, _, job = name.rpartition(":")
+    words = job.replace("_", " ").replace("-", " ").split()
+    if len(words) == 1 and module:
+        words.insert(0, module.rpartition(".")[2])
+    text = " ".join(words)
+    return text[:1].upper() + text[1:] if text else name
+
+
+def legend_words(bucket: ActivityBucket) -> tuple[str, str | None]:
+    """The whole name a share bar's legend shows for a bucket, and what kind of work it is.
+
+    `org:calendar-reminders` is `Calendar reminders`, a scheduled job; a core area keeps its dotted name
+    (`hz modules.system.daemon`), Heinzel core; a plugin's connector or area names its plugin.
+    """
+    match bucket.kind:
+        case "job":
+            return readable(bucket.name), KIND_WORDS["job"]
+        case "library":
+            return bucket.name.removeprefix("library "), KIND_WORDS["library"]
+        case "native":
+            return "Native code", KIND_WORDS["native"]
+        case "connector" | "internal":
+            return bucket.name, bucket.plugin or KIND_WORDS[bucket.kind]
+        case "operation":
+            return bucket.name, KIND_WORDS["operation"]
+        case _:
+            return bucket.name, None
+
+
+def _summary(segments: list[ShareSegment]) -> str:
+    """`Share of CPU time: Calendar reminders 25%, …`: every part that fits, then how many more."""
+    words = "Share of CPU time: "
+    for n, segment in enumerate(segments):
+        part = f"{segment.label} {segment.share * 100:.0f}%"
+        more = f"and {len(segments) - n} more"
+        tail = "" if n == len(segments) - 1 else f", {more}"
+        if len(words) + len(part) + len(tail) > MAX_GRAPHIC_DETAIL:
+            return words + more
+        words += part + ("" if n == len(segments) - 1 else ", ")
+    return words
 
 
 def _shares(window: ActivityWindow) -> ShareBar | None:
@@ -298,15 +380,18 @@ def _shares(window: ActivityWindow) -> ShareBar | None:
     segments: list[ShareSegment] = []
     seen: set[str] = set()
     for bucket in named:
-        label = _short(bucket.name.removeprefix("library "))
+        label, detail = legend_words(bucket)
         if label in seen:
-            label = _short(f"{bucket.kind} {bucket.name}")
+            label = _clip(f"{label} ({bucket.kind})")
         seen.add(label)
-        segments.append(ShareSegment(label=label, share=bucket.share, detail=_short(bucket.plugin or bucket.kind)))
+        segments.append(ShareSegment(label=_clip(label), share=bucket.share, detail=detail))
     if rest:
-        segments.append(ShareSegment(label=f"{len(rest)} others", share=min(1.0, sum(b.share for b in rest))))
-    words = ", ".join(f"{segment.label} {segment.share * 100:.0f}%" for segment in segments)
-    return ShareBar(summary=_clip(f"Share of CPU time: {words}"), segments=segments)
+        segments.append(
+            ShareSegment(
+                label=f"{len(rest)} others", share=min(1.0, sum(b.share for b in rest)), detail="smaller parts"
+            )
+        )
+    return ShareBar(summary=_summary(segments), segments=segments)
 
 
 def _cores(value: float) -> tuple[str, str]:

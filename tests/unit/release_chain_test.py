@@ -1251,6 +1251,9 @@ def test_audit_notes_reads_the_new_section(repo):
     (cwd / "CHANGELOG.md").write_text(f"## [0.9.54]\n\n- none\n\n## [0.9.53]\n- {later}\n")
     with pytest.raises(chain.ChainError, match="do not name"):
         chain.audit_notes(cwd, "0.9.53", later, "0.9.54")
+    (cwd / "CHANGELOG.md").write_text(f"## [0.9.54]\n\n- 0.9.54 combine of 7 and 8 ({later})\n\n## [0.9.53]\n")
+    with pytest.raises(chain.ChainError, match="show a combine instead of one entry per change"):
+        chain.audit_notes(cwd, "0.9.53", later, "0.9.54")
 
 
 # ------------------------------------------------------------------------------------------------ dry runs

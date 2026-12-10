@@ -350,7 +350,7 @@ struct StaticPage: View {
             ("menu-bar-icon", AnyView(MenuBarCountdownLabel(countdown: nil, status: "idle").padding(4))),
             ("menu-bar-time-left", AnyView(MenuBarCountdownLabel(countdown: "38 min", status: "idle").padding(4))),
             // The page column that could not draw: the reason and two ways on, never a blank area.
-            ("page-unavailable", AnyView(MenuBarPageUnavailable(reason: MenuBarPageHealth.blankReason, retry: {}, open: {})
+            ("page-unavailable", AnyView(MenuBarPageUnavailable(reason: MenuBarPageFailure.crashed("TypeError: null is not an object").message, retry: {}, open: {})
                 .frame(width: 410).padding(12))),
         ]
         precondition(!MenuBarHead.fallback.isTemplate, "the head without a look is the coloured Heinzel, never a template")

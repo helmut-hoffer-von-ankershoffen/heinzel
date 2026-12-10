@@ -6,7 +6,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/api/client";
 import { keys } from "@/api/keys";
-import { CalendarLink, DayWeek, useView, useWeek } from "@/calendar/DayWeek";
+import { CalendarLink, DayWeek, eventKey, useView, useWeek } from "@/calendar/DayWeek";
+import { EventDetail, useEventDetail } from "@/calendar/EventDetail";
 import { GlanceSections } from "@/calendar/GlanceSections";
 import { MeetingCards, MeetingProvider, useMeetingContext } from "@/calendar/MeetingCards";
 import { httpsOnly } from "@/calendar/meetings";
@@ -15,6 +16,7 @@ import { useMenuBarWidgets } from "@/components/Contributions";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { selectionText } from "./CalendarSummary";
+import { MenuBarBoundary } from "./MenuBarBoundary";
 import { type NeedItem, postToHost } from "./menuBarHost";
 
 export type SectionsLayout = { meetings: string[]; plugins: string[] | null };
@@ -34,10 +36,29 @@ export function menuBarLayout(location: Location = window.location): SectionsLay
   };
 }
 
+const warned = new Set<string>();
+
+/** The ids the host names for a column: an array, or the comma-separated query value that Mac apps up to 0.9.78 send
+ * in the panel event. Anything else (null, an object, a number) is ignored and logged once; non-string items are dropped. */
+export function sectionIds(value: unknown, field: string): string[] | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value === "string")
+    return value
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+  if (Array.isArray(value)) return value.filter((item): item is string => typeof item === "string" && item !== "");
+  if (!warned.has(field)) {
+    warned.add(field);
+    console.warn(`menu bar: ignored the host's ${field} value`, value);
+  }
+  return undefined;
+}
 type PanelDetail = {
   shown?: boolean;
-  meetings?: string[];
-  plugins?: string[];
+  /** string[] from the host; see sectionIds for the shapes older hosts send. */
+  meetings?: unknown;
+  plugins?: unknown;
   refresh?: "meetings";
   decide?: { id: string; approve: boolean };
   key?: string;
@@ -118,7 +139,7 @@ function Page({ layout }: { layout: SectionsLayout }) {
     plugins: layout.plugins,
   });
   const [offset, setOffset] = useState(0);
-  const [selected, setSelected] = useState<string | null>(null);
+  const detail = useEventDetail<NonNullable<ReturnType<typeof useWeek>["data"]>["events"][number]>();
   const [view, setView] = useView();
   const week = useWeek(offset, panel.shown);
   const widgets = useMenuBarWidgets();
@@ -134,11 +155,13 @@ function Page({ layout }: { layout: SectionsLayout }) {
     return httpsOnly(state?.cards?.web_today);
   })();
   usePanelEvents((detail) => {
-    if (typeof detail.shown === "boolean" || detail.meetings || detail.plugins)
+    const meetings = sectionIds(detail.meetings, "meetings");
+    const plugins = sectionIds(detail.plugins, "plugins");
+    if (typeof detail.shown === "boolean" || meetings || plugins)
       setPanel((current) => ({
         shown: detail.shown ?? current.shown,
-        meetings: detail.meetings ?? current.meetings,
-        plugins: detail.plugins ?? current.plugins,
+        meetings: meetings ?? current.meetings,
+        plugins: plugins ?? current.plugins,
       }));
     if (detail.refresh === "meetings") void client.invalidateQueries({ queryKey: keys.org.meetings });
     if (detail.key === "calendar" && url) postToHost({ type: "open-url", url });
@@ -172,9 +195,6 @@ function Page({ layout }: { layout: SectionsLayout }) {
     // biome-ignore lint/suspicious/noThenProperty: the host message names the answer's own field
     if (cards) postToHost({ type: "meetings", first: cards.first, then: cards.then }); // NOSONAR: the answer's own field
   }, [cards]);
-  const chosen = week.data?.events.find(
-    (event) => JSON.stringify([event.calendar_id ?? null, event.id, event.start]) === selected,
-  );
   const showMeetings = panel.meetings.includes("meetings");
   const showCalendar = panel.meetings.includes("calendar");
   const plugins = panel.plugins;
@@ -188,47 +208,67 @@ function Page({ layout }: { layout: SectionsLayout }) {
       }
     >
       <div className="min-w-0 space-y-4">
-        {showMeetings && (
-          <MeetingCards variant="window" selected={chosen ?? null} onSelectBack={() => setSelected(null)} />
+        {detail.event ? (
+          <EventDetail
+            inline
+            event={detail.event}
+            zone={week.data?.timezone ?? null}
+            webLabel={week.data?.web?.label ?? state?.cards?.web_label}
+            onClose={detail.close}
+          />
+        ) : (
+          showMeetings && (
+            <MenuBarBoundary name={t("calendar.window.meetings")}>
+              <MeetingCards variant="window" />
+            </MenuBarBoundary>
+          )
         )}
         {showCalendar && (
-          <section aria-label={t("calendar.title")} className="space-y-1">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-[13px] font-medium tracking-wide uppercase">{t("calendar.title")}</h2>
-              <CalendarLink
-                week={week.data}
+          <MenuBarBoundary name={t("calendar.title")}>
+            <section aria-label={t("calendar.title")} className="space-y-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-[13px] font-medium tracking-wide uppercase">{t("calendar.title")}</h2>
+                <CalendarLink
+                  week={week.data}
+                  view={view}
+                  offset={0}
+                  fallback={url ? { label: state?.cards?.web_label, url } : null}
+                />
+              </div>
+              <DayWeek
+                week={week}
+                offset={offset}
+                setOffset={setOffset}
+                now={state?.now ?? Date.now()}
                 view={view}
-                offset={0}
-                fallback={url ? { label: state?.cards?.web_label, url } : null}
+                setView={setView}
+                paging={false}
+                selected={detail.event ? eventKey(detail.event) : null}
+                onSelect={detail.open}
               />
-            </div>
-            <DayWeek
-              week={week}
-              offset={offset}
-              setOffset={setOffset}
-              now={state?.now ?? Date.now()}
-              view={view}
-              setView={setView}
-              paging={false}
-              selected={selected}
-              onSelect={(event) => setSelected(JSON.stringify([event.calendar_id ?? null, event.id, event.start]))}
-            />
-            <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
-              <span>{selectionText(week.data)}</span>
-              <Button type="button" variant="ghost" size="sm" onClick={() => postToHost({ type: "open-calendar" })}>
-                {t("calendar.window.openInApp")}
-              </Button>
-            </div>
-          </section>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+                <span>{selectionText(week.data)}</span>
+                <Button type="button" variant="ghost" size="sm" onClick={() => postToHost({ type: "open-calendar" })}>
+                  {t("calendar.window.openInApp")}
+                </Button>
+              </div>
+            </section>
+          </MenuBarBoundary>
         )}
       </div>
       {hasPlugins && (
         <div className="min-w-0">
-          {shownWidgets > 0 ? (
-            <GlanceSections ids={plugins ?? undefined} onOpen={() => postToHost({ type: "open", path: "/" })} />
-          ) : (
-            <WidgetsReason widgets={widgets} ids={plugins ?? []} />
-          )}
+          <MenuBarBoundary name={t("calendar.glance.title")}>
+            {shownWidgets > 0 ? (
+              <GlanceSections
+                ids={plugins ?? undefined}
+                onOpen={() => postToHost({ type: "open", path: "/" })}
+                onDetail={(path) => postToHost({ type: "open", path })}
+              />
+            ) : (
+              <WidgetsReason widgets={widgets} ids={plugins ?? []} />
+            )}
+          </MenuBarBoundary>
         </div>
       )}
     </div>
@@ -266,7 +306,9 @@ export function MenuBarSections({ layout }: { layout: SectionsLayout }) {
   return (
     <main ref={root} aria-label={t("calendar.window.label")} className="p-3 text-ui text-foreground">
       <MeetingProvider>
-        <Page layout={layout} />
+        <MenuBarBoundary name={t("calendar.window.label")} report>
+          <Page layout={layout} />
+        </MenuBarBoundary>
       </MeetingProvider>
     </main>
   );

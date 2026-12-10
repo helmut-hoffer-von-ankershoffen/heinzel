@@ -24,7 +24,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from heinzel import HeinzelError, Kernel
+from heinzel import HeinzelError, Kernel, __version__
 from heinzel.kernel import Installation
 from heinzel.kernel._lifecycle_repair import LifecycleRepair, PersonAction, RepairFinding
 from heinzel.modules.system.daemon._service import DaemonService
@@ -161,8 +161,45 @@ def lifecycle_repair(kernel: Kernel) -> LifecycleRepair:
         except (HeinzelError, OSError):
             return None
 
+    def watch() -> list[str]:
+        state = kernel.settings.state_dir
+        found = [daemon] if (daemon := kernel.resolve(DaemonService).watch_problem()) else []
+        try:
+            service = kernel.resolve(WebService)
+        except (HeinzelError, OSError):  # no verified tool, so no web service it could own
+            service = None
+        found.extend(web_problems(service) if service is not None else [])
+        found.extend(journals(state))
+        return found
+
     continuity = Continuity(kernel.resolve(Installation), web_port=web_port)
     return LifecycleRepair(
         checks=((GATES, gates), (CONTINUITY, continuity.finding), (DAEMON, load), (WEB, web)),
         needs={CONTINUITY: (GATES,), DAEMON: (GATES, CONTINUITY), WEB: (CONTINUITY,)},
+        watch=watch,
     )
+
+
+JOURNALS = ("ui/launcher-transition.json", "daemon/mutation-pending.json")
+"""The lifecycle journals a finished change never leaves: a web launcher transition, a pending installation change."""
+
+
+def journals(state: Path) -> list[str]:
+    """The lifecycle journals that exist in the state folder now, each as the watcher's problem."""
+    left = [Path(name).name for name in JOURNALS if os.path.lexists(state / name)]
+    return [f"{name} remained from a change that did not finish." for name in left]
+
+
+def web_problems(web: WebService) -> list[str]:
+    """What the background watcher sees wrong with an installed web service: not ready, or serving other code."""
+    try:
+        status = web.status()
+    except (HeinzelError, OSError) as exc:
+        return [f"The web service can't be inspected: {exc}"]
+    if not status.installed:
+        return []
+    if not status.ready:
+        return ["The web service is installed but does not answer."]
+    if status.version != __version__:
+        return [f"The web service runs hz {status.version}, not hz {__version__}."]
+    return []

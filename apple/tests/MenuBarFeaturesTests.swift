@@ -80,6 +80,12 @@ struct MenuBarFeaturesTests {
         expect(first.map(\.on) == [true, true, true, true, true, true, false], "first states \(first.map(\.on))")
         expect(MenuBarSections.query(first, place: .meetings) == "meetings,calendar", "meetings query")
         expect(MenuBarSections.query(first, place: .plugins) == "clock:zones,weather:weather-today", "plugins query")
+        // The panel event carries arrays: the page maps over them (a joined string broke the plugins column in 0.9.78).
+        expect(MenuBarSections.pageIDs(first, place: .plugins) == ["clock:zones", "weather:weather-today"], "plugins ids")
+        let event = try! JSONSerialization.data(withJSONObject: ["plugins": MenuBarSections.pageIDs(first, place: .plugins)],
+                                                options: [.sortedKeys])
+        expect(String(data: event, encoding: .utf8) == #"{"plugins":["clock:zones","weather:weather-today"]}"#,
+               "plugins event is an array")
         expect(MenuBarSections.pluginCount(first) == 2, "plugin count")
         expect(MenuBarSections.pluginCount([]) == 0, "no plugin sections")
 

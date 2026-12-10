@@ -1,5 +1,9 @@
 """The daemon module: run modules' jobs in the background, supervised by launchd or systemd (ADR 0020)."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.daemon._heal_note",
+]
+
 from datetime import datetime
 from typing import Annotated, Literal
 
@@ -14,8 +18,10 @@ from heinzel.kernel import (
     HostServiceManager,
     parse_duration,
 )
+from heinzel.modules.system.daemon._heal_note import open_background_settings, with_note
 from heinzel.modules.system.daemon._maintenance import SystemHostServiceManager
 from heinzel.modules.system.daemon._models import (
+    BackgroundSettings,
     DaemonSettings,
     DaemonStatus,
     Disposition,
@@ -157,7 +163,14 @@ def status(service: DaemonService) -> DaemonStatus:
     records the installed version; a manual tick cannot establish that proof. Use the install command to correct a
     slower cadence.
     """
-    return service.status()
+    return with_note(service.status(), service.state_dir)
+
+
+# Opens a window on the machine hz runs on, for the person who clicked: the CLI and the web app, not agents.
+@module.operation(name="allow-background", read_only=False, heads={"cli", "web"})
+def allow_background() -> BackgroundSettings:
+    """Open System Settings where you allow Heinzel in the background."""
+    return open_background_settings()
 
 
 # In the web app's status bar (ADR 0056): persistence changes require explicit confirmation in the app.

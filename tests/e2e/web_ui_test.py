@@ -946,7 +946,7 @@ def test_mobile_touch_viewports_keep_navigation_settings_and_chat_reachable(envi
     check_mobile_result(section, result)
 
 
-def drive_ui_script(env, tmp_path, script, *, engine="chromium"):
+def drive_ui_script(env, tmp_path, script, *, engine="chromium", args=()):
     """Run one Playwright script of web/e2e against a real `hz ui` and return its last line of JSON."""
     web_build.ensure_built()
     run = [sys.executable, str(REPO / "scripts" / "web_build.py")]
@@ -976,7 +976,7 @@ def drive_ui_script(env, tmp_path, script, *, engine="chromium"):
         assert "#token=" in url
         verify_stream_fixture(url)
         driven = subprocess.run(
-            [*run, "exec", "node", f"e2e/{script}", url, str(shots)],
+            [*run, "exec", "node", f"e2e/{script}", url, str(shots), *args],
             cwd=REPO,
             capture_output=True,
             text=True,
@@ -1019,6 +1019,26 @@ def test_soundscape_player_visible_on_iphone_webkit(environment, tmp_path):
     env, _recorded = environment
     result = drive_ui_script(env, tmp_path, "phone-mounted.mjs", engine="webkit")
     assert [case["viewport"]["width"] for case in result["evidence"] if case["passed"]] == [390, 667]
+
+
+@pytest.mark.timeout(600)
+@pytest.mark.parametrize("engine", ["webkit", "chromium"])
+def test_phone_drawer_scrolls_its_list_pins_the_account_row_and_keeps_the_page_still(environment, tmp_path, engine):
+    """The phone drawer is the viewport high; its list scrolls to the last item, the page behind never moves.
+
+    The account menu opens above the account row, inside the viewport, and scrolls when taller than the room.
+    """
+    env, _recorded = environment
+    result = drive_ui_script(env | {"HZ_EXPERT": "true"}, tmp_path, "drawer-layout.mjs", engine=engine, args=(engine,))
+
+    case = {"listScrolls": True, "pinned": True, "menuInside": True, "pageStill": True}
+    assert [{key: entry[key] for key in case} for entry in result["cases"]] == [case] * 3
+    assert [entry["viewport"] for entry in result["cases"]] == [
+        {"width": 375, "height": 812},
+        {"width": 390, "height": 844},
+        {"width": 375, "height": 420},
+    ]
+    assert result["cases"][-1]["menuScrolls"] is True
 
 
 @pytest.mark.timeout(600)

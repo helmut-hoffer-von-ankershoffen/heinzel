@@ -903,7 +903,7 @@
                 "type": "null"
               }
             ],
-            "description": "CPU time of everything Heinzel runs, by kind: Python, graphics and media, web content, other."
+            "description": "CPU time of everything Heinzel runs, by kind: Python, Mac app, graphics and media, web content, tools and other, each kind naming its processes."
           },
           "report": {
             "$ref": "#/components/schemas/ActivityReport",
@@ -1191,6 +1191,18 @@
             ],
             "description": "The event in progress now, not all-day and not cancelled; the one that started last if several overlap; none if you are free."
           },
+          "current_where": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where `current` is as one short line, as the Mac's countdown shows it: the room nearest you, \"+N\" for other rooms, or the video service when it has no room; none when neither is known.",
+            "title": "Current Where"
+          },
           "fix": {
             "anyOf": [
               {
@@ -1213,6 +1225,18 @@
               }
             ],
             "description": "The first event starting after now, not all-day and not cancelled, until the end of tomorrow; none if there is none."
+          },
+          "next_where": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where `next` is as one short line, as `current_where` says it; none when unknown.",
+            "title": "Next Where"
           },
           "now": {
             "description": "When the agenda was read, in your time zone.",
@@ -1963,6 +1987,27 @@
         "title": "BackendBinding",
         "type": "object"
       },
+      "BackgroundSettings": {
+        "description": "What `allow-background` opened.",
+        "properties": {
+          "message": {
+            "description": "Where to allow Heinzel in the background.",
+            "title": "Message",
+            "type": "string"
+          },
+          "opened": {
+            "description": "Whether System Settings was opened at the page.",
+            "title": "Opened",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "opened",
+          "message"
+        ],
+        "title": "BackgroundSettings",
+        "type": "object"
+      },
       "BindingResult": {
         "description": "One capability a playbook recommends a connector for, and what setup did about it.",
         "properties": {
@@ -2518,6 +2563,12 @@
             "title": "End",
             "type": "string"
           },
+          "free": {
+            "default": false,
+            "description": "Whether the entry shows as free and blocks no time (Google's `transparent`); false when the vendor doesn't say. A free entry is never a meeting.",
+            "title": "Free",
+            "type": "boolean"
+          },
           "id": {
             "description": "Identifier of this occurrence in the adapter's notation.",
             "title": "Id",
@@ -2611,6 +2662,18 @@
             "description": "State in the vendor's words, e.g. `confirmed`, `cancelled`.",
             "title": "Status",
             "type": "string"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The IANA zone the entry's own times are set in (Google's `start.timeZone`); none when the vendor doesn't say. An entry from 00:00 to 00:00 one or more days later in it is all-day.",
+            "title": "Timezone"
           },
           "title": {
             "description": "Title (summary) of the event.",
@@ -5063,12 +5126,22 @@
             "title": "Cpu Seconds",
             "type": "number"
           },
+          "members": {
+            "description": "Its busiest processes, up to twelve, the busiest first.",
+            "items": {
+              "$ref": "#/components/schemas/ComputeMember"
+            },
+            "title": "Members",
+            "type": "array"
+          },
           "name": {
-            "description": "Python, Graphics and media, Web content or Other.",
+            "description": "Python, Mac app, Graphics and media, Web content, Tools or Other.",
             "enum": [
               "Python",
+              "Mac app",
               "Graphics and media",
               "Web content",
+              "Tools",
               "Other"
             ],
             "title": "Name",
@@ -5096,6 +5169,68 @@
           "share"
         ],
         "title": "ComputeFamily",
+        "type": "object"
+      },
+      "ComputeMember": {
+        "description": "One process of a family: what it is in words, who started it, and its CPU time in the window.",
+        "properties": {
+          "cpu_percent": {
+            "description": "Percent of one core over the window.",
+            "minimum": 0.0,
+            "title": "Cpu Percent",
+            "type": "number"
+          },
+          "cpu_seconds": {
+            "description": "CPU time in the window, in seconds.",
+            "minimum": 0.0,
+            "title": "Cpu Seconds",
+            "type": "number"
+          },
+          "name": {
+            "description": "What it is, e.g. `Heinzel app`, `WebKit networking` or `hz daemon`.",
+            "title": "Name",
+            "type": "string"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who started it or is responsible for it, in words.",
+            "title": "Parent"
+          },
+          "pid": {
+            "description": "The process id.",
+            "exclusiveMinimum": 0.0,
+            "title": "Pid",
+            "type": "integer"
+          },
+          "process": {
+            "description": "The process name as the system shows it, e.g. `com.apple.WebKit.Networking`.",
+            "title": "Process",
+            "type": "string"
+          },
+          "share": {
+            "description": "Fraction of all Heinzel's CPU time in the window, 0 to 1.",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Share",
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "process",
+          "pid",
+          "cpu_seconds",
+          "cpu_percent",
+          "share"
+        ],
+        "title": "ComputeMember",
         "type": "object"
       },
       "ConfigFileInfo": {
@@ -6031,6 +6166,17 @@
             "title": "Defaults",
             "type": "object"
           },
+          "detail": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Navigate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A widget's detail page, which its card's Open button goes to; none: no Open button."
+          },
           "id": {
             "description": "`<module>:<name>`, e.g. `clock:primary-zone`.",
             "title": "Id",
@@ -6466,6 +6612,18 @@
             "title": "Alarming",
             "type": "array"
           },
+          "blocked_page": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "While macOS or the organization blocks Heinzel in the background: the settings page where the person allows it.",
+            "title": "Blocked Page"
+          },
           "executable": {
             "anyOf": [
               {
@@ -6607,6 +6765,19 @@
             "description": "The platform's service manager: darwin (launchd) or linux (systemd).",
             "title": "Platform",
             "type": "string"
+          },
+          "repaired_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the background repair (`hz system doctor heal`) last repaired it by itself.",
+            "title": "Repaired At"
           },
           "supervisor": {
             "anyOf": [
@@ -7958,6 +8129,12 @@
             "title": "End",
             "type": "string"
           },
+          "free": {
+            "default": false,
+            "description": "Whether the entry shows as free and blocks no time (Google's `transparent`); false when the vendor doesn't say. A free entry is never a meeting.",
+            "title": "Free",
+            "type": "boolean"
+          },
           "id": {
             "description": "Identifier of this occurrence in the adapter's notation.",
             "title": "Id",
@@ -8051,6 +8228,18 @@
             "description": "State in the vendor's words, e.g. `confirmed`, `cancelled`.",
             "title": "Status",
             "type": "string"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The IANA zone the entry's own times are set in (Google's `start.timeZone`); none when the vendor doesn't say. An entry from 00:00 to 00:00 one or more days later in it is all-day.",
+            "title": "Timezone"
           },
           "title": {
             "description": "Title (summary) of the event.",
@@ -19330,8 +19519,8 @@
             "type": "array"
           },
           "summary": {
-            "description": "The bar in words for people who can't see it, e.g. `mail 61%, 3 others 39%`.",
-            "maxLength": 80,
+            "description": "The bar in words for people who can't see it, up to 160 characters, e.g. `mail 61%, 3 others 39%`.",
+            "maxLength": 160,
             "minLength": 1,
             "title": "Summary",
             "type": "string"
@@ -19346,12 +19535,12 @@
       },
       "ShareSegment": {
         "additionalProperties": false,
-        "description": "One part of a share bar: a label, its fraction of the whole, and a short second figure.",
+        "description": "One part of a share bar: its whole name (the app wraps it where its row runs out of room), its share.",
         "properties": {
           "detail": {
             "anyOf": [
               {
-                "maxLength": 16,
+                "maxLength": 80,
                 "minLength": 1,
                 "type": "string"
               },
@@ -19359,12 +19548,12 @@
                 "type": "null"
               }
             ],
-            "description": "A short second figure, e.g. `46% of one core`.",
+            "description": "What kind of part it is, e.g. `scheduled job`.",
             "title": "Detail"
           },
           "label": {
-            "description": "What the part is, up to 16 characters, e.g. `calendar:sync`.",
-            "maxLength": 16,
+            "description": "What the part is, its whole name, e.g. `Calendar reminders`.",
+            "maxLength": 80,
             "minLength": 1,
             "title": "Label",
             "type": "string"
@@ -19509,6 +19698,18 @@
             "default": "",
             "description": "Who, as the tool names them; never a secret. Empty if unsaid.",
             "title": "Account",
+            "type": "string"
+          },
+          "configure": {
+            "default": "",
+            "description": "What the person must change on the vendor's side that no sign-in can, such as an app's redirect address; empty if nothing.",
+            "title": "Configure",
+            "type": "string"
+          },
+          "configure_url": {
+            "default": "",
+            "description": "The vendor's https page where `configure` is done; empty if there is none.",
+            "title": "Configure Url",
             "type": "string"
           },
           "grants": {
@@ -24880,6 +25081,17 @@
       "WidgetEntry": {
         "description": "A widget, or the problem that keeps it from showing.",
         "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Navigate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page the card's Open button goes to; none: no Open button. A view's own `detail` wins."
+          },
           "id": {
             "description": "`<module>:<name>`, what `--item` takes, e.g. `clock:primary-zone`.",
             "title": "Id",
@@ -25048,6 +25260,17 @@
         "additionalProperties": false,
         "description": "One view of a widget card: a widget with a name for its dot.",
         "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Navigate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page this view opens from the card's Open button, when it differs from the widget's `detail`, e.g. `Navigate(path=\"/doctor/activity\")`."
+          },
           "id": {
             "description": "Stable name of the view, e.g. `cores`; the person's choice is remembered by it.",
             "maxLength": 32,
@@ -34207,6 +34430,28 @@
           }
         },
         "summary": "List the credentials modules declare and whether each is stored, never their values.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/daemon/allow-background": {
+      "post": {
+        "description": "Open System Settings where you allow Heinzel in the background.",
+        "operationId": "system_daemon_allow_background",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackgroundSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Open System Settings where you allow Heinzel in the background.",
         "tags": [
           "system"
         ]

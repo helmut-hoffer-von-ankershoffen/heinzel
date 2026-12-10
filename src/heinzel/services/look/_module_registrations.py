@@ -206,6 +206,7 @@ class LookRegistrations:
         replaces: Sequence[str] = (),
         menu_bar: Size | None = None,
         today: bool = True,
+        detail: str | Navigate | None = None,
     ) -> Callable[[F], F]:
         """Add a widget to the web app's Today screen (ADR 0056): a pure view over one of this module's operations.
 
@@ -221,10 +222,13 @@ class LookRegistrations:
             menu_bar: The room a section of the Mac's menu bar window gives it, `small`, `medium` or `wide`; none by
                 default: the widget is not offered there. The person turns each section on or off on that Mac.
             today: Whether it shows on Today unless the person hides it; `False` for a widget made for the menu bar.
+            detail: The page with the whole story, an in-app path such as `/doctor` or `/?panel=example:inspector`:
+                the card shows an Open button in its corner that goes there. None (the default): no Open button. A
+                view of a card with several may name its own page (`WidgetView.detail`).
 
         Raises:
-            ValueError: If the name, source, order, refresh, menu bar size or a replaced name is invalid, or the
-                module offers four widgets already.
+            ValueError: If the name, source, order, refresh, menu bar size, detail page or a replaced name is
+                invalid, or the module offers four widgets already.
         """
         interval = _published("parse_duration", parse_duration)(refresh)
 
@@ -238,6 +242,7 @@ class LookRegistrations:
                 slots={"today": today},
                 replaces=tuple(replaces) if not isinstance(replaces, str) else (replaces,),
                 menu_bar=menu_bar,
+                detail=cast("Navigate | None", detail),
             )
             self._contribute("widget", let)
             return view

@@ -998,8 +998,8 @@ private struct MacStatusMenuView: View {
         }
         .onChange(of: page.resultsRevision) { _, _ in settle(page.results) }
         .onChange(of: store.choices) { _, _ in
-            page.send(["meetings": MenuBarSections.query(store.choices, place: .meetings),
-                       "plugins": MenuBarSections.query(store.choices, place: .plugins)])
+            page.send(["meetings": MenuBarSections.pageIDs(store.choices, place: .meetings),
+                       "plugins": MenuBarSections.pageIDs(store.choices, place: .plugins)])
         }
     }
 
@@ -1044,7 +1044,8 @@ private struct MacStatusMenuView: View {
                 open: { open(.workspace) },
                 settings: { close(); MenuBarSettingsWindow.shared.show() }),
             countdown: menu.countdown.menuBarLine.map { line in
-                MenuBarCountdownRow(line: line, head: menu.countdown.head) {
+                MenuBarCountdownRow(line: line, place: menu.countdown.presentation?.place,
+                                    placeFull: menu.countdown.presentation?.placeFull, head: menu.countdown.head) {
                     Task { await menu.countdown.show() }
                     close()
                 }

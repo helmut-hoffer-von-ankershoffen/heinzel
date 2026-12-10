@@ -13,6 +13,8 @@ from datetime import timedelta
 from types import MappingProxyType
 from typing import Any, cast, get_args
 
+from pydantic import ValidationError
+
 from heinzel.spec._basic_lets import Let
 from heinzel.spec._contribution_items import NavSettings, View, WidgetAction, _NavData
 from heinzel.spec._contributions import (
@@ -138,6 +140,9 @@ class WidgetLet(ContributionLet):
     menu_bar: Size | None = None
     """The room a section of the Mac's menu bar window gives it (`small`, `medium` or `wide`); none: not offered
     there. Whether it shows is the person's choice on that Mac, so this is no slot."""
+    detail: Navigate | None = None
+    """The page with the whole story, which the card's Open button goes to, e.g. `Navigate(path="/doctor")`; none: the
+    card has no Open button. A view of the card may name its own (`WidgetView.detail`)."""
 
     def __post_init__(self) -> None:
         """Refuse a name, order, refresh, source, size or replaced name that can't work.
@@ -150,6 +155,13 @@ class WidgetLet(ContributionLet):
             msg = f"The widget {self.name!r}: menu_bar is one of {', '.join(get_args(Size))}, not {self.menu_bar!r}"
             raise ValueError(msg)
         _source("widget", self.name, self.source)
+        detail = cast("object", self.detail)  # a dataclass checks no types: a plugin may pass a path or anything
+        if detail is not None and not isinstance(detail, Navigate):
+            try:
+                object.__setattr__(self, "detail", Navigate.model_validate({"path": detail}))
+            except ValidationError:
+                msg = f"The widget {self.name!r}: detail is an in-app path such as '/doctor', not {detail!r}"
+                raise ValueError(msg) from None
         raw = cast("object", self.replaces)  # a dataclass checks no types: a plugin may pass anything
         replaces = tuple(cast("list[object] | tuple[object, ...]", raw)) if isinstance(raw, list | tuple) else None
         if replaces is None or len(replaces) > MAX_REPLACES:

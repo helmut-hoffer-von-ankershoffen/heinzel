@@ -9,6 +9,7 @@ import time
 from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from typing import ClassVar
+from zoneinfo import ZoneInfo
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ed25519, x25519
@@ -203,9 +204,50 @@ def test_the_read_names_the_meeting_running_now_for_its_whole_length(world):
     body = world.client.get(READ, headers=world.widget).json()
     assert body["object"] is None
     start, end = (int((BOUNDARY + timedelta(minutes=m)).timestamp()) for m in (-30, 52))
-    assert body["running"] == {"title": "Planning", "start": start, "end": end}
+    assert body["running"] == {"title": "Planning", "start": start, "end": end, "where": "Video call"}
     world.now = BOUNDARY + timedelta(minutes=53)
     assert world.client.get(READ, headers=world.widget).json()["running"] is None
+
+
+def _day_of_blocks() -> list[Event]:
+    """A Wednesday at 08:56 as reported, neutral titles: day blocks all around and one real meeting next."""
+    berlin = ZoneInfo("Europe/Berlin")
+
+    def at(day: int, hour: int, minute: int = 0) -> datetime:
+        return datetime(2026, 12, day, hour, minute, tzinfo=berlin)
+
+    me = Participant(email="me@example.com")
+    colleague = Participant(email="colleague@example.com")
+    blocks = Participant(email="blocks@group.calendar.example.com")
+
+    def own(name: str, start: datetime, end: datetime) -> Event:
+        return Event(id=name, title=name, start=start, end=end, organizer=me, organized_by_user=True)
+
+    return [
+        Event(id="week", title="Hackathon week", start=at(7, 0), end=at(12, 0), all_day=True),
+        Event(id="home", title="Home", start=at(9, 0), end=at(10, 0), all_day=True, kind="working_location"),
+        Event(id="office", title="Office", start=at(9, 0), end=at(10, 0), all_day=True, kind="working_location"),
+        own("Sleep", at(8, 23), at(9, 7)),
+        Event(id="block", title="[Calendar Block] Deep work", start=at(8, 22), end=at(9, 1), organizer=blocks),
+        Event(id="off", title="Colleague - Time Off", start=at(9, 0), end=at(10, 0), organizer=colleague),
+        own("Wake-up & Walk the dogs", at(9, 7), at(9, 8)),
+        own("PRs", at(9, 9), at(9, 11, 50)),
+        own("Walk the dogs", at(9, 12), at(9, 12, 50)),
+    ]
+
+
+def test_the_title_counts_to_the_next_real_meeting_past_a_colleagues_day_off(world):
+    world.events = _day_of_blocks()
+    off = next(event for event in world.events if event.id == "off")
+    assert off.all_day, "00:00 to 00:00 in its own zone lists under All day, never as hours that run NOW"
+    world.now = datetime(2026, 12, 9, 8, 56, tzinfo=ZoneInfo("Europe/Berlin"))
+    body = world.client.get(READ, headers=world.widget).json()
+    assert body["running"] is None, "no day block, colleague's time off or calendar block runs as a meeting"
+    start, end = (
+        int(datetime(2026, 12, 9, h, m, tzinfo=ZoneInfo("Europe/Berlin")).timestamp()) for h, m in ((9, 0), (11, 50))
+    )
+    assert body["coming"] == {"title": "PRs", "start": start, "end": end, "where": None}
+    assert start - int(world.now.timestamp()) == 4 * 60  # the Mac shows "4 min" (CountdownPanelTests.timeLeft)
 
 
 def test_read_needs_the_widget_credential_and_the_action_a_signature(world):
@@ -732,6 +774,7 @@ def test_with_the_feature_on_a_missing_write_never_degrades(make_kernel, monkeyp
     assert sorted(health) == [
         "calendar:read for org attention-events",
         "calendar:write for org attention-decline",
+        "calendar:write for org attention-move",
         "mail:write for org attention-send",
     ]
     assert {status for status, _ in health.values()} == {"up"}

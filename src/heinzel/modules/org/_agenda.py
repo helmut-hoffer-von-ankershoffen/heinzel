@@ -5,10 +5,11 @@ or an adapter error (an expired sign-in) comes back as `problem`, with the comma
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.org._calendar_merge",
     "heinzel.modules.org._discovery",
 ]
 
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from typing import Annotated, Protocol, cast
 from zoneinfo import ZoneInfo
 
@@ -38,7 +39,10 @@ from heinzel.kernel import (
     declared_unsupported,
     link_problem,
 )
+from heinzel.modules.org._calendar_merge import Copy, merge_copies
 from heinzel.modules.org._discovery import local_timezone
+from heinzel.services.core._attention import is_meeting
+from heinzel.services.core._meeting_place import meeting_place, near_places
 
 CALENDAR = Requirement.parse("calendar:read")
 CALENDAR_WRITE = Requirement.parse("calendar:write")
@@ -90,6 +94,14 @@ class Agenda(BaseModel):
         default=None,
         description="The first event starting after now, not all-day and not cancelled, until the end of tomorrow; "
         "none if there is none.",
+    )
+    current_where: str | None = Field(
+        default=None,
+        description="Where `current` is as one short line, as the Mac's countdown shows it: the room nearest you, "
+        '"+N" for other rooms, or the video service when it has no room; none when neither is known.',
+    )
+    next_where: str | None = Field(
+        default=None, description="Where `next` is as one short line, as `current_where` says it; none when unknown."
     )
     calendar: str | None = Field(
         default=None,
@@ -160,26 +172,67 @@ def _week_sources(
             raise
         sources = None
     if sources is None:
-        return [CalendarWeekEvent.model_validate(event.model_dump()) for event in calendar.events(window)], None, []
+        found = (_on_local_days(event, window.since.tzinfo) for event in calendar.events(window))
+        return _labeled(merge_copies((None, True, event) for event in found)), None, []
     if len(sources) > MAX_CALENDARS or len({source.id for source in sources}) != len(sources):
         msg = "The calendar connector returned too many or duplicate calendars."
         raise HeinzelError(msg)
     ignored: set[str] = set(selection.excluded) if adapter == selection.adapter else set()
-    events: list[CalendarWeekEvent] = []
+    copies: list[Copy] = []
     warnings: list[str] = []
     for source in sources:
         if source.id in ignored:
             continue
         try:
-            found = source_reader.events_for(source.id, window)
-            events.extend(
-                CalendarWeekEvent.model_validate(event.model_dump() | {"calendar_id": source.id}) for event in found
+            copies.extend(
+                (source.id, source.primary, _on_local_days(event, window.since.tzinfo))
+                for event in source_reader.events_for(source.id, window)
             )
         except HeinzelError as exc:
             warnings.append(f"{clean_text(source.title)}: {exc}")
         except Exception as exc:  # noqa: BLE001 - keep other calendars visible when one adapter read fails
             warnings.append(f"{clean_text(source.title)}: {type(exc).__name__}")
-    return events, sources, warnings
+    # The one merge point of every surface: an entry several calendars hold is shown once (`_calendar_merge`).
+    own = any(source.primary for source in sources)
+    return _labeled(merge_copies(copies, own=own)), sources, warnings
+
+
+def _own_day(moment: datetime, zone: tzinfo | None) -> date:
+    """The date an all-day start or end stands for.
+
+    Its own date when it is midnight in the zone it carries (the contract), else the date of the nearest midnight in
+    `zone` (a connector that sends the local midnight as a UTC instant).
+    """
+    if moment.timetz().replace(tzinfo=None) == time():
+        return moment.date()
+    local = moment.astimezone(zone) + timedelta(hours=12)
+    return local.date()
+
+
+def _on_local_days(event: Event, zone: tzinfo | None) -> Event:
+    """An all-day event as midnights of its own dates in your zone: it covers [start date, end date), end exclusive.
+
+    The calendar stamps its dates as midnight in the calendar's zone, or in UTC when it names none; read as instants in
+    another zone they spill into the day after (west of you) or before (east of you), so yesterday's all-day event
+    showed again under Today. Moved onto your midnights, every surface that compares instants sees the right days.
+    """
+    if not event.all_day:
+        return event
+    first, last = _own_day(event.start, zone), _own_day(event.end, zone)
+    last = max(last, first + timedelta(days=1))
+    return event.model_copy(
+        update={
+            "start": datetime.combine(first, time(), tzinfo=zone),
+            "end": datetime.combine(last, time(), tzinfo=zone),
+        }
+    )
+
+
+def _labeled(merged: list[tuple[str | None, Event]]) -> list[CalendarWeekEvent]:
+    return [
+        CalendarWeekEvent.model_validate(event.model_dump() | ({} if source is None else {"calendar_id": source}))
+        for source, event in merged
+    ]
 
 
 class CalendarWeek(BaseModel):
@@ -374,25 +427,26 @@ def read_agenda(calendar: Calendar, bindings: Bindings, now: datetime, choice: C
             writable=writable,
         )
     instant = now.astimezone(UTC)
-    meetings = [
-        e
-        for e in events
-        if not e.all_day
-        and e.kind in {"default", "from_gmail"}
-        and e.status.casefold() not in {"cancelled", "canceled"}
-        and e.response != "declined"
-        and e.start.astimezone(UTC) < e.end.astimezone(UTC)
-    ]
+    meetings = [e for e in events if is_meeting(e)]
     running = [e for e in meetings if e.start.astimezone(UTC) <= instant < e.end.astimezone(UTC)]
     upcoming = [e for e in meetings if e.start.astimezone(UTC) > instant]
     web = read_web(calendar, [now.date()])
+    current = max(running, key=lambda e: (e.start.astimezone(UTC), e.id), default=None)
+    following = min(upcoming, key=lambda e: (e.start.astimezone(UTC), e.id), default=None)
+    zone = getattr(now.tzinfo, "key", None)
+
+    def where(event: Event | None) -> str | None:
+        return None if event is None else meeting_place(event, near_places(events, event.start, zone))
+
     return Agenda(
         now=now,
         web_label=None if web is None else web.label,
         web_today=None if web is None else web.days.get(now.date()),
-        current=max(running, key=lambda e: (e.start.astimezone(UTC), e.id), default=None),
-        next=min(upcoming, key=lambda e: (e.start.astimezone(UTC), e.id), default=None),
-        timezone=getattr(now.tzinfo, "key", None),
+        current=current,
+        next=following,
+        current_where=where(current),
+        next_where=where(following),
+        timezone=zone,
         calendar=adapter,
         writable=writable,
     )

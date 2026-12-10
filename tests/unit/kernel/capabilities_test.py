@@ -98,6 +98,7 @@ def test_chat_meetings_and_calendar_read_in_windows_and_meetings_only_read():
         "post": "write",
         "notify_self": "write",
         "ask_self": "write",
+        "message_person": "write",
     }
     assert CAPABILITIES["meetings"].methods == {"ended": "read", "transcripts": "read", "transcript": "read"}
     assert CAPABILITIES["calendar"].methods == {

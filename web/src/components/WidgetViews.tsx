@@ -155,7 +155,7 @@ export function ViewSwitcher({
         onPointerDown={byHand}
         onTouchStart={byHand}
         onWheel={byHand}
-        className="flex min-w-0 snap-x snap-mandatory overflow-x-auto overflow-y-hidden scroll-smooth [scrollbar-width:none] motion-reduce:scroll-auto"
+        className="flex min-w-0 snap-x snap-mandatory overflow-x-auto overflow-y-hidden scroll-smooth [scrollbar-width:none] motion-reduce:scroll-auto [&::-webkit-scrollbar]:hidden"
       >
         {views.map((view, i) => (
           <div
@@ -166,7 +166,7 @@ export function ViewSwitcher({
             data-view={view.id}
             inert={i !== index}
             aria-hidden={i !== index}
-            className="w-full min-w-0 shrink-0 snap-start snap-always pr-10"
+            className="w-full min-w-0 shrink-0 snap-start snap-always"
           >
             <Slide view={view} active={i === index} render={children} />
           </div>

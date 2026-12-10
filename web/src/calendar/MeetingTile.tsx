@@ -1,7 +1,8 @@
 // The first tile of Today: the next or running meeting in its compact form. It is left out while there is nothing to
 // say (no calendar, no meeting) and while the calendar sidebar is open, so the same meeting is not on screen twice.
-import { PanelRight } from "lucide-react";
-import { PaneAction, PaneActions } from "@/components/PaneActions";
+// Its page is the calendar beside Today: the Open button in the corner opens it, as on every card with a page.
+import { ArrowUpRight } from "lucide-react";
+import { PaneAction, PaneChrome } from "@/components/PaneActions";
 import { t } from "@/i18n";
 import { MeetingCards } from "./MeetingCards";
 import { useMeetings } from "./meetings";
@@ -12,16 +13,18 @@ export function MeetingTile({ onOpen }: { onOpen?: () => void }) {
   return (
     <li
       data-widget="meeting-tile"
-      className="flex min-w-0 flex-col gap-2 rounded-lg border-l-4 border-l-border bg-card p-1 text-sm shadow-sm"
+      className="relative flex min-w-0 flex-col gap-2 rounded-lg border-l-4 border-l-border bg-card p-1 text-sm shadow-sm"
     >
-      <MeetingCards variant="tile" />
       {onOpen && (
-        <PaneActions className="mx-2 mb-1">
-          <PaneAction key="open" icon={PanelRight} onClick={onOpen}>
+        <PaneChrome>
+          <PaneAction ghost icon={ArrowUpRight} data-widget-open="" onClick={onOpen}>
             {t("calendar.openCalendar")}
           </PaneAction>
-        </PaneActions>
+        </PaneChrome>
       )}
+      <div className={onOpen ? "pr-9 pointer-coarse:pr-12" : undefined}>
+        <MeetingCards variant="tile" />
+      </div>
     </li>
   );
 }

@@ -22,6 +22,7 @@ import { stream } from "@/api/stream";
 import { token } from "@/api/token";
 import { CountdownStrip } from "@/calendar/CountdownStrip";
 import { CalendarLink, DayWeek, type Event, eventKey, useView, useWeek } from "@/calendar/DayWeek";
+import { EventDetail, useEventDetail } from "@/calendar/EventDetail";
 import { GlanceGroup } from "@/calendar/GlanceSections";
 import { MeetingCards, MeetingProvider, PhoneActionBar, useMeetingContext } from "@/calendar/MeetingCards";
 import { httpsOnly } from "@/calendar/meetings";
@@ -30,6 +31,7 @@ import { PaneAction, PaneActions, PaneTitle } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { isLocalServer } from "@/lib/browser";
+import { contributionPath } from "@/lib/navigation";
 import { requestOperation } from "@/lib/operationRun";
 import { clock, groupWeek, nextEvent, rowState } from "./agendaModel";
 import { selectionText } from "./CalendarSummary";
@@ -53,7 +55,7 @@ export function CalendarPanel({ onClose }: { onClose: () => void }) {
 function Panel({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
   const [offset, setOffset] = useState(0);
-  const [selected, setSelected] = useState<string | null>(null);
+  const detail = useEventDetail<Event>();
   const [view, setView] = useView();
   const queries = useQueryClient();
   const [showCalendars, setShowCalendars] = useState(false);
@@ -68,7 +70,7 @@ function Panel({ onClose }: { onClose: () => void }) {
     const next = calendars.flatMap((calendar) =>
       (calendar.id === id ? !checked : previous.has(calendar.id)) ? [calendar.id] : [],
     );
-    setSelected(null);
+    detail.close();
     try {
       await stream("/org/calendar-choose", {}, () => {}, undefined, { adapter, excluded: next });
     } catch {
@@ -89,7 +91,6 @@ function Panel({ onClose }: { onClose: () => void }) {
     retry: false,
   });
   const data = week.data && !week.data.problem ? week.data : undefined;
-  const chosen: Event | undefined = data?.events.find((event) => eventKey(event) === selected);
   const days = data
     ? groupWeek({ events: data.events, since: data.since, until: data.until, now, tz: data.timezone })
     : [];
@@ -124,9 +125,8 @@ function Panel({ onClose }: { onClose: () => void }) {
   const asOf = Math.max(state?.query.dataUpdatedAt ?? 0, week.dataUpdatedAt);
   const phone = useMediaQuery("(max-width: 639px)");
   const fallbackLink = httpsOnly(state?.cards?.web_today);
-  const picked = chosen && data ? chosen : null;
   return (
-    <section aria-label={t("calendar.title")} className="flex h-full min-h-0 flex-col">
+    <section aria-label={t("calendar.title")} className="relative flex h-full min-h-0 flex-col">
       <OperationDialog />
       <header className="flex items-center border-b border-border p-3">
         <PaneTitle
@@ -218,7 +218,7 @@ function Panel({ onClose }: { onClose: () => void }) {
         </div>
       )}
       {state && <CountdownStrip state={state} />}
-      {today && data && !picked && <TodayStatus day={today} now={now} tz={data.timezone} />}
+      {today && data && <TodayStatus day={today} now={now} tz={data.timezone} />}
       {/* No padding on the scroller itself: a sticky day header sticks to its top edge, so top padding would leave a
           strip above the header where the rows scrolling up show through. The bottom fades over its own padding. */}
       <div
@@ -234,12 +234,12 @@ function Panel({ onClose }: { onClose: () => void }) {
             <SignInProblem problem={week.data.problem} />
           ) : (
             <>
-              <MeetingCards variant="sidebar" selected={picked} onSelectBack={() => setSelected(null)} />
+              <MeetingCards variant="sidebar" />
               <DayWeek
                 week={week}
                 offset={offset}
                 setOffset={(next) => {
-                  setSelected(null);
+                  detail.close();
                   setOffset(next);
                 }}
                 now={now}
@@ -247,15 +247,27 @@ function Panel({ onClose }: { onClose: () => void }) {
                 setView={setView}
                 paging
                 disabled={offline}
-                selected={selected}
-                onSelect={(event) => setSelected(eventKey(event))}
+                selected={detail.event ? eventKey(detail.event) : null}
+                onSelect={detail.open}
               />
-              <GlanceGroup onOpen={() => void navigate("/")} phone={phone} />
+              <GlanceGroup
+                onOpen={() => void navigate("/")}
+                onDetail={(path) => void navigate(contributionPath(path, window.location))}
+                phone={phone}
+              />
             </>
           )}
         </div>
       </div>
       {state && <PhoneActionBar state={state} />}
+      {detail.event && (
+        <EventDetail
+          event={detail.event}
+          zone={data?.timezone ?? null}
+          webLabel={data?.web?.label ?? state?.cards?.web_label}
+          onClose={detail.close}
+        />
+      )}
       <PaneActions className="mx-3 mb-2">
         {/* Reminders off: the setting is the first step, so it leads in words. */}
         {reminders.data && !reminders.data.enabled && (

@@ -9,7 +9,7 @@ import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented";
 import { t } from "@/i18n";
-import type { DayEvent } from "@/layout/agendaModel";
+import { clock, type DayEvent } from "@/layout/agendaModel";
 import type { CardEvent } from "./meetings";
 
 export type PlaceType = "home" | "office" | "custom";
@@ -30,16 +30,36 @@ export function placeText(place: Place): string {
   return place.label ?? t(place.type === "office" ? "calendar.place.office" : "calendar.kind.working_location");
 }
 
-/** The day's working locations, each once: two calendars (or a repeat) listing the same place show one marker. */
-export function dayPlaces<E extends CardEvent>(items: DayEvent<E>[]): { key: string; place: Place }[] {
-  const seen = new Map<string, Place>();
-  for (const { event } of items) {
-    if (event.kind !== "working_location") continue;
-    const place = placeOf(event);
+export type DayPlace = { key: string; place: Place; from: string | null };
+
+/** When a part of the day's working location begins, as "13:00"; none when it holds from the day's start. */
+function segmentStart({ event, edge }: DayEvent<CardEvent>, tz: string | null): string | null {
+  if (event.all_day || (edge !== "only" && edge !== "start")) return null;
+  const time = clock(event.start, tz);
+  return time === "00:00" ? null : time;
+}
+
+/**
+ * The day's working locations in the order they begin, each place once: two calendars (or a repeat) listing the
+ * same place show one marker. A place that begins during the day says when ("Office from 13:00").
+ */
+export function dayPlaces<E extends CardEvent>(items: DayEvent<E>[], tz: string | null = null): DayPlace[] {
+  const seen = new Map<string, DayPlace>();
+  const located = items.filter((item) => item.event.kind === "working_location");
+  const ordered = located
+    .map((item) => ({ item, from: segmentStart(item, tz) }))
+    .sort((a, b) => (a.from ?? "").localeCompare(b.from ?? ""));
+  for (const { item, from } of ordered) {
+    const place = placeOf(item.event);
     const key = `${place.type}|${(place.label ?? "").toLocaleLowerCase()}`;
-    if (!seen.has(key)) seen.set(key, place);
+    if (!seen.has(key)) seen.set(key, { key, place, from });
   }
-  return [...seen].map(([key, place]) => ({ key, place }));
+  return [...seen.values()];
+}
+
+/** What one marker says: the place, and when it begins if that is during the day. */
+export function dayPlaceText({ place, from }: { place: Place; from?: string | null }): string {
+  return from ? t("calendar.place.from", { place: placeText(place), time: from }) : placeText(place);
 }
 
 const PILL =
@@ -54,7 +74,7 @@ export function PlaceMarkers({
   date,
   editor,
 }: {
-  places: { key: string; place: Place }[];
+  places: { key: string; place: Place; from?: string | null }[];
   editable: boolean;
   open: boolean;
   onToggle: () => void;
@@ -62,13 +82,16 @@ export function PlaceMarkers({
   editor: string;
 }) {
   if (places.length === 0 && !editable) return null;
-  const pills = places.map(({ key, place }) => {
-    const Icon = PLACE_ICON[place.type];
+  const pills = places.map((found, index) => {
+    const Icon = PLACE_ICON[found.place.type];
     return (
-      <span key={key} data-place={place.type} className={PILL}>
-        <Icon className="size-3 shrink-0" aria-hidden="true" />
-        <span className="sr-only">{`${t("calendar.kind.working_location")}: `}</span>
-        <span className="truncate">{placeText(place)}</span>
+      <span key={found.key} className="inline-flex min-w-0 items-center gap-1">
+        {index > 0 && <span aria-hidden="true">·</span>}
+        <span data-place={found.place.type} className={PILL}>
+          <Icon className="size-3 shrink-0" aria-hidden="true" />
+          <span className="sr-only">{`${t("calendar.kind.working_location")}: `}</span>
+          <span className="truncate">{dayPlaceText(found)}</span>
+        </span>
       </span>
     );
   });
@@ -83,7 +106,7 @@ export function PlaceMarkers({
       aria-label={
         places.length === 0
           ? t("calendar.place.add", { date })
-          : t("calendar.place.edit", { date, place: places.map(({ place }) => placeText(place)).join(", ") })
+          : t("calendar.place.edit", { date, place: places.map(dayPlaceText).join(", ") })
       }
       className="ml-auto h-auto min-w-0 max-w-[60%] gap-1 rounded-full p-0 font-normal tracking-normal normal-case pointer-coarse:min-h-11"
       onClick={onToggle}

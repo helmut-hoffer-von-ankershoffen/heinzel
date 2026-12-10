@@ -903,6 +903,21 @@ def test_selector_output_is_read_strictly(focused_gate):
             focused_gate.selector_output(invalid)
 
 
+def test_the_apple_build_follows_its_own_selector_and_defaults_to_macos_full(focused_gate):
+    # Printed only when it differs from macos_full: a selector log without it reads as before.
+    inventory = focused_gate.selected_pr_inventory(SELECTED)
+    assert inventory["macOS Apple build"] == inventory["macOS-specific tests"] == "success"
+    narrow = {**SELECTED, "apple_build": False}
+    assert focused_gate.selector_output(selector_log(narrow).encode()) == narrow
+    inventory = focused_gate.selected_pr_inventory(narrow)
+    assert (inventory["macOS Apple build"], inventory["macOS-specific tests"]) == ("skipped", "success")
+    desktop = {**SELECTED, "macos_full": False, "apple_build": True}
+    inventory = focused_gate.selected_pr_inventory(desktop)
+    assert (inventory["macOS Apple build"], inventory["macOS-specific tests"]) == ("success", "skipped")
+    with pytest.raises(focused_gate.CandidateError, match="full matrix"):
+        focused_gate.selected_pr_inventory({**SELECTED, "notifier": True, "full_matrix": True, "apple_build": False})
+
+
 INTEGRATION_SELECTED = {**SELECTED, "notifier": True, "full_matrix": True}
 
 
@@ -990,7 +1005,7 @@ def test_selected_inventory_matches_a_real_path_selected_run(focused_gate):
         "Electron (ubuntu-24.04)",
         "make setup (ubuntu-24.04)",
         "make setup (ubuntu-24.04-arm)",
-        *(f"End-to-end {s} (ubuntu-24.04)" for s in ("supervised", "cli", "web-1", "web-2", "web-3")),
+        *(f"End-to-end {s} (ubuntu-24.04)" for s in ("supervised", "cli", "web-1", "web-2", "web-3", "web-4")),
     }
     assert sum(1 for n in inventory if n.startswith("Test (macos")) == 3
     assert inventory["Upgrade in place (published to candidate, Linux)"] == "success"
