@@ -212,7 +212,10 @@ function Panel({ onClose }: { onClose: () => void }) {
           <p>{t("calendar.partialRead")}</p>
           <ul>
             {week.data.warnings.map((warning) => (
-              <li key={warning}>{warning}</li>
+              <li key={warning}>
+                {/* One calendar of several whose sign-in expired: its connector's Sign in, by the name it gives (79dm). */}
+                <SignInProblem problem={warning} capability={null} />
+              </li>
             ))}
           </ul>
         </div>
