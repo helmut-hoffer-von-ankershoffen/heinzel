@@ -102,7 +102,7 @@ jobs:
     name: Build Heinzel Notifier (macOS app) for ${{ inputs.tag || github.ref_name }}
     needs: promote
     if: ${{ !cancelled() && github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && needs.promote.outputs.promoted != 'true' }}
-    runs-on: macos-latest
+    runs-on: ${{ vars.SELF_HOSTED_MAC == 'on' && github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && fromJSON('["self-hosted","heinzel-mac"]') || 'macos-latest' }} # heinzel-mac: main or a release tag only, never a pull request
     timeout-minutes: 10
     permissions:
       contents: read
@@ -135,7 +135,7 @@ jobs:
     name: Build Heinzel desktop (macOS ARM64) for ${{ inputs.tag || github.ref_name }}
     needs: promote
     if: ${{ !cancelled() && github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && needs.promote.outputs.promoted != 'true' }}
-    runs-on: macos-latest
+    runs-on: ${{ vars.SELF_HOSTED_MAC == 'on' && github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && fromJSON('["self-hosted","heinzel-mac"]') || 'macos-latest' }} # heinzel-mac: main or a release tag only, never a pull request
     timeout-minutes: 10
     permissions:
       contents: read
@@ -189,7 +189,7 @@ jobs:
            (needs.promote.outputs.promoted == 'false' &&
             needs.notifier.result == 'success' && needs.desktop.result == 'success')) }}
     environment: macos-developer-id
-    runs-on: macos-latest
+    runs-on: ${{ vars.SELF_HOSTED_MAC == 'on' && github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && fromJSON('["self-hosted","heinzel-mac"]') || 'macos-latest' }} # heinzel-mac: main or a release tag only, never a pull request
     timeout-minutes: 75
     permissions:
       contents: read
@@ -278,7 +278,7 @@ jobs:
           needs.swift-developer-id.result == 'success' && needs.swift-developer-id.outputs.pending == 'true' &&
           needs.promote.outputs.reviewed == github.sha }}
     environment: macos-developer-id
-    runs-on: macos-latest
+    runs-on: ${{ vars.SELF_HOSTED_MAC == 'on' && github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && fromJSON('["self-hosted","heinzel-mac"]') || 'macos-latest' }} # heinzel-mac: main or a release tag only, never a pull request
     timeout-minutes: 100
     permissions:
       contents: read
@@ -356,7 +356,7 @@ jobs:
           (needs.promote.outputs.promoted == 'true' ||
            (needs.promote.outputs.promoted == 'false' && needs.desktop.result == 'success')) }}
     environment: macos-developer-id
-    runs-on: macos-latest
+    runs-on: ${{ vars.SELF_HOSTED_MAC == 'on' && github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && fromJSON('["self-hosted","heinzel-mac"]') || 'macos-latest' }} # heinzel-mac: main or a release tag only, never a pull request
     timeout-minutes: 75
     permissions:
       contents: read
@@ -442,7 +442,7 @@ jobs:
           needs.electron-developer-id.result == 'success' && needs.electron-developer-id.outputs.pending == 'true' &&
           needs.promote.outputs.reviewed == github.sha }}
     environment: macos-developer-id
-    runs-on: macos-latest
+    runs-on: ${{ vars.SELF_HOSTED_MAC == 'on' && github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && fromJSON('["self-hosted","heinzel-mac"]') || 'macos-latest' }} # heinzel-mac: main or a release tag only, never a pull request
     timeout-minutes: 100
     permissions:
       contents: read
