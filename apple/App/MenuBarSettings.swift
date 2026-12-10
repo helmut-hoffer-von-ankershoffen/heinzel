@@ -158,8 +158,8 @@ struct MenuBarSettingsView: View {
     static func versionLine(app: String, context: MenuBarSettingsContext) -> String {
         let appPart = app.isEmpty ? "Heinzelmännchen (development build)" : "Heinzelmännchen \(app)"
         guard context.workspaceAvailable else { return "\(appPart) · Workspace offline" }
-        guard let backend = context.backendVersion, !backend.isEmpty else { return appPart }
-        return "\(appPart) · Workspace \(backend)"
+        guard let workspace = context.backendVersion, !workspace.isEmpty else { return appPart }
+        return "\(appPart) · Workspace \(workspace)"
     }
 
     var body: some View {
