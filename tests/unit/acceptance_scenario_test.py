@@ -2,6 +2,8 @@
 
 import importlib.util
 import json
+import urllib.error
+from email.message import Message
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -207,6 +209,50 @@ def test_lane_b_starts_from_pypi_latest_and_binds_the_candidate(tmp_path, monkey
     args = SimpleNamespace(from_version="0.9.9", candidate_wheel=tmp_path / "w.whl", expect_wheel_sha256="d" * 64)
     with pytest.raises(harness.StepFailed, match="differs from the expected sha256"):
         scenario.bind_candidate_releases(args, tmp_path)
+
+
+def test_lane_b_starts_from_the_release_before_while_latests_app_profile_is_unpublished(tmp_path, monkeypatch):
+    # wd5fn: between the PyPI upload of N and its app-vN release, P0 failed with 404 and blocked every PR.
+    harness = scenario.HARNESS
+    pypi = {"info": {"version": "1.0.1"}, "releases": {"1.0.0": [{"yanked": False}], "1.0.1": [{"yanked": False}]}}
+    monkeypatch.setattr(harness, "fetch", lambda url, limit: json.dumps(pypi).encode())
+    asked = []
+
+    def bind_old_app(version, dest):
+        asked.append(version)
+        if version == "1.0.1":
+            url = "https://example.invalid/standard.json"
+            raise urllib.error.HTTPError(url, 404, "Not Found", Message(), None)
+        return {"version": version, "profile_sha256": "p" * 64, "url": "u"}
+
+    monkeypatch.setattr(harness, "bind_old_app", bind_old_app)
+    candidate = {"version": "1.0.2", "sha256": "c" * 64, "wheel": tmp_path / "w.whl", "dir": tmp_path}
+    monkeypatch.setattr(harness, "bind_candidate", lambda path, parent: candidate)
+    args = SimpleNamespace(from_version="", candidate_wheel=tmp_path / "w.whl", expect_wheel_sha256="")
+    old, _new, identity = scenario.bind_candidate_releases(args, tmp_path)
+    assert asked == ["1.0.1", "1.0.0"]
+    assert old["version"] == identity["from_version"] == args.from_version == "1.0.0"
+
+
+@pytest.mark.parametrize(("code", "bound"), [(503, False), (404, True)])
+def test_lane_b_keeps_failing_on_an_outage_or_a_missing_asset_of_a_published_profile(
+    tmp_path, monkeypatch, code, bound
+):
+    harness = scenario.HARNESS
+    pypi = {"info": {"version": "1.0.1"}, "releases": {"1.0.0": [{"yanked": False}], "1.0.1": [{"yanked": False}]}}
+    monkeypatch.setattr(harness, "fetch", lambda url, limit: json.dumps(pypi).encode())
+
+    def bind_old_app(version, dest):
+        if bound:
+            dest.mkdir()  # the profile was read; one of its assets is missing
+        url = "https://example.invalid/asset"
+        raise urllib.error.HTTPError(url, code, "failed", Message(), None)
+
+    monkeypatch.setattr(harness, "bind_old_app", bind_old_app)
+    args = SimpleNamespace(from_version="", candidate_wheel=tmp_path / "w.whl", expect_wheel_sha256="")
+    with pytest.raises(urllib.error.HTTPError) as raised:
+        scenario.bind_candidate_releases(args, tmp_path)
+    raised.value.close()
 
 
 def test_lane_b_updates_in_place_with_the_published_cores_own_updater(tmp_path, monkeypatch):
