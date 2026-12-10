@@ -9,6 +9,7 @@ import pytest
 
 from heinzel.heads import web
 from heinzel.heads.web import _serve
+from heinzel.modules.system.lifecycle._profile import default_profile
 from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
@@ -61,3 +62,13 @@ def test_only_the_supervised_server_moves_its_bytecode(monkeypatch, tmp_path, su
     web.serve(kernel, supervised=supervised)  # type: ignore[arg-type]
     assert served == [supervised]
     assert moved == ([] if supervised is None else [tmp_path / "cache"])
+
+
+def test_the_service_profile_routes_bytecode_under_its_cache_never_the_tool(tmp_path):
+    # The contract: the service's HZ_CACHE_DIR, which its settings read, holds the bytecode; UV_TOOL_DIR stays clean.
+    profile = default_profile(tmp_path / "home", tmp_path / "state", tmp_path / "tools/heinzel", tmp_path / "bin/hz")
+    process, environ = SimpleNamespace(pycache_prefix=None), {}
+    folder = _serve.keep_bytecode_in_cache(Path(profile["HZ_CACHE_DIR"]), process, environ)
+    assert folder.is_relative_to(profile["HZ_CACHE_DIR"])
+    assert not folder.is_relative_to(profile["UV_TOOL_DIR"])
+    assert "PYTHONPYCACHEPREFIX" not in profile  # an isolated (-I) start ignores it; the server sets it itself
