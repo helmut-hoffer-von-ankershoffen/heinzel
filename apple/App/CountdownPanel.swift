@@ -1097,17 +1097,22 @@ struct CountdownView: View {
         }
     }
 
+    /// Where Join would be: why it is not there.
+    private func hint(_ text: String) -> some View {
+        Text(text).font(.system(size: 12.5)).foregroundStyle(palette.sub)
+            .frame(maxWidth: .infinity, minHeight: 36)
+    }
+
     /// The one button row; only what hz offers.
     private func row(_ object: AttentionObject) -> some View {
         let before = object.mode == .free
-        let opens = Double(object.nextStart ?? object.target) - 60
         return HStack(spacing: 6) {
-            if (before || object.mode == .going) && object.allows(.join) {
-                button("Join", .go) { await model.join() }
-            } else if object.mode == .going && model.now.timeIntervalSince1970 < opens {
-                Text("Join opens at \(Date(timeIntervalSince1970: opens).formatted(date: .omitted, time: .shortened))")
-                    .font(.system(size: 12.5)).foregroundStyle(palette.sub)
-                    .frame(maxWidth: .infinity, minHeight: 36)
+            switch object.joinOffer(now: model.now) {
+            case .join: button("Join", .go) { await model.join() }
+            case .opensAt(let opens):
+                hint("Join opens at \(Date(timeIntervalSince1970: TimeInterval(opens)).formatted(date: .omitted, time: .shortened))")
+            case .noLink: hint("No video link")
+            case .none: EmptyView()
             }
             if before {
                 if object.allows(.late) { button("Running late") { await model.preview(.late) } }

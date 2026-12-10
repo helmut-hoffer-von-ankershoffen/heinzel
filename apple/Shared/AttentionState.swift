@@ -75,6 +75,26 @@ struct AttentionObject: Codable, Equatable, Sendable {
     }
 
     func allows(_ act: AttentionAct) -> Bool { can.contains(act.rawValue) }
+
+    /// Seconds before the start from which hz offers Join: its `JOIN_OPENS`, the whole time the countdown is shown.
+    static let joinLead = 600
+
+    /// What stands where Join goes before a meeting: Join itself, when it opens, or that there is no link.
+    enum JoinOffer: Equatable, Sendable {
+        case join
+        case opensAt(Int)
+        case noLink
+        case none
+    }
+
+    /// Before a meeting (free or on the way) there is always Join or a reason for its absence; otherwise nothing.
+    func joinOffer(now: Date) -> JoinOffer {
+        guard done == nil, mode == .free || mode == .going else { return .none }
+        if allows(.join) { return .join }
+        guard next?.joinURL != nil else { return .noLink }
+        let opens = (nextStart ?? target) - Self.joinLead
+        return now.timeIntervalSince1970 < Double(opens) ? .opensAt(opens) : .none
+    }
 }
 
 /// A message or calendar answer hz prepared; nothing is sent until it is approved.
