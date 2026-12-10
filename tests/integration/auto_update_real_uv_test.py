@@ -28,7 +28,7 @@ from heinzel.kernel.install import _installation_continuity
 from heinzel.kernel.install._installation import _run
 from heinzel.modules.system.updater._announced import Announcement, environment_versions
 from heinzel.modules.system.updater._update import UpdateService
-from heinzel.testing import scaled
+from heinzel.testing import TIMEOUTS, scaled
 
 pytestmark = [pytest.mark.integration, pytest.mark.real_system]
 
@@ -223,16 +223,56 @@ class NeedsNewerPython(ReleaseSource):
         return f">={NEWER}" if version == "2.0.0" else None
 
 
+MANAGED_PYTHON = pytest.mark.timeout(TIMEOUTS["integration"], func_only=True)
+"""The level's limit for the test itself; the one download of a Python build (`python_downloads`) is setup."""
+
+
+@pytest.fixture(scope="session")
+def python_downloads(tmp_path_factory) -> Path:
+    """The download cache of Python builds, filled once and kept in uv's own cache across runs.
+
+    Every test below used to download the same Python build again: 5 to 6 seconds of network when idle, past the 15
+    second level under load on the Mini, even once per run (bead l91vu). The download is setup now, done here once
+    under a lock shared by the xdist workers; each test installs its Python from the cache (0.4 s) into its own
+    temporary folder. A failed download here is left to `managed_python_or_skip`, which says why.
+    """
+    uv = shutil.which("uv") or "uv"
+    found = subprocess.run([uv, "cache", "dir"], capture_output=True, text=True, check=False, timeout=scaled(30))
+    if found.returncode != 0 or not found.stdout.strip():
+        unavailable(f"uv names no cache folder: {found.stderr}")
+    folder = Path(found.stdout.strip()) / "python-downloads"
+    folder.mkdir(parents=True, exist_ok=True)
+    scratch = tmp_path_factory.mktemp("python-warmup")
+    env = {
+        **os.environ,
+        "UV_PYTHON_CACHE_DIR": str(folder),
+        "UV_PYTHON_INSTALL_DIR": str(scratch / "managed"),
+        "UV_PYTHON_BIN_DIR": str(scratch / "bin"),
+    }
+    with (folder.parent / "python-downloads.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        subprocess.run(
+            [uv, "python", "install", "--managed-python", "--no-bin", NEWER],
+            env=env,
+            capture_output=True,
+            check=False,
+            timeout=scaled(300),  # one download of a Python build
+        )
+    return folder
+
+
 @pytest.fixture
-def newer_release(tool, tmp_path, monkeypatch):
+def newer_release(tool, tmp_path, monkeypatch, python_downloads):
     """2.0.0 of hz needs the next Python; uv manages Pythons only in a temporary folder, with no executables linked."""
     wheel(tmp_path / "wheels", "heinzel", "2.0.0", requires=("fakedep>=1",), script="hz", python=f">={NEWER}")
     monkeypatch.setenv("UV_PYTHON_INSTALL_DIR", str(tmp_path / "managed"))
+    monkeypatch.setenv("UV_PYTHON_CACHE_DIR", str(python_downloads))
     monkeypatch.setenv("UV_PYTHON_BIN_DIR", str(tmp_path / "python-bin"))
     monkeypatch.delenv("UV_PYTHON_DOWNLOADS", raising=False)
     return tool
 
 
+@MANAGED_PYTHON
 def test_real_uv_moves_to_a_managed_newer_python_the_release_needs(newer_release, tmp_path):
     managed_python_or_skip()
     result = apply(newer_release, tmp_path, starts=True, releases=NeedsNewerPython())
@@ -246,13 +286,13 @@ def test_real_uv_moves_to_a_managed_newer_python_the_release_needs(newer_release
 
 
 def managed_python_or_skip() -> None:
-    """A uv-managed Python of the next minor version in the temporary folder, downloaded once if uv has one."""
+    """A uv-managed Python of the next minor version in the temporary folder, from the download cache if uv has one."""
     found = subprocess.run(
         [shutil.which("uv") or "uv", "python", "install", "--managed-python", "--no-bin", NEWER],
         capture_output=True,
         text=True,
         check=False,
-        timeout=scaled(300),  # one download of a Python build, into the temporary folder
+        timeout=scaled(300),  # an install from the cache `python_downloads` filled; a download only if that failed
     )
     if found.returncode != 0:
         if "no download" in found.stderr.lower():
@@ -260,6 +300,7 @@ def managed_python_or_skip() -> None:
         unavailable(f"uv couldn't install a managed Python {NEWER} here: {found.stderr}")
 
 
+@MANAGED_PYTHON
 def test_real_uv_puts_back_the_old_python_and_its_continuity_when_the_move_does_not_start(newer_release, tmp_path):
     managed_python_or_skip()
     receipt = (newer_release.prefix / "uv-receipt.toml").read_bytes()
@@ -273,6 +314,7 @@ def test_real_uv_puts_back_the_old_python_and_its_continuity_when_the_move_does_
     assert newer_release.startup_state_matches()  # uv recreated the folder; the record survived it
 
 
+@MANAGED_PYTHON
 def test_real_uv_keeps_the_continuity_record_across_a_successful_move(newer_release, tmp_path):
     managed_python_or_skip()
     record = (newer_release.prefix / ".heinzel-startup-state").read_bytes()
@@ -282,6 +324,7 @@ def test_real_uv_keeps_the_continuity_record_across_a_successful_move(newer_rele
     assert not (newer_release.prefix / ".heinzel-startup-pending").exists()
 
 
+@MANAGED_PYTHON
 def test_real_uv_interrupted_after_replacing_python_restores_verified_continuity(newer_release, tmp_path):
     managed_python_or_skip()
     original = (newer_release.prefix / "bin/python").resolve(), newer_release.content_fingerprint()
@@ -303,6 +346,7 @@ def test_real_uv_interrupted_after_replacing_python_restores_verified_continuity
     assert not list(state.iterdir())
 
 
+@MANAGED_PYTHON
 def test_real_uv_without_the_newer_python_stops_before_installing(newer_release, tmp_path, monkeypatch):
     monkeypatch.setenv("UV_PYTHON_DOWNLOADS", "never")
     receipt = (newer_release.prefix / "uv-receipt.toml").read_bytes()
