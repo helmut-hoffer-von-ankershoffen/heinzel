@@ -252,6 +252,11 @@ class CalendarWeek(BaseModel):
         default_factory=list[str], description="Ids of the calendars switched off for this adapter; the rest are read."
     )
     warnings: list[str] = Field(default_factory=list[str], description="Selected calendars that could not be read.")
+    sources_note: str | None = Field(
+        default=None,
+        description="Why there are no calendars to choose from: the bound adapter can't list them, so only its main "
+        "calendar is read, and the command that may bring a version that can; none when it lists them.",
+    )
     problem: str | None = Field(default=None, description="Why the calendar could not be read, if unavailable.")
     fix: str | None = Field(default=None, description="A command to connect a calendar, if available.")
     web: CalendarWeb | None = Field(
@@ -304,6 +309,14 @@ def _web_problem(link: str) -> str | None:
     return link_problem(link) or (None if link.startswith("https://") else f"{link[:40]!r} isn't an https link")
 
 
+def single_source_note(adapter: str) -> str:
+    """Why only one calendar is read: the adapter lists none, so its main calendar stands for all of them (k5azd)."""
+    return (
+        f"The {adapter} calendar connector can't list your calendars, so only its main calendar is read. "
+        "A newer version may: hz system update"
+    )
+
+
 def read_week(  # noqa: PLR0913, PLR0917 - the week, and where the selection comes from
     calendar: Calendar,
     bindings: Bindings,
@@ -352,6 +365,7 @@ def read_week(  # noqa: PLR0913, PLR0917 - the week, and where the selection com
         adapter=adapter,
         excluded=used.excluded,
         warnings=warnings,
+        sources_note=None if sources is not None else single_source_note(adapter),
         web=read_web(calendar, [monday + timedelta(days=n) for n in range(7)]),
         events=sorted(
             (
