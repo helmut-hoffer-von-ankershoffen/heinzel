@@ -6,6 +6,8 @@ import { CodeText, CopyCommand, Loaded, Page, StatusBadge } from "@/components/c
 import { ProcessActivity } from "@/components/ProcessActivity";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
+import { ConnectorSignIn } from "@/layout/ConnectorSignIn";
+import { useSignInConnector } from "@/layout/SignInProblem";
 import { refreshIcon, refreshName } from "@/lib/refreshFeedback";
 import { commandsIn } from "@/lib/utils";
 
@@ -89,6 +91,7 @@ export function Doctor() {
                       <td className="min-w-56 p-2 @max-3xl:min-w-0 @max-3xl:order-5 @max-3xl:w-full @max-3xl:p-0">
                         {check.status !== "up" && check.fix && (
                           <div className="flex flex-col items-start gap-1 @max-3xl:pt-2">
+                            <DoctorSignIn module={module} detail={check.detail} fix={check.fix} />
                             <span className="text-xs wrap-anywhere text-muted-foreground">
                               <CodeText text={check.fix} />
                             </span>
@@ -108,4 +111,10 @@ export function Doctor() {
       </Loaded>
     </Page>
   );
+}
+
+/** For an expired sign-in hz can run itself, the connector's Sign in above the command that does it (79dm). */
+function DoctorSignIn({ module, detail, fix }: Readonly<{ module: string; detail: string; fix: string }>) {
+  const connector = useSignInConnector(`${detail} ${fix}`, { connector: module });
+  return connector ? <ConnectorSignIn name={connector.name} title={connector.title} /> : null;
 }
