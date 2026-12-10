@@ -44,7 +44,11 @@ _SESSION = (
 
 
 def default_profile(home: Path, state: Path, prefix: Path, executable: Path) -> dict[str, str]:
-    """Provide explicit owned fixture routing without reading ambient user configuration."""
+    """Provide explicit owned fixture routing without reading ambient user configuration.
+
+    `HZ_CACHE_DIR` also routes the supervised server's compiled modules: it writes them under `<HZ_CACHE_DIR>/pycache`,
+    never into the tool `UV_TOOL_DIR` names, so the tool can be replaced while the server runs (qqnoi).
+    """
     return {
         "HOME": str(home),
         "HZ_CONFIG_HOME": str(home / ".config/hz"),
