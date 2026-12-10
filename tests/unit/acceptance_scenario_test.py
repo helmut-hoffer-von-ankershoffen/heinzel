@@ -211,7 +211,7 @@ def test_lane_b_starts_from_pypi_latest_and_binds_the_candidate(tmp_path, monkey
         scenario.bind_candidate_releases(args, tmp_path)
 
 
-def test_lane_b_starts_from_the_release_before_while_latests_app_profile_is_unpublished(tmp_path, monkeypatch):
+def test_lane_b_starts_from_the_release_before_while_the_latest_app_profile_is_unpublished(tmp_path, monkeypatch):
     # wd5fn: between the PyPI upload of N and its app-vN release, P0 failed with 404 and blocked every PR.
     harness = scenario.HARNESS
     pypi = {"info": {"version": "1.0.1"}, "releases": {"1.0.0": [{"yanked": False}], "1.0.1": [{"yanked": False}]}}
