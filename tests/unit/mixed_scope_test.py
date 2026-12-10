@@ -1205,6 +1205,26 @@ def test_real_partition_runner_rejects_incomplete_successful_pytest_runs(tmp_pat
         assert "5 passed" in result.stdout  # pytest itself succeeded; exact-body verification must refuse it
 
 
+def test_partition_proof_runs_its_six_cases_in_one_process(monkeypatch):
+    # zilc7: two xdist workers cost seconds to start for six sub-second cases, and the real runner above timed out
+    # under load. The proof keeps its fixed nodes, marker, -x and report; only the workers go.
+    commands = []
+
+    def run(command, **_):
+        commands.append(command)
+        raise subprocess.CalledProcessError(1, command)
+
+    monkeypatch.setattr(mixed.subprocess, "run", run)
+    with pytest.raises(subprocess.CalledProcessError):
+        mixed.run_partition()
+    (command,) = commands
+    assert "-n" not in command
+    assert command[command.index("-p") + 1] == "no:xdist"
+    assert command[3 : 3 + len(mixed.LOCAL_PARTITION_TESTS)] == list(mixed.LOCAL_PARTITION_TESTS)
+    assert {"-x", "--session-timeout=120"} <= set(command)
+    assert any(argument.startswith("--junitxml=") for argument in command)
+
+
 def test_nested_partition_binding_is_independent_of_python_environment(candidate_scope, monkeypatch):
     plan = scoped.current_mixed_plan("origin/main", require_push=True)
     original = scoped.mixed_guard_binding(plan)
