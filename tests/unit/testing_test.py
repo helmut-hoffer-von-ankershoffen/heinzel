@@ -68,6 +68,14 @@ def test_orders_tests_by_level_and_gives_each_its_timeout_unless_set():
     ]
 
 
+def test_a_scaled_timeout_keeps_the_markers_other_options(monkeypatch):
+    monkeypatch.setattr("heinzel.testing.timeout_scale", lambda: 2)
+    marked = FakeItem("i", {"integration": pytest.mark.integration.mark})
+    marked.markers["timeout"] = pytest.mark.timeout(15, func_only=True).mark
+    pytest_collection_modifyitems(config(MARKERS), [marked])  # type: ignore[arg-type]
+    assert (marked.markers["timeout"].args, marked.markers["timeout"].kwargs) == ((30,), {"func_only": True})
+
+
 def test_refuses_tests_without_exactly_one_level():
     items = [item("none"), item("two", "unit", "e2e"), item("ok", "unit")]
     with pytest.raises(pytest.UsageError, match=r"none\n  two$"):
