@@ -9,14 +9,16 @@ import json
 import os
 import re
 import sys
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal, cast
 
-from heinzel.kernel import CorePin, PluginRelease, Settings
-from heinzel.modules.system.updater._schedule_plan import Plan, PluginHold
+from packaging.version import Version
+
+from heinzel.kernel import CorePin, PluginRelease, PluginReleases, Settings
+from heinzel.modules.system.updater._schedule_plan import TIMEOUT, Plan, PluginHold
 
 SOURCE_CHECKOUT = "Updates are managed by your source checkout."
 """What both switches say when hz runs from a source checkout or an editable install."""
@@ -150,6 +152,27 @@ def old_enough(published: datetime | None, hours: int, now: datetime) -> bool:
     if hours <= 0:
         return True
     return published is not None and now - published >= timedelta(hours=hours)
+
+
+CORE_FALLBACKS = 3
+"""At most this many hz releases old enough to install are asked for acceptance at one check, newest first."""
+
+
+def core_candidates(index: PluginReleases, latest: Version, running: Version) -> Iterator[PluginRelease]:
+    """The hz releases an automatic update may install, newest first, each with its last upload to PyPI.
+
+    PyPI's whole list is asked only when the newest one is passed over, so a train of releases a few hours apart never
+    keeps every installation where it is.
+
+    Yields:
+        The newest release, then each older one newer than `running`. One missing or yanked on PyPI has no upload
+        time and so counts as too new.
+    """
+    uploaded = index.release("heinzel", str(latest), TIMEOUT)
+    yield PluginRelease(str(latest), uploaded.uploaded_at if uploaded else None)
+    for release in index.releases("heinzel", TIMEOUT):
+        if running < Version(release.version) < latest:
+            yield release
 
 
 @dataclass(frozen=True, slots=True)

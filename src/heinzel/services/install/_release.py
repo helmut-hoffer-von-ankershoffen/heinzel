@@ -159,6 +159,15 @@ class PluginReleases:
         del name, version, timeout
         return None
 
+    def releases(self, name: str, timeout: float) -> list[PluginRelease]:
+        """Every stable, unyanked release of distribution `name` on the package index with its last upload time.
+
+        Automatic updates read hz's own to fall back to an older release once the newest is too new; this base class
+        knows none.
+        """
+        del name, timeout
+        return []
+
     def newer_releases(self, timeout: float) -> dict[str, PluginRelease]:
         """Like `newer`, with when each release was uploaded; this base class can't tell, so none counts as old."""
         return {name: PluginRelease(version, None) for name, version in self.newer(timeout).items()}

@@ -503,11 +503,21 @@ class PyPIPluginReleases(PluginReleases):
 
         The last one: a file added today to an older release is as new as today.
         """
+        found = self.releases(name, timeout)
+        return found[0] if found else None
+
+    def releases(self, name: str, timeout: float) -> list[PluginRelease]:
+        """Every stable release on PyPI none of whose files is yanked, newest first, each with its last upload time.
+
+        Raises:
+            OSError: If PyPI can't be reached or answers with an error.
+            ValueError: If the answer is too large or not JSON.
+        """
         data: object = self._fetch(f"{PYPI}/pypi/{urllib.parse.quote(name)}/json", timeout)
         releases = cast("dict[str, object]", data).get("releases") if isinstance(data, dict) else None
         if not isinstance(releases, dict):
-            return None
-        best: tuple[Version, datetime | None] | None = None
+            return []
+        found: list[tuple[Version, datetime | None]] = []
         for version, files in cast("dict[str, object]", releases).items():
             try:
                 parsed = Version(version)
@@ -516,9 +526,8 @@ class PyPIPluginReleases(PluginReleases):
             uploads = _uploads(files)
             if parsed.is_prerelease or parsed.is_devrelease or uploads is None:
                 continue
-            if best is None or parsed > best[0]:
-                best = (parsed, max(uploads, default=None))
-        return None if best is None else PluginRelease(str(best[0]), best[1])
+            found.append((parsed, max(uploads, default=None)))
+        return [PluginRelease(str(version), uploaded) for version, uploaded in sorted(found, reverse=True)]
 
     def release(self, name: str, version: str, timeout: float) -> PluginRelease | None:
         """Release `version` of `name` on PyPI with its last upload time; None if it's missing, yanked or has no files.
