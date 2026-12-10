@@ -9,7 +9,7 @@ __lazy_modules__ = [
     "heinzel.modules.org._discovery",
 ]
 
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from typing import Annotated, Protocol, cast
 from zoneinfo import ZoneInfo
 
@@ -172,7 +172,8 @@ def _week_sources(
             raise
         sources = None
     if sources is None:
-        return _labeled(merge_copies((None, True, event) for event in calendar.events(window))), None, []
+        found = (_on_local_days(event, window.since.tzinfo) for event in calendar.events(window))
+        return _labeled(merge_copies((None, True, event) for event in found)), None, []
     if len(sources) > MAX_CALENDARS or len({source.id for source in sources}) != len(sources):
         msg = "The calendar connector returned too many or duplicate calendars."
         raise HeinzelError(msg)
@@ -183,7 +184,10 @@ def _week_sources(
         if source.id in ignored:
             continue
         try:
-            copies.extend((source.id, source.primary, event) for event in source_reader.events_for(source.id, window))
+            copies.extend(
+                (source.id, source.primary, _on_local_days(event, window.since.tzinfo))
+                for event in source_reader.events_for(source.id, window)
+            )
         except HeinzelError as exc:
             warnings.append(f"{clean_text(source.title)}: {exc}")
         except Exception as exc:  # noqa: BLE001 - keep other calendars visible when one adapter read fails
@@ -191,6 +195,37 @@ def _week_sources(
     # The one merge point of every surface: an entry several calendars hold is shown once (`_calendar_merge`).
     own = any(source.primary for source in sources)
     return _labeled(merge_copies(copies, own=own)), sources, warnings
+
+
+def _own_day(moment: datetime, zone: tzinfo | None) -> date:
+    """The date an all-day start or end stands for.
+
+    Its own date when it is midnight in the zone it carries (the contract), else the date of the nearest midnight in
+    `zone` (a connector that sends the local midnight as a UTC instant).
+    """
+    if moment.timetz().replace(tzinfo=None) == time():
+        return moment.date()
+    local = moment.astimezone(zone) + timedelta(hours=12)
+    return local.date()
+
+
+def _on_local_days(event: Event, zone: tzinfo | None) -> Event:
+    """An all-day event as midnights of its own dates in your zone: it covers [start date, end date), end exclusive.
+
+    The calendar stamps its dates as midnight in the calendar's zone, or in UTC when it names none; read as instants in
+    another zone they spill into the day after (west of you) or before (east of you), so yesterday's all-day event
+    showed again under Today. Moved onto your midnights, every surface that compares instants sees the right days.
+    """
+    if not event.all_day:
+        return event
+    first, last = _own_day(event.start, zone), _own_day(event.end, zone)
+    last = max(last, first + timedelta(days=1))
+    return event.model_copy(
+        update={
+            "start": datetime.combine(first, time(), tzinfo=zone),
+            "end": datetime.combine(last, time(), tzinfo=zone),
+        }
+    )
 
 
 def _labeled(merged: list[tuple[str | None, Event]]) -> list[CalendarWeekEvent]:

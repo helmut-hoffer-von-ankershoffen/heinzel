@@ -61,6 +61,38 @@ struct MenuBarPanelFrame: ViewModifier {
     }
 }
 
+/// The Settings window's frame: 520 pt wide, as tall as its content but never above 760 pt, and always inside the
+/// screen's visible frame (below the menu bar, above the Dock) with a 12 pt margin. The content scrolls when the
+/// window is shorter than it. A saved position keeps its top left corner but is moved back inside the visible frame.
+enum MenuBarSettingsFrame {
+    static let width: CGFloat = 520
+    static let ceiling: CGFloat = 760
+    static let minHeight: CGFloat = 240
+    static let margin: CGFloat = 12
+
+    /// The window's height, title bar included, for `content` points of content under `titleBar` points of title bar.
+    static func height(content: CGFloat, titleBar: CGFloat, visibleHeight: CGFloat) -> CGFloat {
+        let room = max(visibleHeight - 2 * margin, 0)
+        return min(content + titleBar, ceiling, room).rounded(.down).clamped(min(minHeight, room), .greatestFiniteMagnitude)
+    }
+
+    /// The window's frame in screen coordinates (origin bottom left, like `NSScreen.visibleFrame`).
+    static func frame(content: CGFloat, titleBar: CGFloat, visible: CGRect, saved: CGRect?) -> CGRect {
+        let height = height(content: content, titleBar: titleBar, visibleHeight: visible.height)
+        let inner = visible.insetBy(dx: margin, dy: margin)
+        let width = min(width, max(inner.width, 0))
+        var x = saved?.minX ?? (visible.midX - width / 2)
+        var top = saved?.maxY ?? (visible.midY + height / 2)
+        x = x.clamped(inner.minX, max(inner.maxX - width, inner.minX))
+        top = top.clamped(inner.minY + height, max(inner.maxY, inner.minY + height))
+        return CGRect(x: x.rounded(), y: (top - height).rounded(), width: width, height: height)
+    }
+}
+
+extension CGFloat {
+    fileprivate func clamped(_ low: CGFloat, _ high: CGFloat) -> CGFloat { Swift.min(Swift.max(self, low), high) }
+}
+
 extension View {
     /// The window's content at its own size (see `MenuBarPanelFrame`).
     func menuBarPanelFrame(width: CGFloat, height: CGFloat) -> some View {
