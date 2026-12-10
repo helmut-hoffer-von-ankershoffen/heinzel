@@ -405,8 +405,9 @@ def run_partition() -> None:
                 *LOCAL_PARTITION_TESTS,
                 "-m",
                 "integration",
-                "-n",
-                "2",
+                # One process: six cases take well under a second, two xdist workers cost seconds to start (zilc7).
+                "-p",
+                "no:xdist",
                 "-x",
                 "-q",
                 "--session-timeout=120",
