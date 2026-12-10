@@ -2416,6 +2416,18 @@
             "title": "Since",
             "type": "string"
           },
+          "sources_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there are no calendars to choose from: the bound adapter can't list them, so only its main calendar is read, and the command that may bring a version that can; none when it lists them.",
+            "title": "Sources Note"
+          },
           "timezone": {
             "anyOf": [
               {
