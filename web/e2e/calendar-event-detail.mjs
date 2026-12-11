@@ -156,7 +156,9 @@ try {
           // Escape closes it; the focus is back on the row.
           await page.keyboard.press("Escape");
           await sheet.waitFor({ state: "detached" });
-          await page.waitForFunction(() => document.activeElement?.textContent?.includes("Quarterly planning"));
+          // The row itself, not just any element holding its text: the body does while the sheet is gone and the row's
+          // focus is still a frame away, and that late focus would take the next row's Enter (CI flake, 0.9.83).
+          await page.waitForFunction((element) => document.activeElement === element, await row.elementHandle());
           // Enter on the private row: what the calendar did not share is said, not left blank.
           await panel.getByRole("button", { name: /One to one/ }).focus();
           await page.keyboard.press("Enter");

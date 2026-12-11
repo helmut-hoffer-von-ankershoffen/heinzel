@@ -26,8 +26,9 @@ import { type CardEvent, httpsOnly, joinText, openUrl } from "./meetings";
 export function useEventDetail<E extends CardEvent>() {
   const [event, setEvent] = useState<E | null>(null);
   const opener = useRef<HTMLElement | null>(null);
-  const open = useCallback((next: E) => {
-    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  // The row that opened it when it says so: WebKit does not focus a clicked button, so the focused element is the body.
+  const open = useCallback((next: E, row?: HTMLElement) => {
+    opener.current = row ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     setEvent(next);
   }, []);
   const close = useCallback(() => {
