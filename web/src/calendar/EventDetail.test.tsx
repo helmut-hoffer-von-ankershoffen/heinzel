@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -43,7 +43,7 @@ function Harness() {
   const [closed, setClosed] = useState(0);
   return (
     <div className="relative">
-      <button type="button" onClick={() => detail.open(event)}>
+      <button type="button" onClick={(click) => detail.open(event, click.currentTarget)}>
         Row
       </button>
       <span>closed {closed}</span>
@@ -133,6 +133,21 @@ describe("EventDetail", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByText("closed 1")).toBeInTheDocument();
+    expect(row).toHaveFocus();
+  });
+
+  it("gives the focus back to a clicked row the browser did not focus, as WebKit does", () => {
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((step) => {
+      step(0);
+      return 0;
+    });
+    render(<Harness />);
+    const row = screen.getByRole("button", { name: "Row" });
+    // A click event without focus: what WebKit does on a button, unlike Chromium.
+    fireEvent.click(row);
+    expect(row).not.toHaveFocus();
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(row).toHaveFocus();
   });
 });

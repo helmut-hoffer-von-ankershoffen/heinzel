@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import type { Plugin } from "vite";
-import { compareCodeUnits } from "../lib/sort";
+import { compareCodeUnits } from "../lib/sort.ts";
 
 export const WORKER = "sw.js";
 export const PLACEHOLDER = 'const BUILD = "dev";';

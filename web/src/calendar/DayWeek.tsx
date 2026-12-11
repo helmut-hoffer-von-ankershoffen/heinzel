@@ -164,7 +164,8 @@ export function DayWeek({
   setView: (view: View) => void;
   /** Week paging belongs to the app's sidebar; the menu bar window shows this week only. */
   paging: boolean;
-  onSelect: (event: Event) => void;
+  /** The row is the opener: the focus goes back to it when the details close (WebKit does not focus a clicked button). */
+  onSelect: (event: Event, row: HTMLElement) => void;
   selected?: string | null;
   disabled?: boolean;
 }) {
@@ -286,7 +287,7 @@ function DayGroup({
   now: number;
   tz: string | null;
   selected: string | null;
-  onOpen: (event: Event) => void;
+  onOpen: (event: Event, row: HTMLElement) => void;
   scroll: boolean;
   editable?: boolean;
 }) {
@@ -400,7 +401,7 @@ function EventRow({
   dim: boolean;
   next: boolean;
   chosen: boolean;
-  onOpen: (event: Event) => void;
+  onOpen: (event: Event, row: HTMLElement) => void;
 }) {
   const { event } = item;
   const kind: Kind = event.kind ?? "default";
@@ -433,7 +434,7 @@ function EventRow({
         type="button"
         aria-pressed={chosen}
         className="flex min-h-11 min-w-0 flex-1 gap-3 rounded-md p-2 text-left hover:bg-accent"
-        onClick={() => onOpen(event)}
+        onClick={(click) => onOpen(event, click.currentTarget)}
       >
         <span className="w-12 shrink-0 text-sm text-muted-foreground tabular-nums">
           {times.allDay ? (
