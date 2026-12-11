@@ -13,7 +13,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
-from heinzel.services.core._meeting_place import meeting_place, near_places
+from heinzel.services.core._meeting_place import meeting_place, near_places, street_address
 from heinzel.spec._calendar import Event
 from heinzel.spec._org import CalendarSpeaker
 from heinzel.spec._text import clean_text
@@ -32,7 +32,7 @@ ALERT_OFFSETS = (-5, -2, -1, 0, 2)  # minutes from the target at which a step al
 SHORT_TITLE = 40  # a title as a line shows it
 
 Mode = Literal["free", "meet-none", "meet-follow", "going"]
-Act = Literal["join", "late", "decline", "ended", "gonext", "extend", "mute", "skip"]
+Act = Literal["join", "late", "decline", "ended", "gonext", "extend", "mute", "skip", "onmyway"]
 DoneKind = Literal["joined", "declined", "ended", "missed"]
 
 
@@ -73,6 +73,11 @@ class Next(_Record):
         "service when it has no room); `place` stays the full text for a tooltip. Null when neither is known.",
     )
     join: str | None = Field(default=None, description="Its https video link, if any.")
+    address: str | None = Field(
+        default=None,
+        description="`place` when it is somewhere to travel to, for directions; null for a link, a video service or "
+        "booked rooms.",
+    )
 
 
 class Speaker(_Record):
@@ -113,7 +118,7 @@ class State(_Record):
 
     id: str
     rev: int = 0
-    mode: Literal["free", "going"] | None = None  # set by `ended` before a next meeting, and by `gonext`
+    mode: Literal["free", "going"] | None = None  # set by `ended` before a next meeting, `gonext` and `onmyway`
     target: int | None = None
     muted: bool = False
     skip: bool = False
@@ -469,7 +474,8 @@ def _key(provider: str, event: Event, kind: str) -> str:
 
 def _mode(boundary: _Boundary, state: State | None) -> Mode:
     if boundary.current is None:
-        return "free"
+        # `onmyway` before a meeting: on the way to it, no longer counted down.
+        return "going" if state is not None and state.mode == "going" else "free"
     if boundary.upcoming is None:
         return "meet-none"
     return (state.mode if state else None) or "meet-follow"
@@ -525,6 +531,8 @@ def _can(mode: Mode, boundary: _Boundary, now: datetime) -> list[Act]:
     joinable = upcoming is not None and _link(upcoming) is not None and now >= upcoming.start - JOIN_OPENS
     if mode in {"free", "going"} and joinable:
         acts.append("join")
+    if mode == "free" and upcoming is not None and street_address(upcoming.location) is not None:
+        acts.append("onmyway")  # somewhere to travel to, whatever the answer; one's own block tells nobody
     if mode in {"free", "going"} and not _has_others(upcoming):
         return [*acts, "mute", "skip"]  # a block of one's own: nobody to tell or decline to, but its link still opens
     # Whoever sent an invitation not yet answered gets no message; without `gonext` a stay-longer tells nobody.
@@ -571,7 +579,11 @@ def _link(event: Event) -> str | None:
 
 def _next(event: Event, where: _Where) -> Next:
     return Next(
-        title=_title(event), place=_line(event.location or "") or None, where=where.of(event), join=_link(event)
+        title=_title(event),
+        place=_line(event.location or "") or None,
+        where=where.of(event),
+        join=_link(event),
+        address=street_address(event.location),
     )
 
 

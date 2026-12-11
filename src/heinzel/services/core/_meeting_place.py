@@ -55,6 +55,21 @@ def place_line(location: str | None, video: str | None = None, near: Iterable[st
     return _service(text) or (_service(video or "") if video else None) or ("Video call" if video else None)
 
 
+def street_address(location: str | None) -> str | None:
+    """`location` when it names a place one travels to, for directions; None for a link, a video service or rooms.
+
+    A location whose every comma-separated part ends in a resource tag or a capacity (`Room-X (7) [ZOOM Room]`) is a
+    booked room, not an address.
+    """
+    text = " ".join(clean_text(location or "").split())
+    if not text or _service(text) or "://" in text or (" " not in text and "/" in text):
+        return None
+    parts = [part.strip() for part in text.split(",") if part.strip()]
+    if all(_SUFFIX.search(part) for part in parts):
+        return None
+    return _cut(text)
+
+
 def near_places(events: Iterable[Event], at: datetime, home_zone: str | None = None) -> list[str]:
     """Where the user is at an aware instant: the working location's label covering it, then the city of `home_zone`.
 

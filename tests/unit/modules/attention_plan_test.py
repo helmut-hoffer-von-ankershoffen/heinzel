@@ -14,6 +14,7 @@ from heinzel.services.core._attention import (
     Running,
     Speaker,
     State,
+    alerts,
     coming,
     is_meeting,
     plan,
@@ -59,7 +60,7 @@ def following(start: int = 0, end: int = 30, *, others: bool = True) -> Event:
     return base.model_copy(update={"location": "Room Linde", "conference_url": "https://meet.example.com/x"})
 
 
-FREE_EARLY = ["late", "decline", "mute", "skip"]
+FREE_EARLY = ["onmyway", "late", "decline", "mute", "skip"]
 FREE_JOIN = ["join", *FREE_EARLY]
 NONE = ["ended", "extend", "mute", "skip"]
 FOLLOW = ["gonext", "extend", "mute", "skip"]
@@ -119,7 +120,7 @@ def test_a_block_without_other_people_is_never_ended_late_or_missed() -> None:
     for minute in (-10, -5, -1, 0):
         item = plan(block, at(minute))
         assert item is not None
-        assert (item.mode, item.can, item.done) == ("free", ["mute", "skip"], None)
+        assert (item.mode, item.can, item.done) == ("free", ["onmyway", "mute", "skip"], None)
         assert item.quiet, "nobody waits: no ringing"
     assert [plan(block, at(minute)) for minute in (1, 2, 5, 6, 16)] == [None] * 5, "nobody waits: nothing is late"
     ending = plan(block, at(115))
@@ -131,7 +132,7 @@ def test_a_block_without_other_people_is_never_ended_late_or_missed() -> None:
     assert not after.quiet, "the running meeting's end still counts aloud"
     going = plan([current(), unlinked(others=False)], at(-2), State(id=after.id, mode="free"))
     assert going is not None
-    assert (going.mode, going.quiet, going.can) == ("free", True, ["mute", "skip"])
+    assert (going.mode, going.quiet, going.can) == ("free", True, ["onmyway", "mute", "skip"])
     ended = [State(id=after.id, mode="free")]
     assert plan([current(), unlinked(others=False)], at(1), ended) is None, "ended before a block: never late for it"
 
@@ -233,7 +234,7 @@ def test_an_unanswered_invitation_is_quiet_and_offers_no_message() -> None:
     invited = following().model_copy(update={"response": "pending"})
     before = plan([invited], at(-1))
     assert before is not None
-    assert (before.quiet, before.can) == (True, ["join", "decline", "mute", "skip"])
+    assert (before.quiet, before.can) == (True, ["join", "onmyway", "decline", "mute", "skip"])
     during = plan([current(), invited], at(-1))
     assert during is not None
     assert (during.mode, during.quiet, during.can) == ("meet-follow", False, ["ended", "extend", "mute", "skip"])
@@ -407,7 +408,9 @@ def test_an_organizer_who_is_someone_else_counts_as_others_and_join_stays_two_mi
     for seconds in (-60, 0, 60, 119):
         item = plan([boss_invite()], ELEVEN + timedelta(seconds=seconds))
         assert item is not None, seconds
-        assert (item.mode, item.can, item.quiet) == ("free", FREE_JOIN, False), seconds
+        assert (item.mode, item.can, item.quiet) == ("free", ["join", "late", "decline", "mute", "skip"], False), (
+            seconds
+        )
     late = plan([boss_invite()], at(4))
     assert late is not None
     assert "join" in late.can, "someone waits: Join stays until the meeting counts as missed"
@@ -417,11 +420,11 @@ def test_a_block_of_ones_own_with_a_link_keeps_join_for_two_minutes() -> None:
     block = [following(end=120, others=False)]
     early = plan(block, at(-2))
     assert early is not None
-    assert (early.can, early.quiet) == (["join", "mute", "skip"], True)
+    assert (early.can, early.quiet) == (["join", "onmyway", "mute", "skip"], True)
     for seconds in (-600, -60, 0, 60, 119):
         item = plan(block, ELEVEN + timedelta(seconds=seconds))
         assert item is not None, seconds
-        assert (item.mode, item.can, item.done) == ("free", ["join", "mute", "skip"], None), seconds
+        assert (item.mode, item.can, item.done) == ("free", ["join", "onmyway", "mute", "skip"], None), seconds
     assert plan(block, at(2)) is None, "nobody waits: gone once Join closes"
 
 
@@ -429,7 +432,7 @@ def test_a_block_of_ones_own_without_a_link_is_gone_after_one_minute() -> None:
     block = [unlinked(end=120, others=False)]
     item = plan(block, ELEVEN + timedelta(seconds=59))
     assert item is not None
-    assert item.can == ["mute", "skip"]
+    assert item.can == ["onmyway", "mute", "skip"]
     assert plan(block, at(1)) is None
 
 
@@ -453,3 +456,40 @@ def test_an_open_join_is_not_replaced_by_a_nearby_target_for_two_minutes() -> No
     after = plan(events, at(2))
     assert after is not None
     assert after.mode == "meet-follow", "the nearby end takes over once Join closes"
+
+
+def test_on_my_way_is_offered_before_a_meeting_somewhere_to_travel_to_whatever_the_answer() -> None:
+    street = following().model_copy(update={"location": "1 Example Street, Exampleton"})
+    for answer in ("accepted", "pending", "tentative", None):
+        item = plan([street.model_copy(update={"response": answer})], at(-5))
+        assert item is not None
+        assert "onmyway" in item.can, answer
+        assert item.next is not None
+        assert item.next.address == "1 Example Street, Exampleton"
+    for place in (
+        "https://meet.example.com/x",
+        "meet.example.com/x",
+        "Room-X (7) [Video Room], Room-Y (9) [Video Room]",
+    ):
+        item = plan([street.model_copy(update={"location": place})], at(-5))
+        assert item is not None
+        assert "onmyway" not in item.can, place
+        assert item.next is not None
+        assert item.next.address is None
+    assert "onmyway" not in plan([street.model_copy(update={"location": None})], at(-5)).can  # type: ignore[union-attr]
+    during = plan([current(), street], at(-2))
+    assert during is not None
+    assert "onmyway" not in during.can, "only before a meeting, in mode free"
+
+
+def test_on_my_way_switches_the_countdown_to_going_and_keeps_join() -> None:
+    street = following().model_copy(update={"location": "1 Example Street"})
+    first = plan([street], at(-5))
+    assert first is not None
+    going = plan([street], at(-5), State(id=first.id, mode="going"))
+    assert going is not None
+    assert (going.mode, going.can) == ("going", ["join", "mute", "skip"]), "Join stays; nothing else to offer"
+    assert going.target == first.target
+    assert alerts(first), "before: it alerts"
+    assert alerts(going) == [], "on the way, nothing rings or pushes"
+    assert plan([street], at(5), State(id=first.id, mode="going")).done is None, "on the way is never missed"  # type: ignore[union-attr]

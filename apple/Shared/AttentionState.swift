@@ -11,6 +11,8 @@ enum AttentionMode: String, Codable, Sendable {
 
 enum AttentionAct: String, Codable, Sendable, CaseIterable {
     case join, late, decline, ended, gonext, extend, mute, skip
+    /// On the way to a meeting somewhere: going, no longer counted down; its organiser is told after a draft.
+    case onmyway
     /// Sends a draft the person was shown; never listed in `can`.
     case approve
 }
@@ -25,8 +27,10 @@ struct AttentionObject: Codable, Equatable, Sendable {
         /// Where it is as one short line, from hz's one formatter (`where`); nil from an hz before .79.
         var placeLine: String? = nil
         var join: String? = nil
+        /// `place` when it is somewhere to travel to (directions, "On my way"); nil from an hz before "On my way".
+        var address: String? = nil
 
-        enum CodingKeys: String, CodingKey { case title, place, placeLine = "where", join }
+        enum CodingKeys: String, CodingKey { case title, place, placeLine = "where", join, address }
 
         /// The line under the title: hz's short line; from an older hz its full place, or "Video call" for a link.
         var shownPlace: String? { placeLine ?? place ?? (joinURL != nil ? "Video call" : nil) }
