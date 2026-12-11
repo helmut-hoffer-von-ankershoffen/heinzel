@@ -12,9 +12,10 @@
 macOS jobs use Apple-silicon ARM64 runners only: hosted `macos-latest`, or the owner's Macs (labels `self-hosted`,
 `heinzel-mac`: one ephemeral VM per job on whichever host is free; host labels such as `mini-pro` are for
 diagnostics only). A macOS job's `runs-on` is the routing expression in `tests/_mac_runner.py`: the owner's Macs only
-when the repository variable `SELF_HOSTED_MAC` is `on` and the event is a push, a same-repository pull request or a
-dispatch by the owner or this repository's workflows; fork pull requests and schedules stay hosted.
-`SELF_HOSTED_MAC=off` sends every macOS job back to hosted runners. Jobs holding signing or publishing secrets
+for every trusted event: a push, a schedule or workflow_run, a same-repository pull request or a dispatch by the owner
+or this repository's workflows. Owner rule 2026-12-11: no hosted macOS for trusted runs, not even as a fallback; a job
+waits for a VM. Fork pull requests and dispatches by others stay hosted. Only the owner's manual switch
+`SELF_HOSTED_MAC=off` (unset means on) sends every macOS job back to hosted runners. Jobs holding signing or publishing secrets
 (`publish.yml`, `release-ios.yml`: Developer ID, notarization, TestFlight) use the same VMs, but only for a push or
 an owner dispatch on `main` or a `v*` tag of this repository, never for any pull request; their secrets stay in the
 protected environments, the signing identity goes into a temporary keychain, and the VM is destroyed after the job.

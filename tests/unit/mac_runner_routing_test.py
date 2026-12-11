@@ -98,8 +98,8 @@ def test_jobs_with_signing_or_publishing_secrets_use_only_the_release_routing():
         ({"event": "pull_request_target", "head": "someone/heinzel"}, "macos-latest"),
         ({"event": "schedule"}, "macos-latest"),
         ({"event": "push", "repo": "someone/heinzel"}, "macos-latest"),  # a fork's own Actions
-        ({"event": "push", "gate": "off"}, "macos-latest"),  # the offline fallback
-        ({"event": "push", "gate": ""}, "macos-latest"),
+        ({"event": "push", "gate": "off"}, "macos-latest"),  # only the owner's manual switch
+        ({"event": "push", "gate": ""}, SELF_HOSTED),  # unset: no hosted fallback
     ],
 )
 def test_release_routing_by_event(case, expected):
@@ -116,10 +116,12 @@ def test_release_routing_by_event(case, expected):
         ({"event": "workflow_dispatch", "actor": OWNER}, SELF_HOSTED),
         ({"event": "workflow_dispatch", "actor": "github-actions[bot]"}, SELF_HOSTED),
         ({"event": "workflow_dispatch", "actor": "a-collaborator"}, "macos-latest"),
-        ({"event": "schedule"}, "macos-latest"),
+        ({"event": "schedule"}, SELF_HOSTED),  # this repository's code on main
+        ({"event": "workflow_run"}, SELF_HOSTED),
         ({"event": "pull_request_target", "head": "someone/heinzel"}, "macos-latest"),
-        ({"event": "push", "gate": ""}, "macos-latest"),  # the variable unset: hosted
-        ({"event": "push", "gate": "off"}, "macos-latest"),  # the offline fallback
+        ({"event": "push", "gate": ""}, SELF_HOSTED),  # unset: no hosted fallback, the job waits for a VM
+        ({"event": "push", "gate": "on"}, SELF_HOSTED),
+        ({"event": "push", "gate": "off"}, "macos-latest"),  # only the owner's manual switch
     ],
 )
 def test_routing_by_event(expression, case, expected):
