@@ -414,6 +414,8 @@ def test_signing_rechecks_the_pinned_original_candidate_before_merge(latest, mon
         return {"run_id": 77, "updated_at": "2026-11-26T03:00:00Z" if defect == "late" else "2026-11-26T02:00:00Z"}
 
     monkeypatch.setattr(candidate, "verify", validate)
+    gated = []
+    monkeypatch.setattr(latest.chain, "main_gate", lambda _read, sha, attempts: gated.append((sha, attempts)))
     if defect:
         with pytest.raises((latest.ChainError, candidate.CandidateError)):
             latest.signing_candidate(TAG, MERGE, MESSAGE if marked else TITLE, read=rows.get, configured_run=configured)
@@ -424,6 +426,7 @@ def test_signing_rechecks_the_pinned_original_candidate_before_merge(latest, mon
             )["run_id"]
             == 77
         )
+        assert gated == [(BASE, 3)]  # main's lanes on exactly the release's parent, the candidate's base
 
 
 def _ci_run(run_id, **changes):
@@ -471,8 +474,51 @@ def test_signing_uses_the_derived_run_without_a_configured_one(latest, monkeypat
         return {"run_id": expected.run_id, "updated_at": "2026-11-26T02:00:00Z"}
 
     monkeypatch.setattr(candidate, "verify", validate)
+    monkeypatch.setattr(latest.chain, "main_gate", lambda *_: None)
     assert latest.signing_candidate(TAG, MERGE, TITLE, read=rows.get, configured_run="")["run_id"] == 77
     assert seen == [77]
+
+
+def candidate_attempts(latest):
+    return latest.chain.load_candidate_module().MAX_ATTEMPTS
+
+
+def _green_candidate(latest, monkeypatch):
+    rows = lineage(marked=False)
+    rows["pulls/9"]["merged_at"] = "2026-11-26T02:15:00Z"
+    candidate = latest.chain.load_candidate_module()
+    monkeypatch.setattr(latest.chain, "load_candidate_module", lambda: candidate)
+    monkeypatch.setattr(candidate, "source_bytes", lambda _get, path, ref: path.encode())
+    monkeypatch.setattr(candidate, "verify", lambda *_: {"run_id": 77, "updated_at": "2026-11-26T02:00:00Z"})
+    return rows
+
+
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        "Wait: main tip bbbbbbbbb has no macOS dispatch yet",
+        "Wait: main tip bbbbbbbbb: macOS dispatch 9 is in_progress",
+        "ChainError: main tip bbbbbbbbb: macOS dispatch 9 ended failure; fix main first",
+        "ChainError: main run 9 (macos-latest): missing or ambiguous main job: End-to-end web-1 (macos-latest)",
+    ],
+)
+def test_signing_refuses_a_candidate_without_main_green_macos_lane_on_its_base(latest, monkeypatch, refusal):
+    rows = _green_candidate(latest, monkeypatch)
+    kind, message = refusal.split(": ", 1)
+
+    def gate(_read, sha, attempts):
+        assert (sha, attempts) == (BASE, candidate_attempts(latest))
+        raise getattr(latest.chain, kind)(message)
+
+    monkeypatch.setattr(latest.chain, "main_gate", gate)
+    with pytest.raises(latest.ChainError, match=r"macOS|macos"):
+        latest.signing_candidate(TAG, MERGE, TITLE, read=rows.get, configured_run="77")
+
+
+def test_signing_fails_closed_when_main_lanes_on_the_base_cannot_be_read(latest, monkeypatch):
+    rows = _green_candidate(latest, monkeypatch)  # no CI run listing of BASE at all
+    with pytest.raises(latest.ChainError, match="CI run listing"):
+        latest.signing_candidate(TAG, MERGE, TITLE, read=rows.get, configured_run="77")
 
 
 RERUN_EVIDENCE = {

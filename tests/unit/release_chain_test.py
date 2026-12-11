@@ -679,7 +679,8 @@ def test_the_candidate_is_bound_to_main_green_macos_lane_on_its_exact_base(monke
     ("runs", "error", "match"),
     [
         ([run_row(), macos_run(conclusion="failure")], chain.ChainError, "macOS dispatch 9 ended failure"),
-        ([run_row(), macos_run(attempt=2)], chain.ChainError, "invalid original macOS dispatch"),
+        ([run_row(), macos_run(attempt=4)], chain.ChainError, "invalid original macOS dispatch"),
+        ([run_row(), macos_run(attempt=2)], chain.ChainError, "malformed candidate job page"),  # no attempt-2 jobs
         ([run_row(), macos_run(status="in_progress", conclusion=None)], chain.Wait, "macOS dispatch 9 is in_progress"),
         ([run_row()], chain.Wait, "no macOS dispatch"),
         ([run_row(conclusion="failure"), macos_run()], chain.ChainError, "Linux push 7 ended failure"),
@@ -688,6 +689,21 @@ def test_the_candidate_is_bound_to_main_green_macos_lane_on_its_exact_base(monke
 def test_a_candidate_without_main_green_lanes_on_its_base_is_refused_or_waits(monkeypatch, runs, error, match):
     with pytest.raises(error, match=match):
         chain.verify_candidate(candidate_on_tip(monkeypatch, runs), 9, "0.9.54")
+
+
+def test_a_green_rerun_of_main_macos_lane_on_the_base_counts_for_the_candidate_only(monkeypatch):
+    read = candidate_on_tip(monkeypatch, [run_row(), macos_run(attempt=2)])
+    rerun = read("actions/runs/9/attempts/1/jobs")
+    for job in rerun["jobs"]:
+        job["run_attempt"] = 2
+    data = {"actions/runs/9/attempts/2/jobs": rerun}
+
+    def reread(path):
+        return data.get(path.split("?", 1)[0]) or read(path)
+
+    assert chain.verify_candidate(reread, 9, "0.9.54")["run_id"] == 77
+    with pytest.raises(chain.ChainError, match="invalid original macOS dispatch"):
+        chain.main_gate(reread, TIP)  # a cut still needs the original attempts
 
 
 def test_a_candidate_whose_base_macos_lane_skipped_an_e2e_lane_is_refused(monkeypatch):

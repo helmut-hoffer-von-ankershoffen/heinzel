@@ -265,6 +265,9 @@ def signing_candidate(tag: str, sha: str, message: str, *, read: Callable[[str],
     ):
         msg = "the candidate was not complete before the protected PR merged"
         raise ChainError(msg)
+    # The candidate runs no macOS E2E: main's first-attempt green Linux and macOS lanes on exactly the release's parent,
+    # the candidate's base, prove it (release_chain.main_gate); a missing or running lane refuses, too.
+    chain.main_gate(read, parent, candidate.MAX_ATTEMPTS)
     return evidence
 
 

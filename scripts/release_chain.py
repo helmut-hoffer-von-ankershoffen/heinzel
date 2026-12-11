@@ -398,7 +398,7 @@ class MainCIProof:
         return f"Linux push {self.linux_run} and macOS dispatch {self.macos_run} on {self.head}, first attempts"
 
 
-def main_run(rows: list[dict[str, Any]], tip: str, event: str) -> int:
+def main_run(rows: list[dict[str, Any]], tip: str, event: str, max_attempt: int = 1) -> tuple[int, int]:
     """Select one original lane run from the canonical workflow listing.
 
     Raises:
@@ -428,7 +428,7 @@ def main_run(rows: list[dict[str, Any]], tip: str, event: str) -> int:
             for key in ("repository", "head_repository")
         )
         or type(row.get("run_attempt")) is not int
-        or row["run_attempt"] != 1
+        or not 1 <= row["run_attempt"] <= max_attempt
     ):
         msg = f"main tip {tip[:9]}: invalid original {lane} identity"
         raise ChainError(msg)
@@ -438,7 +438,7 @@ def main_run(rows: list[dict[str, Any]], tip: str, event: str) -> int:
     if row.get("status") != "completed" or row.get("conclusion") != "success":
         msg = f"main tip {tip[:9]}: {lane} {run_id} ended {row.get('conclusion')}; fix main first"
         raise ChainError(msg)
-    return run_id
+    return run_id, row["run_attempt"]
 
 
 def main_workload(candidate: Any, runner: str) -> dict[str, tuple[str, ...]]:  # noqa: ANN401 - reviewed dynamic module
@@ -537,22 +537,22 @@ def main_workload(candidate: Any, runner: str) -> dict[str, tuple[str, ...]]:  #
     return required
 
 
-def verify_main_jobs(read: Callable[[str], Any], tip: str, run_id: int, runner: str) -> None:
-    """Check first-attempt completeness, exact binding and successful required workload.
+def verify_main_jobs(read: Callable[[str], Any], tip: str, run_id: int, runner: str, attempt: int = 1) -> None:
+    """Check the completeness of `attempt`, exact binding and successful required workload.
 
     Raises:
         ChainError: The job inventory is incomplete, unbound or did not execute successfully.
     """
     candidate = load_candidate_module()
     try:
-        jobs = candidate.job_inventory(read, run_id)
+        jobs = candidate.job_inventory(read, run_id, attempt)
         required = main_workload(candidate, runner)
         for job in jobs:
             candidate.require(
                 type(job.get("run_id")) is int
                 and job["run_id"] == run_id
                 and type(job.get("run_attempt")) is int
-                and job["run_attempt"] == 1
+                and job["run_attempt"] == attempt
                 and job.get("head_sha") == tip
                 and job.get("status") == "completed"
                 and isinstance(job.get("name"), str),
@@ -561,7 +561,7 @@ def verify_main_jobs(read: Callable[[str], Any], tip: str, run_id: int, runner: 
         candidate.require(
             any(job["name"] == candidate.QUARANTINE_REGISTRY for job in jobs), "missing quarantine registry"
         )
-        regular_jobs = candidate.quarantine_lane(jobs, run_id, tip)
+        regular_jobs = candidate.quarantine_lane(jobs, run_id, tip, attempt)
         candidate.require(
             all(job.get("conclusion") in ("success", "skipped") for job in regular_jobs),
             "main job ended without success or an expected skip",
@@ -615,8 +615,11 @@ def verify_main_jobs(read: Callable[[str], Any], tip: str, run_id: int, runner: 
         raise ChainError(msg) from exc
 
 
-def main_gate(read: Callable[[str], Any], tip: str) -> MainCIProof:
-    """Require both original full main lanes on the exact cut SHA.
+def main_gate(read: Callable[[str], Any], tip: str, max_attempt: int = 1) -> MainCIProof:
+    """Require both full main lanes on the exact SHA, macOS E2E included.
+
+    A cut needs the original attempts; a candidate's base proof takes the latest of up to `max_attempt` (owner rule
+    12-02: a rerun counts, as it does for the candidate itself).
 
     Raises:
         ChainError: The run listing or its evidence is invalid.
@@ -633,13 +636,13 @@ def main_gate(read: Callable[[str], Any], tip: str) -> MainCIProof:
         msg = f"main tip {tip[:9]}: incomplete or inconsistent CI run listing"
         raise ChainError(msg)
     rows = data["workflow_runs"]
-    linux = main_run(rows, tip, "push")
-    macos = main_run(rows, tip, "workflow_dispatch")
+    linux, linux_attempt = main_run(rows, tip, "push", max_attempt)
+    macos, macos_attempt = main_run(rows, tip, "workflow_dispatch", max_attempt)
     if linux == macos:
         msg = "main lanes share a run ID"
         raise ChainError(msg)
-    verify_main_jobs(read, tip, linux, "ubuntu-24.04")
-    verify_main_jobs(read, tip, macos, "macos-latest")
+    verify_main_jobs(read, tip, linux, "ubuntu-24.04", linux_attempt)
+    verify_main_jobs(read, tip, macos, "macos-latest", macos_attempt)
     return MainCIProof(tip, linux, macos)
 
 
@@ -1313,7 +1316,7 @@ def verify_candidate(read: Callable[[str], Any], number: int, version: str) -> d
         raise ChainError(msg) from exc
     # The candidate runs no macOS E2E: main's first-attempt Linux and macOS lanes, macOS E2E included, must be green on
     # exactly its base, the one parent of the release commit (verify_pr_content: it changes release files only).
-    main_gate(read, candidate_base(read, head))
+    main_gate(read, candidate_base(read, head), candidate.MAX_ATTEMPTS)
     return {"run_id": run_id, "head": head, "tree": tree} | (
         {"evidence": evidence} if isinstance(evidence, dict) else {}
     )
