@@ -521,7 +521,8 @@ def test_make_check_fast_by_hand_is_the_full_unit_run():
     assert "UNIT_TARGETS ?=\n" in makefile
     assert "FAST_TYPES ?=\n" in makefile
     assert (
-        "uv run pytest $(UNIT_TARGETS) -m 'unit and not perf' -n auto $(UNIT_STOP) -q --session-timeout=120" in makefile
+        "uv run pytest $(UNIT_TARGETS) -m 'unit and not perf' -n $(PARALLEL_WORKERS) $(UNIT_STOP) -q "
+        "--session-timeout=120" in makefile
     )
     assert "UNIT_STOP ?= -x\n" in makefile
 

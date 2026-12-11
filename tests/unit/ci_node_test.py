@@ -114,7 +114,9 @@ def test_hosted_coverage_allows_twenty_minutes_for_the_measured_suite(monkeypatc
     assert coverage["timeout-minutes"] == 26
     for name, value in measurement["env"].items():
         monkeypatch.setenv(name, value)
-    plan = subprocess.check_output(["make", "-n", "test"], cwd=ROOT, text=True, timeout=scaled(10))
+    plan = subprocess.check_output(
+        ["make", "-n", "test", "PARALLEL_WORKERS=4"], cwd=ROOT, text=True, timeout=scaled(10)
+    )
     assert "-m '(unit or integration) and not perf' -n 4 -q --session-timeout=1200" in plan
     assert "coverage combine" in plan
 
@@ -222,3 +224,23 @@ def test_independent_plugin_template_keeps_its_existing_runtime_setup():
     assert "CI_NODE_GROUP_ARGUMENT" not in generated
     assert "--group test --group build" not in generated
     assert generated == (ROOT / "template/.github/workflows/ci.yml.jinja").read_text()
+
+
+def _workers(cpus, *arguments):
+    """The PARALLEL_WORKERS the Makefile derives when getconf reports `cpus` CPUs."""
+    text = (ROOT / "Makefile").read_text(encoding="utf-8")
+    shell = next(line for line in text.splitlines() if line.startswith("PARALLEL_WORKERS := $(shell"))
+    assert "WORKER_CAP" in shell
+    probe = f"CPU_COUNT := {cpus}\nWORKER_CAP ?= 6\n{shell}\nall:\n\t@echo $(PARALLEL_WORKERS)\n"
+    return subprocess.check_output(
+        ["make", "-f", "-", *arguments], input=probe, cwd=ROOT, text=True, timeout=scaled(10)
+    ).strip()
+
+
+@pytest.mark.parametrize(("cpus", "expected"), [(1, "2"), (3, "3"), (4, "4"), (8, "6"), (18, "6")])
+def test_parallel_workers_follow_the_cpu_count_between_two_and_the_cap(cpus, expected):
+    assert _workers(cpus) == expected
+
+
+def test_parallel_workers_can_be_overridden():
+    assert _workers(18, "PARALLEL_WORKERS=5") == "5"

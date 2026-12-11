@@ -29,13 +29,21 @@ LINT := \
 		"&docs-check=uv run --script scripts/check_docs.py" \
 		"&confidential=uv run --script scripts/check_confidentiality.py"
 TYPES := "&mypy=uv run mypy" "&pyright=uv run pyright"
-# Unit, then integration (the suite orders them), on 4 workers, stopping at the first failure; coverage is in make test.
+# Unit, then integration (the suite orders them), on adaptive workers, stopping at the first failure; coverage is in make test.
 # Match the covered suite's deadline: the full suite can exceed two minutes on a busy developer machine.
-TESTS := "&tests=uv run pytest -m '(unit or integration) and not perf' -n 4 -x -q --session-timeout=300"
+# Adaptive pytest-xdist workers: one per CPU, at least 2, at most WORKER_CAP. Measured on the Pro under load: unit
+# 211 s (3), 193 s (4), 130 s (6), 168 s (8); integration 380 s (3), 369 s (4), 328 s (6), 245 s (8), with peak memory
+# of 7 to 10 GB for integration; so unit stops gaining past 6. Override: make PARALLEL_WORKERS=N (or WORKER_CAP=N).
+WORKER_CAP ?= 6
+CPU_COUNT := $(shell getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)
+ifndef PARALLEL_WORKERS
+PARALLEL_WORKERS := $(shell w=$(CPU_COUNT); [ $$w -ge 2 ] || w=2; [ $$w -le $(WORKER_CAP) ] || w=$(WORKER_CAP); echo $$w)
+endif
+TESTS := "&tests=uv run pytest -m '(unit or integration) and not perf' -n $(PARALLEL_WORKERS) -x -q --session-timeout=300"
 # Coverage traces every worker; combine their data files after the measured suite exits.
 # The hosted Core Coverage step sets a longer session budget than local and generated-plugin runs.
 COVERAGE_SESSION_TIMEOUT ?= 720
-COVERED := uv run coverage erase && uv run coverage run -m pytest -m '(unit or integration) and not perf' -n 4 -q --session-timeout=$(COVERAGE_SESSION_TIMEOUT)
+COVERED := uv run coverage erase && uv run coverage run -m pytest -m '(unit or integration) and not perf' -n $(PARALLEL_WORKERS) -q --session-timeout=$(COVERAGE_SESSION_TIMEOUT)
 # The web head's app in web/ (ADR 0039): pnpm from scripts/tools.toml on the Node.js of uv.lock, through scripts/web_build.py,
 # which installs web/'s dependencies first when they are stale. Plugins have no web/; the template leaves these out.
 WEB := uv run --quiet --script scripts/web_build.py
@@ -110,7 +118,7 @@ check-fast: ## Seconds-fast feedback for the edit loop: format, lint, contracts,
 		"&demo=uv run --script scripts/demo_tape.py --check" \
 		"&attributions=uv run --quiet --script scripts/attributions.py --check" \
 		$(FAST_TYPES) $(WEB_LINT) $(WEB_TYPES) \
-		"unit=uv run pytest $(UNIT_TARGETS) -m 'unit and not perf' -n auto $(UNIT_STOP) -q --session-timeout=120" $(subst &web-tests,web-tests,$(WEB_TESTS)) $(MANAGED_CHECK)
+		"unit=uv run pytest $(UNIT_TARGETS) -m 'unit and not perf' -n $(PARALLEL_WORKERS) $(UNIT_STOP) -q --session-timeout=120" $(subst &web-tests,web-tests,$(WEB_TESTS)) $(MANAGED_CHECK)
 
 # The pre-push hook calls this: lint, format, types, contracts, lock and template parity, docs and attributions, and the unit
 # tests of UNIT_TARGETS only (the hook passes the ones related to the change). No web tests, no managed backend, no -x:
@@ -282,7 +290,7 @@ desktop-electron-native: ## Launch the Electron window against a temporary authe
 	@case "$$(uname -s)" in Linux) xvfb-run --auto-servernum pnpm --dir desktop test:navigation ;; Darwin) pnpm --dir desktop test:navigation ;; esac
 	@case "$$(uname -s)" in Linux) xvfb-run --auto-servernum pnpm --dir desktop test:permissions ;; Darwin) pnpm --dir desktop test:permissions ;; esac
 
-test: ## Run unit and integration tests with coverage on 4 workers (offline; what the CI Coverage job runs)
+test: ## Run unit and integration tests with coverage on adaptive workers (PARALLEL_WORKERS) (offline; what the CI Coverage job runs)
 	$(STEPS) \
 		"tests=$(COVERED) --junitxml=reports/junit.xml" \
 		"coverage-sources=uv run --no-build --frozen --script scripts/coverage_strays.py" \
@@ -292,8 +300,6 @@ test: ## Run unit and integration tests with coverage on 4 workers (offline; wha
 
 # TEST_LEVELS picks the unit or integration shard in hosted CI.
 TEST_LEVELS ?= unit or integration
-# macOS runners have 3 vCPUs shared with browsers and subprocesses; fewer workers keep the fixed time budgets honest there.
-PARALLEL_WORKERS := $(if $(filter Darwin,$(shell uname -s)),3,4)
 PARALLEL_HOST_OS := $(shell uname -s)
 UNIT_SESSION_TIMEOUT := 420
 PARALLEL_STEPS := $(STEPS)
@@ -309,7 +315,7 @@ INTEGRATION_SESSIONS ?= 1 2
 INTEGRATION_SHARDS ?= 2
 # The integration level runs as two sequential pytest sessions (--integration-half 1 and 2), each under its own cap,
 # in the one CI job, so the job names and counts stay as they were.
-test-parallel: ## Unit and integration tests on 4 workers (3 on macOS), stopping after 25 failures; no coverage (the CI test matrix)
+test-parallel: ## Unit and integration tests on adaptive workers (PARALLEL_WORKERS), stopping after 25 failures; no coverage (the CI test matrix)
 	@echo "Runner: $$(getconf _NPROCESSORS_ONLN) CPUs"
 	$(PARALLEL_STEPS) $(if $(filter-out integration,$(TEST_LEVELS)),"tests=uv run pytest -m '($(TEST_LEVELS)) and not perf' -n $(PARALLEL_WORKERS) --maxfail=25 -q --session-timeout=$(UNIT_SESSION_TIMEOUT) --durations=20",$(foreach half,$(INTEGRATION_SESSIONS),"integration-$(half)=uv run pytest -m '(integration) and not perf' --integration-half=$(half) $(if $(filter-out 2,$(INTEGRATION_SHARDS)),--integration-shards=$(INTEGRATION_SHARDS) )-n $(PARALLEL_WORKERS) --maxfail=25 -q --session-timeout=420 --durations=20"))
 
@@ -501,7 +507,7 @@ web-dev: ## The web head with hot reload: its API on a free port, Vite in front 
 	@$(WEB_PROJECT) dev
 
 test-site: ## Run the tests that read documents and the site (CI's job for a pull request of the site alone)
-	$(STEPS) "site-tests=uv run pytest -n 4 -q --session-timeout=300 tests/unit/documentation_test.py tests/unit/standards_test.py tests/unit/repository_test.py tests/unit/pypi_description_test.py tests/unit/readme_diagnostics_test.py tests/unit/docs_style_test.py tests/unit/site_catalog_test.py tests/unit/site_domain_test.py tests/integration/guides_test.py"
+	$(STEPS) "site-tests=uv run pytest -n $(PARALLEL_WORKERS) -q --session-timeout=300 tests/unit/documentation_test.py tests/unit/standards_test.py tests/unit/repository_test.py tests/unit/pypi_description_test.py tests/unit/readme_diagnostics_test.py tests/unit/docs_style_test.py tests/unit/site_catalog_test.py tests/unit/site_domain_test.py tests/integration/guides_test.py"
 
 test-web: ## Run the web app's component tests (Vitest, with axe for accessibility)
 	$(STEPS) "web-tests=$(WEB) exec vitest run"
