@@ -443,6 +443,7 @@ def test_actual_make_recipe_preserves_checks_and_receives_only_selected_test_arg
     monkeypatch.setenv("PATH", str(tmp_path) + os.pathsep + os.environ["PATH"])
     monkeypatch.setenv("WEB_TESTS", "wrong")
     monkeypatch.setenv("PARALLEL_WORKERS", "3")
+    monkeypatch.delenv("MAKEFLAGS", raising=False)
     real_run = subprocess.run
 
     def run(command, **kwargs):

@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import os
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -232,8 +233,11 @@ def _workers(cpus, *arguments):
     shell = next(line for line in text.splitlines() if line.startswith("PARALLEL_WORKERS := $(shell"))
     assert "WORKER_CAP" in shell
     probe = f"CPU_COUNT := {cpus}\nWORKER_CAP ?= 6\n{shell}\nall:\n\t@echo $(PARALLEL_WORKERS)\n"
+    # CI runs the suite under make, which may pass PARALLEL_WORKERS on in MAKEFLAGS and prints the directory.
+    outer = {"MAKEFLAGS", "MFLAGS", "MAKELEVEL", "PARALLEL_WORKERS", "WORKER_CAP"}
+    env = {name: value for name, value in os.environ.items() if name not in outer}
     return subprocess.check_output(
-        ["make", "-f", "-", *arguments], input=probe, cwd=ROOT, text=True, timeout=scaled(10)
+        ["make", "-f", "-", *arguments], input=probe, cwd=ROOT, env=env, text=True, timeout=scaled(10)
     ).strip()
 
 
