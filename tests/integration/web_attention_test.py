@@ -780,3 +780,61 @@ def test_with_the_feature_on_a_missing_write_never_degrades(make_kernel, monkeyp
     assert {status for status, _ in health.values()} == {"up"}
     wanted = "serves only read" if connected else "optional: not connected"
     assert wanted in health["mail:write for org attention-send"][1]
+
+
+def _street(name: str, start: int, end: int, **fields: object) -> Event:
+    return _meeting(name, start, end, **fields).model_copy(update={"location": "1 Example Street, Exampleton"})  # type: ignore[arg-type]
+
+
+def test_on_my_way_tells_the_organiser_after_approval_and_stops_the_countdown(writable):
+    writable.events = [_street("next", 3, 30)]
+    item = writable.read()
+    assert item["can"] == ["join", "onmyway", "late", "decline", "mute", "skip"]
+    assert item["next"]["address"] == "1 Example Street, Exampleton"
+    draft = _drafted(writable, item, "onmyway")
+    assert (draft["to"], draft["effect"], draft["subject"]) == ("organiser", "message", "On my way: next")
+    assert draft["text"] == "I'm on my way to next."
+    answer = writable.act(item, "approve", draft=draft["id"])
+    assert answer.status_code == 200, answer.text
+    body = answer.json()
+    assert body["sent"] is True
+    going = body["object"]
+    assert (going["mode"], going["can"], going["told"], going["target"]) == (
+        "going",
+        ["join", "mute", "skip"],
+        False,
+        item["target"],
+    ), "on the way: Join stays, nothing rings"
+    assert writable.mailed == [(["other@example.com"], "On my way: next", draft["text"])]
+    assert writable.read() == going
+
+
+@pytest.mark.parametrize(
+    ("fixture", "fields"),
+    [("writable", {"mine": True}), ("writable", {"others": False}), ("world", {})],
+    ids=["own-meeting", "own-block", "no-mail-write"],
+)
+def test_on_my_way_with_nobody_to_tell_goes_at_once(request, fixture, fields):
+    world = request.getfixturevalue(fixture)
+    world.events = [_street("next", 3, 30, **fields)]
+    item = world.read()
+    assert "onmyway" in item["can"]
+    going = world.done(item, "onmyway")
+    assert (going["mode"], "onmyway" in going["can"]) == ("going", False)
+    assert world.mailed == []
+
+
+def test_on_my_way_to_an_unanswered_invitation_mails_nobody(writable):
+    writable.events = [_street("next", 3, 30).model_copy(update={"response": "pending"})]
+    item = writable.read()
+    assert item["can"] == ["join", "onmyway", "decline", "mute", "skip"]
+    going = writable.done(item, "onmyway")
+    assert going["mode"] == "going"
+    assert writable.mailed == []
+
+
+def test_on_my_way_is_not_offered_for_a_video_only_meeting(writable):
+    writable.events = [_meeting("next", 3, 30)]
+    item = writable.read()
+    assert "onmyway" not in item["can"]
+    assert writable.act(item, "onmyway").status_code == 409

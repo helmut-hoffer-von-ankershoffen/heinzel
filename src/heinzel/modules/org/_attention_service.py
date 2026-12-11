@@ -1,7 +1,7 @@
 """The meeting countdown's state and actions around the pure planner; behind the feature `attention_countdown`.
 
 State is kept per countdown object in the reminder profile's store, beside the calendar reminders' lock. An act
-that would tell someone (`late`, `decline`, a stay-longer before a next meeting) only keeps a draft and answers it;
+that would tell someone (`late`, `onmyway` to an organiser, `decline`, a stay-longer) only keeps a draft and answers it;
 the person's signed `approve` of that draft at the same revision is what sends it (`_attention_drafts`). Such an act
 is offered only while the write it needs is served.
 
@@ -196,6 +196,8 @@ def _applied(item: Object, state: State, request: _Request, now: datetime) -> St
             changes = {"target": max(item.target, instant) + (request.minutes or 0) * 60}
         case "join":
             changes = {"done": Done(kind="joined", at=instant)}
+        case "onmyway":  # nobody to tell: on the way, the countdown stops pressing
+            changes = {"mode": "going"}
         case _:  # `ended` with nothing after it; `late` and `decline` only ever keep a draft
             changes = {"done": Done(kind="ended", at=instant)}
     return state.model_copy(update=changes)
@@ -324,10 +326,12 @@ def _decide(  # noqa: PLR0913, PLR0917 - the request's parts and who speaks
     record = records[item.id]
     conflict = AttentionAnswer(status=HTTPStatus.CONFLICT, body=AttentionRead(object=item).model_dump(mode="json"))
     taken = record.draft if request.act == "approve" else None
-    drafted = request.act != "approve" and needs_draft(request.act, item)
+    drafted = request.act != "approve" and needs_draft(request.act, item, event, writes)
     approvable = taken is not None and taken.id == request.draft and taken.rev == item.rev and item.done is None
     # Who may be told can change without a new revision: the draft's act must still be offered, and still tell.
-    approvable = approvable and taken is not None and taken.act in item.can and needs_draft(taken.act, item)
+    approvable = (
+        approvable and taken is not None and taken.act in item.can and needs_draft(taken.act, item, event, writes)
+    )
     # A drafting act without its meeting is never offered; checked again so it can't fall through to a silent change.
     if (
         item.rev != request.rev
@@ -399,6 +403,8 @@ def _approved(item: Object, state: State, draft: Draft, now: datetime) -> State:
     instant = int(now.timestamp())
     if draft.effect == "decline":
         return state.model_copy(update={"done": Done(kind="declined", at=instant)})
+    if draft.act == "onmyway":
+        return state.model_copy(update={"mode": "going"})
     return state.model_copy(update={"target": max(item.target, instant) + (draft.minutes or 0) * 60, "told": True})
 
 
