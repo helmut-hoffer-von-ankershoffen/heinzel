@@ -156,6 +156,7 @@ struct CountdownPanelTests {
         await timeLeft()
         await firstClick()
         placeLine()
+        joinMarks()
         let window = CountdownWindow()
         precondition(!window.canBecomeKey && !window.canBecomeMain && window.styleMask.contains(.nonactivatingPanel))
         if CommandLine.arguments.count > 1 { try await snapshots(URL(fileURLWithPath: CommandLine.arguments[1])) }
@@ -773,6 +774,21 @@ struct CountdownPanelTests {
 
     /// The notice draws where the next meeting is on a line of its own, cut at the panel's width: a very long place
     /// neither wraps nor widens it. The snapshots show it (`11-top-place`).
+    /// Where Join goes is a video icon, never words that widen the row: the button, when it opens, or no link.
+    static func joinMarks() {
+        let join = CountdownJoinMark(.join)!
+        precondition(join.symbol == "video.fill" && join.label == "Join video call" && join.text == nil && join.joins)
+        let opens = CountdownJoinMark(.opensAt(Fixture.target - 600), time: { _ in "10:50" })!
+        precondition(opens.symbol == "video" && opens.label == "Join opens at 10:50" && opens.text == "10:50" && !opens.joins)
+        let none = CountdownJoinMark(.noLink)!
+        precondition(none.symbol == "video.slash" && none.label == "No video link" && none.text == nil && !none.joins,
+                     "no link is a struck-through camera, not the words")
+        precondition(CountdownJoinMark(.none) == nil)
+        for symbol in [join.symbol, opens.symbol, none.symbol] {
+            precondition(NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil, "\(symbol) is an SF Symbol")
+        }
+    }
+
     @MainActor
     static func placeLine() {
         let rooms = "Lisbon-5-5.10 Room-X (7) [ZOOM Room], Porto-2-2.04 Room-Y (9) [ZOOM Room]"
@@ -866,6 +882,18 @@ struct CountdownPanelTests {
         placed.next = .init(title: "Supplier review", place: "Lisbon-5-5.10 Room-X (7) [ZOOM Room], Porto-2-2.04 Room-Y (9) [ZOOM Room]",
                             placeLine: "Porto-2-2.04 Room-Y +1")
         try write("11-top-place", model(placed, at: -2))
+
+        // The Join mark: a meeting with a link (Join, and before Join opens) and one without.
+        func team(join: String?, can: [String]) -> AttentionObject {
+            var object = Fixture.object(.free, can: can)
+            object.next = .init(title: "Team sync", place: "1 Example Street", join: join)
+            return object
+        }
+        try write("12-join-video", model(team(join: "https://meet.example.com/team", can: ["join", "late", "decline", "mute", "skip"]), at: -5))
+        try write("12-no-video-link", model(team(join: nil, can: ["late", "decline", "mute", "skip"]), at: -5))
+        let early = model(team(join: "https://meet.example.com/team", can: ["late", "decline", "mute", "skip"]), at: -12)
+        early.toggleOpen()
+        try write("12-join-opens-at", early)
 
         // The person's own Heinzel: teal hat, blue shirt, a scarf; the drawing needs the generated script.
         let styled = CountdownLook(name: "Helmi", age: "grown", build: "regular", beard: nil, hat: "teal", shirt: "blue",
