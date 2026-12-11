@@ -13,7 +13,8 @@ pytestmark = pytest.mark.unit
 
 REPO = Path(__file__).resolve().parents[2]
 WORKFLOWS = REPO / ".github" / "workflows"
-SELF_HOSTED = ["self-hosted", "heinzel-mac"]
+SELF_HOSTED = ["self-hosted", "heinzel-mac"]  # release jobs: the hosts allowed to run them
+CI_SELF_HOSTED = ["self-hosted", "heinzel-mac-ci"]  # CI jobs: every host
 SAME = "helmut-hoffer-von-ankershoffen/heinzel"
 OWNER = "helmut-hoffer-von-ankershoffen"
 
@@ -98,8 +99,8 @@ def test_jobs_with_signing_or_publishing_secrets_use_only_the_release_routing():
         ({"event": "pull_request_target", "head": "someone/heinzel"}, "macos-latest"),
         ({"event": "schedule"}, "macos-latest"),
         ({"event": "push", "repo": "someone/heinzel"}, "macos-latest"),  # a fork's own Actions
-        ({"event": "push", "gate": "off"}, "macos-latest"),  # the offline fallback
-        ({"event": "push", "gate": ""}, "macos-latest"),
+        ({"event": "push", "gate": "off"}, "macos-latest"),  # only the owner's manual switch
+        ({"event": "push", "gate": ""}, SELF_HOSTED),  # unset: no hosted fallback
     ],
 )
 def test_release_routing_by_event(case, expected):
@@ -110,16 +111,18 @@ def test_release_routing_by_event(case, expected):
 @pytest.mark.parametrize(
     ("case", "expected"),
     [
-        ({"event": "pull_request", "head": SAME}, SELF_HOSTED),
+        ({"event": "pull_request", "head": SAME}, CI_SELF_HOSTED),
         ({"event": "pull_request", "head": "someone/heinzel"}, "macos-latest"),  # a fork
-        ({"event": "push"}, SELF_HOSTED),
-        ({"event": "workflow_dispatch", "actor": OWNER}, SELF_HOSTED),
-        ({"event": "workflow_dispatch", "actor": "github-actions[bot]"}, SELF_HOSTED),
+        ({"event": "push"}, CI_SELF_HOSTED),
+        ({"event": "workflow_dispatch", "actor": OWNER}, CI_SELF_HOSTED),
+        ({"event": "workflow_dispatch", "actor": "github-actions[bot]"}, CI_SELF_HOSTED),
         ({"event": "workflow_dispatch", "actor": "a-collaborator"}, "macos-latest"),
-        ({"event": "schedule"}, "macos-latest"),
+        ({"event": "schedule"}, CI_SELF_HOSTED),  # this repository's code on main
+        ({"event": "workflow_run"}, CI_SELF_HOSTED),
         ({"event": "pull_request_target", "head": "someone/heinzel"}, "macos-latest"),
-        ({"event": "push", "gate": ""}, "macos-latest"),  # the variable unset: hosted
-        ({"event": "push", "gate": "off"}, "macos-latest"),  # the offline fallback
+        ({"event": "push", "gate": ""}, CI_SELF_HOSTED),  # unset: no hosted fallback, the job waits for a VM
+        ({"event": "push", "gate": "on"}, CI_SELF_HOSTED),
+        ({"event": "push", "gate": "off"}, "macos-latest"),  # only the owner's manual switch
     ],
 )
 def test_routing_by_event(expression, case, expected):
@@ -129,3 +132,9 @@ def test_routing_by_event(expression, case, expected):
 def test_linux_cells_of_a_routed_matrix_stay_on_their_runner():
     for os in ("ubuntu-24.04", "ubuntu-24.04-arm"):
         assert evaluate(selected("matrix.os"), event="push", os=os) == os
+
+
+def test_release_jobs_never_reach_ci_only_hosts():
+    """A CI-only host registers heinzel-mac-ci alone, so release jobs require heinzel-mac, never heinzel-mac-ci."""
+    assert "heinzel-mac-ci" not in RELEASE
+    assert "heinzel-mac-ci" in TRUSTED
