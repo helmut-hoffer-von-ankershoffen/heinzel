@@ -10,10 +10,13 @@ Each job that names one runs this check before any step reads a secret:
   release_signing_policy.py publish --reviewed SHA      Developer ID signing and notarization in Publish
   release_signing_policy.py testflight --reviewed SHA   the iOS TestFlight upload in Release iOS
 
-It requires the core repository on a GitHub-hosted runner, protected `refs/heads/main`, a push or dispatch event, the
-official caller workflow at `main` (`release-tag.yml` for Publish, `release-ios.yml` for TestFlight), a run attempt
-of at most MAX_ATTEMPTS, and the commit an earlier job admitted (`--reviewed`) equal to the commit this run checked
-out (Publish) or the release tag's commit on main (TestFlight). Exit 0 admitted, 1 refused with the reason.
+It requires the core repository on a GitHub-hosted runner or one of the owner's ephemeral VM runners (one JIT runner
+per job in a fresh VM, destroyed after it: RUNNER_NAME `ghr-HOST-SLOT-YYYYmmdd-HHMMSS` and the marker
+HEINZEL_VM_RUNNER=ephemeral-jit its image sets; no other self-hosted runner), protected `refs/heads/main`, a push or
+dispatch event, the official caller workflow at `main` (`release-tag.yml` for Publish, `release-ios.yml` for
+TestFlight), a run attempt of at most MAX_ATTEMPTS, and the commit an earlier job admitted (`--reviewed`) equal to
+the commit this run checked out (Publish) or the release tag's commit on main (TestFlight). Exit 0 admitted, 1
+refused with the reason.
 """
 
 from __future__ import annotations
@@ -33,6 +36,19 @@ CALLERS = {"publish": "release-tag.yml", "testflight": "release-ios.yml"}
 EVENTS = frozenset({"push", "workflow_dispatch"})
 MAX_ATTEMPTS = 3  # as scripts/release_candidate.py: the first attempt and two reruns of failed jobs
 SHA = re.compile(r"[0-9a-f]{40}")
+VM_RUNNER = re.compile(r"ghr-(mini|mini-pro)-[0-9]+-[0-9]{8}-[0-9]{6}")  # the VM supervisor's runner names
+VM_MARKER = ("HEINZEL_VM_RUNNER", "ephemeral-jit")  # set in the VM runner's .env by the golden image
+
+
+def trusted_runner(env: Mapping[str, str]) -> bool:
+    """A GitHub-hosted runner, or one of the owner's ephemeral VM runners; never any other self-hosted runner."""
+    if env.get("RUNNER_ENVIRONMENT") == "github-hosted":
+        return True
+    return (
+        env.get("RUNNER_ENVIRONMENT") == "self-hosted"
+        and bool(VM_RUNNER.fullmatch(env.get("RUNNER_NAME", "")))
+        and env.get(VM_MARKER[0]) == VM_MARKER[1]
+    )
 
 
 class PolicyError(Exception):
@@ -51,7 +67,7 @@ def admit(env: Mapping[str, str], surface: str, reviewed: str) -> str:
     rules = [
         (caller is not None, f"unknown signing surface {surface!r}"),
         (env.get("GITHUB_REPOSITORY") == REPOSITORY, "signing runs only in the core repository"),
-        (env.get("RUNNER_ENVIRONMENT") == "github-hosted", "signing runs only on a GitHub-hosted runner"),
+        (trusted_runner(env), "signing runs only on a GitHub-hosted runner or the owner's ephemeral VM runners"),
         (env.get("GITHUB_REF") == MAIN, "signing runs only from main"),
         (env.get("GITHUB_REF_PROTECTED") == "true", "main is not protected"),
         (env.get("GITHUB_EVENT_NAME") in EVENTS, "signing runs only on a push or a dispatch"),
