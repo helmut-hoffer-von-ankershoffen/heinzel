@@ -40,9 +40,23 @@ final class Host: @unchecked Sendable {
     /// The personal Heinzel hz would name, and how often the model asked.
     var look: CountdownLook?
     var lookCalls = 0
+    /// Whether `onmyway` drafts a message to the organiser, as hz does with mail and someone else organising.
+    var tellsOnMyWay = false
+    /// The time by car the Mac would find, the addresses it was asked for and the links it opened.
+    var travelMinutes: Int?
+    var travelAsked: [String] = []
+    var openedURLs: [URL] = []
     func reset() {
         (needs, closed, reachable, failWith, opened, look, lookCalls) = (nil, false, true, nil, [], nil, 0)
         (viaSession, pageGone) = (false, false)
+        (tellsOnMyWay, travelMinutes, travelAsked, openedURLs) = (false, nil, [], [])
+    }
+
+    /// `object` on the way: going, Join kept where it was offered.
+    static func going(_ object: AttentionObject) -> AttentionObject {
+        var going = Fixture.object(.going, target: object.target, can: (object.allows(.join) ? ["join"] : []) + ["mute", "skip"])
+        going.next = object.next
+        return going
     }
 
     /// The page's `attention-web-act`: the same body unsigned, answered with the signed route's status and body.
@@ -66,6 +80,11 @@ final class Host: @unchecked Sendable {
             if let failWith {
                 return (Data("{}".utf8), HTTPURLResponse(url: request.url!, statusCode: failWith, httpVersion: nil, headerFields: nil)!)
             }
+            let previous = acts.dropLast().last?["act"] as? String
+            if let object, act["act"] as? String == "onmyway" && !tellsOnMyWay
+                || act["act"] as? String == "approve" && previous == "onmyway" && approval == (200, true) {
+                self.object = Self.going(object)
+            }
             if let object, act["act"] as? String == "mute" || act["act"] as? String == "skip" {
                 let on = act["on"] as! Bool, mute = act["act"] as? String == "mute"
                 self.object = Fixture.object(object.mode, target: object.target, muted: mute ? on : object.muted,
@@ -75,7 +94,8 @@ final class Host: @unchecked Sendable {
         let act = request.httpBody == nil ? "" : acts.last?["act"] as? String ?? ""
         let approving = act == "approve"
         let status = approving ? approval.status : actStatus
-        let asks = ["late", "decline", "extend"].contains(act) || (approving && status != 200)
+        let asks = ["late", "decline", "extend"].contains(act) || (act == "onmyway" && tellsOnMyWay)
+            || (approving && status != 200)
         let data = try JSONEncoder().encode(AttentionResponse(
             v: 1, object: object, running: running, coming: coming, draft: asks ? draft : nil, sent: approving ? approval.sent : nil,
             error: status == 502 ? "Not done: invented refusal." : nil))
@@ -129,11 +149,15 @@ struct CountdownPanelTests {
                 return host.viaSession ? .session : .ready(DeviceActionSigner(device: "fixture", signing: .init()))
             },
             session: { try? host.session($0) },
-            open: { _ in },
+            open: { host.openedURLs.append($0) },
             openSetup: { host.opened.append($0) },
             look: { _ in
                 host.lookCalls += 1
                 return host.look
+            },
+            travel: {
+                host.travelAsked.append($0)
+                return host.travelMinutes
             })
         let model = CountdownModel(wiring: wiring) { time.now }
         model.apply(object)
@@ -157,6 +181,7 @@ struct CountdownPanelTests {
         await firstClick()
         placeLine()
         joinMarks()
+        await onMyWay()
         let window = CountdownWindow()
         precondition(!window.canBecomeKey && !window.canBecomeMain && window.styleMask.contains(.nonactivatingPanel))
         if CommandLine.arguments.count > 1 { try await snapshots(URL(fileURLWithPath: CommandLine.arguments[1])) }
@@ -772,8 +797,6 @@ struct CountdownPanelTests {
         return (window, host)
     }
 
-    /// The notice draws where the next meeting is on a line of its own, cut at the panel's width: a very long place
-    /// neither wraps nor widens it. The snapshots show it (`11-top-place`).
     /// Where Join goes is a video icon, never words that widen the row: the button, when it opens, or no link.
     static func joinMarks() {
         let join = CountdownJoinMark(.join)!
@@ -789,6 +812,71 @@ struct CountdownPanelTests {
         }
     }
 
+    /// A meeting somewhere, with somebody waiting: "On my way" before it, in the row with Join, Running late and
+    /// Can't attend.
+    static func street(_ can: [String] = ["join", "onmyway", "late", "decline", "mute", "skip"]) -> AttentionObject {
+        var object = Fixture.object(.free, can: can)
+        object.next = .init(title: "Team sync", place: "1 Example Street, Exampleton", placeLine: "1 Example Street",
+                            join: "https://meet.example.com/team", address: "1 Example Street, Exampleton")
+        return object
+    }
+
+    @MainActor
+    static func onMyWay() async {
+        precondition(CountdownTravel.line(14) == "14 min by car" && CountdownTravel.line(65) == "1 h 05 by car")
+        precondition(CountdownTravel.directions(to: "1 Example Street, Exampleton")?.absoluteString
+            == "https://maps.apple.com/?daddr=1%20Example%20Street,%20Exampleton&dirflg=d")
+
+        // Nobody to tell: one click goes, the countdown stops pressing, Join stays, the time by car is looked up.
+        let alone = model(street(), at: -2)
+        host.travelMinutes = 14
+        precondition(alone.presentation!.macSound != .silent, "before: it rings")
+        await alone.onMyWay()
+        precondition(host.acts.map { $0["act"] as? String } == ["onmyway"] && alone.choice == nil)
+        precondition(alone.object?.mode == .going && alone.object?.allows(.join) == true && alone.object?.allows(.onmyway) == false)
+        precondition(alone.presentation!.macSound == .silent && alone.presentation!.colour == .none, "nothing nags")
+        precondition(alone.form == .pill, "on the way: small until a minute before")
+        precondition(host.travelAsked == ["1 Example Street, Exampleton"] && alone.travelMinutes == 14)
+        await alone.refresh()
+        precondition(host.travelAsked.count == 1, "looked up once per countdown")
+        alone.openDirections()
+        precondition(host.openedURLs == [CountdownTravel.directions(to: "1 Example Street, Exampleton")!])
+
+        // No location access or nothing found: no time, the rest the same.
+        let unknown = model(street(), at: -2)
+        await unknown.onMyWay()
+        precondition(unknown.object?.mode == .going && unknown.travelMinutes == nil)
+
+        // The organiser is told: hz's draft first, nothing changes until Send.
+        let told = model(street(), at: -2)
+        host.tellsOnMyWay = true
+        host.travelMinutes = 9
+        host.draft = AttentionDraft(id: "d-0a0b0c0d0e0f", to: "Alex Example (organiser)", subject: "On my way: Team sync",
+                                    text: "I'm on my way to Team sync.", effect: .message)
+        await told.onMyWay()
+        precondition(told.choice == .onmyway && told.draft?.id == "d-0a0b0c0d0e0f" && told.object?.mode == .free)
+        precondition(host.travelAsked.isEmpty, "not on the way yet")
+        await told.send()
+        precondition(host.approved == ["d-0a0b0c0d0e0f"] && told.choice == nil)
+        precondition(told.object?.mode == .going && told.travelMinutes == 9)
+        host.draft = nil
+
+        // The row fits: the Join icon (44), On my way, Running late and Can't attend each at full length, in a grown
+        // panel as wide as the top one; even with Join an icon it needs more than the grown panel's 310 inside.
+        let row = 44 + 6 + CountdownForm.rowWidth(["On my way", "Running late", "Can't attend"], symbols: 1)
+        let inner = CountdownForm.top.width! - 2 * CountdownForm.grown.inset()
+        precondition(row <= inner && row > CountdownForm.grown.width! - 2 * CountdownForm.grown.inset(), "\(row) of \(inner)")
+        precondition(CountdownForm.grown.width(for: street()) == 400 && CountdownForm.grown.width(for: Fixture.object(.free)) == 330)
+        precondition(CountdownForm.grown.width(for: Host.going(street())) == 330, "on the way: the row is Join alone")
+        precondition(CountdownForm.rowWidth(["Running late", "Can't attend"]) <= CountdownForm.grown.width! - 20)
+
+        // Not offered (a video call only): no button, nothing to look up.
+        let video = model(Fixture.object(.free), at: -2)
+        precondition(video.object?.allows(.onmyway) == false && video.object?.next?.address == nil)
+    }
+
+    /// The notice draws where the next meeting is on a line of its own, cut at the panel's width: a very long place
+    /// neither wraps nor widens it. The snapshots show it (`11-top-place`).
     @MainActor
     static func placeLine() {
         let rooms = "Lisbon-5-5.10 Room-X (7) [ZOOM Room], Porto-2-2.04 Room-Y (9) [ZOOM Room]"
@@ -894,6 +982,29 @@ struct CountdownPanelTests {
         let early = model(team(join: "https://meet.example.com/team", can: ["late", "decline", "mute", "skip"]), at: -12)
         early.toggleOpen()
         try write("12-join-opens-at", early)
+        // On my way: before the click, in the row with Join, Running late and Can't attend; after it, on the way
+        // with the time by car beside the address.
+        try write("21-on-my-way-before", model(street(), at: -5))
+        var unlinked = street(["onmyway", "late", "decline", "mute", "skip"])
+        unlinked.next = .init(title: "Team sync", place: "1 Example Street, Exampleton", placeLine: "1 Example Street",
+                              address: "1 Example Street, Exampleton")
+        try write("23-no-link-on-my-way", model(unlinked, at: -5))
+        try write("21-on-my-way-before-top", model(street(), at: -2))
+        let asking = model(street(), at: -5)
+        host.tellsOnMyWay = true
+        host.draft = AttentionDraft(id: "d-0a0b0c0d0e0f", to: "Alex Example (organiser)", subject: "On my way: Team sync",
+                                    text: "I'm on my way to Team sync.", effect: .message)
+        await asking.onMyWay()
+        try write("21-on-my-way-preview", asking)
+        host.tellsOnMyWay = false
+        host.draft = nil
+        let onTheWay = model(street(), at: -5)
+        host.travelMinutes = 14
+        await onTheWay.onMyWay()
+        try write("22-on-my-way-going-pill", onTheWay)
+        onTheWay.toggleOpen()
+        try write("22-on-my-way-going-open", onTheWay)
+        host.travelMinutes = nil
 
         // The person's own Heinzel: teal hat, blue shirt, a scarf; the drawing needs the generated script.
         let styled = CountdownLook(name: "Helmi", age: "grown", build: "regular", beard: nil, hat: "teal", shirt: "blue",

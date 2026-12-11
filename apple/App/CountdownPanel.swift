@@ -1,6 +1,8 @@
 #if os(macOS)
 import AppKit
+import CoreLocation
 import JavaScriptCore
+import MapKit
 import SwiftUI
 
 // MARK: - What the window is wired to
@@ -90,6 +92,41 @@ struct CountdownWiring {
     var openSetup: @MainActor (CountdownSetup) -> Void = { _ in }
     /// The personal Heinzel that speaks the countdown, or nil where hz cannot say. The countdown never waits for it.
     var look: @MainActor (_ speaker: AttentionObject.Speaker?) async -> CountdownLook? = { _ in nil }
+    /// Minutes by car from here to an address; nil where it cannot be known. The countdown never waits for it.
+    var travel: @MainActor (_ address: String) async -> Int? = { await CountdownTravel.minutes(to: $0) }
+}
+
+/// The way to a meeting somewhere: Apple Maps' directions and the time by car from this Mac's location.
+enum CountdownTravel {
+    /// Apple Maps with driving directions to `address`.
+    static func directions(to address: String) -> URL? {
+        var parts = URLComponents()
+        (parts.scheme, parts.host, parts.path) = ("https", "maps.apple.com", "/")
+        parts.queryItems = [URLQueryItem(name: "daddr", value: address), URLQueryItem(name: "dirflg", value: "d")]
+        return parts.url
+    }
+
+    /// "14 min by car", "1 h 05 by car".
+    static func line(_ minutes: Int) -> String {
+        minutes < 60 ? "\(minutes) min by car" : "\(minutes / 60) h \(String(format: "%02d", minutes % 60)) by car"
+    }
+
+    /// Minutes by car from the current location. Only with location access the person already gave this app; it is
+    /// never asked for here. Nil without it, for an address Maps can't find, or when the lookup fails.
+    @MainActor static func minutes(to address: String) async -> Int? {
+        guard CLLocationManager.locationServicesEnabled(),
+              CLLocationManager().authorizationStatus == .authorizedAlways else { return nil }
+        let search = MKLocalSearch.Request()
+        search.naturalLanguageQuery = address
+        search.resultTypes = .address
+        guard let found = try? await MKLocalSearch(request: search).start().mapItems.first else { return nil }
+        let request = MKDirections.Request()
+        request.source = .forCurrentLocation()
+        request.destination = found
+        request.transportType = .automobile
+        guard let eta = try? await MKDirections(request: request).calculateETA() else { return nil }
+        return max(1, Int((eta.expectedTravelTime / 60).rounded(.up)))
+    }
 }
 
 // MARK: - Form and place
@@ -130,6 +167,22 @@ enum CountdownForm: String, CaseIterable {
         case .grown: 330
         case .top, .centre: 400
         }
+    }
+
+    /// The width for `object`: grown as wide as at the top while "On my way" joins Join, Running late and Can't
+    /// attend, so the four fit in one row (`rowWidth`).
+    func width(for object: AttentionObject) -> CGFloat? {
+        self == .grown && object.mode == .free && object.allows(.onmyway) ? Self.top.width : width
+    }
+
+    /// The panel's inner padding beside the content.
+    func inset() -> CGFloat { self == .centre ? 14 : self == .pill || self == .done ? 5 : 10 }
+
+    /// What a row of buttons with these titles needs: each title at its own width, `symbols` of them with an icon.
+    static func rowWidth(_ titles: [String], symbols: Int = 0) -> CGFloat {
+        let font = NSFont.systemFont(ofSize: 13.5, weight: .semibold)
+        let text = titles.map { ceil(($0 as NSString).size(withAttributes: [.font: font]).width) }.reduce(0, +)
+        return text + CGFloat(titles.count) * 16 + CGFloat(symbols) * 18 + CGFloat(max(0, titles.count - 1)) * 6
     }
 
     static let margin: CGFloat = 8
@@ -175,7 +228,7 @@ struct CountdownMotion: Equatable {
 // MARK: - Model
 
 /// The choices that replace the one button row.
-enum CountdownChoice: Equatable { case hide, late, extend, decline }
+enum CountdownChoice: Equatable { case hide, late, extend, decline, onmyway }
 
 @MainActor @Observable
 final class CountdownModel {
@@ -192,6 +245,8 @@ final class CountdownModel {
     private(set) var setup: CountdownSetup?
     private(set) var opened = false
     private(set) var hiddenAt: Date?
+    /// Minutes by car to the next meeting's address, looked up for the object `id`; see `travelMinutes`.
+    private(set) var travel: (id: String, minutes: Int?)?
     /// This countdown's sound as set on this Mac; it holds until hz's object says the same or the object changes.
     private(set) var localMute: (id: String, on: Bool)?
     /// Objects put away on this Mac alone, because no key could tell hz.
@@ -444,6 +499,39 @@ final class CountdownModel {
         await act(.join(object))
     }
 
+    /// On the way: hz switches the countdown to going at once, or, where the organiser would be told, answers with the
+    /// draft to approve first. Then the travel time to the address is looked up.
+    func onMyWay() async {
+        guard let object else { return }
+        dismiss()
+        let response = await act(.onMyWay(object))
+        if let draft = response?.draft {
+            choice = .onmyway
+            self.draft = draft
+        }
+        await updateTravel()
+    }
+
+    /// Apple Maps with directions to the next meeting's address.
+    func openDirections() {
+        guard let address = object?.next?.address, let url = CountdownTravel.directions(to: address) else { return }
+        wiring.open(url)
+    }
+
+    /// Minutes by car to the address while on the way to it; nil while not known.
+    var travelMinutes: Int? {
+        guard let object, object.mode == .going, travel?.id == object.id else { return nil }
+        return travel?.minutes
+    }
+
+    /// Looked up once per countdown, once you are on your way to an address.
+    private func updateTravel() async {
+        guard let object, object.mode == .going, let address = object.next?.address, travel?.id != object.id else { return }
+        travel = (object.id, nil)
+        let minutes = await wiring.travel(address)
+        if travel?.id == object.id { travel = (object.id, minutes) }
+    }
+
     /// Opens a preview; where somebody would be told, hz's draft is fetched first. Nothing is sent.
     func preview(_ next: CountdownChoice) async {
         dismiss()
@@ -461,7 +549,7 @@ final class CountdownModel {
     /// Whether the open choice tells somebody, so only hz's previewed draft may be sent.
     var tells: Bool {
         switch choice {
-        case .late, .decline: true
+        case .late, .decline, .onmyway: true
         // hz offers `gonext` exactly while a next meeting with somebody to tell follows.
         case .extend: object?.allows(.gonext) == true
         case .hide, nil: false
@@ -473,6 +561,7 @@ final class CountdownModel {
         let action: AttentionAction = switch choice {
         case .late: .late(object, minutes: minutes)
         case .decline: .decline(object)
+        case .onmyway: .onMyWay(object)
         default: .extend(object, minutes: minutes)
         }
         let asked = request
@@ -496,6 +585,7 @@ final class CountdownModel {
         // A choice made meanwhile is not this one's to close.
         guard asked == request else { return }
         if response.confirms(draft) { dismiss() } else { say(Self.unconfirmed) }
+        await updateTravel()
     }
 
     @discardableResult
@@ -573,6 +663,7 @@ final class CountdownModel {
             coming = response.coming
             apply(response.object)
             await refreshLook()
+            await updateTravel()
         case .off, .rejected:
             running = nil
             coming = nil
@@ -864,6 +955,8 @@ private struct CountdownButtonStyle: ButtonStyle {
         configuration.label
             .font(.system(size: 13.5, weight: .semibold))
             .lineLimit(1)
+            // Never cut: a longer title gets the room it needs, the rest is shared; a fixed width stays fixed.
+            .fixedSize(horizontal: true, vertical: false)
             .frame(minWidth: width, maxWidth: width ?? .infinity, minHeight: 36)
             .padding(.horizontal, 8)
             .foregroundStyle(text)
@@ -920,8 +1013,8 @@ struct CountdownView: View {
             : shown.colour == .amber ? CountdownPalette.amber : palette.edge
         return content(object, shown, form, time: time)
             .foregroundStyle(palette.ink)
-            .padding(form == .centre ? 14 : form == .pill || form == .done ? 5 : 10)
-            .frame(width: form.width)
+            .padding(form.inset())
+            .frame(width: form.width(for: object))
             .fixedSize(horizontal: form.width == nil, vertical: true)
             .background(palette.glass, in: shape)
             .overlay { shape.strokeBorder(border, lineWidth: shown.colour == .none ? 1 : 2) }
@@ -987,13 +1080,30 @@ struct CountdownView: View {
             Text(shown.detail).font(.system(size: 12)).foregroundStyle(palette.sub)
             if let place = shown.place {
                 // One line cut at the panel's width; the whole location in the tooltip and for VoiceOver.
-                Text(place)
+                let line = Text(place)
                     .font(.system(size: 12))
                     .foregroundStyle(palette.sub)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .help(shown.placeFull ?? place)
-                    .accessibilityLabel("Location: \(shown.placeFull ?? place)")
+                if object.next?.address != nil {
+                    // Somewhere to travel to: a click opens the directions; on the way, the time by car beside it.
+                    Button { model.openDirections() } label: {
+                        VStack(alignment: .leading, spacing: 1) {
+                            line
+                            if let minutes = model.travelMinutes { travelTime(minutes) }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Directions in Maps: \(shown.placeFull ?? place)")
+                    .accessibilityLabel("Location: \(shown.placeFull ?? place)"
+                        + (model.travelMinutes.map { ", \(CountdownTravel.line($0))" } ?? ""))
+                    .accessibilityHint("Opens directions in Maps")
+                } else {
+                    line
+                        .help(shown.placeFull ?? place)
+                        .accessibilityLabel("Location: \(shown.placeFull ?? place)")
+                }
             }
         }
         switch form {
@@ -1006,7 +1116,12 @@ struct CountdownView: View {
         case .pill:
             HStack(spacing: 4) {
                 Button { model.toggleOpen() } label: {
-                    HStack(spacing: 6) { gnome; digits }.contentShape(Rectangle())
+                    HStack(spacing: 6) {
+                        gnome
+                        digits
+                        if let minutes = model.travelMinutes { travelTime(minutes) }
+                    }
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Open countdown, \(shown.countdown)")
@@ -1104,10 +1219,29 @@ struct CountdownView: View {
 
     private enum Weight { case plain, go, warn }
 
-    private func button(_ title: String, _ weight: Weight = .plain, enabled: Bool = true,
+    /// The time by car, beside the address or in the pill: a car and "14 min by car".
+    private func travelTime(_ minutes: Int) -> some View {
+        HStack(spacing: 3) {
+            Image(systemName: "car.fill").font(.system(size: 10, weight: .semibold))
+            Text(CountdownTravel.line(minutes)).font(.system(size: 12))
+        }
+        .foregroundStyle(palette.sub)
+        .fixedSize()
+    }
+
+    private func button(_ title: String, _ weight: Weight = .plain, enabled: Bool = true, symbol: String? = nil,
                         action: @escaping () async -> Void) -> some View {
         let hat = Color.countdownHat(model.object?.speaker.hat ?? "")
-        return Button(title) { Task { await action() } }
+        return Button { Task { await action() } } label: {
+            if let symbol {
+                HStack(spacing: 4) {
+                    Image(systemName: symbol).font(.system(size: 12, weight: .semibold))
+                    Text(title)
+                }
+            } else {
+                Text(title)
+            }
+        }
             .buttonStyle(CountdownButtonStyle(
                 fill: weight == .go ? hat : weight == .warn ? CountdownPalette.red : palette.button,
                 text: weight == .plain ? palette.ink : .white))
@@ -1153,6 +1287,7 @@ struct CountdownView: View {
         return HStack(spacing: 6) {
             if let mark = CountdownJoinMark(object.joinOffer(now: model.now)) { joinMark(mark) }
             if before {
+                if object.allows(.onmyway) { button("On my way", symbol: "figure.walk") { await model.onMyWay() } }
                 if object.allows(.late) { button("Running late") { await model.preview(.late) } }
                 if object.allows(.decline) { button("Can't attend") { await model.preview(.decline) } }
             }
@@ -1200,6 +1335,15 @@ struct CountdownView: View {
                 HStack(spacing: 6) {
                     button(choice == .late ? "Send" : follow && model.tells ? "Send and extend" : "Extend", .go,
                            enabled: !model.tells || model.draft != nil) { await model.send() }
+                    button("Cancel") { model.dismiss() }
+                }
+            }
+        case .onmyway:
+            VStack(alignment: .leading, spacing: 7) {
+                Text("On my way to \(next)").font(.system(size: 13.5, weight: .semibold))
+                message(model.draft.map { Self.heading($0) } ?? "Preview", model.draft?.text ?? waiting)
+                HStack(spacing: 6) {
+                    button("Send", .go, enabled: model.draft != nil) { await model.send() }
                     button("Cancel") { model.dismiss() }
                 }
             }

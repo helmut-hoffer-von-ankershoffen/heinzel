@@ -178,6 +178,12 @@ reads it afresh, so no restart is needed. A calendar must be connected.
   `JOIN_OPENS`, 10 minutes) and stays at least 2 minutes after the start. On the Mac, Join is a video icon button
   ("Join video call"); before it opens, a video icon and the time it opens; a meeting without a link shows a
   struck-through video icon ("No video link" as tooltip and accessibility label).
+- **On my way:** before a meeting somewhere to travel to (hz's `address`: a location that is no link, video service or
+  booked room), whatever you answered. One click switches the countdown to going: no sound, no push, Join stays. Where
+  someone else organises the meeting and mail can be written, it first shows the message ("I'm on my way to ...") and
+  goes only on Send; an unanswered invitation or a meeting of your own tells nobody. On the way, the address opens
+  Apple Maps' directions and shows the time by car, from MapKit and only with location access already given to
+  Heinzel (it never asks); without it, no time.
 - Running late, Can't attend and Stay longer before a next meeting first show a draft; only Send or Decline under
   its exact text approves it. hz offers them only while the connected mail (message) or calendar (decline) serves
   writes. "Sent" and "declined" are taken from hz's answer alone; if it failed, the draft stays.

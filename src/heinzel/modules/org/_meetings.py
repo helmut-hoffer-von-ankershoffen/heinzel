@@ -15,7 +15,7 @@ from pydantic import AwareDatetime, BaseModel, Field
 from heinzel import Event, Invitee
 from heinzel.kernel import clean_text
 from heinzel.modules.org._agenda import LOOKAHEAD_DAYS, Agenda, CalendarWeek
-from heinzel.services.core._attention import COUNTED_KINDS, Act, Object, is_meeting
+from heinzel.services.core._attention import COUNTED_KINDS, Object, is_meeting
 
 LATE_WINDOW = timedelta(minutes=15)
 """A meeting that started less than this long ago, with its join still offered, is one the person is late for."""
@@ -23,7 +23,9 @@ ENDED_WINDOW = timedelta(minutes=10)
 """How long after its end a meeting shows as ENDED, while the countdown still offers to extend or end it."""
 BACK_TO_BACK = timedelta(seconds=60)
 """A meeting starting this soon after another ends, or sooner, follows it directly."""
-OFFERED: tuple[Act, ...] = ("join", "late", "decline", "extend", "ended", "gonext")
+CardAct = Literal["join", "late", "decline", "ended", "gonext", "extend", "mute", "skip"]
+"""The countdown's acts a card may name; `onmyway` belongs to the countdown window."""
+OFFERED: tuple[CardAct, ...] = ("join", "late", "decline", "extend", "ended", "gonext")
 """The countdown's actions a card passes on; `mute` and `skip` belong to the countdown window alone."""
 _ANSWERS = ("accepted", "tentative", "pending", "declined")
 _YOU = "You"
@@ -63,8 +65,8 @@ class MeetingCard(BaseModel):
         "when it starts before that.",
     )
     guests: GuestGroups = Field(description="Its guests by answer.")
-    can: list[Act] = Field(
-        default_factory=list[Act],
+    can: list[CardAct] = Field(
+        default_factory=list[CardAct],
         description="What the meeting countdown offers for this meeting now: join, late, decline, extend, ended, "
         "gonext. Empty when the countdown is off.",
     )
@@ -178,7 +180,7 @@ def _about(item: Object, event: Event, kind: Kind) -> bool:
     return kind in {"now", "next"} and item.next_start == int(event.start.timestamp())
 
 
-def _offer(item: Object | None, event: Event, kind: Kind) -> list[Act]:
+def _offer(item: Object | None, event: Event, kind: Kind) -> list[CardAct]:
     """The countdown's actions for `event` when its object is about this meeting; empty otherwise."""
     if item is None or item.done is not None or not _about(item, event, kind):
         return []
@@ -195,7 +197,7 @@ def _card(kind: Kind, event: Event, owner_email: str | None, item: Object | None
     )
 
 
-def _is_late(event: Event, now: datetime, can: list[Act]) -> bool:
+def _is_late(event: Event, now: datetime, can: list[CardAct]) -> bool:
     elapsed = now.astimezone(UTC) - event.start.astimezone(UTC)
     return timedelta() <= elapsed < LATE_WINDOW and "join" in can
 
