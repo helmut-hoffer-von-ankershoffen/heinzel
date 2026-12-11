@@ -12,6 +12,7 @@ import {
 } from "./chat-ready.mjs";
 import { disclosureDiagnostics, watchDisclosure } from "./disclosure-diagnostics.mjs";
 import { settleRoutes } from "./route-settlement.mjs";
+import { scrollSettled } from "./settle.mjs";
 
 const { axe, browser, context, page, token, url } = await openChatJourney();
 await page.addInitScript(() => {
@@ -287,6 +288,11 @@ try {
   await watchDisclosure(activity, "daemon-activity");
   if (lateActivity) {
     await latePage.ready;
+    await activity.hover();
+    // The new reply's smooth scroll can still be moving the disclosure after hover (WebKit run 48785837298): let it
+    // end, then hover again, so the pointer is taken from the box the press will hit and the scroll cannot resume
+    // under it. The late page growth below is the only layout change between press and release.
+    await scrollSettled(activity);
     await activity.hover();
     const box = await activity.boundingBox();
     assert.ok(box);
