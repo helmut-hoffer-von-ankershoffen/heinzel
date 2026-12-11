@@ -1,13 +1,14 @@
 """The routing of trusted macOS jobs to the owner's VM runners, shared by the workflow tests.
 
 The owner's Macs run one ephemeral VM per job, so a job runs on whichever host is free. CI jobs need the label
-heinzel-mac-ci (every host, the owner's MacBook Air included); release jobs need heinzel-mac, which only the Mac mini
-and the Mac mini Pro register (owner rule 12-11: the Air runs CI only). Host labels such as mini-pro are for diagnostics
-only. A macOS CI job runs on self-hosted + heinzel-mac-ci for every trusted event: a push (writers only), a schedule or
-workflow_run (this repository's own code on main), a same-repository pull request, or a dispatch by the owner or by this
-repository's own workflows. Owner rule 2026-12-11: no hosted macOS for trusted runs, not even as a fallback; a job waits
-for a VM. Only the repository variable SELF_HOSTED_MAC=off (the owner's manual switch; unset means on) sends them to the
-hosted `macos-latest`. Fork pull requests and dispatches by others cannot use the owner's runners and stay hosted.
+heinzel-mac-ci, which every host registers; release jobs need heinzel-mac, which only a host allowed to run them
+registers (owner rule 12-11: the Mac mini, the Mac mini Pro and the MacBook Air). Host labels such as mini-pro are for
+diagnostics only. A macOS CI job runs on self-hosted + heinzel-mac-ci for every trusted event: a push (writers only), a
+schedule or workflow_run (this repository's own code on main), a same-repository pull request, or a dispatch by the
+owner or by this repository's own workflows. Owner rule 2026-12-11: no hosted macOS for trusted runs, not even as a
+fallback; a job waits for a VM. Only the repository variable SELF_HOSTED_MAC=off (the owner's manual switch; unset means
+on) sends them to the hosted `macos-latest`. Fork pull requests and dispatches by others cannot use the owner's runners
+and stay hosted.
 """
 
 TRUSTED = (

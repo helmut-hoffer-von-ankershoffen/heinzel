@@ -13,8 +13,8 @@ pytestmark = pytest.mark.unit
 
 REPO = Path(__file__).resolve().parents[2]
 WORKFLOWS = REPO / ".github" / "workflows"
-SELF_HOSTED = ["self-hosted", "heinzel-mac"]  # release jobs: the Mac mini and the Mac mini Pro only
-CI_SELF_HOSTED = ["self-hosted", "heinzel-mac-ci"]  # CI jobs: every host, the Air included
+SELF_HOSTED = ["self-hosted", "heinzel-mac"]  # release jobs: the hosts allowed to run them
+CI_SELF_HOSTED = ["self-hosted", "heinzel-mac-ci"]  # CI jobs: every host
 SAME = "helmut-hoffer-von-ankershoffen/heinzel"
 OWNER = "helmut-hoffer-von-ankershoffen"
 
@@ -135,6 +135,6 @@ def test_linux_cells_of_a_routed_matrix_stay_on_their_runner():
 
 
 def test_release_jobs_never_reach_ci_only_hosts():
-    """The owner's MacBook Air registers heinzel-mac-ci only (owner rule 12-11): release jobs require heinzel-mac."""
+    """A CI-only host registers heinzel-mac-ci alone, so release jobs require heinzel-mac, never heinzel-mac-ci."""
     assert "heinzel-mac-ci" not in RELEASE
     assert "heinzel-mac-ci" in TRUSTED

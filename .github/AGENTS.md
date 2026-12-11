@@ -10,9 +10,10 @@
   (`make fix`).
 
 macOS jobs use Apple-silicon ARM64 runners only: hosted `macos-latest`, or the owner's Macs (one ephemeral VM per
-job on whichever host is free). CI jobs need `self-hosted` + `heinzel-mac-ci` (every host, the owner's MacBook Air
-included); release jobs need `self-hosted` + `heinzel-mac`, which only the Mac mini and the Mac mini Pro register
-(owner rule 12-11: the Air runs CI only). Host labels such as `mini-pro` are for diagnostics only. A macOS job's `runs-on` is the routing expression in `tests/_mac_runner.py`: the owner's Macs only
+job on whichever host is free). CI jobs need `self-hosted` + `heinzel-mac-ci`, which every host registers; release jobs
+need `self-hosted` + `heinzel-mac`, which only a host allowed to run them registers (owner rule 12-11: the Mac mini, the
+Mac mini Pro and the MacBook Air). Host labels such as `mini-pro` are for diagnostics only. A macOS job's `runs-on` is
+the routing expression in `tests/_mac_runner.py`: the owner's Macs only
 for every trusted event: a push, a schedule or workflow_run, a same-repository pull request or a dispatch by the owner
 or this repository's workflows. Owner rule 2026-12-11: no hosted macOS for trusted runs, not even as a fallback; a job
 waits for a VM. Fork pull requests and dispatches by others stay hosted. Only the owner's manual switch
