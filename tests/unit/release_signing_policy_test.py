@@ -45,9 +45,11 @@ VM = {
 }
 
 
-@pytest.mark.parametrize("name", ["ghr-mini-pro-1-20261211-013917", "ghr-mini-1-20261210-073201"])
+@pytest.mark.parametrize(
+    "name", ["ghr-mini-pro-1-20261211-013917", "ghr-mini-1-20261210-073201", "ghr-air-2-20261211-080733"]
+)
 def test_the_owners_ephemeral_vm_runners_are_admitted(policy, name):
-    """Owner rule 2026-12-10: signing runs on the VM runners too, under every other rule unchanged."""
+    """Owner rules 2026-12-10/11: signing runs on the VM runners too (the Air included), every other rule unchanged."""
     assert policy.admit(_env(**{**VM, "RUNNER_NAME": name}), "publish", SHA) == SHA
     env = _env("release-ios.yml", GITHUB_EVENT_NAME="workflow_dispatch", **{**VM, "RUNNER_NAME": name})
     assert policy.admit(env, "testflight", TAG_COMMIT) == TAG_COMMIT
@@ -70,6 +72,7 @@ def test_testflight_admits_the_tag_commit_from_release_ios_on_main(policy):
         ("publish", {"RUNNER_ENVIRONMENT": "self-hosted"}, SHA, "GitHub-hosted"),
         ("publish", {**VM, "RUNNER_NAME": "my-laptop"}, SHA, "GitHub-hosted"),  # another self-hosted runner
         ("publish", {**VM, "RUNNER_NAME": "ghr-mini-pro-1-20261211-0100"}, SHA, "GitHub-hosted"),
+        ("publish", {**VM, "RUNNER_NAME": "ghr-laptop-1-20261211-010000"}, SHA, "GitHub-hosted"),  # an unknown host
         ("publish", {**VM, "HEINZEL_VM_RUNNER": ""}, SHA, "GitHub-hosted"),  # no image marker
         ("publish", {**VM, "RUNNER_ENVIRONMENT": ""}, SHA, "GitHub-hosted"),
         ("publish", {**VM, "GITHUB_REPOSITORY": "someone/fork"}, SHA, "core repository"),
@@ -145,6 +148,8 @@ HOSTED = {"GITHUB_ACTIONS": "true", "RUNNER_TEMP": "runner-temp", "RUNNER_ENVIRO
         ({**HOSTED, **VM}, True),
         ({**HOSTED, "RUNNER_ENVIRONMENT": "self-hosted"}, False),
         ({**HOSTED, **VM, "RUNNER_NAME": "my-laptop"}, False),
+        ({**HOSTED, **VM, "RUNNER_NAME": "ghr-air-1-20261211-080439"}, True),  # owner rule 12-11: the Air too
+        ({**HOSTED, **VM, "RUNNER_NAME": "ghr-laptop-1-20261211-080439"}, False),
         ({**HOSTED, **VM, "HEINZEL_VM_RUNNER": ""}, False),
         ({**HOSTED, "RUNNER_TEMP": ""}, False),
         ({**HOSTED, "GITHUB_ACTIONS": ""}, False),
