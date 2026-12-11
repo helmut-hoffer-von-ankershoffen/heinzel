@@ -4,7 +4,7 @@
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
-import { shellBuild } from "./src/pwa/shellBuild";
+import { shellBuild } from "./src/pwa/shellBuild.ts";
 
 const api = process.env.HZ_API_PORT;
 // `make mac-dev WEB=vite` serves the Mac app, which accepts a local workspace at 127.0.0.1 only, and names that origin.
