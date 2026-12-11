@@ -175,8 +175,9 @@ reads it afresh, so no restart is needed. A calendar must be connected.
   5 minutes. Without a look, an old hz or a failed read: the default look and hz's speaker name; without the script:
   the small drawn head. A hat or shirt left on "theme default" is drawn in the default colours.
 - **Join:** before a meeting with an https video link, Join is there the whole time the countdown is shown (hz's
-  `JOIN_OPENS`, 10 minutes) and stays at least 2 minutes after the start. A meeting without a link says "No video
-  link" where Join would be.
+  `JOIN_OPENS`, 10 minutes) and stays at least 2 minutes after the start. On the Mac, Join is a video icon button
+  ("Join video call"); before it opens, a video icon and the time it opens; a meeting without a link shows a
+  struck-through video icon ("No video link" as tooltip and accessibility label).
 - **On my way:** before a meeting somewhere to travel to (hz's `address`: a location that is no link, video service or
   booked room), whatever you answered. One click switches the countdown to going: no sound, no push, Join stays. Where
   someone else organises the meeting and mail can be written, it first shows the message ("I'm on my way to ...") and

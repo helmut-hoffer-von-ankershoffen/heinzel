@@ -180,6 +180,7 @@ struct CountdownPanelTests {
         await timeLeft()
         await firstClick()
         placeLine()
+        joinMarks()
         await onMyWay()
         let window = CountdownWindow()
         precondition(!window.canBecomeKey && !window.canBecomeMain && window.styleMask.contains(.nonactivatingPanel))
@@ -796,8 +797,21 @@ struct CountdownPanelTests {
         return (window, host)
     }
 
-    /// The notice draws where the next meeting is on a line of its own, cut at the panel's width: a very long place
-    /// neither wraps nor widens it. The snapshots show it (`11-top-place`).
+    /// Where Join goes is a video icon, never words that widen the row: the button, when it opens, or no link.
+    static func joinMarks() {
+        let join = CountdownJoinMark(.join)!
+        precondition(join.symbol == "video.fill" && join.label == "Join video call" && join.text == nil && join.joins)
+        let opens = CountdownJoinMark(.opensAt(Fixture.target - 600), time: { _ in "10:50" })!
+        precondition(opens.symbol == "video" && opens.label == "Join opens at 10:50" && opens.text == "10:50" && !opens.joins)
+        let none = CountdownJoinMark(.noLink)!
+        precondition(none.symbol == "video.slash" && none.label == "No video link" && none.text == nil && !none.joins,
+                     "no link is a struck-through camera, not the words")
+        precondition(CountdownJoinMark(.none) == nil)
+        for symbol in [join.symbol, opens.symbol, none.symbol] {
+            precondition(NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil, "\(symbol) is an SF Symbol")
+        }
+    }
+
     /// A meeting somewhere, with somebody waiting: "On my way" before it, in the row with Join, Running late and
     /// Can't attend.
     static func street(_ can: [String] = ["join", "onmyway", "late", "decline", "mute", "skip"]) -> AttentionObject {
@@ -847,9 +861,9 @@ struct CountdownPanelTests {
         precondition(told.object?.mode == .going && told.travelMinutes == 9)
         host.draft = nil
 
-        // The row fits: Join, On my way, Running late and Can't attend each at full length, in a grown panel as wide
-        // as the top one; without On my way the grown panel keeps its width.
-        let row = CountdownForm.rowWidth(["Join", "On my way", "Running late", "Can't attend"], symbols: 1)
+        // The row fits: the Join icon (44), On my way, Running late and Can't attend each at full length, in a grown
+        // panel as wide as the top one; even with Join an icon it needs more than the grown panel's 310 inside.
+        let row = 44 + 6 + CountdownForm.rowWidth(["On my way", "Running late", "Can't attend"], symbols: 1)
         let inner = CountdownForm.top.width! - 2 * CountdownForm.grown.inset()
         precondition(row <= inner && row > CountdownForm.grown.width! - 2 * CountdownForm.grown.inset(), "\(row) of \(inner)")
         precondition(CountdownForm.grown.width(for: street()) == 400 && CountdownForm.grown.width(for: Fixture.object(.free)) == 330)
@@ -861,6 +875,8 @@ struct CountdownPanelTests {
         precondition(video.object?.allows(.onmyway) == false && video.object?.next?.address == nil)
     }
 
+    /// The notice draws where the next meeting is on a line of its own, cut at the panel's width: a very long place
+    /// neither wraps nor widens it. The snapshots show it (`11-top-place`).
     @MainActor
     static func placeLine() {
         let rooms = "Lisbon-5-5.10 Room-X (7) [ZOOM Room], Porto-2-2.04 Room-Y (9) [ZOOM Room]"
@@ -955,9 +971,24 @@ struct CountdownPanelTests {
                             placeLine: "Porto-2-2.04 Room-Y +1")
         try write("11-top-place", model(placed, at: -2))
 
+        // The Join mark: a meeting with a link (Join, and before Join opens) and one without.
+        func team(join: String?, can: [String]) -> AttentionObject {
+            var object = Fixture.object(.free, can: can)
+            object.next = .init(title: "Team sync", place: "1 Example Street", join: join)
+            return object
+        }
+        try write("12-join-video", model(team(join: "https://meet.example.com/team", can: ["join", "late", "decline", "mute", "skip"]), at: -5))
+        try write("12-no-video-link", model(team(join: nil, can: ["late", "decline", "mute", "skip"]), at: -5))
+        let early = model(team(join: "https://meet.example.com/team", can: ["late", "decline", "mute", "skip"]), at: -12)
+        early.toggleOpen()
+        try write("12-join-opens-at", early)
         // On my way: before the click, in the row with Join, Running late and Can't attend; after it, on the way
         // with the time by car beside the address.
         try write("21-on-my-way-before", model(street(), at: -5))
+        var unlinked = street(["onmyway", "late", "decline", "mute", "skip"])
+        unlinked.next = .init(title: "Team sync", place: "1 Example Street, Exampleton", placeLine: "1 Example Street",
+                              address: "1 Example Street, Exampleton")
+        try write("23-no-link-on-my-way", model(unlinked, at: -5))
         try write("21-on-my-way-before-top", model(street(), at: -2))
         let asking = model(street(), at: -5)
         host.tellsOnMyWay = true
