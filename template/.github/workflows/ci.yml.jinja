@@ -106,7 +106,7 @@ jobs:
     name: make setup (${{ matrix.os }})
     # What a contributor runs on Linux architectures and Apple-silicon macOS: `make setup` installs
     # everything the build needs, relying only on git, make and uv, and `make doctor` confirms it.
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'macos-latest' && github.repository_owner == 'helmut-hoffer-von-ankershoffen' && vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","heinzel-mac-ci"]') || matrix.os }} # heinzel-mac: trusted events only, fork PRs stay hosted
     timeout-minutes: 10
     strategy:
       fail-fast: false # every red cell shows in one run, so one fix covers them all
@@ -152,7 +152,7 @@ jobs:
     permissions:
       contents: read
     name: Test (${{ matrix.os }}, Python ${{ matrix.python }}${{ matrix.levels && format(', {0}', matrix.levels) || '' }})
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'macos-latest' && github.repository_owner == 'helmut-hoffer-von-ankershoffen' && vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","heinzel-mac-ci"]') || matrix.os }} # heinzel-mac: trusted events only, fork PRs stay hosted
     timeout-minutes: 10
     strategy:
       fail-fast: false # every red cell shows in one run, so one fix covers them all
@@ -255,7 +255,7 @@ jobs:
 
   e2e:
     name: End-to-end (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'macos-latest' && github.repository_owner == 'helmut-hoffer-von-ankershoffen' && vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","heinzel-mac-ci"]') || matrix.os }} # heinzel-mac: trusted events only, fork PRs stay hosted
     timeout-minutes: 15
     env:
       HZ_TEST_TIMEOUT_SCALE: "${{ contains(matrix.os, 'macos') && '3' || '1' }}"

@@ -415,18 +415,18 @@ def _without_macos_integration_shards(text: str) -> str:
 
 
 def _without_self_hosted_mac_routing(text: str) -> str:
-    """The owner's VM runners (label heinzel-mac) serve the core only: plugin macOS jobs stay hosted."""
+    """Plugin macOS jobs reach the owner's VM runners only in the owner's own repositories (owner rule 12-11).
+
+    Core's routing expression gains `github.repository_owner == OWNER`: another author's plugin keeps the hosted
+    `macos-latest`, since runners are per repository and only the owner's repositories have them.
+    """
+    owner = "github.repository_owner == 'helmut-hoffer-von-ankershoffen' && "
     text = re.sub(
-        r"\$\{\{ (matrix\.os|inputs\.os) == 'macos-latest' && vars\.SELF_HOSTED_MAC != 'off' && "
-        r"[^\n]*? \|\| \1 \}\} # heinzel-mac: [^\n]*",
-        r"${{ \1 }}",
+        r"(\$\{\{ (?:matrix\.os|inputs\.os) == 'macos-latest' && )(vars\.SELF_HOSTED_MAC != 'off' && )",
+        lambda m: m.group(1) + owner + m.group(2),
         text,
     )
-    return re.sub(
-        r"\$\{\{ vars\.SELF_HOSTED_MAC != 'off' && [^\n]*? \|\| 'macos-latest' \}\} # heinzel-mac: [^\n]*",
-        "macos-latest",
-        text,
-    )
+    return re.sub(r"(\$\{\{ )(vars\.SELF_HOSTED_MAC != 'off' && )", lambda m: m.group(1) + owner + m.group(2), text)
 
 
 def ci_workflow() -> str:
