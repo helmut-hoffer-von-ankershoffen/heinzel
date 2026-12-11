@@ -1,12 +1,13 @@
 """The routing of trusted macOS jobs to the owner's VM runners, shared by the workflow tests.
 
-The owner's Macs run one ephemeral VM per job under the shared label heinzel-mac (plus a host label such as
-mini-pro, for diagnostics only), so a job runs on whichever host is free. A macOS job runs on self-hosted +
-heinzel-mac for every trusted event: a push (writers only), a schedule or workflow_run (this repository's own code on
-main), a same-repository pull request, or a dispatch by the owner or by this repository's own workflows. Owner rule
-2026-12-11: no hosted macOS for trusted runs, not even as a fallback; a job waits for a VM. Only the repository
-variable SELF_HOSTED_MAC=off (the owner's manual switch; unset means on) sends them to the hosted `macos-latest`.
-Fork pull requests and dispatches by others cannot use the owner's runners and stay hosted.
+The owner's Macs run one ephemeral VM per job, so a job runs on whichever host is free. CI jobs need the label
+heinzel-mac-ci (every host, the owner's MacBook Air included); release jobs need heinzel-mac, which only the Mac mini
+and the Mac mini Pro register (owner rule 12-11: the Air runs CI only). Host labels such as mini-pro are for diagnostics
+only. A macOS CI job runs on self-hosted + heinzel-mac-ci for every trusted event: a push (writers only), a schedule or
+workflow_run (this repository's own code on main), a same-repository pull request, or a dispatch by the owner or by this
+repository's own workflows. Owner rule 2026-12-11: no hosted macOS for trusted runs, not even as a fallback; a job waits
+for a VM. Only the repository variable SELF_HOSTED_MAC=off (the owner's manual switch; unset means on) sends them to the
+hosted `macos-latest`. Fork pull requests and dispatches by others cannot use the owner's runners and stay hosted.
 """
 
 TRUSTED = (
@@ -14,7 +15,7 @@ TRUSTED = (
     "github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && "
     "github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' "
     "&& (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && "
-    'fromJSON(\'["self-hosted","heinzel-mac"]\')'
+    'fromJSON(\'["self-hosted","heinzel-mac-ci"]\')'
 )
 HOSTED_OR_SELF_HOSTED = f"${{{{ {TRUSTED} || 'macos-latest' }}}}"
 

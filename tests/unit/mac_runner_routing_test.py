@@ -13,7 +13,8 @@ pytestmark = pytest.mark.unit
 
 REPO = Path(__file__).resolve().parents[2]
 WORKFLOWS = REPO / ".github" / "workflows"
-SELF_HOSTED = ["self-hosted", "heinzel-mac"]
+SELF_HOSTED = ["self-hosted", "heinzel-mac"]  # release jobs: the Mac mini and the Mac mini Pro only
+CI_SELF_HOSTED = ["self-hosted", "heinzel-mac-ci"]  # CI jobs: every host, the Air included
 SAME = "helmut-hoffer-von-ankershoffen/heinzel"
 OWNER = "helmut-hoffer-von-ankershoffen"
 
@@ -110,17 +111,17 @@ def test_release_routing_by_event(case, expected):
 @pytest.mark.parametrize(
     ("case", "expected"),
     [
-        ({"event": "pull_request", "head": SAME}, SELF_HOSTED),
+        ({"event": "pull_request", "head": SAME}, CI_SELF_HOSTED),
         ({"event": "pull_request", "head": "someone/heinzel"}, "macos-latest"),  # a fork
-        ({"event": "push"}, SELF_HOSTED),
-        ({"event": "workflow_dispatch", "actor": OWNER}, SELF_HOSTED),
-        ({"event": "workflow_dispatch", "actor": "github-actions[bot]"}, SELF_HOSTED),
+        ({"event": "push"}, CI_SELF_HOSTED),
+        ({"event": "workflow_dispatch", "actor": OWNER}, CI_SELF_HOSTED),
+        ({"event": "workflow_dispatch", "actor": "github-actions[bot]"}, CI_SELF_HOSTED),
         ({"event": "workflow_dispatch", "actor": "a-collaborator"}, "macos-latest"),
-        ({"event": "schedule"}, SELF_HOSTED),  # this repository's code on main
-        ({"event": "workflow_run"}, SELF_HOSTED),
+        ({"event": "schedule"}, CI_SELF_HOSTED),  # this repository's code on main
+        ({"event": "workflow_run"}, CI_SELF_HOSTED),
         ({"event": "pull_request_target", "head": "someone/heinzel"}, "macos-latest"),
-        ({"event": "push", "gate": ""}, SELF_HOSTED),  # unset: no hosted fallback, the job waits for a VM
-        ({"event": "push", "gate": "on"}, SELF_HOSTED),
+        ({"event": "push", "gate": ""}, CI_SELF_HOSTED),  # unset: no hosted fallback, the job waits for a VM
+        ({"event": "push", "gate": "on"}, CI_SELF_HOSTED),
         ({"event": "push", "gate": "off"}, "macos-latest"),  # only the owner's manual switch
     ],
 )
@@ -131,3 +132,9 @@ def test_routing_by_event(expression, case, expected):
 def test_linux_cells_of_a_routed_matrix_stay_on_their_runner():
     for os in ("ubuntu-24.04", "ubuntu-24.04-arm"):
         assert evaluate(selected("matrix.os"), event="push", os=os) == os
+
+
+def test_release_jobs_never_reach_ci_only_hosts():
+    """The owner's MacBook Air registers heinzel-mac-ci only (owner rule 12-11): release jobs require heinzel-mac."""
+    assert "heinzel-mac-ci" not in RELEASE
+    assert "heinzel-mac-ci" in TRUSTED
