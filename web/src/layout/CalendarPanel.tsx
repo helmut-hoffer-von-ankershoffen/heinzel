@@ -158,7 +158,9 @@ function Panel({ onClose }: { onClose: () => void }) {
           !week.isPending && (
             <>
               <p className="text-sm text-muted-foreground">
-                {t(week.data?.calendars?.length === 0 ? "calendar.noReadableSources" : "calendar.sourcesUnavailable")}
+                {/* A connector that can't list calendars says so and how to update it, not a bare "unavailable" (k5azd). */}
+                {week.data?.sources_note ??
+                  t(week.data?.calendars?.length === 0 ? "calendar.noReadableSources" : "calendar.sourcesUnavailable")}
               </p>
               <Button
                 type="button"

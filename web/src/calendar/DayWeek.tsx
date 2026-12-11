@@ -52,6 +52,8 @@ export type Week = {
   excluded?: string[];
   adapter?: string | null;
   warnings?: string[];
+  /** Why there is nothing to choose: the connector lists no calendars, so only its main one is read (k5azd). */
+  sources_note?: string | null;
   /** The calendar's own web addresses for this week (contract 2); absent for a connector without them. */
   web?: { label: string; week: string; days: Record<string, string> } | null;
   /** Whether the connector can set a day's working location; absent or false: the marker is read-only. */

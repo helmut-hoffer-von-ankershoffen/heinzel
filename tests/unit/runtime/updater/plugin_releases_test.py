@@ -76,6 +76,26 @@ def test_a_yanked_release_is_never_offered_and_its_age_is_its_last_upload():
     }
 
 
+def test_every_stable_release_newest_first_with_its_last_upload_for_hz_to_fall_back_to():
+    def fetch(url, timeout):
+        assert url == "https://pypi.org/pypi/heinzel/json"
+        return {
+            "releases": {
+                "0.9.79": [{"upload_time_iso_8601": "2026-12-09T23:53:00Z", "yanked": False}],
+                "0.9.81": [{"upload_time_iso_8601": "2026-12-10T09:30:00Z", "yanked": False}],
+                "0.9.80": [{"upload_time_iso_8601": "2026-12-10T03:55:00Z", "yanked": True}],
+                "0.9.82rc1": [UPLOAD],
+                "0.9.100": [UPLOAD],
+            },
+        }
+
+    assert PyPIPluginReleases(Receipt([], {}), fetch).releases("heinzel", 5.0) == [
+        PluginRelease("0.9.100", datetime(2026, 10, 1, 8, 0, tzinfo=UTC)),
+        PluginRelease("0.9.81", datetime(2026, 12, 10, 9, 30, tzinfo=UTC)),
+        PluginRelease("0.9.79", datetime(2026, 12, 9, 23, 53, tzinfo=UTC)),
+    ]
+
+
 def test_one_release_is_as_old_as_its_last_file_and_a_yanked_one_is_none():
     asked = []
 

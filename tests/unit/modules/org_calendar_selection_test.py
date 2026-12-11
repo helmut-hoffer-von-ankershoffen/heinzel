@@ -146,3 +146,26 @@ def test_a_failing_selected_calendar_is_a_problem_not_a_free_calendar(choice):
     agenda = read_agenda(Failing(), Bindings(), NOW, choice)
     assert agenda.problem is not None
     assert "token expired" in agenda.problem
+
+
+class MainCalendarOnly:
+    """A connector version without `calendars()`: a plain read answers its main calendar only."""
+
+    def events(self, window: Window) -> list[Event]:
+        return [meeting("Test Meeting 1", 14, 0, 20)]
+
+    def free_busy(self, people: str, window: Window) -> list[FreeBusy]:
+        return []
+
+
+def test_a_connector_that_cannot_list_calendars_is_named_with_the_update_not_a_bare_unavailable(choice):
+    # k5azd: the panel said only "Calendar choices unavailable." while just the main calendar was read.
+    week = read_week(MainCalendarOnly(), Bindings(), NOW, 0, choice=choice)
+    assert [e.title for e in week.events] == ["Test Meeting 1"]
+    assert week.calendars is None
+    assert week.sources_note is not None
+    assert "google calendar connector" in week.sources_note
+    assert "only its main calendar" in week.sources_note
+    assert week.sources_note.endswith("hz system update")
+    listed = read_week(TwoCalendars(), Bindings(), NOW, 0, choice=choice)
+    assert listed.sources_note is None

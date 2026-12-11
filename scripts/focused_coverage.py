@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.15"
-# dependencies = ["coverage==7.17.4"]
+# dependencies = ["coverage==7.18.0"]
 # ///
 """Produce and independently check typed, branch-aware focused coverage evidence."""
 

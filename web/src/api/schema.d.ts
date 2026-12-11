@@ -6571,6 +6571,11 @@ export interface components {
              */
             since: string;
             /**
+             * Sources Note
+             * @description Why there are no calendars to choose from: the bound adapter can't list them, so only its main calendar is read, and the command that may bring a version that can; none when it lists them.
+             */
+            sources_note?: string | null;
+            /**
              * Timezone
              * @description IANA profile time zone when known.
              */

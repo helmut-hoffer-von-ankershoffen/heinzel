@@ -119,15 +119,21 @@ function CalendarSettingsLocation() {
   );
 }
 
+const NOTE =
+  "The fixture calendar connector can't list your calendars, so only its main calendar is read. A newer version may: hz system update";
+
 it.each([
-  { inventory: null, status: "Calendar choices unavailable." },
-  { inventory: [], status: "No readable calendars." },
-])("keeps Calendar settings visible without choices ($status)", async ({ inventory, status }) => {
+  { inventory: null, note: null, status: "Calendar choices unavailable." },
+  // k5azd: the server says which connector lists no calendars and how to update it.
+  { inventory: null, note: NOTE, status: NOTE },
+  { inventory: [], note: null, status: "No readable calendars." },
+])("keeps Calendar settings visible without choices ($status)", async ({ inventory, note, status }) => {
   mockApi({
     "/api/org/calendar": {
       ...weekOf(inventory === null ? [{ ...baseEvent, title: "Existing meeting" }] : []),
       calendars: inventory,
       adapter: "fixture",
+      sources_note: note,
     },
     "/api/org/calendar-reminders-status": { enabled: false, service: "not installed" },
   });

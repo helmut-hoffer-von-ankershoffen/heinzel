@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.15"
-# dependencies = ["coverage==7.17.4"]
+# dependencies = ["coverage==7.18.0"]
 # ///
 """Name the measured files outside this checkout's `src/` before `coverage report` stops without saying where.
 
