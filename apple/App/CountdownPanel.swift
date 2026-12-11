@@ -56,6 +56,30 @@ enum CountdownAnswers {
     case needs(CountdownSetup)
 }
 
+/// What stands where Join goes, as a video icon (owner decision of 2026-12-11: an icon instead of words, to keep the
+/// row narrow). `video.fill` is the Join button, `video` with the time says when Join opens, `video.slash` says there
+/// is no link. The label is both the tooltip and what VoiceOver reads.
+struct CountdownJoinMark: Equatable {
+    let symbol: String
+    let label: String
+    /// Compact text beside the icon (the time Join opens), or nil.
+    let text: String?
+    /// Whether the mark is the Join button.
+    let joins: Bool
+
+    init?(_ offer: AttentionObject.JoinOffer,
+          time: (Date) -> String = { $0.formatted(date: .omitted, time: .shortened) }) {
+        switch offer {
+        case .join: (symbol, label, text, joins) = ("video.fill", "Join video call", nil, true)
+        case .opensAt(let opens):
+            let at = time(Date(timeIntervalSince1970: TimeInterval(opens)))
+            (symbol, label, text, joins) = ("video", "Join opens at \(at)", at, false)
+        case .noLink: (symbol, label, text, joins) = ("video.slash", "No video link", nil, false)
+        case .none: return nil
+        }
+    }
+}
+
 struct CountdownWiring {
     /// The selected workspace, or nil while there is none or the feature is off.
     var connection: @MainActor () async -> CountdownConnection?
@@ -923,15 +947,17 @@ private struct CountdownPalette {
 private struct CountdownButtonStyle: ButtonStyle {
     let fill: Color
     let text: Color
+    /// The label's fixed width; nil shares the row with the other buttons.
+    var width: CGFloat? = nil
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 13.5, weight: .semibold))
             .lineLimit(1)
-            // Never cut: a longer title gets the room it needs, the rest is shared.
+            // Never cut: a longer title gets the room it needs, the rest is shared; a fixed width stays fixed.
             .fixedSize(horizontal: true, vertical: false)
-            .frame(maxWidth: .infinity, minHeight: 36)
+            .frame(minWidth: width, maxWidth: width ?? .infinity, minHeight: 36)
             .padding(.horizontal, 8)
             .foregroundStyle(text)
             .background(fill, in: RoundedRectangle(cornerRadius: 10))
@@ -1231,23 +1257,35 @@ struct CountdownView: View {
         }
     }
 
-    /// Where Join would be: why it is not there.
-    private func hint(_ text: String) -> some View {
-        Text(text).font(.system(size: 12.5)).foregroundStyle(palette.sub)
-            .frame(maxWidth: .infinity, minHeight: 36)
+    /// Where Join goes, as a video icon: the Join button, or a quiet mark saying when it opens or that there is no link.
+    @ViewBuilder private func joinMark(_ mark: CountdownJoinMark) -> some View {
+        let icon = Image(systemName: mark.symbol).font(.system(size: 13.5, weight: .semibold))
+        if mark.joins {
+            let hat = Color.countdownHat(model.object?.speaker.hat ?? "")
+            Button { Task { await model.join() } } label: { icon }
+                .buttonStyle(CountdownButtonStyle(fill: hat, text: .white, width: 28))
+                .disabled(model.busy)
+                .help(mark.label)
+                .accessibilityLabel(mark.label)
+        } else {
+            HStack(spacing: 4) {
+                icon
+                if let text = mark.text { Text(text).font(.system(size: 12.5)) }
+            }
+            .foregroundStyle(palette.sub)
+            .frame(minWidth: 36, minHeight: 36)
+            .fixedSize()
+            .help(mark.label)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(mark.label)
+        }
     }
 
     /// The one button row; only what hz offers.
     private func row(_ object: AttentionObject) -> some View {
         let before = object.mode == .free
         return HStack(spacing: 6) {
-            switch object.joinOffer(now: model.now) {
-            case .join: button("Join", .go) { await model.join() }
-            case .opensAt(let opens):
-                hint("Join opens at \(Date(timeIntervalSince1970: TimeInterval(opens)).formatted(date: .omitted, time: .shortened))")
-            case .noLink: hint("No video link")
-            case .none: EmptyView()
-            }
+            if let mark = CountdownJoinMark(object.joinOffer(now: model.now)) { joinMark(mark) }
             if before {
                 if object.allows(.onmyway) { button("On my way", symbol: "figure.walk") { await model.onMyWay() } }
                 if object.allows(.late) { button("Running late") { await model.preview(.late) } }
