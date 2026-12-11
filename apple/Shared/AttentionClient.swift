@@ -28,6 +28,7 @@ struct AttentionAction: Encodable, Equatable, Sendable {
     static func ended(_ object: AttentionObject) -> Self { Self(object, .ended) }
     static func join(_ object: AttentionObject) -> Self { Self(object, .join) }
     static func decline(_ object: AttentionObject) -> Self { Self(object, .decline) }
+    static func onMyWay(_ object: AttentionObject) -> Self { Self(object, .onmyway) }
     static func extend(_ object: AttentionObject, minutes: Int) -> Self { Self(object, .extend, minutes: minutes) }
     static func late(_ object: AttentionObject, minutes: Int) -> Self { Self(object, .late, minutes: minutes) }
     /// Send exactly the draft hz showed, at the revision it was made for.

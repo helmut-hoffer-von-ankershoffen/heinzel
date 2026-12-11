@@ -1,4 +1,4 @@
-"""Drafts of the meeting countdown: what `late`, `decline` and a stay-longer would tell, shown before anything is sent.
+"""Drafts of the meeting countdown: what `late`, `onmyway`, `decline` and a stay-longer would tell, shown first.
 
 An act that tells someone only keeps a draft beside the object's state and answers it; nothing is sent and the
 calendar is not written. The person sees the exact text and approves that draft by its id, signed by their paired
@@ -36,7 +36,7 @@ class Draft(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
     id: str = Field(pattern=r"^d-[0-9a-f]{12}$")
-    act: Literal["late", "decline", "extend"]
+    act: Literal["late", "decline", "extend", "onmyway"]
     minutes: int | None = None
     rev: int = Field(description="The object's revision the draft was made at; approving needs the same.")
     effect: Effect
@@ -67,15 +67,27 @@ def _addressee(event: Event) -> str:
     return f"{name} (organiser)" if name and "@" not in name else "organiser"
 
 
-def needs_draft(act: str, item: Object) -> bool:
-    """Whether `act` on `item` tells someone; `extend` does exactly while a next meeting with others follows."""
+def needs_draft(act: str, item: Object, event: Event | None = None, writes: Writes | None = None) -> bool:
+    """Whether `act` on `item` tells someone; `extend` does exactly while a next meeting with others follows.
+
+    `onmyway` tells the organiser exactly where mail can be written, someone else organises `event` and the invitation
+    is answered (whoever sent an unanswered one gets no message); otherwise it only switches the countdown to going.
+    """
+    if act == "onmyway":
+        return (
+            writes is not None
+            and writes.mail
+            and event is not None
+            and event.response != "pending"
+            and _organiser(event) is not None
+        )
     # The planner offers `gonext` exactly while a next meeting with someone to tell follows the current one.
     return act in {"late", "decline"} or (act == "extend" and "gonext" in item.can)
 
 
 def offerable(act: str, item: Object, event: Event | None, writes: Writes) -> bool:
     """Whether a draft for `act` could be approved and carried out at all."""
-    if not needs_draft(act, item):
+    if not needs_draft(act, item, event, writes):
         return True
     if event is None:
         return False
@@ -105,6 +117,8 @@ def compose(act: str, minutes: int | None, item: Object, event: Event, now: date
             "effect": "decline",
             "text": f'Your answer "declined" to {title}, through the calendar. No message is sent.',
         }
+    elif act == "onmyway":
+        terms = {"effect": "message", "subject": f"On my way: {title}", "text": f"I'm on my way to {title}."}
     elif act == "late":
         terms = {
             "effect": "message",

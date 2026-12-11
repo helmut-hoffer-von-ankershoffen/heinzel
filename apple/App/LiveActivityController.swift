@@ -284,7 +284,7 @@ final class AttentionPhone: ObservableObject {
         case .mute: action = .mute(object, on: on ?? true)
         case .gonext: action = .goNext(object)
         case .ended: action = .ended(object)
-        case .join, .late, .decline, .extend, .skip, .approve: return false
+        case .join, .late, .decline, .extend, .skip, .onmyway, .approve: return false
         }
         if case .done = await send(action) { return true }
         return false
