@@ -471,11 +471,8 @@ def main_workload(candidate: Any, runner: str) -> dict[str, tuple[str, ...]]:  #
             for name in candidate.expected_jobs("workflow_dispatch")
             if name.startswith(f"Test ({runner},")
         },
-        **{
-            name: (f"Run make test-e2e SUITE={name.split()[1]}",)
-            for name in candidate.expected_jobs("workflow_dispatch")
-            if name.startswith("End-to-end ") and name.endswith(f"({runner})")
-        },
+        # Main runs every E2E lane on both runners; a candidate runs the Linux ones only (E2E_SUITES).
+        **{f"End-to-end {suite} ({runner})": (f"Run make test-e2e SUITE={suite}",) for suite in candidate.E2E_SUITES},
     }
     if runner == "macos-latest":
         required[f"Electron ({runner})"] = (
@@ -1277,8 +1274,10 @@ def main_moved(read: Callable[[str], Any], head: str) -> str | None:
 def verify_candidate(read: Callable[[str], Any], number: int, version: str) -> dict[str, Any]:
     """The release PR's CI: one run, at most 3 attempts, full inventory, the executed sources those of its head.
 
+    Also main's green Linux and macOS lanes on the candidate's base (main_gate), which carry the macOS E2E.
+
     Raises:
-        Wait: CI has not finished.
+        Wait: CI or main's lanes on the base have not finished.
         ChainError: The evidence refuses.
     """
     candidate = load_candidate_module()
@@ -1312,6 +1311,9 @@ def verify_candidate(read: Callable[[str], Any], number: int, version: str) -> d
     except candidate.CandidateError as exc:
         msg = f"the candidate is refused: {exc}"
         raise ChainError(msg) from exc
+    # The candidate runs no macOS E2E: main's first-attempt Linux and macOS lanes, macOS E2E included, must be green on
+    # exactly its base, the one parent of the release commit (verify_pr_content: it changes release files only).
+    main_gate(read, candidate_base(read, head))
     return {"run_id": run_id, "head": head, "tree": tree} | (
         {"evidence": evidence} if isinstance(evidence, dict) else {}
     )

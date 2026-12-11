@@ -635,6 +635,70 @@ def test_a_release_pr_with_anything_else_is_refused(data, match):
         chain.verify_pr_content(content_reader(data), pr(9, "release/v0.9.54"), "0.9.54")
 
 
+def test_main_still_proves_every_macos_e2e_lane_the_candidate_no_longer_runs():
+    candidate = chain.load_candidate_module()
+    macos = {f"End-to-end {suite} (macos-latest)" for suite in candidate.E2E_SUITES}
+    assert not macos & set(candidate.expected_jobs("pull_request"))
+    assert not macos & set(candidate.expected_jobs("workflow_dispatch"))
+    required = chain.main_workload(candidate, "macos-latest")
+    for suite in candidate.E2E_SUITES:
+        assert required[f"End-to-end {suite} (macos-latest)"] == (f"Run make test-e2e SUITE={suite}",)
+
+
+def candidate_on_tip(monkeypatch, runs):
+    """verify_candidate of a release commit on TIP whose own candidate run is green; main's lanes on TIP are `runs`."""
+    real = chain.load_candidate_module()
+    fake = SimpleNamespace(
+        **{
+            name: getattr(real, name)
+            for name in dir(real)
+            if not name.startswith("__") and name not in {"discover", "source_bytes", "verify"}
+        },
+        discover=lambda *_: 77,
+        source_bytes=lambda *_: b"",
+        verify=lambda *_: {"run_attempt": 1},
+    )
+    monkeypatch.setattr(chain, "load_candidate_module", lambda: fake)
+    monkeypatch.setattr(chain, "verify_pr_content", lambda *_: None)
+    data = routes(runs=runs)
+    data["pulls/9"] = pr(9, "release/v0.9.54")
+    data[f"commits/{HEAD}"] = {"parents": [{"sha": TIP}], "commit": {"tree": {"sha": OTHER}}}
+    data[f"actions/workflows/ci.yml/runs?head_sha={HEAD}&per_page=100"] = {
+        "workflow_runs": [{"head_sha": HEAD, "status": "completed"}],
+        "total_count": 1,
+    }
+    return reader(data)
+
+
+def test_the_candidate_is_bound_to_main_green_macos_lane_on_its_exact_base(monkeypatch):
+    read = candidate_on_tip(monkeypatch, [run_row(), macos_run()])
+    assert chain.verify_candidate(read, 9, "0.9.54")["run_id"] == 77
+
+
+@pytest.mark.parametrize(
+    ("runs", "error", "match"),
+    [
+        ([run_row(), macos_run(conclusion="failure")], chain.ChainError, "macOS dispatch 9 ended failure"),
+        ([run_row(), macos_run(attempt=2)], chain.ChainError, "invalid original macOS dispatch"),
+        ([run_row(), macos_run(status="in_progress", conclusion=None)], chain.Wait, "macOS dispatch 9 is in_progress"),
+        ([run_row()], chain.Wait, "no macOS dispatch"),
+        ([run_row(conclusion="failure"), macos_run()], chain.ChainError, "Linux push 7 ended failure"),
+    ],
+)
+def test_a_candidate_without_main_green_lanes_on_its_base_is_refused_or_waits(monkeypatch, runs, error, match):
+    with pytest.raises(error, match=match):
+        chain.verify_candidate(candidate_on_tip(monkeypatch, runs), 9, "0.9.54")
+
+
+def test_a_candidate_whose_base_macos_lane_skipped_an_e2e_lane_is_refused(monkeypatch):
+    read = candidate_on_tip(monkeypatch, [run_row(), macos_run()])
+    jobs = read("actions/runs/9/attempts/1/jobs")
+    jobs["jobs"] = [job for job in jobs["jobs"] if job["name"] != "End-to-end web-3 (macos-latest)"]
+    jobs["total_count"] = len(jobs["jobs"])
+    with pytest.raises(chain.ChainError, match=r"End-to-end web-3 \(macos-latest\)"):
+        chain.verify_candidate(read, 9, "0.9.54")
+
+
 def test_merge_checks_the_pr_content_before_anything_else(monkeypatch):
     monkeypatch.setattr(chain, "run", lambda *_, **__: pytest.fail("merged a PR with foreign content"))
     data = content(files=[("pyproject.toml", "modified"), ("uv.lock", "modified"), ("src/x.py", "modified")])

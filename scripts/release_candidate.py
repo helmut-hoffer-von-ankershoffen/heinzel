@@ -49,6 +49,9 @@ MAX_ATTEMPTS = 3
 SOURCE_JOB = "Release candidate source"
 # The macOS apps Publish promotes, each bound to the job attempt that uploaded it (scripts/release_apps.py).
 APP_ARTIFACTS = {"notifier": "Heinzel Notifier (macOS app)", "release-desktop-macos-arm64": "Electron (macos-latest)"}
+# The Core E2E lanes. A candidate runs them on Linux only; macOS runs them on main, and release_chain.py requires
+# main's green macOS lane at exactly the candidate's base, whose diff to the candidate is the release commit alone.
+E2E_SUITES = ("supervised", "cli", "web-1", "web-2", "web-3", "web-4")
 CONSUMERS = (
     "atlassian",
     "clock",
@@ -278,7 +281,10 @@ def record(root: Path) -> dict[str, Any]:
 
 
 def expected_jobs(event: str) -> dict[str, str]:
-    """Name the complete reviewed full-candidate workload: four Python 3.15 test cells and eight E2E cells."""
+    """Name the complete reviewed full-candidate workload: five Python 3.15 test cells and the six Linux E2E cells.
+
+    macOS E2E is no candidate job: release_chain.py binds the candidate to main's green macOS lane at its base.
+    """
     require(event in ("pull_request", "workflow_dispatch"), "unsupported candidate event")
     success = {
         "Main batch admission",
@@ -309,11 +315,7 @@ def expected_jobs(event: str) -> dict[str, str]:
             )
             for level in levels
         ],
-        *[
-            f"End-to-end {suite} ({runner})"
-            for suite in ("supervised", "cli", "web-1", "web-2", "web-3", "web-4")
-            for runner in ("ubuntu-24.04", "macos-latest")
-        ],
+        *[f"End-to-end {suite} (ubuntu-24.04)" for suite in E2E_SUITES],
         *[f"Electron ({runner})" for runner in ("ubuntu-24.04", "macos-latest")],
         *[f"Consumer (heinzel-{name})" for name in CONSUMERS],
     }
