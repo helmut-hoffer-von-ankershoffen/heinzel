@@ -265,8 +265,10 @@ def signing_candidate(tag: str, sha: str, message: str, *, read: Callable[[str],
     ):
         msg = "the candidate was not complete before the protected PR merged"
         raise ChainError(msg)
-    # The candidate runs no macOS E2E: main's first-attempt green Linux and macOS lanes on exactly the release's parent,
-    # the candidate's base, prove it (release_chain.main_gate); a missing or running lane refuses, too.
+    # The candidate runs no macOS E2E: main's green Linux and macOS lanes (the latest of up to MAX_ATTEMPTS attempts) on
+    # exactly the release's parent, the candidate's base, prove it (release_chain.main_gate); a missing or running lane
+    # refuses too. The release commit on that base changes release lines only (release_chain.release_content).
+    chain.release_content(read, parent, head, tag.removeprefix("v"))
     chain.main_gate(read, parent, candidate.MAX_ATTEMPTS)
     return evidence
 

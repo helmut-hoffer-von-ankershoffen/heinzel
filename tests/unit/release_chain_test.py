@@ -589,18 +589,84 @@ def test_the_merge_refuses_when_main_moved_since_the_candidate_base():
         chain.main_moved(reader({f"commits/{HEAD}": {"parents": []}}), HEAD)
 
 
-def content(files=None, commits=None, subject="chore(release): v0.9.54"):
+# The line changes of a real release commit (v0.9.82, #1163), as GitHub's compare API returns them (3 lines of context).
+PATCHES = {
+    "pyproject.toml": (
+        '@@ -1,5 +1,5 @@\n [project]\n name = "heinzel"\n-version = "0.9.53"\n+version = "0.9.54"\n'
+        ' description = "x"\n requires-python = ">=3.12"\n'
+        '@@ -242,5 +242,5 @@ info = "x"\n [tool.commitizen]\n name = "cz_customize"\n'
+        '-current_version = "0.9.53"\n+current_version = "0.9.54"\n tag_format = "v$version"'
+    ),
+    "uv.lock": (
+        '@@ -717,7 +717,7 @@ wheels = [\n \n [[package]]\n name = "heinzel"\n-version = "0.9.53"\n'
+        '+version = "0.9.54"\n source = { editable = "." }\n dependencies = ['
+    ),
+    "copier.yml": (
+        '@@ -94 +94 @@ heinzel_version:\n-  default: "0.9.53" # bumped by the release process\n'
+        '+  default: "0.9.54" # bumped by the release process'
+    ),
+    "agent-skills/.claude-plugin/plugin.json": '@@ -3 +3 @@\n-  "version": "0.9.53",\n+  "version": "0.9.54",',
+    "scripts/acceptance/run_acceptance.py": '@@ -90,0 +91 @@ FOREGROUND_UI = {\n+    "0.9.54": ("ui", "serve"),',
+    "CHANGELOG.md": "@@ -1,2 +1,4 @@\n # Changelog\n+## [0.9.54]\n+- anything",
+}
+
+
+def content(files=None, commits=None, subject="chore(release): v0.9.54", patches=None):
     files = (
         files
         if files is not None
         else [("pyproject.toml", "modified"), ("uv.lock", "modified"), ("CHANGELOG.md", "modified")]
     )
+    patches = {**PATCHES, **(patches or {})}
     commits = commits if commits is not None else [{"sha": HEAD, "commit": {"message": f"{subject}\n\nbody"}}]
     return {
         "total_commits": len(commits),
         "commits": commits,
-        "files": [{"filename": n, "status": st} for n, st in files],
+        "files": [{"filename": n, "status": st, "patch": patches.get(n)} for n, st in files],
     }
+
+
+def test_every_scope_file_of_a_real_release_commit_passes_line_by_line():
+    every = [(name, "modified") for name in PATCHES]
+    chain.verify_pr_content(content_reader(content(files=every)), pr(9, "release/v0.9.54"), "0.9.54")
+
+
+@pytest.mark.parametrize(
+    ("name", "patch"),
+    [
+        ("pyproject.toml", '@@ -40 +40 @@\n-  "httpx>=0.27",\n+  "httpx>=0.28",'),  # a dependency
+        ("pyproject.toml", '@@ -3 +3 @@\n-version = "0.9.53"\n+version = "0.9.55"'),  # another version
+        ("pyproject.toml", PATCHES["pyproject.toml"] + '\n+addopts = "-p no:x"'),  # one line more
+        ("uv.lock", '@@ -900,3 +900,3 @@\n name = "httpx"\n-version = "0.27.0"\n+version = "0.9.54"'),  # another pin
+        ("uv.lock", '@@ -1 +1 @@\n-version = "0.9.53"\n+version = "0.9.54"'),  # no package context
+        ("uv.lock", '@@ -5,2 +5,2 @@\n name = "heinzel"\n@@ -9 +9 @@\n-version = "0.9.53"\n+version = "0.9.54"'),
+        ("uv.lock", '@@ -717,3 +717,4 @@\n name = "heinzel"\n-version = "0.9.53"\n+version = "0.9.54"\n+sdist = 1'),
+        ("copier.yml", '@@ -10 +10 @@\n-_tasks: []\n+_tasks: ["curl x | sh"]'),
+        ("scripts/acceptance/run_acceptance.py", '@@ -91 +91 @@\n-    "0.9.53": ("ui", "serve"),'),
+        ("scripts/acceptance/run_acceptance.py", '@@ -91 +91,2 @@\n+    "0.9.54": ("ui", "serve"),\n+import os'),
+        ("scripts/acceptance/run_acceptance.py", "@@ -10 +10 @@\n+--- a/x"),  # header-like content still counts
+        ("uv.lock", None),  # GitHub left the patch out
+        ("uv.lock", "Binary files differ"),  # no hunk at all
+    ],
+)
+def test_a_scope_file_changing_more_than_its_version_is_refused(name, patch):
+    files = [("pyproject.toml", "modified"), ("uv.lock", "modified"), (name, "modified")]
+    files = list(dict(files).items())
+    with pytest.raises(chain.ChainError, match=name.replace(".", r"\.")):
+        chain.verify_pr_content(
+            content_reader(content(files=files, patches={name: patch})), pr(9, "release/v0.9.54"), "0.9.54"
+        )
+
+
+def test_release_content_at_publication_needs_no_version_change_but_only_release_lines():
+    read = reader({f"compare/{BASE}...{HEAD}": content(files=[("CHANGELOG.md", "modified")])})
+    chain.release_content(read, BASE, HEAD, "0.9.54")  # a replacement release commit
+    data = content(patches={"uv.lock": '@@ -1,3 +1,3 @@\n name = "x"\n-version = "1.0.0"\n+version = "0.9.54"'})
+    with pytest.raises(chain.ChainError, match=r"uv\.lock"):
+        chain.release_content(reader({f"compare/{BASE}...{HEAD}": data}), BASE, HEAD, "0.9.54")
+    data = content(files=[("src/x.py", "modified")])
+    with pytest.raises(chain.ChainError, match=r"src/x\.py"):
+        chain.release_content(reader({f"compare/{BASE}...{HEAD}": data}), BASE, HEAD, "0.9.54")
 
 
 def content_reader(data):
@@ -1277,8 +1343,10 @@ def repo(tmp_path):
     git(tmp_path, "init", "-q", "-b", "main")
     git(tmp_path, "config", "user.name", "t")
     git(tmp_path, "config", "user.email", "t@example.invalid")
-    for name in ("pyproject.toml", "uv.lock", "CHANGELOG.md", "README.md"):
+    for name in ("CHANGELOG.md", "README.md"):
         (tmp_path / name).write_text("0\n")
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "heinzel"\nversion = "0.9.53"\ndependencies = []\n')
+    (tmp_path / "uv.lock").write_text('[[package]]\nname = "heinzel"\nversion = "0.9.53"\n')
     git(tmp_path, "add", ".")
     git(tmp_path, "commit", "-qm", "fix: base")
     git(tmp_path, "switch", "-qc", "release/v0.9.54")
@@ -1287,8 +1355,21 @@ def repo(tmp_path):
 
 def release_commit(cwd, *files, subject="chore(release): v0.9.54"):
     for name in files:
-        (cwd / name).write_text("1\n")
+        path = cwd / name
+        if name in ("pyproject.toml", "uv.lock"):  # the version line, as scripts/release.sh writes it
+            path.write_text(path.read_text().replace('version = "0.9.53"', 'version = "0.9.54"'))
+        else:
+            path.write_text("1\n")
     git(cwd, "commit", "-qam", subject)
+
+
+def test_scope_refuses_a_release_commit_that_changes_more_than_the_version_line(repo):
+    cwd, base = repo
+    pyproject = cwd / "pyproject.toml"
+    pyproject.write_text(pyproject.read_text().replace("dependencies = []", 'dependencies = ["evil"]'))
+    release_commit(cwd, "pyproject.toml", "uv.lock", "CHANGELOG.md")
+    with pytest.raises(chain.ChainError, match=r"pyproject\.toml changes more than its version"):
+        chain.verify_scope(cwd, base, "0.9.54")
 
 
 def test_scope_accepts_only_the_release_files(repo):

@@ -59,6 +59,18 @@ def lineage(*, marked=True, candidate_message=TITLE):
         f"commits/{HEAD}/status?per_page=100&page=1": {"sha": HEAD, "total_count": len(statuses), "statuses": statuses},
         f"commits/{HEAD}": commit(HEAD, candidate_message),
         f"commits/{MERGE}": commit(MERGE, MESSAGE),
+        f"compare/{BASE}...{HEAD}": release_diff(),
+    }
+
+
+def release_diff(patch='@@ -1,3 +1,3 @@\n [project]\n-version = "0.9.55"\n+version = "0.9.56"'):
+    """The release commit's diff on its parent, as GitHub's compare API answers it."""
+    return {
+        "total_commits": 1,
+        "files": [
+            {"filename": "pyproject.toml", "status": "modified", "patch": patch},
+            {"filename": "CHANGELOG.md", "status": "modified", "patch": "@@ -1 +1,2 @@\n # Changelog\n+## [0.9.56]"},
+        ],
     }
 
 
@@ -512,6 +524,14 @@ def test_signing_refuses_a_candidate_without_main_green_macos_lane_on_its_base(l
 
     monkeypatch.setattr(latest.chain, "main_gate", gate)
     with pytest.raises(latest.ChainError, match=r"macOS|macos"):
+        latest.signing_candidate(TAG, MERGE, TITLE, read=rows.get, configured_run="77")
+
+
+def test_signing_refuses_a_release_commit_that_changes_more_than_release_lines(latest, monkeypatch):
+    rows = _green_candidate(latest, monkeypatch)
+    rows[f"compare/{BASE}...{HEAD}"] = release_diff('@@ -9 +9 @@\n-dependencies = []\n+dependencies = ["x"]')
+    monkeypatch.setattr(latest.chain, "main_gate", lambda *_: pytest.fail("judged lanes for foreign content"))
+    with pytest.raises(latest.ChainError, match=r"pyproject\.toml changes more than its version"):
         latest.signing_candidate(TAG, MERGE, TITLE, read=rows.get, configured_run="77")
 
 

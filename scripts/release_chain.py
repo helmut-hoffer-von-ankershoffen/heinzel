@@ -76,6 +76,18 @@ RELEASE_SCOPE = frozenset(
         "uv.lock",
     }
 )
+# What a release commit may change in each scope file besides CHANGELOG.md: the version, line for line, as
+# scripts/release.sh writes it ({v} is any version on the removed line and the release's on the added one). Nothing
+# else of the tree a candidate tests may differ from its base, so main's macOS lane on the base proves its macOS E2E.
+VERSION_LINES = {
+    "pyproject.toml": ('version = "{v}"', 'current_version = "{v}"'),
+    "uv.lock": ('version = "{v}"',),  # Heinzel's own entry only: the line before it is LOCK_ENTRY
+    "copier.yml": ('  default: "{v}" # bumped by the release process',),
+    "agent-skills/.claude-plugin/plugin.json": ('  "version": "{v}",',),
+}
+LOCK_ENTRY = 'name = "heinzel"'
+# The acceptance table gains the release's own row and nothing else.
+ADDED_LINES = {"scripts/acceptance/run_acceptance.py": '    "{v}": ("ui", "serve"),'}
 NOT_RELEASABLE = re.compile(r"^(chore\(release\)|docs|test|ci|style)(\([^)]*\))?!?:")
 USER_FACING = re.compile(r"^(feat|fix|perf|revert)(\([^)]*\))?!?:\s*")
 COMBINES = re.compile(r"^Combines #(?P<number>\d+) (?P<subject>\S.*)$")
@@ -387,15 +399,22 @@ def ci_runs(read: Callable[[str], Any], sha: str) -> list[dict[str, Any]]:
 
 @dataclass(frozen=True, slots=True)
 class MainCIProof:
-    """Exact source and both successful original main runs."""
+    """Exact source and both successful main runs, with the attempt each passed on."""
 
     head: str
     linux_run: int
     macos_run: int
+    linux_attempt: int = 1
+    macos_attempt: int = 1
 
     def __str__(self) -> str:
-        """Name both runs and their shared source in the release plan."""
-        return f"Linux push {self.linux_run} and macOS dispatch {self.macos_run} on {self.head}, first attempts"
+        """Name both runs, their attempts and their shared source in the release plan."""
+        attempts = (
+            "first attempts"
+            if (self.linux_attempt, self.macos_attempt) == (1, 1)
+            else f"attempts {self.linux_attempt} and {self.macos_attempt}"
+        )
+        return f"Linux push {self.linux_run} and macOS dispatch {self.macos_run} on {self.head}, {attempts}"
 
 
 def main_run(rows: list[dict[str, Any]], tip: str, event: str, max_attempt: int = 1) -> tuple[int, int]:
@@ -643,7 +662,7 @@ def main_gate(read: Callable[[str], Any], tip: str, max_attempt: int = 1) -> Mai
         raise ChainError(msg)
     verify_main_jobs(read, tip, linux, "ubuntu-24.04", linux_attempt)
     verify_main_jobs(read, tip, macos, "macos-latest", macos_attempt)
-    return MainCIProof(tip, linux, macos)
+    return MainCIProof(tip, linux, macos, linux_attempt, macos_attempt)
 
 
 def compare_commits(read: Callable[[str], Any], base: str, head: str) -> list[dict[str, Any]]:
@@ -1010,6 +1029,58 @@ def git(*args: str, cwd: Path) -> str:
     return run(["git", "-C", str(cwd), *args]).strip()
 
 
+def _version_line(template: str, line: str, version: str | None) -> bool:
+    """`line` is `template` with `version`, or with any version when `version` is None."""
+    head, tail = template.split("{v}")
+    found = line[len(head) : len(line) - len(tail)] if line.startswith(head) and line.endswith(tail) else ""
+    return bool(VERSION.fullmatch(found)) and (version is None or found == version)
+
+
+def release_lines(path: str, patch: object, version: str) -> None:
+    """A scope file's unified diff (any context) changes only what a release commit changes (VERSION_LINES).
+
+    CHANGELOG.md is prose and may change freely; every other scope file only by its version lines.
+
+    Raises:
+        ChainError: A missing patch, or any other changed line.
+    """
+    if path == "CHANGELOG.md":
+        return
+    if not isinstance(patch, str) or not patch:
+        msg = f"the release diff of {path} cannot be read line by line"
+        raise ChainError(msg)
+    # Everything before the first hunk is a header (git's diff, ---, +++); in a hunk every line has its one-character
+    # prefix, so a header-like content line still counts.
+    text = patch.split("\n")
+    start = next((i for i, line in enumerate(text) if line.startswith("@@")), len(text))
+    lines = [line for line in text[start:] if not line.startswith("\\")]  # hunk headers stay: no context crosses one
+    index = changes = 0
+    while index < len(lines):
+        line = lines[index]
+        if line[:1] not in ("+", "-"):
+            index += 1
+            continue
+        added = ADDED_LINES.get(path)
+        if line.startswith("+") and added and _version_line(added, line[1:], version):
+            index, changes = index + 1, changes + 1
+            continue
+        pair = lines[index : index + 2]
+        templates = VERSION_LINES.get(path, ())
+        if not (
+            len(pair) == 2  # noqa: PLR2004 - one removed and one added line
+            and pair[0].startswith("-")
+            and pair[1].startswith("+")
+            and any(_version_line(t, pair[0][1:], None) and _version_line(t, pair[1][1:], version) for t in templates)
+            and (path != "uv.lock" or (index > 0 and lines[index - 1] == f" {LOCK_ENTRY}"))
+        ):
+            msg = f"the release diff of {path} changes more than its version: {line[:80]!r}"
+            raise ChainError(msg)
+        index, changes = index + 2, changes + 1
+    if not changes:
+        msg = f"the release diff of {path} has no line the release changes"
+        raise ChainError(msg)
+
+
 def verify_scope(cwd: Path, base: str, version: str) -> str:
     """The prepared HEAD is release/vX: one commit on `base` that only modifies the release files.
 
@@ -1044,6 +1115,10 @@ def verify_scope(cwd: Path, base: str, version: str) -> str:
     if outside or not {"pyproject.toml", "uv.lock"} <= paths:
         msg = f"the release diff is outside the release files ({', '.join(outside) or 'no version and lock change'})"
         raise ChainError(msg)
+    for path in sorted(paths):
+        release_lines(
+            path, run(["git", "-C", str(cwd), "diff", "-U1", "--no-renames", base, head, "--", path]), version
+        )
     if git("log", "-1", "--format=%s", head, cwd=cwd) != f"chore(release): v{version}":
         msg = f"the release commit is not titled chore(release): v{version}"
         raise ChainError(msg)
@@ -1246,6 +1321,28 @@ def verify_pr_content(read: Callable[[str], Any], pr: dict[str, Any], version: s
         detail = ", ".join(f"{n} ({files[n]})" for n in wrong) or "no version and lock change"
         msg = f"release PR #{pr.get('number')} changes more than the release files: {detail}"
         raise ChainError(msg)
+    for row in data["files"]:
+        release_lines(str(row.get("filename")), row.get("patch"), version)
+
+
+def release_content(read: Callable[[str], Any], base: str, head: str, version: str) -> None:
+    """What `head` changes against `base` is release lines only (RELEASE_SCOPE, release_lines), at publication too.
+
+    Unlike verify_pr_content it needs no version change: a replacement release commit may change CHANGELOG.md alone.
+
+    Raises:
+        ChainError: The comparison is unreadable, or it changes anything else.
+    """
+    data = read(f"compare/{base}...{head}")
+    if not isinstance(data, dict) or not isinstance(data.get("files"), list) or data.get("total_commits") != 1:
+        msg = f"the release commit {head[:9]} is not one readable commit on {base[:9]}"
+        raise ChainError(msg)
+    for row in data["files"]:
+        name = str((row or {}).get("filename"))
+        if name not in RELEASE_SCOPE or row.get("status") != "modified":
+            msg = f"the release commit {head[:9]} changes more than the release files: {name} ({row.get('status')})"
+            raise ChainError(msg)
+        release_lines(name, row.get("patch"), version)
 
 
 def candidate_base(read: Callable[[str], Any], head: str) -> str:
@@ -1314,8 +1411,9 @@ def verify_candidate(read: Callable[[str], Any], number: int, version: str) -> d
     except candidate.CandidateError as exc:
         msg = f"the candidate is refused: {exc}"
         raise ChainError(msg) from exc
-    # The candidate runs no macOS E2E: main's first-attempt Linux and macOS lanes, macOS E2E included, must be green on
-    # exactly its base, the one parent of the release commit (verify_pr_content: it changes release files only).
+    # The candidate runs no macOS E2E: main's Linux and macOS lanes, macOS E2E included, must be green (the latest of up
+    # to MAX_ATTEMPTS attempts) on exactly its base, the one parent of the release commit, which changes release lines
+    # only (verify_pr_content, release_lines).
     main_gate(read, candidate_base(read, head), candidate.MAX_ATTEMPTS)
     return {"run_id": run_id, "head": head, "tree": tree} | (
         {"evidence": evidence} if isinstance(evidence, dict) else {}
