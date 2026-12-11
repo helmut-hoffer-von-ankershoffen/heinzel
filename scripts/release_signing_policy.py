@@ -37,7 +37,7 @@ EVENTS = frozenset({"push", "workflow_dispatch"})
 MAX_ATTEMPTS = 3  # as scripts/release_candidate.py: the first attempt and two reruns of failed jobs
 SHA = re.compile(r"[0-9a-f]{40}")
 # The VM runners of the Mac mini, the Mac mini Pro and the MacBook Air (owner rule 12-11).
-VM_RUNNER = re.compile(r"ghr-(mini|mini-pro|air)-[0-9]+-[0-9]{8}-[0-9]{6}")
+VM_RUNNER = re.compile(r"ghr-(mini|mini-pro|air)-\d+-\d{8}-\d{6}")
 VM_MARKER = ("HEINZEL_VM_RUNNER", "ephemeral-jit")  # set in the VM runner's .env by the golden image
 
 
