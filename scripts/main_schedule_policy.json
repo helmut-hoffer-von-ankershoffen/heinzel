@@ -61,22 +61,14 @@
     "Dependency audit": "audit",
     "Dependency review": "dependency-review",
     "Dispatch the coalesced macOS main run": "macos-main",
-    "Electron (macos-latest)": "electron",
     "Electron (ubuntu-24.04)": "electron",
-    "End-to-end cli (macos-latest)": "e2e",
     "End-to-end cli (ubuntu-24.04)": "e2e",
-    "End-to-end supervised (macos-latest)": "e2e",
     "End-to-end supervised (ubuntu-24.04)": "e2e",
-    "End-to-end web-1 (macos-latest)": "e2e",
     "End-to-end web-1 (ubuntu-24.04)": "e2e",
-    "End-to-end web-2 (macos-latest)": "e2e",
     "End-to-end web-2 (ubuntu-24.04)": "e2e",
-    "End-to-end web-3 (macos-latest)": "e2e",
     "End-to-end web-3 (ubuntu-24.04)": "e2e",
-    "End-to-end web-4 (macos-latest)": "e2e",
     "End-to-end web-4 (ubuntu-24.04)": "e2e",
     "Focused tests (${{ matrix.lane }})": "focused-tests",
-    "Heinzel Notifier (macOS app)": "notifier",
     "Lint, contracts and types": "lint",
     "Main batch admission": "admission",
     "Main batch delegated to ${{ needs.admission.outputs.run }}": "batch-delegated",
@@ -97,16 +89,13 @@
     "Stop after lint failure": "stop-after-lint",
     "Stop after secrets failure": "stop-after-secrets",
     "Stop after setup failure": "stop-after-setup",
-    "Test (macos-latest, Python 3.15, integration 1)": "test",
-    "Test (macos-latest, Python 3.15, integration 2)": "test",
-    "Test (macos-latest, Python 3.15, unit)": "test",
     "Test (ubuntu-24.04, Python 3.15, integration)": "test",
     "Test (ubuntu-24.04, Python 3.15, unit)": "test",
     "Upgrade in place (published to candidate, Linux)": "upgrade",
-    "macOS Apple build": "macos-apple",
+    "macOS apps and CLI end-to-end": "macos-apps",
     "macOS smoke": "macos-smoke",
-    "macOS-specific tests": "macos-specific",
-    "make setup (macos-latest)": "setup",
+    "macOS tests": "macos-tests",
+    "macOS web end-to-end": "macos-web",
     "make setup (ubuntu-24.04)": "setup",
     "make setup (ubuntu-24.04-arm)": "setup"
   },
@@ -189,29 +178,14 @@
     "Dependency audit": [
       "Run make audit"
     ],
-    "Electron (macos-latest)": [
-      "Require Apple silicon for macOS CI",
-      "Install the locked Electron package and native runtime",
-      "Build and verify unsigned native package",
-      "macOS Electron native window smoke test"
-    ],
     "Electron (ubuntu-24.04)": [
       "Install the locked Electron package and native runtime",
       "Build and verify unsigned native package",
       "Configure Linux Electron sandbox helper",
       "Linux Electron native window smoke test"
     ],
-    "End-to-end cli (macos-latest)": [
-      "Run make test-e2e SUITE=cli"
-    ],
     "End-to-end cli (ubuntu-24.04)": [
       "Run make test-e2e SUITE=cli"
-    ],
-    "End-to-end supervised (macos-latest)": [
-      "Reuse the browsers this lockfile's Playwright installs",
-      "Fetch the pinned pnpm for the browser installer",
-      "Install browser runtimes and host dependencies",
-      "Run make test-e2e SUITE=supervised"
     ],
     "End-to-end supervised (ubuntu-24.04)": [
       "Reuse the browsers this lockfile's Playwright installs",
@@ -221,12 +195,6 @@
       "Install browser runtimes and host dependencies",
       "Run make test-e2e SUITE=supervised"
     ],
-    "End-to-end web-1 (macos-latest)": [
-      "Reuse the browsers this lockfile's Playwright installs",
-      "Fetch the pinned pnpm for the browser installer",
-      "Install browser runtimes and host dependencies",
-      "Run make test-e2e SUITE=web-1"
-    ],
     "End-to-end web-1 (ubuntu-24.04)": [
       "Reuse the browsers this lockfile's Playwright installs",
       "Use Ubuntu's primary archive for browser dependencies",
@@ -234,12 +202,6 @@
       "Fetch the pinned pnpm for the browser installer",
       "Install browser runtimes and host dependencies",
       "Run make test-e2e SUITE=web-1"
-    ],
-    "End-to-end web-2 (macos-latest)": [
-      "Reuse the browsers this lockfile's Playwright installs",
-      "Fetch the pinned pnpm for the browser installer",
-      "Install browser runtimes and host dependencies",
-      "Run make test-e2e SUITE=web-2"
     ],
     "End-to-end web-2 (ubuntu-24.04)": [
       "Reuse the browsers this lockfile's Playwright installs",
@@ -249,12 +211,6 @@
       "Install browser runtimes and host dependencies",
       "Run make test-e2e SUITE=web-2"
     ],
-    "End-to-end web-3 (macos-latest)": [
-      "Reuse the browsers this lockfile's Playwright installs",
-      "Fetch the pinned pnpm for the browser installer",
-      "Install browser runtimes and host dependencies",
-      "Run make test-e2e SUITE=web-3"
-    ],
     "End-to-end web-3 (ubuntu-24.04)": [
       "Reuse the browsers this lockfile's Playwright installs",
       "Use Ubuntu's primary archive for browser dependencies",
@@ -263,12 +219,6 @@
       "Install browser runtimes and host dependencies",
       "Run make test-e2e SUITE=web-3"
     ],
-    "End-to-end web-4 (macos-latest)": [
-      "Reuse the browsers this lockfile's Playwright installs",
-      "Fetch the pinned pnpm for the browser installer",
-      "Install browser runtimes and host dependencies",
-      "Run make test-e2e SUITE=web-4"
-    ],
     "End-to-end web-4 (ubuntu-24.04)": [
       "Reuse the browsers this lockfile's Playwright installs",
       "Use Ubuntu's primary archive for browser dependencies",
@@ -276,11 +226,6 @@
       "Fetch the pinned pnpm for the browser installer",
       "Install browser runtimes and host dependencies",
       "Run make test-e2e SUITE=web-4"
-    ],
-    "Heinzel Notifier (macOS app)": [
-      "Run make notifier",
-      "Real launches leave no process behind (ADR 0043)",
-      "Pack the app, keeping its executable bit and signature"
     ],
     "Lint, contracts and types": [
       "Require the confidential terms",
@@ -316,21 +261,6 @@
     "Secret scan": [
       "Scan the history for credentials (gitleaks pinned in scripts/tools.toml, checksum verified)"
     ],
-    "Test (macos-latest, Python 3.15, integration 1)": [
-      "Install Python 3.15 dependencies with the verified PyYAML compatibility build",
-      "Prepare the Debug Mac app outside the timed integration sessions",
-      "Unit and integration tests (unit first, 4 workers, stop at the first failure)"
-    ],
-    "Test (macos-latest, Python 3.15, integration 2)": [
-      "Install Python 3.15 dependencies with the verified PyYAML compatibility build",
-      "Prepare the Debug Mac app outside the timed integration sessions",
-      "Unit and integration tests (unit first, 4 workers, stop at the first failure)"
-    ],
-    "Test (macos-latest, Python 3.15, unit)": [
-      "Install Python 3.15 dependencies with the verified PyYAML compatibility build",
-      "Select the locked wheel Node without executing it",
-      "Unit and integration tests (unit first, 4 workers, stop at the first failure)"
-    ],
     "Test (ubuntu-24.04, Python 3.15, integration)": [
       "Install Python 3.15 dependencies with the verified PyYAML compatibility build",
       "Unit and integration tests (unit first, 4 workers, stop at the first failure)"
@@ -345,25 +275,43 @@
       "The published release updates in place to this wheel",
       "Upload the receipt, logs and the updater plan"
     ],
-    "macOS Apple build": [
+    "macOS apps and CLI end-to-end": [
+      "Run make test-e2e SUITE=cli",
+      "Reuse the browsers this lockfile's Playwright installs",
+      "Fetch the pinned pnpm for the browser installer",
+      "Install browser runtimes and host dependencies",
+      "Run make test-e2e SUITE=supervised",
+      "Build Heinzel Notifier",
+      "Real launches leave no process behind (ADR 0043)",
+      "Pack the app, keeping its executable bit and signature",
+      "Upload Heinzel Notifier",
       "Install what the tests need, and no more",
-      "Run uv run --frozen --no-sync --no-build python scripts/ci_node.py",
-      "Select Xcode with the macOS 15 SDK or newer",
       "Run Apple fixtures without skips",
       "Compile the unsigned Swift Mac Release target",
-      "Compile the unsigned Swift iOS Release target"
+      "Compile the unsigned Swift iOS Release target",
+      "Require Apple silicon for macOS CI",
+      "Set up Node for Electron",
+      "Set up pnpm for Electron",
+      "Install the locked Electron package and native runtime",
+      "Build and verify unsigned native package",
+      "macOS Electron native window smoke test"
     ],
-    "macOS-specific tests": [
+    "macOS tests": [
       "Install what the tests need, and no more",
-      "Run uv run --frozen --no-sync --no-build python scripts/ci_node.py",
-      "Select Xcode with the macOS 15 SDK or newer",
-      "Run make notifier",
       "Prepare the Debug Mac app outside the timed integration sessions",
+      "Unit tests (4 workers, stop at the first failure)",
+      "Integration tests, sessions 1 to 4 (4 workers, stop at the first failure)",
+      "Build Heinzel Notifier for the real-launch tests",
       "Tests that only exercise macOS behaviour (marker macos_specific)"
     ],
-    "make setup (macos-latest)": [
-      "Run make setup",
-      "Run make doctor"
+    "macOS web end-to-end": [
+      "Reuse the browsers this lockfile's Playwright installs",
+      "Fetch the pinned pnpm for the browser installer",
+      "Install browser runtimes and host dependencies",
+      "Run make test-e2e SUITE=web-1",
+      "Run make test-e2e SUITE=web-2",
+      "Run make test-e2e SUITE=web-3",
+      "Run make test-e2e SUITE=web-4"
     ],
     "make setup (ubuntu-24.04)": [
       "Run make setup",
@@ -397,5 +345,5 @@
     "macOS smoke"
   ],
   "workflow": ".github/workflows/ci.yml",
-  "workflow_sha256": "cfb6d454c85b9adeab10c6f7c3dfce33e0793cc314e43470b907bc62844c3809"
+  "workflow_sha256": "985d6a653915a9e6d7cc13b40c7661de4b36a7fa81cedbb1da1116babddc389c"
 }

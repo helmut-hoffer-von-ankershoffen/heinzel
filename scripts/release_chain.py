@@ -465,39 +465,40 @@ def main_workload(candidate: Any, runner: str) -> dict[str, tuple[str, ...]]:  #
             "Fail if any required job failed, naming each with its verdict",
             "Require the complete direct CI workload",
         ),
-        f"make setup ({runner})": ("Run make setup", "Run make doctor"),
-        **{
-            name: ("Unit and integration tests (unit first, 4 workers, stop at the first failure)",)
-            for name in candidate.expected_jobs("workflow_dispatch")
-            if name.startswith(f"Test ({runner},")
-        },
-        **{
-            name: (f"Run make test-e2e SUITE={name.split()[1]}",)
-            for name in candidate.expected_jobs("workflow_dispatch")
-            if name.startswith("End-to-end ") and name.endswith(f"({runner})")
-        },
     }
     if runner == "macos-latest":
-        required[f"Electron ({runner})"] = (
-            "Build and verify unsigned native package",
-            "macOS Electron native window smoke test",
-        )
         required["Build"] += ("Unpack Heinzel Notifier into the package", "Check the wheel ships Heinzel Notifier")
-        required["Heinzel Notifier (macOS app)"] = (
-            "Run make notifier",
-            "Real launches leave no process behind (ADR 0043)",
-            "Pack the app, keeping its executable bit and signature",
-        )
-        required["macOS-specific tests"] = (
-            "Run make notifier",
+        required["macOS tests"] = (
+            "Unit tests (4 workers, stop at the first failure)",
+            "Integration tests, sessions 1 to 4 (4 workers, stop at the first failure)",
+            "Build Heinzel Notifier for the real-launch tests",
             "Tests that only exercise macOS behaviour (marker macos_specific)",
         )
-        required["macOS Apple build"] = (
+        required["macOS web end-to-end"] = tuple(f"Run make test-e2e SUITE=web-{n}" for n in range(1, 5))
+        required[candidate.MAC_APPS] = (
+            "Run make test-e2e SUITE=cli",
+            "Run make test-e2e SUITE=supervised",
+            "Build Heinzel Notifier",
+            "Real launches leave no process behind (ADR 0043)",
+            "Pack the app, keeping its executable bit and signature",
             "Run Apple fixtures without skips",
             "Compile the unsigned Swift Mac Release target",
             "Compile the unsigned Swift iOS Release target",
+            "Build and verify unsigned native package",
+            "macOS Electron native window smoke test",
         )
     else:
+        required[f"make setup ({runner})"] = ("Run make setup", "Run make doctor")
+        required.update(
+            (name, ("Unit and integration tests (unit first, 4 workers, stop at the first failure)",))
+            for name in candidate.expected_jobs("workflow_dispatch")
+            if name.startswith(f"Test ({runner},")
+        )
+        required.update(
+            (name, (f"Run make test-e2e SUITE={name.split()[1]}",))
+            for name in candidate.expected_jobs("workflow_dispatch")
+            if name.startswith("End-to-end ") and name.endswith(f"({runner})")
+        )
         required[f"Electron ({runner})"] = (
             "Build and verify unsigned native package",
             "Linux Electron native window smoke test",
