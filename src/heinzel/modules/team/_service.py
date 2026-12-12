@@ -38,7 +38,6 @@ from heinzel.kernel import (
     Directory,
     HeinzelError,
     Recommendation,
-    Relation,
     Settings,
     clean_text,
     draft_reporting_lines,
@@ -50,7 +49,6 @@ from heinzel.modules.team._checkout_files import read as _read
 from heinzel.modules.team._checkout_files import write_files as _write_files
 from heinzel.modules.team._models import (
     CODEOWNERS,
-    EMAIL,
     MANIFEST,
     PEOPLE,
     ROSTER,
@@ -71,7 +69,15 @@ from heinzel.modules.team._models import (
 )
 from heinzel.modules.team._repo import GITHUB_REPOSITORY, CommandFailed, Run, Runner, check_url, directory_name, git
 from heinzel.modules.team._repo import github_repository as github_of
-from heinzel.modules.team._roster import Identity, check_source, draft_roster, identities, roster_command
+from heinzel.modules.team._roster import (
+    Identity,
+    check_source,
+    draft_roster,
+    identities,
+    new_members,
+    roster_command,
+    suggest_handle,
+)
 
 MODULE = "team"
 MAX_STDERR = 600
@@ -171,7 +177,7 @@ class TeamService:
         role = _valid(check_role, role, f"hz team new {name} --role engineering-manager")
         self._refuse_second_team()
         me = self._me(login, f"hz team new {name} --login <your GitHub login>")
-        handle = _valid(check_handle, handle or _suggest(me), f"hz team new {name} --handle {_suggest(me)}")
+        handle = _valid(check_handle, handle or suggest_handle(me), f"hz team new {name} --handle {suggest_handle(me)}")
         today = self._today()
         creator = Member(handle=handle, github=me, roles=[role], owner=True, since=today)
         drafted = self._drafted(roster, creator, today) if roster else []
@@ -233,7 +239,7 @@ class TeamService:
             if creator.github is not None and login.lower() == creator.github.lower():
                 continue
             # Logins are unique without case and map to distinct handles; only the creator's chosen handle can clash.
-            if (handle := _suggest(login)) == creator.handle:
+            if (handle := suggest_handle(login)) == creator.handle:
                 msg = f"{login} would get your handle {handle}; pick another: hz team new --handle {handle}-2"
                 raise HeinzelError(msg)
             drafted.append(Member(handle=handle, github=login, roles=["engineer"], since=today))
@@ -321,7 +327,7 @@ class TeamService:
                 raise HeinzelError(msg)
             _refuse_duplicate(roster, manifest, None, me)
             return named.model_copy(update={"github": me})
-        handle = handle or _suggest(me)
+        handle = handle or suggest_handle(me)
         if any(m.handle == handle for m in roster.members):
             fix = f"hz team join {quoted} --propose --handle {handle}-2"
             msg = f"{manifest.name} has a member {handle} already; pick another handle: {fix}"
@@ -533,7 +539,7 @@ class TeamService:
         plan = TeamPlan(
             operation="draft", team=manifest.name, repository=self._settings.repository, checkout=checkout, handle=""
         )
-        new = _new_members(roster, drafted.reports, today)
+        new = new_members(roster, drafted.reports, today)
         plan.drafted = [_view(m, manifest) for m, _ in new]
         plan.guesses = [f"{m.handle}: {'; '.join(r.evidence)}" for m, r in new if r.guess]
         plan.next = ([f"The directory couldn't be read: {drafted.problem}"] if drafted.problem else []) + list(
@@ -546,7 +552,7 @@ class TeamService:
 
         def write() -> None:
             current = self._team_files(checkout)[1]
-            fresh = [m for m, _ in _new_members(current, [r for _, r in new], today)]
+            fresh = [m for m, _ in new_members(current, [r for _, r in new], today)]
             _write_files(checkout, {ROSTER: _template.roster_file(Roster(members=[*current.members, *fresh]))})
 
         message = f"Draft {len(new)} member(s) into {manifest.name}'s roster from the directory"
@@ -831,12 +837,6 @@ def _valid(check: Callable[[str], str], value: str, fix: str) -> str:
         raise HeinzelError(msg) from exc
 
 
-def _suggest(login: str) -> str:
-    """The handle a login suggests: the GitHub login by default, as handle characters."""
-    handle = "-".join(part for part in "".join(c if c.isalnum() else "-" for c in login.lower()).split("-") if part)
-    return handle[:39].rstrip("-") or "me"
-
-
 def _match(members: list[Member], found: list[Identity], today: date) -> Member | None:
     """The active member one of the identities belongs to; GitHub logins compare without case, as GitHub does."""
     logins = {i.login.lower() for i in found if i.source == "github"}
@@ -848,26 +848,6 @@ def _same(first: str, second: str) -> bool:
     if (a := github_of(first)) is not None and (b := github_of(second)) is not None:
         return a.lower() == b.lower()
     return first.rstrip("/").removesuffix(".git") == second.rstrip("/").removesuffix(".git")
-
-
-def _new_members(roster: Roster, relations: list[Relation], today: date) -> list[tuple[Member, Relation]]:
-    """Roster entries for the people in `relations` the roster lacks, by e-mail and login, with handles of their own.
-
-    A directory's login may be a chat name rather than a GitHub login, so it is never written as one: the person
-    claims their entry with their GitHub login when they join (`hz team join --propose --handle`).
-    """
-    known = {value.lower() for m in roster.members for value in (m.github, m.email, m.handle) if value}
-    taken = {m.handle for m in roster.members}
-    found: list[tuple[Member, Relation]] = []
-    for relation in relations:
-        email = relation.who.email if relation.who.email and EMAIL.fullmatch(relation.who.email) else None
-        if {value.lower() for value in (email, relation.login) if value} & known:
-            continue
-        base = _suggest(relation.login or (email or "").partition("@")[0] or relation.who.name or "member")
-        handle = next(h for h in (base, *(f"{base}-{n}" for n in range(2, 100))) if h not in taken)
-        taken.add(handle)
-        found.append((Member(handle=handle, email=email, roles=["engineer"], since=today), relation))
-    return found
 
 
 def _view(member: Member, manifest: Manifest | None) -> MemberView:
