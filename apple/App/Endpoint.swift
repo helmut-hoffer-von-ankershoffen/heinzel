@@ -317,7 +317,15 @@ struct Endpoint: Equatable {
         _ = try? await readAuthenticatedAPI("api/_web/device", method: "DELETE")
     }
 
-    private func readAuthenticatedAPI(_ route: String, method: String = "GET", body: Data? = nil) async throws -> (Data, Int) {
+    /// One contribution of this workspace (`GET /api/system/ui/status` or `widgets`), for the machine gallery.
+    /// Another workspace's answer: no more than `limit` bytes are taken, and six seconds are all it gets.
+    func readContribution(_ kind: String, item: String, limit: Int) async throws -> (Data, Int) {
+        try await readAuthenticatedAPI("api/system/ui/\(kind)", query: [URLQueryItem(name: "item", value: item)],
+                                       limit: limit)
+    }
+
+    private func readAuthenticatedAPI(_ route: String, method: String = "GET", body: Data? = nil,
+                                      query: [URLQueryItem] = [], limit: Int? = nil) async throws -> (Data, Int) {
         guard let token else { throw ConnectionError.authentication }
         let configuration = URLSessionConfiguration.ephemeral
         #if os(macOS)
@@ -332,10 +340,14 @@ struct Endpoint: Equatable {
             ]
         }
         #endif
+        // The request's own timeout only limits silence; a bounded read also ends on the clock.
+        if limit != nil { configuration.timeoutIntervalForResource = 6 }
         let session = URLSession(configuration: configuration, delegate: RefuseRedirects(), delegateQueue: nil)
-        defer { session.finishTasksAndInvalidate() }
+        // A bounded read may give up halfway, so nothing is left running behind it.
+        defer { limit == nil ? session.finishTasksAndInvalidate() : session.invalidateAndCancel() }
+        let target = origin.appending(path: route)
         var request = URLRequest(
-            url: origin.appending(path: route), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 6
+            url: query.isEmpty ? target : target.appending(queryItems: query), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 6
         )
         request.httpMethod = method
         if let body {
@@ -344,9 +356,22 @@ struct Endpoint: Equatable {
         }
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        let (body, response) = try await session.data(for: request)
+        let (body, response) = try await Self.receive(request, session: session, limit: limit)
         guard let response = response as? HTTPURLResponse else { throw ConnectionError.unverifiedWorkspace }
         return (body, response.statusCode)
+    }
+
+    /// The whole answer, or with a `limit` only an answer that fits it: a longer one is dropped while it arrives.
+    private static func receive(_ request: URLRequest, session: URLSession, limit: Int?) async throws -> (Data, URLResponse) {
+        guard let limit else { return try await session.data(for: request) }
+        let (bytes, response) = try await session.bytes(for: request)
+        guard response.expectedContentLength <= Int64(limit) else { throw ConnectionError.unverifiedWorkspace }
+        var body = Data()
+        for try await byte in bytes {
+            guard body.count < limit else { throw ConnectionError.unverifiedWorkspace }
+            body.append(byte)
+        }
+        return (body, response)
     }
 
     struct Lifecycle: Decodable {
