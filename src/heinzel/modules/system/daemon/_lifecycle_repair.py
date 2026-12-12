@@ -5,12 +5,14 @@ A mixin of DaemonService: its state lives on the service.
 A lifecycle gate (`handover-pending.json`, `mutation-pending.json`, `standard-install-pending.json`, the host
 maintenance gate) says a change is in progress or its outcome is uncertain; every later change refuses while one is
 there. Only an abandoned mutation marker has a proven recovery (`_recover_abandoned_mutation`: its owner provably
-ended and the tool is a verified generation); the repair runs it. The other gates are never removed automatically:
+ended and the tool is a verified generation); the repair runs it. A dead owner's marker beside an unverified tool is
+retired by the standard reinstall (`replaceable_mutation`). The other gates are never removed automatically:
 the repair names each with its next step. The load step (a label launchd keeps disabled, a daemon not loaded) comes
 after the installation's continuity, because a restart refuses while the tool differs from its record.
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.system.daemon._abandoned_mutation",
     "heinzel.modules.system.daemon._manager_commands",
     "heinzel.modules.system.daemon._units",
 ]
@@ -24,6 +26,7 @@ from typing import TYPE_CHECKING
 from heinzel import HeinzelError, __version__
 from heinzel.kernel import host_maintenance_gate
 from heinzel.kernel._lifecycle_repair import RepairFinding
+from heinzel.modules.system.daemon._abandoned_mutation import needs_reinstall
 from heinzel.modules.system.daemon._manager_commands import (
     LAUNCHCTL,
     launchd_disabled,
@@ -37,6 +40,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from heinzel.kernel import Installation
+    from heinzel.modules.system.daemon._abandoned_mutation import Orphan
     from heinzel.modules.system.daemon._models import Restarted
     from heinzel.modules.system.daemon._ownership import ManagerState
 
@@ -69,6 +73,7 @@ class LifecycleRepair:
 
         def _shim(self, *, dry_run: bool) -> Path: ...
         def _unit_paths(self) -> list[Path]: ...
+        def _orphaned_mutation(self) -> Orphan | None: ...
         def _recover_abandoned_mutation(self) -> Path | None: ...
         def _read_state(self, name: str) -> dict[str, str | int]: ...
         def owned_manager_command(self, command: list[str]) -> subprocess.CompletedProcess[str]: ...
@@ -124,6 +129,14 @@ class LifecycleRepair:
             problem=f"{gate.name} remained from a change that did not finish, so every daemon change refuses.",
             action=f"Nothing hz may do automatically. {NEXT_STEP[key]}",
         )
+
+    def replaceable_mutation(self) -> bool:
+        """Whether only a standard reinstall can retire the pending marker: owner ended, tool not verified."""
+        installation = self._quiescence_installation
+        if installation is None or self.lifecycle_busy():
+            return False
+        orphan = self._orphaned_mutation()
+        return orphan is not None and needs_reinstall(self.state_dir.parent, installation, orphan)
 
     def load_finding(self) -> RepairFinding | None:
         """A daemon that is installed but launchd keeps disabled or that is not loaded, with its fix; None otherwise.
@@ -206,7 +219,7 @@ class LifecycleRepair:
         if self._recover_abandoned_mutation() is None:
             msg = (
                 "mutation-pending.json was kept: its owner may still run, or the installed tool is not a verified "
-                "generation. Let a running `hz system update` finish, or run it again."
+                "generation. Let a running `hz system update` finish, or run `hz system doctor fix` again."
             )
             raise HeinzelError(msg)
         return "archived mutation-pending.json with its receipt"
