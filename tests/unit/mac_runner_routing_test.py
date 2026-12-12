@@ -138,3 +138,17 @@ def test_release_jobs_never_reach_ci_only_hosts():
     """A CI-only host registers heinzel-mac-ci alone, so release jobs require heinzel-mac, never heinzel-mac-ci."""
     assert "heinzel-mac-ci" not in RELEASE
     assert "heinzel-mac-ci" in TRUSTED
+
+
+def test_plugin_template_routes_macos_to_the_vms_only_in_the_owners_repositories():
+    """Owner rule 12-11: the owner's plugins (heinzel-*) use the VM runners; another author's plugin stays hosted."""
+    template = (REPO / "template" / ".github" / "workflows" / "ci.yml.jinja").read_text(encoding="utf-8")
+    lines = [line for line in template.splitlines() if line.strip().startswith("runs-on:") and "macos" in line]
+    assert lines
+    for line in lines:
+        expression = line.split("runs-on:", 1)[1].split(" # ", 1)[0].strip()
+        assert "github.repository_owner == 'helmut-hoffer-von-ankershoffen'" in expression, line
+        assert evaluate(expression, event="push") == ["self-hosted", "heinzel-mac-ci"]
+        assert evaluate(expression.replace("'helmut-hoffer-von-ankershoffen'", "'someone-else'"), event="push") == (
+            "macos-latest"
+        )
