@@ -36,9 +36,6 @@ const ALLOW: Record<string, string> = {
   "durable.agentUnavailable": "sweep backlog: durable and operation copy, rewrite when the pane is next touched",
   "durable.proposalInterrupted": "sweep backlog: durable and operation copy, rewrite when the pane is next touched",
   "durable.proposalOutcomeUnknown": "sweep backlog: durable and operation copy, rewrite when the pane is next touched",
-  "lifecycle.action": "sweep backlog row in research/pane-microcopy-2026-11-08.md",
-  "lifecycle.targetAction": "sweep backlog row in research/pane-microcopy-2026-11-08.md",
-  "lifecycle.question": "sweep backlog row in research/pane-microcopy-2026-11-08.md",
   "lifecycle.phase.applied": "sweep backlog row in research/pane-microcopy-2026-11-08.md",
 };
 

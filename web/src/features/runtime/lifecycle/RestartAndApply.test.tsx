@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { LifecycleTransport } from "./controller";
 import { RestartAndApply } from "./RestartAndApply";
@@ -25,20 +25,22 @@ it("shows affected target and settings, and requires explicit confirmation witho
   render(
     <>
       <textarea aria-label="Chat draft" defaultValue="Keep my unsent draft" />
-      <RestartAndApply target="Clock" changes={["Primary time zone"]} options={{ transport }} onApplied={onApplied} />
+      <RestartAndApply changes={["Primary time zone"]} options={{ transport }} onApplied={onApplied} />
     </>,
   );
   const draft = screen.getByRole("textbox", { name: "Chat draft" });
   expect(transport.read).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Restart and apply" }));
-  expect(screen.getByRole("alertdialog", { name: "Restart and apply Clock" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Restart now" }));
+  expect(screen.getByRole("alertdialog", { name: "Restart now" })).toBeVisible();
   expect(screen.getByText("Primary time zone")).toBeVisible();
   expect(transport.restart).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(transport.read).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Restart and apply" }));
-  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Restart and apply Clock" })));
+  fireEvent.click(screen.getByRole("button", { name: "Restart now" }));
+  await act(async () =>
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Restart now" })),
+  );
   expect(screen.getByRole("status")).toHaveTextContent("Applied");
   expect(onApplied).toHaveBeenCalledWith(after);
   expect(screen.getByRole("textbox", { name: "Chat draft" })).toBe(draft);
@@ -52,19 +54,20 @@ it("keeps failed verification actionable and Check again only observes the repla
   const onApplied = vi.fn();
   render(
     <RestartAndApply
-      target="Clock"
       changes={["Primary time zone"]}
       options={{ transport, timeout: 50, interval: 10 }}
       onApplied={onApplied}
     />,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Restart and apply" }));
-  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Restart and apply Clock" })));
-  expect(screen.getByRole("status")).toHaveTextContent("Waiting for hz to come back");
+  fireEvent.click(screen.getByRole("button", { name: "Restart now" }));
+  await act(async () =>
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Restart now" })),
+  );
+  expect(screen.getByRole("status")).toHaveTextContent("Restarting…");
   await act(async () => vi.advanceTimersByTimeAsync(50));
   expect(screen.getByRole("alert")).toHaveTextContent("has not come back yet");
   expect(screen.queryByText("Applied")).toBeNull();
-  expect(screen.queryByRole("button", { name: "Restart and apply" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Restart now" })).toBeNull();
   expect(onApplied).not.toHaveBeenCalled();
   transport.read.mockResolvedValue(after);
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Check again" })));
@@ -82,7 +85,6 @@ it("does not replay a restart when its acknowledgement is lost; Check again only
   });
   render(
     <RestartAndApply
-      target="Clock"
       changes={["Primary time zone"]}
       options={{
         transport,
@@ -92,13 +94,15 @@ it("does not replay a restart when its acknowledgement is lost; Check again only
       }}
     />,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Restart and apply" }));
-  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Restart and apply Clock" })));
+  fireEvent.click(screen.getByRole("button", { name: "Restart now" }));
+  await act(async () =>
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Restart now" })),
+  );
   await act(async () => vi.advanceTimersByTimeAsync(50));
 
   expect(screen.getByRole("alert")).toHaveTextContent("has not come back yet");
   expect(screen.getByRole("button", { name: "Check again" })).toBeVisible();
-  expect(screen.queryByRole("button", { name: "Restart and apply" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Restart now" })).toBeNull();
   transport.read.mockResolvedValue(after);
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Check again" })));
 
@@ -112,15 +116,12 @@ it("cancels owned polling on unmount without claiming that the server mutation w
   transport.read.mockResolvedValue(before);
   const onApplied = vi.fn();
   const view = render(
-    <RestartAndApply
-      target="Clock"
-      changes={["Primary time zone"]}
-      options={{ transport, interval: 10 }}
-      onApplied={onApplied}
-    />,
+    <RestartAndApply changes={["Primary time zone"]} options={{ transport, interval: 10 }} onApplied={onApplied} />,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Restart and apply" }));
-  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Restart and apply Clock" })));
+  fireEvent.click(screen.getByRole("button", { name: "Restart now" }));
+  await act(async () =>
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Restart now" })),
+  );
   view.unmount();
   await act(async () => vi.runAllTimersAsync());
   expect(transport.restart).toHaveBeenCalledOnce();
@@ -134,22 +135,25 @@ it("offers Apply again, not a futile Check again, when the server never restarte
   const onNotRestarted = vi.fn();
   render(
     <RestartAndApply
-      target="Clock"
       changes={["Primary time zone"]}
       onNotRestarted={onNotRestarted}
       options={{ transport, interval: 100, staleAfter: 1_000 }}
     />,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Restart and apply" }));
-  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Restart and apply Clock" })));
+  fireEvent.click(screen.getByRole("button", { name: "Restart now" }));
+  await act(async () =>
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Restart now" })),
+  );
   await act(async () => vi.advanceTimersByTimeAsync(1_100));
   expect(screen.getByRole("alert")).toHaveTextContent("No restart happened");
   expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Stop checking" })).toBeNull();
   expect(onNotRestarted).toHaveBeenCalledOnce();
   transport.read.mockResolvedValueOnce(before).mockResolvedValue(after);
-  fireEvent.click(screen.getByRole("button", { name: "Restart and apply" }));
-  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Restart and apply Clock" })));
+  fireEvent.click(screen.getByRole("button", { name: "Restart now" }));
+  await act(async () =>
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Restart now" })),
+  );
   expect(screen.getByRole("status")).toHaveTextContent("Applied");
   expect(transport.restart).toHaveBeenCalledTimes(2);
 });
@@ -157,10 +161,12 @@ it("offers Apply again, not a futile Check again, when the server never restarte
 it("stops checking at once and leaves no waiting status behind", async () => {
   const transport = server();
   transport.read.mockResolvedValueOnce(before).mockImplementation(() => new Promise(() => {}));
-  render(<RestartAndApply target="Clock" changes={["Primary time zone"]} options={{ transport }} />);
-  fireEvent.click(screen.getByRole("button", { name: "Restart and apply" }));
-  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Restart and apply Clock" })));
-  expect(screen.getByRole("status")).toHaveTextContent("Waiting for hz to come back");
+  render(<RestartAndApply changes={["Primary time zone"]} options={{ transport }} />);
+  fireEvent.click(screen.getByRole("button", { name: "Restart now" }));
+  await act(async () =>
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Restart now" })),
+  );
+  expect(screen.getByRole("status")).toHaveTextContent("Restarting…");
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Stop checking" })));
   expect(screen.queryByRole("status")).toBeNull();
   expect(screen.getByRole("alert")).toHaveTextContent("Stopped checking");
@@ -173,20 +179,23 @@ it("offers the action again for a change staged after one this server saved for 
   transport.read.mockReset().mockResolvedValue({ ...before, restartable: false });
   const onUnsupported = vi.fn();
   const props = {
-    target: "hz ui",
     options: { transport },
     onUnsupported,
     deferredMessage: "Saved for the next start.",
   };
   const { rerender } = render(<RestartAndApply {...props} changes={["Mail"]} />);
-  fireEvent.click(screen.getByRole("button", { name: "Restart and apply" }));
-  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Restart and apply hz ui" })));
+  fireEvent.click(screen.getByRole("button", { name: "Restart now" }));
+  await act(async () =>
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Restart now" })),
+  );
   expect(onUnsupported).toHaveBeenCalledOnce();
   expect(screen.getByRole("status")).toHaveTextContent("Saved for the next start.");
-  expect(screen.queryByRole("button", { name: "Restart and apply" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Restart now" })).toBeNull();
   rerender(<RestartAndApply {...props} changes={["Mail", "Calendar"]} />);
-  fireEvent.click(screen.getByRole("button", { name: "Restart and apply" }));
-  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Restart and apply hz ui" })));
+  fireEvent.click(screen.getByRole("button", { name: "Restart now" }));
+  await act(async () =>
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Restart now" })),
+  );
   expect(onUnsupported).toHaveBeenCalledTimes(2);
   expect(transport.restart).not.toHaveBeenCalled();
 });

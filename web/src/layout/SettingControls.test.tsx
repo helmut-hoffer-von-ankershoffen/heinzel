@@ -62,7 +62,6 @@ vi.mock("@/features/runtime/lifecycle/RestartAndApply", () => ({
     preserve,
     onUnsupported,
     onApplied,
-    target,
     deferredMessage,
     cancel,
   }: {
@@ -71,13 +70,11 @@ vi.mock("@/features/runtime/lifecycle/RestartAndApply", () => ({
     preserve: (signal: AbortSignal) => Promise<void>;
     onUnsupported: () => Promise<void>;
     onApplied?: () => void;
-    target: string;
     deferredMessage: string;
     cancel?: { label: string; onClick: () => void };
   }) => (
     <>
       <output data-testid="expected-settings">{JSON.stringify(settings ?? [])}</output>
-      <output data-testid="restart-target">{target}</output>
       <output data-testid="deferred-message">{deferredMessage}</output>
       <button
         type="button"
@@ -86,7 +83,7 @@ vi.mock("@/features/runtime/lifecycle/RestartAndApply", () => ({
           onApplied?.();
         }}
       >
-        Restart and apply: {changes.join(", ")}
+        Restart now: {changes.join(", ")}
       </button>
       <button type="button" onClick={() => void onUnsupported().catch(() => undefined)}>
         Unsupported restart
@@ -206,7 +203,7 @@ describe("Schema setting metadata", () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Reset" }));
     expect(batch).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: /Restart and apply: Limit/ }));
+    await user.click(screen.getByRole("button", { name: /Restart now: Limit/ }));
     expect(batch).toHaveBeenCalledExactlyOnceWith({ assign: [], unset: ["sample.limit"] });
   });
 
@@ -225,7 +222,7 @@ describe("Schema setting metadata", () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole("switch", { name: "Enabled" }));
     expect(batch).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: /Restart and apply: Enabled/ }));
+    await user.click(screen.getByRole("button", { name: /Restart now: Enabled/ }));
     expect(batch).toHaveBeenCalledExactlyOnceWith({ assign: ["sample.enabled=false"], unset: [] });
   });
 
@@ -260,9 +257,9 @@ describe("Schema setting metadata", () => {
     const { rerender } = render(<Row setting={enabled(true)} />);
     const user = userEvent.setup();
     await user.click(screen.getByRole("switch", { name: "Enabled" }));
-    expect(screen.getByRole("button", { name: /Restart and apply: Enabled/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Restart now: Enabled/ })).toBeInTheDocument();
     rerender(<Row setting={enabled(false)} />);
-    expect(screen.queryByRole("button", { name: /Restart and apply: Enabled/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Restart now: Enabled/ })).not.toBeInTheDocument();
     const notice = screen.getByText(/Changed elsewhere/);
     expect(notice).toHaveAttribute("role", "status");
     expect(notice.textContent?.length).toBeLessThanOrEqual(60);
@@ -271,7 +268,7 @@ describe("Schema setting metadata", () => {
     expect(screen.queryByText(/Changed elsewhere/)).not.toBeInTheDocument();
   });
 
-  it.each(["Unsupported restart", "Restart and apply: Enabled"])(
+  it.each(["Unsupported restart", "Restart now: Enabled"])(
     "never flags its own save as changed elsewhere, even when the refetch lands first (%s)",
     async (button) => {
       const { rerender } = render(<Row setting={enabled(true)} />);
@@ -306,10 +303,10 @@ describe("Schema setting metadata", () => {
     await user.click(screen.getByRole("button", { name: "Unsupported restart" }));
     rerender(<Row setting={enabled(false)} />);
     expect(screen.queryByText(/Changed elsewhere/)).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Restart and apply: Enabled/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Restart now: Enabled/ })).toBeInTheDocument();
   });
 
-  it("identifies hz ui and saves only after the shared unsupported confirmation", async () => {
+  it("saves only after the shared unsupported confirmation", async () => {
     render(
       <Row
         setting={{ ...setting("user"), key: "enabled", value: true, default: false, json_schema: { type: "boolean" } }}
@@ -317,10 +314,7 @@ describe("Schema setting metadata", () => {
     );
     const user = userEvent.setup();
     await user.click(screen.getByRole("switch", { name: "Enabled" }));
-    expect(screen.getByTestId("restart-target")).toHaveTextContent("hz ui");
-    expect(screen.getByTestId("deferred-message")).toHaveTextContent(
-      "Saved. They take effect the next time this server starts.",
-    );
+    expect(screen.getByTestId("deferred-message")).toHaveTextContent("Saved. It applies the next time Heinzel starts.");
     expect(batch).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Unsupported restart" }));
     expect(batch).toHaveBeenCalledExactlyOnceWith({ assign: ["sample.enabled=false"], unset: [] });
@@ -610,7 +604,7 @@ describe("Safe generic setting edits", () => {
     expect(batch).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(batch).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: /Restart and apply: Token/ }));
+    await user.click(screen.getByRole("button", { name: /Restart now: Token/ }));
     expect(batch).toHaveBeenCalledExactlyOnceWith({ assign: ['sample.token="example-replacement"'], unset: [] });
     expect(screen.getByLabelText("Token")).toHaveValue("");
   });
@@ -726,7 +720,7 @@ it("stages registered preview switches and preserves unknown configured values",
   expect(screen.queryByRole("switch", { name: "Old flag" })).not.toBeInTheDocument();
   await user.click(screen.getByRole("switch", { name: "Connected history" }));
   expect(screen.getByTestId("expected-settings")).toHaveTextContent('"value":["old_flag","connected_history"]');
-  await user.click(screen.getByRole("button", { name: "Restart and apply: Preview features" }));
+  await user.click(screen.getByRole("button", { name: "Restart now: Preview features" }));
   expect(batch).toHaveBeenCalledWith({ assign: ['hz.features=["old_flag", "connected_history"]'], unset: [] });
 });
 
@@ -765,11 +759,11 @@ it.each(["project", "explicit", "env"])(
     };
     const { rerender } = render(<Row setting={features} />);
     await user.click(screen.getByRole("switch", { name: "Connected history" }));
-    expect(screen.getByRole("button", { name: "Restart and apply: Preview features" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Restart now: Preview features" })).toBeVisible();
 
     rerender(<Row setting={{ ...features, source }} />);
     expect(screen.getByRole("switch", { name: "Connected history" })).toBeDisabled();
-    expect(screen.queryByRole("button", { name: "Restart and apply: Preview features" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Restart now: Preview features" })).not.toBeInTheDocument();
     expect(screen.getByText(/Changed elsewhere/)).toHaveAttribute("role", "status");
     expect(screen.queryByRole("button", { name: "Discard" })).not.toBeInTheDocument();
     expect(batch).not.toHaveBeenCalled();

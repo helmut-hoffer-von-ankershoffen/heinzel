@@ -1,4 +1,4 @@
-// A plugin installed outside the running app (a terminal's `hz system plugin add`) shows Restart and apply in the footer.
+// A plugin installed outside the running app (a terminal's `hz system plugin add`) shows Restart now in the footer.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { chromium } from "playwright-core";
@@ -17,7 +17,7 @@ try {
   await item.waitFor({ timeout: 60000 });
   await item.click();
   await page.getByText("heinzel-sidecar was installed").waitFor({ timeout: 8000 });
-  await page.getByRole("button", { name: "Restart and apply" }).waitFor();
+  await page.getByRole("button", { name: "Restart now" }).waitFor();
   await page.screenshot({ path: `${shots}/plugins-pending.png` });
   console.log(JSON.stringify({ pending: true }));
 } finally {

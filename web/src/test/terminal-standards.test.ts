@@ -21,8 +21,6 @@ const TERMINAL =
 
 const ALLOWED: Record<string, string> = {
   "durable.daemonCadence": "expert diagnostic of the daemon cadence; follow-up: a Fix button that reinstalls it",
-  "lifecycle.unsupported": "a foreground hz ui serve cannot restart itself; only shown when no supervisor owns it",
-  "lifecycle.timeout": "the last resort when hz does not come back after an automatic restart",
   "onboarding.confirm": "the onboarding confirms a command the person chose to run in the app's terminal panel",
   "onboarding.notifications.notLoaded": "follow-up: replace with a Check again button",
   "help.commandsIntro": "the help page lists commands on purpose",
