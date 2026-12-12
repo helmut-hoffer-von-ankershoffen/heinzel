@@ -6,8 +6,8 @@
 """Focused test selection for an ordinary pull request's CI run (scripts/affected.py plus safety nets).
 
   ci_focus.py select --base SHA      write affected, affected_tests and affected_lanes to $GITHUB_OUTPUT
-  uv run python scripts/ci_focus.py test                run the selected tests under coverage
-  uv run python scripts/ci_focus.py coverage --base SHA judge the coverage of the changed source lines
+  uv run --no-sync python scripts/ci_focus.py test      run the selected tests under coverage
+  uv run --no-sync python scripts/ci_focus.py coverage --base SHA  judge the coverage of the changed source lines
 
 `select` is fail-safe: it answers the full run for a deleted or renamed path, a large change, any path that
 affected.py calls shared or does not know (CI, build, dependency, kernel, scripts, fixtures), a file the import graph

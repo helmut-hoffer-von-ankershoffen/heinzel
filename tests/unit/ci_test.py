@@ -99,7 +99,7 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         "echo 'This pull request runs its selected tests": "says which job of a focused run ran the tests",
         "echo 'Lane ": "says that a focused run left this E2E lane to main",
         "uv run --no-project --no-build --python 3.15 python scripts/ci_focus.py select": "selects a PR's tests",
-        "uv run --no-build python scripts/ci_focus.py": "runs and judges the tests a pull request selects",
+        "uv run --frozen --no-sync --no-build python scripts/ci_focus.py": "runs and judges the selected tests",
         "read -ra tests <<<": "runs the pull request's selected tests on the Mac",
         "sudo sed -i ": "uses the primary signed Ubuntu archive for focused browser runtime setup",
         "uv run --frozen --no-sync --no-build python scripts/ci_node.py": (

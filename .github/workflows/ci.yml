@@ -610,10 +610,10 @@ jobs:
         if: needs.changes.outputs.affected == 'true'
         env:
           AFFECTED_TESTS: ${{ needs.changes.outputs.affected_tests }}
-        run: uv run --no-build python scripts/ci_focus.py test
+        run: uv run --frozen --no-sync --no-build python scripts/ci_focus.py test
       - name: Judge the coverage of the changed source lines
         if: ${{ !cancelled() && needs.changes.outputs.affected == 'true' }}
-        run: uv run --no-build python scripts/ci_focus.py coverage --base 'HEAD^1'
+        run: uv run --frozen --no-sync --no-build python scripts/ci_focus.py coverage --base 'HEAD^1'
       - run: make test
         if: needs.changes.outputs.affected != 'true' # focused PR
         env:
