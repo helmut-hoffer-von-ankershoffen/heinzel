@@ -99,6 +99,13 @@ def test_each_surface_gets_the_servers_url_and_keeps_the_closed_icon(kernel: Ker
         b'<svg xmlns="http://www.w3.org/2000/svg"><rect fill="url(https://example.org/a)"/></svg>',
         b'<!DOCTYPE svg [<!ENTITY a "b">]><svg xmlns="http://www.w3.org/2000/svg"/>',
         b"<html/>",
+        b'<?xml version="1.0" encoding="nonsense"?><svg xmlns="http://www.w3.org/2000/svg"/>',
+        b'<?xml version="1.0" encoding="shift_jis"?><svg xmlns="http://www.w3.org/2000/svg"/>',
+        '<!DOCTYPE svg [<!ENTITY a "b">]><svg xmlns="http://www.w3.org/2000/svg"/>'.encode("utf-16-le"),
+        b'<svg xmlns="http://www.w3.org/2000/svg"><style>a{fill:u<g/>rl(https://example.org/a)}</style></svg>',
+        b'<svg xmlns="http://www.w3.org/2000/svg"><style>a{fill:u<g>x</g>rl(https://example.org/a)}</style></svg>',
+        b'<svg xmlns="http://www.w3.org/2000/svg"><style>a{fill:<g/>\\75 rl(a)}</style></svg>',
+        b'<svg xmlns="http://www.w3.org/2000/svg"><rect fill="\\75 rl(https://example.org/a)"/></svg>',
         b'<svg xmlns="http://www.w3.org/2000/svg"><meta xmlns="http://www.w3.org/1999/xhtml"/></svg>',
         b'<svg xmlns="http://www.w3.org/2000/svg">' + b" " * (64 * 1024) + b"</svg>",
     ],
@@ -111,6 +118,7 @@ def test_an_unsafe_or_large_file_is_never_used_and_doctor_names_it(
         read_plugin_icon(package / "icons", "media")
     assert plugin_icon_url(kernel.modules, kernel.module("artful"), "media") is None
     assert _listed(kernel, "system.ui.status")["artful:playing"]["item"]["icon_src"] is None
+    assert _listed(kernel, "system.ui.navigation")["artful:main"]["icon_src"] is None
     result = operate("cli", kernel, "system.doctor")
     assert "artful:icons/media.svg" in str(result.payload)
     assert "artful:icons/missing.svg" not in str(result.payload)  # a status item declares only when it runs
