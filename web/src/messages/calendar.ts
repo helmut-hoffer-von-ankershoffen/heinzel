@@ -94,7 +94,7 @@ export const calendar = {
   "browser.unavailable": "This site could not open here",
   "browser.surfaceFailed": "The desktop view could not be displayed. Try reopening the pane or restarting the app.",
   "browser.private":
-    "Websites get their own session, separate from your Heinzel. Sign-ins stay until you clear browsing data. Downloads and popups are unavailable.",
+    "Websites get their own session, separate from your Heinzel. Sign-ins stay until you clear browsing data. A file downloads only after your own click or key press in that tab.",
   "browser.automationNote":
     "Some websites forbid automated use of an account: whether an agent may use a site with your sign-ins is your choice.",
   "browser.openInBrowser": "Open in default browser",
