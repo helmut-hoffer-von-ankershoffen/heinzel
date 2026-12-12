@@ -901,3 +901,34 @@ it("shows the page's icon beside the address, and none while another address is 
   fireEvent.change(address, { target: { value: "other.example.com" } });
   expect(beside()).toBeNull();
 });
+
+it("a popup the page opened shows up by the poll with its address, and the opener returns when it closes itself", async () => {
+  vi.useFakeTimers();
+  try {
+    const tab = (id: string, url: string, title: string, selected: boolean) => ({
+      id, owner: "person", selected, status: "ready", url, title, favicon: null, agent: null, paused: false, commit: null,
+    });
+    const opener = (selected: boolean) => tab("t-00000001", "https://news.example.com/", "News", selected);
+    const popup = tab("t-00000002", "https://accounts.google.com/gsi/select", "Sign in", true);
+    let snapshot = { tabs: [opener(true)], selected: "t-00000001", url: "https://news.example.com/", status: "ready", revision: 1 };
+    const browser = vi.fn(async () => snapshot);
+    Object.defineProperty(window, "heinzelDesktop", { value: { browser }, configurable: true });
+    render(<BrowserPanel active onClose={vi.fn()} />);
+    await act(() => vi.advanceTimersByTimeAsync(500));
+    expect(screen.getAllByRole("tab")).toHaveLength(1);
+    // The desktop opened the popup from the page (no request from the panel): the next poll shows and selects it.
+    snapshot = { tabs: [opener(false), popup], selected: popup.id, url: popup.url, status: "ready", revision: 2 };
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(screen.getAllByRole("tab")).toHaveLength(2);
+    expect(screen.getByRole("tab", { name: "Sign in" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("textbox", { name: "Website address" })).toHaveValue(popup.url);
+    // window.close() in the popup: the desktop drops it and selects the opener again.
+    snapshot = { tabs: [opener(true)], selected: "t-00000001", url: "https://news.example.com/", status: "ready", revision: 3 };
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(screen.getAllByRole("tab")).toHaveLength(1);
+    expect(screen.getByRole("tab", { name: "News" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("textbox", { name: "Website address" })).toHaveValue("https://news.example.com/");
+  } finally {
+    vi.useRealTimers();
+  }
+});
