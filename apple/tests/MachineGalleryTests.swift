@@ -42,9 +42,32 @@ import WebKit
         check(manual.map(\.local) == [true, false], "without iCloud, this Mac and the added workspaces")
         check(!own.map { $0.page.description }.joined().contains("https"), "no address or token reaches the page")
 
+        var seen = ThisMacIdentity()
+        seen.reachedHere = ["https://shared.example.test"]
+        check(list(Endpoint("https://shared.example.test")!, seen).isEmpty,
+              "a probe that reached this Mac grants an added workspace nothing")
+        var published = ThisMacIdentity()
+        published.publishedOrigin = "https://desk.example.test"
+        check(!list(Endpoint("https://desk.example.test")!, published).isEmpty, "this Mac's own address lists them")
+
         let ok = await MachineGallery.read(local, kind: "status")
-        check(ok["state"] as? String == "ok" && (ok["entry"] as? [String: Any])?["id"] as? String == MachineGallery.item,
-              "a readable workspace answers with its own entry")
+        let entry = ok["entry"] as? [String: Any] ?? [:]
+        let item = entry["item"] as? [String: Any] ?? [:]
+        let line = (item["detail"] as? [[String: Any]])?.first ?? [:]
+        check(ok["state"] as? String == "ok" && line["text"] as? String == "CPU: 7%",
+              "a readable workspace answers with its own readings")
+        check(Set(entry.keys) == ["item"] && Set(item.keys) == ["detail"] && Set(line.keys) == ["text", "tone"],
+              "only what the page draws is passed on")
+        let card = MachineGallery.drawn(["kind": "graphic", "value": "CPU 7%", "effect": ["kind": "open"],
+                                         "rows": [["label": "Load", "url": "https://x.example.test"]]], kind: "widgets")
+        check(Set(card.keys) == ["kind", "value", "rows"] && (card["rows"] as? [[String: Any]])?.first?.keys.count == 1,
+              "a card keeps its drawn fields only")
+        for name in ["declared", "streamed"] {
+            let large = Endpoint(server.absoluteString + "/#token=" + String(repeating: name == "declared" ? "c" : "d", count: 40),
+                                 loopback: true)
+            check(await MachineGallery.read(large, kind: "status")["state"] as? String == "unreachable",
+                  "a \(name) answer over the limit is dropped")
+        }
         let old = await MachineGallery.read(local, kind: "widgets")
         check(old["state"] as? String == "unsupported", "an older workspace says so")
         let refused = Endpoint(server.absoluteString + "/#token=" + String(repeating: "b", count: 40), loopback: true)

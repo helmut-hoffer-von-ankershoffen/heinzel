@@ -1,5 +1,6 @@
 """The machine gallery of the native apps: which workspaces a page may read, and what each answers."""
 
+import contextlib
 import json
 import subprocess
 import sys
@@ -40,6 +41,17 @@ def test_the_machine_gallery_reads_only_for_the_owners_pages(tmp_path: Path) -> 
 
     class Workspace(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
+            # A hostile workspace: more than the app takes, with and without saying how much.
+            for letter, declared in (("c", True), ("d", False)):
+                if self.headers.get("Authorization") == "Bearer " + letter * 40:
+                    body = b" " * 200_000
+                    self.send_response(200)
+                    if declared:
+                        self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    with contextlib.suppress(ConnectionError):
+                        self.wfile.write(body)
+                    return
             if self.headers.get("Authorization") != "Bearer " + "a" * 40:
                 self.send_response(401)
                 self.end_headers()
@@ -49,7 +61,8 @@ def test_the_machine_gallery_reads_only_for_the_owners_pages(tmp_path: Path) -> 
             self.send_response(200 if found else 404)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
-            entry = {"id": "resource:machine", "item": {"text": "Computer resources"}}
+            line = {"text": "CPU: 7%", "tone": "neutral", "effect": {"kind": "open", "url": "https://x.example.test"}}
+            entry = {"id": "resource:machine", "item": {"text": "Computer resources", "detail": [line]}}
             self.wfile.write(json.dumps([entry] if found else {}).encode())
 
         def log_message(self, _format: str, *args: object) -> None:

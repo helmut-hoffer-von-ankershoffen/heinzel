@@ -569,7 +569,13 @@ struct ThisMacIdentity: Equatable {
 
     func contains(_ address: String) -> Bool {
         guard !address.isEmpty else { return false }
-        return address == publishedOrigin || address == ownOrigin || reachedHere.contains(address)
+        return isOwn(address) || reachedHere.contains(address)
+    }
+
+    /// Whether this is an address this Mac says is its own. `reachedHere` is only what a probe saw: good enough to list
+    /// a machine once, never to grant a page anything.
+    func isOwn(_ address: String) -> Bool {
+        !address.isEmpty && (address == publishedOrigin || address == ownOrigin)
     }
 
     /// The rows listed beside this Mac's own: every other machine, in directory order.
@@ -991,10 +997,10 @@ enum MachineGallery {
     static func workspaces(shown: Endpoint, recent: [RecentWorkspace], thisMac: ThisMacIdentity, thisMacName: String?,
                            localSession: Endpoint?) -> [MachineWorkspace] {
         let address = shown.origin.absoluteString
-        let onThisMac = shown.origin.scheme == "http" || thisMac.contains(address)
+        let onThisMac = shown.origin.scheme == "http" || thisMac.isOwn(address)
         guard onThisMac || recent.contains(where: { $0.address == address && $0.source == .iCloud }) else { return [] }
         var rows: [MachineWorkspace] = []
-        let published = recent.first { thisMac.contains($0.address) }.flatMap { Endpoint($0.address) }
+        let published = recent.first { thisMac.isOwn($0.address) }.flatMap { Endpoint($0.address) }
         if let own = localSession ?? published, let name = thisMacName {
             rows.append(MachineWorkspace(id: "this-mac", name: name, local: true, current: onThisMac,
                                          origin: own.origin, session: localSession))
@@ -1025,16 +1031,30 @@ enum MachineGallery {
     /// The workspace's own answer, or the plain reason there is none. `kind` is `status` or `widgets`.
     static func read(_ endpoint: Endpoint?, kind: String) async -> [String: Any] {
         guard let endpoint else { return ["state": "signin"] }
-        guard let (data, status) = try? await endpoint.readContribution(kind, item: item) else {
+        guard let (data, status) = try? await endpoint.readContribution(kind, item: item, limit: limit) else {
             return ["state": "unreachable"]
         }
         if status == 401 || status == 403 { return ["state": "signin"] }
         if (500...599).contains(status) { return ["state": "unreachable"] }
         let field = kind == "status" ? "item" : "widget"
-        guard status == 200, data.count <= limit,
+        guard status == 200,
               let entries = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
               let entry = entries.first(where: { $0["id"] as? String == item }),
-              entry[field] is [String: Any] else { return ["state": "unsupported"] }
-        return ["state": "ok", "entry": entry]
+              let value = entry[field] as? [String: Any] else { return ["state": "unsupported"] }
+        return ["state": "ok", "entry": [field: drawn(value, kind: kind)]]
+    }
+
+    /// Only what the page draws: another workspace's effects, actions, links and anything else stay here.
+    static func drawn(_ value: [String: Any], kind: String) -> [String: Any] {
+        func pick(_ object: Any?, _ names: [String]) -> [String: Any] {
+            (object as? [String: Any] ?? [:]).filter { names.contains($0.key) && $0.value is String }
+        }
+        func list(_ object: Any?, _ names: [String], most: Int) -> [[String: Any]] {
+            (object as? [Any] ?? []).prefix(most).map { pick($0, names) }
+        }
+        if kind == "status" { return ["detail": list(value["detail"], ["text", "tone"], most: 12)] }
+        var card = pick(value, ["kind", "label", "value", "caption", "detail", "tone"])
+        card["rows"] = list(value["rows"], ["label", "value", "detail", "tone"], most: 6)
+        return card
     }
 }
