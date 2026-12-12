@@ -665,11 +665,24 @@ export function BrowserPanel({
           <output
             className={
               reloadFailed || state.status === "unavailable"
-                ? "block px-3 py-1 text-xs text-muted-foreground"
+                ? "flex flex-wrap items-center gap-2 px-3 py-1 text-xs text-muted-foreground"
                 : "sr-only"
             }
           >
             {visibleStatus}
+            {/* A page that cannot open here (a PDF, a download, a refused site) can still open in the default browser. */}
+            {state.status === "unavailable" && !reloadFailed && external && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                data-heinzel-browser-fallback=""
+                onClick={() => void request({ action: "external" })}
+              >
+                <ExternalLink aria-hidden />
+                {externalBrowser.label}
+              </Button>
+            )}
           </output>
           {bookmarks && (
             <BookmarkBar slot={starSlot} url={current?.url || state.url} title={current?.title ?? ""} tabs={tabs} />
