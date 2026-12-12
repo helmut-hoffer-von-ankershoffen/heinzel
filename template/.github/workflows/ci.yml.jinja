@@ -276,6 +276,7 @@ jobs:
       - name: Reuse the browsers this lockfile's Playwright installs
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
+          lookup-only: ${{ env.HEINZEL_VM_WARM == '1' }} # the VM image holds them: download nothing
           path: |
             ~/.cache/ms-playwright
             ~/Library/Caches/ms-playwright

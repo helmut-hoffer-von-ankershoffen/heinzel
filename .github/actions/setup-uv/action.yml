@@ -28,7 +28,16 @@ runs:
       shell: bash
       env:
         ACTION_PATH: ${{ github.action_path }}
+        ENABLE_CACHE: ${{ inputs.enable-cache }}
       run: |
+        # The owner's VM image sets HEINZEL_VM_WARM: uv's cache is in it already, so the job neither restores nor saves
+        # one over the network. The caller's policy applies everywhere else.
+        if [ "${HEINZEL_VM_WARM:-}" = 1 ]; then
+          echo 'cache=false' >> "$GITHUB_OUTPUT"
+          echo 'HEINZEL_VM_WARM=1' >> "$GITHUB_ENV"
+        else
+          echo "cache=$ENABLE_CACHE" >> "$GITHUB_OUTPUT"
+        fi
         if [ "${RUNNER_OS:-}" = macOS ]; then
           test "$(uname -m)" = arm64 || { echo '::error::macOS CI requires Apple silicon (arm64)'; exit 1; }
         fi
@@ -37,7 +46,7 @@ runs:
       with:
         version: "0.13.7"
         manifest-file: ${{ steps.manifest.outputs.url }}
-        enable-cache: ${{ inputs.enable-cache }}
+        enable-cache: ${{ steps.manifest.outputs.cache }}
         save-cache: ${{ inputs.save-cache }}
         cache-dependency-glob: ${{ inputs.cache-dependency-glob }}
         python-version: ${{ inputs.python-version }}
