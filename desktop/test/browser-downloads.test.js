@@ -27,10 +27,15 @@ test("file names cannot escape, hide or carry control characters", () => {
   assert.equal(safeFileName("../../etc/passwd"), "passwd");
   assert.equal(safeFileName("..\\..\\x.txt"), "x.txt");
   assert.equal(safeFileName(".bashrc"), "bashrc");
-  assert.equal(safeFileName("a\u0000b‮.txt"), "a_b_.txt");
+  assert.equal(safeFileName("a\u0000b\u202e.txt"), "a_b_.txt");
   assert.equal(safeFileName(""), "download");
   assert.ok(safeFileName("x".repeat(500) + ".pdf").length <= 120);
   assert.ok(safeFileName("x".repeat(500) + ".pdf").endsWith(".pdf"));
+  assert.equal(safeFileName("a.txt. . "), "a.txt");
+  assert.equal(safeFileName("x".repeat(119) + " yz"), "x".repeat(119));
+  const wide = safeFileName("\u6f22".repeat(200) + ".pdf");
+  assert.ok(Buffer.byteLength(wide) <= 200 && wide.endsWith(".pdf"));
+  assert.ok(safeFileName("\u{1f600}".repeat(200)).isWellFormed());
 });
 
 test("programs, scripts and installers are flagged risky", () => {

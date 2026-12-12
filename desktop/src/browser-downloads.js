@@ -5,21 +5,39 @@ import { randomBytes } from "node:crypto";
 /** Per window, the newest rows kept; finished rows beyond it drop off first. */
 export const MAX_DOWNLOAD_ROWS = 12;
 const MAX_NAME = 120;
+// File systems stop at 255 bytes: this leaves room for " (999)" and a partial-file suffix.
+const MAX_NAME_BYTES = 200;
 // Programs, scripts, installers and system hooks: these are saved and shown with a warning, and never opened by the app.
 // The row offers only "Show in Finder", so nothing the site sent runs because of a click in the built-in browser.
 const RISKY = new Set(["app", "action", "bat", "cmd", "com", "command", "csh", "dmg", "exe", "hta", "jar", "js", "jse", "lnk", "msi",
   "pkg", "pif", "pl", "ps1", "py", "rb", "scr", "sh", "terminal", "tool", "vbs", "workflow", "wsf", "zsh", "mpkg", "iso", "webloc",
   "inetloc", "fileloc", "service", "scpt", "applescript", "configprofile", "mobileconfig", "appex", "prefpane", "saver", "qlgenerator"]);
 
+/** Drops the dots and spaces at the end; a loop, so a long run of them from a site costs linear time. */
+function trimNameEnd(name) {
+  let end = name.length;
+  while (end > 0 && (name[end - 1] === "." || name[end - 1] === " ")) end--;
+  return name.slice(0, end);
+}
+
+/** The name cut to the length and byte limits, between characters, with its extension kept. */
+function shortName(name) {
+  const full = path.extname(name);
+  const ext = full.slice(0, 16);
+  let stem = "";
+  for (const char of name.slice(0, name.length - full.length)) {
+    const next = stem + char + ext;
+    if (next.length > MAX_NAME || Buffer.byteLength(next) > MAX_NAME_BYTES) break;
+    stem += char;
+  }
+  return stem + ext;
+}
+
 /** A file name that cannot leave the folder, hide itself or carry control characters; never empty. */
 export function safeFileName(value) {
-  let name = String(value ?? "").split(/[\\/]/).pop().normalize("NFC")
-    .replace(/[\u0000-\u001f\u007f‪-‮⁦-⁩:*?"<>|]/gu, "_").trim().replace(/^\.+/, "").replace(/[. ]+$/, "");
-  if (name.length > MAX_NAME) {
-    const ext = path.extname(name).slice(0, 16);
-    name = name.slice(0, MAX_NAME - ext.length) + ext;
-  }
-  return name || "download";
+  const base = String(value ?? "").split(/[\\/]/).pop().normalize("NFC")
+    .replace(/[\u0000-\u001f\u007f‪-‮⁦-⁩:*?"<>|]/gu, "_").trim().replace(/^\.+/, "");
+  return trimNameEnd(shortName(trimNameEnd(base))) || "download";
 }
 
 /** True for file types that run when opened; they are saved and never opened. */
