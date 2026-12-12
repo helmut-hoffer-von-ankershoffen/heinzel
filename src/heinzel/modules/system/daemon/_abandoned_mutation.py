@@ -18,7 +18,13 @@ only with all of this evidence:
   and its copy of the tool folder has been put back or retired.
 
 The marker is not deleted: it is moved, with its exact bytes, to an archive beside it, after a receipt names the
-evidence. No profile, ownership, authentication, notification or session data is read or changed.
+evidence.
+
+A tool that matches no checkpoint (rebuilt outside hz) cannot vouch for itself. Then only the standard installer may
+retire the marker: its owner provably ended and no rollback copy or other pending change remains. The marker fences
+everything until the reinstalled tool is verified and recorded; then it is archived the same way, together with any
+handover request, which names a tool that no longer exists.
+No profile, ownership, authentication, notification or session data is read or changed.
 """
 
 __lazy_modules__ = [
@@ -55,6 +61,7 @@ from heinzel.kernel._logging import log_event
 logger = logging.getLogger(__name__)
 
 MUTATION = "mutation-pending.json"
+_STARTUP_PENDING = ".heinzel-startup-pending"
 _TOKEN = re.compile(r"[a-f0-9]{64}")
 _BOOT = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _MAX_PID = 2**31 - 1
@@ -189,7 +196,7 @@ def owner_ended(owner: MutationOwner, marker: RecoveryFile, evidence: Evidence) 
     return None
 
 
-def _other_gates_absent(state: Path, installation: Installation) -> bool:
+def _other_gates_absent(state: Path, installation: Installation, ignored: tuple[Path, ...] = ()) -> bool:
     daemon = state / "daemon"
     paths = (
         *installation_mutation_paths(installation.prefix, state),
@@ -197,7 +204,7 @@ def _other_gates_absent(state: Path, installation: Installation) -> bool:
         state / "auto-update/before-update.partial",
         state / "auto-update/after-update",
     )
-    return all(path_absent(path) for path in paths if path != daemon / MUTATION)
+    return all(path_absent(path) for path in paths if path not in {daemon / MUTATION, *ignored})
 
 
 def _handover_request(daemon: Path) -> RecoveryFile | None:
@@ -214,39 +221,100 @@ def _verified_generation(installation: Installation, state: Path, since_ns: int)
 
 
 @dataclass(frozen=True, slots=True)
-class _Assessment:
+class Orphan:
+    """A pending marker whose owner provably ended, and the handover request beside it, if any."""
+
     marker: RecoveryFile
     owner: MutationOwner
     evidence: Evidence
     reason: str
-    generation: str
     handover: RecoveryFile | None
 
 
-def _assess(state: Path, installation: Installation, observe: Callable[[], Evidence]) -> _Assessment | None:
-    path = state / "daemon" / MUTATION
+def _orphan(daemon: Path, observe: Callable[[], Evidence]) -> Orphan | None:
+    marker = recovery_file(daemon / MUTATION)
+    owner = parse_marker(marker.content)
+    if owner is None:
+        return None
+    evidence = observe()
+    reason = owner_ended(owner, marker, evidence)
+    return None if reason is None else Orphan(marker, owner, evidence, reason, _handover_request(daemon))
+
+
+def find_orphan(state: Path, installation: Installation, observe: Callable[[], Evidence]) -> Orphan | None:
+    """The marker a standard reinstall may retire: its owner ended and no rollback copy or other change is pending.
+
+    The tool itself is not judged: the reinstall replaces and verifies it. A leftover startup marker lives inside the
+    tool folder and is that reinstall's to deal with.
+    """
     try:
-        marker = recovery_file(path)
-        owner = parse_marker(marker.content)
-        if owner is None:
+        found = _orphan(state / "daemon", observe)
+        if found is None or not _other_gates_absent(state, installation, (installation.prefix / _STARTUP_PENDING,)):
             return None
-        evidence = observe()
-        reason = owner_ended(owner, marker, evidence)
-        if reason is None or not _other_gates_absent(state, installation):
+    except (OSError, HeinzelError):
+        return None
+    return found
+
+
+def needs_reinstall(state: Path, installation: Installation, orphan: Orphan) -> bool:
+    """Whether the installed tool cannot vouch for itself, so only a reinstall can retire `orphan`."""
+    try:
+        return _verified_generation(installation, state, orphan.marker.modified_ns) is None
+    except (OSError, HeinzelError):
+        return True
+
+
+def _assess(state: Path, installation: Installation, observe: Callable[[], Evidence]) -> tuple[Orphan, str] | None:
+    daemon = state / "daemon"
+    try:
+        found = _orphan(daemon, observe)
+        if found is None or not _other_gates_absent(state, installation):
             return None
-        generation = _verified_generation(installation, state, marker.modified_ns)
-        if generation is None or recovery_file(path) != marker:
+        generation = _verified_generation(installation, state, found.marker.modified_ns)
+        if generation is None or recovery_file(daemon / MUTATION) != found.marker:
             return None
-        handover = _handover_request(path.parent)
+        handover = found.handover
         if (
             handover is not None
-            and handover.modified_ns >= marker.modified_ns
-            and not MutationHandover(owner.token, generation).matches(handover.content)
+            and handover.modified_ns >= found.marker.modified_ns
+            and not MutationHandover(found.owner.token, generation).matches(handover.content)
         ):
             return None
     except (OSError, HeinzelError):
         return None
-    return _Assessment(marker, owner, evidence, reason, generation, handover)
+    return found, generation
+
+
+def _archive_paths(daemon: Path, marker: RecoveryFile) -> tuple[Path, Path, Path]:
+    digest = hashlib.sha256(marker.content + json.dumps(list(marker.identity)).encode()).hexdigest()
+    stem = f"abandoned-mutation-{digest}"
+    return daemon / f"{stem}.json", daemon / f"{stem}.receipt.json", daemon / f"{stem}.handover-request.json"
+
+
+def _facts(
+    found: Orphan, installation: Installation, generation: str, clock: Callable[[], datetime], archive: Path
+) -> "dict[str, JsonValue]":
+    return {
+        "action": "archive-abandoned-mutation",
+        "recovered_at": clock().astimezone(UTC).isoformat(),
+        "evidence": found.reason,
+        "marker": found.marker.facts(),
+        "marker_form": "owner",
+        "recorded_pid": found.owner.pid,
+        "recorded_boot": found.owner.boot,
+        "current_boot": found.evidence.current_boot,
+        "boot_started_ns": found.evidence.boot_started_ns,
+        "recovering_pid": os.getpid(),
+        "prefix": str(installation.prefix),
+        "verified_generation": generation,
+        "archive": str(archive),
+    }
+
+
+def _write_receipt(receipt: Path, facts: "dict[str, JsonValue]", status: str) -> None:
+    from heinzel.modules.system.daemon._runtime import write_private  # noqa: PLC0415 - shared private writer
+
+    write_private(receipt, json.dumps(facts | {"status": status}, indent=2, sort_keys=True) + "\n")
 
 
 def recover_abandoned_mutation(
@@ -265,44 +333,67 @@ def recover_abandoned_mutation(
     path = daemon / MUTATION
     if installation is None or path_absent(path):
         return None
-    found = _assess(state, installation, observe)
-    if found is None:
+    assessed = _assess(state, installation, observe)
+    if assessed is None:
         return None
-    marker, owner, evidence = found.marker, found.owner, found.evidence
-    digest = hashlib.sha256(marker.content + json.dumps(list(marker.identity)).encode()).hexdigest()
-    archive = daemon / f"abandoned-mutation-{digest}.json"
-    receipt = daemon / f"abandoned-mutation-{digest}.receipt.json"
+    found, generation = assessed
+    archive, receipt, _ = _archive_paths(daemon, found.marker)
     if not path_absent(archive):
         return None
-    facts: dict[str, JsonValue] = {
-        "action": "archive-abandoned-mutation",
-        "recovered_at": clock().astimezone(UTC).isoformat(),
-        "evidence": found.reason,
-        "marker": marker.facts(),
-        "marker_form": "owner",
-        "recorded_pid": owner.pid,
-        "recorded_boot": owner.boot,
-        "current_boot": evidence.current_boot,
-        "boot_started_ns": evidence.boot_started_ns,
-        "recovering_pid": os.getpid(),
-        "prefix": str(installation.prefix),
-        "verified_generation": found.generation,
-        "archive": str(archive),
-    }
-    if found.handover is not None and found.handover.modified_ns >= marker.modified_ns:
+    facts = _facts(found, installation, generation, clock, archive)
+    if found.handover is not None and found.handover.modified_ns >= found.marker.modified_ns:
         facts["bound_handover_request"] = found.handover.facts()
-    from heinzel.modules.system.daemon._runtime import write_private  # noqa: PLC0415 - shared private writer
-
     # The receipt exists before the move, so no archived marker is ever without one; it says whether the move landed.
-    write_private(receipt, json.dumps(facts | {"status": "archiving"}, indent=2, sort_keys=True) + "\n")
+    _write_receipt(receipt, facts, "archiving")
     if (
         _handover_request(daemon) != found.handover
         or not _other_gates_absent(state, installation)
-        or _verified_generation(installation, state, marker.modified_ns) != found.generation
+        or _verified_generation(installation, state, found.marker.modified_ns) != generation
     ):
         msg = "The installation or handover request changed before recovering the mutation."
         raise HeinzelError(msg)
-    rename_exclusive(path, archive, expected_source=marker)
-    write_private(receipt, json.dumps(facts | {"status": "archived"}, indent=2, sort_keys=True) + "\n")
+    rename_exclusive(path, archive, expected_source=found.marker)
+    _write_receipt(receipt, facts, "archived")
     log_event(logger, "daemon.mutation.archived", level=logging.WARNING, reason=found.reason, receipt=receipt.name)
+    return receipt
+
+
+def retire_orphan(
+    state: Path,
+    installation: Installation,
+    orphan: Orphan,
+    observe: Callable[[], Evidence],
+    clock: Callable[[], datetime],
+) -> Path:
+    """Archive `orphan` after a standard reinstall recorded the tool it installed; returns the receipt.
+
+    The caller must hold the daemon lifecycle lock and the tick lock. An older handover request is moved first, so an
+    interruption leaves the marker in place and the next reinstall finishes the job.
+
+    Raises:
+        OSError: If the receipt or an exclusive archive move can't be written durably.
+        HeinzelError: If the tool is not the recorded one, or the marker, request or another gate changed.
+    """
+    daemon = state / "daemon"
+    current = find_orphan(state, installation, observe)
+    generation = installation.startup_fingerprint()
+    archive, receipt, request_archive = _archive_paths(daemon, orphan.marker)
+    if (
+        current is None
+        or (current.marker, current.handover) != (orphan.marker, orphan.handover)
+        or not installation.startup_state_matches()
+        or installation.startup_fingerprint() != generation
+        or not path_absent(archive)
+    ):
+        msg = "The installation or the pending marker changed during the reinstall; the marker was kept."
+        raise HeinzelError(msg)
+    facts = _facts(current, installation, generation, clock, archive) | {"recovered_by": "standard-install"}
+    if current.handover is not None:
+        facts["retired_handover_request"] = current.handover.facts() | {"archive": str(request_archive)}
+    _write_receipt(receipt, facts, "archiving")
+    if current.handover is not None:
+        rename_exclusive(daemon / "handover-request.json", request_archive, expected_source=current.handover)
+    rename_exclusive(daemon / MUTATION, archive, expected_source=current.marker)
+    _write_receipt(receipt, facts, "archived")
+    log_event(logger, "daemon.mutation.archived", level=logging.WARNING, reason=current.reason, receipt=receipt.name)
     return receipt
