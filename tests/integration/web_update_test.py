@@ -27,6 +27,9 @@ class Receipt(Installation):
     def core_pin(self):
         return self.pin
 
+    def polled_core_version(self):
+        return self.installed_core_version()
+
     def installed_core_version(self):
         msg = "This fixture has no installed core metadata."
         raise HeinzelError(msg)
@@ -239,6 +242,9 @@ class Upgraded(Receipt):
     @property
     def is_tool(self):
         return True
+
+    def polled_core_version(self):
+        return self.installed_core_version()
 
     def installed_core_version(self):
         if isinstance(self.installed, Exception):

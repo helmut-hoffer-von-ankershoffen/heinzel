@@ -212,7 +212,7 @@ def _installed_core(installation: Installation) -> str | None:
     if not installation.is_tool:
         return None
     try:
-        installed = installation.installed_core_version()
+        installed = installation.polled_core_version()
         differs = Version(installed) != Version(__version__)
     except (HeinzelError, InvalidVersion, OSError) as exc:
         log_event(_log, "web.update.installed_core", outcome="unverified", error=type(exc).__name__)

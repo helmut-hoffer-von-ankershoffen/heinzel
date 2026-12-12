@@ -207,7 +207,7 @@ def _installed(kernel: "_kernel_view.KernelView") -> WorkspaceInstalledVersion:
     try:
         installation = kernel.resolve(Installation)
         if installation.is_tool:
-            version = installation.installed_core_version()
+            version = installation.polled_core_version()
             return WorkspaceInstalledVersion(version=version, source=_source(installation), channel=_channel(kernel))
     except (HeinzelError, OSError, ValueError):
         pass
