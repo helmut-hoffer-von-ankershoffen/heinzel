@@ -291,7 +291,7 @@ try {
         });
         const facts = JSON.stringify(layout);
         assert.deepEqual(layout.names.slice(0, 1), ["Share"], `${where}: Share leads the controls ${facts}`);
-        assert.ok(layout.names.includes("Stop and close the player"), `${where}: close in the row ${facts}`);
+        assert.ok(layout.names.includes("Hide the player (sound keeps playing)"), `${where}: hide in the row ${facts}`);
         assert.equal(layout.tops, 1, `${where}: the controls share one row ${facts}`);
         assert.ok(layout.controlTop <= layout.titleTop + 2, `${where}: on the album title's line ${facts}`);
         assert.ok(Math.abs(layout.bylineWidth - layout.headerInner) <= 1, `${where}: byline full width ${facts}`);

@@ -6,12 +6,21 @@
 // is attached from the first pick, and only a viewer's own detach (stored with `phoneChosen`) keeps it floating. A card
 // saved before the choice existed was never a choice, so it follows the default. Docked, the card is hidden while the
 // drawer is closed.
+// The card's close button only minimizes it: the card stays mounted (hidden), so the sound goes on where it was, and
+// the speaker button brings it back. Remembered like the rest.
 import { useSyncExternalStore } from "react";
 
 const KEY = "hz.sound.player";
 
-export type DockPref = { docked: boolean; phone: boolean; x: number | null; y: number | null; width: number | null };
-const DEFAULT: DockPref = { docked: true, phone: true, x: null, y: null, width: null };
+export type DockPref = {
+  docked: boolean;
+  phone: boolean;
+  minimized: boolean;
+  x: number | null;
+  y: number | null;
+  width: number | null;
+};
+const DEFAULT: DockPref = { docked: true, phone: true, minimized: false, x: null, y: null, width: null };
 
 function load(): DockPref {
   try {
@@ -22,6 +31,7 @@ function load(): DockPref {
     return {
       docked: raw.docked !== false,
       phone: (raw as { phoneChosen?: unknown }).phoneChosen === true ? raw.phone !== false : true,
+      minimized: raw.minimized === true,
       x: coordinate(raw.x),
       y: coordinate(raw.y),
       width: width && width > 0 ? width : null,
@@ -78,7 +88,7 @@ export function setFloatingWidth(width: number): void {
 }
 /** Float at `x`, `y` (the card's left and top, in the window's pixels). */
 export const setFloating = (x: number, y: number): void =>
-  save({ docked: false, phone: false, x, y, width: floatingWidth() });
+  save({ ...pref, docked: false, phone: false, x, y, width: floatingWidth() });
 
 /** Dock into, or take out of, the phone drawer; where a floating card was stays remembered. */
 export const setPhoneDocked = (phone: boolean): void => {
@@ -92,11 +102,20 @@ export const showDrawer = (open: boolean): void => {
   window.dispatchEvent(new CustomEvent(DRAWER_EVENT, { detail: open }));
 };
 
+/** Hide the card without stopping it, or show it again. */
+export function setMinimized(minimized: boolean): void {
+  if (minimized !== pref.minimized) save({ ...pref, minimized });
+}
+/** Whether there is a player that was minimized: something for the speaker button to bring back. */
+export const useMinimizedPlayer = (): boolean => useSyncExternalStore(subscribe, () => pref.minimized && cards > 0);
+
 /** A mounted player card; the result unmounts it. */
 export function mountCard(): () => void {
   cards += 1;
+  emit();
   return () => {
     cards -= 1;
+    emit();
   };
 }
 /** Whether the phone drawer has a player to show, so it must not make the page's body (the card) inert. */
@@ -108,8 +127,10 @@ export function setYoutubeCard(active: boolean): void {
   youtubeCard = active;
   emit();
 }
-export const useYoutubeDock = (): boolean => useSyncExternalStore(subscribe, () => youtubeCard && pref.docked);
-export const useYoutubeDrawer = (): boolean => useSyncExternalStore(subscribe, () => youtubeCard && pref.phone);
+export const useYoutubeDock = (): boolean =>
+  useSyncExternalStore(subscribe, () => youtubeCard && pref.docked && !pref.minimized);
+export const useYoutubeDrawer = (): boolean =>
+  useSyncExternalStore(subscribe, () => youtubeCard && pref.phone && !pref.minimized);
 
 /** The sidebar's slot, handed over by a ref; the rail marks its slot as compact. */
 export function registerSlot(element: HTMLElement | null): void {

@@ -92,7 +92,7 @@ export function pause(): void {
   set({ playing: false });
 }
 
-/** Stop and forget the player: a stream's frame is removed, layered audio released. */
+/** Stop and forget the player: a stream's frame is removed, layered audio released. Native completion cannot reopen it. */
 export function stop(): void {
   ++playbackRequest;
   ducker.stop();
@@ -153,12 +153,4 @@ export function showAlbumCover(cover: boolean): void {
 /** The host has already stopped. A passive update cannot issue a new transport command. */
 export function finishAlbumSession(): void {
   if (state.albumSelected) set({ albumSelected: false });
-}
-
-/** Close immediately; native completion cannot reopen a dismissed player. */
-export async function closeAlbum(): Promise<void> {
-  dismissAlbum();
-  set({ albumSelected: false });
-  stop();
-  await releaseAlbumPlayback();
 }
