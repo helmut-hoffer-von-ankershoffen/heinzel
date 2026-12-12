@@ -38,11 +38,29 @@ export function connectHost(authority) {
   return host;
 }
 
-export function selectPublicAddress(addresses) {
+/** Every address of a destination, in the order to try them; one non-public answer refuses the whole destination. */
+export function publicAddresses(addresses) {
   const unique = [...new Set(addresses)];
   if (!unique.length || unique.length > 32 || !unique.every(publicAddress))
     throw new Error("Unsupported browser destination.");
-  return unique[0];
+  return unique;
+}
+
+export function selectPublicAddress(addresses) {
+  return publicAddresses(addresses)[0];
+}
+
+/** Addresses tried per tunnel before it fails, so a dead first address does not end a page. */
+export const MAX_ATTEMPTS = 3;
+/** Tunnels at once. Chromium holds up to 32 per proxy and more while it closes old ones, plus favicon and player guests. */
+export const MAX_TUNNELS = 256;
+
+/** The answers of both families: one family may fail (a resolver that drops AAAA) while the other still serves the page. */
+export function gatherAnswers(settled) {
+  const addresses = settled.flatMap((result) => (result.status === "fulfilled" ? result.value : []));
+  const failure = settled.find((result) => result.status === "rejected" && result.reason?.code !== "ENODATA" && result.reason?.code !== "ENOTFOUND");
+  if (!addresses.length && failure) throw failure.reason;
+  return addresses;
 }
 
 /** DNS and socket connection belong to the broker, never to Chromium's destination resolver. */
@@ -50,19 +68,32 @@ async function resolvePublic(host) {
   const resolver = new Resolver({ timeout: 2000, tries: 1 });
   const timer = setTimeout(() => resolver.cancel(), 3000);
   try {
-    const answers = await Promise.all([resolver.resolve4(host), resolver.resolve6(host)].map(async (query) => {
-      try { return await query; }
-      catch (error) {
-        if (error.code === "ENODATA" || error.code === "ENOTFOUND") return [];
-        throw error;
-      }
-    }));
-    return selectPublicAddress(answers.flat());
+    const settled = await Promise.allSettled([resolver.resolve4(host), resolver.resolve6(host)]);
+    return publicAddresses(gatherAnswers(settled));
   } finally { clearTimeout(timer); }
 }
 
+/** Connect to the first address that answers; each is tried as a numeric host, so no second name lookup can happen. */
+export async function dialFirst(addresses, dial, closed = () => false) {
+  let last = new Error("Unsupported browser destination.");
+  for (const address of addresses.slice(0, MAX_ATTEMPTS)) {
+    if (closed()) break;
+    try {
+      const socket = await new Promise((resolve, reject) => {
+        const upstream = dial({ host: address, port: 443, family: isIP(address) });
+        upstream.setTimeout(10000, () => upstream.destroy(new Error("timeout")));
+        upstream.once("connect", () => resolve(upstream));
+        upstream.once("error", reject);
+        upstream.once("close", () => reject(new Error("closed")));
+      });
+      return { socket, address };
+    } catch (error) { last = error; }
+  }
+  throw last;
+}
+
 /** Guest-only CONNECT broker. It never sees TLS plaintext or any product credentials. */
-export async function createGuestNetwork() {
+export async function createGuestNetwork({ resolve = resolvePublic, dial = connect } = {}) {
   const username = "guest", password = randomBytes(32).toString("hex");
   const credentials = Buffer.from(`${username}:${password}`).toString("base64");
   const authorization = Buffer.from(`Basic ${credentials}`);
@@ -70,7 +101,7 @@ export async function createGuestNetwork() {
   let closed = false;
   const server = createServer({ maxHeaderSize: 8192, headersTimeout: 5000, requestTimeout: 5000 },
     (_request, response) => { response.writeHead(403, { Connection: "close" }); response.end(); });
-  server.maxConnections = 32;
+  server.maxConnections = MAX_TUNNELS;
   server.maxHeadersCount = 16;
   server.on("connection", (socket) => {
     sockets.add(socket);
@@ -90,24 +121,21 @@ export async function createGuestNetwork() {
       const host = connectHost(request.url);
       if (head.length > 16384 || request.headers["transfer-encoding"] || request.headers["content-length"])
         throw new Error("Unsupported browser request.");
-      const address = await resolvePublic(host);
+      const addresses = await resolve(host);
       if (closed || client.destroyed) return;
       // Numeric host plus explicit family prevents a second name lookup or DNS-rebinding race.
-      upstream = connect({ host: address, port: 443, family: isIP(address) });
-      sockets.add(upstream);
-      upstream.setTimeout(10000, () => upstream.destroy());
+      const dialed = await dialFirst(addresses, (options) => { const socket = dial(options); sockets.add(socket); socket.once("close", () => sockets.delete(socket)); return socket; }, () => closed || client.destroyed);
+      upstream = dialed.socket;
+      if (closed || client.destroyed || upstream.remoteAddress !== dialed.address || !publicAddress(dialed.address)) {
+        upstream.destroy(); client.destroy(); return;
+      }
       upstream.on("error", () => { client.destroy(); upstream.destroy(); });
-      upstream.on("close", () => { sockets.delete(upstream); client.destroy(); });
+      upstream.on("close", () => client.destroy());
       client.on("close", () => upstream.destroy());
-      upstream.once("connect", () => {
-        if (closed || client.destroyed || upstream.remoteAddress !== address || !publicAddress(address)) {
-          upstream.destroy(); client.destroy(); return;
-        }
-        upstream.setTimeout(30000);
-        client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
-        if (head.length) upstream.write(head);
-        client.pipe(upstream); upstream.pipe(client);
-      });
+      upstream.setTimeout(30000);
+      client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+      if (head.length) upstream.write(head);
+      client.pipe(upstream); upstream.pipe(client);
     } catch { upstream?.destroy(); client.destroy(); }
   });
   await new Promise((resolve, reject) => {
