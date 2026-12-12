@@ -61,6 +61,17 @@ def test_a_module_change_runs_its_own_tests(monkeypatch):
     assert "tests/unit/modules/notify_service_test.py" in tests
 
 
+def test_a_changed_test_file_runs_the_tests_that_import_it(monkeypatch):
+    shared = "tests/unit/modules/user_chat_test.py"  # other tests take its fake_claude fixture
+    tests, _, _ = select(monkeypatch, [shared])
+    assert {shared, "tests/unit/modules/dummy_model_test.py", "tests/unit/modules/reply_stream_test.py"} <= set(tests)
+
+
+def test_a_changed_test_runs_the_rules_over_test_files(monkeypatch):
+    tests, _, _ = select(monkeypatch, ["tests/unit/modules/notify_service_test.py"])
+    assert {f"tests/unit/{name}_test.py" for name in ("deadline_lint", "real_system", "testing")} <= set(tests)
+
+
 def test_an_error_is_the_full_run(monkeypatch, tmp_path):
     output = tmp_path / "output"
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))

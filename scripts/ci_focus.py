@@ -33,7 +33,14 @@ MAX_FILES = 200
 MAX_REPORTED = 12
 ALL_LANES = ["cli", "supervised", "web-1", "web-2", "web-3", "web-4"]
 # Repository-wide rules: they read the tree, not an import of the changed file, so the graph cannot find them.
-GUARDS = ("tests/unit/standards_test.py", "tests/unit/repository_test.py", "tests/unit/contexts_test.py")
+GUARDS = (
+    "tests/unit/standards_test.py",
+    "tests/unit/repository_test.py",
+    "tests/unit/contexts_test.py",
+    "tests/unit/deadline_lint_test.py",  # these three judge the test files themselves
+    "tests/unit/real_system_test.py",
+    "tests/unit/testing_test.py",
+)
 TREE_SCAN = re.compile(r"\.r?glob\(")
 SOURCE_DIRS = re.compile(r"[\"'](?:src|web|apple|desktop|heinzel)[\"'/]")
 MODULE = re.compile(r"src/heinzel/modules/[^/]+/([^/]+)/")
@@ -98,8 +105,13 @@ def selection(root: Path, base: str) -> tuple[list[str], list[str], str]:
         raise LookupError(msg)
     tests = {t for t in result["pytest"] if t != "ALL"} | extra_tests(graph.files, root, changed)
     lanes = set(result["e2e_lanes"])
+    # A test or helper is also imported by other tests: run every test file that reaches a changed file.
     for test in graph.dependents({p for p in changed if p in graph.files}):
-        if test.startswith("tests/e2e/") and test.endswith("_test.py") and (lane := repo.lane_of(test)):
+        if not test.startswith("tests/") or not test.endswith("_test.py"):
+            continue
+        if not test.startswith("tests/e2e/"):
+            tests.add(test)
+        elif lane := repo.lane_of(test):
             lanes.add(lane)
     missing = [t for t in tests if not (root / t).exists()]
     if missing:
