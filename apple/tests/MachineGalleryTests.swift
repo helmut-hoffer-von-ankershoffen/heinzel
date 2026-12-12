@@ -37,9 +37,9 @@ import WebKit
         let alone = MachineGallery.workspaces(shown: local, recent: [], thisMac: ThisMacIdentity(), thisMacName: "Desk",
                                               localSession: local)
         check(alone.count == 1 && alone[0].current, "one Mac and no iCloud lists only itself")
-        let added = MachineGallery.workspaces(shown: local, recent: [row("shared", .pasted)], thisMac: ThisMacIdentity(),
+        let manual = MachineGallery.workspaces(shown: local, recent: [row("shared", .pasted)], thisMac: ThisMacIdentity(),
                                               thisMacName: "Desk", localSession: local)
-        check(added.map(\.local) == [true, false], "without iCloud, this Mac and the added workspaces")
+        check(manual.map(\.local) == [true, false], "without iCloud, this Mac and the added workspaces")
         check(!own.map { $0.page.description }.joined().contains("https"), "no address or token reaches the page")
 
         let ok = await MachineGallery.read(local, kind: "status")
