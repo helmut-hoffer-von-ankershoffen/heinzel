@@ -5950,6 +5950,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/connector/store-secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep a secret you copied from the vendor in your keychain; it is never shown again.
+         * @description Keep a secret you copied from the vendor in your keychain; it is never shown again.
+         */
+        post: operations["system_connector_store_secret"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/connector/test": {
         parameters: {
             query?: never;
@@ -27285,6 +27305,36 @@ export interface components {
             url: string;
         };
         /**
+         * SignInSecret
+         * @description A secret the person copies from the vendor into Heinzel, because no sign-in can fetch it (ADR 0136).
+         *
+         *     It names one of the connector's own declared credentials. The value goes from the app's password field to the
+         *     credential store and is never read back.
+         */
+        SignInSecret: {
+            /**
+             * Hint
+             * @description Where to find it at the vendor, in a sentence; empty if obvious.
+             * @default
+             */
+            hint: string;
+            /**
+             * Name
+             * @description The declared credential it is stored as, e.g. `app-token`.
+             */
+            name: string;
+            /**
+             * Stored
+             * @description Whether a value is already kept.
+             */
+            stored: boolean;
+            /**
+             * Title
+             * @description A short label for people, e.g. `Token for button clicks`.
+             */
+            title: string;
+        };
+        /**
          * SignInStatus
          * @description Who a connector's tool is signed in as and what it was granted, from the evidence its provider has.
          */
@@ -27330,6 +27380,11 @@ export interface components {
              * @default
              */
             problem: string;
+            /**
+             * Secrets
+             * @description Secrets the person can paste in; empty if there is none.
+             */
+            secrets?: components["schemas"]["SignInSecret"][];
             /**
              * Signed In
              * @description Whether there is a sign-in; none when only the vendor could say.
@@ -35367,6 +35422,25 @@ export interface components {
              */
             flow: string;
         };
+        /** system_connector_store_secret_Input */
+        system_connector_store_secret_Input: {
+            /**
+             * Name
+             * @description The connector, as `hz system connector list` names it, e.g. `github`.
+             */
+            name: string;
+            /**
+             * Secret
+             * @description The secret, by the name `access` lists it under.
+             */
+            secret: string;
+            /**
+             * Value
+             * Format: password
+             * @description The value, as the vendor shows it.
+             */
+            value: string;
+        };
         /** system_notify_push_register_Input */
         system_notify_push_register_Input: {
             /**
@@ -36076,6 +36150,7 @@ export type SchemaShareSegment = components['schemas']['ShareSegment'];
 export type SchemaShares = components['schemas']['Shares'];
 export type SchemaSignInFlow = components['schemas']['SignInFlow'];
 export type SchemaSignInProgress = components['schemas']['SignInProgress'];
+export type SchemaSignInSecret = components['schemas']['SignInSecret'];
 export type SchemaSignInStatus = components['schemas']['SignInStatus'];
 export type SchemaSiteImport = components['schemas']['SiteImport'];
 export type SchemaSkill = components['schemas']['Skill'];
@@ -36360,6 +36435,7 @@ export type SchemaSystemConnectorCancelInput = components['schemas']['system_con
 export type SchemaSystemConnectorConnectInput = components['schemas']['system_connector_connect_Input'];
 export type SchemaSystemConnectorDisconnectInput = components['schemas']['system_connector_disconnect_Input'];
 export type SchemaSystemConnectorOpenInput = components['schemas']['system_connector_open_Input'];
+export type SchemaSystemConnectorStoreSecretInput = components['schemas']['system_connector_store_secret_Input'];
 export type SchemaSystemNotifyPushRegisterInput = components['schemas']['system_notify_push_register_Input'];
 export type SchemaSystemRunnerChatProposeReleaseDraftShareInput = components['schemas']['system_runner_chat_propose_release_draft_share_Input'];
 export type SchemaSystemStatePushInput = components['schemas']['system_state_push_Input'];
@@ -45467,6 +45543,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SignInFlow"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    system_connector_store_secret: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["system_connector_store_secret_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["heinzel__modules__system__connector___models__Access"];
                 };
             };
             /** @description Validation Error */

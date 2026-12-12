@@ -768,6 +768,7 @@ __all__ = [
     "SignInOutcome",
     "SignInProgress",
     "SignInProvider",
+    "SignInSecret",
     "SignInStatus",
     "Signal",
     "SignalLet",

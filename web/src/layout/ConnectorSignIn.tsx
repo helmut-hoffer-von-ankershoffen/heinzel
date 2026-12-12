@@ -2,7 +2,7 @@ import { useIsMutating, useMutation, useMutationState, useQueryClient } from "@t
 import { ExternalLink } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { askAfresh } from "@/api/afresh";
-import { api, authorityMiddleware, unwrap } from "@/api/client";
+import { api, authorityMiddleware, type SchemaSignInSecret, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import { signInFlowMissing, useConnectorAccess, useSignInFlow } from "@/api/queries";
 import { authorityEpoch, subscribeAuthority } from "@/api/token";
@@ -230,6 +230,9 @@ function SignIn({ name, title, brief = false, epoch }: Props & Readonly<{ epoch:
               )}
             </div>
           )}
+          {status?.secrets?.map((secret) => (
+            <SignInSecretField key={secret.name} connector={name} secret={secret} epoch={epoch} />
+          ))}
           {lacking.length > 0 && (
             <div className="space-y-2">
               <p className="font-medium">{t("signIn.missingTitle", { title })}</p>
@@ -371,5 +374,62 @@ function SignIn({ name, title, brief = false, epoch }: Props & Readonly<{ epoch:
         </>
       )}
     </div>
+  );
+}
+
+/** A secret copied from the vendor's page: sent once to the credential store, never read back. */
+function SignInSecretField({
+  connector,
+  secret,
+  epoch,
+}: Readonly<{ connector: string; secret: SchemaSignInSecret; epoch: number }>) {
+  const client = useQueryClient();
+  const [value, setValue] = useState("");
+  // Not a query mutation: its cache would keep the typed value.
+  const [state, setState] = useState<"idle" | "saving" | "failed">("idle");
+  const save = async () => {
+    setState("saving");
+    try {
+      await unwrap(
+        api.POST("/system/connector/store-secret", {
+          body: { name: connector, secret: secret.name, value },
+          middleware: authorityMiddleware(epoch),
+        }),
+      );
+      setValue("");
+      setState("idle");
+      void client.invalidateQueries({ queryKey: keys.system.connector.accesses });
+    } catch {
+      setState("failed");
+    }
+  };
+  return (
+    <form
+      className="space-y-1"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (value.trim()) void save();
+      }}
+    >
+      <label className="flex flex-col gap-1">
+        <span className="font-medium">{secret.title}</span>
+        {secret.hint && <span className="text-muted-foreground">{secret.hint}</span>}
+        <input
+          type="password"
+          autoComplete="off"
+          spellCheck={false}
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          className="min-h-11 rounded-md border border-border bg-background px-2 font-mono text-ui-sm"
+        />
+      </label>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="submit" variant="outline" className="min-h-11" disabled={!value.trim() || state === "saving"}>
+          {t("signIn.secretSave")}
+        </Button>
+        {secret.stored && <span className="text-muted-foreground">{t("signIn.secretStored")}</span>}
+        {state === "failed" && <span role="alert">{t("signIn.secretFailed")}</span>}
+      </div>
+    </form>
   );
 }

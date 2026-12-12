@@ -107,3 +107,13 @@ can't send (Host, Origin and `Sec-Fetch-Site`). A press only ever opens the vend
 provider; `web/src/layout/ConnectorSignIn.test.tsx` and `web/e2e/sign-in.mjs` for the button. The Google plugin's
 sign-in is tested against a fake `gws` that prints a consent page and succeeds. Still to come: Slack and Atlassian
 sign-ins.
+
+## Amendment 2026-12-12: a secret no sign-in can fetch
+
+Some vendors issue a secret only on their own settings page (Slack's app-level token and Client Secret). Sending the
+person to a terminal for it breaks the flow, so a `SignInStatus` may list `secrets`: the name of a credential, a
+title, a hint and whether one is stored. The web app shows a password field for each and posts the value once to
+`system.connector.store-secret`, which writes it to the credential store (ADR 0030) and never returns it. The
+operation is private and web-only, like `ai access set-key`, and writes only a name the sign-in asks for that the
+sign-in's own distribution declares, so it is not a general way to write credentials from a page. This amends the
+first decision driver: for these values hz receives the secret from the person, stores it and never logs or shows it.

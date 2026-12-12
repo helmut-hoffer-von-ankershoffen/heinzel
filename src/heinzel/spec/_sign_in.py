@@ -111,6 +111,24 @@ class GrantStatus(BaseModel):
     needed: bool = Field(description="Whether what the person uses now needs it, e.g. a bound capability's reads.")
 
 
+class SignInSecret(BaseModel):
+    """A secret the person copies from the vendor into Heinzel, because no sign-in can fetch it (ADR 0136).
+
+    It names one of the connector's own declared credentials. The value goes from the app's password field to the
+    credential store and is never read back.
+    """
+
+    name: str = Field(description="The declared credential it is stored as, e.g. `app-token`.")
+    title: str = Field(description="A short label for people, e.g. `Token for button clicks`.")
+    hint: str = Field(default="", description="Where to find it at the vendor, in a sentence; empty if obvious.")
+    stored: bool = Field(description="Whether a value is already kept.")
+
+    @field_validator("title", "hint")
+    @classmethod
+    def _words(cls, value: str) -> str:
+        return _plain(value)
+
+
 class SignInStatus(BaseModel):
     """Who a connector's tool is signed in as and what it was granted, from the evidence its provider has."""
 
@@ -134,6 +152,9 @@ class SignInStatus(BaseModel):
     )
     configure_url: str = Field(
         default="", description="The vendor's https page where `configure` is done; empty if there is none."
+    )
+    secrets: list[SignInSecret] = Field(
+        default_factory=list[SignInSecret], description="Secrets the person can paste in; empty if there is none."
     )
 
     @field_validator("account", "install", "problem")
