@@ -2,6 +2,7 @@ import { siblingStack } from "./sibling-stack.js";
 import { fileURLToPath } from "node:url";
 import { applyChromeIdentity, BRANDS_PRELOAD, chromeBrandsArgument } from "./chrome-identity.js";
 import { randomBytes } from "node:crypto";
+import { createDownloads } from "./browser-downloads.js";
 import { createGuestNetwork } from "./mini-browser-network.js";
 import { builtInBrowserLink, classifyUiLink, createUserActivation, grantOnNativeInput } from "./ui-navigation.js";
 import { browserBounds, browserOwner, browserUrl, hasExactKeys, nativeSurfaceDiagnostics } from "./mini-browser-policy.js";
@@ -37,6 +38,7 @@ const FIELDS = { navigate: ["action", "url"], layout: ["action", "bounds"], hide
   state: ["action"], diagnostics: ["action"], back: ["action"], forward: ["action"], reload: ["action"], external: ["action"], clear: ["action"],
   tabs: ["action"], "new-tab": ["action"], "select-tab": ["action", "tab"], "close-tab": ["action", "tab"],
   "link-external": ["action"], "link-dismiss": ["action"],
+  "download-cancel": ["action", "download"], "download-show": ["action", "download"], "download-dismiss": ["action", "download"],
   "take-over": ["action", "tab"], "hand-back": ["action", "tab"], "stop-agent": ["action", "tab"],
   // An answer names the card the person read (`commit`): it never reaches another card on the same tab.
   "commit-approve": ["action", "tab", "commit"], "commit-refuse": ["action", "tab", "commit"] };
@@ -170,7 +172,7 @@ export function deviceDialog({ host, devices }) {
 export function createMiniBrowser({ windows, fromWebContents, connection, createSession, createView,
   createNetwork = createGuestNetwork, chooseDevice = async () => null, openExternal = async () => false,
   faviconImage = smallPng, faviconTimeout = FAVICON_TIMEOUT_MS, now = () => Date.now(), platform = process.platform,
-  externalBrowser = async () => null }) {
+  externalBrowser = async () => null, downloadsDirectory = () => null, revealFile = () => {} }) {
   // A website session fetches nothing on its own (ADR 0140). Chromium's own spell checker downloads its dictionaries
   // from a server; the macOS one is the system's and downloads nothing. So websites get spell check on macOS only.
   const spellcheck = platform === "darwin";
@@ -254,6 +256,13 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
   const everyGuest = () => [...surfaces].flatMap(([window, surface]) =>
     [...surface.tabs.values()].map((guest) => [window, guest, surface]));
   const tabCount = () => everyGuest().length;
+  // The window whose panel shows a download: the page's own tab, else (the media player) any window with a panel.
+  const downloads = createDownloads({
+    directory: () => downloadsDirectory() ?? (() => { throw new Error("No downloads folder."); })(),
+    reveal: (file) => revealFile(file),
+    ownerOf: (contents) => everyGuest().find(([, guest]) => guest.view.webContents === contents)?.[0] ?? surfaces.keys().next().value ?? null,
+    changed: (window) => { const surface = surfaces.get(window); if (surface) surface.revision += 1; },
+  });
   const loadGuest = (window, guest, url) => {
     const surface = surfaces.get(window);
     if (!surface || surface.tabs.get(guest.id) !== guest) return;
@@ -340,7 +349,8 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
     partition.on("select-hid-device", chooser("hid", ([details]) => ({ list: details?.deviceList, frame: details?.frame })));
     partition.on("select-usb-device", chooser("usb", ([details]) => ({ list: details?.deviceList, frame: details?.frame })));
     partition.on("select-serial-port", chooser("serial", ([portList, contents]) => ({ list: portList, contents }), ""));
-    partition.on("will-download", (event) => event.preventDefault());
+    // A download is saved to the person's Downloads folder and shown as a row in the panel; nothing is ever opened.
+    partition.on("will-download", downloads.onDownload);
     partition.webRequest.onBeforeRequest((details, callback) => {
       try { browserUrl(details.url, connection()?.origin); callback({ cancel: false }); }
       catch { callback({ cancel: true }); }
@@ -430,6 +440,7 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
     const surface = surfaces.get(window);
     if (!surface) return;
     surfaces.delete(window);
+    downloads.cancelAll(window);
     surface.detach();
     // The window may be destroyed already (it closes before the app quits): each tab is still let go, and one that
     // cannot be does not keep the others or the network open.
@@ -650,7 +661,7 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
     const tabs = [...(surface?.tabs.values() ?? [])].map((guest) => tabInfo(guest, guest.id === surface.selected));
     const guest = target ?? surface?.tabs.get(surface.selected);
     const link = surface?.link ?? null;
-    if (!guest) return { status: "empty", url: "", canGoBack: false, canGoForward: false, notice: null, tabs, selected: null, link, revision: surface?.revision ?? 0, ...named };
+    if (!guest) return { status: "empty", url: "", canGoBack: false, canGoForward: false, notice: null, tabs, selected: null, link, downloads: downloads.list(window), revision: surface?.revision ?? 0, ...named };
     return {
       ...named,
       revision: surface?.revision ?? 0,
@@ -662,6 +673,7 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
       tabs,
       selected: surface?.selected ?? null,
       link,
+      downloads: downloads.list(window),
     };
   };
   /** A new guest for this window, or the one already opening when a first page is asked twice. */
@@ -837,6 +849,9 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
         const selected = surface?.tabs.get(surface.selected);
         return nativeSurfaceDiagnostics(window, selected, { browser: true, shown: surface?.shown });
       }
+      if (action === "download-cancel") { downloads.cancel(window, request.download); return state(window); }
+      if (action === "download-show") { downloads.show(window, request.download); return state(window); }
+      if (action === "download-dismiss") { downloads.dismiss(window, request.download); return state(window); }
       if (action === "link-dismiss") { if (surface) surface.link = null; return state(window); }
       if (action === "link-external") {
         const link = surface?.link;

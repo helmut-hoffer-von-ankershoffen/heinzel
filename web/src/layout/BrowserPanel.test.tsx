@@ -901,3 +901,25 @@ it("shows the page's icon beside the address, and none while another address is 
   fireEvent.change(address, { target: { value: "other.example.com" } });
   expect(beside()).toBeNull();
 });
+
+it("downloads show as rows: progress with Cancel, done with Show in Finder, failed with its reason", async () => {
+  const downloads = [
+    { id: "d1", name: "big.zip", state: "progressing", received: 1024, total: 2048 },
+    { id: "d2", name: "paper.pdf", state: "completed", received: 10, total: 10 },
+    { id: "d3", name: "tool.pkg", state: "completed", received: 10, total: 10, risky: true },
+    { id: "d4", name: "lost.bin", state: "failed", reason: "interrupted", received: 0, total: 0 },
+  ];
+  const browser = vi.fn(async () => ({ status: "empty", tabs: [], selected: null, downloads }));
+  Object.defineProperty(window, "heinzelDesktop", { value: { browser }, configurable: true });
+  render(<BrowserPanel active onClose={vi.fn()} />);
+  expect(await screen.findByText("big.zip")).toBeVisible();
+  expect(screen.getByText("1 KB of 2 KB")).toBeVisible();
+  expect(screen.getByText(/connection was interrupted/)).toBeVisible();
+  expect(screen.getByText(/never opens it/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(browser).toHaveBeenCalledWith({ action: "download-cancel", download: "d1" }));
+  fireEvent.click(screen.getAllByRole("button", { name: "Show in Finder" })[0] as HTMLElement);
+  await waitFor(() => expect(browser).toHaveBeenCalledWith({ action: "download-show", download: "d2" }));
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss lost.bin" }));
+  await waitFor(() => expect(browser).toHaveBeenCalledWith({ action: "download-dismiss", download: "d4" }));
+});

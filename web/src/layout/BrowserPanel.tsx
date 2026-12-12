@@ -50,11 +50,38 @@ type BrowserState = {
   canGoBack?: boolean;
   canGoForward?: boolean;
   notice?: "passkey" | "no-device" | "clear-failed" | null;
+  /** Files the pages of this window saved to Downloads, newest last. */
+  downloads?: BrowserDownload[];
   /** A link the desktop could not open in a tab: refused (not public HTTPS) or no free tab. */
   link?: { url: string; reason: "refused" | "limit"; external?: boolean } | null;
   /** The system's default browser, which "Open in …" hands the page to; absent where the desktop cannot tell. */
   externalBrowser?: { name?: string | null; icon?: string | null } | null;
 };
+/** One download of the built-in browser, as the desktop reports it (never a path or an address). */
+type BrowserDownload = {
+  id: string;
+  name: string;
+  state: "progressing" | "completed" | "failed" | "cancelled";
+  reason?: "interrupted" | "folder" | null;
+  received: number;
+  total: number;
+  /** A program, script or installer: saved with a warning, never opened. */
+  risky?: boolean;
+};
+const DOWNLOAD_REASONS = { interrupted: "browser.downloadInterrupted", folder: "browser.downloadFolder" } as const;
+function downloadSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+function downloadStatus(row: BrowserDownload): string {
+  if (row.state === "completed") return t("browser.downloadDone");
+  if (row.state === "cancelled") return t("browser.downloadCancelled");
+  if (row.state === "failed") return t(DOWNLOAD_REASONS[row.reason ?? "interrupted"] ?? DOWNLOAD_REASONS.interrupted);
+  return row.total > 0
+    ? t("browser.downloadProgress", { done: downloadSize(row.received), total: downloadSize(row.total) })
+    : downloadSize(row.received);
+}
 const NOTICES = {
   passkey: "browser.passkeyNote",
   "no-device": "browser.noDeviceNote",
@@ -706,6 +733,57 @@ export function BrowserPanel({
                 {t("browser.linkDismiss")}
               </Button>
             </div>
+          )}
+          {(state.downloads ?? []).length > 0 && (
+            <ul aria-label={t("browser.downloads")} className="m-0 shrink-0 list-none p-0">
+              {(state.downloads ?? []).map((row) => (
+                <li
+                  key={row.id}
+                  data-download={row.state}
+                  className="flex shrink-0 flex-wrap items-center gap-2 border-t-[0.5px] border-foreground/20 px-3 py-1.5 text-xs"
+                >
+                  <span className="min-w-0 flex-1 break-words">
+                    <span className="font-medium">{row.name}</span>
+                    {" - "}
+                    <span role={row.state === "failed" ? "alert" : undefined}>{downloadStatus(row)}</span>
+                    {row.risky && row.state === "completed" && (
+                      <span className="block text-muted-foreground">{t("browser.downloadRisky")}</span>
+                    )}
+                  </span>
+                  {row.state === "progressing" && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => void request({ action: "download-cancel", download: row.id })}
+                    >
+                      {t("browser.downloadCancel")}
+                    </Button>
+                  )}
+                  {row.state === "completed" && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => void request({ action: "download-show", download: row.id })}
+                    >
+                      {t("browser.downloadShow")}
+                    </Button>
+                  )}
+                  {row.state !== "progressing" && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      aria-label={t("browser.downloadDismiss", { name: row.name })}
+                      onClick={() => void request({ action: "download-dismiss", download: row.id })}
+                    >
+                      {t("browser.linkDismiss")}
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ul>
           )}
           {state.notice && (
             <p role="alert" className="shrink-0 border-t-[0.5px] border-foreground/20 px-3 py-1.5 text-xs">
