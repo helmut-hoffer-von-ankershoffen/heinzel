@@ -5,6 +5,7 @@ import * as ReactDOM from "react-dom";
 import * as router from "react-router";
 import { useLocation } from "react-router";
 import { api, unwrap } from "@/api/client";
+import { readDeadline, timedOut } from "@/api/deadline";
 import { token } from "@/api/token";
 import { type Effect, useEffectRunner } from "@/components/Contributions";
 import { PaneAction, PaneActions, PaneTitle } from "@/components/PaneActions";
@@ -18,6 +19,7 @@ import { NotFound } from "@/pages/Profile";
 export type ViewEntry = {
   id: string;
   title: string;
+  icon_src?: string | null;
   fallback: string;
   slot: "page" | "panel" | "sidebar" | "settings" | "background";
   order: number;
@@ -115,10 +117,14 @@ export function loadView(entry: ViewEntry): Promise<React.ComponentType<ViewProp
     return Promise.reject(new Error("View bundle must be an installed local asset"));
   const cached = factories.get(url.href);
   if (cached) return cached;
-  const loaded = import(/* @vite-ignore */ url.href).then((module: { default?: ViewFactory }) => {
+  const deadline = readDeadline();
+  const late = new Promise<never>((_, reject) => deadline.addEventListener("abort", () => reject(deadline.reason)));
+  const loaded = Promise.race([import(/* @vite-ignore */ url.href), late]).then((module: { default?: ViewFactory }) => {
     return viewComponent(module.default);
   });
   factories.set(url.href, loaded);
+  // A bundle that did not arrive is asked again the next time.
+  loaded.catch((error) => timedOut(error) && factories.delete(url.href));
   return loaded;
 }
 
@@ -168,12 +174,13 @@ export function InstalledView({
   const data = useQuery({
     queryKey: ["view-data", entry.id, entry.source?.path],
     enabled: Boolean(visible && entry.source && !entry.problem),
-    queryFn: async (): Promise<unknown> => {
+    queryFn: async ({ signal }): Promise<unknown> => {
       if (entry.source?.method !== "GET") throw new Error("A view source must be read-only");
       // The server builds the source call from its owning module; factories receive values, never bearer tokens.
       const url = new URL(`/api${entry.source.path}`, window.location.origin);
       for (const [name, value] of Object.entries(entry.source.query)) url.searchParams.set(name, String(value));
-      const response = await fetch(new Request(url, { headers: { Authorization: `Bearer ${token() ?? ""}` } }));
+      const headers = { Authorization: `Bearer ${token() ?? ""}` };
+      const response = await fetch(new Request(url, { headers, signal: readDeadline(signal) }));
       if (!response.ok) throw new Error("View source is unavailable");
       return response.json();
     },

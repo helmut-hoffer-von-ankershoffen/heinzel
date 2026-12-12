@@ -248,6 +248,7 @@ function Body({ report, query, setQuery, searchRef, section, onSection }: BodyPr
   const header = (
     <ModuleHeader
       title={page.title}
+      mark={page.mark}
       plugin={page.plugin}
       provider={page.provider}
       version={info.data?.version}

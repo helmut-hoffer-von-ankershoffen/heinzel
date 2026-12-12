@@ -1,6 +1,7 @@
 // The sound's data (ADR 0058): `hz system sound list` and `use`, and the signals layers and muting follow.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type SchemaSoundList, type SchemaSoundscapeView, unwrap } from "@/api/client";
+import { readDeadline } from "@/api/deadline";
 import { useSetSetting } from "@/api/queries";
 import { token } from "@/api/token";
 import type { Signals } from "./machine";
@@ -172,7 +173,7 @@ export function useMeeting(enabled: boolean): boolean | null {
     queryKey: ["org", "agenda"],
     queryFn: async ({ signal }): Promise<Agenda | null> => {
       const request = new Request(new URL("/api/org/agenda", window.location.origin), {
-        signal,
+        signal: readDeadline(signal),
         cache: "no-store",
         headers: { Authorization: `Bearer ${token() ?? ""}` },
       });

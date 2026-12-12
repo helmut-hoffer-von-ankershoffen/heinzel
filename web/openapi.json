@@ -525,6 +525,7 @@
               "party-popper",
               "play",
               "rocket",
+              "ship-wheel",
               "star",
               "sun",
               "terminal",
@@ -536,6 +537,18 @@
             ],
             "title": "Icon",
             "type": "string"
+          },
+          "icon_src": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The plugin's own icon, drawn instead of `icon`.",
+            "title": "Icon Src"
           },
           "id": {
             "description": "`<module>:<name>`, what `--item` takes, e.g. `clock:primary-zone`.",
@@ -3270,6 +3283,7 @@
                   "party-popper",
                   "play",
                   "rocket",
+                  "ship-wheel",
                   "star",
                   "sun",
                   "terminal",
@@ -7035,6 +7049,7 @@
                   "party-popper",
                   "play",
                   "rocket",
+                  "ship-wheel",
                   "star",
                   "sun",
                   "terminal",
@@ -9071,6 +9086,7 @@
                   "party-popper",
                   "play",
                   "rocket",
+                  "ship-wheel",
                   "star",
                   "sun",
                   "terminal",
@@ -9239,6 +9255,7 @@
                   "party-popper",
                   "play",
                   "rocket",
+                  "ship-wheel",
                   "star",
                   "sun",
                   "terminal",
@@ -12569,6 +12586,7 @@
               "party-popper",
               "play",
               "rocket",
+              "ship-wheel",
               "star",
               "sun",
               "terminal",
@@ -12580,6 +12598,18 @@
             ],
             "title": "Icon",
             "type": "string"
+          },
+          "icon_src": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The plugin's own icon, drawn instead of `icon`.",
+            "title": "Icon Src"
           },
           "id": {
             "description": "Stable `<qualified-module>:<name>` identity; legacy Settings use reserved `:@settings`.",
@@ -21311,6 +21341,7 @@
                   "party-popper",
                   "play",
                   "rocket",
+                  "ship-wheel",
                   "star",
                   "sun",
                   "terminal",
@@ -21328,6 +21359,18 @@
             ],
             "description": "An icon before the text.",
             "title": "Icon"
+          },
+          "icon_src": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set by the host only: where the app loads `plugin_icon` from; none when the file can't be used.",
+            "title": "Icon Src"
           },
           "live": {
             "anyOf": [
@@ -21367,6 +21410,20 @@
             "maxItems": 8,
             "title": "Meters",
             "type": "array"
+          },
+          "plugin_icon": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "pattern": "^[a-z][a-z0-9-]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An icon of the plugin's own, `<package>/icons/<name>.svg`, drawn instead of `icon` wherever the app can show it.",
+            "title": "Plugin Icon"
           },
           "presentation": {
             "default": "icon",
@@ -24680,6 +24737,18 @@
             "title": "Fallback",
             "type": "string"
           },
+          "icon_src": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The plugin's own icon for the view's tab.",
+            "title": "Icon Src"
+          },
           "id": {
             "description": "Stable qualified module and view name.",
             "title": "Id",
@@ -25063,6 +25132,7 @@
                   "party-popper",
                   "play",
                   "rocket",
+                  "ship-wheel",
                   "star",
                   "sun",
                   "terminal",

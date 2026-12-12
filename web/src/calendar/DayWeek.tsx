@@ -15,6 +15,7 @@ import {
   Video,
 } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
+import { readDeadline } from "@/api/deadline";
 import { keys } from "@/api/keys";
 import { token } from "@/api/token";
 import { PaneAction } from "@/components/PaneActions";
@@ -72,7 +73,7 @@ export function useWeek(offset: number, enabled = true) {
       url.searchParams.set("offset", String(offset));
       const response = await fetch(
         new Request(url, {
-          signal,
+          signal: readDeadline(signal),
           cache: "no-store",
           headers: { Authorization: `Bearer ${token() ?? ""}` },
         }),

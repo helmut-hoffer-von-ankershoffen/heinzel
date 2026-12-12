@@ -97,6 +97,52 @@ the operations of the installed version, so a later version that marks another o
 Use the [screenshot playbook](SCREENSHOT_PLAYBOOK.md) to plan real UI and CLI scenes with fictional data, review
 privacy and legibility, and verify the rendered gallery before publication.
 
+## Ship your own icon
+
+Icons are a closed list (`Icon`), and your plugin may add its own artwork to it. Put an SVG file in your import
+package and name it, without `.svg`, as `plugin_icon`:
+
+```text
+src/heinzel_example/
+  __init__.py
+  icons/media.svg
+```
+
+```python
+module.nav(title="Media", icon="video", plugin_icon="media", sidebar=Navigate(path="/?panel=example:library"))
+
+
+@module.status(source="now")
+def now_playing(result: Now) -> StatusItem:
+    return StatusItem(text=result.title, icon="video", plugin_icon="media")
+```
+
+| Where `plugin_icon` goes | Where the app draws it |
+| --- | --- |
+| `StatusItem(...)` | the footer and the sidebar status items |
+| `module.nav(...)` | the sidebar entry, its Settings entry and the title of its Settings page |
+| `module.action(...)` | the header button |
+| `module.view(...)` | the view's workspace tab |
+
+`icon` stays what it was and stays required where it was: it is what shows when your file can't, and what a client
+that draws only the closed list shows. A plugin that uses `plugin_icon` needs the Heinzelmännchen release that added
+it, so require at least that version of `heinzel`.
+
+The file must be a plain, self-contained SVG image:
+
+- UTF-8, at most 64 KB, the root element `<svg>` with a `viewBox`, drawn square; it is shown at 14 to 20 pixels.
+- The name is lowercase and dashed, e.g. `media` or `hard-felt`, and neither the file nor `icons/` is a symbolic link.
+- No `<script>`, `<foreignObject>`, event handlers, DOCTYPE, entities or stylesheet imports.
+- No reference out of the file: `href` and `url(...)` may name only `#id` in the same file, so no web address, no other
+  file and no `data:` URI. Embed shapes, not bitmaps or fonts.
+
+It is drawn as an image and never becomes part of the page, so its colours stay as written. It can't see the app's
+theme: `currentColor` is black there. Give it its own colours that read on light and dark backgrounds, for instance a
+filled tile. For a one-colour glyph that follows the theme, use a name from `Icon` instead.
+
+`hz system doctor` names every file in `icons/` that fails these rules, and every `plugin_icon` without a file. All
+submodules of a plugin share the top package's `icons/`.
+
 ## Add dependencies
 
 Add ordinary libraries and shared contract packages to `project.dependencies` in this plugin's `pyproject.toml`.

@@ -1,7 +1,7 @@
 // One bar at the bottom of Settings for every change that waits for a restart, on any settings page: one sentence
 // naming them, Restart now (one batch write, then one restart) and Discard.
 import { useEffect, useState } from "react";
-import { useConfig, useSetSettings } from "@/api/queries";
+import { useConfig, usePluginsPending, useSetSettings } from "@/api/queries";
 import { RestartAndApply } from "@/features/runtime/lifecycle/RestartAndApply";
 import { t } from "@/i18n";
 import { batchOf, type PendingSetting, pendingSettings, usePendingSettings } from "./pendingSettings";
@@ -9,8 +9,13 @@ import { batchOf, type PendingSetting, pendingSettings, usePendingSettings } fro
 const names = new Intl.ListFormat("en");
 
 /** "Log level changed.", "Drafts and Failed runs changed.": what waits for the restart, by name. */
-export const pendingSentence = (changes: PendingSetting[]) =>
-  t("settings.pending.changed", { names: names.format(changes.map((change) => change.title)) });
+export const pendingSentence = (changes: PendingSetting[], plugins = false) =>
+  t("settings.pending.changed", {
+    names: names.format([
+      ...changes.map((change) => change.title),
+      ...(plugins ? [t("settings.pending.plugins")] : []),
+    ]),
+  });
 
 type Props = {
   /** Each new number restarts at once (Restart now when closing). */
@@ -18,13 +23,21 @@ type Props = {
   onApplied?: () => void;
   /** The close question is up: it asks about the same changes, so the bar stands aside. */
   hidden?: boolean;
+  /** Loads the page again after a restart that also loaded changed plugins. */
+  reload?: () => void;
 };
 
-export function SettingsRestartBar({ start, onApplied, hidden = false }: Props) {
+export function SettingsRestartBar({
+  start,
+  onApplied,
+  hidden = false,
+  reload = () => window.location.reload(),
+}: Props) {
   const { changes, saving, saved } = usePendingSettings();
   const config = useConfig();
   const write = useSetSettings();
   const [done, setDone] = useState(false);
+  const plugins = (usePluginsPending().data?.changes.length ?? 0) > 0;
   // Pages that are not open still have pending changes: the dialog watches every server value for them.
   useEffect(() => {
     for (const setting of config.data?.settings ?? []) {
@@ -38,7 +51,7 @@ export function SettingsRestartBar({ start, onApplied, hidden = false }: Props) 
   }, [changes.length]);
   const save = () => pendingSettings.save((all) => write.mutateAsync(batchOf(all)));
   const count = changes.length;
-  const sentence = count > 0 ? `${pendingSentence(changes)} ${t("settings.pending.restartToApply")}` : "";
+  const sentence = count > 0 ? `${pendingSentence(changes, plugins)} ${t("settings.pending.restartToApply")}` : "";
   const applied = count === 0 && done;
   return (
     <>
@@ -79,6 +92,8 @@ export function SettingsRestartBar({ start, onApplied, hidden = false }: Props) 
                   pendingSettings.applied();
                   setDone(true);
                   onApplied?.();
+                  // New plugins bring their own views: only a fresh page has them.
+                  if (plugins) reload();
                 }}
                 cancel={{
                   label: t("settings.pending.discard"),

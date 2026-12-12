@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SchemaSoundList, SchemaSoundscapeView } from "@/api/client";
@@ -6,9 +6,9 @@ import { clampToWindow, placePopover } from "@/lib/placement";
 import { shell } from "@/test/fixtures";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
-import { nearSlot, resetDock } from "./dock";
+import { nearSlot, resetDock, setFloating, setMinimized } from "./dock";
 import { resetPagePolicy } from "./queries";
-import { resetSound, soundState } from "./store";
+import { resetSound, resume, soundState } from "./store";
 
 const RESIZE = "Resize the player (drag, or arrow keys)";
 
@@ -117,7 +117,7 @@ describe("the mini-player docked in the sidebar", () => {
     await user.click(within(card).getByRole("button", { name: "Dock the player in the sidebar" }));
     expect(shell.style.getPropertyValue("--nav-expanded-width")).toBe("357px");
     expect(card.querySelector("iframe")).toBe(frame);
-    await user.click(within(card).getByRole("button", { name: "Stop and close the player" }));
+    await user.click(within(card).getByRole("button", { name: "Hide the player (sound keeps playing)" }));
     expect(shell.style.getPropertyValue("--nav-expanded-width")).toBe("16rem");
   });
 
@@ -454,5 +454,74 @@ describe("placement", () => {
     expect(clampToWindow(-50, 900, { width: 288, height: 190 }, view)).toEqual({ x: 0, y: 510 });
     expect(nearSlot(30, 530, { left: 0, top: 500 })).toBe(true);
     expect(nearSlot(300, 100, { left: 0, top: 500 })).toBe(false);
+  });
+});
+
+describe("the minimized player", () => {
+  const HIDE = "Hide the player (sound keeps playing)";
+  const speaker = (name: string | RegExp = "Show the player") => screen.getByRole("button", { name });
+  const stored = () => JSON.parse(localStorage.getItem("hz.sound.player") ?? "{}") as Record<string, unknown>;
+
+  it("hides without stopping; the speaker brings it back, and the next click opens the picker", async () => {
+    api();
+    const { user, card } = await play();
+    const frame = card.querySelector("iframe");
+    await user.click(within(card).getByRole("button", { name: HIDE }));
+    expect(card).not.toBeVisible();
+    expect(card.querySelector("iframe")).toBe(frame);
+    expect(soundState()).toMatchObject({ playing: true, started: true });
+    expect(dockSlot().style.height).toBe("");
+    expect(stored().minimized).toBe(true);
+    await user.click(speaker());
+    expect(card).toBeVisible();
+    expect(card.querySelector("iframe")).toBe(frame);
+    expect(screen.queryByRole("dialog", { name: "Sound" })).toBeNull();
+    expect(stored().minimized).toBe(false);
+    await user.click(speaker("Choose a soundscape"));
+    expect(screen.getByRole("dialog", { name: "Sound" })).toBeInTheDocument();
+  });
+
+  it("keeps a floating card's place", async () => {
+    api();
+    const { user, card } = await play();
+    act(() => setFloating(120, 90));
+    await user.click(within(card).getByRole("button", { name: HIDE }));
+    expect(stored()).toMatchObject({ docked: false, x: 120, y: 90, minimized: true });
+    await user.click(speaker());
+    expect(card).toBeVisible();
+    expect(card.style.left).toBe("120px");
+    expect(card.style.top).toBe("90px");
+  });
+
+  it("stays minimized when the sound starts by itself after a reload, until something is picked", async () => {
+    setMinimized(true);
+    api();
+    renderAt("/");
+    await screen.findByRole("button", { name: "Choose a soundscape" });
+    act(() => resume("fixture-radio"));
+    const card = await screen.findByLabelText("Fixture radio player", { selector: "section" });
+    expect(card).not.toBeVisible();
+    const user = userEvent.setup();
+    await user.click(speaker());
+    expect(card).toBeVisible();
+  });
+
+  it("remembers being minimized in a fresh page", async () => {
+    localStorage.setItem("hz.sound.player", JSON.stringify({ docked: true, minimized: true }));
+    vi.resetModules();
+    const fresh = await import("./dock");
+    const { renderHook } = await import("@testing-library/react");
+    expect(renderHook(() => fresh.useDockPref()).result.current.minimized).toBe(true);
+  });
+
+  it("shows the player again for a soundscape picked from the list", async () => {
+    api();
+    const { user, card } = await play();
+    await user.click(within(card).getByRole("button", { name: HIDE }));
+    fireEvent.contextMenu(speaker()); // long press or right click still opens the picker directly
+    await user.click(
+      within(await screen.findByRole("dialog", { name: "Sound" })).getByRole("radio", { name: /Fixture radio/ }),
+    );
+    expect(card).toBeVisible();
   });
 });

@@ -618,6 +618,25 @@ def test_dangling_foreign_executable_refuses_before_runner(tmp_path):
     assert dangling.readlink() == tmp_path / "absent"
 
 
+@pytest.mark.parametrize("name", ["python", "python3", "python3.13", "python3.14t", "pypy3.11"])
+def test_dangling_interpreter_link_does_not_block_tool_target(tmp_path, name):
+    """An old `uv python` link does not hold the update: no tool install writes its name (bead fmoe)."""
+    prefix, bin_dir = _target_fixture(tmp_path)
+    dangling = bin_dir / name
+    dangling.symlink_to(tmp_path / "removed-python" / name)
+    calls = []
+
+    def fake_uv(command, environment):
+        calls.append((command, environment))
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    installation = Installation(Progress(), prefix=prefix, uv="fake-uv", runner=fake_uv)
+    with installation.tool_transaction():
+        installation.attempt(installation.tool_install_command("heinzel", []), "fixture")
+    assert len(calls) == 1
+    assert dangling.is_symlink()
+
+
 def test_new_dangling_link_during_transaction_refuses_next_runner(tmp_path):
     prefix, bin_dir = _target_fixture(tmp_path)
     installation = Installation(Progress(), prefix=prefix, uv="fake-uv", runner=lambda *_args: pytest.fail("uv ran"))

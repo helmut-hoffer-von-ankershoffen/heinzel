@@ -1,5 +1,6 @@
 // The typed client: paths and models come from web/openapi.json, which `make fix` regenerates from the operations.
 import createClient, { type Middleware } from "openapi-fetch";
+import { readDeadline } from "./deadline";
 import { dropRefusedDevice } from "./device";
 import type { paths } from "./schema";
 import { authorityEpoch, deviceToken, sessionToken, token } from "./token";
@@ -42,7 +43,8 @@ async function fetchWorkspace(request: Request): Promise<Response> {
   const sent = request.headers.get("Authorization")?.replace(/^Bearer /, "") ?? null;
   const paired = ordinaryRead && sent && sent === sessionToken() ? deviceToken() : null;
   try {
-    let response = await globalThis.fetch(request);
+    const deadline = ordinaryRead ? { signal: readDeadline(request.signal) } : undefined;
+    let response = await globalThis.fetch(request, deadline);
     if (response.status === 401) {
       await dropRefusedDevice(401, sent);
       if (paired && !sessionToken() && token() === paired && !request.signal.aborted) {

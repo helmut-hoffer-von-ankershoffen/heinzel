@@ -3,6 +3,9 @@
 The built-in ones are enough: the daemon's status item and the org agenda's, which degrades without a calendar.
 """
 
+import importlib
+import sys
+from pathlib import Path
 from typing import Annotated
 
 import pytest
@@ -11,7 +14,7 @@ from pydantic import Field
 
 from heinzel import Kernel, Module, RunOperation, StatusItem, WidgetAction
 from heinzel.heads import web
-from heinzel.kernel import boot
+from heinzel.kernel import ModuleRecord, Origin, boot, plugin_icons
 from heinzel.testing.heads import OperationNotExposedError, operate
 
 pytestmark = pytest.mark.integration
@@ -205,3 +208,40 @@ def test_a_graphic_with_rows_reads_the_same_on_the_cli_mcp_and_web_heads(make_ke
     listed = operate("web", kernel, "system.ui.list").payload
     info = next(i for i in listed if i["module"] == "weather")  # type: ignore[union-attr]
     assert info["replaces"] == ["weather:forecast-today"]
+
+
+def test_the_web_head_serves_a_plugin_icon_by_its_content_and_runs_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    package = tmp_path / "heinzel_served"
+    (package / "icons").mkdir(parents=True)
+    (package / "__init__.py").write_text(
+        'from heinzel import Module\n\nmodule = Module("served", "Ships an icon.")\n', encoding="utf-8"
+    )
+    svg = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16"/></svg>'
+    (package / "icons" / "media.svg").write_bytes(svg)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    importlib.invalidate_caches()
+    try:
+        declared = importlib.import_module("heinzel_served").module
+        origin = Origin(distribution="heinzel-served", version="1.0.0", builtin=False)
+        record = ModuleRecord(qualname="served", module=declared, origin=origin)
+        kernel = Kernel(records=[*boot().modules, record])
+        client = TestClient(web.build(kernel, port=8000, token=TOKEN, static=None), base_url="http://127.0.0.1:8000")
+        url = plugin_icons.plugin_icon_url(kernel.modules, record, "media")
+        assert url is not None
+        answer = client.get(url)  # an <img> carries no token
+        assert answer.status_code == 200
+        assert answer.content == svg
+        assert answer.headers["content-type"] == "image/svg+xml"
+        assert answer.headers["content-security-policy"] == plugin_icons.ICON_CSP
+        assert answer.headers["x-content-type-options"] == "nosniff"
+        assert "immutable" in answer.headers["cache-control"]
+        for other in (url.replace("/media/", "/other/"), url.replace("/served/", "/system/")):
+            assert client.get(other).status_code == 404
+        assert client.get("/plugin-icons/served/media/" + "0" * 64 + ".svg").status_code == 404
+        assert client.get("/plugin-icons/served/..%2Fmedia/" + "0" * 64 + ".svg").status_code == 404
+        (package / "icons" / "media.svg").write_bytes(svg.replace(b'"16"/>', b'"8"/>'))
+        assert client.get(url).status_code == 404  # the URL names the content it was made for
+    finally:
+        sys.modules.pop("heinzel_served", None)
