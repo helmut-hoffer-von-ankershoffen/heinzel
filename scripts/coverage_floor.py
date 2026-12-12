@@ -11,7 +11,8 @@ files. A judge that broke says TOOL ERROR, so nobody hunts for a coverage gap th
 
 Environment (set by the workflow): COVERAGE_RESULT (the Coverage job's result), COVERAGE_TOTAL (the downloaded
 coverage-total.txt; absent or empty when the job measured nothing), UNCOVERED (the Coverage job's least covered files),
-FOCUSED_MODE (empty: this workflow runs full CI), GITHUB_SHA, GITHUB_OUTPUT and GITHUB_STEP_SUMMARY.
+FOCUSED_MODE (empty: this workflow runs full CI), AFFECTED (`true`: a focused run, the total is of changed lines),
+GITHUB_SHA, GITHUB_OUTPUT and GITHUB_STEP_SUMMARY.
 Standard library only.
 """
 
@@ -118,21 +119,24 @@ def judge(env: Mapping[str, str], workflow: str, notes: list[str]) -> str:
         )
         raise FloorError(message)
     total = measured(Path(total_path))
-    notes.append(f"Whole-project coverage: measured {total:g}%, required {required}.")
-    notes.append(f"Scope: the whole project, at the merge commit {commit} that this run tested.")
+    # A focused pull request run (scripts/ci_focus.py) measures only what it changes; main judges the whole project.
+    subject = "changed-line" if env.get("AFFECTED") == "true" else "whole-project"
+    notes.append(f"{subject.capitalize()} coverage: measured {total:g}%, required {required}.")
+    scope = "the whole project" if subject == "whole-project" else "the source lines this change adds or edits"
+    notes.append(f"Scope: {scope}, at the merge commit {commit} that this run tested.")
     rows = uncovered(env.get("UNCOVERED", ""))
     if rows:
         notes.extend(["Least covered files (statements, missed, branches, partial, cover, missing lines):", *rows])
     if total < floor:
-        message = f"whole-project coverage {total:g}% is below the {floor:g}% floor"
+        message = f"{subject} coverage {total:g}% is below the {floor:g}% floor"
         raise FloorError(message)
     if threshold is not None and total < threshold:
-        message = f"whole-project coverage {total:g}% is below the {threshold:g}% report threshold (--fail-under)"
+        message = f"{subject} coverage {total:g}% is below the {threshold:g}% report threshold (--fail-under)"
         raise FloorError(message)
     if result != "success":
         message = f"the Coverage job ended with {result} after measuring {total:g}%; see the Coverage job's log"
         raise FloorError(message)
-    return f"{NAME} passed: whole-project coverage {total:g}% (required {required})"
+    return f"{NAME} passed: {subject} coverage {total:g}% (required {required})"
 
 
 def publish(env: Mapping[str, str], headline: str, notes: list[str], *, failed: bool) -> None:

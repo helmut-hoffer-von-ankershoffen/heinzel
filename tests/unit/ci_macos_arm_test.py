@@ -83,12 +83,14 @@ def test_shared_bootstrap_checks_actual_macos_architecture(tmp_path, runner_os, 
 
 def test_electron_checks_actual_macos_architecture_without_uv_bootstrap():
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
-    [guard] = [step for step in jobs["electron"]["steps"] if step.get("name") == "Require Apple silicon for macOS CI"]
-    assert guard["if"] == "runner.os == 'macOS'"
+    steps = jobs["macos-apps"]["steps"]
+    [guard] = [step for step in steps if step.get("name") == "Require Apple silicon for macOS CI"]
+    assert "env.MAC_ELECTRON == 'true'" in guard["if"]
     assert guard["run"] == "make ci-macos-arm"
-    steps = jobs["electron"]["steps"]
     checkout = next(index for index, step in enumerate(steps) if step.get("uses", "").startswith("actions/checkout@"))
     assert checkout < steps.index(guard)
+    package = next(i for i, step in enumerate(steps) if step.get("run") == "make desktop-electron-package")
+    assert steps.index(guard) < package  # every Electron step chains on the guard's success
 
 
 @pytest.mark.parametrize(("architecture", "succeeds"), [("arm64", True), ("x86_64", False)])

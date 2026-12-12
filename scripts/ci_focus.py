@@ -1,0 +1,223 @@
+#!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.15"
+# dependencies = []
+# ///
+"""Focused test selection for an ordinary pull request's CI run (scripts/affected.py plus safety nets).
+
+  ci_focus.py select                 write affected, affected_tests and affected_lanes to $GITHUB_OUTPUT
+  uv run --no-sync python scripts/ci_focus.py test      run the selected tests under coverage
+  uv run --no-sync python scripts/ci_focus.py coverage  judge the coverage of the changed source lines
+
+`select` is fail-safe: it answers the full run for a deleted or renamed path, a large change, any path that
+affected.py calls shared or does not know (CI, build, dependency, kernel, scripts, fixtures), a file the import graph
+cannot parse, and any error. Main, the nightly, release candidates and integration pull requests never call it.
+The whole-project coverage floor is judged on those full runs; a focused run requires THRESHOLD percent of the
+source lines it changes to be run by the selected tests.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+BASE = "HEAD^1"  # the base of the test merge a pull request run checks out; never read from the command line
+THRESHOLD = 90
+MAX_FILES = 200
+MAX_REPORTED = 12
+ALL_LANES = ["cli", "supervised", "web-1", "web-2", "web-3", "web-4"]
+# Repository-wide rules: they read the tree, not an import of the changed file, so the graph cannot find them.
+GUARDS = (
+    "tests/unit/standards_test.py",
+    "tests/unit/repository_test.py",
+    "tests/unit/contexts_test.py",
+    "tests/unit/deadline_lint_test.py",  # these three judge the test files themselves
+    "tests/unit/real_system_test.py",
+    "tests/unit/testing_test.py",
+    "tests/unit/modules/claude_switch_test.py",  # judges every E2E test file
+)
+TREE_SCAN = re.compile(r"\.r?glob\(")
+SOURCE_DIRS = re.compile(r"[\"'](?:src|web|apple|desktop|heinzel)[\"'/]")
+MODULE = re.compile(r"src/heinzel/modules/[^/]+/([^/]+)/")
+HUNK = re.compile(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@")
+
+
+def git(root: Path, *args: str) -> str:
+    """One git command in the checkout; a failure raises."""
+    command = ["git", "-C", str(root), "-c", "core.quotepath=off", *args]
+    return subprocess.run(command, capture_output=True, text=True, check=True, timeout=120).stdout  # noqa: S603
+
+
+def changed_paths(root: Path, base: str) -> list[str] | None:
+    """The added and modified paths against BASE, or None when the change also deletes, renames or retypes one."""
+    diff = git(root, "diff", "--name-status", "--no-renames", base, "HEAD")
+    rows = [line.split("\t", 1) for line in diff.splitlines()]
+    if any(status not in {"A", "M"} for status, _ in rows):
+        return None
+    return sorted(path for _, path in rows)
+
+
+def extra_tests(graph_files: list[str], root: Path, changed: list[str]) -> set[str]:
+    """Tests no import leads to: repository guards, tree scans, and tests that name a changed file or module."""
+    tests = [f for f in graph_files if re.fullmatch(r"tests/(?:unit|integration)/.*_test\.py", f)]
+    named = {path for path in changed if not path.startswith("tests/")}
+    named |= {Path(path).name for path in named if not path.endswith(".py")}
+    modules = {match[1] for path in changed if (match := MODULE.match(path))}
+    found = {guard for guard in GUARDS if (root / guard).is_file()}
+    for test in tests:
+        stem = Path(test).stem
+        if any(stem.startswith(f"{module}_") or f"_{module}_" in stem for module in modules):
+            found.add(test)
+            continue
+        text = (root / test).read_text(encoding="utf-8", errors="replace")
+        if any(name in text for name in named) or (TREE_SCAN.search(text) and SOURCE_DIRS.search(text)):
+            found.add(test)
+    return found
+
+
+def selection(root: Path, base: str) -> tuple[list[str], list[str], str]:
+    """(pytest files, E2E lanes, reason).
+
+    Raises:
+        LookupError: Only the full run is safe; the message says why.
+    """
+    changed = changed_paths(root, base)
+    if not changed or len(changed) >= MAX_FILES:
+        msg = "an empty, large, deleting or renaming change"
+        raise LookupError(msg)
+    sys.path.insert(0, str(root / "scripts"))
+    import affected  # noqa: PLC0415 - reads the checkout it selects for
+
+    repo = affected.Repo(root)
+    graph = repo.related.graph()
+    for file in graph.files:  # the graph reads a file it cannot parse as importing nothing
+        ast.parse((root / file).read_bytes(), file)
+    # The Apple sources reach no Linux job; the Mac selectors (contexts.toml) still see them.
+    relevant = [p for p in changed if not p.startswith("apple/")] or changed
+    result = affected.classify(repo, relevant)
+    if result["full"]:
+        msg = "; ".join(r for r in result["reasons"] if "full set" in r)[:300] or "affected.py selects the full set"
+        raise LookupError(msg)
+    tests = {t for t in result["pytest"] if t != "ALL"} | extra_tests(graph.files, root, changed)
+    lanes = set(result["e2e_lanes"])
+    # A test or helper is also imported by other tests: run every test file that reaches a changed file.
+    for test in graph.dependents({p for p in changed if p in graph.files}):
+        if not test.startswith("tests/") or not test.endswith("_test.py"):
+            continue
+        if not test.startswith("tests/e2e/"):
+            tests.add(test)
+        elif lane := repo.lane_of(test):
+            lanes.add(lane)
+    missing = [t for t in tests if not (root / t).exists()]
+    if missing:
+        msg = f"selected tests are absent: {missing[:3]}"
+        raise LookupError(msg)
+    return sorted(tests), [lane for lane in ALL_LANES if lane in lanes], f"{len(changed)} changed file(s)"
+
+
+def select(base: str) -> int:
+    """Publish the selection; every doubt is the full run."""
+    try:
+        tests, lanes, reason = selection(ROOT, base)
+        outputs = {"affected": "true", "affected_tests": " ".join(tests), "affected_lanes": json.dumps(lanes)}
+        print(f"focused run for {reason}: {len(tests)} test file(s), E2E lanes {lanes or 'none'}")
+        print("\n".join(tests))
+    except Exception as error:  # noqa: BLE001 - whatever went wrong, the answer is the full run
+        outputs = {"affected": "false", "affected_tests": "", "affected_lanes": ""}
+        print(f"full run: {type(error).__name__}: {error}")
+    if path := os.environ.get("GITHUB_OUTPUT"):
+        with Path(path).open("a", encoding="utf-8") as output:
+            output.write("".join(f"{key}={value}\n" for key, value in outputs.items()))
+    return 0
+
+
+def test() -> int:
+    """Run the selected tests under coverage and combine the workers' data."""
+    tests = os.environ["AFFECTED_TESTS"].split()
+    if not tests:
+        print("no selected tests")
+        return 1
+    workers = min(6, max(2, os.cpu_count() or 2))
+    subprocess.run(["coverage", "erase"], check=True, cwd=ROOT, timeout=120)  # noqa: S607
+    marker = "(unit or integration) and not perf"
+    command = ["coverage", "run", "-m", "pytest", "-m", marker, "-n", str(workers), "--maxfail=25", "-q"]
+    status = subprocess.run(  # noqa: S603 - the selected test files of this checkout
+        [*command, "--session-timeout=1200", "--durations=20", *tests], check=False, cwd=ROOT, timeout=1320
+    )
+    subprocess.run(["coverage", "combine", "--quiet"], check=True, cwd=ROOT, timeout=300)  # noqa: S607
+    return status.returncode
+
+
+def added_lines(diff: str) -> dict[str, set[int]]:
+    """File -> the line numbers a `git diff -U0` adds or replaces."""
+    found: dict[str, set[int]] = {}
+    current = ""
+    for line in diff.splitlines():
+        if line.startswith("+++ "):
+            current = line[6:] if line.startswith("+++ b/") else ""
+        elif current and (hunk := HUNK.match(line)):
+            start, count = int(hunk[1]), int(1 if hunk[2] is None else hunk[2])
+            found.setdefault(current, set()).update(range(start, start + count))
+    return found
+
+
+def judge(changed: dict[str, set[int]], analyse) -> tuple[float, list[str]]:  # noqa: ANN001
+    """(percent of the changed executable lines that ran, one row per file with misses).
+
+    `analyse(path)` returns the file's (executable lines, lines that never ran).
+    """
+    total = hit = 0
+    rows = []
+    for path, lines in sorted(changed.items()):
+        statements, missing = analyse(path)
+        executable = lines & set(statements)
+        missed = sorted(executable & set(missing))
+        total += len(executable)
+        hit += len(executable) - len(missed)
+        if missed:
+            rows.append(f"{path}: changed lines not run: {','.join(map(str, missed[:30]))}")
+    return (100.0 if not total else 100 * hit / total), rows
+
+
+def coverage_of_change(base: str) -> int:
+    """Write coverage-total.txt for the floor job and fail below THRESHOLD."""
+    import coverage  # noqa: PLC0415 - only this command runs in the project environment
+
+    measured = coverage.Coverage()
+    measured.load()
+
+    def analyse(path: str) -> tuple[list[int], list[int]]:
+        _, statements, _, missing, _ = measured.analysis2(str(ROOT / path))
+        return statements, missing
+
+    changed = added_lines(git(ROOT, "diff", "-U0", "--no-renames", base, "HEAD", "--", "src/heinzel/*.py"))
+    percent, rows = judge(changed, analyse)
+    percent = int(percent * 100) / 100  # never round a miss up to the threshold
+    Path(ROOT / "coverage-total.txt").write_text(f"{percent:.2f}\n", encoding="utf-8")
+    print(f"changed source lines run by the selected tests: {percent:.2f}% (required {THRESHOLD}%)")
+    print("\n".join(rows))
+    if path := os.environ.get("GITHUB_OUTPUT"):
+        with Path(path).open("a", encoding="utf-8") as output:
+            output.write("\n".join(["files<<COVERAGE_EOF", *rows[:MAX_REPORTED], "COVERAGE_EOF", ""]))
+    return 0 if percent >= THRESHOLD else 1
+
+
+def main() -> int:
+    """Dispatch the three commands."""
+    parser = argparse.ArgumentParser(description="Focused test selection for pull request CI.")
+    parser.add_argument("command", choices=("select", "test", "coverage"))
+    args = parser.parse_args()
+    if args.command == "test":
+        return test()
+    return select(BASE) if args.command == "select" else coverage_of_change(BASE)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

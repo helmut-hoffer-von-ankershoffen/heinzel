@@ -113,12 +113,42 @@ def upgrade_needed(config: dict[str, Any], changed: list[str]) -> tuple[bool, st
     return False, f"no path in {', '.join(names)} or the upgrade paths"
 
 
+# What makes Python code able to behave differently on macOS. Wide on purpose: a false hit only costs one Mac job.
+PLATFORM = re.compile(
+    r"sys\.platform|platform\.(?:system|machine|release|mac_ver)|os\.uname|darwin|macos|launchctl|launchd|osascript"
+    r"|subprocess|signal\.|fcntl|psutil|socket",
+    re.IGNORECASE,
+)
+# A test takes another path on a Mac when a statement or a skip mark branches on the platform; naming macOS does not.
+PLATFORM_TEST = re.compile(
+    r"^[ \t]*(?:if|elif|@pytest\.mark\.(?:skipif|xfail))\b.*(?:sys\.platform|platform\.(?:system|machine|mac_ver))",
+    re.MULTILINE,
+)
+
+
+def platform_neutral(config: dict[str, Any], path: str, root: Path = ROOT) -> bool:
+    """Whether a changed path clearly behaves the same on macOS. Fail safe: unknown, new and removed paths are not.
+
+    Neutral are the paths of `[select] neutral` and a Python file under src/heinzel/ or tests/ that exactly one context
+    owns, still exists and names nothing platform-bound.
+    """
+    if matches(path, config["select"]["neutral"]):
+        return True
+    file = root / path
+    if not path.startswith(("src/heinzel/", "tests/")) or not path.endswith(".py") or not file.is_file():
+        return False
+    test = path.startswith("tests/")
+    if not test and len(owners(config, [path])[path]) != 1:
+        return False
+    return not (PLATFORM_TEST if test else PLATFORM).search(file.read_text(encoding="utf-8", errors="replace"))
+
+
 def macos_needed(config: dict[str, Any], changed: list[str], root: Path = ROOT) -> tuple[bool, str]:
     """Whether a pull request runs the macOS-specific tests job, and why.
 
-    A path owned by, or a test of, a context in `[select] macos`, every path of `[select] macos_paths` and a changed
-    file under tests/ that still exists and applies the marker `[select] macos_marker` select them; an empty change
-    selects them too (fail closed).
+    A path owned by, or a test of, a context in `[select] macos`, every path of `[select] macos_paths`, a changed
+    file under tests/ that still exists and applies the marker `[select] macos_marker`, and every path that is not
+    clearly platform neutral (`platform_neutral`) select them; an empty change selects them too (fail closed).
     """
     select = config["select"]
     if not changed:
@@ -137,20 +167,25 @@ def macos_needed(config: dict[str, Any], changed: list[str], root: Path = ROOT) 
         text = file.read_text(encoding="utf-8", errors="replace") if tests else ""
         if f"mark.{marker}" in text:
             return True, f"{path}: names the marker {marker}"
-    return False, f"no path in {', '.join(names)}, the macOS paths or a {marker} test"
+        if not platform_neutral(config, path, root):
+            return True, f"{path}: not clearly platform neutral"
+    return False, "only platform-neutral paths"
 
 
 def apple_needed(config: dict[str, Any], changed: list[str]) -> tuple[bool, str]:
     """Whether a pull request runs the macOS Apple build job (the Swift Mac and iOS compiles), and why.
 
-    Only a path of `[select] apple_paths` selects it: the native apps, the Electron app, the notifier app and their CI
-    files. An empty change selects it too (fail closed).
+    A path of `[select] apple_paths` (the native apps, the Electron app, the notifier app and their CI files) selects
+    it, and so does a path that is neither one of them nor of `[select] not_apple` or `neutral`: an unknown path is not
+    known to stay out of the build. An empty change selects it too (fail closed).
     """
     if not changed:
         return True, "no changed paths: the Apple build runs"
     for path in changed:
         if matches(path, config["select"]["apple_paths"]):
             return True, f"{path}: an Apple build path"
+        if not matches(path, config["select"]["not_apple"] + config["select"]["neutral"]):
+            return True, f"{path}: not known to stay out of the Apple build"
     return False, "no path of the native apps or their CI files"
 
 

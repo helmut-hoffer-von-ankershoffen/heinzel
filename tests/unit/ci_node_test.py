@@ -147,18 +147,19 @@ def test_python_cells_and_apple_build_select_locked_node():
         for step in test["steps"]
         if step.get("run") == "uv run --frozen --no-sync --no-build python scripts/ci_node.py"
     )
-    assert selected["if"] == "matrix.levels != 'integration'"
-    assert "if" not in next(step for step in test["steps"] if "bootstrap-pyyaml.sh" in step.get("run", ""))
-    apple_steps = jobs["macos-apple"]["steps"]
-    apple_sync = next(i for i, step in enumerate(apple_steps) if step.get("run", "").startswith("uv sync"))
-    apple_node = next(i for i, step in enumerate(apple_steps) if "scripts/ci_node.py" in step.get("run", ""))
-    apple_build = next(i for i, step in enumerate(apple_steps) if step.get("run") == "make build-apple-ci")
-    assert "--group build" in apple_steps[apple_sync]["run"]
-    assert apple_steps[apple_node]["run"] == "uv run --frozen --no-sync --no-build python scripts/ci_node.py"
-    assert "if" not in apple_steps[apple_node]
-    assert apple_sync < apple_node < apple_build
+    assert selected["if"] == "needs.changes.outputs.affected != 'true' && (matrix.levels != 'integration')"
+    bootstrap = next(step for step in test["steps"] if "bootstrap-pyyaml.sh" in step.get("run", ""))
+    assert bootstrap["if"] == "needs.changes.outputs.affected != 'true'"  # a focused run tests in the Coverage job
+    for mac, run in (("macos-tests", "make test-parallel"), ("macos-apps", "make build-apple-ci")):
+        steps = jobs[mac]["steps"]
+        [sync] = [i for i, step in enumerate(steps) if step.get("run", "").startswith("uv sync")]
+        commands = steps[sync]["run"].splitlines()
+        assert "--group test --group build" in commands[0]
+        node = commands.index("uv run --frozen --no-sync --no-build python scripts/ci_node.py")
+        assert commands.index("bash scripts/bootstrap-pyyaml.sh") < node
+        assert sync < next(i for i, step in enumerate(steps) if step.get("run") == run)
     for name, job in jobs.items():
-        if name not in {"test", "coverage", "macos-specific", "macos-apple"}:
+        if name not in {"test", "coverage", "macos-tests", "macos-apps"}:
             assert not any("scripts/ci_node.py" in step.get("run", "") for step in job.get("steps", [])), name
 
 

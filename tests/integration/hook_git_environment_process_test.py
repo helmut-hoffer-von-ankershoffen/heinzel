@@ -57,6 +57,7 @@ def test_a_suite_started_by_a_hook_cannot_reach_the_hooks_repository(tmp_path):
             str(ROOT / "pyproject.toml"),
             "--rootdir",
             str(ROOT),
+            f"--basetemp={tmp_path / 'basetemp'}",
             "-n",
             "0",
             str(probe),

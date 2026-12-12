@@ -122,6 +122,12 @@ jobs:
       focused_mode: ""
       focused_matrix: '{"include":[]}'
       focused_base: ""
+      # focused PR: begin
+      # Focused pull request CI (scripts/ci_focus.py): unset or anything but `true` means the full run.
+      affected: ${{ steps.affected.outputs.affected }}
+      affected_tests: ${{ steps.affected.outputs.affected_tests }}
+      affected_lanes: ${{ steps.affected.outputs.affected_lanes }}
+      # focused PR: end
     steps:
       - id: lane # main lanes
         name: Select the lane, Linux for a push to main and macOS for its coalesced dispatch
@@ -319,6 +325,14 @@ jobs:
           if [ "$apple_only" = true ]; then echo "selector-output: apple_only=true"; fi
           # Printed only when the Apple build differs from macos_full, so earlier verifiers read unchanged evidence.
           if [ "$apple_build" != "$macos_jobs" ]; then echo "selector-output: apple_build=$apple_build"; fi
+      # focused PR: begin
+      # An ordinary pull request runs the tests its change can affect; main, the nightly, release candidates and
+      # integration pull requests keep everything. HEAD^1 is the base of the test merge this run checked out.
+      - id: affected
+        name: Select the tests this pull request can affect
+        if: github.event_name == 'pull_request' && steps.release.outputs.full_release != 'true' && steps.release.outputs.full_matrix != 'true' && !startsWith(github.head_ref, 'release/') && !startsWith(github.head_ref, 'integrate/')
+        run: uv run --no-project --no-build --python 3.15 python scripts/ci_focus.py select
+      # focused PR: end
 
   macos-main: # main lanes
     permissions:
@@ -449,7 +463,7 @@ jobs:
       contents: read
     name: make setup (${{ matrix.os }})
     needs: changes
-    if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true') # Core candidate-only
+    if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true') && needs.changes.outputs.lane != 'macos' # Core candidate-only
     # What a contributor runs on Linux architectures and Apple-silicon macOS: `make setup` installs
     # everything the build needs, relying only on git, make and uv, and `make doctor` confirms it.
     runs-on: ${{ matrix.os == 'macos-latest' && vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","heinzel-mac-ci"]') || matrix.os }} # heinzel-mac: trusted events only, fork PRs stay hosted
@@ -458,7 +472,7 @@ jobs:
       fail-fast: false # every red cell shows in one run, so one fix covers them all
       matrix:
         exclude: ${{ fromJSON(needs.changes.outputs.lane_exclude || '[]') }} # main lanes
-        os: ${{ fromJSON(github.event_name == 'pull_request' && needs.changes.outputs.full_matrix != 'true' && '["ubuntu-24.04","ubuntu-24.04-arm"]' || '["ubuntu-24.04","ubuntu-24.04-arm","macos-latest"]') }}
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -501,15 +515,13 @@ jobs:
     permissions:
       contents: read
     needs: changes
-    if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true') # Core candidate-only
-    name: Test (${{ matrix.os }}, Python ${{ matrix.python }}${{ matrix.levels && format(', {0}', matrix.levels) || '' }}${{ matrix.shard && format(' {0}', matrix.shard) || '' }})
+    if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.lane != 'macos' # Core candidate-only
+    name: Test (${{ matrix.os }}, Python ${{ matrix.python }}${{ matrix.levels && format(', {0}', matrix.levels) || '' }})
     runs-on: ${{ matrix.os == 'macos-latest' && vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","heinzel-mac-ci"]') || matrix.os }} # heinzel-mac: trusted events only, fork PRs stay hosted
     # Integration runs two 420-second sessions; macOS unit allows 660 seconds plus reporting and setup. A macOS integration
     # cell needs its Debug app build, one session at its budget and the other at its p95 (tests/fixtures/ci/macos_sessions.toml).
     timeout-minutes: ${{ contains(matrix.os, 'macos') && matrix.levels == 'integration' && 17 || (matrix.levels == 'integration' || (contains(matrix.os, 'macos') && matrix.levels == 'unit')) && 15 || 10 }}
     strategy:
-      # Only the coalesced macOS main lane limits concurrent cells; other runs keep their full matrix. # main lanes
-      max-parallel: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.lane == 'macos' && 1 || 256 }} # main lanes
       fail-fast: false # every red cell shows in one run, so one fix covers them all
       matrix:
         exclude: ${{ fromJSON(needs.changes.outputs.lane_exclude || '[]') }} # main lanes
@@ -519,51 +531,46 @@ jobs:
         # One shard per level on Linux too: the whole suite ran 4m42-6m50 against the 420 s cap on 4 vCPU and hit it
         # under runner contention with every test passing (#585). Each shard keeps that same cap.
         levels: [unit, integration]
-        # macOS has 3 vCPU, so unit and integration run in separate cells. Its two integration halves took 410 s and
-        # 300 s of their 420 s caps in one 15-minute job (0.9.64), so two cells each run two of four sessions.
-        include:
-          ${{ fromJSON(needs.changes.outputs.lane == 'linux' && '[]' || github.event_name == 'pull_request' && needs.changes.outputs.full_ci != 'true' && '[]' || github.event_name == 'pull_request' && needs.changes.outputs.upgrade != 'true' && '[]' || github.event_name == 'schedule' && '[{"os":"macos-latest","python":"3.15","levels":"unit"},{"os":"macos-latest","python":"3.15","levels":"integration","shard":"1","sessions":"1 2"},{"os":"macos-latest","python":"3.15","levels":"integration","shard":"2","sessions":"3 4"}]' || '[{"os":"macos-latest","python":"3.15","levels":"unit"},{"os":"macos-latest","python":"3.15","levels":"integration","shard":"1","sessions":"1 2"},{"os":"macos-latest","python":"3.15","levels":"integration","shard":"2","sessions":"3 4"}]') }}
     env:
       HZ_TEST_TIMEOUT_SCALE: "${{ contains(matrix.os, 'macos') && '3' || '1' }}" # hosted macOS runners are slower; Linux stays at 1
       # Unit-bearing cells need locked Node; integration-only dependency groups stay unchanged.
       CI_NODE_GROUP_ARGUMENT: ${{ matrix.levels != 'integration' && '--group=build' || '' }}
     steps:
+      # focused PR: begin
+      - name: Covered by the Coverage job in a focused run
+        if: needs.changes.outputs.affected == 'true'
+        run: echo 'This pull request runs its selected tests once, in the Coverage job.' >> "$GITHUB_STEP_SUMMARY"
+      # focused PR: end
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.changes.outputs.affected != 'true' # focused PR
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-uv
+        if: needs.changes.outputs.affected != 'true' # focused PR
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
           save-cache: ${{ github.ref == 'refs/heads/main' }} # pull requests reuse main's cache
           python-version: ${{ matrix.python }}
       - name: Install Python 3.15 dependencies with the verified PyYAML compatibility build
+        if: needs.changes.outputs.affected != 'true' # focused PR
         run: |
           uv sync --frozen --no-build --no-dev --group test ${CI_NODE_GROUP_ARGUMENT:+"$CI_NODE_GROUP_ARGUMENT"} --no-install-package pyyaml
           bash scripts/bootstrap-pyyaml.sh
       - name: Select the locked wheel Node without executing it
-        if: matrix.levels != 'integration'
+        if: needs.changes.outputs.affected != 'true' && (matrix.levels != 'integration')
         run: uv run --frozen --no-sync --no-build python scripts/ci_node.py
       - name: Inspect the Linux user manager without starting services
-        if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.15' && matrix.levels == 'unit' # a cell every pull request runs
+        if: needs.changes.outputs.affected != 'true' && (matrix.os == 'ubuntu-24.04' && matrix.python == '3.15' && matrix.levels == 'unit') # a cell every pull request runs
         env:
           UV_NO_SYNC: "1"
           PROBE_PREFIX: heinzel-probe-${{ github.run_id }}
         run: make linux-user-manager-proof
-      - name: Prepare the Debug Mac app outside the timed integration sessions
-        if: contains(matrix.os, 'macos') && matrix.levels == 'integration'
-        env:
-          UV_NO_SYNC: "1"
-          APPLE_DEBUG_BUILD: ${{ runner.temp }}/heinzel-apple-debug
-        run: make apple-integration-prepare APPLE_DEBUG_BUILD="$APPLE_DEBUG_BUILD"
       - name: Unit and integration tests (unit first, 4 workers, stop at the first failure)
+        if: needs.changes.outputs.affected != 'true' # focused PR
         env:
-          # The fixture reuses the prepared Debug app only after verifying it; empty elsewhere: it builds its own.
-          HZ_TEST_APPLE_DEBUG_BUILD: ${{ contains(matrix.os, 'macos') && matrix.levels == 'integration' && format('{0}/heinzel-apple-debug', runner.temp) || '' }}
           UV_NO_SYNC: "1" # use the test group just installed
           TEST_LEVELS: ${{ matrix.levels || 'unit or integration' }}
-          INTEGRATION_SESSIONS: ${{ matrix.sessions || '1 2' }}
-          INTEGRATION_SHARDS: ${{ matrix.sessions && '4' || '2' }}
           # Reduce contention with subprocesses and test I/O on four-CPU Linux unit runners.
           MAKEFLAGS: ${{ matrix.os == 'ubuntu-24.04' && matrix.levels == 'unit' && 'PARALLEL_WORKERS=3' || '' }}
           VERBOSE: "1" # a worker's INTERNALERROR trace comes first, above what the step wrapper's tail keeps
@@ -586,6 +593,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2 # the focused coverage judge diffs the test merge against its base
       - uses: ./.github/actions/setup-uv
         with:
           enable-cache: true
@@ -598,18 +606,27 @@ jobs:
           bash scripts/bootstrap-pyyaml.sh
       - name: Select the locked wheel Node without executing it
         run: uv run --frozen --no-sync --no-build python scripts/ci_node.py
+      - name: Run the tests this pull request selects, under coverage
+        if: needs.changes.outputs.affected == 'true'
+        env:
+          AFFECTED_TESTS: ${{ needs.changes.outputs.affected_tests }}
+        run: uv run --frozen --no-sync --no-build python scripts/ci_focus.py test
+      - name: Judge the coverage of the changed source lines
+        if: ${{ !cancelled() && needs.changes.outputs.affected == 'true' }}
+        run: uv run --frozen --no-sync --no-build python scripts/ci_focus.py coverage
       - run: make test
+        if: needs.changes.outputs.affected != 'true' # focused PR
         env:
           COVERAGE_SESSION_TIMEOUT: "1200"
           STEP_TIMEOUT: "1260" # Let pytest finish teardown and combine coverage after its 20-minute budget.
       - name: Enforce coverage and record the measured total
-        if: ${{ !cancelled() }} # after make test's own threshold failed too, so the floor names the measured total
+        if: ${{ !cancelled() && needs.changes.outputs.affected != 'true' }} # after make test's own threshold failed too, so the floor names the measured total
         env:
           MINIMUM_ORANGE: 80
         run: uv run --no-build coverage report --format=total --precision=2 --fail-under=90 > coverage-total.txt
       - id: uncovered
         name: Name the least covered files for the Coverage floor verdict
-        if: ${{ !cancelled() && hashFiles('coverage-total.txt') != '' }}
+        if: ${{ !cancelled() && needs.changes.outputs.affected != 'true' && hashFiles('coverage-total.txt') != '' }}
         run: |
           uv run --no-build coverage report --sort=-miss --skip-covered --skip-empty --show-missing > coverage-files.txt || true
           { echo 'files<<COVERAGE_EOF'; sed -n '3,14p' coverage-files.txt | grep -v '^-' | cut -c1-300 || true; echo 'COVERAGE_EOF'; } >> "$GITHUB_OUTPUT"
@@ -672,26 +689,36 @@ jobs:
   e2e:
     name: End-to-end ${{ matrix.suite }} (${{ matrix.os }})
     needs: changes
-    if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true') # Core candidate-only
+    if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.lane != 'macos' # Core candidate-only
     runs-on: ${{ matrix.os == 'macos-latest' && vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","heinzel-mac-ci"]') || matrix.os }} # heinzel-mac: trusted events only, fork PRs stay hosted
     # macOS: setup and browsers, the README check and the 750 s session budget (tests/fixtures/ci/macos_sessions.toml).
     timeout-minutes: ${{ contains(matrix.os, 'macos') && 18 || 15 }}
     env:
+      # focused PR: begin
+      # A focused run keeps every lane's job and name; a lane the change cannot affect runs no step.
+      SELECTED: ${{ needs.changes.outputs.affected != 'true' || contains(fromJSON(needs.changes.outputs.affected_lanes || '[]'), matrix.suite) }}
+      # focused PR: end
       HZ_TEST_TIMEOUT_SCALE: "${{ contains(matrix.os, 'macos') && '3' || '1' }}"
     strategy:
-      max-parallel: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.lane == 'macos' && 2 || 256 }} # main lanes
       fail-fast: false
       matrix:
         exclude: ${{ fromJSON(needs.changes.outputs.lane_exclude || '[]') }} # main lanes
-        os: ${{ fromJSON(github.event_name == 'pull_request' && needs.changes.outputs.full_matrix != 'true' && '["ubuntu-24.04"]' || '["ubuntu-24.04","macos-latest"]') }}
+        os: [ubuntu-24.04]
         # Core E2E lanes: supervised cold starts, tool-install/CLI, and four browser shards; every lane blocks CI OK.
         suite: [cli, supervised, web-1, web-2, web-3, web-4]
     steps:
+      # focused PR: begin
+      - name: Not affected by this pull request
+        if: env.SELECTED != 'true'
+        run: echo 'Lane ${{ matrix.suite }} is not affected by this change; main runs it.' >> "$GITHUB_STEP_SUMMARY"
+      # focused PR: end
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.SELECTED == 'true' # focused PR
         with:
           fetch-depth: 0 # the install-from-git tests clone this repository
           persist-credentials: false
       - uses: ./.github/actions/setup-uv
+        if: env.SELECTED == 'true' # focused PR
         env:
           # Create the CLI test venv from uv-managed Python on macOS so xdist can copy the exact patch without a download.
           UV_PYTHON_PREFERENCE: ${{ matrix.os == 'macos-latest' && matrix.suite == 'cli' && 'only-managed' || 'managed' }}
@@ -700,7 +727,7 @@ jobs:
           cache-dependency-glob: uv.lock
           save-cache: ${{ github.ref == 'refs/heads/main' }} # pull requests reuse main's cache
       - name: Reuse the browsers this lockfile's Playwright installs
-        if: matrix.suite == 'supervised' || startsWith(matrix.suite, 'web')
+        if: env.SELECTED == 'true' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web'))
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -708,22 +735,23 @@ jobs:
             ~/Library/Caches/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('web/pnpm-lock.yaml') }}
       - name: Use Ubuntu's primary archive for browser dependencies
-        if: matrix.os == 'ubuntu-24.04' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web'))
+        if: env.SELECTED == 'true' && (matrix.os == 'ubuntu-24.04' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web')))
         run: sudo sed -i 's|http://azure\.archive\.ubuntu\.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' /etc/apt/apt-mirrors.txt /etc/apt/sources.list.d/ubuntu.sources
       - name: Select the verified alternate mirror for Ubuntu browser dependencies
-        if: github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && matrix.os == 'ubuntu-24.04' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web'))
+        if: env.SELECTED == 'true' && (github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && matrix.os == 'ubuntu-24.04' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web')))
         run: make -f scripts/ubuntu_browser_mirror.mk
       - name: Fetch the pinned pnpm for the browser installer
-        if: matrix.suite == 'supervised' || startsWith(matrix.suite, 'web')
+        if: env.SELECTED == 'true' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web'))
         run: make web-pnpm
         env:
           GH_TOKEN: ${{ github.token }} # read-only, for the gh release-asset fallback only
       - name: Install browser runtimes and host dependencies
-        if: matrix.suite == 'supervised' || startsWith(matrix.suite, 'web')
+        if: env.SELECTED == 'true' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web'))
         run: make test-browser-deps
       # Keep the full pytest traceback in CI logs when a browser interaction flakes; the step wrapper's default tail
       # can otherwise hide the test name and the action that timed out.
       - run: make test-e2e SUITE=${{ matrix.suite }}
+        if: env.SELECTED == 'true' # focused PR
         env:
           VERBOSE: "1"
           # read-only (contents: read): e2e tests ask GitHub's API (`hz system changelog --newer`), which rate-limits
@@ -732,7 +760,7 @@ jobs:
           # Browser drivers write their screenshots (and a failure's page) here; a failed run keeps them.
           HZ_SCREENSHOTS: ${{ runner.temp }}/e2e-screenshots
       - name: Keep the browser screenshots of a failed run
-        if: failure()
+        if: env.SELECTED == 'true' && (failure())
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-screenshots-${{ matrix.suite }}-${{ matrix.os }}
@@ -761,67 +789,78 @@ jobs:
           save-cache: ${{ github.ref == 'refs/heads/main' }} # pull requests reuse main's cache
       - run: make template-test AUDIT=1
 
-  notifier:
+  macos-tests:
     permissions:
       contents: read
-    name: Heinzel Notifier (macOS app)
+    name: macOS tests
     needs: changes
-    if: needs.changes.outputs.full_ci == 'true' && ((github.event_name != 'pull_request' || needs.changes.outputs.full_ci == 'true') && needs.changes.outputs.notifier == 'true') && needs.changes.outputs.lane != 'linux' # Core candidate-only
+    if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.upgrade == 'true') || (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true' || needs.changes.outputs.macos_full == 'true' || needs.changes.outputs.surface_only == 'true') && (needs.changes.outputs.core == 'true' || needs.changes.outputs.surface_only == 'true') && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.lane != 'linux' # Core candidate-only
     runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","heinzel-mac-ci"]') || 'macos-latest' }} # heinzel-mac: trusted events only, fork PRs stay hosted
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-uv
-      - run: make notifier
-      - name: Real launches leave no process behind (ADR 0043)
-        run: make test-notifier
-      - name: Pack the app, keeping its executable bit and signature
-        run: tar -czf notifier.tar.gz -C src/heinzel/modules/system/notify/macos HeinzelNotifier.app
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: notifier
-          path: notifier.tar.gz
-
-  macos-specific:
-    permissions:
-      contents: read
-    name: macOS-specific tests
-    needs: changes
-    if: needs.changes.outputs.full_ci == 'true' && ((github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true' || needs.changes.outputs.macos_full == 'true' || needs.changes.outputs.surface_only == 'true') && (needs.changes.outputs.core == 'true' || needs.changes.outputs.surface_only == 'true') && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.lane != 'linux' # Core candidate-only
-    runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","heinzel-mac-ci"]') || 'macos-latest' }} # heinzel-mac: trusted events only, fork PRs stay hosted
-    timeout-minutes: 15 # setup (notifier and Debug app builds, p95 222 s) plus the 570 s session (tests/fixtures/ci/macos_sessions.toml)
+    timeout-minutes: 45 # setup, then unit, four integration sessions and the macOS-only tests (tests/fixtures/ci/macos_sessions.toml)
     env:
       HZ_TEST_TIMEOUT_SCALE: "3"
+      MAC_PYTHON: ${{ needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.upgrade == 'true') }}
+      MAC_SPECIFIC: ${{ (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true' || needs.changes.outputs.macos_full == 'true' || needs.changes.outputs.surface_only == 'true') && (needs.changes.outputs.core == 'true' || needs.changes.outputs.surface_only == 'true') && needs.changes.outputs.site_only != 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-uv
+        id: uv
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
           save-cache: ${{ github.ref == 'refs/heads/main' }} # pull requests reuse main's cache
+          python-version: "3.15"
       - name: Install what the tests need, and no more
+        id: deps
         run: |
           uv sync --frozen --no-build --no-dev --group test --group build --no-install-package pyyaml
           bash scripts/bootstrap-pyyaml.sh
-      - run: uv run --frozen --no-sync --no-build python scripts/ci_node.py
-      - name: Select Xcode with the macOS 15 SDK or newer
-        run: |
+          uv run --frozen --no-sync --no-build python scripts/ci_node.py
           echo 'DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer' >> "$GITHUB_ENV"
           DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -version
           DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun --sdk macosx --show-sdk-version
-      - run: make notifier # the real-launch tests skip without the built app
-      # The workspace navigation probe needs the Debug Mac app; building it inside the timed session cost 55-205s.
       - name: Prepare the Debug Mac app outside the timed integration sessions
         env:
           UV_NO_SYNC: "1"
           APPLE_DEBUG_BUILD: ${{ runner.temp }}/heinzel-apple-debug
         run: make apple-integration-prepare APPLE_DEBUG_BUILD="$APPLE_DEBUG_BUILD"
+      - name: Unit tests (4 workers, stop at the first failure)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' && env.MAC_PYTHON == 'true' && needs.changes.outputs.affected != 'true' }}
+        env:
+          UV_NO_SYNC: "1"
+          TEST_LEVELS: unit
+          VERBOSE: "1" # a worker's INTERNALERROR trace comes first, above what the step wrapper's tail keeps
+        run: make test-parallel
+      - name: Integration tests, sessions 1 to 4 (4 workers, stop at the first failure)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' && env.MAC_PYTHON == 'true' && needs.changes.outputs.affected != 'true' }}
+        env:
+          # The fixture reuses the prepared Debug app only after verifying it.
+          HZ_TEST_APPLE_DEBUG_BUILD: ${{ runner.temp }}/heinzel-apple-debug
+          UV_NO_SYNC: "1"
+          TEST_LEVELS: integration
+          INTEGRATION_SESSIONS: "1 2 3 4"
+          INTEGRATION_SHARDS: "4"
+          VERBOSE: "1"
+        run: make test-parallel
+      - name: Selected unit and integration tests (focused pull request run)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' && env.MAC_PYTHON == 'true' && needs.changes.outputs.affected == 'true' }}
+        env:
+          AFFECTED_TESTS: ${{ needs.changes.outputs.affected_tests }}
+          HZ_TEST_APPLE_DEBUG_BUILD: ${{ runner.temp }}/heinzel-apple-debug
+          UV_NO_SYNC: "1"
+          VERBOSE: "1"
+        run: |
+          read -ra tests <<< "$AFFECTED_TESTS"
+          uv run pytest -m '(unit or integration) and not perf' -n 4 --maxfail=25 -q --session-timeout=900 --durations=20 "${tests[@]}"
+      # After the unit and integration tests: a built app would change which of them skip.
+      - name: Build Heinzel Notifier for the real-launch tests
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' && env.MAC_SPECIFIC == 'true' }}
+        run: make notifier
       # Serial on purpose (no -n): the notifier tests share one machine-wide bundle id, and contention must not hit them.
       - name: Tests that only exercise macOS behaviour (marker macos_specific)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' && env.MAC_SPECIFIC == 'true' }}
         env:
           # The fixture reuses the prepared Debug app only after verifying it; it never rebuilds it in the session.
           HZ_TEST_APPLE_DEBUG_BUILD: ${{ runner.temp }}/heinzel-apple-debug
@@ -829,42 +868,233 @@ jobs:
           VERBOSE: "1"
         run: make test-macos-specific
 
-  macos-apple:
+  macos-web:
     permissions:
       contents: read
-    name: macOS Apple build
+    name: macOS web end-to-end
     needs: changes
-    if: needs.changes.outputs.full_ci == 'true' && ((github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true' || needs.changes.outputs.apple_build == 'true' || needs.changes.outputs.surface_only == 'true') && (needs.changes.outputs.core == 'true' || needs.changes.outputs.surface_only == 'true') && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.lane != 'linux' # Core candidate-only
+    if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true')) && needs.changes.outputs.lane != 'linux' # Core candidate-only
     runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","heinzel-mac-ci"]') || 'macos-latest' }} # heinzel-mac: trusted events only, fork PRs stay hosted
-    timeout-minutes: 15 # apart from macOS-specific tests: together they outran one 10-minute cap; the iOS compile adds minutes
+    timeout-minutes: 50 # setup, browsers and four web sessions, each with its own prepare, one after another
     env:
       HZ_TEST_TIMEOUT_SCALE: "3"
+      MAC_E2E: ${{ needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0 # the install-from-git tests clone this repository
           persist-credentials: false
       - uses: ./.github/actions/setup-uv
+        id: uv
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
           save-cache: ${{ github.ref == 'refs/heads/main' }} # pull requests reuse main's cache
+      - name: Reuse the browsers this lockfile's Playwright installs
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('web/pnpm-lock.yaml') }}
+      - name: Fetch the pinned pnpm for the browser installer
+        run: make web-pnpm
+        env:
+          GH_TOKEN: ${{ github.token }} # read-only, for the gh release-asset fallback only
+      - name: Install browser runtimes and host dependencies
+        id: browsers
+        run: make test-browser-deps
+      - name: Run make test-e2e SUITE=web-1
+        if: ${{ !cancelled() && steps.browsers.outcome == 'success' && env.MAC_E2E == 'true' }}
+        run: make test-e2e SUITE=web-1
+        env:
+          VERBOSE: "1"
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # read-only, as in the e2e job (ADR 0031)
+          HZ_SCREENSHOTS: ${{ runner.temp }}/e2e-screenshots
+      - name: Run make test-e2e SUITE=web-2
+        if: ${{ !cancelled() && steps.browsers.outcome == 'success' && env.MAC_E2E == 'true' }}
+        run: make test-e2e SUITE=web-2
+        env:
+          VERBOSE: "1"
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # read-only, as in the e2e job (ADR 0031)
+          HZ_SCREENSHOTS: ${{ runner.temp }}/e2e-screenshots
+      - name: Run make test-e2e SUITE=web-3
+        if: ${{ !cancelled() && steps.browsers.outcome == 'success' && env.MAC_E2E == 'true' }}
+        run: make test-e2e SUITE=web-3
+        env:
+          VERBOSE: "1"
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # read-only, as in the e2e job (ADR 0031)
+          HZ_SCREENSHOTS: ${{ runner.temp }}/e2e-screenshots
+      - name: Run make test-e2e SUITE=web-4
+        if: ${{ !cancelled() && steps.browsers.outcome == 'success' && env.MAC_E2E == 'true' }}
+        run: make test-e2e SUITE=web-4
+        env:
+          VERBOSE: "1"
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # read-only, as in the e2e job (ADR 0031)
+          HZ_SCREENSHOTS: ${{ runner.temp }}/e2e-screenshots
+      - name: Keep the browser screenshots of a failed run
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-screenshots-web-macos-latest
+          path: ${{ runner.temp }}/e2e-screenshots
+          if-no-files-found: ignore
+          retention-days: 7
+
+  macos-apps:
+    permissions:
+      contents: read
+    name: macOS apps and CLI end-to-end
+    needs: changes
+    if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true') || (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true' || needs.changes.outputs.apple_build == 'true' || needs.changes.outputs.surface_only == 'true') && (needs.changes.outputs.core == 'true' || needs.changes.outputs.surface_only == 'true') && needs.changes.outputs.site_only != 'true' || needs.changes.outputs.notifier == 'true' || needs.changes.outputs.electron == 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true')) && needs.changes.outputs.lane != 'linux' # Core candidate-only
+    runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","heinzel-mac-ci"]') || 'macos-latest' }} # heinzel-mac: trusted events only, fork PRs stay hosted
+    timeout-minutes: 40 # cli and supervised end-to-end first, in the untouched environment, then the Notifier, Apple and Electron builds
+    outputs:
+      notifier: ${{ steps.notifier-upload.outcome }}
+    env:
+      HZ_TEST_TIMEOUT_SCALE: "3"
+      MAC_E2E: ${{ needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true') }}
+      MAC_NOTIFIER: ${{ needs.changes.outputs.notifier == 'true' }}
+      MAC_APPLE: ${{ (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true' || needs.changes.outputs.apple_build == 'true' || needs.changes.outputs.surface_only == 'true') && (needs.changes.outputs.core == 'true' || needs.changes.outputs.surface_only == 'true') && needs.changes.outputs.site_only != 'true' }}
+      MAC_ELECTRON: ${{ needs.changes.outputs.electron == 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the install-from-git tests clone this repository
+          persist-credentials: false
+      - uses: ./.github/actions/setup-uv
+        id: uv
+        env:
+          # Create the CLI test venv from uv-managed Python so xdist can copy the exact patch without a download.
+          UV_PYTHON_PREFERENCE: only-managed
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+          save-cache: ${{ github.ref == 'refs/heads/main' }} # pull requests reuse main's cache
+      - name: Run make test-e2e SUITE=cli
+        if: ${{ !cancelled() && steps.uv.outcome == 'success' && env.MAC_E2E == 'true' }}
+        run: make test-e2e SUITE=cli
+        env:
+          VERBOSE: "1"
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # read-only, as in the e2e job (ADR 0031)
+          HZ_SCREENSHOTS: ${{ runner.temp }}/e2e-screenshots
+      - name: Reuse the browsers this lockfile's Playwright installs
+        if: ${{ !cancelled() && steps.uv.outcome == 'success' && env.MAC_E2E == 'true' }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('web/pnpm-lock.yaml') }}
+      - name: Fetch the pinned pnpm for the browser installer
+        if: ${{ !cancelled() && steps.uv.outcome == 'success' && env.MAC_E2E == 'true' }}
+        run: make web-pnpm
+        env:
+          GH_TOKEN: ${{ github.token }} # read-only, for the gh release-asset fallback only
+      - name: Install browser runtimes and host dependencies
+        id: browsers
+        if: ${{ !cancelled() && steps.uv.outcome == 'success' && env.MAC_E2E == 'true' }}
+        run: make test-browser-deps
+      - name: Run make test-e2e SUITE=supervised
+        if: ${{ !cancelled() && steps.browsers.outcome == 'success' && env.MAC_E2E == 'true' }}
+        run: make test-e2e SUITE=supervised
+        env:
+          VERBOSE: "1"
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # read-only, as in the e2e job (ADR 0031)
+          HZ_SCREENSHOTS: ${{ runner.temp }}/e2e-screenshots
+      - name: Keep the browser screenshots of a failed run
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-screenshots-apps-macos-latest
+          path: ${{ runner.temp }}/e2e-screenshots
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Build Heinzel Notifier
+        id: notifier-build
+        if: ${{ !cancelled() && steps.uv.outcome == 'success' && env.MAC_NOTIFIER == 'true' }}
+        run: make notifier
+      - name: Real launches leave no process behind (ADR 0043)
+        id: notifier-test
+        if: ${{ !cancelled() && steps.notifier-build.outcome == 'success' && env.MAC_NOTIFIER == 'true' }}
+        run: make test-notifier
+      - name: Pack the app, keeping its executable bit and signature
+        id: notifier-pack
+        if: ${{ !cancelled() && steps.notifier-test.outcome == 'success' && env.MAC_NOTIFIER == 'true' }}
+        run: tar -czf notifier.tar.gz -C src/heinzel/modules/system/notify/macos HeinzelNotifier.app
+      - name: Upload Heinzel Notifier
+        id: notifier-upload
+        if: ${{ !cancelled() && steps.notifier-pack.outcome == 'success' && env.MAC_NOTIFIER == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: notifier
+          path: notifier.tar.gz
       - name: Install what the tests need, and no more
+        id: deps
+        if: ${{ !cancelled() && steps.uv.outcome == 'success' && env.MAC_APPLE == 'true' }}
         run: |
           uv sync --frozen --no-build --no-dev --group test --group build --no-install-package pyyaml
           bash scripts/bootstrap-pyyaml.sh
-      - run: uv run --frozen --no-sync --no-build python scripts/ci_node.py
-      - name: Select Xcode with the macOS 15 SDK or newer
-        run: |
+          uv run --frozen --no-sync --no-build python scripts/ci_node.py
           echo 'DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer' >> "$GITHUB_ENV"
           DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -version
           DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun --sdk macosx --show-sdk-version
       - name: Run Apple fixtures without skips
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' && env.MAC_APPLE == 'true' }}
         run: make test-apple-ci
       - name: Compile the unsigned Swift Mac Release target
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' && env.MAC_APPLE == 'true' }}
         run: make build-apple-ci
       # TestFlight archives iOS only after the tag; this catches macOS-only code outside #if os(macOS) on the PR.
       - name: Compile the unsigned Swift iOS Release target
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' && env.MAC_APPLE == 'true' }}
         run: make build-apple-ios-ci
+      - name: Require Apple silicon for macOS CI
+        id: arm
+        if: ${{ !cancelled() && steps.uv.outcome == 'success' && env.MAC_ELECTRON == 'true' }}
+        run: make ci-macos-arm
+      - name: Set up Node for Electron
+        id: node
+        if: ${{ !cancelled() && steps.arm.outcome == 'success' && env.MAC_ELECTRON == 'true' }}
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.19.0
+      - name: Set up pnpm for Electron
+        id: pnpm
+        if: ${{ !cancelled() && steps.node.outcome == 'success' && env.MAC_ELECTRON == 'true' }}
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12.15.0
+          run_install: false
+      - name: Install the locked Electron package and native runtime
+        id: electron-test
+        if: ${{ !cancelled() && steps.pnpm.outcome == 'success' && env.MAC_ELECTRON == 'true' }}
+        run: make desktop-electron-test
+      - name: Build and verify unsigned native package
+        id: electron-package
+        if: ${{ !cancelled() && steps.electron-test.outcome == 'success' && env.MAC_ELECTRON == 'true' }}
+        run: make desktop-electron-package
+      # Build once: a release candidate's macOS apps are built here, before any smoke test runs the bundle, and Publish
+      # promotes them by sha256 when the tag's tree is this run's (scripts/release_apps.py); else it builds them again.
+      - name: Archive the release candidate's desktop apps and bind their manifests
+        id: archive
+        if: ${{ !cancelled() && steps.electron-package.outcome == 'success' && needs.changes.outputs.full_matrix == 'true' }}
+        env:
+          APPLE_APPLICATION_IDENTIFIER_PREFIX: ${{ vars.APPLE_APPLICATION_IDENTIFIER_PREFIX }}
+        run: |
+          version="$(sed -n 's/^version = "\([0-9][0-9.]*\)"$/\1/p' pyproject.toml | head -n 1)"
+          export TAG="v$version"
+          node desktop/ci/release-macos.mjs "$TAG" "$GITHUB_SHA" desktop-release
+          make desktop-swift-package
+      - name: Upload the release candidate's desktop apps
+        if: ${{ !cancelled() && steps.archive.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-desktop-macos-arm64
+          path: desktop-release/
+          if-no-files-found: error
+          compression-level: 0
+      - name: macOS Electron native window smoke test
+        if: ${{ !cancelled() && steps.electron-package.outcome == 'success' && env.MAC_ELECTRON == 'true' }}
+        env:
+          HZ_DISPOSABLE_NATIVE_CI: '1'
+        run: make desktop-electron-native
 
   macos-smoke:
     permissions:
@@ -909,14 +1139,14 @@ jobs:
       contents: read
     name: Electron (${{ matrix.os }})
     needs: changes
-    if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.electron == 'true') # Core candidate-only
+    if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.electron == 'true') && needs.changes.outputs.lane != 'macos' # Core candidate-only
     runs-on: ${{ matrix.os == 'macos-latest' && vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","heinzel-mac-ci"]') || matrix.os }} # heinzel-mac: trusted events only, fork PRs stay hosted
-    timeout-minutes: 25 # a release candidate also builds the Swift app for Publish
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         exclude: ${{ fromJSON(needs.changes.outputs.lane_exclude || '[]') }} # main lanes
-        os: ${{ fromJSON(github.event_name == 'pull_request' && needs.changes.outputs.full_matrix != 'true' && '["ubuntu-24.04"]' || '["ubuntu-24.04","macos-latest"]') }}
+        os: [ubuntu-24.04]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -935,34 +1165,11 @@ jobs:
         run: make desktop-electron-test
       - name: Build and verify unsigned native package
         run: make desktop-electron-package
-      # Build once: a release candidate's macOS apps are built here, before any smoke test runs the bundle, and Publish
-      # promotes them by sha256 when the tag's tree is this run's (scripts/release_apps.py); else it builds them again.
-      - name: Archive the release candidate's desktop apps and bind their manifests
-        if: runner.os == 'macOS' && needs.changes.outputs.full_matrix == 'true'
-        env:
-          APPLE_APPLICATION_IDENTIFIER_PREFIX: ${{ vars.APPLE_APPLICATION_IDENTIFIER_PREFIX }}
-        run: |
-          version="$(sed -n 's/^version = "\([0-9][0-9.]*\)"$/\1/p' pyproject.toml | head -n 1)"
-          export TAG="v$version"
-          node desktop/ci/release-macos.mjs "$TAG" "$GITHUB_SHA" desktop-release
-          make desktop-swift-package
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: runner.os == 'macOS' && needs.changes.outputs.full_matrix == 'true'
-        with:
-          name: release-desktop-macos-arm64
-          path: desktop-release/
-          if-no-files-found: error
-          compression-level: 0
       - name: Configure Linux Electron sandbox helper
         if: runner.os == 'Linux'
         run: make desktop-electron-sandbox
       - name: Linux Electron native window smoke test
         if: runner.os == 'Linux'
-        env:
-          HZ_DISPOSABLE_NATIVE_CI: '1'
-        run: make desktop-electron-native
-      - name: macOS Electron native window smoke test
-        if: runner.os == 'macOS'
         env:
           HZ_DISPOSABLE_NATIVE_CI: '1'
         run: make desktop-electron-native
@@ -1010,8 +1217,8 @@ jobs:
     permissions:
       contents: read
     name: Build
-    needs: [changes, notifier, macos-smoke]
-    if: ${{ !cancelled() && needs.changes.outputs.full_ci == 'true' && needs.changes.outputs.core == 'true' && needs.notifier.result != 'failure' && needs.macos-smoke.result != 'failure' }}
+    needs: [changes, macos-apps, macos-smoke]
+    if: ${{ !cancelled() && needs.changes.outputs.full_ci == 'true' && needs.changes.outputs.core == 'true' && needs.macos-smoke.result != 'failure' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -1019,12 +1226,12 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-uv
-      - if: needs.notifier.result == 'success' || needs.macos-smoke.result == 'success'
+      - if: needs.macos-apps.outputs.notifier == 'success' || needs.macos-smoke.result == 'success'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: notifier
       - name: Unpack Heinzel Notifier into the package
-        if: needs.notifier.result == 'success' || needs.macos-smoke.result == 'success'
+        if: needs.macos-apps.outputs.notifier == 'success' || needs.macos-smoke.result == 'success'
         run: tar -xzf notifier.tar.gz -C src/heinzel/modules/system/notify/macos && rm notifier.tar.gz
       - run: make build
       - name: Check the wheel ships the changelog
@@ -1034,7 +1241,7 @@ jobs:
       - name: Check the wheel ships the web app
         run: unzip -l dist/heinzel-[0-9]*.whl | grep -q 'heinzel/heads/web/static/index.html'
       - name: Check the wheel ships Heinzel Notifier
-        if: needs.notifier.result == 'success' || needs.macos-smoke.result == 'success'
+        if: needs.macos-apps.outputs.notifier == 'success' || needs.macos-smoke.result == 'success'
         run: unzip -l dist/heinzel-[0-9]*.whl | grep -q 'HeinzelNotifier.app/Contents/MacOS/notifier'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -1558,6 +1765,7 @@ jobs:
           COVERAGE_TOTAL: ${{ runner.temp }}/coverage-total/coverage-total.txt
           UNCOVERED: ${{ needs.coverage.outputs.uncovered }}
           FOCUSED_MODE: ${{ needs.changes.outputs.focused_mode }}
+          AFFECTED: ${{ needs.changes.outputs.affected }}
         run: python3 -I scripts/coverage_floor.py
 
   # Sonar ratings (scripts/sonar_ratings.py, ADR 0167). On a pull request: its new code must be rated A once
@@ -1590,7 +1798,7 @@ jobs:
       contents: read
     name: CI OK
     if: always() && (github.event_name != 'push' || needs.admission.outputs.full != 'false')
-    needs: [admission, batch-full, dependency-review, commits, changes, lint, secrets, setup, audit, test, coverage, perf, site-tests, e2e, template, notifier, macos-specific, macos-apple, macos-smoke, electron, build, core-wheel, upgrade, local-plugin-plan, local-plugin-check, consumer-plan, consumer-check, release-candidate-source, quarantine-registry, focused-tests, coverage-floor, sonar-ratings, macos-main]
+    needs: [admission, batch-full, dependency-review, commits, changes, lint, secrets, setup, audit, test, coverage, perf, site-tests, e2e, template, macos-tests, macos-web, macos-apps, macos-smoke, electron, build, core-wheel, upgrade, local-plugin-plan, local-plugin-check, consumer-plan, consumer-check, release-candidate-source, quarantine-registry, focused-tests, coverage-floor, sonar-ratings, macos-main]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -1671,10 +1879,10 @@ jobs:
           PLUGIN_PATHS: ${{ needs.changes.outputs.plugins }}
           LANE: ${{ needs.changes.outputs.lane }} # main lanes
         run: |
-          required=(admission changes lint secrets setup audit test coverage perf e2e template notifier macos-specific macos-apple electron build core-wheel local-plugin-plan consumer-plan consumer-check quarantine-registry)
+          required=(admission changes lint secrets setup audit test coverage perf e2e template macos-tests macos-web macos-apps electron build core-wheel local-plugin-plan consumer-plan consumer-check quarantine-registry)
           case "${LANE:-all}" in # main lanes
             linux) required=(admission changes lint secrets setup audit test coverage perf e2e template electron build core-wheel local-plugin-plan consumer-plan consumer-check quarantine-registry macos-main) ;; # main lanes
-            macos) required=(admission changes secrets setup test e2e notifier macos-specific macos-apple electron build quarantine-registry) ;; # main lanes
+            macos) required=(admission changes secrets macos-tests macos-web macos-apps build quarantine-registry) ;; # main lanes
           esac # main lanes
           if [ "$EVENT" = pull_request ]; then required+=(commits dependency-review); fi
           if [ "${PLUGINS:-False}" = True ]; then required+=(local-plugin-check); fi
@@ -1685,7 +1893,7 @@ jobs:
             # An Apple-only or prose-only pull request (contexts.toml, level L0) skips the Python jobs; macos-specific
             # does not run next to site_only.
             required=(admission changes lint secrets commits dependency-review quarantine-registry)
-            if [ "${SITE_ONLY:-false}" = true ]; then required+=(site-tests); else required+=(macos-specific macos-apple); fi
+            if [ "${SITE_ONLY:-false}" = true ]; then required+=(site-tests); else required+=(macos-tests macos-apps); fi
           elif [ "${CORE:-true}" != true ]; then
             # No core workload: keep policy, selected plugin jobs, and the macOS dispatch on main.
             required=(admission changes secrets quarantine-registry)
@@ -1698,10 +1906,12 @@ jobs:
             && [[ "${HEAD_REF:-}" != release/* ]] && [ "${LANE:-all}" = all ]; then
             # An ordinary pull request (not a release candidate or integration PR) requires what its paths select.
             if [ "${SITE_ONLY:-false}" = true ]; then drop test coverage perf e2e template; required+=(site-tests); fi
-            [ "${NOTIFIER:-true}" = true ] || drop notifier
             [ "${ELECTRON:-true}" = true ] || drop electron
-            [ "${MACOS_FULL:-true}" = true ] || drop macos-specific
-            [ "${APPLE_BUILD:-true}" = true ] || drop macos-apple
+            drop macos-web # an ordinary pull request runs no Mac end-to-end suite
+            # The Mac unit and integration cells follow the upgrade lane, the macOS-only tests their own selection.
+            # A site-only change starts neither part, whatever the Mac selectors answer: each job's `if` excludes it.
+            { [ "${SITE_ONLY:-false}" != true ] && { [ "${MACOS_FULL:-true}" = true ] || [ "${UPGRADE:-true}" = true ]; }; } || drop macos-tests
+            { [ "${SITE_ONLY:-false}" != true ] && [ "${APPLE_BUILD:-true}" = true ]; } || [ "${NOTIFIER:-true}" = true ] || drop macos-apps
             [ "${CONTRACTS:-true}" = true ] || drop consumer-plan consumer-check
             [ "${PLUGIN_PATHS:-true}" = true ] || [ "${CONTRACTS:-true}" = true ] || drop local-plugin-plan
           fi
