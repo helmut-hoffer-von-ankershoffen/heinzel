@@ -1,5 +1,5 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { Resolver } from "node:dns/promises";
+import { lookup as systemLookup } from "node:dns/promises";
 import { createServer } from "node:http";
 import { BlockList, connect, isIP } from "node:net";
 import { networkInterfaces } from "node:os";
@@ -55,22 +55,22 @@ export const MAX_ATTEMPTS = 3;
 /** Tunnels at once. Chromium holds up to 32 per proxy and more while it closes old ones, plus favicon and player guests. */
 export const MAX_TUNNELS = 256;
 
-/** The answers of both families: one family may fail (a resolver that drops AAAA) while the other still serves the page. */
-export function gatherAnswers(settled) {
-  const addresses = settled.flatMap((result) => (result.status === "fulfilled" ? result.value : []));
-  const failure = settled.find((result) => result.status === "rejected" && result.reason?.code !== "ENODATA" && result.reason?.code !== "ENOTFOUND");
-  if (!addresses.length && failure) throw failure.reason;
-  return addresses;
-}
+/** The system resolver may take longer than a bare DNS server (search domains, VPN, split DNS); past this the lookup fails. */
+export const LOOKUP_TIMEOUT_MS = 10000;
 
-/** DNS and socket connection belong to the broker, never to Chromium's destination resolver. */
-async function resolvePublic(host) {
-  const resolver = new Resolver({ timeout: 2000, tries: 1 });
-  const timer = setTimeout(() => resolver.cancel(), 3000);
-  try {
-    const settled = await Promise.allSettled([resolver.resolve4(host), resolver.resolve6(host)]);
-    return publicAddresses(gatherAnswers(settled));
-  } finally { clearTimeout(timer); }
+/**
+ * DNS and socket connection belong to the broker, never to Chromium's destination resolver. The name is resolved the way
+ * every other program on the machine resolves it (getaddrinfo: /etc/hosts, search domains, split and scoped DNS, VPN
+ * resolvers). What it answers is only a candidate: every returned address must pass `publicAddress`, so a name that
+ * the system maps to a local or private address (hosts file, VPN, rebinding) is refused, not connected.
+ */
+export async function resolvePublic(host, lookup = systemLookup, timeoutMs = LOOKUP_TIMEOUT_MS) {
+  let timer;
+  const answers = await Promise.race([
+    lookup(host, { all: true, verbatim: true }),
+    new Promise((_resolve, reject) => { timer = setTimeout(() => reject(new Error("Browser destination lookup timed out.")), timeoutMs); }),
+  ]).finally(() => clearTimeout(timer));
+  return publicAddresses((Array.isArray(answers) ? answers : []).map((answer) => answer?.address));
 }
 
 /** Connect to the first address that answers; each is tried as a numeric host, so no second name lookup can happen. */
@@ -93,7 +93,7 @@ export async function dialFirst(addresses, dial, closed = () => false) {
 }
 
 /** Guest-only CONNECT broker. It never sees TLS plaintext or any product credentials. */
-export async function createGuestNetwork({ resolve = resolvePublic, dial = connect } = {}) {
+export async function createGuestNetwork({ lookup = systemLookup, resolve = (host) => resolvePublic(host, lookup), dial = connect } = {}) {
   const username = "guest", password = randomBytes(32).toString("hex");
   const credentials = Buffer.from(`${username}:${password}`).toString("base64");
   const authorization = Buffer.from(`Basic ${credentials}`);
