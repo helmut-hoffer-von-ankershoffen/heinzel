@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { connect } from "node:net";
 import test from "node:test";
-import { connectHost, createGuestNetwork, publicAddress, selectPublicAddress } from "../src/mini-browser-network.js";
+import { PassThrough } from "node:stream";
+import { connectHost, createGuestNetwork, dialFirst, gatherAnswers, MAX_ATTEMPTS, MAX_TUNNELS, publicAddress, publicAddresses, selectPublicAddress } from "../src/mini-browser-network.js";
 
 test("broker excludes special, local, mapped and transition addresses", () => {
   for (const address of ["127.0.0.1", "10.1.2.3", "169.254.169.254", "100.64.0.1", "192.168.1.1", "224.0.0.1", "0.0.0.0", "198.18.0.1", "::1", "::ffff:8.8.8.8", "64:ff9b::808:808", "2002:808:808::1", "2001:db8::1", "fc00::1", "fe80::1%en0", "nonsense"]) assert.equal(publicAddress(address), false, address);
@@ -60,4 +61,77 @@ test("fresh session uses fixed proxy without bypass; credentials expire when bro
 test("one private DNS answer refuses the entire destination, including rebinding answers", () => {
   assert.equal(selectPublicAddress(["1.1.1.1", "1.1.1.1"]), "1.1.1.1");
   for (const answers of [[], ["1.1.1.1", "127.0.0.1"], ["2606:4700:4700::1111", "::1"], ["not-an-address"]]) assert.throws(() => selectPublicAddress(answers));
+});
+
+/** An upstream socket that connects (or fails) on the next tick and answers with `remoteAddress`. */
+function fakeUpstream(address, outcome = "connect") {
+  const socket = new PassThrough();
+  socket.remoteAddress = address;
+  socket.setTimeout = () => socket;
+  const destroy = socket.destroy.bind(socket);
+  socket.destroy = (error) => destroy(error);
+  setImmediate(() => { if (outcome === "connect") socket.emit("connect"); else socket.destroy(new Error(outcome)); });
+  return socket;
+}
+async function proxyOf(network) {
+  let proxy;
+  await network.configure({ setProxy: async (value) => { proxy = new URL(value.proxyRules); }, closeAllConnections: async () => {} });
+  let credentials;
+  network.authenticate({ isProxy: true, host: proxy.hostname, port: Number(proxy.port) }, (...args) => { credentials = args; });
+  const authorization = Buffer.from(credentials.join(":")).toString("base64");
+  const tunnel = (host) => new Promise((resolve) => {
+    const socket = connect({ host: proxy.hostname, port: Number(proxy.port) });
+    let response = "";
+    const done = (line) => resolve({ socket, line });
+    socket.setTimeout(3000, () => done("timeout"));
+    socket.on("error", () => done("error"));
+    socket.on("close", () => done(response.split("\r\n")[0] || "closed"));
+    socket.on("data", (data) => { response += data.toString(); if (response.includes("\r\n\r\n")) done(response.split("\r\n")[0]); });
+    socket.on("connect", () => socket.write(`CONNECT ${host}:443 HTTP/1.1\r\nHost: ${host}:443\r\nProxy-Authorization: Basic ${authorization}\r\n\r\n`));
+  });
+  return tunnel;
+}
+
+test("the broker takes far more than 32 tunnels at once, as a page with many third-party hosts opens", async () => {
+  assert(MAX_TUNNELS >= 128);
+  const network = await createGuestNetwork({ resolve: async () => ["93.184.216.34"], dial: () => fakeUpstream("93.184.216.34") });
+  try {
+    const tunnel = await proxyOf(network);
+    const results = await Promise.all(Array.from({ length: 48 }, () => tunnel("example.com")));
+    assert.deepEqual([...new Set(results.map((result) => result.line))], ["HTTP/1.1 200 Connection Established"]);
+    for (const { socket } of results) socket.destroy();
+  } finally { network.close(); }
+});
+
+test("a tunnel falls back to the next address when the first does not answer", async () => {
+  const dialed = [];
+  const network = await createGuestNetwork({
+    resolve: async () => ["93.184.216.34", "2606:2800:220:1::1"],
+    dial: ({ host }) => { dialed.push(host); return fakeUpstream(host, host.includes(":") ? "connect" : "ECONNREFUSED"); },
+  });
+  try {
+    const result = await (await proxyOf(network))("example.com");
+    assert.equal(result.line, "HTTP/1.1 200 Connection Established");
+    assert.deepEqual(dialed, ["93.184.216.34", "2606:2800:220:1::1"]);
+    result.socket.destroy();
+  } finally { network.close(); }
+});
+
+test("a destination whose every address fails is refused, after at most MAX_ATTEMPTS addresses", async () => {
+  const dialed = [];
+  const addresses = ["93.184.216.1", "93.184.216.2", "93.184.216.3", "93.184.216.4", "93.184.216.5"];
+  await assert.rejects(dialFirst(addresses, ({ host }) => { dialed.push(host); return fakeUpstream(host, "ECONNREFUSED"); }), /ECONNREFUSED/);
+  assert.equal(dialed.length, MAX_ATTEMPTS);
+});
+
+test("one failing DNS family does not fail the host, but two failures or a private answer still do", () => {
+  const failed = (code) => ({ status: "rejected", reason: Object.assign(new Error(code), { code }) });
+  const answered = (...addresses) => ({ status: "fulfilled", value: addresses });
+  assert.deepEqual(gatherAnswers([answered("93.184.216.34"), failed("ETIMEOUT")]), ["93.184.216.34"]);
+  assert.deepEqual(gatherAnswers([failed("ESERVFAIL"), answered("2606:2800:220:1::1")]), ["2606:2800:220:1::1"]);
+  assert.deepEqual(gatherAnswers([failed("ENODATA"), failed("ENODATA")]), []);
+  assert.throws(() => gatherAnswers([failed("ETIMEOUT"), failed("ESERVFAIL")]), /ETIMEOUT/);
+  assert.throws(() => publicAddresses(gatherAnswers([answered("93.184.216.34"), answered("10.0.0.1")])));
+  assert.throws(() => publicAddresses([]));
+  assert.deepEqual(publicAddresses(["93.184.216.34", "93.184.216.34", "1.1.1.1"]), ["93.184.216.34", "1.1.1.1"]);
 });
