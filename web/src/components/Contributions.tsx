@@ -75,6 +75,7 @@ import { FooterPart } from "@/components/FooterLayout";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import { HeinzelFace } from "@/components/HeinzelFace";
 import { HideToast, useWidgetVisibility } from "@/components/HiddenWidgets";
+import { MACHINE_ENTRY, MachineGallery, MachineNote, type RemoteEntry } from "@/components/MachineGallery";
 import { OperationDialog } from "@/components/OperationDialog";
 import { PaneAction, PaneActions, PaneChrome } from "@/components/PaneActions";
 import { Progress } from "@/components/Progress";
@@ -346,7 +347,7 @@ function FooterStatus({
       ))}
     </>
   );
-  const lines = (
+  const own = (
     <ul>
       {(item.detail ?? []).map((line) => (
         <li key={line.text} className="flex items-center gap-2 rounded-lg px-2.5 py-1.5">
@@ -366,6 +367,13 @@ function FooterStatus({
       ))}
     </ul>
   );
+  // The computer's readings swipe on to the person's other workspaces, where the app knows them.
+  const lines =
+    entry.id === MACHINE_ENTRY ? (
+      <MachineGallery kind="status" title={item.text} current={own} remote={(other) => <RemoteLines entry={other} />} />
+    ) : (
+      own
+    );
   const accessible = [
     label,
     ...(item.meters ?? []).map((meter) => `${meter.label}: ${meter.value == null ? "unavailable" : `${meter.value}%`}`),
@@ -1091,6 +1099,53 @@ function WidgetBody({ widget, run }: { widget: Widget; run: (effect: Effect) => 
   }
 }
 
+const toneOf = (value: unknown): Tone => (value === "ok" || value === "warn" || value === "bad" ? value : "neutral");
+const textOf = (value: unknown): string => (typeof value === "string" ? value.slice(0, 160) : "");
+
+/** Another workspace's status detail: its words and tones only. Nothing it sends can run here. */
+function RemoteLines({ entry }: { entry: RemoteEntry }) {
+  const lines = Array.isArray(entry.item?.detail) ? entry.item.detail : [];
+  if (!lines.length) return <MachineNote state="unsupported" inset />;
+  return (
+    <ul>
+      {lines.slice(0, 12).map((line, index) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a reading has no id and is redrawn whole
+        <li key={index} className="flex items-center gap-2 rounded-lg px-2.5 py-1.5">
+          <span aria-hidden className={cn("size-2 shrink-0 rounded-full", DOT[toneOf(line?.tone)])} />
+          <span className="min-w-0 flex-1 break-words">{textOf(line?.text)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Another workspace's Today card, rebuilt from the values it may show; no buttons, links or effects. */
+function RemoteCard({ entry }: { entry: RemoteEntry }) {
+  const widget = entry.widget;
+  if (widget?.kind !== "graphic") return <MachineNote state="unsupported" />;
+  const rows = Array.isArray(widget.rows) ? widget.rows : [];
+  return (
+    <WidgetBody
+      run={() => {}}
+      widget={{
+        kind: "graphic",
+        label: textOf(widget.label),
+        value: textOf(widget.value),
+        caption: textOf(widget.caption) || undefined,
+        detail: textOf(widget.detail) || undefined,
+        tone: toneOf(widget.tone),
+        row_layout: "columns",
+        rows: rows.slice(0, 6).map((row) => ({
+          label: textOf(row?.label),
+          value: textOf(row?.value),
+          detail: textOf(row?.detail) || undefined,
+          tone: toneOf(row?.tone),
+        })),
+      }}
+    />
+  );
+}
+
 /** How much of the Today grid a widget takes: what it asks for, else what its kind needs. The spans widen with the
  *  grid's own width (container queries), so beside the chat a wide widget never claims a column that isn't there. */
 const SIZES = {
@@ -1168,6 +1223,13 @@ function WidgetCard({
         <ViewSwitcher title={title} views={views} index={choice.index} choose={choice.choose}>
           {(view) => <WidgetBody widget={view} run={run} />}
         </ViewSwitcher>
+      ) : current.id === MACHINE_ENTRY ? (
+        <MachineGallery
+          kind="widgets"
+          title={title}
+          current={<WidgetBody widget={shown} run={run} />}
+          remote={(other) => <RemoteCard entry={other} />}
+        />
       ) : (
         <div className="min-w-0">
           <WidgetBody widget={shown} run={run} />
