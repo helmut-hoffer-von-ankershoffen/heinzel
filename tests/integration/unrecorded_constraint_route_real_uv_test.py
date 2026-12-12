@@ -26,7 +26,7 @@ from heinzel.modules.system.daemon._service import DaemonService
 from heinzel.testing import scaled
 from tests.integration.auto_update_real_uv_test import needs_uv, original_python  # noqa: F401
 
-pytestmark = [pytest.mark.integration, pytest.mark.real_system, pytest.mark.timeout(120)]
+pytestmark = [pytest.mark.integration, pytest.mark.timeout(120)]
 
 
 def app(folder: Path, version: str) -> Path:
@@ -55,7 +55,9 @@ def app(folder: Path, version: str) -> Path:
 def test_the_printed_route_leads_from_a_wedged_tool_to_the_new_release(tmp_path, monkeypatch, original_python):  # noqa: F811 - the imported fixture
     uv = shutil.which("uv")
     assert uv
-    pythons = subprocess.run([uv, "python", "dir"], capture_output=True, text=True, check=True).stdout.strip()
+    pythons = subprocess.run(
+        [uv, "python", "dir"], capture_output=True, text=True, check=True, timeout=scaled(30)
+    ).stdout.strip()
     wheels = tmp_path / "wheels"
     wheels.mkdir()
     old, new = app(wheels, "1.0.0"), app(wheels, "2.0.0")
