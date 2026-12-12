@@ -107,6 +107,7 @@ from heinzel.kernel import LocalWebRuntime as LocalWebRuntime
 from heinzel.kernel import SoundAssets as SoundAssets
 from heinzel.kernel import ThemeFonts as ThemeFonts
 from heinzel.kernel import ViewLet as ViewLet
+from heinzel.kernel import plugin_icons as plugin_icons
 from heinzel.kernel import read_view_asset as read_view_asset
 from heinzel.modules.system.client import Devices as Devices
 from heinzel.modules.system.client import McpTokens as McpTokens

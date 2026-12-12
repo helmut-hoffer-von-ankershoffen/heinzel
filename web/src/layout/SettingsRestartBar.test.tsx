@@ -7,7 +7,9 @@ import { Providers, queryClient } from "@/app/providers";
 import { config, shell } from "@/test/fixtures";
 import { expectAccessible, mockApi } from "@/test/render";
 import { pendingSettings } from "./pendingSettings";
+import { activatePlugins } from "./pluginActivation";
 import { SettingsDialog } from "./SettingsDialog";
+import { SettingsRestartBar } from "./SettingsRestartBar";
 
 const toggle = (key: string, title: string, live = false): SchemaSettingInfo => ({
   section: "system.notify",
@@ -36,14 +38,19 @@ const settings: SchemaSettingInfo[] = [
   },
 ];
 
-function serve() {
+function serve(pluginChanges: object[] = []) {
   let instance = "first";
   let restarts = 0;
+  let refused = false;
   const api = mockApi({
     ...shell,
     "/api/system/config/show": { ...config, settings },
+    "/api/system/plugin/pending": { restart_required: pluginChanges.length > 0, changes: pluginChanges },
     "/api/system/config/set": "/home/mira/.config/hz/config.toml",
-    "/api/system/config/set-many": "/home/mira/.config/hz/config.toml",
+    "/api/system/config/set-many": () => {
+      if (refused) return { status: 400, body: { error: "refused" } };
+      return "/home/mira/.config/hz/config.toml";
+    },
     "/api/lifecycle": () => ({ instance, version: "1.0.0", restartable: true }),
     "/api/restart": () => {
       restarts++;
@@ -54,7 +61,14 @@ function serve() {
     "/api/lifecycle/verify": () => ({ instance, version: "1.0.0", matches: true, mismatched: [] }),
   });
   const calls = (path: string) => api.calls.filter((call) => new URL(call.url).pathname === path);
-  return { calls, restarts: () => restarts };
+  return {
+    calls,
+    all: () => api.calls,
+    restarts: () => restarts,
+    refuseWrites: () => {
+      refused = true;
+    },
+  };
 }
 
 function show(section = "notifications", onClose = vi.fn()) {
@@ -203,5 +217,71 @@ describe("Settings that need a restart", () => {
     await screen.findByRole("switch", { name: "Drafts" });
     await user.click(screen.getByRole("button", { name: "Close settings" }));
     expect(view.onClose).toHaveBeenCalledOnce();
+  });
+
+  const weather = [{ change: "installed", distribution: "heinzel-weather", version: "0.1.0" }];
+
+  it("shows one banner and one button for a plugin change plus settings, and applies both", async () => {
+    serve(weather);
+    const view = show();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("switch", { name: "Drafts" }));
+    view.show("connectors");
+    expect(await screen.findByRole("region", { name: "Drafts and plugins changed. Restart to finish." })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Plugin changes need a restart" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Restart now" })).toHaveLength(1);
+  });
+
+  it("writes the waiting settings before the plugin restart, so none is lost", async () => {
+    const api = serve(weather);
+    show();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("switch", { name: "Drafts" }));
+    const reload = vi.fn();
+    await activatePlugins(reload, () => true);
+    const paths = api.all().map((call) => new URL(call.url).pathname);
+    expect(paths.indexOf("/api/system/config/set-many")).toBeLessThan(paths.indexOf("/api/restart"));
+    expect(api.calls("/api/system/config/set-many")).toHaveLength(1);
+    expect(reload).toHaveBeenCalledOnce();
+    expect(pendingSettings.get().changes).toEqual([]);
+  });
+
+  it("does not restart when the waiting settings cannot be written", async () => {
+    const api = serve(weather);
+    show();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("switch", { name: "Drafts" }));
+    api.refuseWrites();
+    const reload = vi.fn();
+    await activatePlugins(reload, () => true);
+    expect(api.restarts()).toBe(0);
+    expect(reload).not.toHaveBeenCalled();
+    expect(pendingSettings.get().changes).toHaveLength(1);
+  });
+
+  it("loads the page again when the restart also loaded changed plugins", async () => {
+    const api = serve(weather);
+    const reload = vi.fn();
+    pendingSettings.stage(
+      {
+        key: "system.notify.draft",
+        title: "Drafts",
+        value: false,
+        text: "false",
+        over: "true",
+        expected: { section: "system.notify", key: "draft", value: false },
+      },
+      true,
+    );
+    render(
+      <Providers client={queryClient()}>
+        <SettingsRestartBar reload={reload} />
+      </Providers>,
+    );
+    const banner = await screen.findByRole("region", { name: "Drafts and plugins changed. Restart to finish." });
+    await userEvent.setup().click(within(banner).getByRole("button", { name: "Restart now" }));
+    await waitFor(() => expect(reload).toHaveBeenCalledOnce());
+    expect(api.calls("/api/system/config/set-many")).toHaveLength(1);
+    expect(api.restarts()).toBe(1);
   });
 });

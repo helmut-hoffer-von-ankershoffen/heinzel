@@ -76,7 +76,7 @@ from heinzel.modules.system.lifecycle._web_models import (
     schedule_of,
 )
 from heinzel.modules.system.lifecycle._web_port import wait_for_port
-from heinzel.modules.system.lifecycle._web_refresh import refresh_after_update
+from heinzel.modules.system.lifecycle._web_refresh import confirm_restart, refresh_after_update
 from heinzel.modules.system.lifecycle._web_registration import MAX_PORT, WEB_SERVICE_LABEL, WebRegistration
 from heinzel.modules.system.lifecycle._web_removal import remove_owned_integration
 from heinzel.ports import ServiceManager
@@ -831,11 +831,8 @@ class WebService(WebRegistration):
             # The control channel is gone or silent (its /tmp folder was cleaned, or the server hangs): the service
             # manager still owns the job, so it restarts it (runtime lifecycle design, section 2).
             return self.restart_job(record)
-        return WebRestart(
-            requested=True,
-            retiring_instance=str(response["instance"]),
-            message="Restart requested. Use `hz ui status` to verify a different ready instance.",
-        )
+        wait = (READY_POLL_SECONDS, self._clock, self._sleep)
+        return confirm_restart(self, pid, str(response["instance"]), wait=wait)
 
     def _reload_failed(self) -> bool:
         """Reload the manager's definitions where it needs it (systemd); True when that reload failed."""

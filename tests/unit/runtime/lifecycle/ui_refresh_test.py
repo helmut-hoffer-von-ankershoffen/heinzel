@@ -334,6 +334,7 @@ def _restartable(tmp_path, repair=None):
         return {"instance": "a" * 32}
 
     web._control = control  # type: ignore[method-assign]
+    web.status = lambda: ready("b" * 32, "1.0")  # type: ignore[method-assign]  # the successor
     return web, prefix / ".heinzel-startup-pending", controls
 
 
@@ -414,6 +415,33 @@ def test_restart_falls_back_when_the_control_socket_times_out(tmp_path):
     assert commands == [["mgr", "--user", "restart", "hz-web.service"]]
 
 
+def test_restart_is_done_once_another_instance_is_ready_under_the_same_pid(tmp_path):
+    web, commands = _managed(tmp_path, "darwin")
+    result = web.restart()
+    assert (result.retiring_instance, commands) == ("a" * 32, [])
+    assert "new instance is ready" in result.message
+
+
+def test_restart_has_the_manager_replace_a_server_that_accepted_and_stayed(tmp_path):
+    """The Pro, 0.9.83: "Restart requested" and the same server went on serving the old code."""
+    web, commands = _managed(tmp_path, "darwin")
+    web.status = lambda: ready("a" * 32, "1.0")  # type: ignore[method-assign]
+    clock = Clock()
+    web._clock, web._sleep = clock, clock.sleep
+    result = web.restart()
+    assert commands == [["mgr", "kickstart", "-k", "gui/501/io.github.helmut-hoffer-von-ankershoffen.heinzel.web"]]
+    assert result.retiring_instance == "a" * 32
+    assert "service manager restarted" in result.message
+
+
+def test_restart_asked_by_the_server_itself_does_not_wait_for_its_successor(tmp_path):
+    web, commands = _managed(tmp_path, "darwin")
+    web._manager = lambda _record: (True, os.getpid())  # type: ignore[method-assign]
+    web.status = lambda: pytest.fail("it can't observe its own successor")  # type: ignore[method-assign]
+    assert web.restart().requested
+    assert commands == []
+
+
 def test_restart_job_names_a_manager_refusal_in_a_sentence(tmp_path):
     web, _ = _managed(tmp_path, "darwin", returncode=113)
     with pytest.raises(HeinzelError, match=r"service manager could not restart the web service \(no such job\)"):
@@ -489,6 +517,7 @@ def test_status_reports_a_pending_launcher_transition(tmp_path, monkeypatch):
     monkeypatch.setattr(
         _service, "LauncherTransition", lambda *_: SimpleNamespace(path=transition, load=lambda: pending)
     )
+    del web.status  # the real one, not the successor the restart tests see
     problem = web.status().problem or ""
     assert "Run `hz ui install --port 8737` to finish it" in problem
     assert "hz ui attach" not in problem

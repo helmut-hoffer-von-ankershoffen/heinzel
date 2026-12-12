@@ -371,6 +371,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     private let isMenuWorkspaceCurrent: () -> Bool
     private let openWorkspaceChooser: () -> Bool
     private let selectedWorkspaceName: () -> String?
+    private let machineWorkspaces: () -> [MachineWorkspace]
     private let isEnrollmentViewCurrent: () -> Bool
 
     init(endpoint: Endpoint, isSelected: @escaping () -> Bool, requiresVerification: @escaping () -> Bool, ready: @escaping () -> Void, reportHostName: @escaping (String) -> Void,
@@ -379,6 +380,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
          reportError: @escaping (WorkspaceProblem) -> Void, isWidgetWorkspaceCurrent: @escaping () -> Bool,
          isMenuWorkspaceCurrent: @escaping () -> Bool, selectedWorkspaceName: @escaping () -> String?,
          openWorkspaceChooser: @escaping () -> Bool = { false },
+         machineWorkspaces: @escaping () -> [MachineWorkspace] = { [] },
          isEnrollmentViewCurrent: @escaping () -> Bool) {
         self.endpoint = endpoint
         self.requiresVerification = requiresVerification
@@ -394,6 +396,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         self.isMenuWorkspaceCurrent = isMenuWorkspaceCurrent
         self.openWorkspaceChooser = openWorkspaceChooser
         self.selectedWorkspaceName = selectedWorkspaceName
+        self.machineWorkspaces = machineWorkspaces
         self.isEnrollmentViewCurrent = isEnrollmentViewCurrent
         super.init()
         NotificationCenter.default.addObserver(self, selector: #selector(openSoundDock),
@@ -816,6 +819,22 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             guard let value = message.body as? String,
                   let target = externalLinks.take(value, from: endpoint, needsActivation: false) else { return (false, nil) }
             return (await openExternal(target), nil)
+        }
+        if message.name == "heinzelWorkspaces", message.body as? String == "machines" {
+            guard revision == documentRevision, case .idle = provisionalLoad else { return (nil, "Workspaces unavailable") }
+            return (machineWorkspaces().map(\.page), nil)
+        }
+        if message.name == "heinzelWorkspaces", let body = message.body as? [String: Any] {
+            guard revision == documentRevision, case .idle = provisionalLoad,
+                  body["action"] as? String == "machine", let kind = body["kind"] as? String,
+                  ["status", "widgets"].contains(kind),
+                  let target = machineWorkspaces().first(where: { $0.id == body["id"] as? String })
+            else { return (nil, "Workspaces unavailable") }
+            let answer = await MachineGallery.read(await MachineGallery.signIn(target), kind: kind)
+            guard revision == documentRevision, verifiedWorkspace(for: message) != nil else {
+                return (nil, "Workspaces unavailable")
+            }
+            return (answer, nil)
         }
         if message.name == "heinzelWorkspaces", let action = message.body as? String {
             #if os(macOS)

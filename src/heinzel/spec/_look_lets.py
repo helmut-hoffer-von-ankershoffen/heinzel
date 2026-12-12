@@ -16,7 +16,7 @@ from typing import Any, cast, get_args
 from pydantic import ValidationError
 
 from heinzel.spec._basic_lets import Let
-from heinzel.spec._contribution_items import NavSettings, View, WidgetAction, _NavData
+from heinzel.spec._contribution_items import MAX_ICON_NAME, NavSettings, View, WidgetAction, _NavData
 from heinzel.spec._contributions import (
     ICONS,
     ORDER_DEFAULT,
@@ -188,6 +188,8 @@ class ActionLet(ContributionLet):
     effect: Navigate | OpenUrl | RunOperation | RunCommand
     source: str | None = None
     badge: View | None = None
+    plugin_icon: str | None = None
+    """An icon of the plugin's own (`<package>/icons/<name>.svg`), drawn instead of `icon` where the app can."""
 
     def __post_init__(self) -> None:
         """Check the label, icon and effect again, and that a badge comes with a source.
@@ -202,6 +204,10 @@ class ActionLet(ContributionLet):
         object.__setattr__(self, "effect", checked.effect)
         if self.icon not in ICONS:
             msg = f"The action {self.name!r}: icon {self.icon!r} isn't one of {', '.join(sorted(ICONS))}"
+            raise ValueError(msg)
+        own = cast("object", self.plugin_icon)  # a dataclass checks no types: a plugin may pass anything
+        if own is not None and not (isinstance(own, str) and len(own) <= MAX_ICON_NAME and NAME_PATTERN.fullmatch(own)):
+            msg = f"The action {self.name!r}: plugin_icon names a file in icons/, lowercase and dashed, not {own!r}"
             raise ValueError(msg)
         if (self.source is None) != (self.badge is None):
             msg = f"The action {self.name!r}: a badge needs a source to view, and a source a badge"
@@ -220,6 +226,7 @@ class NavLet(Let):
     order: int = ORDER_DEFAULT
     settings: NavSettings | None = None
     sidebar: Effect | None = None
+    plugin_icon: str | None = None
 
     def __post_init__(self) -> None:
         """Validate shape at declaration time; the consumer checks actual Settings ownership and effects.

@@ -44,6 +44,8 @@ SETTLE_SECONDS = 0.1
 """How long the app gets to close its terminals itself before uvicorn closes what is left with its own code."""
 STOP_SECONDS = GRACE_SECONDS + 2
 """How long after Ctrl-C the process may take in all; the desktop app waits 8 seconds before it kills the service."""
+RESTART_SECONDS = 30
+"""How long a restart waits for work that is still running before the new process takes over anyway."""
 OVERDUE = "Heinzel stopped without waiting for work that was still running."
 UVICORN_LOGGER = "uvicorn.error"
 
@@ -150,6 +152,40 @@ def stop_deadline(
     deadline.daemon = True
     deadline.start()
     return deadline
+
+
+def restart_deadline(
+    take_over: Callable[[], None],
+    pending: Callable[[], bool],
+    stopping: Stopping,
+    *,
+    timer: Callable[[float, Callable[[], None]], threading.Timer] = threading.Timer,
+) -> threading.Timer:
+    """Start the deadline after which a restart replaces the process although a request is still running.
+
+    The event loop waits up to five minutes for the work in its default executor (streamed operations, terminals)
+    before it closes, so one hung call kept the old server, and every new request in the socket's backlog, that long.
+    While an installation changes (`pending`) it waits another round; a Ctrl-C in between means stop, not restart.
+
+    Returns:
+        The first started timer; a daemon, so a restart that finishes in time takes it along.
+    """
+
+    def overdue() -> None:
+        if stopping.interrupted:
+            return
+        if pending():
+            start()
+            return
+        take_over()
+
+    def start() -> threading.Timer:
+        deadline = timer(RESTART_SECONDS, overdue)
+        deadline.daemon = True
+        deadline.start()
+        return deadline
+
+    return start()
 
 
 def server(config: "uvicorn.Config", stopping: Stopping) -> "uvicorn.Server":

@@ -42,6 +42,14 @@ from heinzel.spec._contributions import (
 )
 from heinzel.spec._lets import NAME_PATTERN
 
+MAX_ICON_NAME = 64
+PluginIconName = Annotated[str, Field(pattern=NAME_PATTERN.pattern, max_length=MAX_ICON_NAME)]
+"""The name of an icon the plugin ships as `<package>/icons/<name>.svg`."""
+OWN_ICON = (
+    "An icon of the plugin's own, `<package>/icons/<name>.svg`, drawn instead of `icon` wherever the app can show it."
+)
+ICON_SRC = "Set by the host only: where the app loads `plugin_icon` from; none when the file can't be used."
+
 
 @_published_data
 class NavSettings(_Data):
@@ -67,6 +75,7 @@ class _NavData(_Data):
     name: Annotated[str, Field(pattern=NAME_PATTERN.pattern, max_length=64)]
     title: Text
     icon: Icon
+    plugin_icon: PluginIconName | None = None
     order: Annotated[int, Field(ge=ORDER_MIN, le=ORDER_MAX, strict=True)] = ORDER_DEFAULT
     settings: NavSettings | None = None
     sidebar: Effect | None = None
@@ -189,6 +198,8 @@ class StatusItem(_Data):
     )
     tone: Tone = Field(default="neutral", description="How it reads: neutral, ok, warn or bad.")
     icon: Icon | None = Field(default=None, description="An icon before the text.")
+    plugin_icon: PluginIconName | None = Field(default=None, description=OWN_ICON)
+    icon_src: str | None = Field(default=None, description=ICON_SRC)
     live: Live | None = Field(default=None, description="A time the app renders after `text` and keeps current.")
     detail: list[DetailLine] = Field(
         default_factory=list[DetailLine], max_length=64, description="Up to 64 detail lines shown on hover."

@@ -22,7 +22,13 @@ from typing import TYPE_CHECKING
 
 from heinzel import HeinzelError
 from heinzel.kernel import Installation, ProcessOutcome, host_maintenance_gate, private_read
-from heinzel.modules.system.daemon._abandoned_mutation import marker_token_matches
+from heinzel.modules.system.daemon._abandoned_mutation import (
+    Evidence,
+    Orphan,
+    find_orphan,
+    marker_token_matches,
+    retire_orphan,
+)
 from heinzel.modules.system.daemon._handover_files import (
     safely_absent as _safely_absent,
 )
@@ -65,6 +71,7 @@ class QuiescenceChecks:
 
     if TYPE_CHECKING:
         _clock: Callable[[], datetime]
+        _host_boot_evidence: Callable[[], tuple[str | None, int | None]]
         _linux_manager_identity: Callable[[], tuple[int, ...] | None]
         _platform: str
         _profile: dict[str, str]
@@ -73,6 +80,9 @@ class QuiescenceChecks:
         _quiescence_probe: Callable[[list[str]], ProcessOutcome]
         _quiescence_problem: str
         _uid: Callable[[], int]
+
+        def _recover_abandoned_mutation_locked(self) -> Path | None: ...
+
         state_dir: Path
         unit_dir: Path
 
@@ -281,14 +291,14 @@ class QuiescenceChecks:
         *,
         gate: Path | None = None,
         compatibility_gates: tuple[Path, ...] = (),
+        orphan: Orphan | None = None,
     ) -> bool:
         self._quiescence_problem = "The selected installation destination could not be verified."
         if self._platform not in {"darwin", "linux"} or not self._quiescence_target(binary):
             return False
-        paths = [
-            self.state_dir / name
-            for name in ("handover-pending.json", "handover-request.json", "mutation-pending.json")
-        ]
+        # A reinstall that retires a dead owner's marker keeps it, and any request beside it, until it is verified.
+        names = ("handover-pending.json", "handover-request.json", "mutation-pending.json")
+        paths = [self.state_dir / name for name in (names[:1] if orphan else names)]
 
         def pending_valid() -> bool:
             if gate is not None:
@@ -413,12 +423,38 @@ class QuiescenceChecks:
         except (OSError, ValueError, HeinzelError):
             return False
 
+    def _orphan_evidence(self) -> Evidence:
+        return Evidence(*self._host_boot_evidence())
+
+    def _orphaned_mutation(self) -> Orphan | None:
+        """The pending marker a standard reinstall may retire (`find_orphan`); None when there is none."""
+        installation = self._quiescence_installation
+        if installation is None or _safely_absent(self.state_dir / "mutation-pending.json"):
+            return None
+        return find_orphan(self.state_dir.parent, installation, self._orphan_evidence)
+
+    def _replace_orphaned_mutation(self, binary: Path, orphan: Orphan) -> None:
+        """Archive a dead owner's marker once the reinstalled tool is verified and the daemon is still absent.
+
+        Raises:
+            HeinzelError: If the daemon or tool cannot be verified, or the marker changed; the marker stays.
+            OSError: If the receipt or an archive move can't be written durably.
+        """
+        installation = self._quiescence_installation
+        if installation is None or not self._quiescent_snapshot(binary, orphan=orphan):
+            msg = "The reinstalled tool or daemon could not be verified; the pending marker was kept. Install again."
+            raise HeinzelError(msg)
+        retire_orphan(self.state_dir.parent, installation, orphan, self._orphan_evidence, self._clock)
+
     @contextmanager
     def quiescence_guard(self, binary: Path) -> Generator[None]:
         """Hold lifecycle and tick locks through a trusted, quiescent standard installation.
 
         Non-GUI, unsupported or malformed manager evidence denies. This does not fence noncooperating OS actors or
         interpreter startup. The selected Installation must be bound before resolving this service.
+
+        A marker whose owner provably ended is recovered first. One the installed tool cannot vouch for admits the
+        install too: the marker stays the fence until the new tool is verified, so a failed install changes nothing.
 
         Yields:
             Control while cooperating daemon dispatch and lifecycle changes are fenced.
@@ -427,7 +463,11 @@ class QuiescenceChecks:
             HeinzelError: If a lock is busy or daemon quiescence cannot be established.
         """
         with lock(self.state_dir / "lifecycle.lock") as lifecycle:
-            if not lifecycle or self._handover_pending():
+            orphan = None
+            if lifecycle:
+                self._recover_abandoned_mutation_locked()
+                orphan = self._orphaned_mutation()
+            if not lifecycle or (orphan is None and self._handover_pending()):
                 msg = "The daemon lifecycle is changing or requires recovery."
                 raise HeinzelError(msg)
             with lock(self.state_dir / "tick.lock") as tick:
@@ -441,7 +481,7 @@ class QuiescenceChecks:
                 if tick and self._platform == "darwin" and self._quiescence_installation is not None:
                     with suppress(OSError, ValueError, HeinzelError):  # the snapshot below still decides
                         self._recover_retained_unit(binary)
-                if not tick or not self._quiescent_snapshot(binary):
+                if not tick or not self._quiescent_snapshot(binary, orphan=orphan):
                     if self._platform == "linux":
                         msg = (
                             "The daemon is not proven quiescent. In your Linux user session, check that the user "
@@ -459,6 +499,10 @@ class QuiescenceChecks:
                     else:
                         msg = "The daemon is not proven quiescent on this platform; inspect it before installing."
                     raise HeinzelError(msg)
+                if orphan is not None:
+                    yield
+                    self._replace_orphaned_mutation(binary, orphan)
+                    return
                 token = secrets.token_hex(32)
                 self._write_state("standard-install-pending.json", {"token": token})
                 yield

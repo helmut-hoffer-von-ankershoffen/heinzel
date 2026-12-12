@@ -7,12 +7,15 @@ Every collaborator resolves through the `heinzel.heads.web` facade at call time,
 
 import socket
 import sys
+import threading
 from collections.abc import Callable, MutableMapping
 from pathlib import Path
 from types import ModuleType
 from typing import TYPE_CHECKING, Protocol
 
 from heinzel.heads.web._self_heal import heal_command, healing
+from heinzel.heads.web._shutdown import Stopping, restart_deadline
+from heinzel.kernel import installation_mutation_pending
 from heinzel.services.core._activity import sampling
 
 if TYPE_CHECKING:
@@ -79,6 +82,49 @@ def session_url(port: int, token: str, base: str | None) -> str:
     return f"{base or f'http://{_head().HOST}:{port}'}/#token={token}"
 
 
+class _Handover:
+    """What a restart gives the successor, and the one replacement of this process by it."""
+
+    def __init__(
+        self,
+        sock: socket.socket,
+        token: str,
+        bridge: Callable[[], str | None],
+        execute: Callable[[str, list[str], dict[str, str]], object],
+        *,
+        pending: Callable[[], bool],
+    ) -> None:
+        self.sock, self.token, self.bridge, self.execute, self.pending = sock, token, bridge, execute, pending
+        self.fd: int | None = None
+        self.taken = threading.Lock()  # one replacement: the finished shutdown's, or the deadline's
+
+    def prepare(self, stopping: Stopping) -> None:
+        """Keep the listening socket for the successor and start the restart deadline; once."""
+        if self.fd is not None:
+            return
+        # A duplicate of the listening socket survives uvicorn closing its own and the exec: connections wait in its
+        # backlog until the new process accepts them, so the tab sees a slow answer, never a refused connection.
+        os_ = _head().os
+        self.fd = os_.dup(self.sock.fileno())
+        os_.set_inheritable(self.fd, True)  # noqa: FBT003 - os API
+        restart_deadline(self.take_over, self.pending, stopping)
+
+    def take_over(self) -> None:
+        """Replace this process with `hz` run again, resuming the socket and the token."""
+        with self.taken:  # a successful exec never returns, so the other path never gets past here
+            self._replace()
+
+    def _replace(self) -> None:
+        web = _head()
+        executable = web.sys.executable
+        command = [executable, "-m", "heinzel", *web.sys.argv[1:]]
+        # The desktop app does not start the new process, so its bridge token travels with the socket and the token.
+        resume = {web.RESUME: f"{self.fd}:{self.token}"} | (
+            {web.BROWSER_BRIDGE: given} if (given := self.bridge()) else {}
+        )
+        self.execute(executable, command, {**web.os.environ, **resume})
+
+
 class _Bytecode(Protocol):
     """Where an interpreter writes compiled modules: `sys` itself, or a fake in tests."""
 
@@ -132,15 +178,18 @@ def serve(  # noqa: PLR0913 - the options of `hz ui serve`, one lifecycle
     bridge = web._browser_bridge.BridgeSlot(token, os.environ.pop(web.BROWSER_BRIDGE, None))  # noqa: SLF001
     browser = browser and not resumed
     bound = int(sock.getsockname()[1])
-    handover: list[int] = []
+    handover = _Handover(
+        sock,
+        token,
+        bridge.current,
+        execute,
+        pending=lambda: (
+            supervised is not None and installation_mutation_pending(Path(web.sys.prefix), kernel.settings.state_dir)
+        ),
+    )
 
     def restart() -> None:
-        # A duplicate of the listening socket survives uvicorn closing its own and the exec: connections wait in its
-        # backlog until the new process accepts them, so the tab sees a slow answer, never a refused connection.
-        if not handover:
-            duplicate = os.dup(sock.fileno())
-            os.set_inheritable(duplicate, True)  # noqa: FBT003 - os API
-            handover.append(duplicate)
+        handover.prepare(stopping)
         server.should_exit = True
 
     restart_server = web.restart_when_settled(
@@ -208,14 +257,8 @@ def serve(  # noqa: PLR0913 - the options of `hz ui serve`, one lifecycle
         updater.stop()
         publication.close()
         sock.close()
-    if handover and not stopping.interrupted:  # Ctrl-C while restarting stops it
-        executable = web.sys.executable
-        command = [executable, "-m", "heinzel", *web.sys.argv[1:]]
-        # The desktop app does not start the new process, so its bridge token travels with the socket and the token.
-        resume = {web.RESUME: f"{handover[0]}:{token}"} | (
-            {web.BROWSER_BRIDGE: given} if (given := bridge.current()) else {}
-        )
-        execute(executable, command, {**os.environ, **resume})
+    if handover.fd is not None and not stopping.interrupted:  # Ctrl-C while restarting stops it
+        handover.take_over()
 
 
 def listening_on_loopback(sock: socket.socket) -> bool:

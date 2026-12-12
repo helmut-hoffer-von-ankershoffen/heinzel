@@ -33,6 +33,7 @@ struct WorkspaceView: WebRepresentable {
     var isMenuWorkspaceCurrent: () -> Bool = { false }
     var openWorkspaceChooser: () -> Bool = { false }
     var selectedWorkspaceName: () -> String? = { nil }
+    var machineWorkspaces: () -> [MachineWorkspace] = { [] }
     var isEnrollmentViewCurrent: () -> Bool = { false }
     var chatRequest: HeinzelChatRequest?
     var promptComposer: NativePromptComposer?
@@ -56,6 +57,7 @@ struct WorkspaceView: WebRepresentable {
                    reportWidgetBackendUnsupported: reportWidgetBackendUnsupported, reportError: reportError,
                    isWidgetWorkspaceCurrent: isWidgetWorkspaceCurrent, isMenuWorkspaceCurrent: isMenuWorkspaceCurrent,
                    selectedWorkspaceName: selectedWorkspaceName, openWorkspaceChooser: openWorkspaceChooser,
+                   machineWorkspaces: machineWorkspaces,
                    isEnrollmentViewCurrent: isEnrollmentViewCurrent)
     }
 
@@ -171,7 +173,9 @@ struct WorkspaceView: WebRepresentable {
                 };
                 const workspaces = Object.freeze({
                     currentName: () => window.webkit.messageHandlers.heinzelWorkspaces.postMessage('workspace-name'),
-                    open: () => window.webkit.messageHandlers.heinzelWorkspaces.postMessage('workspaces')
+                    open: () => window.webkit.messageHandlers.heinzelWorkspaces.postMessage('workspaces'),
+                    machines: () => window.webkit.messageHandlers.heinzelWorkspaces.postMessage('machines'),
+                    machine: (id, kind) => window.webkit.messageHandlers.heinzelWorkspaces.postMessage({ action: 'machine', id, kind })
                 });
                 const audio = action => {
                     if (action === "start" && !navigator.userActivation?.isActive) return Promise.resolve(false);

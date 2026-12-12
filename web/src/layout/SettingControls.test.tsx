@@ -14,6 +14,7 @@ const capabilities = vi.hoisted(() => ({ pending: false }));
 vi.mock("@/api/queries", () => ({
   useSetSetting: () => ({ mutate, mutateAsync: vi.fn(), isPending: false }),
   useSetSettings: () => ({ mutateAsync: batch, error: null }),
+  usePluginsPending: () => ({ data: undefined }),
   useCapabilities: () => ({
     data: capabilities.pending
       ? undefined

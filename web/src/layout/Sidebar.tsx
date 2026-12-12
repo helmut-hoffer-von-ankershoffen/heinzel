@@ -40,6 +40,7 @@ import {
 import { setVizStage } from "@/audio/viz/stage";
 import { BookmarkNavigation } from "@/bookmarks/BookmarkNavigation";
 import { ICONS, StatusItems, useEffectRunner } from "@/components/Contributions";
+import { ownIcon } from "@/components/PluginIcon";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { contributionIsActive, contributionPath } from "@/lib/navigation";
@@ -404,7 +405,7 @@ function ProviderNavigation({ compact = false }: { compact?: boolean }) {
     <>
       <ul className={cn("mt-5", compact ? RAIL_LIST : NAV_LIST)}>
         {entries.map((entry) => {
-          const Icon = ICONS[entry.icon];
+          const Icon = ownIcon(entry.icon_src, ICONS[entry.icon]);
           const effect = entry.sidebar;
           if (!effect) return null;
           const active =
