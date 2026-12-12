@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from heinzel import HeinzelError, NoticeHelper, NoticeKind, SelfMessage
+from heinzel.kernel.session import _self_chat
 from heinzel.kernel.session._self_chat import SelfChat
 from heinzel.modules.system.notify import NotifyService, NotifySettings
 from heinzel.modules.system.notify._chat import WINDOW, chat_context, chat_text, forget_chats, notice_ledger
@@ -94,6 +95,11 @@ def _wait_for(predicate, seconds: float = 5.0) -> None:
         time.sleep(scaled(0.01))
 
 
+def _wait_idle(service: NotifyService) -> None:
+    """Wait for the background sender that recording a notice kicked, so it can't act on a later change."""
+    _wait_for(lambda: not service._chat_busy.locked(), scaled(10))
+
+
 def test_off_by_default_nothing_goes_to_chat(make):
     inbox = Inbox()
     service = make(inbox)
@@ -171,6 +177,7 @@ def test_a_heinzels_notices_share_one_thread_and_name_it(make, clock):
             NoticeKind.HEINZEL, "Ada checked in", "", route="/heinzel?chat=hz-1", command="hz", key=key, helper=helper
         )
         clock.now += timedelta(seconds=1)
+    _wait_idle(service)
     service.settings = service.settings.model_copy(update={"chat_notifications": True})
     assert service.post_chat() == 2
     assert [m["thread"] for m in inbox.sent] == [None, "t1"]
@@ -244,33 +251,52 @@ def test_chat_status_names_the_connector_and_what_it_can_carry(make):
 
 
 class Hung(Inbox):
-    """A chat adapter that never answers."""
+    """A chat adapter that doesn't answer until the test releases it."""
 
     def __init__(self) -> None:
         super().__init__()
+        self.entered = threading.Event()
         self.release = threading.Event()
 
     def notify_self(self, text: str, *, thread: str | None = None, context: str | None = None) -> SelfMessage:
+        self.entered.set()
         self.release.wait(scaled(30))
         return super().notify_self(text, thread=thread, context=context)
 
 
-def test_a_hung_chat_never_holds_the_pop_ups_or_the_tick(make, monkeypatch):
-    from heinzel.kernel.session import _self_chat
+@pytest.fixture
+def hung():
+    """A hung adapter that is released even when the test fails: a call left hanging blocks its name for later tests."""
+    adapter = Hung()
+    yield adapter
+    adapter.release.set()
+    _wait_for(lambda: "acmechat" not in _self_chat._BUSY, scaled(10))
 
-    monkeypatch.setattr(_self_chat, "NOTIFY_WAIT", 0.2)
-    hung = Hung()
+
+def test_a_hung_chat_never_holds_the_pop_ups_or_the_tick(make, hung, monkeypatch):
+    monkeypatch.setattr(_self_chat, "NOTIFY_WAIT", scaled(60))  # longer than the adapter hangs
     service = make(hung)
     _emit(service)
+    _wait_idle(service)
     service.settings = service.settings.model_copy(update={"chat_notifications": True})
     service._refresh_settings = lambda: service.settings
-    started = time.monotonic()
     service.post_native()
-    assert time.monotonic() - started < 1
-    _wait_for(lambda: not service._chat_busy.locked())
-    with service.chat_ledger.locked() as state:
-        assert list(state["sent"].values()) == ["failed"], "a chat that didn't answer in time costs that message"
+    assert hung.entered.wait(scaled(10))
+    assert service._chat_busy.locked(), "the tick came back while the chat still hangs"
+    assert hung.sent == []
     hung.release.set()
+    _wait_idle(service)
+
+
+def test_a_chat_that_does_not_answer_in_time_costs_that_message(make, hung, monkeypatch):
+    monkeypatch.setattr(_self_chat, "NOTIFY_WAIT", 0.2)
+    service = make(hung)
+    _emit(service)
+    _wait_idle(service)
+    service.settings = service.settings.model_copy(update={"chat_notifications": True})
+    assert service.post_chat() == 0
+    with service.chat_ledger.locked() as state:
+        assert list(state["sent"].values()) == ["failed"]
 
 
 def test_a_send_a_finished_process_left_claimed_is_taken_over(make):
@@ -278,6 +304,7 @@ def test_a_send_a_finished_process_left_claimed_is_taken_over(make):
     service = make(inbox)
     notice = _emit(service)
     assert notice is not None
+    _wait_idle(service)
     service.settings = service.settings.model_copy(update={"chat_notifications": True})
     with service.chat_ledger.locked() as state:
         state["sent"][notice.id] = "sending:999999999"  # a tick that ended mid-send
@@ -299,7 +326,7 @@ def test_the_threads_of_deleted_chats_are_forgotten_and_never_reused(make, clock
     service.emit(
         NoticeKind.HEINZEL, "Ada checked in", "", route="/heinzel?chat=hz-gone", command="hz", key="k", helper=helper
     )
-    _wait_for(lambda: not service._chat_busy.locked())  # recording it kicked the background sender
+    _wait_idle(service)  # recording it kicked the background sender
     service.post_chat()  # whichever sender comes first sends it, once
     assert len(inbox.sent) == 1
     assert inbox.sent[0]["thread"] is None
