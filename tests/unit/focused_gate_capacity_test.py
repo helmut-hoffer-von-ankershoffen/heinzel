@@ -18,11 +18,14 @@ def fg(monkeypatch):
     return focused_gate
 
 
-@pytest.mark.parametrize("suite", ["cli", "supervised", "web-1", "web-2", "web-3", "web-4"])
-def test_recovered_mac_e2e_lane_requires_its_own_workload(fg, suite):
-    steps = fg._RECOVERY_STEPS[f"End-to-end {suite} (macos-latest)"]
+@pytest.mark.parametrize(
+    ("job", "suite"),
+    [("apps and CLI", "cli"), ("apps and CLI", "supervised"), *[("web", f"web-{n}") for n in (1, 2, 3, 4)]],
+)
+def test_recovered_mac_e2e_lane_requires_its_own_workload(fg, job, suite):
+    steps = fg._RECOVERY_STEPS[f"macOS {job} end-to-end"]
     assert f"Run make test-e2e SUITE={suite}" in steps
-    assert ("Install browser runtimes and host dependencies" in steps) == (suite != "cli")
+    assert "Install browser runtimes and host dependencies" in steps
 
 
 @pytest.mark.parametrize("defect", [None, "truncated", "duplicate-id", "wrong-attempt", "wrong-run", "wrong-head"])
@@ -64,7 +67,7 @@ def test_recovery_inventory_uses_authenticated_attempt_two_api(fg, defect):
         assert fg._recovery_inventory(SimpleNamespace(github=github), source) == rows
 
 
-@pytest.mark.parametrize("name", ["make setup (macos-latest)", "End-to-end supervised (macos-latest)"])
+@pytest.mark.parametrize("name", ["macOS tests", "macOS web end-to-end"])
 @pytest.mark.parametrize(
     "defect",
     [
@@ -226,3 +229,11 @@ def test_capacity_proof_refuses_unproven_recovery(fg, monkeypatch, defect, name)
             "attempt": 2,
             "original_attempt": 1,
         }
+
+
+def test_a_recovered_mac_test_job_must_have_run_every_level(fg):
+    steps = fg._RECOVERY_STEPS["macOS tests"]
+    for start in ("Unit tests", "Integration tests, sessions 1 to 4", "Tests that only exercise macOS behaviour"):
+        assert any(step.startswith(start) for step in steps), start
+    workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    assert all(f"- name: {step}\n" in workflow for step in steps)

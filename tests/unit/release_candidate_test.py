@@ -128,10 +128,11 @@ def test_complete_genuine_full_candidate_preserves_event_source_and_wall_clock(e
     assert result["workflow_wall_seconds"] == 900
     assert result["event"] == event
     assert value == original
-    assert len(value["jobs"]) == 69
+    assert len(value["jobs"]) == 58
     assert next(job for job in value["jobs"] if job["name"].startswith("Focused tests ("))["conclusion"] == "skipped"
-    assert len([j for j in value["jobs"] if j["name"].startswith("Test (")]) == 5
-    assert len([j for j in value["jobs"] if j["name"].startswith("End-to-end ")]) == 12
+    assert len([j for j in value["jobs"] if j["name"].startswith("Test (")]) == 2
+    assert len([j for j in value["jobs"] if j["name"].startswith("End-to-end ")]) == 6
+    assert set(candidate.MAC_JOBS) <= {job["name"] for job in value["jobs"]}
 
 
 @pytest.mark.parametrize("event", ["pull_request", "workflow_dispatch"])
@@ -279,9 +280,9 @@ def test_incomplete_or_changed_job_inventory_is_refused(defect):
     elif defect == "duplicate":
         jobs[-1] = copy.deepcopy(jobs[0])
     elif defect == "short-matrix":
-        result["jobs"] = [j for j in jobs if j["name"] != "Test (macos-latest, Python 3.15, unit)"]
+        result["jobs"] = [j for j in jobs if j["name"] != "macOS tests"]
     else:
-        job = next(j for j in jobs if j["name"] == "Test (macos-latest, Python 3.15, unit)")
+        job = next(j for j in jobs if j["name"] == "macOS tests")
         job[{"rerun": "run_attempt", "never-started": "runner_id"}.get(defect, "conclusion")] = {
             "cancelled": "cancelled",
             "rerun": 2,
@@ -390,7 +391,7 @@ def test_verification_uses_unique_same_run_artifact_reviewed_sources_and_termina
             candidate.verify(get, lambda _: archive.getvalue(), candidate.ExpectedCandidate(RUN, PR, HEAD, TREE), pins)
         return
     result = candidate.verify(get, lambda _: archive.getvalue(), candidate.ExpectedCandidate(RUN, PR, HEAD, TREE), pins)
-    assert result["job_count"] == 69
+    assert result["job_count"] == 58
     assert calls.count(f"actions/runs/{RUN}") == 2
 
 
@@ -631,11 +632,10 @@ def test_candidate_demands_exactly_the_python_3_15_test_cells(event):
         for runner, level in (
             ("ubuntu-24.04", "unit"),
             ("ubuntu-24.04", "integration"),
-            ("macos-latest", "unit"),
-            ("macos-latest", "integration 1"),
-            ("macos-latest", "integration 2"),
         )
     }
+    # The Mac's unit, integration and macOS-only tests are one job, its suites two more.
+    assert set(candidate.MAC_JOBS) <= set(candidate.expected_jobs(event))
 
 
 @pytest.mark.parametrize("event", ["pull_request", "workflow_dispatch"])
@@ -661,8 +661,8 @@ def test_postmerge_read_requires_the_same_squash_and_tested_base_and_preserves_o
         candidate.validate(data, expected, PINS)
 
 
-FLAKY = "Test (macos-latest, Python 3.15, integration 1)"
-ELECTRON = "Electron (macos-latest)"
+FLAKY = "macOS tests"
+ELECTRON = candidate.MAC_APPS
 STARTS = {1: "2026-01-01T00:00:00Z", 2: "2026-01-01T00:20:00Z", 3: "2026-01-01T00:40:00Z"}
 
 
@@ -706,7 +706,7 @@ def test_a_green_rerun_attempt_of_the_same_run_is_accepted_with_its_provenance()
         {"job": "CI OK", "attempt": 2, "first_conclusion": "failure"},
         {"job": FLAKY, "attempt": 2, "first_conclusion": "failure"},
     ]
-    assert result["job_count"] == 69
+    assert result["job_count"] == 58
     assert validate(evidence())["reruns"] == []
 
 
@@ -831,7 +831,7 @@ def test_a_rerun_build_job_binds_the_artifacts_of_its_latest_successful_attempt(
         _artifact(11, candidate.ARTIFACT, "2026-01-01T00:25:00Z"),
         _artifact(20, "release-desktop-macos-arm64", "2026-01-01T00:05:00Z"),
         _artifact(21, "release-desktop-macos-arm64", "2026-01-01T00:25:00Z"),
-        _artifact(30, "notifier", "2026-01-01T00:05:00Z"),
+        _artifact(30, "notifier", "2026-01-01T00:25:00Z"),
     ]
     get, download, pins = _serve(value, artifacts)
     result = candidate.verify(get, download, candidate.ExpectedCandidate(RUN, PR, HEAD, TREE), pins)
@@ -839,7 +839,7 @@ def test_a_rerun_build_job_binds_the_artifacts_of_its_latest_successful_attempt(
     assert result["artifacts"] == {
         candidate.ARTIFACT: {"id": 11, "job": candidate.SOURCE_JOB, "attempt": 2},
         "release-desktop-macos-arm64": {"id": 21, "digest": f"sha256:{21:064}", "job": ELECTRON, "attempt": 2},
-        "notifier": {"id": 30, "digest": f"sha256:{30:064}", "job": "Heinzel Notifier (macOS app)", "attempt": 1},
+        "notifier": {"id": 30, "digest": f"sha256:{30:064}", "job": ELECTRON, "attempt": 2},
     }
     assert {row["job"] for row in result["reruns"]} == {ELECTRON, candidate.SOURCE_JOB, "CI OK"}
     # Only the earlier attempt's upload: the rerun job produced nothing the candidate can bind.

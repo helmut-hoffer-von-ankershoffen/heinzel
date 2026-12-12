@@ -905,15 +905,20 @@ def test_selector_output_is_read_strictly(focused_gate):
 
 def test_the_apple_build_follows_its_own_selector_and_defaults_to_macos_full(focused_gate):
     # Printed only when it differs from macos_full: a selector log without it reads as before.
-    inventory = focused_gate.selected_pr_inventory(SELECTED)
-    assert inventory["macOS Apple build"] == inventory["macOS-specific tests"] == "success"
-    narrow = {**SELECTED, "apple_build": False}
+    apps, tests = "macOS apps and CLI end-to-end", "macOS tests"
+    quiet = {**SELECTED, "upgrade": False}
+    inventory = focused_gate.selected_pr_inventory(quiet)
+    assert inventory[apps] == inventory[tests] == "success"
+    assert inventory["macOS web end-to-end"] == "skipped"
+    narrow = {**quiet, "apple_build": False}
     assert focused_gate.selector_output(selector_log(narrow).encode()) == narrow
     inventory = focused_gate.selected_pr_inventory(narrow)
-    assert (inventory["macOS Apple build"], inventory["macOS-specific tests"]) == ("skipped", "success")
-    desktop = {**SELECTED, "macos_full": False, "apple_build": True}
+    assert (inventory[apps], inventory[tests]) == ("skipped", "success")
+    desktop = {**quiet, "macos_full": False, "apple_build": True}
     inventory = focused_gate.selected_pr_inventory(desktop)
-    assert (inventory["macOS Apple build"], inventory["macOS-specific tests"]) == ("success", "skipped")
+    assert (inventory[apps], inventory[tests]) == ("success", "skipped")
+    notifier = focused_gate.selected_pr_inventory({**narrow, "notifier": True})
+    assert notifier[apps] == "success"
     with pytest.raises(focused_gate.CandidateError, match="full matrix"):
         focused_gate.selected_pr_inventory({**SELECTED, "notifier": True, "full_matrix": True, "apple_build": False})
 
@@ -926,10 +931,10 @@ def test_an_integration_pr_is_verified_against_the_complete_inventory_without_a_
     inventory = focused_gate.selected_pr_inventory(INTEGRATION_SELECTED)
     complete = focused_gate.expected_jobs("pull_request") | {"Release candidate source": "skipped"}
     assert inventory == complete
-    assert inventory["End-to-end web-1 (macos-latest)"] == "success"
-    assert inventory["Electron (macos-latest)"] == "success"
+    assert inventory["macOS web end-to-end"] == "success"
+    assert inventory["macOS apps and CLI end-to-end"] == "success"
     ordinary = focused_gate.selected_pr_inventory({**INTEGRATION_SELECTED, "full_matrix": False})
-    assert "End-to-end web-1 (macos-latest)" not in ordinary
+    assert ordinary["macOS web end-to-end"] == "skipped"
 
 
 @pytest.mark.parametrize(
@@ -993,21 +998,20 @@ def test_selected_inventory_matches_a_real_path_selected_run(focused_gate):
     inventory = focused_gate.selected_pr_inventory(SELECTED)
     skipped = {name for name, conclusion in inventory.items() if conclusion == "skipped"}
     assert {
-        "Heinzel Notifier (macOS app)",
+        "macOS web end-to-end",
         "Release candidate source",
         "Site tests",
         "macOS smoke",
         "Source plugin (${{ matrix.name }})",
         "Focused tests (${{ matrix.lane }})",
     } <= skipped
-    assert "Heinzel Notifier (macOS app)" in skipped
     assert {n for n in inventory if n.startswith(("Electron", "End-to-end", "make setup"))} == {
         "Electron (ubuntu-24.04)",
         "make setup (ubuntu-24.04)",
         "make setup (ubuntu-24.04-arm)",
         *(f"End-to-end {s} (ubuntu-24.04)" for s in ("supervised", "cli", "web-1", "web-2", "web-3", "web-4")),
     }
-    assert sum(1 for n in inventory if n.startswith("Test (macos")) == 3
+    assert inventory["macOS tests"] == inventory["macOS apps and CLI end-to-end"] == "success"
     assert inventory["Upgrade in place (published to candidate, Linux)"] == "success"
     assert inventory["Coverage floor"] == inventory["Sonar ratings"] == "success"
 
@@ -1015,9 +1019,7 @@ def test_selected_inventory_matches_a_real_path_selected_run(focused_gate):
 def test_selected_inventory_follows_each_selector(focused_gate):
     site = focused_gate.selected_pr_inventory({**SELECTED, "site_only": True, "notifier": False, "contracts": False})
     assert site["Site tests"] == "success"
-    assert {site[n] for n in ("Coverage", "Performance tests", "Plugin template", "macOS-specific tests")} == {
-        "skipped"
-    }
+    assert {site[n] for n in ("Coverage", "Performance tests", "Plugin template", "macOS tests")} == {"skipped"}
     assert site[focused_gate.SKIPPED_TEMPLATES["test"]] == "skipped"
     assert site["Consumer (${{ matrix.name }})"] == "skipped"
     assert site["Build"] == "success"
@@ -1032,13 +1034,15 @@ def test_selected_inventory_follows_each_selector(focused_gate):
             "upgrade": False,
         }
     )
-    assert surface["Lint, contracts and types"] == surface["macOS-specific tests"] == "success"
+    assert surface["Lint, contracts and types"] == surface["macOS tests"] == "success"
     assert {surface[n] for n in ("Build", "Coverage", "Dependency audit")} == {"skipped"}
     assert surface["Plugin SDK candidate"] == "success"
     assert surface["Upgrade in place (published to candidate, Linux)"] == "skipped"
     quiet = focused_gate.selected_pr_inventory({**SELECTED, "upgrade": False})
     assert quiet["Upgrade in place (published to candidate, Linux)"] == "skipped"
-    assert not [name for name in quiet if name.startswith("Test (macos")]
+    assert not [name for name in quiet if "macos-latest" in name]
+    bare = focused_gate.selected_pr_inventory({**SELECTED, "upgrade": False, "macos_full": False})
+    assert bare["macOS tests"] == "skipped"
     ordinary = focused_gate.selected_pr_inventory(SELECTED)
     assert ordinary["Upgrade in place (published to candidate, Linux)"] == "success"
     assert {name: result for name, result in ordinary.items() if name.startswith("Test (")} == {
@@ -1046,9 +1050,6 @@ def test_selected_inventory_follows_each_selector(focused_gate):
         for os, level in (
             ("ubuntu-24.04", "unit"),
             ("ubuntu-24.04", "integration"),
-            ("macos-latest", "unit"),
-            ("macos-latest", "integration 1"),
-            ("macos-latest", "integration 2"),
         )
     }
     release = focused_gate.selected_pr_inventory({**SELECTED, "release": True, "upgrade": False})
@@ -1085,8 +1086,8 @@ def test_full_pr_inventory_binds_existing_checkout_without_a_focused_plan(focuse
     ]
     omissions = {
         "missing": jobs[-1]["name"],
-        "missing-macos-unit": "Test (macos-latest, Python 3.15, unit)",
-        "missing-macos-integration": "Test (macos-latest, Python 3.15, integration 2)",
+        "missing-macos-unit": "macOS tests",
+        "missing-macos-integration": "macOS apps and CLI end-to-end",
     }
     if defect in omissions:
         jobs = [job for job in jobs if job["name"] != omissions[defect]]
@@ -1096,7 +1097,7 @@ def test_full_pr_inventory_binds_existing_checkout_without_a_focused_plan(focuse
     if defect in skipped:
         next(job for job in jobs if job["name"] == skipped[defect])["conclusion"] = "skipped"
     if defect == "unselected":  # a job the selector skipped that ran
-        next(job for job in jobs if job["name"] == "Heinzel Notifier (macOS app)")["conclusion"] = "success"
+        next(job for job in jobs if job["name"] == "macOS web end-to-end")["conclusion"] = "success"
     run = {
         "id": 123,
         "event": "workflow_dispatch" if defect == "dispatch" else "pull_request",

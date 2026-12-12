@@ -198,7 +198,7 @@ def test_main_requires_exact_coalesced_original_dispatch(rows, error):
 def test_main_refuses_incomplete_or_nonexecuting_jobs(damage):
     data = routes()
     page = data["actions/runs/9/attempts/1/jobs"]
-    job = next(j for j in page["jobs"] if j["name"] == "End-to-end web-3 (macos-latest)")
+    job = next(j for j in page["jobs"] if j["name"] == "macOS web end-to-end")
     if damage == "run-pages":
         data[f"actions/workflows/ci.yml/runs?head_sha={TIP}&per_page=100"]["total_count"] += 1
     elif damage == "job-pages":
@@ -220,9 +220,13 @@ def test_main_refuses_incomplete_or_nonexecuting_jobs(damage):
 @pytest.mark.parametrize(
     ("run_id", "job_name", "step_name"),
     [
-        (9, "Heinzel Notifier (macOS app)", "Real launches leave no process behind (ADR 0043)"),
+        (9, "macOS apps and CLI end-to-end", "Real launches leave no process behind (ADR 0043)"),
         (9, "Build", "Check the wheel ships Heinzel Notifier"),
-        (9, "make setup (macos-latest)", "Run make doctor"),
+        *[(9, "macOS web end-to-end", f"Run make test-e2e SUITE=web-{n}") for n in (1, 2, 3, 4)],
+        *[(9, "macOS apps and CLI end-to-end", f"Run make test-e2e SUITE={s}") for s in ("cli", "supervised")],
+        (9, "macOS apps and CLI end-to-end", "macOS Electron native window smoke test"),
+        (9, "macOS tests", "Unit tests (4 workers, stop at the first failure)"),
+        (9, "macOS tests", "Integration tests, sessions 1 to 4 (4 workers, stop at the first failure)"),
         (7, "make setup (ubuntu-24.04)", "Run make setup"),
         (7, "make setup (ubuntu-24.04-arm)", "Run make doctor"),
         (7, "Dependency audit", "Run make audit"),
@@ -247,11 +251,11 @@ def test_main_refuses_incomplete_or_nonexecuting_jobs(damage):
             "Optional source plugins",
             'Run make --no-print-directory -C .plugin-tooling plan BASE="$BASE" CONTRACT="$CONTRACT" > plan.json',
         ),
-        (9, "macOS-specific tests", "Run make notifier"),
-        (9, "macOS-specific tests", "Tests that only exercise macOS behaviour (marker macos_specific)"),
-        (9, "macOS Apple build", "Run Apple fixtures without skips"),
-        (9, "macOS Apple build", "Compile the unsigned Swift Mac Release target"),
-        (9, "macOS Apple build", "Compile the unsigned Swift iOS Release target"),
+        (9, "macOS tests", "Build Heinzel Notifier for the real-launch tests"),
+        (9, "macOS tests", "Tests that only exercise macOS behaviour (marker macos_specific)"),
+        (9, "macOS apps and CLI end-to-end", "Run Apple fixtures without skips"),
+        (9, "macOS apps and CLI end-to-end", "Compile the unsigned Swift Mac Release target"),
+        (9, "macOS apps and CLI end-to-end", "Compile the unsigned Swift iOS Release target"),
         (7, "Performance tests", "Run make test-perf"),
         (7, "Plugin template", "Run make template-test AUDIT=1"),
         (
