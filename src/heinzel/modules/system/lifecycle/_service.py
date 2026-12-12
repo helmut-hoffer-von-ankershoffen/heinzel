@@ -76,7 +76,7 @@ from heinzel.modules.system.lifecycle._web_models import (
     schedule_of,
 )
 from heinzel.modules.system.lifecycle._web_port import wait_for_port
-from heinzel.modules.system.lifecycle._web_refresh import refresh_after_update, successor_ready
+from heinzel.modules.system.lifecycle._web_refresh import confirm_restart, refresh_after_update
 from heinzel.modules.system.lifecycle._web_registration import MAX_PORT, WEB_SERVICE_LABEL, WebRegistration
 from heinzel.modules.system.lifecycle._web_removal import remove_owned_integration
 from heinzel.ports import ServiceManager
@@ -92,8 +92,6 @@ STOP_POLL_SECONDS = 0.05
 READY_SECONDS = 12.0
 """How long a restarted supervised web server may take to report ready: the owner's readiness bound (11-04)."""
 READY_POLL_SECONDS = 0.1
-RESTARTED_SECONDS = 45.0
-"""How long `restart` waits for the successor: the old server's restart deadline (30 s) and the new one's boot."""
 Runner = Callable[[Sequence[str]], subprocess.CompletedProcess[str]]
 
 
@@ -833,22 +831,8 @@ class WebService(WebRegistration):
             # The control channel is gone or silent (its /tmp folder was cleaned, or the server hangs): the service
             # manager still owns the job, so it restarts it (runtime lifecycle design, section 2).
             return self.restart_job(record)
-        retiring = str(response["instance"])
-        if pid == os.getpid():  # the server itself asks: it can't wait for its own successor
-            return WebRestart(
-                requested=True,
-                retiring_instance=retiring,
-                message="Restart requested. Use `hz ui status` to verify a different ready instance.",
-            )
-        wait = (RESTARTED_SECONDS, READY_POLL_SECONDS)
-        if not successor_ready(self, retiring, wait=wait, clock=self._clock, sleep=self._sleep):
-            # The old server accepted and stayed, e.g. one from before the restart deadline waiting for a hung request.
-            return self.restart_job(record).model_copy(update={"retiring_instance": retiring})
-        return WebRestart(
-            requested=True,
-            retiring_instance=retiring,
-            message="The web service restarted: a new instance is ready.",
-        )
+        wait = (READY_POLL_SECONDS, self._clock, self._sleep)
+        return confirm_restart(self, pid, str(response["instance"]), wait=wait)
 
     def _reload_failed(self) -> bool:
         """Reload the manager's definitions where it needs it (systemd); True when that reload failed."""

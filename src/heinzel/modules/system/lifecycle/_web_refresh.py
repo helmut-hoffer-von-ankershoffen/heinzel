@@ -17,33 +17,38 @@ class Refreshable(Protocol):
     def restart_job(self) -> WebRestart: ...
 
 
-class Observable(Protocol):
-    """What `successor_ready` uses of the web service."""
-
-    def status(self) -> WebStatus: ...
+RESTARTED_SECONDS = 45.0
+"""How long `restart` waits for the successor: the old server's restart deadline (30 s) and the new one's boot."""
 
 
-def successor_ready(
-    service: Observable,
+def confirm_restart(
+    service: Refreshable,
+    pid: int,
     retiring: str,
     *,
-    wait: tuple[float, float],
-    clock: Callable[[], float],
-    sleep: Callable[[float], None],
-) -> bool:
-    """Whether an instance other than `retiring` reports ready within `wait` (bound and poll, in seconds).
+    wait: tuple[float, Callable[[], float], Callable[[float], None]],
+) -> WebRestart:
+    """`hz ui restart` after the server accepted: done once an instance other than `retiring` reports ready.
 
-    The process id says nothing here: a server replaces itself in place, so only the instance changes.
+    The process id says nothing here: a server replaces itself in place, so only the instance changes. A server that
+    accepted and stayed (one from before the restart deadline, with a hung call) is replaced by the service manager.
+    `wait` is the poll interval, the clock and the sleep.
     """
-    bound, poll = wait
-    deadline = clock() + bound
+
+    def answer(message: str) -> WebRestart:
+        return WebRestart(requested=True, retiring_instance=retiring, message=message)
+
+    if pid == os.getpid():  # the server itself asks: it can't wait for its own successor
+        return answer("Restart requested. Use `hz ui status` to verify a different ready instance.")
+    poll, clock, sleep = wait
+    deadline = clock() + RESTARTED_SECONDS
     while True:
         now = service.status()
         if now.ready and now.instance not in {None, retiring}:
-            return True
+            return answer("The web service restarted: a new instance is ready.")
         remaining = deadline - clock()
         if remaining <= 0:
-            return False
+            return service.restart_job().model_copy(update={"retiring_instance": retiring})
         sleep(min(poll, remaining))
 
 

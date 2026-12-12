@@ -111,7 +111,10 @@ class _Handover:
 
     def take_over(self) -> None:
         """Replace this process with `hz` run again, resuming the socket and the token."""
-        self.taken.acquire()
+        with self.taken:  # a successful exec never returns, so the other path never gets past here
+            self._replace()
+
+    def _replace(self) -> None:
         web = _head()
         executable = web.sys.executable
         command = [executable, "-m", "heinzel", *web.sys.argv[1:]]
