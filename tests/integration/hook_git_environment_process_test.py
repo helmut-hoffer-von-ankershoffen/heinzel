@@ -57,6 +57,10 @@ def test_a_suite_started_by_a_hook_cannot_reach_the_hooks_repository(tmp_path):
             str(ROOT / "pyproject.toml"),
             "--rootdir",
             str(ROOT),
+            # The probe lies outside the checkout, so pytest would list every ancestor of it, $TMPDIR included:
+            # after a unit session on the same machine that alone outlasted this test's timeout.
+            "--confcutdir",
+            str(tmp_path),
             "-n",
             "0",
             str(probe),
