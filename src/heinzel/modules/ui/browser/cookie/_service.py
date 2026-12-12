@@ -413,7 +413,9 @@ class CookieImport:
         except HeinzelError as exc:
             return ChromeProfiles(supported=False, reason=str(exc))
         return ChromeProfiles(
-            supported=True, profiles=[ChromeProfileInfo(id=item.id, name=item.name) for item in found]
+            supported=True,
+            profiles=[ChromeProfileInfo(id=item.id, name=item.name) for item in found],
+            desktop=self._desktop_connected(),
         )
 
     def _usable(self, cookie: _chrome.ChromeCookie) -> bool:
@@ -650,16 +652,19 @@ class CookieImport:
 
     # --- the desktop ---
 
+    def _desktop_connected(self) -> bool:
+        """Whether a desktop app is connected, here or to another process of this person, to take the cookies."""
+        if self._kernel.resolve(BrowserBridge).available:
+            return True
+        return relay(self._kernel.settings.state_dir, "cookies", "", "cookies_probe", {}) is not None
+
     def _desktop_ready(self) -> None:
         """Refuse before the Keychain is asked when no desktop app could take the cookies.
 
         Raises:
             BrowserError: If no desktop app is connected, here or to another process of this person.
         """
-        if self._kernel.resolve(BrowserBridge).available:
-            return
-        answer = relay(self._kernel.settings.state_dir, "cookies", "", "cookies_probe", {})
-        if answer is None:
+        if not self._desktop_connected():
             raise BrowserError(NEEDS_DESKTOP, code="unavailable")
 
     def _consent(
