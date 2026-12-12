@@ -2,18 +2,41 @@ import { isIP } from "node:net";
 import { LOCAL_NAME } from "./mini-browser-network.js";
 import { isOwnedUiNavigation } from "./ui-navigation.js";
 
-/** Admit HTTPS destinations, never credentials, local service routes or external protocol handlers. */
-export function browserUrl(value, productOrigin) {
-  if (typeof value !== "string" || value.length > 4096 || /[\u0000-\u0020\u007f]/u.test(value))
+/** The address rules: public HTTPS, `limit` characters at most, never credentials or local service routes. */
+function publicUrl(value, productOrigin, { limit, schemes }) {
+  if (typeof value !== "string" || value.length > limit || /[\u0000-\u0020\u007f]/u.test(value))
     throw new Error("Enter a public HTTPS address without credentials.");
   const url = new URL(value);
   const host = url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
   // Literal addresses and local DNS suffixes are deliberately outside this first browser surface.
-  if (url.protocol !== "https:" || (url.port && url.port !== "443") || url.username || url.password || url.origin === productOrigin ||
+  if (!schemes.includes(url.protocol) || (url.port && url.port !== "443") || url.username || url.password || url.origin === productOrigin ||
       isIP(host) || !host.includes(".") || host.endsWith(".") ||
       LOCAL_NAME.test(host))
     throw new Error("Enter a public HTTPS address without credentials.");
   return url.href;
+}
+
+/** Admit HTTPS destinations, never credentials, local service routes or external protocol handlers. */
+export function browserUrl(value, productOrigin) {
+  return publicUrl(value, productOrigin, { limit: 4096, schemes: ["https:"] });
+}
+
+/** Chromium's own PDF viewer: a document the page loaded is shown in a frame of this built-in extension. */
+export const PDF_VIEWER = "chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/";
+/** A request a page makes (not an address the person types): long query strings and WebSockets are ordinary there. */
+export const MAX_REQUEST_URL = 32768;
+
+/** True for the PDF viewer's frame address; nothing else of the extension scheme is a destination. */
+export const pdfViewerFrame = (value) => typeof value === "string" && value.length <= MAX_REQUEST_URL &&
+  value.startsWith(PDF_VIEWER) && !/[\u0000-\u0020\u007f]/u.test(value);
+
+/**
+ * What a guest's page may request: the rules of an address, also over `wss:` (through the same CONNECT broker) and
+ * with long query strings, as image, script and tracking URLs have. Top-level and frame navigations still use `browserUrl`.
+ */
+export function requestUrl(value, productOrigin) {
+  if (pdfViewerFrame(value)) return value;
+  return publicUrl(value, productOrigin, { limit: MAX_REQUEST_URL, schemes: ["https:", "wss:"] });
 }
 
 /** Only the currently owned product document may control native browser surfaces. */

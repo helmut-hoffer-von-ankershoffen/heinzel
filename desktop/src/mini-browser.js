@@ -4,7 +4,7 @@ import { applyChromeIdentity, BRANDS_PRELOAD, chromeBrandsArgument } from "./chr
 import { randomBytes } from "node:crypto";
 import { createGuestNetwork } from "./mini-browser-network.js";
 import { builtInBrowserLink, classifyUiLink, createUserActivation, grantOnNativeInput } from "./ui-navigation.js";
-import { browserBounds, browserOwner, browserUrl, hasExactKeys, nativeSurfaceDiagnostics } from "./mini-browser-policy.js";
+import { browserBounds, browserOwner, browserUrl, hasExactKeys, nativeSurfaceDiagnostics, pdfViewerFrame, requestUrl } from "./mini-browser-policy.js";
 
 /** The one persistent partition for websites: never the product's session, so no hz cookie or token is in it. */
 export const BROWSER_PARTITION = "persist:hz-browser";
@@ -342,7 +342,7 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
     partition.on("select-serial-port", chooser("serial", ([portList, contents]) => ({ list: portList, contents }), ""));
     partition.on("will-download", (event) => event.preventDefault());
     partition.webRequest.onBeforeRequest((details, callback) => {
-      try { browserUrl(details.url, connection()?.origin); callback({ cancel: false }); }
+      try { requestUrl(details.url, connection()?.origin); callback({ cancel: false }); }
       catch { callback({ cancel: true }); }
     });
     return partition;
@@ -418,7 +418,7 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
     const ids = [...surface.tabs.keys()];
     surface.tabs.delete(id);
     if (surface.selected === id) {
-      const next = ids[ids.indexOf(id) + 1] ?? ids[ids.indexOf(id) - 1] ?? null;
+      const next = (guest.opener && surface.tabs.has(guest.opener) ? guest.opener : null) ?? ids[ids.indexOf(id) + 1] ?? ids[ids.indexOf(id) - 1] ?? null;
       surface.selected = next;
     }
     dispose(window, guest);
@@ -474,10 +474,20 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
     if (failed) throw new Error("Browsing data could not be cleared.");
   };
   const open = async (window, agent = null) => {
+    let network;
+    try { network = await networkFor(partitionFor()); }
+    catch { throw new Error("Browser network is unavailable."); }
+    return assemble(window, agent, network, null);
+  };
+  /**
+   * One guest tab, built synchronously on the shared partition and broker. `popup` ({ opener, url }) marks a tab that
+   * a page opened with window.open: Electron hands its webContents to the page, so window.opener, window.name and
+   * postMessage work, and it still belongs to this table, partition, broker and policy.
+   */
+  function assemble(window, agent, network, popup) {
     const partition = partitionFor();
-    let view, network;
+    let view;
     try {
-      network = await networkFor(partition);
       if (stopped || window.isDestroyed()) throw new Error("Browser surface is closed.");
       view = createView({ webPreferences: {
         session: partition, sandbox: true, contextIsolation: true, nodeIntegration: false,
@@ -486,7 +496,10 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
       } });
       const guest = { id: newTabId(window), owner: agent ? agentOwner(agent.id) : "person", agent, paused: false, shown: false, expected: [],
         blank: true, view, session: partition, network, status: "empty", notice: null, navigationURL: null };
+      if (popup) Object.assign(guest, { blank: false, status: "loading", navigationURL: popup.url, opener: popup.opener });
       const contents = view.webContents;
+      // A page's window.close() on a tab it opened ends that tab, and the opener's tab is shown again.
+      contents.on("close", () => { setImmediate(() => closeTab(window, guest.id)); });
       contents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
       const refuseCredentials = (event, ...args) => {
         event.preventDefault();
@@ -569,10 +582,19 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
         if (guest.agent) { guest.status = "unsupported"; return { action: "deny" }; }
         if (!target || !activation.consume() || time - lastPopup < 500) { guest.status = "unsupported"; return { action: "deny" }; }
         lastPopup = time;
+        const surface = surfaces.get(window);
+        let url;
+        try { url = browserUrl(target, connection()?.origin); } catch { url = null; }
+        const mine = [...(surface?.tabs.values() ?? [])].filter((tab) => tab.owner === "person").length;
+        // Sign-in popups need their opener: the child is a tab of this table, in this partition, behind the same broker.
+        if (url && surface && !stopped && !window.isDestroyed() && mine + surface.pending < MAX_PERSON_TABS && surface.tabs.has(guest.id))
+          return { action: "allow", createWindow: () => assemble(window, null, network, { opener: guest.id, url }).view.webContents };
         void openLink(window, target).catch(() => {});
         return { action: "deny" };
       });
       const guard = (event) => {
+        // The PDF viewer is a frame of Chromium's built-in extension, never a page of its own.
+        if (event.isMainFrame === false && pdfViewerFrame(event.url)) return;
         try { browserUrl(event.url, connection()?.origin); }
         catch { event.preventDefault(); guest.status = "unsupported"; }
       };
@@ -626,7 +648,7 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
       else if (view && !view.webContents.isDestroyed()) view.webContents.close({ waitForBeforeUnload: false });
       throw new Error("Browser network is unavailable.");
     }
-  };
+  }
   const tabInfo = (guest, selected) => {
     const url = guest.view.webContents.getURL();
     return { id: guest.id, owner: guest.owner, selected, status: guest.status, url,

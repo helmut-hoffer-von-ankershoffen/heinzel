@@ -489,6 +489,26 @@ test("every redirect hop and request to a non-public target is refused, a public
   assert.equal(prevented, false);
   await assert.rejects(f.invoke({ action: "navigate", url: "https://mini.tail1234.ts.net/" }));
 });
+test("the PDF viewer's frame passes, as a frame only; a long request and a wss: socket pass", async () => {
+  const f = fixture(); await f.invoke({ action: "navigate", url: "https://example.com/doc.pdf#page=3" });
+  const session = f.sessions[0], contents = f.views[0].webContents;
+  const frame = "chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/index.html?https%3A%2F%2Fexample.com%2Fdoc.pdf";
+  for (const event of ["will-navigate", "will-frame-navigate"]) {
+    let prevented = false;
+    contents.emit(event, { url: frame, isMainFrame: false, preventDefault: () => { prevented = true; } });
+    assert.equal(prevented, false, `${event}: the viewer frame`);
+    prevented = false;
+    contents.emit(event, { url: frame, isMainFrame: true, preventDefault: () => { prevented = true; } });
+    assert.equal(prevented, true, `${event}: the viewer as a page of its own`);
+    prevented = false;
+    contents.emit(event, { url: "chrome-extension://abcdefghijklmnopabcdefghijklmnop/index.html", isMainFrame: false, preventDefault: () => { prevented = true; } });
+    assert.equal(prevented, true, `${event}: another extension`);
+  }
+  for (const url of [frame, "wss://realtime.example.com/socket", `https://cdn.example.com/p?${"a=1&".repeat(2000)}`])
+    session.before({ url }, (result) => assert.equal(result.cancel, false, url.slice(0, 50)));
+  for (const url of ["ws://realtime.example.com/socket", "wss://127.0.0.1/socket"])
+    session.before({ url }, (result) => assert.equal(result.cancel, true, url));
+});
 test("surface layout is bounded, hidden on request, destroyed on product navigation, partition kept", async () => {
   const f = fixture(); await f.invoke({ action: "navigate", url: "https://example.com" });
   await assert.rejects(f.invoke({ action: "layout", bounds: { x: -1, y: 0, width: 100, height: 100 } }));
@@ -742,15 +762,66 @@ test("links: a page's target=_blank opens a tab only right after the person's in
   await settle();
   assert.equal((await f.invoke({ action: "tabs" })).tabs.length, 1);
   contents.emit("before-input-event", {}, { type: "mouseDown" });
-  assert.deepEqual(contents.popup({ url: "https://pop.example.com/" }), { action: "deny" });
+  const allowed = contents.popup({ url: "https://pop.example.com/" });
+  assert.equal(allowed.action, "allow");
+  const child = allowed.createWindow({});
+  assert.equal(child, f.views[1].webContents);
   await settle();
   const after = await f.invoke({ action: "tabs" });
   assert.equal(after.tabs.length, 2);
-  assert.equal(after.tabs[1].url, "https://pop.example.com/");
+  assert.equal(after.tabs[1].selected, true);
   contents.emit("before-input-event", {}, { type: "mouseDown" });
-  contents.popup({ url: "http://127.0.0.1:8737/" });
+  assert.deepEqual(contents.popup({ url: "http://127.0.0.1:8737/" }), { action: "deny" });
   await settle();
   assert.equal((await f.invoke({ action: "tabs" })).tabs.length, 2);
+});
+
+test("popups: a page's window.open keeps its opener in the same partition, and closes back to the opener", async () => {
+  const f = fixture();
+  await f.invoke({ action: "navigate", url: "https://news.example.com" });
+  await f.invoke({ action: "new-tab" });
+  await f.invoke({ action: "select-tab", tab: (await f.invoke({ action: "tabs" })).tabs[0].id });
+  const page = f.views[0].webContents;
+  page.emit("before-input-event", {}, { type: "mouseDown" });
+  const answer = page.popup({ url: "https://accounts.google.com/gsi/select", frameName: "gsi", disposition: "new-window" });
+  assert.equal(answer.action, "allow");
+  // The page gets the tab's own webContents (so window.opener and postMessage work): one new view, no new session.
+  const sessionsBefore = f.sessions.length;
+  const child = answer.createWindow({ webPreferences: { session: "something else" } });
+  assert.equal(child, f.views[2].webContents);
+  assert.equal(f.sessions.length, sessionsBefore);
+  assert.equal(f.options[2].webPreferences.session, f.sessions[0]);
+  assert.equal(f.options[2].webPreferences.sandbox, true);
+  assert.equal(f.options[2].webPreferences.nodeIntegration, false);
+  const open = await f.invoke({ action: "tabs" });
+  assert.equal(open.tabs.length, 3);
+  assert.equal(open.tabs[2].selected, true);
+  assert.equal(open.tabs[2].owner, "person");
+  // The page ends its own popup (window.close): the tab goes, the opener is shown again, not the neighbour.
+  child.emit("close");
+  await settle();
+  const closed = await f.invoke({ action: "tabs" });
+  assert.equal(closed.tabs.length, 2);
+  assert.equal(closed.tabs.find((tab) => tab.selected).id, open.tabs[0].id);
+  assert.ok(f.calls.some((call) => call[0] === "close"));
+});
+
+test("popups: refused addresses, a full strip and agent tabs never get a child window", async () => {
+  const f = fixture();
+  await f.invoke({ action: "navigate", url: "https://news.example.com" });
+  const page = f.views[0].webContents;
+  page.emit("before-input-event", {}, { type: "mouseDown" });
+  assert.deepEqual(page.popup({ url: "file:///etc/passwd" }), { action: "deny" });
+  await settle();
+  for (let i = 1; i < 8; i++) await f.invoke({ action: "new-tab" });
+  await f.invoke({ action: "select-tab", tab: (await f.invoke({ action: "tabs" })).tabs[0].id });
+  await new Promise((resolve) => setTimeout(resolve, 520));
+  page.emit("before-input-event", {}, { type: "mouseDown" });
+  assert.deepEqual(page.popup({ url: "https://late.example.com/" }), { action: "deny" });
+  await settle();
+  const state = await f.invoke({ action: "state" });
+  assert.equal(state.tabs.length, 8);
+  assert.equal(state.link.reason, "limit");
 });
 
 // --- favicons: the page's own icon, read in the guest partition, kept small per origin ---
