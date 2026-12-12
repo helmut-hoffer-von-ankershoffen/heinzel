@@ -10,7 +10,8 @@ import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 
-type View = NonNullable<SchemaWidgetEntry["views"]>[number];
+/** One slide of a card or pane: what its dot is called, and what it draws. */
+type View<Widget> = { id: string; label: string; widget: Widget };
 
 /** How long a view must stay before it is written, so swiping through several writes once. */
 export const REMEMBER_AFTER = 600;
@@ -59,26 +60,41 @@ export function useViewChoice(entry: SchemaWidgetEntry): { index: number; choose
 
 /** A view that isn't showing keeps what it drew last. */
 const Slide = memo(
-  ({ view, render }: { view: View; active: boolean; render: (widget: View["widget"]) => ReactNode }) =>
-    render(view.widget),
-  (_, next) => !next.active,
-);
+  <Widget,>({
+    view,
+    active,
+    render,
+  }: {
+    view: View<Widget>;
+    active: boolean;
+    render: (widget: Widget, active: boolean) => ReactNode;
+  }) => render(view.widget, active),
+  // It is drawn once more as it leaves, so what it does only while showing can stop.
+  (previous, next) => !previous.active && !next.active,
+) as <Widget>(props: {
+  view: View<Widget>;
+  active: boolean;
+  render: (widget: Widget, active: boolean) => ReactNode;
+}) => ReactNode;
 
 const ARROW =
   "size-6 opacity-0 focus-visible:opacity-100 aria-disabled:cursor-default aria-disabled:text-muted-foreground/30 group-focus-within/card:opacity-100 group-hover/card:opacity-100 [@media(hover:none)]:invisible";
 
-export function ViewSwitcher({
+export function ViewSwitcher<Widget>({
   title,
   views,
   index,
   choose,
+  arrows = ARROW,
   children,
 }: Readonly<{
   title: string;
-  views: View[];
+  views: View<Widget>[];
   index: number;
   choose: (index: number) => void;
-  children: (widget: View["widget"]) => ReactNode;
+  /** The arrows' look; by default they show on hovering a card. */
+  arrows?: string;
+  children: (widget: Widget, active: boolean) => ReactNode;
 }>) {
   const id = useId();
   const strip = useRef<HTMLDivElement>(null);
@@ -172,7 +188,7 @@ export function ViewSwitcher({
           </div>
         ))}
       </div>
-      <div className="flex items-center justify-center gap-1">
+      <div data-view-controls="" className="flex items-center justify-center gap-1">
         <Button
           type="button"
           variant="ghost"
@@ -181,7 +197,7 @@ export function ViewSwitcher({
           title={t("contrib.views.previous")}
           aria-disabled={index === 0}
           onClick={() => go(index - 1)}
-          className={ARROW}
+          className={arrows}
         >
           <ChevronLeft aria-hidden />
         </Button>
@@ -220,7 +236,7 @@ export function ViewSwitcher({
           title={t("contrib.views.next")}
           aria-disabled={index === views.length - 1}
           onClick={() => go(index + 1)}
-          className={ARROW}
+          className={arrows}
         >
           <ChevronRight aria-hidden />
         </Button>

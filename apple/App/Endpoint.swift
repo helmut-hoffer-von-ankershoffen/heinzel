@@ -317,7 +317,13 @@ struct Endpoint: Equatable {
         _ = try? await readAuthenticatedAPI("api/_web/device", method: "DELETE")
     }
 
-    private func readAuthenticatedAPI(_ route: String, method: String = "GET", body: Data? = nil) async throws -> (Data, Int) {
+    /// One contribution of this workspace (`GET /api/system/ui/status` or `widgets`), for the machine gallery.
+    func readContribution(_ kind: String, item: String) async throws -> (Data, Int) {
+        try await readAuthenticatedAPI("api/system/ui/\(kind)", query: [URLQueryItem(name: "item", value: item)])
+    }
+
+    private func readAuthenticatedAPI(_ route: String, method: String = "GET", body: Data? = nil,
+                                      query: [URLQueryItem] = []) async throws -> (Data, Int) {
         guard let token else { throw ConnectionError.authentication }
         let configuration = URLSessionConfiguration.ephemeral
         #if os(macOS)
@@ -334,8 +340,9 @@ struct Endpoint: Equatable {
         #endif
         let session = URLSession(configuration: configuration, delegate: RefuseRedirects(), delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
+        let target = origin.appending(path: route)
         var request = URLRequest(
-            url: origin.appending(path: route), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 6
+            url: query.isEmpty ? target : target.appending(queryItems: query), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 6
         )
         request.httpMethod = method
         if let body {

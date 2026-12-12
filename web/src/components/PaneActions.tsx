@@ -303,7 +303,8 @@ export function actionStructureProblems(container: Element): string[] {
     if (
       !row?.contains(element) &&
       !chromes.some((chrome) => chrome.contains(element)) &&
-      !element.closest("[data-row-actions]")
+      !element.closest("[data-row-actions]") &&
+      !element.closest("[data-view-controls]")
     )
       problems.push(`"${element.getAttribute("aria-label") ?? element.textContent?.trim()}" is outside the action row`);
   const all = container.querySelectorAll("*");
