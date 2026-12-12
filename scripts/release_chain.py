@@ -86,6 +86,20 @@ VERSION_LINES = {
     "agent-skills/.claude-plugin/plugin.json": ('  "version": "{v}",',),
 }
 LOCK_ENTRY = 'name = "heinzel"'
+# git diff exactly as git computes it: no external diff or textconv driver, color, prefix or relative-path setting, and
+# no submodule hidden by an ignore setting, whatever the checkout's configuration says.
+DIFF_FLAGS = (
+    "--no-ext-diff",
+    "--no-textconv",
+    "--no-color",
+    "--no-renames",
+    "--no-relative",
+    "--ignore-submodules=none",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+)
+# GitHub's compare API lists at most this many files, silently cut; a list that long cannot be shown complete.
+COMPARE_FILE_LIMIT = 300
 # The acceptance table gains the release's own row and nothing else.
 ADDED_LINES = {"scripts/acceptance/run_acceptance.py": '    "{v}": ("ui", "serve"),'}
 NOT_RELEASABLE = re.compile(r"^(chore\(release\)|docs|test|ci|style)(\([^)]*\))?!?:")
@@ -1046,7 +1060,9 @@ def release_lines(path: str, patch: object, version: str) -> None:
     """
     if path == "CHANGELOG.md":
         return
-    if not isinstance(patch, str) or not patch:
+    # A carriage return is no line break for git or GitHub, but a text-mode read turns it into one: content after it
+    # would pass as an unprefixed context line. No release line holds one, so any is refused.
+    if not isinstance(patch, str) or not patch or "\r" in patch:
         msg = f"the release diff of {path} cannot be read line by line"
         raise ChainError(msg)
     # Everything before the first hunk is a header (git's diff, ---, +++); in a hunk every line has its one-character
@@ -1081,6 +1097,28 @@ def release_lines(path: str, patch: object, version: str) -> None:
         raise ChainError(msg)
 
 
+def release_patch(cwd: Path, base: str, head: str, path: str) -> str:
+    """The exact bytes of one scope file's diff, decoded strictly; no newline translation, no configured rendering.
+
+    Raises:
+        ChainError: git failed, timed out or wrote something that is not UTF-8.
+    """
+    argv = ["git", "-C", str(cwd), "diff", *DIFF_FLAGS, "-U1", base, head, "--", path]
+    try:
+        done = subprocess.run(argv, capture_output=True, check=False, timeout=COMMAND_TIMEOUT)  # noqa: S603
+    except subprocess.TimeoutExpired as exc:
+        msg = f"git diff of {path} timed out after {COMMAND_TIMEOUT} s"
+        raise ChainError(msg) from exc
+    if done.returncode:
+        msg = f"git diff of {path} failed ({done.returncode}): {done.stderr.decode(errors='replace').strip()[-600:]}"
+        raise ChainError(msg)
+    try:
+        return done.stdout.decode()
+    except UnicodeDecodeError as exc:
+        msg = f"the release diff of {path} is not UTF-8"
+        raise ChainError(msg) from exc
+
+
 def verify_scope(cwd: Path, base: str, version: str) -> str:
     """The prepared HEAD is release/vX: one commit on `base` that only modifies the release files.
 
@@ -1101,7 +1139,7 @@ def verify_scope(cwd: Path, base: str, version: str) -> str:
     if git("rev-list", "--parents", "-n", "1", head, cwd=cwd).split() != [head, base]:
         msg = f"the release commit is not one commit directly on {base[:9]}"
         raise ChainError(msg)
-    records = run(["git", "-C", str(cwd), "diff", "--raw", "-z", "--no-abbrev", "--no-renames", base, head]).split("\0")
+    records = run(["git", "-C", str(cwd), "diff", *DIFF_FLAGS, "--raw", "-z", "--no-abbrev", base, head]).split("\0")
     if records[-1] or len(records) % 2 != 1:
         msg = "cannot parse the release diff"
         raise ChainError(msg)
@@ -1116,9 +1154,7 @@ def verify_scope(cwd: Path, base: str, version: str) -> str:
         msg = f"the release diff is outside the release files ({', '.join(outside) or 'no version and lock change'})"
         raise ChainError(msg)
     for path in sorted(paths):
-        release_lines(
-            path, run(["git", "-C", str(cwd), "diff", "-U1", "--no-renames", base, head, "--", path]), version
-        )
+        release_lines(path, release_patch(cwd, base, head, path), version)
     if git("log", "-1", "--format=%s", head, cwd=cwd) != f"chore(release): v{version}":
         msg = f"the release commit is not titled chore(release): v{version}"
         raise ChainError(msg)
@@ -1315,14 +1351,29 @@ def verify_pr_content(read: Callable[[str], Any], pr: dict[str, Any], version: s
     if subject != f"chore(release): v{version}":
         msg = f"release PR #{pr.get('number')}: the commit is titled {subject!r}, not chore(release): v{version}"
         raise ChainError(msg)
-    files = {str(f.get("filename")): f.get("status") for f in data["files"]}
+    rows = compare_files(data, head)
+    files = {row["filename"]: row.get("status") for row in rows}
     wrong = sorted(name for name, status in files.items() if name not in RELEASE_SCOPE or status != "modified")
     if wrong or not {"pyproject.toml", "uv.lock"} <= set(files):
         detail = ", ".join(f"{n} ({files[n]})" for n in wrong) or "no version and lock change"
         msg = f"release PR #{pr.get('number')} changes more than the release files: {detail}"
         raise ChainError(msg)
-    for row in data["files"]:
-        release_lines(str(row.get("filename")), row.get("patch"), version)
+    for row in rows:
+        release_lines(row["filename"], row.get("patch"), version)
+
+
+def compare_files(data: dict[str, Any], head: str) -> list[dict[str, Any]]:
+    """The file rows of a compare response, refused unless they are provably all of them, each named once.
+
+    Raises:
+        ChainError: The list may be cut at GitHub's limit, or a row is malformed or repeated.
+    """
+    files: list[Any] = data["files"]  # untrusted rows: checked below
+    names = [row.get("filename") if isinstance(row, dict) else None for row in files]
+    if len(files) >= COMPARE_FILE_LIMIT or not all(isinstance(n, str) for n in names) or len(set(names)) != len(names):
+        msg = f"the release commit {head[:9]} lists {len(files)} files: incomplete, malformed or repeated"
+        raise ChainError(msg)
+    return files
 
 
 def release_content(read: Callable[[str], Any], base: str, head: str, version: str) -> None:
@@ -1337,8 +1388,8 @@ def release_content(read: Callable[[str], Any], base: str, head: str, version: s
     if not isinstance(data, dict) or not isinstance(data.get("files"), list) or data.get("total_commits") != 1:
         msg = f"the release commit {head[:9]} is not one readable commit on {base[:9]}"
         raise ChainError(msg)
-    for row in data["files"]:
-        name = str((row or {}).get("filename"))
+    for row in compare_files(data, head):
+        name = row["filename"]
         if name not in RELEASE_SCOPE or row.get("status") != "modified":
             msg = f"the release commit {head[:9]} changes more than the release files: {name} ({row.get('status')})"
             raise ChainError(msg)

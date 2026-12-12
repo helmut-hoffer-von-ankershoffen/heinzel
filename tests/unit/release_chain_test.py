@@ -646,6 +646,7 @@ def test_every_scope_file_of_a_real_release_commit_passes_line_by_line():
         ("scripts/acceptance/run_acceptance.py", '@@ -91 +91,2 @@\n+    "0.9.54": ("ui", "serve"),\n+import os'),
         ("scripts/acceptance/run_acceptance.py", "@@ -10 +10 @@\n+--- a/x"),  # header-like content still counts
         ("uv.lock", None),  # GitHub left the patch out
+        ("pyproject.toml", '@@ -3 +3 @@\n-version = "0.9.53"\n+version = "0.9.54"\r+addopts = "-p no:x"'),  # a CR
         ("uv.lock", "Binary files differ"),  # no hunk at all
     ],
 )
@@ -667,6 +668,18 @@ def test_release_content_at_publication_needs_no_version_change_but_only_release
     data = content(files=[("src/x.py", "modified")])
     with pytest.raises(chain.ChainError, match=r"src/x\.py"):
         chain.release_content(reader({f"compare/{BASE}...{HEAD}": data}), BASE, HEAD, "0.9.54")
+
+
+def test_a_compare_file_list_at_githubs_cap_or_with_a_repeated_row_is_refused():
+    capped = content(files=[("CHANGELOG.md", "modified")] * chain.COMPARE_FILE_LIMIT)
+    capped["files"] = [{**row, "filename": f"CHANGELOG.md{i or ''}"} for i, row in enumerate(capped["files"])]
+    capped["files"][: len(PATCHES)] = content(files=[(n, "modified") for n in PATCHES])["files"]
+    repeated = content(files=[("pyproject.toml", "modified"), ("uv.lock", "modified"), ("uv.lock", "modified")])
+    for data in (capped, repeated):
+        with pytest.raises(chain.ChainError, match="incomplete, malformed or repeated"):
+            chain.release_content(reader({f"compare/{BASE}...{HEAD}": data}), BASE, HEAD, "0.9.54")
+        with pytest.raises(chain.ChainError, match="incomplete, malformed or repeated"):
+            chain.verify_pr_content(content_reader(data), pr(9, "release/v0.9.54"), "0.9.54")
 
 
 def content_reader(data):
@@ -1368,6 +1381,40 @@ def test_scope_refuses_a_release_commit_that_changes_more_than_the_version_line(
     pyproject = cwd / "pyproject.toml"
     pyproject.write_text(pyproject.read_text().replace("dependencies = []", 'dependencies = ["evil"]'))
     release_commit(cwd, "pyproject.toml", "uv.lock", "CHANGELOG.md")
+    with pytest.raises(chain.ChainError, match=r"pyproject\.toml changes more than its version"):
+        chain.verify_scope(cwd, base, "0.9.54")
+
+
+def test_scope_reads_a_carriage_return_as_content_not_as_a_line_break(repo):
+    cwd, base = repo
+    pyproject = cwd / "pyproject.toml"
+    pyproject.write_bytes(pyproject.read_bytes().replace(b'version = "0.9.53"', b'version = "0.9.53"\rx = 1'))
+    git(cwd, "commit", "-qam", "fix: base with a carriage return")
+    base = git(cwd, "rev-parse", "HEAD")
+    pyproject.write_bytes(pyproject.read_bytes().replace(b"\rx = 1", b"\rx = 2"))
+    release_commit(cwd, "pyproject.toml", "uv.lock")
+    with pytest.raises(chain.ChainError, match=r"pyproject\.toml cannot be read line by line"):
+        chain.verify_scope(cwd, base, "0.9.54")
+
+
+def test_scope_ignores_the_checkouts_diff_configuration(repo):
+    cwd, base = repo
+    release_commit(cwd, "pyproject.toml", "uv.lock")
+    fake = cwd.parent / "fake-diff.sh"
+    fake.write_text('#!/bin/sh\nprintf \'@@ -1 +1 @@\\n-version = "0.9.53"\\n+version = "0.9.54"\\n\'\n')
+    fake.chmod(0o755)
+    for key, value in (
+        ("diff.external", str(fake)),
+        ("color.diff", "always"),
+        ("diff.noprefix", "true"),
+        ("diff.relative", "true"),
+    ):
+        git(cwd, "config", key, value)
+    assert chain.verify_scope(cwd, base, "0.9.54") == git(cwd, "rev-parse", "HEAD")
+    pyproject = cwd / "pyproject.toml"
+    git(cwd, "reset", "-q", "--hard", base)
+    pyproject.write_text(pyproject.read_text().replace("dependencies = []", 'dependencies = ["evil"]'))
+    release_commit(cwd, "pyproject.toml", "uv.lock")  # the external driver would show the version line alone
     with pytest.raises(chain.ChainError, match=r"pyproject\.toml changes more than its version"):
         chain.verify_scope(cwd, base, "0.9.54")
 

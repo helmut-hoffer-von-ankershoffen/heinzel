@@ -50,6 +50,7 @@ from scripts.focused_plan import (
 )
 from scripts.merge_gate import ARTIFACT, GITHUB, Gate, fetch_evidence, red_below, whole_total
 from scripts.release_candidate import (
+    E2E_SUITES,
     REPOSITORY,
     WORKFLOW,
     CandidateError,
@@ -650,6 +651,20 @@ def full_matrix(selected: dict[str, bool]) -> bool:
     return True
 
 
+MACOS_E2E = tuple(f"End-to-end {suite} (macos-latest)" for suite in E2E_SUITES)
+
+
+def full_pr_inventory() -> dict[str, str]:
+    """Name every job of a full pull request that is no release candidate (an integration PR, L10).
+
+    It is the candidate's inventory plus the macOS E2E cells: ci.yml leaves those out of a release candidate only
+    (main's macOS lane on its base proves it, release_chain.main_gate); every other full PR still runs them.
+    """
+    inventory = expected_jobs("pull_request")
+    inventory["Release candidate source"] = "skipped"  # ordinary full PRs are not release candidates
+    return inventory | dict.fromkeys(MACOS_E2E, "success")
+
+
 def selected_pr_inventory(selected: dict[str, bool]) -> dict[str, str]:
     """Name every job of an ordinary pull request run: what the selector chose succeeds, the rest is skipped.
 
@@ -657,8 +672,7 @@ def selected_pr_inventory(selected: dict[str, bool]) -> dict[str, str]:
     selected job that was skipped, and a job that ran without being selected, both differ from the inventory.
     A release candidate run (the release step's flag) and an integration PR (full_matrix) keep the complete inventory.
     """
-    inventory = expected_jobs("pull_request")
-    inventory["Release candidate source"] = "skipped"  # ordinary full PRs are not release candidates
+    inventory = full_pr_inventory()
     homepage = selected.get("homepage_only", False)
     core, site, surface = selected["core"], selected["site_only"], selected["surface_only"]
     require(
@@ -669,7 +683,8 @@ def selected_pr_inventory(selected: dict[str, bool]) -> dict[str, str]:
     apple = selected.get("apple_only", False)  # printed only when true: changes inside apple/ alone (fy713)
     require(not apple or (surface and not core and not site and not homepage), "contradictory apple selector output")
     if selected["release"] or full_matrix(selected):
-        return inventory
+        # The canonical release candidate runs no macOS E2E (ci.yml's matrix exclude); an integration PR runs it.
+        return {n: r for n, r in inventory.items() if n not in MACOS_E2E} if selected["release"] else inventory
     full = not homepage
     tested = full and core and not site
     upgrade = selected.get("upgrade", True)
@@ -929,8 +944,7 @@ def verify_full_pr_capacity(gate: Gate, run_id: int, read: Callable[[str], bytes
     _full_pr_source(source, snapshot[2])
     original_all = jobs_for(gate, source)
     original = quarantine_lane(original_all, run_id, gate.head)
-    inventory = expected_jobs("pull_request")
-    inventory["Release candidate source"] = "skipped"
+    inventory = full_pr_inventory()
     first = {j["name"]: j for j in original}
     require(
         len(first) == len(original) == len(inventory) and set(first) == set(inventory),

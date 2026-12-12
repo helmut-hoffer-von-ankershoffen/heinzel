@@ -924,12 +924,18 @@ INTEGRATION_SELECTED = {**SELECTED, "notifier": True, "full_matrix": True}
 def test_an_integration_pr_is_verified_against_the_complete_inventory_without_a_source_record(focused_gate):
     assert focused_gate.selector_output(selector_log(INTEGRATION_SELECTED).encode()) == INTEGRATION_SELECTED
     inventory = focused_gate.selected_pr_inventory(INTEGRATION_SELECTED)
-    complete = focused_gate.expected_jobs("pull_request") | {"Release candidate source": "skipped"}
-    assert inventory == complete
+    # The candidate's inventory plus the macOS E2E cells: ci.yml drops those from a release candidate alone.
+    candidate = focused_gate.expected_jobs("pull_request") | {"Release candidate source": "skipped"}
+    macos_e2e = {f"End-to-end {suite} (macos-latest)": "success" for suite in ("supervised", "cli", "web-1", "web-2")}
+    macos_e2e |= {"End-to-end web-3 (macos-latest)": "success", "End-to-end web-4 (macos-latest)": "success"}
+    assert inventory == candidate | macos_e2e
     assert inventory["End-to-end web-1 (macos-latest)"] == "success"
     assert inventory["Electron (macos-latest)"] == "success"
     ordinary = focused_gate.selected_pr_inventory({**INTEGRATION_SELECTED, "full_matrix": False})
     assert "End-to-end web-1 (macos-latest)" not in ordinary
+    release = focused_gate.selected_pr_inventory({**INTEGRATION_SELECTED, "release": True})
+    assert release == candidate
+    assert not set(release) & set(macos_e2e)
 
 
 @pytest.mark.parametrize(
