@@ -211,8 +211,8 @@ jobs:
           fi
           echo "homepage_only=$homepage_only" >> "$GITHUB_OUTPUT"
           echo "site_only=$site_only" >> "$GITHUB_OUTPUT"
-          # Pull requests never run the macOS setup, e2e and Electron lanes (a release PR keeps them): those run on main, schedule
-          # and dispatch.
+          # Pull requests never run the macOS setup, e2e and Electron lanes (a release PR keeps setup and Electron; macOS e2e
+          # runs only on main, schedule and dispatch, and main's macOS lane on its base is the release PR's proof).
           # macos_full still scopes the Linux Electron lane on a PR (native and unknown paths keep it).
           # Non-PR runs always retain the complete macOS matrix.
           macos_full=true
@@ -682,7 +682,7 @@ jobs:
       max-parallel: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.lane == 'macos' && 2 || 256 }} # main lanes
       fail-fast: false
       matrix:
-        exclude: ${{ fromJSON(needs.changes.outputs.lane_exclude || '[]') }} # main lanes
+        exclude: ${{ fromJSON(needs.changes.outputs.full_release == 'true' && '[{"os":"macos-latest"}]' || needs.changes.outputs.lane_exclude || '[]') }} # candidate macOS E2E proof: main_gate in release_chain.py # main lanes
         os: ${{ fromJSON(github.event_name == 'pull_request' && needs.changes.outputs.full_matrix != 'true' && '["ubuntu-24.04"]' || '["ubuntu-24.04","macos-latest"]') }}
         # Core E2E lanes: supervised cold starts, tool-install/CLI, and four browser shards; every lane blocks CI OK.
         suite: [cli, supervised, web-1, web-2, web-3, web-4]

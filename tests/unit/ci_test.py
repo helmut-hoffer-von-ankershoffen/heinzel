@@ -3439,16 +3439,32 @@ def test_the_macos_lane_refuses_any_ref_but_main(tmp_path):
     assert _lane_outputs(tmp_path, "workflow_dispatch", "macos", ref="refs/heads/release/v1.2.3") is None
 
 
+def test_only_a_release_candidate_drops_macos_e2e_and_main_keeps_it():
+    matrix = _ci_jobs()["e2e"]["strategy"]["matrix"]
+    # Integration PRs (full_matrix) and every main, schedule and dispatch run keep the macOS E2E lanes.
+    assert matrix["os"] == (
+        "${{ fromJSON(github.event_name == 'pull_request' && needs.changes.outputs.full_matrix != 'true'"
+        ' && \'["ubuntu-24.04"]\' || \'["ubuntu-24.04","macos-latest"]\') }}'
+    )
+    assert "needs.changes.outputs.full_release == 'true' && '[{\"os\":\"macos-latest\"}]'" in matrix["exclude"]
+    assert _ci_jobs()["changes"]["outputs"]["full_release"] == "${{ steps.release.outputs.full_release }}"
+
+
 def test_main_lanes_gate_every_platform_job():
     jobs = _ci_jobs()
     for name in LINUX_ONLY_JOBS:
         assert jobs[name]["if"].split(" # ")[0].endswith(" && needs.changes.outputs.lane != 'macos'"), name
     for name in MACOS_JOBS:
         assert jobs[name]["if"].split(" # ")[0].endswith(" && needs.changes.outputs.lane != 'linux'"), name
-    for name in ("setup", "test", "e2e", "electron", "quarantine"):
+    for name in ("setup", "test", "electron", "quarantine"):
         assert jobs[name]["strategy"]["matrix"]["exclude"] == (
             "${{ fromJSON(needs.changes.outputs.lane_exclude || '[]') }}"
         ), name
+    # A release candidate runs no macOS E2E; release_chain.py binds it to main's green macOS lane on its exact base.
+    assert jobs["e2e"]["strategy"]["matrix"]["exclude"] == (
+        "${{ fromJSON(needs.changes.outputs.full_release == 'true' && '[{\"os\":\"macos-latest\"}]'"
+        " || needs.changes.outputs.lane_exclude || '[]') }}"
+    )
     assert jobs["test"]["strategy"]["matrix"]["include"].startswith(
         "${{ fromJSON(needs.changes.outputs.lane == 'linux' && '[]' || "
     )

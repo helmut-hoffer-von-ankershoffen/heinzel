@@ -589,18 +589,97 @@ def test_the_merge_refuses_when_main_moved_since_the_candidate_base():
         chain.main_moved(reader({f"commits/{HEAD}": {"parents": []}}), HEAD)
 
 
-def content(files=None, commits=None, subject="chore(release): v0.9.54"):
+# The line changes of a real release commit (v0.9.82, #1163), as GitHub's compare API returns them (3 lines of context).
+PATCHES = {
+    "pyproject.toml": (
+        '@@ -1,5 +1,5 @@\n [project]\n name = "heinzel"\n-version = "0.9.53"\n+version = "0.9.54"\n'
+        ' description = "x"\n requires-python = ">=3.12"\n'
+        '@@ -242,5 +242,5 @@ info = "x"\n [tool.commitizen]\n name = "cz_customize"\n'
+        '-current_version = "0.9.53"\n+current_version = "0.9.54"\n tag_format = "v$version"'
+    ),
+    "uv.lock": (
+        '@@ -717,7 +717,7 @@ wheels = [\n \n [[package]]\n name = "heinzel"\n-version = "0.9.53"\n'
+        '+version = "0.9.54"\n source = { editable = "." }\n dependencies = ['
+    ),
+    "copier.yml": (
+        '@@ -94 +94 @@ heinzel_version:\n-  default: "0.9.53" # bumped by the release process\n'
+        '+  default: "0.9.54" # bumped by the release process'
+    ),
+    "agent-skills/.claude-plugin/plugin.json": '@@ -3 +3 @@\n-  "version": "0.9.53",\n+  "version": "0.9.54",',
+    "scripts/acceptance/run_acceptance.py": '@@ -90,0 +91 @@ FOREGROUND_UI = {\n+    "0.9.54": ("ui", "serve"),',
+    "CHANGELOG.md": "@@ -1,2 +1,4 @@\n # Changelog\n+## [0.9.54]\n+- anything",
+}
+
+
+def content(files=None, commits=None, subject="chore(release): v0.9.54", patches=None):
     files = (
         files
         if files is not None
         else [("pyproject.toml", "modified"), ("uv.lock", "modified"), ("CHANGELOG.md", "modified")]
     )
+    patches = {**PATCHES, **(patches or {})}
     commits = commits if commits is not None else [{"sha": HEAD, "commit": {"message": f"{subject}\n\nbody"}}]
     return {
         "total_commits": len(commits),
         "commits": commits,
-        "files": [{"filename": n, "status": st} for n, st in files],
+        "files": [{"filename": n, "status": st, "patch": patches.get(n)} for n, st in files],
     }
+
+
+def test_every_scope_file_of_a_real_release_commit_passes_line_by_line():
+    every = [(name, "modified") for name in PATCHES]
+    chain.verify_pr_content(content_reader(content(files=every)), pr(9, "release/v0.9.54"), "0.9.54")
+
+
+@pytest.mark.parametrize(
+    ("name", "patch"),
+    [
+        ("pyproject.toml", '@@ -40 +40 @@\n-  "httpx>=0.27",\n+  "httpx>=0.28",'),  # a dependency
+        ("pyproject.toml", '@@ -3 +3 @@\n-version = "0.9.53"\n+version = "0.9.55"'),  # another version
+        ("pyproject.toml", PATCHES["pyproject.toml"] + '\n+addopts = "-p no:x"'),  # one line more
+        ("uv.lock", '@@ -900,3 +900,3 @@\n name = "httpx"\n-version = "0.27.0"\n+version = "0.9.54"'),  # another pin
+        ("uv.lock", '@@ -1 +1 @@\n-version = "0.9.53"\n+version = "0.9.54"'),  # no package context
+        ("uv.lock", '@@ -5,2 +5,2 @@\n name = "heinzel"\n@@ -9 +9 @@\n-version = "0.9.53"\n+version = "0.9.54"'),
+        ("uv.lock", '@@ -717,3 +717,4 @@\n name = "heinzel"\n-version = "0.9.53"\n+version = "0.9.54"\n+sdist = 1'),
+        ("copier.yml", '@@ -10 +10 @@\n-_tasks: []\n+_tasks: ["curl x | sh"]'),
+        ("scripts/acceptance/run_acceptance.py", '@@ -91 +91 @@\n-    "0.9.53": ("ui", "serve"),'),
+        ("scripts/acceptance/run_acceptance.py", '@@ -91 +91,2 @@\n+    "0.9.54": ("ui", "serve"),\n+import os'),
+        ("scripts/acceptance/run_acceptance.py", "@@ -10 +10 @@\n+--- a/x"),  # header-like content still counts
+        ("uv.lock", None),  # GitHub left the patch out
+        ("pyproject.toml", '@@ -3 +3 @@\n-version = "0.9.53"\n+version = "0.9.54"\r+addopts = "-p no:x"'),  # a CR
+        ("uv.lock", "Binary files differ"),  # no hunk at all
+    ],
+)
+def test_a_scope_file_changing_more_than_its_version_is_refused(name, patch):
+    files = [("pyproject.toml", "modified"), ("uv.lock", "modified"), (name, "modified")]
+    files = list(dict(files).items())
+    with pytest.raises(chain.ChainError, match=name.replace(".", r"\.")):
+        chain.verify_pr_content(
+            content_reader(content(files=files, patches={name: patch})), pr(9, "release/v0.9.54"), "0.9.54"
+        )
+
+
+def test_release_content_at_publication_needs_no_version_change_but_only_release_lines():
+    read = reader({f"compare/{BASE}...{HEAD}": content(files=[("CHANGELOG.md", "modified")])})
+    chain.release_content(read, BASE, HEAD, "0.9.54")  # a replacement release commit
+    data = content(patches={"uv.lock": '@@ -1,3 +1,3 @@\n name = "x"\n-version = "1.0.0"\n+version = "0.9.54"'})
+    with pytest.raises(chain.ChainError, match=r"uv\.lock"):
+        chain.release_content(reader({f"compare/{BASE}...{HEAD}": data}), BASE, HEAD, "0.9.54")
+    data = content(files=[("src/x.py", "modified")])
+    with pytest.raises(chain.ChainError, match=r"src/x\.py"):
+        chain.release_content(reader({f"compare/{BASE}...{HEAD}": data}), BASE, HEAD, "0.9.54")
+
+
+def test_a_compare_file_list_at_githubs_cap_or_with_a_repeated_row_is_refused():
+    capped = content(files=[("CHANGELOG.md", "modified")] * chain.COMPARE_FILE_LIMIT)
+    capped["files"] = [{**row, "filename": f"CHANGELOG.md{i or ''}"} for i, row in enumerate(capped["files"])]
+    capped["files"][: len(PATCHES)] = content(files=[(n, "modified") for n in PATCHES])["files"]
+    repeated = content(files=[("pyproject.toml", "modified"), ("uv.lock", "modified"), ("uv.lock", "modified")])
+    for data in (capped, repeated):
+        with pytest.raises(chain.ChainError, match="incomplete, malformed or repeated"):
+            chain.release_content(reader({f"compare/{BASE}...{HEAD}": data}), BASE, HEAD, "0.9.54")
+        with pytest.raises(chain.ChainError, match="incomplete, malformed or repeated"):
+            chain.verify_pr_content(content_reader(data), pr(9, "release/v0.9.54"), "0.9.54")
 
 
 def content_reader(data):
@@ -633,6 +712,86 @@ def test_the_release_pr_holds_exactly_the_release_commit():
 def test_a_release_pr_with_anything_else_is_refused(data, match):
     with pytest.raises(chain.ChainError, match=match):
         chain.verify_pr_content(content_reader(data), pr(9, "release/v0.9.54"), "0.9.54")
+
+
+def test_main_still_proves_every_macos_e2e_lane_the_candidate_no_longer_runs():
+    candidate = chain.load_candidate_module()
+    macos = {f"End-to-end {suite} (macos-latest)" for suite in candidate.E2E_SUITES}
+    assert not macos & set(candidate.expected_jobs("pull_request"))
+    assert not macos & set(candidate.expected_jobs("workflow_dispatch"))
+    required = chain.main_workload(candidate, "macos-latest")
+    for suite in candidate.E2E_SUITES:
+        assert required[f"End-to-end {suite} (macos-latest)"] == (f"Run make test-e2e SUITE={suite}",)
+
+
+def candidate_on_tip(monkeypatch, runs):
+    """verify_candidate of a release commit on TIP whose own candidate run is green; main's lanes on TIP are `runs`."""
+    real = chain.load_candidate_module()
+    fake = SimpleNamespace(
+        **{
+            name: getattr(real, name)
+            for name in dir(real)
+            if not name.startswith("__") and name not in {"discover", "source_bytes", "verify"}
+        },
+        discover=lambda *_: 77,
+        source_bytes=lambda *_: b"",
+        verify=lambda *_: {"run_attempt": 1},
+    )
+    monkeypatch.setattr(chain, "load_candidate_module", lambda: fake)
+    monkeypatch.setattr(chain, "verify_pr_content", lambda *_: None)
+    data = routes(runs=runs)
+    data["pulls/9"] = pr(9, "release/v0.9.54")
+    data[f"commits/{HEAD}"] = {"parents": [{"sha": TIP}], "commit": {"tree": {"sha": OTHER}}}
+    data[f"actions/workflows/ci.yml/runs?head_sha={HEAD}&per_page=100"] = {
+        "workflow_runs": [{"head_sha": HEAD, "status": "completed"}],
+        "total_count": 1,
+    }
+    return reader(data)
+
+
+def test_the_candidate_is_bound_to_main_green_macos_lane_on_its_exact_base(monkeypatch):
+    read = candidate_on_tip(monkeypatch, [run_row(), macos_run()])
+    assert chain.verify_candidate(read, 9, "0.9.54")["run_id"] == 77
+
+
+@pytest.mark.parametrize(
+    ("runs", "error", "match"),
+    [
+        ([run_row(), macos_run(conclusion="failure")], chain.ChainError, "macOS dispatch 9 ended failure"),
+        ([run_row(), macos_run(attempt=4)], chain.ChainError, "invalid original macOS dispatch"),
+        ([run_row(), macos_run(attempt=2)], chain.ChainError, "malformed candidate job page"),  # no attempt-2 jobs
+        ([run_row(), macos_run(status="in_progress", conclusion=None)], chain.Wait, "macOS dispatch 9 is in_progress"),
+        ([run_row()], chain.Wait, "no macOS dispatch"),
+        ([run_row(conclusion="failure"), macos_run()], chain.ChainError, "Linux push 7 ended failure"),
+    ],
+)
+def test_a_candidate_without_main_green_lanes_on_its_base_is_refused_or_waits(monkeypatch, runs, error, match):
+    with pytest.raises(error, match=match):
+        chain.verify_candidate(candidate_on_tip(monkeypatch, runs), 9, "0.9.54")
+
+
+def test_a_green_rerun_of_main_macos_lane_on_the_base_counts_for_the_candidate_only(monkeypatch):
+    read = candidate_on_tip(monkeypatch, [run_row(), macos_run(attempt=2)])
+    rerun = read("actions/runs/9/attempts/1/jobs")
+    for job in rerun["jobs"]:
+        job["run_attempt"] = 2
+    data = {"actions/runs/9/attempts/2/jobs": rerun}
+
+    def reread(path):
+        return data.get(path.split("?", 1)[0]) or read(path)
+
+    assert chain.verify_candidate(reread, 9, "0.9.54")["run_id"] == 77
+    with pytest.raises(chain.ChainError, match="invalid original macOS dispatch"):
+        chain.main_gate(reread, TIP)  # a cut still needs the original attempts
+
+
+def test_a_candidate_whose_base_macos_lane_skipped_an_e2e_lane_is_refused(monkeypatch):
+    read = candidate_on_tip(monkeypatch, [run_row(), macos_run()])
+    jobs = read("actions/runs/9/attempts/1/jobs")
+    jobs["jobs"] = [job for job in jobs["jobs"] if job["name"] != "End-to-end web-3 (macos-latest)"]
+    jobs["total_count"] = len(jobs["jobs"])
+    with pytest.raises(chain.ChainError, match=r"End-to-end web-3 \(macos-latest\)"):
+        chain.verify_candidate(read, 9, "0.9.54")
 
 
 def test_merge_checks_the_pr_content_before_anything_else(monkeypatch):
@@ -1197,8 +1356,10 @@ def repo(tmp_path):
     git(tmp_path, "init", "-q", "-b", "main")
     git(tmp_path, "config", "user.name", "t")
     git(tmp_path, "config", "user.email", "t@example.invalid")
-    for name in ("pyproject.toml", "uv.lock", "CHANGELOG.md", "README.md"):
+    for name in ("CHANGELOG.md", "README.md"):
         (tmp_path / name).write_text("0\n")
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "heinzel"\nversion = "0.9.53"\ndependencies = []\n')
+    (tmp_path / "uv.lock").write_text('[[package]]\nname = "heinzel"\nversion = "0.9.53"\n')
     git(tmp_path, "add", ".")
     git(tmp_path, "commit", "-qm", "fix: base")
     git(tmp_path, "switch", "-qc", "release/v0.9.54")
@@ -1207,8 +1368,55 @@ def repo(tmp_path):
 
 def release_commit(cwd, *files, subject="chore(release): v0.9.54"):
     for name in files:
-        (cwd / name).write_text("1\n")
+        path = cwd / name
+        if name in ("pyproject.toml", "uv.lock"):  # the version line, as scripts/release.sh writes it
+            path.write_text(path.read_text().replace('version = "0.9.53"', 'version = "0.9.54"'))
+        else:
+            path.write_text("1\n")
     git(cwd, "commit", "-qam", subject)
+
+
+def test_scope_refuses_a_release_commit_that_changes_more_than_the_version_line(repo):
+    cwd, base = repo
+    pyproject = cwd / "pyproject.toml"
+    pyproject.write_text(pyproject.read_text().replace("dependencies = []", 'dependencies = ["evil"]'))
+    release_commit(cwd, "pyproject.toml", "uv.lock", "CHANGELOG.md")
+    with pytest.raises(chain.ChainError, match=r"pyproject\.toml changes more than its version"):
+        chain.verify_scope(cwd, base, "0.9.54")
+
+
+def test_scope_reads_a_carriage_return_as_content_not_as_a_line_break(repo):
+    cwd, base = repo
+    pyproject = cwd / "pyproject.toml"
+    pyproject.write_bytes(pyproject.read_bytes().replace(b'version = "0.9.53"', b'version = "0.9.53"\rx = 1'))
+    git(cwd, "commit", "-qam", "fix: base with a carriage return")
+    base = git(cwd, "rev-parse", "HEAD")
+    pyproject.write_bytes(pyproject.read_bytes().replace(b"\rx = 1", b"\rx = 2"))
+    release_commit(cwd, "pyproject.toml", "uv.lock")
+    with pytest.raises(chain.ChainError, match=r"pyproject\.toml cannot be read line by line"):
+        chain.verify_scope(cwd, base, "0.9.54")
+
+
+def test_scope_ignores_the_checkouts_diff_configuration(repo):
+    cwd, base = repo
+    release_commit(cwd, "pyproject.toml", "uv.lock")
+    fake = cwd.parent / "fake-diff.sh"
+    fake.write_text('#!/bin/sh\nprintf \'@@ -1 +1 @@\\n-version = "0.9.53"\\n+version = "0.9.54"\\n\'\n')
+    fake.chmod(0o755)
+    for key, value in (
+        ("diff.external", str(fake)),
+        ("color.diff", "always"),
+        ("diff.noprefix", "true"),
+        ("diff.relative", "true"),
+    ):
+        git(cwd, "config", key, value)
+    assert chain.verify_scope(cwd, base, "0.9.54") == git(cwd, "rev-parse", "HEAD")
+    pyproject = cwd / "pyproject.toml"
+    git(cwd, "reset", "-q", "--hard", base)
+    pyproject.write_text(pyproject.read_text().replace("dependencies = []", 'dependencies = ["evil"]'))
+    release_commit(cwd, "pyproject.toml", "uv.lock")  # the external driver would show the version line alone
+    with pytest.raises(chain.ChainError, match=r"pyproject\.toml changes more than its version"):
+        chain.verify_scope(cwd, base, "0.9.54")
 
 
 def test_scope_accepts_only_the_release_files(repo):
