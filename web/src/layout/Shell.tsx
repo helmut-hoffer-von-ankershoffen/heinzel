@@ -381,6 +381,12 @@ function Layout() {
     if (previousRoute.current !== route && !beside) setActivePanel("page");
     previousRoute.current = route;
   }, [route, beside]);
+  // A page opens at its top: the scroll containers outlive the route, so Today's offset would carry into a card's page.
+  // A layout effect, so it precedes a page's own scroll to a part of itself and the scroll to a workspace panel.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the route is what triggers it
+  useLayoutEffect(() => {
+    for (const box of [scroller.current, mainContent.current]) if (box) box.scrollTop = 0;
+  }, [route]);
   const full = terminalOpen && terminalFull && selectedPanel === "terminal";
   const flowingWorkspace = !beside && !full;
   const workspaceShown =
