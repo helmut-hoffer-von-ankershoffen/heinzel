@@ -174,7 +174,7 @@ data (ADR 0140) still removes everything.
 - Neutral, because sites are registrable domains by the Public Suffix List (ICANN and private sections, wildcards and
   exceptions), shipped as a data file and refreshed with hz releases; one tick never covers two owners below a
   generic second level such as `co.ke` or `gov.gh`.
-- Neutral, because the native Swift app's browser keeps no cookies (`.nonPersistent()`) and has no bridge: an
+- Neutral, because the native Swift app's browser keeps its own website store (ADR 0140) but has no bridge yet: an
   import there says it needs the desktop app.
 
 ### Confirmation

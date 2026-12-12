@@ -19,7 +19,6 @@ final class LoadWorkspace: NSObject, WKNavigationDelegate {
 
     func run(in view: WKWebView, url: URL) async {
         expected = url
-        view.navigationDelegate = self
         await withCheckedContinuation { continuation in
             loaded = continuation
             view.load(URLRequest(url: url))
@@ -50,6 +49,12 @@ final class LoadWorkspace: NSObject, WKNavigationDelegate {
 struct BrowserClearProbe {
     @MainActor static func main() async throws {
         let arguments = CommandLine.arguments
+        // The Python test gives every run its own guest store, never the app's.
+        IntegratedBrowser.storeID = UUID(uuidString: ProcessInfo.processInfo.environment["GUEST_STORE"]!)!
+        if arguments.count == 2 {
+            try await restart(arguments[1])
+            return
+        }
         if arguments.count == 5 {
             try await authenticatedNavigation(
                 workspaceURL: arguments[1], target: arguments[2],
@@ -140,8 +145,9 @@ struct BrowserClearProbe {
         let endpoint = Endpoint(workspaceURL, loopback: true)!
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
-        let workspace = WKWebView(frame: .zero, configuration: configuration)
+        let workspace = WKWebView(frame: CGRect(x: 0, y: 0, width: 800, height: 600), configuration: configuration)
         let load = LoadWorkspace()
+        workspace.navigationDelegate = load
         await load.run(in: workspace, url: endpoint.origin)
 
         let browser = IntegratedBrowser()
@@ -177,7 +183,8 @@ struct BrowserClearProbe {
                      "new-tab with an address starts loading it: \(linked)")
         let plain = await browser.handle(["action": "new-tab"], in: workspace, excluding: endpoint)
         precondition((plain["tabs"] as! [[String: Any]]).count == 3 && plain["status"] as? String == "empty")
-        precondition(!guest.configuration.websiteDataStore.isPersistent)
+        precondition(guest.configuration.websiteDataStore.identifier == IntegratedBrowser.storeID)
+        precondition(guest.configuration.websiteDataStore !== WKWebsiteDataStore.default())
         precondition(guest.configuration.websiteDataStore !== workspace.configuration.websiteDataStore)
         precondition(guest.configuration.preferences.isElementFullscreenEnabled)
 
@@ -202,7 +209,65 @@ struct BrowserClearProbe {
         precondition(kept.contains { $0.name == "workspace" }, "Clear removed the workspace's cookie")
         let token = try await workspace.evaluateJavaScript("sessionStorage.getItem('hz.token')") as? String
         precondition(token == "fixture", "Clear removed the workspace's credential")
+        // A page that cannot open keeps its address for "Open in default browser".
+        _ = await browser.handle(["action": "new-tab"], in: workspace, excluding: endpoint)
+        _ = await browser.handle(["action": "layout", "bounds": ["x": CGFloat(0), "y": CGFloat(0),
+                                                                "width": CGFloat(100), "height": CGFloat(100)]],
+                                 in: workspace, excluding: endpoint)
+        let unreachable = "https://no-such-host.example.com/page"
+        var failed = await navigate(unreachable, excluding: endpoint)
+        for _ in 0..<200 where failed["status"] as? String != "unavailable" {
+            try await Task.sleep(for: .milliseconds(25))
+            failed = await browser.handle(["action": "state"], in: workspace, excluding: endpoint)
+        }
+        precondition(failed["status"] as? String == "unavailable", "\(failed)")
+        precondition(failed["url"] as? String == unreachable, "the failed address was lost: \(failed)")
+        precondition((failed["tabs"] as! [[String: Any]]).last?["url"] as? String == unreachable)
+        precondition(browser.externalTarget()?.url.absoluteString == unreachable, "no way out of a failed page")
+        let again = await browser.handle(["action": "reload"], in: workspace, excluding: endpoint)
+        precondition(again["url"] as? String == unreachable, "Reload left the failed address: \(again)")
+        let refused = await navigate(blockedURL, excluding: endpoint)
+        precondition(refused["url"] == nil && browser.externalTarget() == nil, "a refused address was offered: \(refused)")
         browser.reset()
+    }
+
+    /// Run as separate processes on one store: a sign-in outlives the app, and Clear ends it even before the
+    /// restarted app opened any page.
+    @MainActor
+    static func restart(_ step: String) async throws {
+        // Removing a store needs it unopened, so only the other steps open it.
+        if step == "remove" {
+            _ = WKWebsiteDataStore.nonPersistent()  // WebKit crashes on a remove before it is initialized.
+            return try await WKWebsiteDataStore.remove(forIdentifier: IntegratedBrowser.storeID)
+        }
+        let store = IntegratedBrowser.guestStore()
+        let types = WKWebsiteDataStore.allWebsiteDataTypes()
+        switch step {
+        case "sign-in":
+            await store.httpCookieStore.setCookie(HTTPCookie(properties: [
+                .domain: "example.com", .path: "/", .name: "session", .value: "1", .secure: "TRUE",
+                .expires: Date().addingTimeInterval(3600),
+            ])!)
+            // WebKit's network process writes the cookie file after the call returns.
+            try? await Task.sleep(for: .seconds(2))
+        case "clear-after-restart":
+            let kept = await store.httpCookieStore.allCookies()
+            precondition(kept.contains { $0.name == "session" }, "the sign-in did not survive a restart")
+            let endpoint = Endpoint("https://workspace.example.com")!
+            let workspaceConfiguration = WKWebViewConfiguration()
+            workspaceConfiguration.websiteDataStore = .nonPersistent()
+            let workspace = WKWebView(frame: .zero, configuration: workspaceConfiguration)
+            let rejectNavigation = RejectWorkspaceNavigation()
+            workspace.navigationDelegate = rejectNavigation
+            let state = await IntegratedBrowser().handle(["action": "clear"], in: workspace, excluding: endpoint)
+            precondition(state["notice"] == nil, "Clear reported a failure: \(state)")
+            try? await Task.sleep(for: .seconds(2))
+        case "signed-out":
+            let left = await store.httpCookieStore.allCookies()
+            let records = await store.dataRecords(ofTypes: types)
+            precondition(left.isEmpty && records.isEmpty, "Clear did not end the sign-in for the next run")
+        default: fatalError("unknown step \(step)")
+        }
     }
 
     @MainActor

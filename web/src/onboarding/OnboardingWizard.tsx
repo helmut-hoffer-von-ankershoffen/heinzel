@@ -19,6 +19,7 @@ import { TimeZonePicker } from "@/layout/TimeZonePicker";
 import { isLocalServer } from "@/lib/browser";
 import { DAEMON_INSTALL } from "@/lib/operationCalls";
 import { requestOperation } from "@/lib/operationRun";
+import { ownZone } from "@/lib/ownZone";
 import { cn } from "@/lib/utils";
 import { nativeNotices, notificationStateKey, setDesktop, useDesktopState } from "@/notifications/desktop";
 import { NotificationTest } from "@/notifications/NotificationTest";
@@ -408,7 +409,7 @@ function YouForm({ me }: { me: SchemaProfile }) {
   const saveRole = useSetSetting();
   const saveZone = useSetSetting();
   const ids = { name: useId(), handle: useId(), role: useId(), zone: useId() };
-  const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const browserZone = ownZone();
   return (
     <div className="flex w-full flex-col gap-4">
       <div className="flex flex-col gap-1">
@@ -486,7 +487,7 @@ function YouForm({ me }: { me: SchemaProfile }) {
           label={t("onboarding.you.zone")}
           onChange={(zone) => saveZone.mutate({ key: "org.timezone", value: zone })}
         />
-        {!me.timezone && browserZone && (
+        {!me.timezone && (
           <Button
             variant="ghost"
             size="sm"

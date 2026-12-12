@@ -43,6 +43,9 @@ export function createServices() {
     },
     // "Open in browser" needs the person's click in that window and shares its external-link rate limit.
     openExternal: (url, window) => activations.get(window.webContents)?.open(url) ?? false,
+    // Downloads go to the person's Downloads folder; "Show in Finder" reveals the file and never opens it.
+    downloadsDirectory: () => app.getPath("downloads"),
+    revealFile: (file) => shell.showItemInFolder(file),
     // A page's icon becomes a 32-pixel PNG: small enough for a tab, a bookmark and the navigation.
     faviconImage: (buffer) => smallFavicon(buffer, (bytes) => nativeImage.createFromBuffer(bytes)),
     // "Open in Safari": the app the system opens https links with (macOS and Windows), with its icon at 32 pixels.

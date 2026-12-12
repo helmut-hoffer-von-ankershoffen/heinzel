@@ -26,7 +26,9 @@ Many websites also refuse embedding in another web page. A fetching proxy would 
 
 Use an Electron WebContentsView with its own website session, sandbox, context isolation and no preload or
 Node integration. The authenticated product main frame controls this surface through narrowly validated commands.
-Do not grant guest permissions, downloads, popups or external protocol dispatch. Keep ordinary certificate checks.
+Do not grant guest permissions, popups or external protocol dispatch. Keep ordinary certificate checks.
+
+Downloads (an owner decision that supersedes the earlier refusal): a page's download saves to the person's Downloads folder under a unique name, shows as a row in the Browser panel (progress, Show in Finder, failure reason, cancel), is never opened by the app, and is never silent. A file is saved only from a tab of the person (or an agent tab the person took over, [ADR 0162](0162-agents-control-the-built-in-browser.md)), after their own input there, one file per input, while the panel is shown; any other download is refused. On macOS the saved file carries the quarantine flag.
 
 Bluetooth, HID, serial and USB prompts open a native chooser naming the requesting origin (an embed's own): the
 person picks one listed device, each labelled as a device, or cancels. The device permission handler grants only a
@@ -63,6 +65,17 @@ open in the default browser after the person's input, and "Clear browsing data" 
 The owner decided to allow device and security-key prompts with a user choice ("don't refuse device or security key
 prompts") and to keep website sign-ins ("we want to stay signed in"). This replaces the earlier refusal of every
 chooser and the per-window session wiped on close.
+
+The native Swift app (ADR 0147) keeps sign-ins the same way. All its guests, in every window and for every workspace,
+use one persistent WebKit website data store of their own (`WKWebsiteDataStore(forIdentifier:)`, inside the app's
+container), never the default store or the workspace's session. "Clear browsing data" takes the guests of every window
+down and empties that store, also when no page was opened since the app started.
+
+Session cookies still end with the
+app. Like the desktop partition, the store is a file of the person's own account: a local process with that account's
+rights can read it. No agent drives the native browser (it has no bridge, ADR 0162); letting one into this store is a
+separate decision. A page that could not open keeps its public address, so "Reload" tries it again and "Open in
+default browser" opens it.
 
 HTTPS navigation, every redirect hop and subrequests reject credentials, literal IP addresses, local names
 (`localhost`, `*.local`, `*.lan`, `*.home.arpa`, `*.internal`, `*.corp`, `*.intranet`, tailnet `*.ts.net`), non-HTTPS schemes and the product origin.
@@ -149,8 +162,8 @@ the bookmark operations.
 
 ### Consequences
 
-The desktop gets genuine browsing without using the workspace's authenticated session. Popups, downloads and platform
-passkeys are unavailable; other sign-ins persist until the person clears browsing data. Browser-hosted workspaces
+The desktop gets genuine browsing without using the workspace's authenticated session. Popups and platform
+passkeys are unavailable; downloads save to Downloads and are never opened; other sign-ins persist until the person clears browsing data. Browser-hosted workspaces
 retain an external-tab workflow rather than an unreliable frame. Native geometry, overlays and session cleanup need real desktop tests.
 
 ### Confirmation

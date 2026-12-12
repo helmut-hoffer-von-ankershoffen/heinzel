@@ -244,7 +244,7 @@ struct WorkspaceView: WebRepresentable {
     let guestOpenPending = false;
     const openGuest = event => {
         if (!event.isTrusted || event.button !== 0 || event.defaultPrevented) return;
-        const button = event.target instanceof Element ? event.target.closest("button[data-heinzel-browser-external]") : null;
+        const button = event.target instanceof Element ? event.target.closest("button[data-heinzel-browser-external], button[data-heinzel-browser-fallback]") : null;
         if (!(button instanceof HTMLButtonElement) || button.disabled) return;
         event.preventDefault();
         event.stopImmediatePropagation();
