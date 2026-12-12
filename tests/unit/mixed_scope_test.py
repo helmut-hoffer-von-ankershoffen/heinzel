@@ -442,6 +442,8 @@ def test_actual_make_recipe_preserves_checks_and_receives_only_selected_test_arg
     monkeypatch.setenv("MIXED_COMMANDS_FILE", str(record))
     monkeypatch.setenv("PATH", str(tmp_path) + os.pathsep + os.environ["PATH"])
     monkeypatch.setenv("WEB_TESTS", "wrong")
+    monkeypatch.setenv("PARALLEL_WORKERS", "3")
+    monkeypatch.delenv("MAKEFLAGS", raising=False)
     real_run = subprocess.run
 
     def run(command, **kwargs):
@@ -474,7 +476,7 @@ def test_actual_make_recipe_preserves_checks_and_receives_only_selected_test_arg
     assert (
         "unit=uv run pytest tests/unit/heads/widget_fence_test.py "
         f"--junitxml={tmp_path / 'unit.xml'} "
-        "-m 'unit and not perf' -n auto  -q --session-timeout=120" in steps  # the hook sets UNIT_STOP empty: no -x
+        "-m 'unit and not perf' -n 3  -q --session-timeout=120" in steps  # the hook sets UNIT_STOP empty: no -x
     )
     assert (
         "web-tests=uv run --quiet --script scripts/web_build.py exec vitest run "

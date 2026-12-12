@@ -21,13 +21,21 @@ LINT := \
 		"&typos=uv run typos" \
 		"&confidential=uv run --script scripts/check_confidentiality.py"
 TYPES := "&mypy=uv run mypy" "&pyright=uv run pyright"
-# Unit, then integration (the suite orders them), on 4 workers, stopping at the first failure; coverage is in make test.
+# Unit, then integration (the suite orders them), on adaptive workers, stopping at the first failure; coverage is in make test.
 # Match the covered suite's deadline: the full suite can exceed two minutes on a busy developer machine.
-TESTS := "&tests=uv run pytest -m '(unit or integration) and not perf' -n 4 -x -q --session-timeout=300"
+# Adaptive pytest-xdist workers: one per CPU, at least 2, at most WORKER_CAP. Measured on the Pro under load: unit
+# 211 s (3), 193 s (4), 130 s (6), 168 s (8); integration 380 s (3), 369 s (4), 328 s (6), 245 s (8), with peak memory
+# of 7 to 10 GB for integration; so unit stops gaining past 6. Override: make PARALLEL_WORKERS=N (or WORKER_CAP=N).
+WORKER_CAP ?= 6
+CPU_COUNT := $(shell getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)
+ifndef PARALLEL_WORKERS
+PARALLEL_WORKERS := $(shell w=$(CPU_COUNT); [ $$w -ge 2 ] || w=2; [ $$w -le $(WORKER_CAP) ] || w=$(WORKER_CAP); echo $$w)
+endif
+TESTS := "&tests=uv run pytest -m '(unit or integration) and not perf' -n $(PARALLEL_WORKERS) -x -q --session-timeout=300"
 # Coverage traces every worker; combine their data files after the measured suite exits.
 # The hosted Core Coverage step sets a longer session budget than local and generated-plugin runs.
 COVERAGE_SESSION_TIMEOUT ?= 720
-COVERED := uv run coverage erase && uv run coverage run -m pytest -m '(unit or integration) and not perf' -n 4 -q --session-timeout=$(COVERAGE_SESSION_TIMEOUT)
+COVERED := uv run coverage erase && uv run coverage run -m pytest -m '(unit or integration) and not perf' -n $(PARALLEL_WORKERS) -q --session-timeout=$(COVERAGE_SESSION_TIMEOUT)
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
@@ -70,7 +78,7 @@ check-fast: ## Seconds-fast feedback for the edit loop: format, lint, generated 
 		"&ruff=uv run ruff check --no-fix ." \
 		"&docs-plugins=uv run --quiet hz system plugin docs build --directory docs/plugins --check" \
 		$(FAST_TYPES) \
-		"unit=uv run pytest $(UNIT_TARGETS) -m 'unit and not perf' -n auto $(UNIT_STOP) -q --session-timeout=120"
+		"unit=uv run pytest $(UNIT_TARGETS) -m 'unit and not perf' -n $(PARALLEL_WORKERS) $(UNIT_STOP) -q --session-timeout=120"
 
 # The pre-push hook calls this: lint, format, types, contracts, lock and template parity, docs and attributions, and the unit
 # tests of UNIT_TARGETS only (the hook passes the ones related to the change). No web tests, no managed backend, no -x:
@@ -107,7 +115,7 @@ format: ## Format and autofix
 typecheck: ## Type-check with mypy and pyright (both strict)
 	$(STEPS) "mypy=uv run mypy" "&pyright=uv run pyright"
 
-test: ## Run unit and integration tests with coverage on 4 workers (offline; what the CI Coverage job runs)
+test: ## Run unit and integration tests with coverage on adaptive workers (PARALLEL_WORKERS) (offline; what the CI Coverage job runs)
 	$(STEPS) \
 		"tests=$(COVERED) --junitxml=reports/junit.xml" \
 		"coverage-sources=uv run --no-build --frozen --script scripts/coverage_strays.py" \
@@ -117,8 +125,6 @@ test: ## Run unit and integration tests with coverage on 4 workers (offline; wha
 
 # TEST_LEVELS picks the unit or integration shard in hosted CI.
 TEST_LEVELS ?= unit or integration
-# macOS runners have 3 vCPUs shared with browsers and subprocesses; fewer workers keep the fixed time budgets honest there.
-PARALLEL_WORKERS := $(if $(filter Darwin,$(shell uname -s)),3,4)
 test-parallel: ## Unit and integration tests on 4 workers (3 on macOS), stopping at the first failure; no coverage (the CI test matrix)
 	@echo "Runner: $$(getconf _NPROCESSORS_ONLN) CPUs"
 	$(STEPS) "tests=uv run pytest -m '($(TEST_LEVELS)) and not perf' -n $(PARALLEL_WORKERS) -x -q --session-timeout=420 --durations=20"
