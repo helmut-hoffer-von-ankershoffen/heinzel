@@ -14,7 +14,7 @@ import { AlbumControls } from "./AlbumControls";
 import { AlbumVisual } from "./AlbumVisual";
 import { ALBUM_TITLE, nativeAlbum, restoreAlbumFromHost, useAlbum } from "./album";
 import { albumShareTarget } from "./album-links";
-import { setDocked } from "./dock";
+import { setDocked, setMinimized } from "./dock";
 import { rememberLastPick, restoreLastPick } from "./lastPick";
 import { type Inputs, rampSeconds, type Signals, targetGain, type Why, why } from "./machine";
 import { type EarconView, type LayerView, Mixer } from "./mixer";
@@ -35,7 +35,6 @@ import {
 } from "./queries";
 import { StreamPlayer } from "./StreamPlayer";
 import {
-  closeAlbum,
   fail,
   finishAlbumSession,
   pause,
@@ -86,6 +85,7 @@ export function SoundEngine() {
       event.preventDefault();
       const picker = event.detail?.picker === true;
       setDocked(true);
+      setMinimized(false);
       selectAlbum(picker);
       setShowTrackPicker(picker);
       restoreAlbumFromHost();
@@ -180,10 +180,6 @@ export function SoundEngine() {
         sourceUrl="https://latent-heinzels.heinzel.team/"
         artwork={<AlbumVisual album={sound.albumCover ? null : album} />}
         share={albumShareTarget(album?.media?.selectedTrackID, album?.title ?? ALBUM_TITLE)}
-        onClose={() => {
-          setShowTrackPicker(false);
-          void closeAlbum();
-        }}
       >
         <AlbumControls
           showCover={sound.albumCover}
