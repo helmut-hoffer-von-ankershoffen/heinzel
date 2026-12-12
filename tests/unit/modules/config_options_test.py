@@ -5,7 +5,7 @@ import threading
 import pytest
 from pydantic import BaseModel, Field
 
-from heinzel import Config, Module, ModuleSettings, OptionsLet
+from heinzel import Config, Kernel, Module, ModuleSettings, OptionsLet
 from heinzel.modules.system.config import ConfigService
 from heinzel.modules.system.config import _options as options
 from heinzel.testing import scaled
@@ -147,6 +147,25 @@ def test_a_slow_lookup_is_left_out_within_the_budget(make_kernel, module):
     kernel = make_kernel(pick=module)
     try:
         assert options.lookup(kernel, budget=0.05) == {}
+    finally:
+        release.set()
+
+
+def test_a_slow_service_lookup_does_not_starve_one_that_needs_no_service(make_kernel, module):
+    release = threading.Event()
+
+    @module.options("pick.tracker")
+    def slow(settings: PickSettings) -> list[str]:
+        release.wait(scaled(5))
+        return [settings.plain]
+
+    @module.options("pick.flavour")
+    def in_memory(kernel: Kernel) -> list[str]:
+        return ["sweet"]
+
+    kernel = make_kernel(pick=module)
+    try:
+        assert options.lookup(kernel, budget=scaled(0.5)) == {"pick.flavour": (["sweet"], {})}
     finally:
         release.set()
 
