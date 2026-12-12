@@ -331,7 +331,7 @@ jobs:
       - id: affected
         name: Select the tests this pull request can affect
         if: github.event_name == 'pull_request' && steps.release.outputs.full_release != 'true' && steps.release.outputs.full_matrix != 'true' && !startsWith(github.head_ref, 'release/') && !startsWith(github.head_ref, 'integrate/')
-        run: uv run --no-project --no-build --python 3.15 python scripts/ci_focus.py select --base 'HEAD^1'
+        run: uv run --no-project --no-build --python 3.15 python scripts/ci_focus.py select
       # focused PR: end
 
   macos-main: # main lanes
@@ -613,7 +613,7 @@ jobs:
         run: uv run --frozen --no-sync --no-build python scripts/ci_focus.py test
       - name: Judge the coverage of the changed source lines
         if: ${{ !cancelled() && needs.changes.outputs.affected == 'true' }}
-        run: uv run --frozen --no-sync --no-build python scripts/ci_focus.py coverage --base 'HEAD^1'
+        run: uv run --frozen --no-sync --no-build python scripts/ci_focus.py coverage
       - run: make test
         if: needs.changes.outputs.affected != 'true' # focused PR
         env:

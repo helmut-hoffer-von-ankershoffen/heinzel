@@ -5,9 +5,9 @@
 # ///
 """Focused test selection for an ordinary pull request's CI run (scripts/affected.py plus safety nets).
 
-  ci_focus.py select --base SHA      write affected, affected_tests and affected_lanes to $GITHUB_OUTPUT
+  ci_focus.py select                 write affected, affected_tests and affected_lanes to $GITHUB_OUTPUT
   uv run --no-sync python scripts/ci_focus.py test      run the selected tests under coverage
-  uv run --no-sync python scripts/ci_focus.py coverage --base SHA  judge the coverage of the changed source lines
+  uv run --no-sync python scripts/ci_focus.py coverage  judge the coverage of the changed source lines
 
 `select` is fail-safe: it answers the full run for a deleted or renamed path, a large change, any path that
 affected.py calls shared or does not know (CI, build, dependency, kernel, scripts, fixtures), a file the import graph
@@ -28,6 +28,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+BASE = "HEAD^1"  # the base of the test merge a pull request run checks out; never read from the command line
 THRESHOLD = 90
 MAX_FILES = 200
 MAX_REPORTED = 12
@@ -40,6 +41,7 @@ GUARDS = (
     "tests/unit/deadline_lint_test.py",  # these three judge the test files themselves
     "tests/unit/real_system_test.py",
     "tests/unit/testing_test.py",
+    "tests/unit/modules/claude_switch_test.py",  # judges every E2E test file
 )
 TREE_SCAN = re.compile(r"\.r?glob\(")
 SOURCE_DIRS = re.compile(r"[\"'](?:src|web|apple|desktop|heinzel)[\"'/]")
@@ -211,11 +213,10 @@ def main() -> int:
     """Dispatch the three commands."""
     parser = argparse.ArgumentParser(description="Focused test selection for pull request CI.")
     parser.add_argument("command", choices=("select", "test", "coverage"))
-    parser.add_argument("--base", default="")
     args = parser.parse_args()
     if args.command == "test":
         return test()
-    return select(args.base) if args.command == "select" else coverage_of_change(args.base)
+    return select(BASE) if args.command == "select" else coverage_of_change(BASE)
 
 
 if __name__ == "__main__":

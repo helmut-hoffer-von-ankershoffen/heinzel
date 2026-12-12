@@ -72,6 +72,22 @@ def test_a_changed_test_runs_the_rules_over_test_files(monkeypatch):
     assert {f"tests/unit/{name}_test.py" for name in ("deadline_lint", "real_system", "testing")} <= set(tests)
 
 
+def test_the_compared_base_never_comes_from_the_command_line(monkeypatch):
+    seen = []
+    monkeypatch.setattr(ci_focus, "select", lambda base: seen.append(base) or 0)
+    monkeypatch.setattr("sys.argv", ["ci_focus.py", "select"])
+    assert ci_focus.main() == 0
+    assert seen == ["HEAD^1"]
+    monkeypatch.setattr("sys.argv", ["ci_focus.py", "select", "--base", "other"])
+    with pytest.raises(SystemExit):
+        ci_focus.main()
+
+
+def test_a_changed_e2e_test_runs_the_rule_over_e2e_files(monkeypatch):
+    tests, _, _ = select(monkeypatch, ["tests/e2e/docs_test.py"])
+    assert "tests/unit/modules/claude_switch_test.py" in tests
+
+
 def test_an_error_is_the_full_run(monkeypatch, tmp_path):
     output = tmp_path / "output"
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
