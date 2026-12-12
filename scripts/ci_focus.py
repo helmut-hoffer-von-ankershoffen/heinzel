@@ -131,11 +131,13 @@ def test() -> int:
         print("no selected tests")
         return 1
     workers = min(6, max(2, os.cpu_count() or 2))
-    subprocess.run(["coverage", "erase"], check=True, cwd=ROOT)  # noqa: S607
+    subprocess.run(["coverage", "erase"], check=True, cwd=ROOT, timeout=120)  # noqa: S607
     marker = "(unit or integration) and not perf"
     command = ["coverage", "run", "-m", "pytest", "-m", marker, "-n", str(workers), "--maxfail=25", "-q"]
-    status = subprocess.run([*command, "--session-timeout=1200", "--durations=20", *tests], check=False, cwd=ROOT)  # noqa: S603
-    subprocess.run(["coverage", "combine", "--quiet"], check=True, cwd=ROOT)  # noqa: S607
+    status = subprocess.run(  # noqa: S603 - the selected test files of this checkout
+        [*command, "--session-timeout=1200", "--durations=20", *tests], check=False, cwd=ROOT, timeout=1320
+    )
+    subprocess.run(["coverage", "combine", "--quiet"], check=True, cwd=ROOT, timeout=300)  # noqa: S607
     return status.returncode
 
 
