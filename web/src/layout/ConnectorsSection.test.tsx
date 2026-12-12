@@ -1,12 +1,14 @@
 import { fireEvent, render as mount, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { MemoryRouter } from "react-router";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ConnectorsSection } from "./ConnectorsSection";
 
+const host = vi.hoisted(() => ({ local: true, report: undefined as unknown }));
+vi.mock("@/lib/browser", async (original) => ({ ...(await original<object>()), isLocalServer: () => host.local }));
 vi.mock("@/api/queries", () => ({
   useCapabilities: () => ({ data: { capabilities: [], adapters: [] } }),
-  useConnectorReport: () => ({ data: undefined, isPending: false }),
+  useConnectorReport: () => ({ data: host.report, isPending: false }),
   usePluginsPending: () => ({ data: [] }),
 }));
 vi.mock("./PluginsPending", () => ({ PluginsPending: () => null }));
@@ -78,4 +80,65 @@ it("shows a long connector name whole on its card, wrapped instead of cut (yfgg)
   // A phone has no hover to read a cut name: the card wraps it, even a single long word.
   expect(name).not.toHaveClass("truncate");
   expect(name).toHaveClass("[overflow-wrap:anywhere]");
+});
+
+describe("a sign-in Heinzel can't run itself (61x27)", () => {
+  const connector = {
+    id: "atlassian",
+    title: "Atlassian",
+    groups: ["atlassian"],
+    plugin: {
+      name: "atlassian",
+      distribution: "heinzel-atlassian",
+      summary: "Connects a tracker",
+      modules: ["atlassian"],
+      enabled: true,
+      first_party: true,
+      capabilities: ["atlassian:tracker"],
+      version: "1.0.0",
+    },
+  };
+  const command = "acli jira auth login";
+
+  function show(local: boolean, signed_in: boolean | null) {
+    host.local = local;
+    host.report = {
+      connectors: [
+        {
+          name: "atlassian",
+          title: "Atlassian",
+          distribution: "heinzel-atlassian",
+          login: { signed_in, account: null },
+          sign_in: false,
+          connect: [command],
+          checks: [],
+        },
+      ],
+    };
+    render(<ConnectorsSection connectors={[connector]} {...props} open={connector} />);
+  }
+
+  afterEach(() => {
+    host.local = true;
+    host.report = undefined;
+  });
+
+  it.each([false, null])("gives this computer the command to run, with signed_in %s", (signed_in) => {
+    show(true, signed_in);
+    expect(screen.getByText(/run this in a terminal on this computer/)).toBeInTheDocument();
+    expect(screen.getByText(command)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: `Run in terminal: ${command}` })).toBeInTheDocument();
+  });
+
+  it("tells another device where to run it and offers no way to run it", () => {
+    show(false, false);
+    expect(screen.getByText(/on the computer running Heinzel/)).toBeInTheDocument();
+    expect(screen.getByText(command)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: new RegExp(command) })).not.toBeInTheDocument();
+  });
+
+  it("says nothing to run once signed in", () => {
+    show(true, true);
+    expect(screen.queryByText(command)).not.toBeInTheDocument();
+  });
 });

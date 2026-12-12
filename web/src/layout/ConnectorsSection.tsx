@@ -5,8 +5,10 @@ import { ChevronLeft, Plug } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import type { SchemaSettingInfo } from "@/api/client";
 import { useCapabilities, useConnectorReport } from "@/api/queries";
+import { CopyCommand } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
+import { isLocalServer } from "@/lib/browser";
 import { ViewSlot } from "@/plugins/Views";
 import { CalendarWriteGuidance } from "./CalendarWriteGuidance";
 import { ConnectorSignIn } from "./ConnectorSignIn";
@@ -25,6 +27,24 @@ const DIAGNOSTIC_STATUS = {
   degraded: "connectors.diagnosticsDegraded",
   down: "connectors.diagnosticsDown",
 } as const;
+
+/** A sign-in hz can't run itself: its commands, to run on the computer hz runs on. Another device only reads them,
+ * so it gets no button that would run them there (61x27). */
+function HostSignIn({ title, commands }: Readonly<{ title: string; commands: string[] }>) {
+  const local = isLocalServer();
+  return (
+    <div className="mt-1 space-y-1">
+      <p>{t(local ? "connectors.signInTerminal" : "connectors.signInHost", { title })}</p>
+      <ul className="space-y-1">
+        {commands.map((command) => (
+          <li key={command}>
+            {local ? <CopyCommand command={command} /> : <code className="wrap-anywhere">{command}</code>}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 type Props = {
   connectors: Connector[];
@@ -86,7 +106,7 @@ export function ConnectorsSection({ connectors, loading = false, open, settings,
             </p>
           ) : (
             <ul className="space-y-2">
-              {providers.map(({ name, title, login, sign_in }) => (
+              {providers.map(({ name, title, login, sign_in, connect }) => (
                 <li key={name}>
                   {providers.length > 1 && <p className="font-medium">{title}</p>}
                   <p>
@@ -100,6 +120,9 @@ export function ConnectorsSection({ connectors, loading = false, open, settings,
                   </p>
                   {login?.account && <p className="text-muted-foreground">{login.account}</p>}
                   {sign_in && <ConnectorSignIn name={name} title={title} />}
+                  {!sign_in && login?.signed_in !== true && connect.length > 0 && (
+                    <HostSignIn title={title} commands={connect} />
+                  )}
                 </li>
               ))}
             </ul>
