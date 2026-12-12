@@ -31,6 +31,13 @@ macOS e2e, Electron and setup lanes run on push to main, schedule and dispatch, 
 non-blocking Browser journey, but records no candidate source (`full_matrix`), so a green integration PR predicts a
 green candidate. An ordinary PR runs the Linux in-place upgrade and both macOS unit and integration cells only when the
 upgrade selector picks update, lifecycle, kernel/spec or upgrade paths. Main and release commits retain them.
+**Mac jobs on a pull request (owner decision 2026-12-12).** A pull request runs a Mac job only when its change can
+behave differently on macOS; pushes to main, the nightly, release candidates and integration pull requests keep the full
+Mac set. The selection fails safe: unknown, new, removed, CI, build and dependency files run the Mac, and only clearly
+platform-neutral changes skip (`[select] neutral` in `contexts.toml`, and Python under `src/heinzel/` or `tests/` that
+names nothing platform-bound, `platform_neutral` in `scripts/contexts.py`). `CI OK` passes a job the selection skipped
+and fails on a selected job that failed, was cancelled or did not run. This is a chosen scope, not a relaxed gate.
+
 The existing path rules select macOS-specific, macOS Apple build and notifier jobs. On an ordinary PR macOS-specific
 also needs a path that can reach macOS behaviour (`contexts.toml` `[select] macos`), and the Apple build a path of the
 native apps or their CI files (`[select] apple_paths`). `CI OK` accepts an unselected job's skip and names a job no

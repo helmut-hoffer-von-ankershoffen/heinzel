@@ -293,6 +293,24 @@ macos_paths = [
     "tests/**/apple_*",
 ]
 
+# Fail safe (owner decision 2026-12-12, .github/AGENTS.md): a pull request skips the Mac jobs only when every changed path
+# is clearly platform neutral: the paths here, or Python that names nothing platform-bound (scripts/contexts.py
+# `platform_neutral`). Unknown, new, removed, CI, build and dependency files run the Mac. desktop/** is here for the
+# macOS-specific tests only, which exercise nothing of it; the Apple build selects it through `apple_paths`.
+neutral = [
+    "docs/**",
+    "**/*.md",
+    "*.md",
+    "mkdocs.yml",
+    "web/src/**",
+    "web/e2e/**",
+    "web/openapi.json",
+    "desktop/**",
+    "agent-skills/**",
+]
+# Inputs the Apple build does not compile or test, beyond `neutral`. Any other path selects it.
+not_apple = ["src/**", "tests/**", "web/**", "scripts/**", "template/**", "copier.yml", "pyproject.toml", "uv.lock", ".github/workflows/**"]
+
 # The job "macOS Apple build" (the Apple fixtures and the Swift Mac and iOS compiles) runs on an ordinary pull request
 # only for the native apps, the Electron app, the notifier app and their CI files. Main, the nightly, release
 # candidates and integration PRs always run it; an empty change and a selector that does not answer keep it.
