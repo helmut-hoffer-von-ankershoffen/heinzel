@@ -427,6 +427,17 @@ class Installation(_tool_commands.ToolCommands):
         finally:
             self._released.reset(token)
 
+    @contextmanager
+    def recovering(self) -> Generator[None]:
+        """Read the whole constraint policy for a recovery: nothing released but the abandoned resolver options.
+
+        Yields:
+            While `tool_constraints` has every constraint; options would make it refuse the receipt.
+        """
+        left = self._released.get() or {}
+        with self.releasing({"options": left.get("options")}):
+            yield
+
     def installed_versions(self, names: Sequence[str]) -> dict[str, str]:
         """The installed version of each named distribution, read without starting its interpreter.
 

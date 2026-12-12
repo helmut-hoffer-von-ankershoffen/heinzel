@@ -336,9 +336,11 @@ def _fresh_failure(target: ToolTarget, uv: str, environment: Mapping[str, str]) 
 
 
 def _validate_kept_constraints(
-    installation: Installation, requirements: list[str], constraints: tuple[str, ...]
+    target: ToolTarget, uv: str, installation: Installation, requirements: list[str], constraints: tuple[str, ...]
 ) -> None:
-    """Refuse a refresh the receipt's constraints forbid, naming them and how a person drops them.
+    """Refuse a refresh the receipt's constraints forbid, naming them and a way to drop them that works now.
+
+    `hz system uninstall` refuses an unverified tool, as a killed change leaves it; then only uv can remove it.
 
     Raises:
         HeinzelError: If the requirements and constraints conflict.
@@ -348,10 +350,17 @@ def _validate_kept_constraints(
     except HeinzelError as exc:
         if not constraints:
             raise
+        scope = " ".join(f"{key}={shlex.quote(value)}" for key, value in target.environment.items())
+        remove = (
+            "`hz system uninstall`"
+            if installation.startup_state_matches()
+            else f"`{scope} {shlex.quote(uv)} tool uninstall heinzel`"
+        )
         msg = (
             f"{exc}\nThe uv receipt keeps these constraints: {', '.join(constraints)}. hz releases only those it "
-            "recorded adding itself. If you did not set them: `hz system uninstall` (keeps your data), "
-            "`uvx --from heinzel@latest hz-install`, then `hz system plugin restore --confirm`."
+            f"recorded adding itself. If you did not set them, run {remove} (removes the program, keeps your data), "
+            "then `uvx --from heinzel@latest hz-install`, `hz system plugin restore --confirm` and "
+            "`hz system daemon restart`."
         )
         raise HeinzelError(msg) from exc
 
@@ -383,7 +392,7 @@ def run_tool(  # noqa: PLR0913, PLR0917 - explicit selected installation and ver
         before = _verify_existing_versions(target, installation, expected)
         constraints = tuple(installation.tool_constraints())
         selected_artifacts = [f"{name} @ {path.as_uri()}#sha256={expected[name][1]}" for name, path in wheels.items()]
-        _validate_kept_constraints(installation, [*selected_artifacts, *preserved], constraints)
+        _validate_kept_constraints(target, command[0], installation, [*selected_artifacts, *preserved], constraints)
         # The kernel verifies the genuine receipt, target and owned links, and recovers a failed refresh.
         with installation.tool_transaction():
             if installation.startup_fingerprint() != before:

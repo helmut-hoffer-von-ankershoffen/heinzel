@@ -139,7 +139,7 @@ class ToolCommands:
 
         def requirements(self) -> list[str] | None: ...
 
-        def releasing(self, left: Mapping[str, object] | None) -> AbstractContextManager[None]: ...
+        def recovering(self) -> AbstractContextManager[None]: ...
         def tool_constraints(self) -> list[str]: ...
 
         def validate_install_constraints(self, requirements: list[str], constraints: tuple[str, ...]) -> None: ...
@@ -393,7 +393,7 @@ class ToolCommands:
                 raise HeinzelError(msg)
             restore = self.tool_install_command(requirements[0], requirements[1:], original=True)
             # A recovery puts the previous tool back with the whole policy, also what this attempt releases.
-            with self.releasing(None):
+            with self.recovering():
                 previous = [*self.tool_constraints(), *(str(Requirement(item)) for item in additional_constraints)]
             with tempfile.TemporaryDirectory(prefix="heinzel-tool-constraints-") as directory:
                 args = _constraint_arguments(Path(directory) / "constraints.txt", constraints)

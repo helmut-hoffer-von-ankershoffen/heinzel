@@ -183,3 +183,11 @@ def test_released_entries_leave_the_attempt_but_never_the_recovery(target, fails
         assert receipt.read_text() == previous  # hz never rewrites the receipt for a release; uv does
     assert seen == ["other<3\n", *(["other<3\nhttpx==0.28.1\n"] if fails else [])]
     assert installation.tool_constraints() == ["other<3", "httpx==0.28.1"]
+
+
+def test_abandoned_resolver_options_do_not_stop_the_replacing_install(target):
+    installation, receipt, _binary, calls = target
+    receipt.write_text(receipt.read_text() + '[tool.options]\nexclude-newer = "2026-01-01T00:00:00Z"\n')
+    with installation.releasing({"options": {"exclude-newer": "2026-01-01T00:00:00Z"}}):
+        installation.run(installation.tool_install_command("heinzel", []), "Failed", "Changing")
+    assert len(calls) == 1
