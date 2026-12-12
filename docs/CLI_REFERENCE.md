@@ -3909,7 +3909,7 @@ $ hz system plugin add [OPTIONS] {spec}
 * `--operation-id <str>`: Opaque receipt returned by a preview; confirms that exact candidate only once.
 * `--with-recommended / --no-with-recommended`: Also install the plugins it recommends (its connectors). Off: they are only offered. Decided by the preview: a receipt installs what its preview showed.  [default: with-recommended]
 * `--bind / --no-bind`: After installing, set the connector bindings its playbooks recommend; a binding you set is always kept, and `hz system plugin unbind &lt;module&gt;` undoes them.  [default: bind]
-* `--restart / --no-restart`: The CLI only: after a confirmed install that needs it, restart hz ui so the plugin is loaded; `--no-restart` leaves it. Unset, a terminal asks. The app has Restart and apply.
+* `--restart / --no-restart`: The CLI only: after a confirmed install that needs it, restart hz ui so the plugin is loaded; `--no-restart` leaves it. Unset, a terminal asks. The app has a Restart now button.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -3990,7 +3990,7 @@ $ hz system plugin develop [OPTIONS] {path}
 
 **Options**:
 
-* `--restart / --no-restart`: The CLI only: after a confirmed install that needs it, restart hz ui so the plugin is loaded; `--no-restart` leaves it. Unset, a terminal asks. The app has Restart and apply.
+* `--restart / --no-restart`: The CLI only: after a confirmed install that needs it, restart hz ui so the plugin is loaded; `--no-restart` leaves it. Unset, a terminal asks. The app has a Restart now button.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

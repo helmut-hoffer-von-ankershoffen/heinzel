@@ -138,8 +138,29 @@ def api_app(
     return app
 
 
+def _add_plugin_icons(app: FastAPI, kernel: HeadKernel) -> None:
+    """Serve the icons active plugins ship, each only as the checked content its URL names (ADR 0056)."""
+
+    @app.get(web.plugin_icons.ICON_ROUTE + "/{owner}/{name}/{digest}.svg", include_in_schema=False)
+    def plugin_icon(owner: str, name: str, digest: str) -> Response:
+        # An <img> can't carry a bearer header. Only the checked content the URL names is served (ADR 0056), and only
+        # from the icons directory of an active module's package; `owner` and `name` never become a path of their own.
+        record = next((record for record in kernel.modules if record.qualname == owner), None)
+        directory = None if record is None else web.plugin_icons.icons_package(kernel.modules, record)
+        if directory is not None:
+            try:
+                content = web.plugin_icons.read_plugin_icon(directory, name)
+            except ValueError:
+                content = None
+            if content is not None and web.plugin_icons.icon_digest(content) == digest:
+                headers = {"Cache-Control": "public, max-age=31536000, immutable"}
+                return Response(content, media_type="image/svg+xml", headers=headers)
+        return Response(status_code=404)
+
+
 def add_views(app: FastAPI, kernel: HeadKernel) -> None:
     """Serve only bounded immutable assets of active provider declarations."""
+    _add_plugin_icons(app, kernel)
 
     @app.get("/plugin-sdk/v1/{name}.js", include_in_schema=False)
     def sdk_asset(name: str) -> Response:

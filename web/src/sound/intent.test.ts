@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { type AlbumSnapshot, albumAction, albumState } from "./album";
-import { closeAlbum, resetSound, selectAlbum, soundState } from "./store";
+import { resetSound, selectAlbum, soundState, stop } from "./store";
 
 const active: AlbumSnapshot = {
   title: "Test album",
@@ -32,12 +32,12 @@ it.each(["resolve", "reject"])(
     });
     selectAlbum();
     await albumAction("play");
-    const closing = closeAlbum();
+    stop();
     expect(soundState().albumSelected).toBe(false);
     expect(albumState()?.playing).toBe(false);
     if (outcome === "resolve") resolve(active);
     else reject();
-    await closing;
+    await pending.catch(() => {});
     await albumAction("status");
     expect(albumState()?.playing).toBe(false);
     expect(soundState().albumSelected).toBe(false);
@@ -59,7 +59,7 @@ it("invalidates an active report already in flight at Off", async () => {
   });
   selectAlbum();
   const reading = albumAction("status");
-  await closeAlbum();
+  stop();
   resolve(active);
   expect(await reading).toBeUndefined();
   expect(albumState()?.playing).toBe(false);

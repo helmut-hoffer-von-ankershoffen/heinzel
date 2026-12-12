@@ -147,7 +147,7 @@ def render_change(change: PluginChange) -> RenderableType:
         parts.append(Text(f"✓ Installed {change.distribution or 'the plugin'}{version}.", style="green"))
         parts.append(
             _restart_line(change.restart)
-            or Text("Open hz and click Restart and apply in the footer, or restart hz ui, to load it.")
+            or Text("Open hz and click Restart now in the footer, or restart hz ui, to load it.")
         )
         parts.extend(Text(line) for line in _brings(change))
         parts.extend(_binding_lines(change.bindings))

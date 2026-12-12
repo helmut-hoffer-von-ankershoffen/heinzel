@@ -14,9 +14,10 @@ __lazy_modules__ = [
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import date
 
-from heinzel.kernel import HeinzelError
-from heinzel.modules.team._models import check_login
+from heinzel.kernel import HeinzelError, Relation
+from heinzel.modules.team._models import EMAIL, Member, Roster, check_login
 from heinzel.modules.team._repo import CommandFailed, Run
 
 _GITHUB_TEAM = re.compile(
@@ -98,3 +99,29 @@ def draft_roster(run: Run, source: str) -> list[str]:
         msg = f"{source} has {len(logins)} members, more than a team's {MAX_ROSTER}; draft from a smaller team"
         raise ValueError(msg)
     return logins
+
+
+def suggest_handle(login: str) -> str:
+    """The handle a login suggests: the GitHub login by default, as handle characters."""
+    handle = "-".join(part for part in "".join(c if c.isalnum() else "-" for c in login.lower()).split("-") if part)
+    return handle[:39].rstrip("-") or "me"
+
+
+def new_members(roster: Roster, relations: list[Relation], today: date) -> list[tuple[Member, Relation]]:
+    """Roster entries for the people in `relations` the roster lacks, by e-mail and login, with handles of their own.
+
+    A directory's login may be a chat name rather than a GitHub login, so it is never written as one: the person
+    claims their entry with their GitHub login when they join (`hz team join --propose --handle`).
+    """
+    known = {value.lower() for m in roster.members for value in (m.github, m.email, m.handle) if value}
+    taken = {m.handle for m in roster.members}
+    found: list[tuple[Member, Relation]] = []
+    for relation in relations:
+        email = relation.who.email if relation.who.email and EMAIL.fullmatch(relation.who.email) else None
+        if {value.lower() for value in (email, relation.login) if value} & known:
+            continue
+        base = suggest_handle(relation.login or (email or "").partition("@")[0] or relation.who.name or "member")
+        handle = next(h for h in (base, *(f"{base}-{n}" for n in range(2, 100))) if h not in taken)
+        taken.add(handle)
+        found.append((Member(handle=handle, email=email, roles=["engineer"], since=today), relation))
+    return found

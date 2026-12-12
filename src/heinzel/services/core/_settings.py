@@ -202,7 +202,7 @@ class Settings(ModuleSettings):
         max_length=16,
         title="Shared web app origins",
         description="Exact HTTPS origins allowed by the authenticated web app behind a private reverse proxy. The "
-        "listener stays on this computer. Restart and apply after changing this user-only setting. In the "
+        "listener stays on this computer. Restart Heinzel after changing this user-only setting. In the "
         "environment, separate origins with commas.",
         examples=["https://workstation.example.ts.net"],
         json_schema_extra={"x-expert": True, "x-private": True},

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.kernel import HeinzelError, Participant, Person, Relation
+from heinzel.kernel import Config, HeinzelError, Participant, Person, Relation
 from heinzel.modules.team import _template
 from heinzel.modules.team._models import Member, TeamSettings
 from heinzel.modules.team._repo import HARDENING, CommandFailed
@@ -825,3 +825,14 @@ def test_an_entry_hz_cannot_check_is_dropped_and_shown_not_fatal(tmp_path, remot
     (checkout / "hz.yaml").write_text("name: payments\nrecommend: {bindings: {telepathy: x, tracker: github}}\n")
     assert [r.id for r in team.recommendations()] == ["binding:tracker"]
     assert team.show().problems == ["recommend: 'telepathy' isn't a capability this hz knows"]
+
+
+def test_a_renamed_team_counts_without_a_restart():
+    """The settings page saves the name at once, so the running service must read it again."""
+    path = next(file.path for file in Config.load(Path.home()).files if file.scope == "user")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('[team]\nname = "Payments"\n')
+    service = TeamService.for_user(TeamSettings(name="Payments"), Editor())
+    assert service.show().short_name_effective == "Payments"
+    path.write_text('[team]\nname = "Data Science"\n')
+    assert service.show().short_name_effective == "DS"

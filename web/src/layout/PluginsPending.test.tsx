@@ -14,7 +14,7 @@ const pending = {
   ],
 };
 
-it("tells which plugins changed outside the app and offers Restart and apply, with the theme hint", async () => {
+it("tells which plugins changed outside the app and offers one Restart now, with the theme hint", async () => {
   mockApi({ ...shell, "/api/system/plugin/pending": pending });
   const user = userEvent.setup();
   renderAt("/");
@@ -25,18 +25,14 @@ it("tells which plugins changed outside the app and offers Restart and apply, wi
   expect(screen.getByText(/choose it in Settings → Appearance/)).toBeInTheDocument();
   const pane = screen.getByRole("region", { name: "Plugins changed" });
   await expectPane(pane);
-  // Confirming keeps every button in the bottom row: the question is content, its answers are the row's buttons.
-  await user.click(within(pane).getByRole("button", { name: "Restart and apply" }));
-  expect(within(pane).getByRole("alertdialog", { name: "Restart and apply Plugins" })).toHaveTextContent("Restart");
+  // One click restarts: no second box asks again.
   const row = within(pane).getByRole("group", { name: "Actions" });
-  // The inline confirmation answers like a dialog: right-aligned, words on both, Cancel first.
-  expect(row).toHaveAttribute("data-words", "all");
-  expect(row).toHaveClass("justify-end");
   expect(
     within(row)
       .getAllByRole("button")
       .map((button) => button.textContent),
-  ).toEqual(["Cancel", "Restart and apply Plugins"]);
+  ).toEqual(["Restart now"]);
+  expect(within(pane).queryByRole("alertdialog")).not.toBeInTheDocument();
   await expectPane(pane);
 });
 

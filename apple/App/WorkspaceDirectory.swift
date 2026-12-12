@@ -569,7 +569,13 @@ struct ThisMacIdentity: Equatable {
 
     func contains(_ address: String) -> Bool {
         guard !address.isEmpty else { return false }
-        return address == publishedOrigin || address == ownOrigin || reachedHere.contains(address)
+        return isOwn(address) || reachedHere.contains(address)
+    }
+
+    /// Whether this is an address this Mac says is its own. `reachedHere` is only what a probe saw: good enough to list
+    /// a machine once, never to grant a page anything.
+    func isOwn(_ address: String) -> Bool {
+        !address.isEmpty && (address == publishedOrigin || address == ownOrigin)
     }
 
     /// The rows listed beside this Mac's own: every other machine, in directory order.
@@ -964,5 +970,91 @@ enum WorkspaceSiteData {
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
                      withError error: Error) { finish() }
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { finish() }
+    }
+}
+
+/// One workspace of the machine gallery. The page gets `page`: an id, a name and two flags, never an address or a token.
+struct MachineWorkspace: Equatable {
+    let id: String
+    let name: String
+    let local: Bool
+    let current: Bool
+    let origin: URL
+    /// This Mac's own launch sign-in, which needs no stored token.
+    var session: Endpoint?
+
+    var page: [String: Any] { ["id": id, "name": name, "local": local, "current": current] }
+}
+
+/// The footer pane and Today card of the computer's readings, over every workspace this app knows: the directory of
+/// iCloud and added workspaces, read with the sign-in this app already holds for each.
+enum MachineGallery {
+    static let item = "resource:machine"
+    static let limit = 65_536
+
+    /// This Mac first, then the others by name. Only the owner's own pages may list them: this Mac's workspace, or one
+    /// that signed in through iCloud. A workspace added by a link may be someone else's, so its page gets nothing.
+    static func workspaces(shown: Endpoint, recent: [RecentWorkspace], thisMac: ThisMacIdentity, thisMacName: String?,
+                           localSession: Endpoint?) -> [MachineWorkspace] {
+        let address = shown.origin.absoluteString
+        let onThisMac = shown.origin.scheme == "http" || thisMac.isOwn(address)
+        guard onThisMac || recent.contains(where: { $0.address == address && $0.source == .iCloud }) else { return [] }
+        var rows: [MachineWorkspace] = []
+        let published = recent.first { thisMac.isOwn($0.address) }.flatMap { Endpoint($0.address) }
+        if let own = localSession ?? published, let name = thisMacName {
+            rows.append(MachineWorkspace(id: "this-mac", name: name, local: true, current: onThisMac,
+                                         origin: own.origin, session: localSession))
+        }
+        for row in thisMac.others(recent) {
+            guard let target = Endpoint(row.address), target.origin != localSession?.origin else { continue }
+            rows.append(MachineWorkspace(id: "w" + String(row.address.hashValue.magnitude, radix: 36), name: row.name,
+                                         local: false, current: row.address == address, origin: target.origin))
+        }
+        return rows
+    }
+
+    /// The sign-in this app holds for a workspace: this Mac's launch sign-in, the iCloud item, else the device token
+    /// its own page stored when the person signed in.
+    @MainActor static func signIn(_ workspace: MachineWorkspace, store: WKWebsiteDataStore = .default(),
+                                  synced: (String) -> String? = { WorkspaceKeychain.published(address: $0)?.token })
+        async -> Endpoint? {
+        if let session = workspace.session { return session }
+        var token = synced(workspace.origin.absoluteString)
+        if token == nil {
+            let view = await WorkspaceOriginStorage.page(workspace.origin, in: store)
+            token = (try? await view.callAsyncJavaScript("return localStorage.getItem('hz.device')",
+                                                         contentWorld: .defaultClient)) as? String
+        }
+        return token.flatMap { Endpoint(workspace.origin.absoluteString + "/#token=" + $0) }
+    }
+
+    /// The workspace's own answer, or the plain reason there is none. `kind` is `status` or `widgets`.
+    static func read(_ endpoint: Endpoint?, kind: String) async -> [String: Any] {
+        guard let endpoint else { return ["state": "signin"] }
+        guard let (data, status) = try? await endpoint.readContribution(kind, item: item, limit: limit) else {
+            return ["state": "unreachable"]
+        }
+        if status == 401 || status == 403 { return ["state": "signin"] }
+        if (500...599).contains(status) { return ["state": "unreachable"] }
+        let field = kind == "status" ? "item" : "widget"
+        guard status == 200,
+              let entries = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
+              let entry = entries.first(where: { $0["id"] as? String == item }),
+              let value = entry[field] as? [String: Any] else { return ["state": "unsupported"] }
+        return ["state": "ok", "entry": [field: drawn(value, kind: kind)]]
+    }
+
+    /// Only what the page draws: another workspace's effects, actions, links and anything else stay here.
+    static func drawn(_ value: [String: Any], kind: String) -> [String: Any] {
+        func pick(_ object: Any?, _ names: [String]) -> [String: Any] {
+            (object as? [String: Any] ?? [:]).filter { names.contains($0.key) && $0.value is String }
+        }
+        func list(_ object: Any?, _ names: [String], most: Int) -> [[String: Any]] {
+            (object as? [Any] ?? []).prefix(most).map { pick($0, names) }
+        }
+        if kind == "status" { return ["detail": list(value["detail"], ["text", "tone"], most: 12)] }
+        var card = pick(value, ["kind", "label", "value", "caption", "detail", "tone"])
+        card["rows"] = list(value["rows"], ["label", "value", "detail", "tone"], most: 6)
+        return card
     }
 }

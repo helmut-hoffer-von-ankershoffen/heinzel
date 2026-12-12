@@ -46,6 +46,8 @@ class ViewLet(Let):
     section: str | None = None
     route: str | None = None
     actions: dict[str, Effect] = field(default_factory=dict[str, Effect])
+    plugin_icon: str | None = None
+    """An icon of the plugin's own (`<package>/icons/<name>.svg`) on the view's tab and page header."""
     diagnostic: str | None = field(init=False, default=None)
     fingerprint: str = field(init=False)
     files: tuple[tuple[str, str], ...] = field(init=False, repr=False)
@@ -58,6 +60,9 @@ class ViewLet(Let):
         """
         if not NAME_PATTERN.fullmatch(self.name) or not NAME_PATTERN.fullmatch(self.source):
             msg = "View and source names must be module operation names"
+            raise ValueError(msg)
+        if self.plugin_icon is not None and not NAME_PATTERN.fullmatch(self.plugin_icon):
+            msg = "A view's plugin_icon is the lowercase, dashed name of a file in icons/"
             raise ValueError(msg)
         self._validate_numbers()
         for text in (self.title, self.fallback):

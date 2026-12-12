@@ -6,9 +6,10 @@ from types import SimpleNamespace
 import pytest
 
 from heinzel import HeinzelError
-from heinzel.kernel import Prompter, ScriptedPrompter
+from heinzel.kernel import Installation, Prompter, ScriptedPrompter
 from heinzel.kernel._lifecycle_repair import LifecycleRepair, NeedsPersonError, PersonAction, RepairFinding
-from heinzel.modules.system._repair import Continuity
+from heinzel.modules.system._repair import Continuity, lifecycle_repair
+from heinzel.modules.system.daemon._service import DaemonService
 from heinzel.modules.system.doctor import _repair_walk
 from heinzel.modules.system.doctor._repair_walk import Walk, support_summary
 
@@ -356,3 +357,20 @@ def test_the_continuity_row_is_degraded_only_for_a_recorded_tool_that_differs(tm
     assert len(checks) == rows
     if rows:
         assert (checks[0].status, checks[0].fix) == (Status.DEGRADED, "Run `hz system doctor fix`")
+
+
+def test_a_marker_only_a_reinstall_can_retire_is_offered_as_the_guided_reinstall(tmp_path):
+    daemon = SimpleNamespace(replaceable_mutation=lambda: True, gate_finding=lambda: pytest.fail("not asked"))
+
+    def resolve(port):
+        if port is DaemonService:
+            return daemon
+        if port is Installation:
+            return tool(tmp_path)
+        raise HeinzelError(port.__name__)  # the web service cannot be read: no `hz ui install` step
+
+    gates = lifecycle_repair(SimpleNamespace(resolve=resolve)).checks[0][1]()
+    assert gates is not None
+    assert gates.apply is None
+    assert gates.person is not None
+    assert "`uvx --from heinzel@latest hz-install`; 3. `hz system daemon restart`." in gates.person.instructions

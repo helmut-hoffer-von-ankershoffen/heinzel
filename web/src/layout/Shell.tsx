@@ -10,6 +10,7 @@ import { AudioVisualizer } from "@/audio/AudioVisualizer";
 import { AvatarThemeProvider } from "@/components/AvatarTheme";
 import { FOOTER_RELOCATED } from "@/components/FooterLayout";
 import { OperationDialog } from "@/components/OperationDialog";
+import { ownIcon } from "@/components/PluginIcon";
 import { t } from "@/i18n";
 import { clearChatLink, isDurableSession, OPEN_CHAT, OPEN_NEW_CHAT, requestComposerFocus } from "@/lib/chatIntent";
 import { useOperationRun } from "@/lib/operationRun";
@@ -910,6 +911,7 @@ function Layout() {
                     .map((view) => ({
                       id: view.id,
                       title: view.title,
+                      icon: ownIcon(view.icon_src, undefined),
                       scrollable: true,
                       content: (
                         <aside aria-label={view.title} className={flowingWorkspace ? "" : "h-full min-h-0"}>

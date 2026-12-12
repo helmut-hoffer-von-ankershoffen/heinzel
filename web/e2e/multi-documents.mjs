@@ -1,6 +1,6 @@
 // Settings → Connectors: switch two documents connectors on at once (ADR 0161), apply, and see both still on after a
 // reload; the first switched on is named the default. Then the phone layout keeps both switches in reach.
-// The server refuses restarts (as `make web-dev` does), so "Restart and apply" saves and says to restart.
+// The server refuses restarts (as `make web-dev` does), so "Restart now" saves and says to restart.
 import assert from "node:assert/strict";
 import { chromium, webkit } from "playwright-core";
 
@@ -29,15 +29,14 @@ try {
   await toggle("drive").check();
   await toggle("wiki").check();
   await page.getByText("drive, the first, is the default").waitFor();
-  // A change that needs a restart waits in Settings' one bar until Restart and apply writes it and restarts once.
-  const bar = page.getByRole("region", { name: /needs? a restart$/ });
-  await bar.getByRole("button", { name: "Restart and apply", exact: true }).click();
-  await bar.getByRole("alertdialog").getByRole("button", { name: "Restart and apply hz ui" }).click();
+  // A change that needs a restart waits in Settings' one bar until Restart now writes it and restarts once.
+  const bar = page.getByRole("region", { name: /Restart to finish\.$/ });
+  await bar.getByRole("button", { name: "Restart now", exact: true }).click();
   // This isolated hz ui runs under no service manager, so it cannot restart itself: the change is saved for its next
   // start, which the reopened page below proves.
   await bar
     .getByRole("status")
-    .filter({ hasText: "Saved. They take effect the next time this server starts." })
+    .filter({ hasText: "Saved. It applies the next time Heinzel starts." })
     .waitFor({ timeout: 15000 });
 
   await openConnectors();

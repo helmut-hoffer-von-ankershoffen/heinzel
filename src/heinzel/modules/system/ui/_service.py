@@ -48,6 +48,7 @@ from heinzel.kernel import (
     OperationCall,
     Widget,
     operation_path,
+    plugin_icons,
     public_parameters,
 )
 from heinzel.kernel._text import display_name
@@ -256,6 +257,8 @@ class UiService:
             value, problem = self._viewed(contribution, let.source, let.view, _ITEM.validate_python)
             if value is not None:
                 value, problem = self._with_effects(contribution.record, value)
+            if isinstance(value, StatusItem):  # the host alone says where an icon loads from
+                value = value.model_copy(update={"icon_src": self.icon_src(contribution.record, value.plugin_icon)})
             entries.append(StatusEntry(**self._entry(contribution, problem), item=value))
         return entries
 
@@ -370,7 +373,12 @@ class UiService:
                 badge, problem = self._viewed(contribution, let.source, let.badge, _BADGE.validate_python)
             entries.append(
                 ActionEntry(
-                    **self._entry(contribution, problem), label=let.label, icon=let.icon, effect=effect, badge=badge
+                    **self._entry(contribution, problem),
+                    label=let.label,
+                    icon=let.icon,
+                    icon_src=self.icon_src(contribution.record, let.plugin_icon),
+                    effect=effect,
+                    badge=badge,
                 )
             )
         return entries
@@ -412,6 +420,7 @@ class UiService:
                     module=record.qualname,
                     plugin=None if record.origin.builtin else record.origin.distribution,
                     title=let.title,
+                    icon_src=self.icon_src(record, let.plugin_icon),
                     fallback=let.fallback,
                     slot=let.slot,
                     order=let.order,
@@ -476,6 +485,7 @@ class UiService:
             plugin=None if record.origin.builtin else record.origin.distribution,
             title=let.title,
             icon=let.icon,
+            icon_src=self.icon_src(record, let.plugin_icon),
             order=let.order,
             settings=settings,
             sidebar=sidebar,
@@ -514,6 +524,7 @@ class UiService:
                     found.append((contribution.id, missing))
         found.extend((entry.id, entry.problem) for entry in self.navigation() if entry.problem is not None)
         found.extend((entry.id, entry.problem) for entry in self.views() if entry.problem is not None)
+        found.extend(self.icon_problems())
         return found
 
     def source(self, record: ModuleRecord, name: str) -> OperationLet:
@@ -660,6 +671,30 @@ class UiService:
             return None, f"{record.qualname}: {exc}"
         except Exception as exc:  # noqa: BLE001 - isolation boundary, as in _viewed
             return None, f"{record.qualname} failed: {type(exc).__name__}"
+
+    def icon_src(self, record: ModuleRecord, name: str | None) -> str | None:
+        """Where the app loads the module's own icon `name`, or None: the closed icon shows then."""
+        return plugin_icons.plugin_icon_url(self._kernel.modules, record, name)
+
+    def icon_problems(self) -> list[tuple[str, str]]:
+        """Icons a plugin declares or ships that can't be drawn, as `(id, problem)`."""
+        declared: dict[str, set[str]] = {}
+        lets: list[tuple[ModuleRecord, ActionLet | NavLet | ViewLet]] = [
+            *self._kernel.lets(ActionLet),
+            *self._kernel.lets(NavLet),
+            *self._kernel.lets(ViewLet),
+        ]
+        for record, let in lets:
+            if let.plugin_icon is not None:
+                declared.setdefault(record.qualname, set()).add(let.plugin_icon)
+        return [
+            (f"{record.qualname}:icons/{name}.svg", problem)
+            for record in self._kernel.modules
+            if not record.origin.builtin
+            for name, problem in plugin_icons.plugin_icon_problems(
+                self._kernel.modules, record, declared.get(record.qualname, set())
+            )
+        ]
 
     def _entry(self, contribution: Contribution, problem: str | None) -> dict[str, Any]:
         record = contribution.record
