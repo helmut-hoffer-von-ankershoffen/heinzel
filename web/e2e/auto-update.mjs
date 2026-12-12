@@ -88,6 +88,12 @@ try {
   const footerSwitch = page.getByRole("switch", { name: "Automatic updates" });
   await footerSwitch.waitFor({ timeout: 15000 });
   await checked(footerSwitch, "true");
+  // Until the settings answer, the switch shows its default (on) and is disabled: wait until it can be used.
+  await until(() => footerSwitch.isEnabled(), {
+    timeout: 15000,
+    interval: 200,
+    message: "The footer's switch stayed disabled",
+  });
   result.footerEnabled = await footerSwitch.isEnabled();
   await footerSwitch.click();
   await checked(footerSwitch, "false");
