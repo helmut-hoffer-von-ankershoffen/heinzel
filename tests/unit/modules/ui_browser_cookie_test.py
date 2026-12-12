@@ -222,10 +222,16 @@ def test_only_profiles_chrome_lists_with_a_folder_are_offered(kernel, service, c
         result = run(kernel, "profiles")
     assert result.supported
     assert [(item.id, item.name) for item in result.profiles] == [("Default", "Person"), ("Profile 1", "Work")]
+    assert result.desktop is False  # no desktop app is connected: the page says so before any site is picked
     with pytest.raises(HeinzelError, match="no profile"):
         _chrome.profile_folder(chrome, "Profile 9")
     with pytest.raises(HeinzelError, match="no profile"):
         _chrome.profile_folder(chrome, "../Default")
+
+
+def test_profiles_say_when_a_desktop_app_is_connected_to_take_the_cookies(kernel, service, desktop):
+    with person(kernel):
+        assert run(kernel, "profiles").desktop is True
 
 
 def test_the_dry_run_lists_sites_from_hosts_alone_without_the_keychain(kernel, service, password):

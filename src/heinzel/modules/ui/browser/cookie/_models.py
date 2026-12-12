@@ -29,6 +29,8 @@ class ChromeProfiles(BaseModel):
     """Why not, when `supported` is false."""
     profiles: list[ChromeProfileInfo] = []
     """Chrome's profiles on this computer."""
+    desktop: bool = False
+    """Whether a desktop app with the built-in browser is connected to take the cookies; without one an import fails."""
 
 
 class CookieSite(BaseModel):

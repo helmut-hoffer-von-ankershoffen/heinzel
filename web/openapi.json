@@ -4650,6 +4650,12 @@
       "ChromeProfiles": {
         "description": "Whether this computer can import from Chrome, and from which profiles.",
         "properties": {
+          "desktop": {
+            "default": false,
+            "description": "Whether a desktop app with the built-in browser is connected to take the cookies; without one an import fails.",
+            "title": "Desktop",
+            "type": "boolean"
+          },
           "profiles": {
             "default": [],
             "description": "Chrome's profiles on this computer.",

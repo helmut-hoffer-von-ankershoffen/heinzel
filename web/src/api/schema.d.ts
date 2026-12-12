@@ -7793,6 +7793,12 @@ export interface components {
          */
         ChromeProfiles: {
             /**
+             * Desktop
+             * @description Whether a desktop app with the built-in browser is connected to take the cookies; without one an import fails.
+             * @default false
+             */
+            desktop: boolean;
+            /**
              * Profiles
              * @description Chrome's profiles on this computer.
              * @default []
