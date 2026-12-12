@@ -1,4 +1,4 @@
-"""After an update: restart the owned web server through its manager, then observe its successor."""
+"""Restarting the owned web server and observing its successor, after an update or `hz ui restart`."""
 
 import os
 import subprocess
@@ -15,6 +15,36 @@ class Refreshable(Protocol):
 
     def status(self) -> WebStatus: ...
     def restart_job(self) -> WebRestart: ...
+
+
+class Observable(Protocol):
+    """What `successor_ready` uses of the web service."""
+
+    def status(self) -> WebStatus: ...
+
+
+def successor_ready(
+    service: Observable,
+    retiring: str,
+    *,
+    wait: tuple[float, float],
+    clock: Callable[[], float],
+    sleep: Callable[[float], None],
+) -> bool:
+    """Whether an instance other than `retiring` reports ready within `wait` (bound and poll, in seconds).
+
+    The process id says nothing here: a server replaces itself in place, so only the instance changes.
+    """
+    bound, poll = wait
+    deadline = clock() + bound
+    while True:
+        now = service.status()
+        if now.ready and now.instance not in {None, retiring}:
+            return True
+        remaining = deadline - clock()
+        if remaining <= 0:
+            return False
+        sleep(min(poll, remaining))
 
 
 def refresh_after_update(
