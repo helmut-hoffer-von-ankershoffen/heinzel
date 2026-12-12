@@ -411,17 +411,17 @@ def test_tool_install_refuses_unverified_target_without_running_uv(tmp_path, dam
 
 
 def test_tool_install_names_each_unresolved_uv_symlink_and_the_fix(tmp_path):
-    """An update refuses a dangling link in uv's executable directory and says which one and what to do (bead fmoe)."""
+    """An update refuses a broken link of this tool in uv's executable directory, naming each and the fix."""
     prefix, bin_dir = _target_fixture(tmp_path)
-    (bin_dir / "stale").symlink_to(tmp_path / "removed-tool" / "stale")
-    (bin_dir / "older").symlink_to(tmp_path / "removed-tool" / "older")
+    (bin_dir / "stale").symlink_to(prefix / "bin" / "stale")
+    (bin_dir / "older").symlink_to(Path("..") / "tools" / "heinzel" / "bin" / "older")
     installation = Installation(Progress(), prefix=prefix, uv="fake-uv", runner=lambda *_args: pytest.fail("uv ran"))
     with pytest.raises(HeinzelError) as refused:
         installation.attempt(installation.tool_install_command("heinzel", []), "fixture")
     text = str(refused.value)
     assert text.startswith("Repair unresolved uv executable symlinks before updating: ")
-    older = f"{bin_dir / 'older'} -> {tmp_path / 'removed-tool' / 'older'}"
-    stale = f"{bin_dir / 'stale'} -> {tmp_path / 'removed-tool' / 'stale'}"
+    older = f"{bin_dir / 'older'} -> {Path('..') / 'tools' / 'heinzel' / 'bin' / 'older'}"
+    stale = f"{bin_dir / 'stale'} -> {prefix / 'bin' / 'stale'}"
     assert f"{older}; {stale}. " in text
     assert "uv tool install --force NAME" in text
     assert "rm PATH" in text
@@ -605,25 +605,40 @@ def test_failed_plugin_change_never_probes_without_original_generation(tmp_path,
     assert probes == []
 
 
-def test_dangling_foreign_executable_refuses_before_runner(tmp_path):
+def test_dangling_foreign_executable_does_not_block_tool_target(tmp_path):
+    """A broken link uv will not write, such as an old `uv python` link, does not hold the update (bead fmoe)."""
     prefix, bin_dir = _target_fixture(tmp_path)
-    dangling = bin_dir / "unrelated"
-    dangling.symlink_to(tmp_path / "absent")
-    installation = Installation(Progress(), prefix=prefix, uv="fake-uv", runner=lambda *_args: pytest.fail("uv ran"))
-    with pytest.raises(HeinzelError, match="unresolved uv executable symlinks"):
+    dangling = bin_dir / "python3.13"
+    dangling.symlink_to(tmp_path / "removed-python" / "python3.13")
+    calls = []
+
+    def fake_uv(command, environment):
+        calls.append((command, environment))
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    installation = Installation(Progress(), prefix=prefix, uv="fake-uv", runner=fake_uv)
+    with installation.tool_transaction():
         installation.attempt(installation.tool_install_command("heinzel", []), "fixture")
-    with pytest.raises(HeinzelError, match="unresolved uv executable symlinks"), installation.tool_transaction():
-        pytest.fail("transaction started")
+    assert len(calls) == 1
     assert dangling.is_symlink()
-    assert dangling.readlink() == tmp_path / "absent"
+
+
+def test_dangling_link_with_a_name_uv_writes_refuses_next_runner(tmp_path):
+    prefix, bin_dir = _target_fixture(tmp_path)
+    installation = Installation(Progress(), prefix=prefix, uv="fake-uv", runner=lambda *_args: pytest.fail("uv ran"))
+    with installation.tool_transaction():
+        (bin_dir / "hz").unlink()
+        (bin_dir / "hz").symlink_to(tmp_path / "absent")
+        with pytest.raises(HeinzelError, match="unresolved uv executable symlinks"):
+            installation.attempt(installation.tool_install_command("heinzel", []), "fixture")
 
 
 def test_new_dangling_link_during_transaction_refuses_next_runner(tmp_path):
     prefix, bin_dir = _target_fixture(tmp_path)
     installation = Installation(Progress(), prefix=prefix, uv="fake-uv", runner=lambda *_args: pytest.fail("uv ran"))
     with installation.tool_transaction():
-        dangling = bin_dir / "foreign"
-        dangling.symlink_to(tmp_path / "absent")
+        dangling = bin_dir / "added"
+        dangling.symlink_to(prefix / "bin" / "added")
         with pytest.raises(HeinzelError, match="unresolved uv executable symlinks"):
             installation.attempt(installation.tool_install_command("heinzel", []), "fixture")
         assert dangling.is_symlink()
@@ -660,11 +675,11 @@ def test_only_original_receipt_owned_link_can_be_dangling_for_scoped_recovery(tm
         with pytest.raises(HeinzelError, match="unresolved uv executable symlinks"):
             installation.attempt(command, "ordinary retry")
         installation.attempt(command, "restore", recovery=True)
-        foreign = bin_dir / "foreign"
-        foreign.symlink_to(tmp_path / "missing")
+        added = bin_dir / "added"
+        added.symlink_to(prefix / "bin" / "missing")
         with pytest.raises(HeinzelError, match="unresolved uv executable symlinks"):
-            installation.attempt(command, "restore with foreign link", recovery=True)
-        foreign.unlink()
+            installation.attempt(command, "restore with a link this operation does not own", recovery=True)
+        added.unlink()
         shim = bin_dir / "hz"
         old = bin_dir / "old-shim"
         shim.rename(old)
