@@ -32,7 +32,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = "scripts/main_schedule_policy.json"
 # Keys only some matrix rows carry: GitHub reads an absent one as empty (the two macOS integration cells).
 OPTIONAL_MATRIX = {"matrix.shard": "", "matrix.sessions": ""}
-REFERENCE = re.compile(r"\b(?:github|needs|matrix|inputs|runner)\.[A-Za-z0-9_.-]+")
+REFERENCE = re.compile(r"\b(?:github|needs|matrix|inputs|runner|env|steps)\.[A-Za-z0-9_.-]+")
 EXPRESSION = re.compile(r"\$\{\{\s*(.*?)\s*\}\}")
 FAMILY_IDS = {"local-plugin-check", "quarantine-plan", "quarantine"}
 
@@ -248,6 +248,7 @@ def schedule_context(jobs: dict[str, Any]) -> dict[str, Any]:
     for key in jobs:
         context[f"needs.{key}.result"] = "success"
     context["needs.macos-smoke.result"] = "skipped"
+    context["needs.macos-apps.outputs.notifier"] = "success"
     for key, result in {
         "lane": "all",
         "lane_exclude": "[]",
@@ -298,7 +299,10 @@ def required_steps(job: dict[str, Any], context: dict[str, Any]) -> list[str]:
     """Require every applicable shell workload and named action; omit only source-conditioned inactive steps."""
     result = []
     for step in job.get("steps", []):
-        if not expression(str(step.get("if", "true")), context):
+        active = bool(expression(str(step.get("if", "true")), context))
+        if "id" in step:  # in a successful run a step that ran succeeded, and a later step may ask for that
+            context = context | {f"steps.{step['id']}.outcome": "success" if active else "skipped"}
+        if not active:
             continue
         if "name" in step:
             display = name(step["name"], context)
@@ -310,6 +314,12 @@ def required_steps(job: dict[str, Any], context: dict[str, Any]) -> list[str]:
         result.append(display)
     require(result, f"job has no required workload: {job['name']}")
     return result
+
+
+def _env(raw: Any, context: dict[str, Any]) -> str:  # noqa: ANN401 - JSON workflow values
+    """An `env` value as a step's condition reads it: GitHub writes booleans in lower case."""
+    result = value(raw, context)
+    return str(result).lower() if isinstance(result, bool) else str(result)
 
 
 def policy(root: Path = ROOT) -> dict[str, Any]:
@@ -332,6 +342,7 @@ def policy(root: Path = ROOT) -> dict[str, Any]:
             require(display not in bindings, f"duplicate schedule job: {display}")
             bindings[display] = ident
             if active:
+                local |= {f"env.{key}": _env(raw, local) for key, raw in job.get("env", {}).items()}
                 required[display] = required_steps(job, local)
             else:
                 skipped.append(display)

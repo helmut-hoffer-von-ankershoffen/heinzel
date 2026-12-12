@@ -246,12 +246,12 @@ upgrade_paths = [
     "tests/e2e/_candidate_wheel.py",
 ]
 
-# The jobs "macOS-specific tests" and "macOS Apple build" run on an ordinary pull request only when it touches what they
+# The macOS-only tests (job "macOS tests") and the Apple build (job "macOS apps and CLI end-to-end") run on an ordinary pull request only when it touches what they
 # exercise: these contexts (their source or their tests), the paths below, or a test file that applies the marker
 # (pytest.mark.macos_specific). Main, the nightly, release candidates and integration PRs always run them. An empty
 # change and a selector that does not answer keep them (fail closed). Hosted macOS runners
 # are the scarce resource (bead: macOS CI jobs time out or are never acquired); every other app PR skips them.
-# "macOS Apple build" has its own, narrower list: `apple_paths` below. The services context is not listed whole: only
+# The Apple build has its own, narrower list: `apple_paths` below. The services context is not listed whole: only
 # its files with a macOS branch are macOS paths.
 macos = ["apple", "daemon", "runtime-update", "runtime-lifecycle", "spec", "testing", "head-kit", "system-core"]
 macos_marker = "macos_specific"
@@ -311,7 +311,7 @@ neutral = [
 # Inputs the Apple build does not compile or test, beyond `neutral`. Any other path selects it.
 not_apple = ["src/**", "tests/**", "web/**", "scripts/**", "template/**", "copier.yml", "pyproject.toml", "uv.lock", ".github/workflows/**"]
 
-# The job "macOS Apple build" (the Apple fixtures and the Swift Mac and iOS compiles) runs on an ordinary pull request
+# The Apple build (the Apple fixtures and the Swift Mac and iOS compiles) runs on an ordinary pull request
 # only for the native apps, the Electron app, the notifier app and their CI files. Main, the nightly, release
 # candidates and integration PRs always run it; an empty change and a selector that does not answer keep it.
 apple_paths = [

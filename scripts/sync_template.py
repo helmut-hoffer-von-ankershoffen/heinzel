@@ -387,30 +387,32 @@ def _without_homepage_routing(text: str) -> str:
     return text.replace(" && needs.changes.outputs.homepage_only != 'true'", "")
 
 
-def _without_core_apple_prepare(text: str) -> str:
-    """Only the core has a Mac app for its integration probes to build before the timed sessions."""
-    text = re.sub(
-        r"\n      - name: Prepare the Debug Mac app outside the timed integration sessions\n.*?(?=\n      - )",
-        "",
+def _with_hosted_macos_matrices(text: str) -> str:
+    """Plugins keep their macOS cells in the matrices; the core runs its Mac work in the three `macos-*` jobs."""
+    cells = (
+        '\'[{"os":"macos-latest","python":"3.15","levels":"unit"},'
+        '{"os":"macos-latest","python":"3.15","levels":"integration"}]\''
+    )
+    include = (
+        "        # macOS has 3 vCPU, so unit and integration run in separate cells.\n"
+        "        include:\n"
+        f"          ${{{{ fromJSON(github.event_name == 'pull_request' && {cells} || "
+        f"github.event_name == 'schedule' && {cells} || {cells}) }}}}\n"
+    )
+    for old, new in (
+        (
+            "        python: ${{ fromJSON('[\"3.15\"]') }}\n",
+            f"        python: ${{{{ fromJSON('[\"3.15\"]') }}}}\n{include}",
+        ),
+        ("        os: [ubuntu-24.04, ubuntu-24.04-arm]\n", "        os: [ubuntu-24.04, macos-latest]\n"),
+    ):
+        text = text.replace(old, new, 1)
+    return re.sub(
+        r"(\n  e2e:\n.*?\n        os: )\[ubuntu-24\.04\]",
+        r"\1[ubuntu-24.04, macos-latest]",
         text,
+        count=1,
         flags=re.DOTALL,
-    )
-    return re.sub(
-        r"\n {10}# The fixture reuses the prepared Debug app[^\n]*\n {10}HZ_TEST_APPLE_DEBUG_BUILD: [^\n]*", "", text
-    )
-
-
-def _without_macos_integration_shards(text: str) -> str:
-    """Plugins keep one macOS integration cell: only the core's suite outgrew one job."""
-    cell = '{{"os":"macos-latest","python":"3.15","levels":"integration","shard":"{}","sessions":"{}"}}'
-    cells = ",".join(cell.format(*pair) for pair in (("1", "1 2"), ("2", "3 4")))
-    text = text.replace(cells, '{"os":"macos-latest","python":"3.15","levels":"integration"}')
-    text = text.replace("${{ matrix.shard && format(' {0}', matrix.shard) || '' }}", "")
-    text = re.sub(r"(?m)^ {10}INTEGRATION_(?:SESSIONS|SHARDS): [^\n]*\n", "", text)
-    return re.sub(
-        r"(?m)^ {8}# macOS has 3 vCPU[^\n]*\n(?: {8}# [^\n]*\n){1}",
-        "        # macOS has 3 vCPU, so unit and integration run in separate cells.\n",
-        text,
     )
 
 
@@ -435,10 +437,8 @@ def ci_workflow() -> str:
         _without_main_lanes(
             _without_core_coverage_floor(
                 _without_homepage_routing(
-                    _without_macos_integration_shards(
-                        _without_self_hosted_mac_routing(
-                            (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-                        )
+                    _without_self_hosted_mac_routing(
+                        (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
                     )
                 )
             )
@@ -475,7 +475,7 @@ def ci_workflow() -> str:
         "",
         text,
     )
-    text = _without_core_apple_prepare(_without_core_node_selection(_without_core_browser_setup(text)))
+    text = _without_core_node_selection(_without_core_browser_setup(text))
     text = re.sub(r"\n      - run: make managed-backend-[^\n]*(?:\n        if: [^\n]*)?", "", text)
     # Only the core daemon uses the host's user service manager; plugins ship no such probe.
     text = re.sub(
@@ -490,8 +490,8 @@ def ci_workflow() -> str:
     text = text.replace("      - run: uv build --all-packages\n", "      - run: uv build\n").replace(
         "e2e-screenshots-${{ matrix.suite }}-${{ matrix.os }}", "e2e-screenshots-${{ matrix.os }}"
     )
-    # Heinzel Notifier (ADR 0043): only the core builds and ships it.
-    text = re.sub(r"\n  notifier:\n.*?(?=\n  build:)", "\n", text, flags=re.DOTALL)
+    # The three Mac jobs (the Notifier of ADR 0043 among them) are the core's.
+    text = re.sub(r"\n  macos-tests:\n.*?(?=\n  build:)", "\n", text, flags=re.DOTALL)
     # The Electron window and its native runtime are core-only; plugins carry no desktop app.
     text = re.sub(r"\n  electron:\n.*?(?=\n  build:)", "\n", text, flags=re.DOTALL)
     # The pull request's macOS smoke job runs the core's macOS-only tests: plugins have none.
@@ -511,17 +511,22 @@ def ci_workflow() -> str:
     )
     text = text.replace("        if: matrix.suite == 'supervised' || startsWith(matrix.suite, 'web')\n", "")
     text = text.replace("make test-e2e SUITE=${{ matrix.suite }}", "make test-e2e")
-    text = text.replace("    needs: notifier\n", "")
-    text = re.sub(r"    if: \$\{\{ !cancelled\(\) && needs\.notifier\.result[^\n]*\n", "", text)
+    text = text.replace("    needs: macos-apps\n", "")
     text = re.sub(
-        r"\n      - if: needs\.notifier[^\n]*\n        uses: actions/download-artifact@[^\n]*"
+        r"    if: \$\{\{ !cancelled\(\) && needs\.changes\.outputs\.full_ci == .true. "
+        r"&& needs\.changes\.outputs\.core[^\n]*macos-smoke[^\n]*\n",
+        "",
+        text,
+    )
+    text = re.sub(
+        r"\n      - if: needs\.macos-apps[^\n]*\n        uses: actions/download-artifact@[^\n]*"
         r"\n        with:\n          name: notifier",
         "",
         text,
     )
     text = re.sub(r"\n      - name: Unpack Heinzel Notifier into the package\n[^\n]*\n[^\n]*", "", text)
     text = re.sub(r"\n      - name: Check the wheel ships Heinzel Notifier\n[^\n]*\n[^\n]*", "", text)
-    text = text.replace(", notifier, macos-specific, macos-apple, macos-smoke, electron, build]", ", build]")
+    text = text.replace(", macos-tests, macos-web, macos-apps, macos-smoke, electron, build]", ", build]")
     # Consumer compatibility belongs to core's public-contract release, never a plugin's own edit loop.
     text = re.sub(r"\n  consumer-(?:plan|check):\n.*?(?=\n  [a-z-]+:)", "\n", text, flags=re.DOTALL)
     text = re.sub(r"\n  local-plugin-(?:plan|check):\n.*?(?=\n  [a-z-]+:)", "\n", text, flags=re.DOTALL)
@@ -533,9 +538,9 @@ def ci_workflow() -> str:
         "changes",
         "site-tests",
         "template",
-        "notifier",
-        "macos-specific",
-        "macos-apple",
+        "macos-tests",
+        "macos-web",
+        "macos-apps",
         "macos-smoke",
         "electron",
         "consumer-plan",
@@ -558,33 +563,7 @@ def ci_workflow() -> str:
         ),
         text,
     )
-    # Core CI covers Linux architectures and Apple-silicon macOS; a plugin, possibly private and paying for
-    text = text.replace("    needs: []\n", "")
-    # its minutes, sets up on the two most contributors use.
-    text = re.sub(
-        r"(\n  setup:\n.*?\n        os: )\$\{\{ fromJSON[^\n]*",
-        r"\1[ubuntu-24.04, macos-latest]",
-        text,
-        count=1,
-        flags=re.DOTALL,
-    )
-    # The extra endpoint branch is core-only; the plugin's existing PR branch below stays on newest Python.
-    text = re.sub(
-        r" \|\| github\.event_name == 'pull_request' && '\[[^']+\]'(?= \|\| github\.event_name == 'schedule')",
-        "",
-        text,
-    )
-    # Plugins do not have the core smoke job: retain their existing macOS PR tests and E2E coverage.
-    text = text.replace(
-        "github.event_name == 'pull_request' && '[]' || github.event_name == 'schedule'",
-        'github.event_name == \'pull_request\' && \'[{"os":"macos-latest","python":"3.15","levels":"unit"},'
-        '{"os":"macos-latest","python":"3.15","levels":"integration"}]\' || github.event_name == \'schedule\'',
-    )
-    text = text.replace(
-        "os: ${{ fromJSON(github.event_name == 'pull_request' && '[\"ubuntu-24.04\"]' || "
-        '\'["ubuntu-24.04","macos-latest"]\') }}',
-        "os: [ubuntu-24.04, macos-latest]",
-    )
+    text = _with_hosted_macos_matrices(text).replace("    needs: []\n", "")
     text = re.sub(r"\n# Ordinary changes and main baselines.*?\n(?=jobs:)", "\n", text, flags=re.DOTALL)
     return _plugin_coverage(text).replace(", template, build]", ", build]").replace(", changes,", ",")
 

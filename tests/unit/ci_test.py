@@ -17,7 +17,6 @@ import tomllib
 import zipfile
 from copy import deepcopy
 from functools import cache, lru_cache
-from itertools import product
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -88,7 +87,6 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
             "runs bounded site policy checks while the app workload is omitted"
         ),
         'version="$(sed -n': "archives a release candidate's desktop apps under its version for Publish to promote",
-        "echo 'DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer'": "selects the installed Xcode for macOS CI",
         "python3 -I scripts/release_candidate.py": "records release source",
         "python3 -I scripts/coverage_floor.py": "judges this run's coverage floor, standard library only",
         "python3 -I scripts/sonar_ratings.py": "judges Sonar's overall-code ratings, standard library only",
@@ -516,7 +514,7 @@ def test_plugin_compatibility_does_not_wait_for_core_native_packaging_or_test_ma
     assert jobs["core-wheel"]["needs"] == "changes"
     assert jobs["consumer-plan"]["needs"] == ["changes", "core-wheel"]
     assert "build" not in jobs["local-plugin-check"]["needs"]
-    assert {"build", "notifier", "core-wheel", "consumer-check"} <= set(jobs["ci-ok"]["needs"])
+    assert {"build", "macos-apps", "core-wheel", "consumer-check"} <= set(jobs["ci-ok"]["needs"])
     upload = next(
         step for step in jobs["core-wheel"]["steps"] if step.get("uses", "").startswith("actions/upload-artifact")
     )
@@ -1740,131 +1738,100 @@ def test_plugin_ci_has_no_core_only_jobs_and_every_need_exists():
     assert '"os":"macos-latest","python":"3.15"' in jobs["test"]["strategy"]["matrix"]["include"]
 
 
-def _macos_cells(python: str = "3.15") -> list[dict]:
-    """Unit, and integration in two cells of two sessions each."""
-    base = {"os": "macos-latest", "python": python}
-    return [
-        base | {"levels": "unit"},
-        base | {"levels": "integration", "shard": "1", "sessions": "1 2"},
-        base | {"levels": "integration", "shard": "2", "sessions": "3 4"},
-    ]
+MAC_JOBS = ("macos-tests", "macos-web", "macos-apps")
 
 
-def _macos_include(
-    matrix: dict, event: str, *, full_ci: bool = True, lane: str = "", upgrade: bool = True
-) -> list[dict]:
-    expression = re.fullmatch(r"\$\{\{ fromJSON\((.*)\) \}\}", matrix["include"].strip())
-    assert expression
-    context = {
-        "github.event_name": event,
-        "needs.changes.outputs.lane": lane or ("linux" if event == "push" else "all"),
-        "needs.changes.outputs.full_ci": str(full_ci).lower(),
-        "needs.changes.outputs.upgrade": str(upgrade).lower(),
-    }
-    for branch in expression[1].split(" || "):
-        value = None
-        for term in branch.split(" && "):
-            literal = re.fullmatch(r"'([^']*)'", term)
-            if literal:
-                value = literal[1]
-            else:
-                condition = re.fullmatch(r"([a-z_.]+) (==|!=) '([^']*)'", term)
-                assert condition, term
-                equal = context[condition[1]] == condition[3]
-                value = equal if condition[2] == "==" else not equal
-            if not value:
-                break
-        if value:
-            return json.loads(value)
-    message = "No matrix branch matched"
-    raise AssertionError(message)
+def _mac_flag(name: str, flag: str, event: str, outputs: dict[str, str]) -> bool:
+    """Whether the Mac job's part behind the `env` flag runs for this selection."""
+    base = {"core": "true", "site_only": "false", "surface_only": "false", "upgrade": "true", "macos_full": "true",
+            "apple_build": "true", "notifier": "true", "electron": "true", "full_matrix": "false"}  # fmt: skip
+    return _evaluate_job_if(_ci_jobs()[name]["env"][flag], event, {"changes": base | outputs}, None)
 
 
-def _matrix_parallel_limit(job: dict, event: str, ref: str, lane: str) -> int:
-    expression = re.fullmatch(r"\$\{\{ (.*) \}\}", job["strategy"]["max-parallel"])
-    assert expression
-    context = {"github.event_name": event, "github.ref": ref, "inputs.lane": lane}
-    for branch in expression[1].split(" || "):
-        *conditions, limit = branch.split(" && ")
-        matched = True
-        for text in conditions:
-            condition = re.fullmatch(r"([a-z_.]+) == '([^']*)'", text)
-            assert condition, text
-            matched &= context[condition[1]] == condition[2]
-        if matched:
-            return int(limit)
-    message = "No parallel-limit branch matched"
-    raise AssertionError(message)
+def _mac_runs(name: str, event: str, outputs: dict[str, str]) -> bool:
+    base = {"full_ci": "true", "lane": "all", "core": "true", "site_only": "false", "surface_only": "false",
+            "upgrade": "true", "macos_full": "true", "apple_build": "true", "notifier": "true", "electron": "true",
+            "full_matrix": "false"}  # fmt: skip
+    return _evaluate_job_if(_ci_jobs()[name]["if"], event, {"changes": base | outputs}, None)
 
 
-def test_matrix_caps_apply_only_to_the_main_macos_dispatch():
-    jobs = yaml.safe_load((REPO / ".github/workflows/ci.yml").read_text())["jobs"]
-    scenarios = product(
-        ("pull_request", "push", "schedule", "workflow_dispatch"),
-        ("refs/heads/main", "refs/heads/feature", "refs/pull/1/merge"),
-        ("all", "linux", "macos"),
+def test_no_matrix_is_throttled_the_mac_work_is_three_jobs():
+    jobs = _ci_jobs()
+    assert not any("max-parallel" in job.get("strategy", {}) for job in jobs.values())
+    assert [name for name in jobs if name.startswith("macos-") and name not in ("macos-main", "macos-smoke")] == list(
+        MAC_JOBS
     )
-    for event, ref, lane in scenarios:
-        limited = (event, ref, lane) == ("workflow_dispatch", "refs/heads/main", "macos")
-        assert _matrix_parallel_limit(jobs["test"], event, ref, lane) == (1 if limited else 256)
-        assert _matrix_parallel_limit(jobs["e2e"], event, ref, lane) == (2 if limited else 256)
 
 
-def test_candidate_and_linux_matrices_fit_without_parallel_throttling():
-    jobs = yaml.safe_load((REPO / ".github/workflows/ci.yml").read_text())["jobs"]
+def test_the_matrices_are_linux_only_and_the_mac_jobs_run_every_suite():
+    jobs = _ci_jobs()
     test, e2e = jobs["test"], jobs["e2e"]
     matrix = test["strategy"]["matrix"]
-    assert matrix["os"] == ["ubuntu-24.04"]
-    assert matrix["levels"] == ["unit", "integration"]
-    macos = _macos_include(matrix, "pull_request", full_ci=True, lane="all")
-    assert macos == _macos_cells()
-    assert e2e["strategy"]["matrix"]["suite"] == ["cli", "supervised", "web-1", "web-2", "web-3", "web-4"]
-    assert '\'["ubuntu-24.04","macos-latest"]\'' in e2e["strategy"]["matrix"]["os"]
-    for event, ref, lane in (("pull_request", "refs/pull/1/merge", "all"), ("push", "refs/heads/main", "linux")):
-        assert _matrix_parallel_limit(test, event, ref, lane) >= 4
-        assert _matrix_parallel_limit(e2e, event, ref, lane) >= 10
+    assert (matrix["os"], matrix["levels"], "include" in matrix) == (["ubuntu-24.04"], ["unit", "integration"], False)
+    assert e2e["strategy"]["matrix"]["os"] == ["ubuntu-24.04"]
+    suites = e2e["strategy"]["matrix"]["suite"]
+    assert suites == ["cli", "supervised", "web-1", "web-2", "web-3", "web-4"]
+    runs = [step.get("run", "") for name in MAC_JOBS for step in jobs[name]["steps"]]
+    assert sorted(run for run in runs if run.startswith("make test-e2e")) == sorted(
+        f"make test-e2e SUITE={suite}" for suite in suites
+    )
+    steps = {step.get("name"): step for step in jobs["macos-tests"]["steps"]}
+    unit = steps["Unit tests (4 workers, stop at the first failure)"]["env"]
+    integration = steps["Integration tests, sessions 1 to 4 (4 workers, stop at the first failure)"]["env"]
+    assert unit["TEST_LEVELS"] == "unit"
+    assert (integration["TEST_LEVELS"], integration["INTEGRATION_SESSIONS"], integration["INTEGRATION_SHARDS"]) == (
+        "integration",
+        "1 2 3 4",
+        "4",
+    )
 
 
-def test_matrix_caps_keep_every_workload_and_failure_required():
-    jobs = yaml.safe_load((REPO / ".github/workflows/ci.yml").read_text())["jobs"]
+def test_matrices_and_mac_jobs_keep_every_workload_and_failure_required():
+    jobs = _ci_jobs()
     for name in ("test", "e2e"):
         job = jobs[name]
         assert job["needs"] == "changes"
         assert job["if"] == (
             "needs.changes.outputs.full_ci == 'true' && "
-            "(needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true')"
+            "(needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true') "
+            "&& needs.changes.outputs.lane != 'macos'"
         )
         assert job["strategy"]["fail-fast"] is False
-        assert "continue-on-error" not in job
-        assert "concurrency" not in job
+    for name in ("test", "e2e", *MAC_JOBS):
+        assert "continue-on-error" not in jobs[name]
+        assert "concurrency" not in jobs[name]
         assert name in jobs["ci-ok"]["needs"]
     assert jobs["test"]["timeout-minutes"] == TEST_MATRIX_TIMEOUT
     assert jobs["e2e"]["timeout-minutes"] == "${{ contains(matrix.os, 'macos') && 18 || 15 }}"
     assert any(step.get("run") == "make test-parallel" for step in jobs["test"]["steps"])
     assert any(step.get("run") == "make test-e2e SUITE=${{ matrix.suite }}" for step in jobs["e2e"]["steps"])
+    # One failing part never hides the next: every test step runs unless the run was cancelled.
+    for name in MAC_JOBS:
+        for step in jobs[name]["steps"]:
+            run = step.get("run", "")
+            tests = run.startswith(("make test-", "make build-apple", "make notifier", "make desktop-"))
+            if tests and run != "make test-browser-deps":
+                assert step["if"].startswith("${{ !cancelled() && steps."), step
 
 
 @pytest.mark.parametrize(
-    ("event", "full_ci", "pythons"),
+    ("event", "full_ci", "runs"),
     [
-        ("pull_request", False, []),
-        ("pull_request", True, ["3.15"]),
-        ("push", False, []),  # a push to main runs Linux; its dispatched macOS lane runs the macOS cells
-        ("push", True, []),
-        ("schedule", False, ["3.15"]),
-        ("schedule", True, ["3.15"]),
-        ("workflow_dispatch", False, ["3.15"]),
-        ("workflow_dispatch", True, ["3.15"]),
+        ("pull_request", False, False),
+        ("pull_request", True, True),
+        ("push", False, False),  # a push to main runs Linux; its dispatched macOS lane runs the Mac jobs
+        ("push", True, False),
+        ("schedule", True, True),
+        ("workflow_dispatch", True, True),
     ],
 )
-def test_macos_cells_shard_by_level_and_ci_ok_waits_for_changes(event, full_ci, pythons):
-    jobs = _ci_jobs()
-    cells = _macos_include(jobs["test"]["strategy"]["matrix"], event, full_ci=full_ci)
-    assert cells == [cell for python in pythons for cell in _macos_cells(python)]
+def test_mac_unit_and_integration_run_by_event_and_ci_ok_waits_for_changes(event, full_ci, runs):
+    outputs = {"full_ci": str(full_ci).lower(), "lane": "linux" if event == "push" else "all"}
+    assert _mac_runs("macos-tests", event, outputs) is runs
     recipe = (REPO / "Makefile").read_text(encoding="utf-8").split("\ntest-parallel:", 1)[1].split("\n\n", 1)[0]
     assert "-m '($(TEST_LEVELS)) and not perf'" in recipe
     assert "--session-timeout=420" in recipe  # integration shards retained their existing cap
-    assert {"changes", "notifier", "build"} <= set(jobs["ci-ok"]["needs"])
+    assert {"changes", "build", *MAC_JOBS} <= set(_ci_jobs()["ci-ok"]["needs"])
 
 
 def test_electron_ci_runs_when_its_trigger_or_make_target_changes():
@@ -2303,7 +2270,7 @@ def test_everything_else_runs_the_app_jobs(tmp_path, ci_paths, event, changed):
 
 def test_site_only_skips_exactly_the_app_test_jobs_and_ci_ok_waits_for_site_tests():
     jobs = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))["jobs"]
-    for name, lane in (("test", ""), ("coverage", "macos"), ("perf", "macos"), ("e2e", "")):
+    for name, lane in (("test", "macos"), ("coverage", "macos"), ("perf", "macos"), ("e2e", "macos")):
         assert jobs[name]["if"] == (
             "needs.changes.outputs.full_ci == 'true' && "
             "(needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true')"
@@ -2342,11 +2309,11 @@ def test_release_versions_ignore_edge_tags_and_stay_under_plugin_caps():
     assert cliff["bump"]["breaking_always_bump_major"] is False
 
 
-def test_macos_specific_tests_are_a_required_serial_job_on_macos():
-    jobs = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))["jobs"]
-    job = jobs["macos-specific"]
-    assert (job["name"], job["runs-on"]) == ("macOS-specific tests", HOSTED_OR_SELF_HOSTED)
-    assert "macos-specific" in jobs["ci-ok"]["needs"]
+def test_macos_specific_tests_are_required_and_serial_on_macos():
+    jobs = _ci_jobs()
+    job = jobs["macos-tests"]
+    assert (job["name"], job["runs-on"]) == ("macOS tests", HOSTED_OR_SELF_HOSTED)
+    assert "macos-tests" in jobs["ci-ok"]["needs"]
     recipe = (REPO / "Makefile").read_text(encoding="utf-8").split("\ntest-macos-specific:", 1)[1].split("\n\n", 1)[0]
     assert "-m macos_specific" in recipe
     assert " -n " not in recipe  # serial: no worker contention for the machine-wide notifier tests
@@ -2355,9 +2322,7 @@ def test_macos_specific_tests_are_a_required_serial_job_on_macos():
 
 def test_macos_specific_tests_build_the_debug_mac_app_before_the_timed_session():
     """The navigation probe's Debug app build (55-205s) inside the 420s session pushed the job over its cap."""
-    job = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))["jobs"][
-        "macos-specific"
-    ]
+    job = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))["jobs"]["macos-tests"]
     runs = [step.get("run", "") for step in job["steps"]]
     prepare = next(i for i, run in enumerate(runs) if run.startswith("make apple-integration-prepare"))
     tests = runs.index("make test-macos-specific")
@@ -2369,16 +2334,14 @@ def test_macos_specific_tests_build_the_debug_mac_app_before_the_timed_session()
 def test_macos_specific_job_cap_leaves_room_for_setup_before_the_timed_session():
     """A 10-minute cap cancelled the job with no test failing: setup took 276s on a slow runner (run 48022076842,
     attempt 1) and the session may use 420s. The cap must hold the session and five minutes of setup."""
-    job = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))["jobs"][
-        "macos-specific"
-    ]
+    job = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))["jobs"]["macos-tests"]
     recipe = (REPO / "Makefile").read_text(encoding="utf-8").split("\ntest-macos-specific:", 1)[1].split("\n\n", 1)[0]
     session = int(re.search(r"--session-timeout=(\d+)", recipe)[1])
     assert job["timeout-minutes"] * 60 >= session + 300
 
 
 @pytest.mark.parametrize(
-    ("name", "target"), [("macos-specific", "test-macos-specific"), ("macos-smoke", "test-macos-smoke")]
+    ("name", "target"), [("macos-tests", "test-macos-specific"), ("macos-smoke", "test-macos-smoke")]
 )
 def test_native_face_compile_has_a_required_serial_job_with_a_real_notifier_build(name, target):
     jobs = yaml.safe_load((REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
@@ -2592,30 +2555,26 @@ def test_every_scheduled_macos_job_blocks_ci_ok():
             assert job.get("continue-on-error", False) is False, name
             for step in job.get("steps", []):
                 assert step.get("continue-on-error", False) is False, name
-    for name in ("setup", "test", "e2e", "notifier", "macos-specific", "macos-smoke", "electron"):
+    for name in ("setup", "test", "e2e", "macos-smoke", "electron", *MAC_JOBS):
         assert name in jobs["ci-ok"]["needs"], name
     script = next(step["run"] for step in jobs["ci-ok"]["steps"] if "RESULTS" in step.get("env", {}))
     assert "success | skipped) ;;" in script
     assert "continue-on-error" not in jobs["ci-ok"]
-    for name in ("setup", "e2e", "electron"):  # narrowed by matrix, never by a job-level if; a release PR keeps macOS
-        expression = jobs[name]["strategy"]["matrix"]["os"]
-        assert "github.event_name == 'pull_request' && needs.changes.outputs.full_matrix != 'true'" in expression
-        assert "macos_full" not in expression
-        assert "macos-latest" not in jobs[name]["if"]
-    assert "needs.changes.outputs.macos_full" not in jobs["test"]["strategy"]["matrix"]["include"]
+    for name in ("setup", "test", "e2e", "electron"):  # Linux only: the Mac work is in the Mac jobs
+        assert "macos-latest" not in str(jobs[name]["strategy"]["matrix"]), name
 
 
 def test_macos_workload_is_reviewed_focused_or_the_unchanged_candidate_matrix():
     jobs = _ci_jobs()
     candidate_only = "needs.changes.outputs.full_ci == 'true'"
-    for name in ("setup", "test", "e2e", "notifier", "macos-specific", "macos-smoke", "electron", "quarantine"):
+    for name in ("setup", "test", "e2e", "macos-smoke", "electron", "quarantine", *MAC_JOBS):
         assert jobs[name]["if"].startswith(candidate_only)
     assert jobs["focused-tests"]["if"] == "needs.changes.outputs.focused_mode != ''"
     assert "fromJSON(needs.changes.outputs.focused_matrix" in jobs["focused-tests"]["strategy"]["matrix"]
     assert "focused-tests" in jobs["ci-ok"]["needs"]
     assert "quarantine" not in jobs["ci-ok"]["needs"]
     assert _oses(jobs["setup"]["strategy"]["matrix"]["os"], "workflow_dispatch") == [
-        "ubuntu-24.04", "ubuntu-24.04-arm", "macos-latest",
+        "ubuntu-24.04", "ubuntu-24.04-arm",
     ]  # fmt: skip
     smoke = jobs["macos-smoke"]
     assert (smoke["name"], smoke["runs-on"]) == ("macOS smoke", HOSTED_OR_SELF_HOSTED)
@@ -2626,7 +2585,7 @@ def test_macos_workload_is_reviewed_focused_or_the_unchanged_candidate_matrix():
     assert runs["make notifier"] is None  # the macos_specific real-launch tests must not skip
     assert any(step.get("with", {}).get("name") == "notifier" for step in smoke["steps"])
     build = jobs["build"]
-    assert {"macos-smoke", "notifier"} <= set(build["needs"])
+    assert {"macos-smoke", "macos-apps"} <= set(build["needs"])
     assert "needs.macos-smoke.result != 'failure'" in build["if"]
     wheel_check = next(step for step in build["steps"] if step.get("name") == "Check the wheel ships Heinzel Notifier")
     assert "needs.macos-smoke.result == 'success'" in wheel_check["if"]
@@ -2638,16 +2597,16 @@ def test_macos_workload_is_reviewed_focused_or_the_unchanged_candidate_matrix():
 
 @pytest.mark.parametrize("event", ["pull_request", "push", "schedule", "workflow_dispatch"])
 @pytest.mark.parametrize("release", [False, True])
-def test_macos_e2e_setup_and_electron_run_on_main_schedule_dispatch_and_release_prs_only(event, release):
+def test_macos_e2e_and_electron_run_on_main_schedule_dispatch_and_release_prs_only(event, release):
+    """A push runs them in its dispatched macOS lane, which is a workflow_dispatch."""
     jobs = _ci_jobs()
     native = event != "pull_request" or release
-    assert _oses(jobs["setup"]["strategy"]["matrix"]["os"], event, release=release) == (
-        ["ubuntu-24.04", "ubuntu-24.04-arm", "macos-latest"] if native else ["ubuntu-24.04", "ubuntu-24.04-arm"]
-    )
-    for name in ("e2e", "electron"):
-        assert _oses(jobs[name]["strategy"]["matrix"]["os"], event, release=release) == (
-            ["ubuntu-24.04", "macos-latest"] if native else ["ubuntu-24.04"]
-        )
+    outputs = {"full_matrix": str(release).lower()}
+    assert _mac_runs("macos-web", event, outputs) is native
+    assert _mac_flag("macos-apps", "MAC_E2E", event, outputs) is native
+    assert _mac_flag("macos-apps", "MAC_ELECTRON", event, outputs) is native
+    for name in ("setup", "e2e", "electron"):
+        assert all(os.startswith("ubuntu") for os in jobs[name]["strategy"]["matrix"]["os"])
 
 
 @pytest.mark.parametrize(
@@ -2679,7 +2638,11 @@ def test_every_event_tests_only_python_3_15(event, expected):
     ],
 )
 def test_plugin_macos_matrix_preserves_its_existing_python_coverage(event, expected):
-    cells = _macos_include(_generated_plugin_ci()["jobs"]["test"]["strategy"]["matrix"], event)
+    include = _generated_plugin_ci()["jobs"]["test"]["strategy"]["matrix"]["include"]
+    expression = re.fullmatch(r"\$\{\{ fromJSON\((.*)\) \}\}", include.strip())
+    assert expression
+    branches = dict(re.findall(r"github\.event_name == '(\w+)' && '(\[[^']*\])'", expression[1]))
+    cells = json.loads(branches.get(event) or re.findall(r"\|\| '(\[[^']*\])'", expression[1])[-1])
     assert cells == [
         {"os": "macos-latest", "python": version, "levels": level}
         for version in expected
@@ -2788,14 +2751,15 @@ def test_release_candidates_force_the_whole_matrix_for_every_changed_scope(tmp_p
     assert _oses(jobs["test"]["strategy"]["matrix"]["python"], "pull_request", release=True) == [
         "3.15",
     ]
-    assert _macos_include(jobs["test"]["strategy"]["matrix"], "pull_request") == _macos_cells()
-    assert _oses(jobs["e2e"]["strategy"]["matrix"]["os"], "pull_request", release=True) == [
-        "ubuntu-24.04",
-        "macos-latest",
-    ]
+    release_run = {"full_matrix": "true", "macos_full": "true", "upgrade": "true"}
+    for name in MAC_JOBS:
+        assert _mac_runs(name, "pull_request", release_run), name
+    for name, job in ((name, jobs[name]) for name in MAC_JOBS):
+        for flag in (key for key in job["env"] if key.startswith("MAC_")):
+            assert _mac_flag(name, flag, "pull_request", release_run), flag
     assert jobs["e2e"]["strategy"]["matrix"]["suite"] == ["cli", "supervised", "web-1", "web-2", "web-3", "web-4"]
-    assert "needs.changes.outputs.full_ci == 'true'" in jobs["notifier"]["if"]
-    assert "needs.changes.outputs.full_ci == 'true'" in jobs["macos-specific"]["if"]
+    for name in MAC_JOBS:
+        assert "needs.changes.outputs.full_ci == 'true'" in jobs[name]["if"]
     assert "needs.changes.outputs.full_ci != 'true'" in jobs["macos-smoke"]["if"]
     assert "release-candidate-source" in jobs["ci-ok"]["needs"]
 
@@ -2805,10 +2769,6 @@ def test_release_candidate_source_and_selector_never_reach_plugin_templates():
     assert "release_candidate.py" not in generated
     assert "release-candidate-source" not in generated
     assert "full_release" not in generated
-    assert (
-        "github.event_name == 'pull_request' && needs.changes.outputs.full_ci != 'true'"
-        in (_ci_jobs()["test"]["strategy"]["matrix"]["include"])
-    )
     assert "upgrade" not in generated
 
 
@@ -3273,8 +3233,7 @@ DIRECT_REQUIRED = [
     "perf",
     "e2e",
     "template",
-    "notifier",
-    "macos-specific",
+    "macos-tests",
     "electron",
     "build",
     "core-wheel",
@@ -3319,21 +3278,19 @@ def test_direct_coverage_has_no_write_token_and_enforces_its_floor():
 
 
 def test_release_prs_keep_diagnostics_and_apple_ci_is_required():
-    jobs = yaml.safe_load((REPO / ".github/workflows/ci.yml").read_text())["jobs"]
+    jobs = _ci_jobs()
     for name in ("setup", "test"):
         assert jobs[name]["strategy"]["fail-fast"] is False  # every red cell shows in one run
     for name, job in jobs.items():
         if name.startswith("stop-after-"):
             assert "!startsWith(github.head_ref, 'release/')" in job["if"]
-    steps = jobs["macos-apple"]["steps"]
-    assert any(step.get("run") == "make test-apple-ci" for step in steps)
-    assert any(step.get("run") == "make build-apple-ci" for step in steps)
-    assert any(
-        step.get("run") == "make build-apple-ios-ci" for step in steps
-    )  # TestFlight compiles iOS only after the tag
-    assert {"macos-specific", "macos-apple"} <= set(jobs["ci-ok"]["needs"])
-    # Split for the time cap; the Apple build has its own, narrower selector (contexts.toml [select] apple_paths).
-    assert jobs["macos-apple"]["if"] == jobs["macos-specific"]["if"].replace(
+    steps = jobs["macos-apps"]["steps"]
+    for run in ("make test-apple-ci", "make build-apple-ci", "make build-apple-ios-ci"):
+        [step] = [step for step in steps if step.get("run") == run]  # TestFlight compiles iOS only after the tag
+        assert "env.MAC_APPLE == 'true'" in step["if"]
+    assert {"macos-tests", "macos-apps"} <= set(jobs["ci-ok"]["needs"])
+    # The Apple build has its own, narrower selector (contexts.toml [select] apple_paths).
+    assert jobs["macos-apps"]["env"]["MAC_APPLE"] == jobs["macos-tests"]["env"]["MAC_SPECIFIC"].replace(
         "needs.changes.outputs.macos_full == 'true'", "needs.changes.outputs.apple_build == 'true'"
     )
     recipe = (REPO / "Makefile").read_text()
@@ -3375,21 +3332,23 @@ def test_the_nightly_selects_and_runs_the_full_macos_matrix_end_to_end(tmp_path,
     outputs = dict(line.split("=", 1) for line in raw)
     outputs["full_ci"] = "true"
     outputs["scheduled_maintenance"] = "true"
-    required = ("setup", "test", "e2e", "notifier", "macos-specific", "macos-apple", "electron", "coverage", "template")
+    outputs["lane"] = "all"
+    required = ("setup", "test", "e2e", "electron", "coverage", "template", *MAC_JOBS)
     for name in required:
-        assert _evaluate_if(jobs[name]["if"], "schedule", outputs), name
-    for name in ("setup", "e2e", "electron"):
-        assert "macos-latest" in _oses(jobs[name]["strategy"]["matrix"]["os"], "schedule")
-    assert _macos_include(jobs["test"]["strategy"]["matrix"], "schedule") == _macos_cells()
+        assert _evaluate_job_if(jobs[name]["if"], "schedule", {"changes": outputs}, None), name
+    for name in MAC_JOBS:
+        for flag in (key for key in jobs[name]["env"] if key.startswith("MAC_")):
+            assert _mac_flag(name, flag, "schedule", outputs), flag
     complete = next(step for step in jobs["ci-ok"]["steps"] if step.get("name", "").startswith("Require the complete"))
     assert "if" not in complete  # the nightly requires the whole direct workload, macOS lanes included
-    for name in ("setup", "test", "e2e", "notifier", "macos-specific", "macos-apple", "electron"):
+    for name in ("setup", "test", "e2e", "electron", *MAC_JOBS):
         assert name in complete["run"]
 
 
-MACOS_JOBS = ("notifier", "macos-specific", "macos-apple")
+MACOS_JOBS = MAC_JOBS
 LINUX_ONLY_JOBS = (
-    "lint", "audit", "coverage", "perf", "site-tests", "template", "core-wheel", "local-plugin-plan", "consumer-plan",
+    "setup", "test", "e2e", "electron", "lint", "audit", "coverage", "perf", "site-tests", "template", "core-wheel",
+    "local-plugin-plan", "consumer-plan",
     "release-candidate-source",
 )  # fmt: skip
 MAIN_MACOS_GROUP = "ci-main-macos"
@@ -3449,10 +3408,6 @@ def test_main_lanes_gate_every_platform_job():
         assert jobs[name]["strategy"]["matrix"]["exclude"] == (
             "${{ fromJSON(needs.changes.outputs.lane_exclude || '[]') }}"
         ), name
-    assert jobs["test"]["strategy"]["matrix"]["include"].startswith(
-        "${{ fromJSON(needs.changes.outputs.lane == 'linux' && '[]' || "
-    )
-    assert _macos_include(jobs["test"]["strategy"]["matrix"], "workflow_dispatch", lane="macos") == _macos_cells()
     assert "lane" not in jobs["build"]["if"]  # the macOS lane builds the wheel with the notifier it just built
     assert "lane" not in jobs["macos-smoke"]["if"]  # pull requests only
 
@@ -3506,7 +3461,7 @@ def test_ci_ok_requires_each_lane_its_own_jobs():
     linux, macos = (set(lanes[name].split()) for name in ("linux", "macos"))
     assert not linux & set(MACOS_JOBS)
     assert "macos-main" in linux
-    assert {"setup", "test", "e2e", "electron", "build", *MACOS_JOBS} <= macos
+    assert {"build", *MACOS_JOBS} <= macos
     assert not macos & set(LINUX_ONLY_JOBS)
     assert complete["env"]["LANE"] == "${{ needs.changes.outputs.lane }}"
 
@@ -3623,12 +3578,13 @@ def test_a_release_pull_request_and_main_still_require_everything():
 
 
 def test_the_macos_jobs_wait_for_a_native_path_on_ordinary_pull_requests():
-    condition = _ci_jobs()["macos-specific"]["if"]
-    base = {"full_ci": "true", "core": "true", "site_only": "false", "lane": "all", "surface_only": "false"}
-    assert not _evaluate_if(condition, "pull_request", {**base, "macos_full": "false", "full_matrix": "false"})
-    assert _evaluate_if(condition, "pull_request", {**base, "macos_full": "true", "full_matrix": "false"})
-    assert _evaluate_if(condition, "pull_request", {**base, "macos_full": "false", "full_matrix": "true"})
-    assert _evaluate_if(condition, "push", {**base, "macos_full": "false", "full_matrix": "false"})
+    quiet = {"upgrade": "false", "apple_build": "false", "notifier": "false", "electron": "true"}
+    assert not _mac_runs("macos-tests", "pull_request", {**quiet, "macos_full": "false"})
+    assert _mac_runs("macos-tests", "pull_request", {**quiet, "macos_full": "true"})
+    assert _mac_runs("macos-tests", "pull_request", {**quiet, "macos_full": "false", "full_matrix": "true"})
+    assert _mac_runs("macos-tests", "workflow_dispatch", {**quiet, "macos_full": "false", "lane": "macos"})
+    for name in ("macos-web", "macos-apps"):
+        assert not _mac_runs(name, "pull_request", {**quiet, "macos_full": "true"}), name
 
 
 ORDINARY_PR_PATHS = [
@@ -3661,11 +3617,10 @@ def test_an_ordinary_pr_selects_upgrade_and_macos_cells(ci_selection, path):
     outputs.update(full_ci="true", lane="all")
     assert _evaluate_if(jobs["test"]["if"], "pull_request", outputs)
     assert _evaluate_if(jobs["upgrade"]["if"], "pull_request", outputs) == selected
+    assert _mac_flag("macos-tests", "MAC_PYTHON", "pull_request", outputs) is selected
     matrix = jobs["test"]["strategy"]["matrix"]
     assert matrix["os"] == ["ubuntu-24.04"]
     assert matrix["levels"] == ["unit", "integration"]
-    macos_cells = _macos_cells()
-    assert _macos_include(matrix, "pull_request", upgrade=selected) == (macos_cells if selected else [])
 
 
 def test_the_full_step_selects_every_ordinary_pr(tmp_path):
@@ -3739,13 +3694,14 @@ def test_an_integration_pr_selects_the_full_candidate_matrix_for_any_paths(tmp_p
     jobs = _ci_jobs()
     selected = {line.split("=", 1)[0]: line.split("=", 1)[1] for line in outputs if "=" in line}
     changes = {**selected, "full_ci": "true", "full_release": "false", "full_matrix": "true", "lane": "all"}
-    for name in ("browser-journey", "macos-specific", "template"):
+    for name in ("browser-journey", "template", *MAC_JOBS):
         assert _evaluate_job_if(jobs[name]["if"], "pull_request", {"changes": changes}, None), name
     assert not _evaluate_job_if(jobs["release-candidate-source"]["if"], "pull_request", {"changes": changes}, None)
-    for name in ("setup", "e2e", "electron"):
-        assert "macos-latest" in _oses(jobs[name]["strategy"]["matrix"]["os"], "pull_request", release=True), name
-    archive = [step for step in jobs["electron"]["steps"] if "full_matrix" in str(step.get("if", ""))]
-    assert len(archive) == 2  # the candidate's macOS app build runs on the integration PR as well
+    for name in MAC_JOBS:
+        for flag in (key for key in jobs[name]["env"] if key.startswith("MAC_")):
+            assert _mac_flag(name, flag, "pull_request", changes), flag
+    archive = [step for step in jobs["macos-apps"]["steps"] if "full_matrix" in str(step.get("if", ""))]
+    assert [step["id"] for step in archive] == ["archive"]  # the candidate's app build runs on the integration PR too
 
 
 def test_the_changes_job_publishes_the_full_matrix_beside_the_candidate_flag():
@@ -3961,8 +3917,7 @@ def test_real_homepage_paths_select_site_and_require_its_build(ci_selection, eve
         "perf",
         "e2e",
         "template",
-        "notifier",
-        "macos-specific",
+        *MAC_JOBS,
         "macos-main",
         "electron",
         "build",
@@ -4426,10 +4381,9 @@ def test_an_ordinary_pr_runs_the_macos_jobs_only_for_native_paths(ci_selection, 
     assert outputs["macos_full"] == str(native).lower()
     assert outputs["apple_build"] == str(apple).lower()
     assert outputs["electron"] == "true"
-    jobs = _ci_jobs()
     outputs.update(full_ci="true", lane="all", full_matrix="false")
-    assert _evaluate_if(jobs["macos-specific"]["if"], "pull_request", outputs) is native
-    assert _evaluate_if(jobs["macos-apple"]["if"], "pull_request", outputs) is apple
+    assert _mac_flag("macos-tests", "MAC_SPECIFIC", "pull_request", outputs) is native
+    assert _mac_flag("macos-apps", "MAC_APPLE", "pull_request", outputs) is apple
     release = dict(line.split("=", 1) for line in ci_selection("pull_request", path, release=True))
     assert release["macos_full"] == "true"
     assert release["apple_build"] == "true"
@@ -4441,9 +4395,9 @@ def test_pr_1148_runs_no_macos_job_and_ci_ok_accepts_the_skips(ci_selection):
     assert (outputs["macos_full"], outputs["apple_build"], outputs["upgrade"]) == ("false", "false", "false")
     jobs = _ci_jobs()
     outputs.update(full_ci="true", lane="all", full_matrix="false")
-    for name in ("macos-specific", "macos-apple", "macos-smoke", "notifier"):
-        assert not _evaluate_if(jobs[name]["if"], "pull_request", outputs), name
-    assert _macos_include(jobs["test"]["strategy"]["matrix"], "pull_request", upgrade=False) == []
+    assert not _evaluate_if(jobs["macos-smoke"]["if"], "pull_request", outputs)
+    for name in MAC_JOBS:
+        assert not _mac_runs(name, "pull_request", outputs), name
     run = _selection_run(ci_selection, "pull_request", PR_1148)
     assert run.returncode == 0, run.stdout + run.stderr
 

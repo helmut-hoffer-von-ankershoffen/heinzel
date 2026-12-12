@@ -42,7 +42,7 @@ def _e2e_pytest(host: str) -> str:
 
 
 def _e2e_step_timeout(host: str, suite: str) -> int:
-    """STEP_TIMEOUT that scripts/steps.py sees when CI's e2e job runs `make test-e2e SUITE=...` on HOST."""
+    """STEP_TIMEOUT that scripts/steps.py sees when CI's e2e jobs run `make test-e2e SUITE=...` on HOST."""
     [step] = [run for run in JOBS["e2e"]["steps"] if run.get("run", "").startswith("make test-e2e ")]
     assert step["run"] == "make test-e2e SUITE=${{ matrix.suite }}"  # the path main and the candidate both run
     env = {key: str(value) for key, value in step.get("env", {}).items()}
@@ -69,18 +69,14 @@ def _budgets(target: str, levels: str | None) -> list[int]:
     return [int(value) for value in re.findall(r"--session-timeout=(\d+)", _make("-n", target, *extra))]
 
 
-def _cap(job: dict, levels: str | None) -> int:
-    """timeout-minutes of a macOS cell of JOB, evaluating the plain expression forms ci.yml uses there."""
-    value = job["timeout-minutes"]
-    if isinstance(value, int):
-        return value
-    text = re.fullmatch(r"\$\{\{ (.*) \}\}", value)
-    assert text, value
-    expression = text[1].replace("contains(matrix.os, 'macos')", "True")
-    expression = expression.replace("matrix.levels", repr(levels or ""))
-    expression = expression.replace("&&", " and ").replace("||", " or ")
-    assert re.fullmatch(r"[\w\s()'=!]+", expression), expression
-    return int(eval(expression))  # noqa: S307 - the repository's own workflow expression  # nosec B307
+def _session_budgets(job: dict) -> list[int]:
+    """The budget of each measured session of JOB, in the file's order."""
+    budgets: list[int] = []
+    for session in job["sessions"]:
+        found = _budgets(session["target"], session.get("levels"))
+        # Every e2e session, the README check included, shares E2E_PYTEST; an integration session is one of a pair.
+        budgets.append(found[0])
+    return budgets
 
 
 def _round_up(seconds: float) -> int:
@@ -90,12 +86,7 @@ def _round_up(seconds: float) -> int:
 @pytest.mark.parametrize("name", sorted(MEASURED["job"]))
 def test_macos_session_budgets_follow_the_measured_p95(name):
     job = MEASURED["job"][name]
-    sessions = job["sessions"]
-    budgets = _budgets(sessions[0]["target"], job.get("levels"))
-    if sessions[0]["target"] == "test-e2e":
-        budgets = budgets * len(sessions)  # the README check and the lane session share E2E_PYTEST
-    assert len(budgets) == len(sessions), budgets
-    for session, budget in zip(sessions, budgets, strict=True):
+    for session, budget in zip(job["sessions"], _session_budgets(job), strict=True):
         p95 = session["p95"]
         assert budget >= _round_up(MEASURED["margin"] * p95), f"{session['name']}: {budget}s leaves no margin"
         if not session.get("shared"):
@@ -105,12 +96,10 @@ def test_macos_session_budgets_follow_the_measured_p95(name):
 @pytest.mark.parametrize("name", sorted(MEASURED["job"]))
 def test_macos_job_caps_hold_setup_one_full_budget_and_the_other_sessions(name):
     job = MEASURED["job"][name]
-    sessions = job["sessions"]
-    budgets = _budgets(sessions[0]["target"], job.get("levels"))
-    budget = max(budgets)
-    others = sorted(session["p95"] for session in sessions)[:-1]
+    budget = max(_session_budgets(job))
+    others = sorted(session["p95"] for session in job["sessions"])[:-1]
     need = job["before"] + budget + sum(others) + MEASURED["slack"]
-    assert _cap(JOBS[job["workflow_job"]], job.get("levels")) * 60 >= need
+    assert JOBS[job["workflow_job"]]["timeout-minutes"] * 60 >= need
 
 
 def test_no_shared_budget_is_larger_than_the_slowest_lane_needs():
@@ -137,10 +126,9 @@ def test_every_e2e_lane_step_deadline_outlasts_its_session_budget(host, suite):
     assert _e2e_step_timeout(host, suite) >= session + MEASURED["slack"]
 
 
-@pytest.mark.parametrize("name", sorted(name for name in MEASURED["job"] if name.startswith("End-to-end ")))
+@pytest.mark.parametrize("name", ["macOS web end-to-end", "macOS apps and CLI end-to-end"])
 def test_macos_e2e_job_caps_hold_setup_the_step_deadline_and_the_other_sessions(name):
     job = MEASURED["job"][name]
-    suite = name.split()[1]
     others = sorted(session["p95"] for session in job["sessions"])[:-1]
-    need = job["before"] + _e2e_step_timeout("Darwin", suite) + sum(others)
-    assert _cap(JOBS["e2e"], None) * 60 >= need
+    need = job["before"] + _e2e_step_timeout("Darwin", "web-1") + sum(others)
+    assert JOBS[job["workflow_job"]]["timeout-minutes"] * 60 >= need

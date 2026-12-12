@@ -581,7 +581,6 @@ def selected_pr_registry(manifest: str, slots: tuple[str, ...], key: str) -> str
     return selected
 
 
-MAIN_ONLY_MACOS = ("make setup", "End-to-end", "Electron")
 SELECTOR_KEYS = frozenset(
     {
         "core",
@@ -674,8 +673,6 @@ def selected_pr_inventory(selected: dict[str, bool]) -> dict[str, str]:
     tested = full and core and not site
     upgrade = selected.get("upgrade", True)
     apple_build = selected.get("apple_build", selected["macos_full"])  # printed only when it differs from macos_full
-    for name in [n for n in inventory if n.endswith("(macos-latest)") and n.startswith(MAIN_ONLY_MACOS)]:
-        del inventory[name]  # a pull request that is not a release candidate runs these on Linux only
 
     def rule(prefix: str, on: bool, template: str | None = None) -> None:
         names = [name for name in inventory if name.startswith(prefix)]
@@ -690,12 +687,11 @@ def selected_pr_inventory(selected: dict[str, bool]) -> dict[str, str]:
 
     rule("make setup", full and core, SKIPPED_TEMPLATES["setup"])
     rule("Test (", tested, SKIPPED_TEMPLATES["test"])
-    if tested and not upgrade:
-        for name in [name for name in inventory if name.startswith("Test (macos")]:
-            del inventory[name]
     rule("End-to-end ", tested, SKIPPED_TEMPLATES["e2e"])
     rule("Electron (", full and selected["electron"], SKIPPED_TEMPLATES["electron"])
     rule("Consumer (heinzel-", full and selected["contracts"], SKIPPED_TEMPLATES["consumer"])
+    mac_specific = (selected["macos_full"] or surface) and (core or surface) and not site
+    mac_apple = (apple_build or surface) and (core or surface) and not site
     for name, on in {
         "Lint, contracts and types": homepage or core or surface,
         "Dependency audit": homepage or core,
@@ -703,9 +699,9 @@ def selected_pr_inventory(selected: dict[str, bool]) -> dict[str, str]:
         "Coverage floor": full,
         "Performance tests": tested,
         "Plugin template": full and not site and not apple,
-        "Heinzel Notifier (macOS app)": full and selected["notifier"],
-        "macOS-specific tests": full and (selected["macos_full"] or surface) and (core or surface) and not site,
-        "macOS Apple build": full and (apple_build or surface) and (core or surface) and not site,
+        "macOS tests": full and ((tested and upgrade) or mac_specific),
+        "macOS web end-to-end": False,  # main, the nightly and candidates only
+        "macOS apps and CLI end-to-end": full and (mac_apple or selected["notifier"]),
         "Build": full and core,
         "Upgrade in place (published to candidate, Linux)": full and upgrade,
         "Plugin SDK candidate": full,
@@ -804,20 +800,20 @@ _NOTIFIER_BUILD_STEPS = {
     "Check the wheel ships Heinzel Notifier",
 }
 _RECOVERY_STEPS = {
-    "Test (macos-latest, Python 3.15, unit)": {
-        "Unit and integration tests (unit first, 4 workers, stop at the first failure)"
+    "macOS tests": {
+        "Unit tests (4 workers, stop at the first failure)",
+        "Tests that only exercise macOS behaviour (marker macos_specific)",
     },
-    "make setup (macos-latest)": {"Run make setup", "Run make doctor"},
-    "Heinzel Notifier (macOS app)": {
-        "Run make notifier",
+    "macOS web end-to-end": {"Install browser runtimes and host dependencies"}
+    | {f"Run make test-e2e SUITE=web-{n}" for n in range(1, 5)},
+    "macOS apps and CLI end-to-end": {
+        "Run make test-e2e SUITE=cli",
+        "Run make test-e2e SUITE=supervised",
+        "Install browser runtimes and host dependencies",
+        "Build Heinzel Notifier",
         "Real launches leave no process behind (ADR 0043)",
         "Pack the app, keeping its executable bit and signature",
-        CANDIDATE_UPLOAD_NAME,
-    },
-    **{
-        f"End-to-end {suite} (macos-latest)": {f"Run make test-e2e SUITE={suite}"}
-        | ({"Install browser runtimes and host dependencies"} if suite != "cli" else set())
-        for suite in ("cli", "supervised", "web-1", "web-2", "web-3", "web-4")
+        "Upload Heinzel Notifier",
     },
     "CI OK": {"Fail if any required job failed", "Require the complete direct CI workload"},
     "Build": _NOTIFIER_BUILD_STEPS | {"Run make build", CANDIDATE_UPLOAD_NAME},
@@ -985,7 +981,7 @@ def verify_full_pr_capacity(gate: Gate, run_id: int, read: Callable[[str], bytes
             missing.add(name)
     require(missing and first["CI OK"]["conclusion"] == "failure", "no capacity recovery to prove")
     replacements = missing | {"CI OK"}
-    if "Heinzel Notifier (macOS app)" in missing:
+    if "macOS apps and CLI end-to-end" in missing:
         replacements.add("Build")
         require(
             {s["name"] for s in first["Build"]["steps"] if s.get("conclusion") == "skipped"} == _NOTIFIER_BUILD_STEPS,

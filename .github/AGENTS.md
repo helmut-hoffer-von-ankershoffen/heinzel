@@ -26,11 +26,17 @@ Intel large runners, or Intel self-hosted runners. Keep the shared bootstrap arc
 `make ci-macos-arm` check so an unexpected architecture fails closed. Preserve the full ARM Python-version,
 native, browser, Electron and release-acceptance coverage and its limits. Linux coverage is unchanged.
 
-macOS e2e, Electron and setup lanes run on push to main, schedule and dispatch, and on a release PR
+macOS e2e and Electron run on push to main, schedule and dispatch, and on a release PR
 (`full_release`). An integration PR (`integrate/*` into main) runs the release PR's complete matrix too, including the
 non-blocking Browser journey, but records no candidate source (`full_matrix`), so a green integration PR predicts a
 green candidate. An ordinary PR runs the Linux in-place upgrade and both macOS unit and integration cells only when the
 upgrade selector picks update, lifecycle, kernel/spec or upgrade paths. Main and release commits retain them.
+**Three Mac jobs.** A run uses at most three jobs on the Mac runners: `macOS tests` (unit, integration and
+`macos_specific`), `macOS web end-to-end` (`web-1` to `web-4`) and `macOS apps and CLI end-to-end` (`cli`,
+`supervised`, Notifier, Apple build, Electron). A step runs one part; a failed part does not stop the next. The
+matrices `setup`, `test`, `e2e` and `electron` are Linux only; `make setup` no longer runs on the Mac, whose golden
+image is already set up.
+
 **Mac jobs on a pull request (owner decision 2026-12-12).** A pull request runs a Mac job only when its change can
 behave differently on macOS; pushes to main, the nightly, release candidates and integration pull requests keep the full
 Mac set. The selection fails safe: unknown, new, removed, CI, build and dependency files run the Mac, and only clearly
@@ -38,12 +44,12 @@ platform-neutral changes skip (`[select] neutral` in `contexts.toml`, and Python
 names nothing platform-bound, `platform_neutral` in `scripts/contexts.py`). `CI OK` passes a job the selection skipped
 and fails on a selected job that failed, was cancelled or did not run. This is a chosen scope, not a relaxed gate.
 
-The existing path rules select macOS-specific, macOS Apple build and notifier jobs. On an ordinary PR macOS-specific
+The existing path rules select the macOS-specific tests, the Apple build and the notifier parts. On an ordinary PR macOS-specific
 also needs a path that can reach macOS behaviour (`contexts.toml` `[select] macos`), and the Apple build a path of the
 native apps or their CI files (`[select] apple_paths`). `CI OK` accepts an unselected job's skip and names a job no
 hosted runner acquired as abandoned, an infra failure. Hosted macOS session budgets and
 job caps follow the measured p95 in `tests/fixtures/ci/macos_sessions.toml` (`tests/unit/ci_macos_budget_test.py`).
-Narrow by matrix, never by a job-level `if` on a required job. The nightly requires the full matrix (`CI OK`
+Narrow the Linux lanes by matrix; a Mac job's `if` is the union of its parts, and each step tests its own part. The nightly requires the full matrix (`CI OK`
 checks it), and a red nightly or main macOS lane blocks the next release. PR matrices use `fail-fast: false`, and the
 template job starts with the Linux jobs instead of waiting for lint. The pre-push hook is capped at lint, types and
 related tests (no `-x`, every failure in one pass, target 120 s, never the whole unit suite).

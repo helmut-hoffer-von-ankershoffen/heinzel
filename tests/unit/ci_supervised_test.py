@@ -44,13 +44,11 @@ def test_supervised_stays_required_in_the_full_ci_matrix():
     e2e = jobs["e2e"]
     assert set(e2e["strategy"]["matrix"]) == {"os", "suite", "exclude"}  # exclude: the main lanes
     assert e2e["strategy"]["matrix"]["suite"] == ["cli", "supervised", "web-1", "web-2", "web-3", "web-4"]
-    assert e2e["strategy"]["matrix"]["os"] == (
-        "${{ fromJSON(github.event_name == 'pull_request' && needs.changes.outputs.full_matrix != 'true' "
-        '&& \'["ubuntu-24.04"]\' || \'["ubuntu-24.04","macos-latest"]\') }}'
-    )
+    assert e2e["strategy"]["matrix"]["os"] == ["ubuntu-24.04"]  # the Mac lanes run in the Mac jobs below
     assert e2e["if"] == (
         "needs.changes.outputs.full_ci == 'true' && "
-        "(needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true')"
+        "(needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true') "
+        "&& needs.changes.outputs.lane != 'macos'"
     )
     assert e2e["strategy"]["fail-fast"] is False
     assert e2e["timeout-minutes"] == "${{ contains(matrix.os, 'macos') && 18 || 15 }}"  # macOS: ci_macos_budget_test
@@ -60,6 +58,10 @@ def test_supervised_stays_required_in_the_full_ci_matrix():
     assert "if" not in run
     assert "continue-on-error" not in run
     assert "e2e" in jobs["ci-ok"]["needs"]
+    [mac] = [s for s in jobs["macos-apps"]["steps"] if s.get("run") == "make test-e2e SUITE=supervised"]
+    assert "env.MAC_E2E == 'true'" in mac["if"]
+    assert "continue-on-error" not in mac
+    assert "macos-apps" in jobs["ci-ok"]["needs"]
     gate = jobs["ci-ok"]["steps"][0]
     assert gate["env"]["RESULTS"] == "${{ join(needs.*.result, ' ') }}"
     assert '*) echo "A required job ended with: $result"; exit 1 ;;' in gate["run"]
