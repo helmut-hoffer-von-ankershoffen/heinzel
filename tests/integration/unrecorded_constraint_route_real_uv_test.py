@@ -1,7 +1,13 @@
-"""The way out the installer prints for a constraint hz has no record of, followed against real uv.
+"""The way out the installer prints for a constraint hz has no record of, per start state, against real uv.
 
-The tool is as a killed change leaves it: a dead owner's marker, no verified record, a pin nobody recorded. The tool
-folders, HOME and uv's cache are the test's own; the stand-in releases are local wheels, so nothing reaches an index.
+| start state           | printed route                                                       |
+| --------------------- | ------------------------------------------------------------------- |
+| verified, macOS/Linux | `hz system uninstall`, installer, plugin restore, services          |
+| wedged, macOS         | `hz ui uninstall`, `uv tool uninstall`, installer, restore, services |
+| wedged, Linux         | none: no removal advice                                             |
+
+Wedged is as a killed change leaves it: a dead owner's marker, no verified record. The tool folders, HOME and uv's
+cache are the test's own; the stand-in releases are local wheels, so nothing reaches an index.
 """
 
 import base64
@@ -13,13 +19,14 @@ import shutil
 import subprocess
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from heinzel import HeinzelError, Settings
 from heinzel.heads import _tool_install as tool
 from heinzel.heads import install
-from heinzel.kernel import Installation, Kernel, ProcessOutcome
+from heinzel.kernel import Installation, Kernel, ProcessOutcome, installation_mutation_pending
 from heinzel.modules.system.daemon import _installation_lifecycle
 from heinzel.modules.system.daemon._models import DaemonSettings
 from heinzel.modules.system.daemon._service import DaemonService
@@ -52,7 +59,9 @@ def app(folder: Path, version: str) -> Path:
     return path
 
 
-def test_the_printed_route_leads_from_a_wedged_tool_to_the_new_release(tmp_path, monkeypatch, original_python):  # noqa: F811 - the imported fixture
+@pytest.fixture
+def case(tmp_path, monkeypatch, original_python):  # noqa: F811 - the imported fixture
+    """A real uv tool of release 1.0.0 with a pin nobody recorded, and the standard installer of 2.0.0."""
     uv = shutil.which("uv")
     assert uv
     pythons = subprocess.run(
@@ -83,24 +92,6 @@ def test_the_printed_route_leads_from_a_wedged_tool_to_the_new_release(tmp_path,
     target = tool.ToolTarget((tmp_path / "tools").resolve(), (tmp_path / "bin").resolve())
     settings = Settings(data_dir=tmp_path / "data", state_dir=tmp_path / "state", log_dir=tmp_path / "logs")
     (settings.data_dir / "app-artifacts").mkdir(parents=True, mode=0o700)
-    marker = settings.state_dir / "daemon/mutation-pending.json"
-    marker.parent.mkdir(parents=True, mode=0o700)
-    dead = subprocess.Popen(["/usr/bin/true"])
-    dead.wait()
-    marker.write_text(json.dumps({"token": "a" * 64, "pid": dead.pid}, indent=2) + "\n")
-    marker.chmod(0o600)
-
-    wedged = Installation(None, prefix=target.prefix, uv=uv)  # type: ignore[arg-type]
-    assert not wedged.startup_state_matches()  # so `hz system uninstall` refuses this tool
-    with pytest.raises(HeinzelError, match="tool uninstall heinzel") as refused:
-        tool._validate_kept_constraints(
-            target, uv, wedged, [f"heinzel @ {new.as_uri()}"], tuple(wedged.tool_constraints())
-        )
-
-    (command,) = re.findall(r"`([^`]*tool uninstall heinzel)`", str(refused.value))
-    subprocess.run(["/bin/sh", "-c", command], check=True, capture_output=True, timeout=scaled(60))
-    assert not target.prefix.exists()
-    assert marker.exists()  # uv removes only the program
 
     def probe(arguments):
         output = {"managername": "Aqua\n", "manageruid": f"{os.getuid()}\n", "list": "PID Status Label\n"}
@@ -137,9 +128,74 @@ def test_the_printed_route_leads_from_a_wedged_tool_to_the_new_release(tmp_path,
     monkeypatch.setattr(install, "resolve_target", lambda _uv: target)
     monkeypatch.setattr(install, "boot", lambda _settings: Booted())
 
-    assert install._managed_install(profile, [artifact], [published], settings, set()) == 0
+    return SimpleNamespace(
+        uv=uv,
+        target=target,
+        settings=settings,
+        new=new,
+        install=lambda: install._managed_install(profile, [artifact], [published], settings, set()),
+    )
 
-    installed = Installation(None, prefix=target.prefix, uv=uv)  # type: ignore[arg-type]
-    assert installed.startup_state_matches()
-    assert installed.tool_constraints() == []
+
+def installation(case) -> Installation:
+    return Installation(None, prefix=case.target.prefix, uv=case.uv)  # type: ignore[arg-type]
+
+
+def test_the_wedged_route_on_macos_leads_to_the_new_release(case):
+    marker = case.settings.state_dir / "daemon/mutation-pending.json"
+    marker.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+    dead = subprocess.Popen(["/usr/bin/true"])
+    dead.wait(timeout=scaled(10))
+    marker.write_text(json.dumps({"token": "a" * 64, "pid": dead.pid}, indent=2) + "\n")
+    marker.chmod(0o600)
+    wedged = installation(case)
+    assert not wedged.startup_state_matches()  # so `hz system uninstall` refuses this tool
+    with pytest.raises(HeinzelError, match="tool uninstall heinzel") as refused:
+        tool._validate_kept_constraints(
+            case.target,
+            case.uv,
+            wedged,
+            [f"heinzel @ {case.new.as_uri()}"],
+            tuple(wedged.tool_constraints()),
+            "darwin",
+        )
+
+    (command,) = re.findall(r"`([^`]*tool uninstall heinzel)`", str(refused.value))
+    subprocess.run(["/bin/sh", "-c", command], check=True, capture_output=True, timeout=scaled(60))
+    assert not case.target.prefix.exists()
+    assert marker.exists()  # uv removes only the program
+
+    assert case.install() == 0
+
+    assert installation(case).startup_state_matches()
+    assert installation(case).tool_constraints() == []
     assert not marker.exists()
+
+
+def test_a_refused_verified_tool_stays_open_to_the_printed_route(case):
+    verified = installation(case)
+    verified.record_startup_state(expected=verified.startup_fingerprint())
+    for _ in range(2):  # a second run says the same, not that something needs recovery
+        with pytest.raises(HeinzelError, match="run `hz system uninstall`"):
+            case.install()
+    # What `hz system uninstall` requires; the command itself has its own e2e test.
+    assert installation(case).startup_state_matches()
+    assert not installation_mutation_pending(case.target.prefix, case.settings.state_dir)
+
+    subprocess.run([case.uv, "tool", "uninstall", "heinzel"], check=True, capture_output=True, timeout=scaled(60))
+    assert case.install() == 0
+    assert installation(case).tool_constraints() == []
+
+
+def test_a_wedged_linux_tool_gets_no_removal_advice(case):
+    wedged = installation(case)
+    with pytest.raises(HeinzelError, match="no safe way") as refused:
+        tool._validate_kept_constraints(
+            case.target,
+            case.uv,
+            wedged,
+            [f"heinzel @ {case.new.as_uri()}"],
+            tuple(wedged.tool_constraints()),
+            "linux",
+        )
+    assert "uninstall" not in str(refused.value)

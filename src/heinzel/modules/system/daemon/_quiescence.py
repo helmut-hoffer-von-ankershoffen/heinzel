@@ -507,10 +507,33 @@ class QuiescenceChecks:
                     self._replace_orphaned_mutation(binary, orphan)
                     (self.state_dir / CONSTRAINTS).unlink(missing_ok=True)
                     return
-                token = secrets.token_hex(32)
-                self._write_state("standard-install-pending.json", {"token": token})
-                yield None
-                self._finish_quiescent_install(binary, token)
+                with self._pending_install(binary):
+                    yield None
+
+    @contextmanager
+    def _pending_install(self, binary: Path) -> Generator[None]:
+        """Keep the standard-install marker over the install; a failed one that changed nothing leaves none."""
+        name = "standard-install-pending.json"
+        token = secrets.token_hex(32)
+        self._write_state(name, {"token": token})
+        before = self._installed_generation()
+        try:
+            yield
+        except BaseException:
+            unchanged = before is not None and self._installed_generation() == before
+            if unchanged and self._mutation_token_matches(token, name):
+                (self.state_dir / name).unlink()
+            raise
+        self._finish_quiescent_install(binary, token)
+
+    def _installed_generation(self) -> str | None:
+        """The tool's fingerprint; None when there is none to compare, such as before a first install."""
+        if self._quiescence_installation is None:
+            return None
+        try:
+            return self._quiescence_installation.startup_fingerprint()
+        except (OSError, HeinzelError):
+            return None
 
     def _finish_quiescent_install(self, binary: Path, token: str) -> None:
         installation = self._quiescence_installation
