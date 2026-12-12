@@ -77,6 +77,8 @@ def secure(response: Response, path: str) -> None:
         return
     if path.startswith(web.SOUND_ROUTE + "/"):
         response.headers[header] = web.SOUND_CSP  # an audio file opened on its own loads and runs nothing
+    if path.startswith(web.plugin_icons.ICON_ROUTE + "/"):
+        response.headers[header] = web.plugin_icons.ICON_CSP  # a plugin's icon opened on its own loads and runs nothing
     if path.startswith(web.LOGO_ROUTE + "/"):
         response.headers["Content-Security-Policy"] = web.LOGO_CSP  # an SVG opened on its own loads and runs nothing
     if path.startswith("/assets/"):

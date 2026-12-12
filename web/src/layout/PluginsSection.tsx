@@ -41,6 +41,7 @@ import {
 } from "@/api/queries";
 import { Loaded } from "@/components/common";
 import { PaneAction } from "@/components/PaneActions";
+import type { AppIcon } from "@/components/PluginIcon";
 import { PublicMediaLink } from "@/components/public-media-link";
 import { Button } from "@/components/ui/button";
 import { CodeInput } from "@/components/ui/code-input";
@@ -241,8 +242,11 @@ export function ModuleHeader({
   version,
   onOpen,
   provider,
+  mark: Mark,
 }: {
   title: string;
+  /** The plugin's own icon before the title. */
+  mark?: AppIcon;
   plugin: SchemaPluginInfo | undefined;
   version: string | undefined;
   onOpen: () => void;
@@ -251,6 +255,7 @@ export function ModuleHeader({
   return (
     <div className="mb-3">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        {Mark && <Mark aria-hidden className="size-5" />}
         <h3 className="text-ui font-medium">{title}</h3>
         {plugin && <KindBadges plugin={plugin} />}
         <p className="ml-auto flex items-center gap-2 text-ui-sm text-muted-foreground">
