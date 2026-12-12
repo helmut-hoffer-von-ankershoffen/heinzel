@@ -20,11 +20,10 @@ pytestmark = pytest.mark.unit
 
 
 @pytest.mark.parametrize(
-    ("retained_version", "newly_pinned", "abandoned"),
-    [(None, False, False), ("0.9", False, False), ("1.1", False, False), ("0.9", True, False), (None, False, True)],
+    ("retained_version", "newly_pinned"), [(None, False), ("0.9", False), ("1.1", False), ("0.9", True)]
 )
 def test_standard_managed_scope_binds_target_before_resolve_and_checkpoints_under_guard(
-    tmp_path, monkeypatch, retained_version, newly_pinned, abandoned
+    tmp_path, monkeypatch, retained_version, newly_pinned
 ):
     target = tool.ToolTarget(tmp_path / "tools", tmp_path / "bin")
     target.store.mkdir()
@@ -43,7 +42,7 @@ def test_standard_managed_scope_binds_target_before_resolve_and_checkpoints_unde
         def quiescent(self, binary):
             assert binary == target.binary
             events.append("enter")
-            yield abandoned
+            yield
             assert (settings.data_dir / "standard-app.json").exists() is (not deferred)
             events.append("commit")
 
@@ -69,7 +68,6 @@ def test_standard_managed_scope_binds_target_before_resolve_and_checkpoints_unde
         assert wheels == {"heinzel": wheel}
         assert preserved == []
         assert command[3] == "heinzel"
-        assert released == ([settings.data_dir / "app-artifacts"] if abandoned else [])
         events.append("run")
         return "b" * 64
 
@@ -78,9 +76,6 @@ def test_standard_managed_scope_binds_target_before_resolve_and_checkpoints_unde
         assert expected == "b" * 64
         assert events == ["bind", "resolve", "enter", "run"]
         events.append("record")
-
-    released = []
-    monkeypatch.setattr(tool._TargetInstallation, "release_leftover_guards", lambda _self, path: released.append(path))
 
     def conflicts(_profile, _installation, _requirements):
         assert events[-1] == "enter"

@@ -146,6 +146,27 @@ def constraint_policy(data: dict[str, Any]) -> ToolConstraintPolicy:
     )
 
 
+def released_view(data: dict[str, Any], left: Mapping[str, object]) -> dict[str, Any]:
+    """The receipt without what an abandoned change recorded adding (`constraints`, `options`).
+
+    Only exact matches go: a constraint entry recorded before uv ran, and resolver options equal to the recorded ones.
+    """
+    tool = data.get("tool")
+    if not left or not isinstance(tool, dict):
+        return data
+    table = dict(cast("dict[str, Any]", tool))
+    entries, recorded = table.get("constraints"), left.get("constraints")
+    if isinstance(entries, list) and isinstance(recorded, list):
+        table["constraints"] = [
+            entry
+            for entry in cast("list[object]", entries)
+            if json.dumps(entry, sort_keys=True, separators=(",", ":")) not in cast("list[object]", recorded)
+        ]
+    if left.get("options") and table.get("options") == left.get("options"):
+        del table["options"]
+    return data | {"tool": table}
+
+
 def transient_entry(added: str) -> str:
     """The receipt entry one exact-version or hash-bound local wheel guard becomes.
 
@@ -282,45 +303,6 @@ def remove_transient_constraint(raw: bytes, original: ToolConstraintPolicy, adde
 
 RECEIPT_ERROR = "The uv receipt's requirements couldn't be put back as they were; inspect the receipt."
 RETAG_ERROR = "The installed core isn't the commit the release tag named; inspect the uv receipt."
-
-
-def _is_guard(entry: Mapping[str, str], held: Mapping[Any, str], artifacts: Path) -> bool:
-    if set(entry) == {"name", "specifier"}:
-        return held.get(canonicalize_name(entry["name"])) == entry["specifier"]
-    return set(entry) == {"name", "path"} and Path(entry["path"]).is_relative_to(artifacts)
-
-
-def without_leftover_guards(raw: bytes, versions: Mapping[str, str], artifacts: Path) -> bytes:
-    """The receipt `raw` without the guards a plugin change leaves when it is killed before removing them.
-
-    A guard pins a distribution of `versions` to exactly that installed version, or a wheel to a file under
-    `artifacts`. Every other constraint stays.
-
-    Raises:
-        HeinzelError: If the receipt cannot be read or rewritten safely.
-    """
-    try:
-        data = tomllib.loads(raw.decode("utf-8"))
-        document = tomlkit.parse(raw.decode("utf-8"))
-        entries = cast("list[dict[str, str]]", data["tool"].get("constraints", []))
-        held = {canonicalize_name(name): f"=={version}" for name, version in versions.items()}
-        guards = [index for index, entry in enumerate(entries) if _is_guard(entry, held, artifacts)]
-        if not guards:
-            return raw
-        table = cast("MutableMapping[str, Any]", document["tool"])
-        for current in (table, data["tool"]):
-            for index in reversed(guards):
-                del current["constraints"][index]
-            if not current["constraints"]:
-                del current["constraints"]
-        replacement = tomlkit.dumps(document).encode("utf-8")
-        if tomllib.loads(replacement.decode("utf-8")) != data:
-            msg = f"{CONSTRAINT_ERROR} (constraint removal serialization mismatch)"
-            raise HeinzelError(msg)
-    except (KeyError, TypeError, ValueError, UnicodeError, AttributeError) as exc:
-        msg = f"{CONSTRAINT_ERROR} (unreadable receipt constraints)"
-        raise HeinzelError(msg) from exc
-    return replacement
 
 
 def requirements_from(raw: bytes, original: bytes, names: Sequence[str]) -> bytes:

@@ -13,7 +13,7 @@ import sys
 import tempfile
 import tomllib
 from collections.abc import Callable, Generator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -98,6 +98,25 @@ def read_tool_receipt_bytes(prefix: Path) -> bytes:
     return data
 
 
+def _constraint_arguments(path: Path, constraints: list[str]) -> list[str]:
+    """Write `constraints` to a private file at `path`; uv's argument for it, nothing without any.
+
+    Raises:
+        HeinzelError: If they are too large.
+        OSError: If the file cannot be written.
+    """
+    if not constraints:
+        return []
+    contents = ("\n".join(constraints) + "\n").encode("utf-8")
+    if len(contents) > 1024 * 1024:
+        msg = "The receipt constraints are too large to preserve safely; inspect and update manually."
+        raise HeinzelError(msg)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "wb") as stream:
+        stream.write(contents)
+    return ["--constraints", str(path)]
+
+
 class ToolCommands:
     """The uv tool commands of an `Installation`, which supplies the state and checks declared here."""
 
@@ -120,6 +139,7 @@ class ToolCommands:
 
         def requirements(self) -> list[str] | None: ...
 
+        def releasing(self, left: Mapping[str, object] | None) -> AbstractContextManager[None]: ...
         def tool_constraints(self) -> list[str]: ...
 
         def validate_install_constraints(self, requirements: list[str], constraints: tuple[str, ...]) -> None: ...
@@ -372,19 +392,15 @@ class ToolCommands:
                 msg = "Cannot combine supplied constraints with the existing receipt policy; update manually."
                 raise HeinzelError(msg)
             restore = self.tool_install_command(requirements[0], requirements[1:], original=True)
+            # A recovery puts the previous tool back with the whole policy, also what this attempt releases.
+            with self.releasing(None):
+                previous = [*self.tool_constraints(), *(str(Requirement(item)) for item in additional_constraints)]
             with tempfile.TemporaryDirectory(prefix="heinzel-tool-constraints-") as directory:
-                args: list[str] = []
-                if constraints:
-                    contents = ("\n".join(constraints) + "\n").encode("utf-8")
-                    if len(contents) > 1024 * 1024:
-                        msg = "The receipt constraints are too large to preserve safely; inspect and update manually."
-                        raise HeinzelError(msg)
-                    path = Path(directory) / "constraints.txt"
-                    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-                    with os.fdopen(fd, "wb") as stream:
-                        stream.write(contents)
-                    args = ["--constraints", str(path)]
-                self._run_tool_with_policy(command + args, restore, args, (failure, activity), environment)
+                args = _constraint_arguments(Path(directory) / "constraints.txt", constraints)
+                kept = args
+                if previous != constraints:
+                    kept = _constraint_arguments(Path(directory) / "previous.txt", previous)
+                self._run_tool_with_policy(command + args, restore, kept, (failure, activity), environment)
 
     def _run_tool_with_policy(
         self,

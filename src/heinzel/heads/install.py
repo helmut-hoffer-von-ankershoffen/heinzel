@@ -395,12 +395,6 @@ def report_retained_plugins(version: str, names: list[str]) -> None:
     )
 
 
-def _release_guards(installation: Installation, artifacts: Path, *, abandoned: bool) -> None:
-    """A killed plugin change never removed its guards, and they would refuse the install that replaces it."""
-    if abandoned:
-        installation.release_leftover_guards(artifacts)
-
-
 def _managed_install(  # noqa: PLR0913 - the downgrade guard is explicit for retained-app upgrades
     profile: AppProfile,
     selected: list[Artifact],
@@ -429,8 +423,7 @@ def _managed_install(  # noqa: PLR0913 - the downgrade guard is explicit for ret
         msg = "The daemon lifecycle boundary is unavailable; the application was not installed."
         raise HeinzelError(msg)
     lifecycle = kernel.resolve(DaemonInstallationLifecycle)
-    with lifecycle.quiescent(target.binary) as abandoned:
-        _release_guards(installation, settings.data_dir / "app-artifacts", abandoned=abandoned)
+    with lifecycle.quiescent(target.binary) as abandoned, installation.releasing(abandoned):
         if only_if_newer:
             if not installation.startup_state_matches():
                 msg = "The retained app changed before updating. Inspect the installation and retry."

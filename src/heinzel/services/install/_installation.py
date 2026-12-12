@@ -14,7 +14,8 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Generator, Mapping, Sequence
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import field as _field
 from pathlib import Path
@@ -70,10 +71,10 @@ _UNPIN_ERROR = _receipt_pins.UNPIN_ERROR
 _constraint_mismatch = _receipt_pins.constraint_mismatch
 _constraint_policy = _receipt_pins.constraint_policy
 _constraints_from_receipt = _receipt_pins.constraints_from_receipt
-_without_leftover_guards = _receipt_pins.without_leftover_guards
 _core_by_tag = _receipt_pins.core_by_tag
 _core_requirement = _receipt_pins.core_requirement
 _is_release_tag = _receipt_pins.is_release_tag
+_released_view = _receipt_pins.released_view
 _remove_transient_constraint = _receipt_pins.remove_transient_constraint
 _requirements_from = _receipt_pins.requirements_from
 _transient_entry = _receipt_pins.transient_entry
@@ -150,6 +151,9 @@ class Installation(_tool_commands.ToolCommands):
         ] = ContextVar("installation_tool_scope", default=None)
         self._target_python: ContextVar[tuple[str, str, tuple[int, ...]] | None] = ContextVar(
             "installation_target_python", default=None
+        )
+        self._released: ContextVar[Mapping[str, object] | None] = ContextVar(
+            "installation_released_constraints", default=None
         )
 
     @property
@@ -399,33 +403,29 @@ class Installation(_tool_commands.ToolCommands):
 
         return _installation_continuity.replace_receipt(self.prefix, self._continuity_authority, expected, transform)
 
-    def release_leftover_guards(self, artifacts: Path) -> None:
-        """Remove the version and wheel guards a killed plugin change left in the receipt (`without_leftover_guards`).
+    @staticmethod
+    def added_constraint_entries(original: ToolConstraintPolicy, added: Sequence[str]) -> tuple[str, ...]:
+        """The receipt entries the guards `added` will become, without those the receipt already had.
 
-        Call it only with proof that the change which wrote them ended: its dead owner's mutation marker.
+        A change records them before uv runs, so a later install can release exactly them if it is killed.
 
         Raises:
-            HeinzelError: If the receipt, metadata or installation generation cannot be verified.
-            OSError: If the private receipt replacement cannot be synchronized.
+            HeinzelError: If a guard is not a supported exact-version or wheel requirement.
         """
-        expected = self.startup_fingerprint()
-        # A plugin change holds the core and every requirement the receipt names bare.
-        bare = [
-            item.name
-            for item in map(Requirement, self.requirements() or ())
-            if item.name == "heinzel" or not (item.url or item.specifier)
-        ]
-        versions = self.installed_versions(bare)
+        return tuple(entry for entry in map(_receipt_pins.transient_entry, added) if entry not in original.entries)
 
-        def transform() -> bytes:
-            try:
-                receipt = _read_tool_receipt_bytes(self.prefix)
-            except ValueError as exc:
-                msg = f"{_CONSTRAINT_ERROR} (cannot read the receipt)"
-                raise HeinzelError(msg) from exc
-            return _without_leftover_guards(receipt, versions, artifacts)
+    @contextmanager
+    def releasing(self, left: Mapping[str, object] | None) -> Generator[None]:
+        """Install without what an abandoned change recorded adding; the receipt changes only when uv succeeds.
 
-        _installation_continuity.replace_receipt(self.prefix, self._continuity_authority, expected, transform)
+        Yields:
+            While `tool_constraints` leaves those entries out.
+        """
+        token = self._released.set(left)
+        try:
+            yield
+        finally:
+            self._released.reset(token)
 
     def installed_versions(self, names: Sequence[str]) -> dict[str, str]:
         """The installed version of each named distribution, read without starting its interpreter.
@@ -664,7 +664,7 @@ class Installation(_tool_commands.ToolCommands):
         """
         try:
             data = _read_tool_receipt(self.prefix.resolve(strict=True))
-            result = _constraints_from_receipt(data)
+            result = _constraints_from_receipt(_released_view(data, self._released.get() or {}))
         except (OSError, ValueError, KeyError, TypeError, tomllib.TOMLDecodeError) as exc:
             msg = (
                 "The tool's existing constraints cannot be safely preserved; the update was not started. "

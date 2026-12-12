@@ -495,6 +495,16 @@ def test_a_dead_owners_marker_beside_a_rebuilt_tool_is_retired_by_the_standard_i
     assert not service.restart().restarted  # no daemon installed; the point is that it no longer refuses
 
 
+def test_the_standard_install_learns_what_the_dead_change_added(service, tmp_path):
+    tool = _rebuilt_outside_hz(service)
+    record = service.state_dir / "mutation-constraints.json"
+    record.write_text(json.dumps({"token": TOKEN, "constraints": ["entry"], "options": {}}))
+    with service.quiescence_guard(tmp_path / "bin") as left:
+        assert left == {"constraints": ["entry"], "options": {}}
+        _reinstall(tool)
+    assert not record.exists()
+
+
 def test_the_reinstall_retires_a_handover_request_of_the_replaced_tool(service, tmp_path):
     tool = _rebuilt_outside_hz(service)
     service._write_state("handover-request.json", {"request_id": "d" * 64})

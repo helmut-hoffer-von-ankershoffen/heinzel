@@ -2204,6 +2204,7 @@ class PluginService(_refresh_service.RefreshesPlugins, _restore.RecordedSet):
         if self._installation.startup_fingerprint() != mutation.initial:
             msg = "The plugin installation changed before mutation; inspect and retry."
             raise HeinzelError(msg)
+        mutation.scope.record_added(self._installation.added_constraint_entries(policy, transient), {})
         run_uv(self._installation, self.probe, command, failure, activity, environment, transient)
         generation = self._installation.startup_fingerprint()
         self._installation.verify_installed_requirements(

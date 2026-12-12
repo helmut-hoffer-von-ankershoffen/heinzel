@@ -98,6 +98,7 @@ def service_for(make_kernel, prefix, runner=None, kernel=None, settings=None):
         scope = types.SimpleNamespace(
             checkpoint_matched=checkpoint(),
             capture=object,
+            record_added=lambda *_: None,
             verified_complete=lambda _generation: None,
             request=lambda _plan: None,
             abort_unchanged=lambda: None,
@@ -2039,7 +2040,9 @@ def test_replacing_a_plugin_cannot_inherit_its_previously_checkpointed_wheel_sou
         service._installation, "preserved_tool_wheel_constraints", lambda values: captured.append(values) or ()
     )
     command = service.add_command("heinzel-old==1.0.0")
-    mutation = _service._PackageMutation(types.SimpleNamespace(), service._installation.startup_fingerprint())
+    mutation = _service._PackageMutation(
+        types.SimpleNamespace(record_added=lambda *_: None), service._installation.startup_fingerprint()
+    )
     service._run_package_change(
         command, "Fixture change failed", "Fixture mutation", context=(mutation, ()), adding="heinzel-old==1.0.0"
     )

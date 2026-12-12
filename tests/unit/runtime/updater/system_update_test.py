@@ -990,6 +990,9 @@ class FakeMutationLifecycle:
         self.events.append("capture")
         return DaemonHandoverPlan(self.active, "darwin", "unit" if self.active else None)
 
+    def record_added(self, constraints, options):
+        self.added = (constraints, options)
+
     def verified_complete(self, expected):
         assert expected == "a" * 64
         self.events.append("verified")

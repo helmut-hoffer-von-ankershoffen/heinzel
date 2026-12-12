@@ -5,7 +5,7 @@ as its `__module__`, a setting made at either path (a test's `monkeypatch`) is s
 beneath a process that held the published module serves that resident namespace.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
@@ -87,6 +87,10 @@ class DaemonMutationScope(Protocol):
         """Capture the pre-change daemon state once."""
         ...
 
+    def record_added(self, constraints: tuple[str, ...], options: Mapping[str, object]) -> None:
+        """Note, before uv runs, the receipt constraints and resolver options this change adds for that time."""
+        ...
+
     def verified_complete(self, expected: str) -> None:
         """Validate the caller's independently checked generation and durable checkpoint."""
         ...
@@ -123,7 +127,7 @@ class DaemonInstallationLifecycle:
     observation: Callable[[str], DaemonHandoverObservation | None]
     assess: Callable[[str, str, str, tuple[tuple[str, str, str], ...]], DaemonHandoverAssessment]
     admission: Callable[[], AbstractContextManager[None]]
-    quiescent: Callable[[Path], AbstractContextManager[bool]]
+    quiescent: Callable[[Path], AbstractContextManager[Mapping[str, object] | None]]
     recover_quiescent: Callable[[Path], None]
     mutation: Callable[[Callable[[], bool], Callable[[], str]], AbstractContextManager[DaemonMutationScope]]
     busy: Callable[[], bool]
