@@ -2427,11 +2427,11 @@ struct ConnectionView: View {
         }, machineWorkspaces: {
             guard self.endpoint == endpoint, confirmedOrigin == endpoint.origin, loadRevision == revision else { return [] }
             #if os(macOS)
-            let name = Self.machineName ?? "This Mac", localSession = service.localSession
+            let identity = thisMac, name = Self.machineName ?? "This Mac", localSession = service.localSession
             #else
-            let name: String? = nil, localSession: Endpoint? = nil
+            let identity = ThisMacIdentity(), name: String? = nil, localSession: Endpoint? = nil
             #endif
-            return MachineGallery.workspaces(shown: endpoint, recent: recentWorkspaces, thisMac: thisMac,
+            return MachineGallery.workspaces(shown: endpoint, recent: recentWorkspaces, thisMac: identity,
                                              thisMacName: name, localSession: localSession)
         }, isEnrollmentViewCurrent: {
             #if os(iOS)
