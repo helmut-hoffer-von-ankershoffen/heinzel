@@ -1,5 +1,7 @@
 """One lock-held daemon mutation and the held plan of an owned daemon's removal."""
 
+__lazy_modules__ = ["heinzel.modules.system.daemon._runtime"]
+
 import hmac
 import json
 import re

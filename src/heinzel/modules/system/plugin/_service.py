@@ -2190,7 +2190,6 @@ class PluginService(_refresh_service.RefreshesPlugins, _restore.RecordedSet):
             return generation if managed else None
         policy = self._installation.capture_tool_constraint_policy()
         version = self._installation.installed_core_version()
-        guard = f"heinzel=={version}"
         python = command.index("--python")
         selected = [
             command[python + 2],
@@ -2198,7 +2197,7 @@ class PluginService(_refresh_service.RefreshesPlugins, _restore.RecordedSet):
         ]
         changing = (distributions_in_spec(adding) if adding else set(forbidden)) | alongside
         sources = self._installation.unchanged_wheel_sources(selected, changing)
-        transient = (guard, *holds, *sources)
+        transient = (f"heinzel=={version}", *holds, *sources)
         constraints = (*self._installation.tool_constraints(), *transient)
         self._installation.validate_install_constraints(selected, constraints)
         if self._installation.startup_fingerprint() != mutation.initial:
