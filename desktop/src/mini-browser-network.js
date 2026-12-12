@@ -1,5 +1,5 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { Resolver } from "node:dns/promises";
+import { lookup as systemLookup } from "node:dns/promises";
 import { createServer } from "node:http";
 import { BlockList, connect, isIP } from "node:net";
 import { networkInterfaces } from "node:os";
@@ -45,24 +45,26 @@ export function selectPublicAddress(addresses) {
   return unique[0];
 }
 
-/** DNS and socket connection belong to the broker, never to Chromium's destination resolver. */
-async function resolvePublic(host) {
-  const resolver = new Resolver({ timeout: 2000, tries: 1 });
-  const timer = setTimeout(() => resolver.cancel(), 3000);
-  try {
-    const answers = await Promise.all([resolver.resolve4(host), resolver.resolve6(host)].map(async (query) => {
-      try { return await query; }
-      catch (error) {
-        if (error.code === "ENODATA" || error.code === "ENOTFOUND") return [];
-        throw error;
-      }
-    }));
-    return selectPublicAddress(answers.flat());
-  } finally { clearTimeout(timer); }
+/** The system resolver may take longer than a bare DNS server (search domains, VPN, split DNS); past this the lookup fails. */
+export const LOOKUP_TIMEOUT_MS = 10000;
+
+/**
+ * DNS and socket connection belong to the broker, never to Chromium's destination resolver. The name is resolved the way
+ * every other program on the machine resolves it (getaddrinfo: /etc/hosts, search domains, split and scoped DNS, VPN
+ * resolvers). What it answers is only a candidate: every returned address must pass `publicAddress`, so a name that
+ * the system maps to a local or private address (hosts file, VPN, rebinding) is refused, not connected.
+ */
+export async function resolvePublic(host, lookup = systemLookup, timeoutMs = LOOKUP_TIMEOUT_MS) {
+  let timer;
+  const answers = await Promise.race([
+    lookup(host, { all: true, verbatim: true }),
+    new Promise((_resolve, reject) => { timer = setTimeout(() => reject(new Error("Browser destination lookup timed out.")), timeoutMs); }),
+  ]).finally(() => clearTimeout(timer));
+  return selectPublicAddress((Array.isArray(answers) ? answers : []).map((answer) => answer?.address));
 }
 
 /** Guest-only CONNECT broker. It never sees TLS plaintext or any product credentials. */
-export async function createGuestNetwork() {
+export async function createGuestNetwork({ lookup = systemLookup } = {}) {
   const username = "guest", password = randomBytes(32).toString("hex");
   const credentials = Buffer.from(`${username}:${password}`).toString("base64");
   const authorization = Buffer.from(`Basic ${credentials}`);
@@ -90,7 +92,7 @@ export async function createGuestNetwork() {
       const host = connectHost(request.url);
       if (head.length > 16384 || request.headers["transfer-encoding"] || request.headers["content-length"])
         throw new Error("Unsupported browser request.");
-      const address = await resolvePublic(host);
+      const address = await resolvePublic(host, lookup);
       if (closed || client.destroyed) return;
       // Numeric host plus explicit family prevents a second name lookup or DNS-rebinding race.
       upstream = connect({ host: address, port: 443, family: isIP(address) });
