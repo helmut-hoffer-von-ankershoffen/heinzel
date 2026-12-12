@@ -90,6 +90,27 @@ def test_publish_ships_the_notarized_electron_archive():
     assert not any("desktop-macos-arm64" in name and "developer-id" not in name for name in names)
 
 
+def test_publish_attests_once_more_after_a_transparency_log_error_and_never_without_an_attestation():
+    """0.9.83: Sigstore's tlog answered 500 and the release waited 20 minutes for a manual rerun."""
+    steps = yaml.safe_load((WORKFLOWS / "publish.yml").read_text(encoding="utf-8"))["jobs"]["publish"]["steps"]
+    attests = [step for step in steps if str(step.get("uses", "")).startswith("actions/attest-build-provenance@")]
+    assert [step.get("id") for step in attests] == ["attest-first", "attest"]
+    first, second = attests
+    assert first["continue-on-error"] is True
+    assert "if" not in first
+    assert second["if"] == "steps.attest-first.outcome == 'failure'"
+    assert "continue-on-error" not in second  # the last attempt fails the job: no release without an attestation
+    assert first["uses"] == second["uses"]
+    assert first["with"] == second["with"] == {"subject-path": "dist/*"}
+    [release] = [step for step in steps if step.get("name") == "Create the GitHub release"]
+    assert steps.index(second) < steps.index(release)
+    assert "if" not in release
+    assert release["env"]["BUNDLE"] == (
+        "${{ steps.attest-first.outputs.bundle-path || steps.attest.outputs.bundle-path }}"
+    )
+    assert 'cp "$BUNDLE" "dist/provenance.sigstore.json"' in release["run"]  # an empty bundle path fails the step
+
+
 def test_every_stage_of_the_table_is_posted_by_some_job():
     """Consult 2, 3.3: the ledger covers the tail; release/tail is finished, never left pending."""
     import sys
