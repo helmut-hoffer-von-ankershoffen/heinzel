@@ -4,7 +4,7 @@ import { applyChromeIdentity, BRANDS_PRELOAD, chromeBrandsArgument } from "./chr
 import { randomBytes } from "node:crypto";
 import { createGuestNetwork } from "./mini-browser-network.js";
 import { builtInBrowserLink, classifyUiLink, createUserActivation, grantOnNativeInput } from "./ui-navigation.js";
-import { browserBounds, browserOwner, browserUrl, hasExactKeys, nativeSurfaceDiagnostics } from "./mini-browser-policy.js";
+import { browserBounds, browserOwner, browserUrl, hasExactKeys, nativeSurfaceDiagnostics, pdfViewerFrame, requestUrl } from "./mini-browser-policy.js";
 
 /** The one persistent partition for websites: never the product's session, so no hz cookie or token is in it. */
 export const BROWSER_PARTITION = "persist:hz-browser";
@@ -342,7 +342,7 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
     partition.on("select-serial-port", chooser("serial", ([portList, contents]) => ({ list: portList, contents }), ""));
     partition.on("will-download", (event) => event.preventDefault());
     partition.webRequest.onBeforeRequest((details, callback) => {
-      try { browserUrl(details.url, connection()?.origin); callback({ cancel: false }); }
+      try { requestUrl(details.url, connection()?.origin); callback({ cancel: false }); }
       catch { callback({ cancel: true }); }
     });
     return partition;
@@ -573,6 +573,8 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
         return { action: "deny" };
       });
       const guard = (event) => {
+        // The PDF viewer is a frame of Chromium's built-in extension, never a page of its own.
+        if (event.isMainFrame === false && pdfViewerFrame(event.url)) return;
         try { browserUrl(event.url, connection()?.origin); }
         catch { event.preventDefault(); guest.status = "unsupported"; }
       };

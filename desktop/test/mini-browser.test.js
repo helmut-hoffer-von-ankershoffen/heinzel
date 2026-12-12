@@ -489,6 +489,26 @@ test("every redirect hop and request to a non-public target is refused, a public
   assert.equal(prevented, false);
   await assert.rejects(f.invoke({ action: "navigate", url: "https://mini.tail1234.ts.net/" }));
 });
+test("the PDF viewer's frame passes, as a frame only; a long request and a wss: socket pass", async () => {
+  const f = fixture(); await f.invoke({ action: "navigate", url: "https://example.com/doc.pdf#page=3" });
+  const session = f.sessions[0], contents = f.views[0].webContents;
+  const frame = "chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/index.html?https%3A%2F%2Fexample.com%2Fdoc.pdf";
+  for (const event of ["will-navigate", "will-frame-navigate"]) {
+    let prevented = false;
+    contents.emit(event, { url: frame, isMainFrame: false, preventDefault: () => { prevented = true; } });
+    assert.equal(prevented, false, `${event}: the viewer frame`);
+    prevented = false;
+    contents.emit(event, { url: frame, isMainFrame: true, preventDefault: () => { prevented = true; } });
+    assert.equal(prevented, true, `${event}: the viewer as a page of its own`);
+    prevented = false;
+    contents.emit(event, { url: "chrome-extension://abcdefghijklmnopabcdefghijklmnop/index.html", isMainFrame: false, preventDefault: () => { prevented = true; } });
+    assert.equal(prevented, true, `${event}: another extension`);
+  }
+  for (const url of [frame, "wss://realtime.example.com/socket", `https://cdn.example.com/p?${"a=1&".repeat(2000)}`])
+    session.before({ url }, (result) => assert.equal(result.cancel, false, url.slice(0, 50)));
+  for (const url of ["ws://realtime.example.com/socket", "wss://127.0.0.1/socket"])
+    session.before({ url }, (result) => assert.equal(result.cancel, true, url));
+});
 test("surface layout is bounded, hidden on request, destroyed on product navigation, partition kept", async () => {
   const f = fixture(); await f.invoke({ action: "navigate", url: "https://example.com" });
   await assert.rejects(f.invoke({ action: "layout", bounds: { x: -1, y: 0, width: 100, height: 100 } }));
