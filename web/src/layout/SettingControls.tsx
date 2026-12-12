@@ -120,7 +120,10 @@ function SettingRowEditor({
   const live = schema?.["x-live"] === true;
   const commit = (next: unknown) => {
     if (live) {
-      save.mutate({ key, value: next === null ? null : key === TEAM_SHORT_NAME_KEY ? toToml(next) : asConfig(next) });
+      save.mutate({
+        key,
+        value: next === null ? null : key === TEAM_SHORT_NAME_KEY ? toToml(next) : asConfig(next),
+      });
       return;
     }
     pendingSettings.stage(

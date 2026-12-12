@@ -116,12 +116,19 @@ class TeamService:
         self._editor = editor
         self._run = run or Runner()
         self._today = today or date.today
+        self._config: Config | None = None
 
     @classmethod
     def for_user(cls, settings: TeamSettings, editor: ConfigEditor) -> "TeamService":
         """The service with user-scope kernel settings: a project's `hz.toml` can't move the checkouts."""
         config = Config.load(Path.home())  # as the daemon does: user scope, never the project's
-        return cls(settings, config.settings(Settings, KERNEL_SECTION).data_dir, editor)
+        service = cls(settings, config.settings(Settings, KERNEL_SECTION).data_dir, editor)
+        service._config = config
+        return service
+
+    def _names(self) -> TeamSettings:
+        """The team's names as the files say now: they change without a restart."""
+        return self._settings if self._config is None else self._config.reread().settings(TeamSettings, MODULE)
 
     @property
     def checkout(self) -> Path | None:
@@ -555,7 +562,8 @@ class TeamService:
         """Your team as configured, and what its repository says; problems are listed, never raised."""
         checkout = self.checkout
         exists = bool(checkout and checkout.is_dir())
-        short = self._settings.short_name or suggest_team_short_name(self._settings.name or "") or None
+        names = self._names()
+        short = names.short_name or suggest_team_short_name(names.name or "") or None
         show = TeamShow(
             repository=self._settings.repository, checkout=checkout, exists=exists, short_name_effective=short
         )

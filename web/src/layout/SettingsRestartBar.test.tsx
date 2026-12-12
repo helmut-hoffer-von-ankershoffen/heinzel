@@ -71,7 +71,7 @@ function show(section = "notifications", onClose = vi.fn()) {
   return { ...rendered, onClose, show: (page: string) => rendered.rerender(view(page)) };
 }
 
-const bar = () => screen.getByRole("region", { name: /needs? a restart$/ });
+const bar = () => screen.getByRole("region", { name: /Restart to finish\.$/ });
 
 describe("Settings that need a restart", () => {
   it("collects several changes in one bar and applies them with one write and one restart", async () => {
@@ -84,19 +84,17 @@ describe("Settings that need a restart", () => {
     expect(screen.getByRole("switch", { name: "Drafts" })).toHaveAttribute("aria-checked", "false");
     expect(screen.getByRole("switch", { name: "Failed runs" })).toHaveAttribute("aria-checked", "false");
     expect(screen.getAllByText("Applies after restart")).toHaveLength(2);
-    expect(within(bar()).getByText("2 changes need a restart")).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "Restart and apply" })).toHaveLength(1);
+    expect(within(bar()).getByText("Drafts and Failed runs changed. Restart to finish.")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Restart now" })).toHaveLength(1);
     const live = document.querySelector("[data-settings-restart-live]");
     expect(live).toHaveAttribute("aria-live", "polite");
-    expect(live?.textContent).toBe("2 changes need a restart");
+    expect(live?.textContent).toBe("Drafts and Failed runs changed. Restart to finish.");
     expect(api.calls("/api/system/config/set-many")).toHaveLength(0);
 
-    await user.click(within(bar()).getByRole("button", { name: "Restart and apply" }));
-    const confirm = within(bar()).getByRole("alertdialog");
-    expect(within(confirm).getByText("Drafts")).toBeInTheDocument();
-    expect(within(confirm).getByText("Failed runs")).toBeInTheDocument();
-    await user.click(within(confirm).getByRole("button", { name: "Restart and apply hz ui" }));
-    await waitFor(() => expect(screen.queryByRole("region", { name: /needs? a restart$/ })).not.toBeInTheDocument());
+    // One click, no second box.
+    await user.click(within(bar()).getByRole("button", { name: "Restart now" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("region", { name: /Restart to finish\.$/ })).not.toBeInTheDocument());
     const writes = api.calls("/api/system/config/set-many");
     expect(writes).toHaveLength(1);
     expect(new URL(writes[0]?.url ?? "http://x").searchParams.getAll("assign")).toEqual([
@@ -105,7 +103,7 @@ describe("Settings that need a restart", () => {
     ]);
     expect(api.calls("/api/system/config/set")).toHaveLength(0);
     expect(api.restarts()).toBe(1);
-    expect(live?.textContent).toBe("Restarted. Your changes are in effect.");
+    expect(live?.textContent).toBe("Done. Your changes are in effect.");
   });
 
   it("applies a live setting at once and leaves it out of the bar", async () => {
@@ -114,32 +112,28 @@ describe("Settings that need a restart", () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole("switch", { name: "Questions in chat" }));
     await waitFor(() => expect(api.calls("/api/system/config/set")).toHaveLength(1));
-    expect(screen.queryByRole("region", { name: /needs? a restart$/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /Restart to finish\.$/ })).not.toBeInTheDocument();
   });
 
-  it("keeps changes across settings pages, reviews them, undoes one and discards the rest", async () => {
+  it("keeps changes across settings pages, names them in one sentence and discards them", async () => {
     const api = serve();
     const view = show();
     const user = userEvent.setup();
     await user.click(await screen.findByRole("switch", { name: "Drafts" }));
     view.show("files");
     await user.selectOptions(await screen.findByRole("combobox", { name: "Log level" }), "DEBUG");
-    expect(within(bar()).getByText("2 changes need a restart")).toBeInTheDocument();
+    expect(within(bar()).getByText("Drafts and Log level changed. Restart to finish.")).toBeInTheDocument();
     view.show("notifications");
     expect(await screen.findByRole("switch", { name: "Drafts" })).toHaveAttribute("aria-checked", "false");
-
-    const review = within(bar()).getByRole("button", { name: "Review" });
-    await user.click(review);
-    expect(review).toHaveAttribute("aria-expanded", "true");
-    const list = within(bar()).getByRole("list", { name: "Changes that need a restart" });
-    expect(within(list).getByText("Drafts")).toBeInTheDocument();
-    expect(within(list).getByText(": DEBUG")).toBeInTheDocument();
+    expect(
+      within(bar())
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["Discard", "Restart now"]);
     await expectAccessible(bar());
-    await user.click(within(list).getByRole("button", { name: "Undo Log level" }));
-    expect(within(bar()).getByText("1 change needs a restart")).toBeInTheDocument();
 
     await user.click(within(bar()).getByRole("button", { name: "Discard" }));
-    expect(screen.queryByRole("region", { name: /needs? a restart$/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /Restart to finish\.$/ })).not.toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "Drafts" })).toHaveAttribute("aria-checked", "true");
     expect(screen.queryByText("Applies after restart")).not.toBeInTheDocument();
     expect(api.calls("/api/system/config/set-many")).toHaveLength(0);
@@ -151,7 +145,7 @@ describe("Settings that need a restart", () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole("switch", { name: "Drafts" }));
     await user.click(screen.getByRole("switch", { name: "Drafts" }));
-    expect(screen.queryByRole("region", { name: /needs? a restart$/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /Restart to finish\.$/ })).not.toBeInTheDocument();
   });
 
   it("asks before closing with pending changes, and keeps them for later", async () => {
@@ -161,7 +155,9 @@ describe("Settings that need a restart", () => {
     await user.click(await screen.findByRole("switch", { name: "Drafts" }));
     await user.click(screen.getByRole("button", { name: "Close settings" }));
     const ask = screen.getByRole("alertdialog", { name: "Restart for your changes?" });
-    expect(within(ask).getByText(/1 change needs a restart/)).toBeInTheDocument();
+    expect(within(ask).getByText("Drafts changed.")).toBeInTheDocument();
+    // The question stands alone: the bar behind it offers no second button.
+    expect(screen.getAllByRole("button", { name: "Restart now" })).toHaveLength(1);
     expect(view.onClose).not.toHaveBeenCalled();
     await expectAccessible(ask);
     await user.keyboard("{Escape}");
@@ -173,7 +169,7 @@ describe("Settings that need a restart", () => {
 
     show();
     expect(await screen.findByRole("switch", { name: "Drafts" })).toHaveAttribute("aria-checked", "false");
-    expect(within(bar()).getByText("1 change needs a restart")).toBeInTheDocument();
+    expect(within(bar()).getByText("Drafts changed. Restart to finish.")).toBeInTheDocument();
     expect(api.calls("/api/system/config/set-many")).toHaveLength(0);
   });
 

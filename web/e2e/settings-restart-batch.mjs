@@ -149,31 +149,28 @@ try {
         await drafts.waitFor({ timeout: 20000 });
         await drafts.click();
         await dialog.getByRole("switch", { name: "Failed runs" }).click();
-        const bar = dialog.getByRole("region", { name: "2 changes need a restart" });
+        const bar = dialog.getByRole("region", { name: "Drafts ready for review and Failed runs changed. Restart to finish." });
         await bar.waitFor();
         assert.equal(await drafts.getAttribute("aria-checked"), "false");
         assert.equal(await dialog.getByText("Applies after restart").count(), 2);
-        assert.equal(await page.locator("[data-settings-restart-live]").textContent(), "2 changes need a restart");
+        assert.equal(await page.locator("[data-settings-restart-live]").textContent(), "Drafts ready for review and Failed runs changed. Restart to finish.");
         await fits(page, bar, "the restart bar");
         // The bar stays in view while the settings scroll under it.
         await page.locator("[data-settings-content]").evaluate((element) => element.scrollTo(0, element.scrollHeight));
         await fits(page, bar, "the restart bar after scrolling");
         await shot("pending");
 
-        await bar.getByRole("button", { name: "Review" }).click();
-        await bar.getByRole("list", { name: "Changes that need a restart" }).waitFor();
-        await fits(page, bar, "the reviewed restart bar");
+        assert.deepEqual(await bar.getByRole("button").allTextContents(), ["Discard", "Restart now"]);
         assert.deepEqual(await audit(page, '[role="dialog"]'), []);
-        await shot("review");
 
         // A change on another page joins the same bar.
         if (size !== "phone") await dialog.getByRole("button", { name: "Configuration files" }).click();
         else await dialog.getByRole("combobox", { name: "Settings page" }).selectOption("files");
         await dialog.getByRole("combobox", { name: "Log level" }).selectOption("DEBUG");
-        await dialog.getByRole("region", { name: "3 changes need a restart" }).waitFor();
-        const three = dialog.getByRole("region", { name: "3 changes need a restart" });
-        await three.getByRole("button", { name: "Undo Log level" }).click();
-        await dialog.getByRole("region", { name: "2 changes need a restart" }).waitFor();
+        await dialog.getByRole("region", { name: /^Drafts.*and Log level changed/ }).waitFor();
+        await dialog.getByRole("combobox", { name: "Log level" }).selectOption("INFO");
+        await dialog.getByRole("region", { name: "Drafts ready for review and Failed runs changed. Restart to finish." }).waitFor();
+        await shot("joined");
 
         // Closing asks; Keep for later keeps them for when Settings opens again.
         await dialog.getByRole("button", { name: "Close settings" }).click();
@@ -184,23 +181,19 @@ try {
         await shot("close-question");
         await ask.getByRole("button", { name: "Keep for later" }).click();
         await page.getByRole("button", { name: "Open settings" }).click();
-        await dialog.getByRole("region", { name: "2 changes need a restart" }).waitFor();
+        await dialog.getByRole("region", { name: "Drafts ready for review and Failed runs changed. Restart to finish." }).waitFor();
         assert.equal(writes.length, 0);
         assert.equal(restarts, 0);
 
         // One write with both changes, then one restart.
-        const again = dialog.getByRole("region", { name: "2 changes need a restart" });
-        await again.getByRole("button", { name: "Restart and apply", exact: true }).click();
-        const confirm = again.getByRole("alertdialog");
-        await confirm.waitFor();
-        await fits(page, again, "the restart confirmation");
-        await shot("confirm");
-        await confirm.getByRole("button", { name: "Restart and apply hz ui" }).click();
+        const again = dialog.getByRole("region", { name: "Drafts ready for review and Failed runs changed. Restart to finish." });
+        await again.getByRole("button", { name: "Restart now", exact: true }).click();
+        assert.equal(await dialog.getByRole("alertdialog").count(), 0);
         await page
           .locator("[data-settings-restart-live]")
-          .filter({ hasText: "Restarted. Your changes are in effect." })
+          .filter({ hasText: "Done. Your changes are in effect." })
           .waitFor({ timeout: 30000 });
-        assert.equal(await dialog.getByRole("region", { name: /needs? a restart$/ }).count(), 0);
+        assert.equal(await dialog.getByRole("region", { name: /Restart to finish\.$/ }).count(), 0);
         assert.deepEqual(writes, [["system.notify.draft=false", "system.notify.failed=false"]]);
         assert.equal(restarts, 1);
         await shot("applied");
