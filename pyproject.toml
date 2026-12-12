@@ -189,9 +189,6 @@ strict = true
 testpaths = ["tests"]
 norecursedirs = ["tests/fixtures", ".hypothesis"]
 addopts = ["-ra", "--import-mode=importlib"]
-# A passing test removes its own tmp_path. Kept by default, a whole suite's tree is deleted at the exit of a later
-# pytest session in the same job: inside the timeout of the test that started one.
-tmp_path_retention_policy = "failed"
 filterwarnings = ["error"]
 log_level = "INFO"
 timeout = "15" # Fallback; heinzel.testing gives each test its level's timeout (unit 5 s, integration 15 s, e2e 120 s).
