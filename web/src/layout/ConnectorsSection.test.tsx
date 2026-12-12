@@ -125,14 +125,15 @@ describe("a sign-in Heinzel can't run itself (61x27)", () => {
 
   it.each([false, null])("gives this computer the command to run, with signed_in %s", (signed_in) => {
     show(true, signed_in);
-    expect(screen.getByText(/run this in a terminal on this computer/)).toBeInTheDocument();
-    expect(screen.getByText(command)).toBeInTheDocument();
+    const details = screen.getByText("How to sign in to Atlassian").closest("details");
+    expect(details).not.toHaveAttribute("open");
+    expect(screen.getByText(command).closest("details")).toBe(details);
     expect(screen.getByRole("button", { name: `Run in terminal: ${command}` })).toBeInTheDocument();
   });
 
   it("tells another device where to run it and offers no way to run it", () => {
     show(false, false);
-    expect(screen.getByText(/on the computer running Heinzel/)).toBeInTheDocument();
+    expect(screen.getByText(/Run this on the computer running Heinzel/)).toBeInTheDocument();
     expect(screen.getByText(command)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: new RegExp(command) })).not.toBeInTheDocument();
   });

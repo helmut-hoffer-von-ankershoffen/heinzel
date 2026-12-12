@@ -466,6 +466,7 @@ describe("Settings: Preferences, Customize, This computer", () => {
             distribution: "heinzel-github",
             login: { signed_in: signedIn },
             checks: [],
+            connect: [],
           },
           {
             name: "other",
@@ -475,6 +476,7 @@ describe("Settings: Preferences, Customize, This computer", () => {
               account: "other account",
             },
             checks: [],
+            connect: [],
           },
         ],
       },

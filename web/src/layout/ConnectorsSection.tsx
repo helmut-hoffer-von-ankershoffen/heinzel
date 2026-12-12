@@ -28,21 +28,24 @@ const DIAGNOSTIC_STATUS = {
   down: "connectors.diagnosticsDown",
 } as const;
 
-/** A sign-in hz can't run itself: its commands, to run on the computer hz runs on. Another device only reads them,
- * so it gets no button that would run them there (61x27). */
+/** A sign-in hz can't run itself: its commands, shown when the person asks. They work on the computer hz runs on, so
+ * another device only reads them and gets no button that would run them there (61x27). */
 function HostSignIn({ title, commands }: Readonly<{ title: string; commands: string[] }>) {
   const local = isLocalServer();
   return (
-    <div className="mt-1 space-y-1">
-      <p>{t(local ? "connectors.signInTerminal" : "connectors.signInHost", { title })}</p>
-      <ul className="space-y-1">
+    <details className="mt-1">
+      <summary className="cursor-pointer">{t("connectors.signInHow", { title })}</summary>
+      <p className="mt-1 text-muted-foreground">
+        {t(local ? "connectors.signInTool" : "connectors.signInHost", { title })}
+      </p>
+      <ul className="mt-1 space-y-1">
         {commands.map((command) => (
           <li key={command}>
             {local ? <CopyCommand command={command} /> : <code className="wrap-anywhere">{command}</code>}
           </li>
         ))}
       </ul>
-    </div>
+    </details>
   );
 }
 
