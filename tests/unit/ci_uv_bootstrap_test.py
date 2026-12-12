@@ -228,3 +228,26 @@ def test_node_identity_escapes_newlines_and_bounds_static_header_reads(tmp_path)
 def test_later_downloads_of_the_job_are_retried_more_often():
     steps = (ACTION / "action.yml").read_text(encoding="utf-8")
     assert "echo 'UV_HTTP_RETRIES=8' >> \"$GITHUB_ENV\"" in steps
+
+
+@pytest.mark.parametrize(("warm", "policy"), [("1", "false"), ("", "auto")])
+def test_a_warm_vm_image_skips_the_cache_and_other_runners_keep_the_callers_policy(tmp_path, warm, policy):
+    action = yaml.safe_load((ACTION / "action.yml").read_text())
+    step = next(step for step in action["runs"]["steps"] if step.get("id") == "cache")
+    output, environment = tmp_path / "output", tmp_path / "environment"
+    subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        env={
+            "PATH": "/usr/bin:/bin",
+            "HEINZEL_VM_WARM": warm,
+            "ENABLE_CACHE": "auto",
+            "GITHUB_OUTPUT": str(output),
+            "GITHUB_ENV": str(environment),
+        },
+        check=True,
+        timeout=scaled(10),
+    )
+    assert output.read_text() == f"cache={policy}\n"
+    assert environment.exists() is bool(warm)
+    setup = next(step for step in action["runs"]["steps"] if step.get("uses", "").startswith("astral-sh/setup-uv@"))
+    assert setup["with"]["enable-cache"] == "${{ steps.cache.outputs.cache }}"
