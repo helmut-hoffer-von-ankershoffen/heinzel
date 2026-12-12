@@ -802,6 +802,7 @@ _NOTIFIER_BUILD_STEPS = {
 _RECOVERY_STEPS = {
     "macOS tests": {
         "Unit tests (4 workers, stop at the first failure)",
+        "Integration tests, sessions 1 to 4 (4 workers, stop at the first failure)",
         "Tests that only exercise macOS behaviour (marker macos_specific)",
     },
     "macOS web end-to-end": {"Install browser runtimes and host dependencies"}

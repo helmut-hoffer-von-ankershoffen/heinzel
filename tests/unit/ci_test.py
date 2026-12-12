@@ -4465,3 +4465,30 @@ def test_ci_ok_does_not_call_a_cancelled_or_failed_job_abandoned(tmp_path):
         assert code == 1
         assert "abandoned" not in out
         assert "A required job ended with: failure" in out
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        "scripts/check_docs.py\n",
+        "scripts/site_catalog.py\ndocs/guides/install.md\n",
+        "scripts/site_removed.py\n",
+    ],
+)
+@pytest.mark.timeout(15)  # bash subprocesses with their own budget
+def test_a_site_only_change_passes_ci_ok_without_the_mac_jobs_it_cannot_start(ci_selection, changed):
+    """The Mac selectors answer yes for site scripts, but every Mac job's `if` excludes a site-only change."""
+    selection = dict(line.split("=", 1) for line in ci_selection("pull_request", changed, release=False))
+    assert (selection["site_only"], selection["macos_full"]) == ("true", "true")
+    run = _selection_run(ci_selection, "pull_request", changed)
+    assert run.returncode == 0, run.stdout + run.stderr
+    missing = _selection_run(ci_selection, "pull_request", changed, skipped_job="site-tests")
+    assert missing.returncode != 0
+
+
+@pytest.mark.parametrize(
+    "selection",
+    [{"MACOS_FULL": "true", "APPLE_BUILD": "true"}, {"MACOS_FULL": "false", "UPGRADE": "true"}],
+)
+def test_ci_ok_never_requires_a_mac_job_of_a_site_only_change(selection):
+    assert _ci_ok_run(PROSE_RUN, **{**_PROSE, **selection})[0] == 0

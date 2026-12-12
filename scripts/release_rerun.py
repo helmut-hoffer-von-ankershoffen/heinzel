@@ -68,7 +68,14 @@ MAIN_JOBS = 2
 AUTO_ATTEMPTS = 1  # automatic reruns of a known flake per candidate run
 INFRA_ATTEMPTS = 2  # automatic reruns of an infrastructure failure per run: the publisher's limit leaves exactly these
 NO_RUNNER = "was not acquired by Runner"  # GitHub's annotation on a job no hosted runner ever took
-FETCH_STEPS = ("Set up job", "Run actions/checkout@", "Run actions/download-artifact@", "Run actions/upload-artifact@")
+FETCH_STEPS = (
+    "Set up job",
+    "Run actions/checkout@",
+    "Run actions/download-artifact@",
+    "Run actions/upload-artifact@",
+    "Upload Heinzel Notifier",  # the Mac job's named artifact uploads
+    "Upload the release candidate's desktop apps",
+)
 
 
 def _candidate_attempts() -> int:

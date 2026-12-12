@@ -820,7 +820,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true')) && needs.changes.outputs.lane != 'linux' # Core candidate-only
     runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","heinzel-mac-ci"]') || 'macos-latest' }} # heinzel-mac: trusted events only, fork PRs stay hosted
-    timeout-minutes: 45 # setup, browsers and four web sessions, one after another
+    timeout-minutes: 50 # setup, browsers and four web sessions, each with its own prepare, one after another
     env:
       HZ_TEST_TIMEOUT_SCALE: "3"
       MAC_E2E: ${{ needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true') }}
@@ -1853,8 +1853,9 @@ jobs:
             [ "${ELECTRON:-true}" = true ] || drop electron
             drop macos-web # an ordinary pull request runs no Mac end-to-end suite
             # The Mac unit and integration cells follow the upgrade lane, the macOS-only tests their own selection.
-            [ "${MACOS_FULL:-true}" = true ] || { [ "${UPGRADE:-true}" = true ] && [ "${SITE_ONLY:-false}" != true ]; } || drop macos-tests
-            [ "${APPLE_BUILD:-true}" = true ] || [ "${NOTIFIER:-true}" = true ] || drop macos-apps
+            # A site-only change starts neither part, whatever the Mac selectors answer: each job's `if` excludes it.
+            { [ "${SITE_ONLY:-false}" != true ] && { [ "${MACOS_FULL:-true}" = true ] || [ "${UPGRADE:-true}" = true ]; }; } || drop macos-tests
+            { [ "${SITE_ONLY:-false}" != true ] && [ "${APPLE_BUILD:-true}" = true ]; } || [ "${NOTIFIER:-true}" = true ] || drop macos-apps
             [ "${CONTRACTS:-true}" = true ] || drop consumer-plan consumer-check
             [ "${PLUGIN_PATHS:-true}" = true ] || [ "${CONTRACTS:-true}" = true ] || drop local-plugin-plan
           fi

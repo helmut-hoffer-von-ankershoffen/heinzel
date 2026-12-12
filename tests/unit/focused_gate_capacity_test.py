@@ -229,3 +229,11 @@ def test_capacity_proof_refuses_unproven_recovery(fg, monkeypatch, defect, name)
             "attempt": 2,
             "original_attempt": 1,
         }
+
+
+def test_a_recovered_mac_test_job_must_have_run_every_level(fg):
+    steps = fg._RECOVERY_STEPS["macOS tests"]
+    for start in ("Unit tests", "Integration tests, sessions 1 to 4", "Tests that only exercise macOS behaviour"):
+        assert any(step.startswith(start) for step in steps), start
+    workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    assert all(f"- name: {step}\n" in workflow for step in steps)
