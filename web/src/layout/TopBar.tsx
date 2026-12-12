@@ -3,6 +3,7 @@ import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { Calendar, Check, ChevronDown, Ellipsis, Globe, Link2, Menu, RefreshCw, SquareTerminal } from "lucide-react";
 import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState } from "react";
 import { matchPath, useLocation } from "react-router";
+import { timedOut } from "@/api/deadline";
 import { usePlayful } from "@/api/queries";
 import { AnchoredPopover } from "@/components/AnchoredPopover";
 import { HeaderActions, HeaderShortcut } from "@/components/Contributions";
@@ -11,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import type { MessageKey } from "@/i18n";
 import { t } from "@/i18n";
 import { refreshIcon, refreshName } from "@/lib/refreshFeedback";
+import { refreshTooltip } from "@/lib/refreshTooltip";
 import { cn } from "@/lib/utils";
 import { useViews } from "@/plugins/Views";
 import type { BrowserAgents } from "./browserAgents";
@@ -127,18 +129,27 @@ export function TopBar({
   };
   // Reload refetches every query the screen shows, without a page reload that would drop open panels and drafts.
   const fetching = useIsFetching() > 0;
-  const refreshFailed =
-    !fetching &&
-    queries
-      .getQueryCache()
-      .findAll({ type: "active" })
-      .some(
-        (query) =>
-          query.state.status === "error" &&
-          (refreshBaseline
-            ? query.state.errorUpdateCount > (refreshBaseline.get(query.queryHash) ?? 0)
-            : query.state.dataUpdatedAt > 0),
-      );
+  const failures = fetching
+    ? []
+    : queries
+        .getQueryCache()
+        .findAll({ type: "active" })
+        .filter(
+          (query) =>
+            query.state.status === "error" &&
+            // A read that never got an answer counts from the start: the person watched it spin.
+            (timedOut(query.state.error) ||
+              (refreshBaseline
+                ? query.state.errorUpdateCount > (refreshBaseline.get(query.queryHash) ?? 0)
+                : query.state.dataUpdatedAt > 0)),
+        );
+  const refreshFailed = failures.length > 0;
+  const views = useViews();
+  const tooltip = refreshTooltip(
+    fetching ? queries.getQueryCache().findAll({ fetchStatus: "fetching" }) : [],
+    failures,
+    views.data,
+  );
   const refresh = () => {
     setMenu(null);
     setRefreshBaseline(
@@ -300,7 +311,7 @@ export function TopBar({
               size="icon"
               onClick={refresh}
               aria-label={refreshName(t("top.refresh"), fetching, refreshFailed)}
-              title={t(fetching ? "top.refreshing" : "top.refresh")}
+              title={tooltip}
               aria-busy={fetching}
             >
               <RefreshCw aria-hidden className={refreshIcon(fetching, refreshFailed)} />
@@ -382,7 +393,7 @@ export function TopBar({
                         }
                         aria-busy={fetching}
                         aria-label={refreshName(t("top.refresh"), fetching, refreshFailed)}
-                        title={t(fetching ? "top.refreshing" : "top.refresh")}
+                        title={tooltip}
                         onClick={() => {
                           closeTools();
                           refresh();
