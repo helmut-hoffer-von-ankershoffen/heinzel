@@ -19,6 +19,7 @@ import { NotFound } from "@/pages/Profile";
 export type ViewEntry = {
   id: string;
   title: string;
+  icon_src?: string | null;
   fallback: string;
   slot: "page" | "panel" | "sidebar" | "settings" | "background";
   order: number;

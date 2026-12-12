@@ -1,9 +1,10 @@
 // The presentation contract for built-in and future contributed panels: one selected view, stable mounted contents.
 import { type ReactNode, useId, useLayoutEffect, useRef } from "react";
+import type { AppIcon } from "@/components/PluginIcon";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 
-export type WorkspacePanel = { id: string; title: string; content: ReactNode; scrollable?: boolean };
+export type WorkspacePanel = { id: string; title: string; icon?: AppIcon; content: ReactNode; scrollable?: boolean };
 
 type Props = { panels: WorkspacePanel[]; active: string; onSelect: (id: string) => void; flowing?: boolean };
 
@@ -76,10 +77,11 @@ export function WorkspacePanels({ panels, active, onSelect, flowing = false }: P
                 revealTab(tabs.current.get(target.id));
               }}
               className={cn(
-                "min-h-8 shrink-0 whitespace-nowrap rounded-lg px-3 text-ui-sm hover:bg-accent",
+                "flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-ui-sm hover:bg-accent",
                 panel.id === selected ? "bg-accent text-accent-foreground" : "text-muted-foreground",
               )}
             >
+              {panel.icon && <panel.icon aria-hidden />}
               {panel.title}
             </button>
           ))}

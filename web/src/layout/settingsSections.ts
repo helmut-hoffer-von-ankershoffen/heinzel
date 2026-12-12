@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import type { SchemaNavEntry, SchemaPluginInfo } from "@/api/client";
 import { ICONS } from "@/components/Contributions";
+import { type AppIcon, ownIcon } from "@/components/PluginIcon";
 
 export const FILES = "files";
 export const FROM_CLAUDE_PAGE = "from-claude";
@@ -100,7 +101,9 @@ export type Heading = "preferences" | "customize" | "organisation" | "computer";
 export type Page = {
   id: string;
   title: string;
-  icon: LucideIcon;
+  icon: AppIcon;
+  /** The plugin's own icon, shown beside the page's title; a built-in page or closed-list icon has none. */
+  mark?: AppIcon;
   heading: Heading;
   owns: string[];
   /** Words that find the page by what is on it, besides its settings (search finds every setting, schema or not). */
@@ -384,7 +387,11 @@ export function settingsNav(
         id: entry.id,
         title: entry.title,
         status: layer ? layerStatus(layer, layers) : undefined,
-        icon: !entry.declared && entry.icon === "code" ? (preferenceIcon(plugin) ?? Puzzle) : ICONS[entry.icon],
+        icon: ownIcon(
+          entry.icon_src,
+          !entry.declared && entry.icon === "code" ? (preferenceIcon(plugin) ?? Puzzle) : ICONS[entry.icon],
+        ),
+        mark: ownIcon(entry.icon_src, undefined),
         heading: placement(entry, plugin),
         owns: entry.settings.sections,
         plugin,

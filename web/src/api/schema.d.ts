@@ -5464,6 +5464,11 @@ export interface components {
              */
             icon: "activity" | "alarm-clock" | "bell" | "bot" | "briefcase-business" | "calendar" | "calendar-clock" | "chart-line" | "circle-alert" | "circle-check" | "clock" | "cloud" | "cloud-drizzle" | "cloud-fog" | "cloud-lightning" | "cloud-rain" | "cloud-snow" | "cloud-sun" | "code" | "file-text" | "git-pull-request" | "globe" | "heart" | "inbox" | "info" | "link" | "list-checks" | "mail" | "message-square" | "moon" | "party-popper" | "play" | "rocket" | "ship-wheel" | "star" | "sun" | "terminal" | "timer" | "users" | "video" | "wind" | "zap";
             /**
+             * Icon Src
+             * @description The plugin's own icon, drawn instead of `icon`.
+             */
+            icon_src?: string | null;
+            /**
              * Id
              * @description `<module>:<name>`, what `--item` takes, e.g. `clock:primary-zone`.
              */
@@ -12284,6 +12289,11 @@ export interface components {
              */
             icon: "activity" | "alarm-clock" | "bell" | "bot" | "briefcase-business" | "calendar" | "calendar-clock" | "chart-line" | "circle-alert" | "circle-check" | "clock" | "cloud" | "cloud-drizzle" | "cloud-fog" | "cloud-lightning" | "cloud-rain" | "cloud-snow" | "cloud-sun" | "code" | "file-text" | "git-pull-request" | "globe" | "heart" | "inbox" | "info" | "link" | "list-checks" | "mail" | "message-square" | "moon" | "party-popper" | "play" | "rocket" | "ship-wheel" | "star" | "sun" | "terminal" | "timer" | "users" | "video" | "wind" | "zap";
             /**
+             * Icon Src
+             * @description The plugin's own icon, drawn instead of `icon`.
+             */
+            icon_src?: string | null;
+            /**
              * Id
              * @description Stable `<qualified-module>:<name>` identity; legacy Settings use reserved `:@settings`.
              */
@@ -17500,6 +17510,11 @@ export interface components {
              */
             icon?: ("activity" | "alarm-clock" | "bell" | "bot" | "briefcase-business" | "calendar" | "calendar-clock" | "chart-line" | "circle-alert" | "circle-check" | "clock" | "cloud" | "cloud-drizzle" | "cloud-fog" | "cloud-lightning" | "cloud-rain" | "cloud-snow" | "cloud-sun" | "code" | "file-text" | "git-pull-request" | "globe" | "heart" | "inbox" | "info" | "link" | "list-checks" | "mail" | "message-square" | "moon" | "party-popper" | "play" | "rocket" | "ship-wheel" | "star" | "sun" | "terminal" | "timer" | "users" | "video" | "wind" | "zap") | null;
             /**
+             * Icon Src
+             * @description Set by the host only: where the app loads `plugin_icon` from; none when the file can't be used.
+             */
+            icon_src?: string | null;
+            /**
              * Live
              * @description A time the app renders after `text` and keeps current.
              */
@@ -17509,6 +17524,11 @@ export interface components {
              * @description Up to eight compact, labelled percentage meters.
              */
             meters?: components["schemas"]["StatusMeter"][];
+            /**
+             * Plugin Icon
+             * @description An icon of the plugin's own, `<package>/icons/<name>.svg`, drawn instead of `icon` wherever the app can show it.
+             */
+            plugin_icon?: string | null;
             /**
              * Presentation
              * @description Generic rendering style.
@@ -19410,6 +19430,11 @@ export interface components {
              * @description Useful text shown when the view is unavailable.
              */
             fallback: string;
+            /**
+             * Icon Src
+             * @description The plugin's own icon for the view's tab.
+             */
+            icon_src?: string | null;
             /**
              * Id
              * @description Stable qualified module and view name.

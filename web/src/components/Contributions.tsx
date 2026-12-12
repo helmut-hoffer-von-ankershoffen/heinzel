@@ -79,6 +79,7 @@ import { HideToast, useWidgetVisibility } from "@/components/HiddenWidgets";
 import { MACHINE_ENTRY, MachineGallery, MachineNote, type RemoteEntry } from "@/components/MachineGallery";
 import { OperationDialog } from "@/components/OperationDialog";
 import { PaneAction, PaneActions, PaneChrome } from "@/components/PaneActions";
+import { ownIcon } from "@/components/PluginIcon";
 import { Progress } from "@/components/Progress";
 import { ShareBar } from "@/components/ShareBar";
 import { Button } from "@/components/ui/button";
@@ -279,9 +280,9 @@ export function useEffectRunner(): { run: (effect: Effect) => void; dialog: Reac
   return { run, dialog };
 }
 
-function IconOf({ icon, className }: { icon?: Icon | null; className?: string }) {
-  if (!icon) return null;
-  const Component = ICONS[icon];
+function IconOf({ icon, src, className }: { icon?: Icon | null; src?: string | null; className?: string }) {
+  const Component = ownIcon(src, icon ? ICONS[icon] : undefined);
+  if (!Component) return null;
   return <Component aria-hidden className={cn("size-3.5 shrink-0", className)} />;
 }
 
@@ -393,9 +394,7 @@ function FooterStatus({
       state={stateOf(item.tone)}
       icon={
         (!item.presentation || item.presentation === "icon") && !item.meters?.length
-          ? item.icon
-            ? ICONS[item.icon]
-            : Info
+          ? ownIcon(item.icon_src, item.icon ? ICONS[item.icon] : Info)
           : undefined
       }
       text={item.presentation === "value" && item.live ? liveText(item.live, now) : label}
@@ -601,7 +600,7 @@ function SidebarStatusItem({
           !item.effect && !more && "cursor-default",
         )}
       >
-        <IconOf icon={item.icon} />
+        <IconOf icon={item.icon} src={item.icon_src} />
         <span className={cn("truncate", item.live?.kind === "clock" && "font-mono tabular-nums")}>{label}</span>
       </button>
       {more && open && (
@@ -767,7 +766,7 @@ function ActionButton({
   onSelect?: () => void;
 }) {
   const current = useEntry("actions", entry, updatedAt);
-  const Component = ICONS[current.icon];
+  const Component = ownIcon(current.icon_src, ICONS[current.icon]);
   const badge = current.badge === 0 || current.badge == null ? null : String(current.badge);
   const effect = current.effect;
   const hintId = `badge-hint-${entry.id}`;
@@ -1330,14 +1329,14 @@ function PlacementPreview({ info, slot, on }: { info: SchemaContributionInfo; sl
     const live = found.item.live ? ` ${liveText(found.item.live, now)}` : "";
     body = (
       <>
-        <IconOf icon={found.item.icon} />
+        <IconOf icon={found.item.icon} src={found.item.icon_src} />
         <span className="truncate font-mono tabular-nums">{`${found.item.text}${live}`}</span>
       </>
     );
   } else if (info.kind === "action" && found) {
     body = (
       <>
-        <IconOf icon={found.icon} className="size-4" />
+        <IconOf icon={found.icon} src={found.icon_src} className="size-4" />
         <span className="truncate">{found.label}</span>
       </>
     );
