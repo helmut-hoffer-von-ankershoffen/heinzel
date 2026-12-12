@@ -70,6 +70,7 @@ _UNPIN_ERROR = _receipt_pins.UNPIN_ERROR
 _constraint_mismatch = _receipt_pins.constraint_mismatch
 _constraint_policy = _receipt_pins.constraint_policy
 _constraints_from_receipt = _receipt_pins.constraints_from_receipt
+_without_leftover_guards = _receipt_pins.without_leftover_guards
 _core_by_tag = _receipt_pins.core_by_tag
 _core_requirement = _receipt_pins.core_requirement
 _is_release_tag = _receipt_pins.is_release_tag
@@ -397,6 +398,34 @@ class Installation(_tool_commands.ToolCommands):
             return _remove_transient_constraint(receipt, original, (added,) if isinstance(added, str) else added)
 
         return _installation_continuity.replace_receipt(self.prefix, self._continuity_authority, expected, transform)
+
+    def release_leftover_guards(self, artifacts: Path) -> None:
+        """Remove the version and wheel guards a killed plugin change left in the receipt (`without_leftover_guards`).
+
+        Call it only with proof that the change which wrote them ended: its dead owner's mutation marker.
+
+        Raises:
+            HeinzelError: If the receipt, metadata or installation generation cannot be verified.
+            OSError: If the private receipt replacement cannot be synchronized.
+        """
+        expected = self.startup_fingerprint()
+        # A plugin change holds the core and every requirement the receipt names bare.
+        bare = [
+            item.name
+            for item in map(Requirement, self.requirements() or ())
+            if item.name == "heinzel" or not (item.url or item.specifier)
+        ]
+        versions = self.installed_versions(bare)
+
+        def transform() -> bytes:
+            try:
+                receipt = _read_tool_receipt_bytes(self.prefix)
+            except ValueError as exc:
+                msg = f"{_CONSTRAINT_ERROR} (cannot read the receipt)"
+                raise HeinzelError(msg) from exc
+            return _without_leftover_guards(receipt, versions, artifacts)
+
+        _installation_continuity.replace_receipt(self.prefix, self._continuity_authority, expected, transform)
 
     def installed_versions(self, names: Sequence[str]) -> dict[str, str]:
         """The installed version of each named distribution, read without starting its interpreter.

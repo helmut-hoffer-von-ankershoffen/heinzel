@@ -123,7 +123,7 @@ class DaemonInstallationLifecycle:
     observation: Callable[[str], DaemonHandoverObservation | None]
     assess: Callable[[str, str, str, tuple[tuple[str, str, str], ...]], DaemonHandoverAssessment]
     admission: Callable[[], AbstractContextManager[None]]
-    quiescent: Callable[[Path], AbstractContextManager[None]]
+    quiescent: Callable[[Path], AbstractContextManager[bool]]
     recover_quiescent: Callable[[Path], None]
     mutation: Callable[[Callable[[], bool], Callable[[], str]], AbstractContextManager[DaemonMutationScope]]
     busy: Callable[[], bool]

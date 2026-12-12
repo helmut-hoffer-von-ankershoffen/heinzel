@@ -447,7 +447,7 @@ class QuiescenceChecks:
         retire_orphan(self.state_dir.parent, installation, orphan, self._orphan_evidence, self._clock)
 
     @contextmanager
-    def quiescence_guard(self, binary: Path) -> Generator[None]:
+    def quiescence_guard(self, binary: Path) -> Generator[bool]:
         """Hold lifecycle and tick locks through a trusted, quiescent standard installation.
 
         Non-GUI, unsupported or malformed manager evidence denies. This does not fence noncooperating OS actors or
@@ -457,7 +457,8 @@ class QuiescenceChecks:
         install too: the marker stays the fence until the new tool is verified, so a failed install changes nothing.
 
         Yields:
-            Control while cooperating daemon dispatch and lifecycle changes are fenced.
+            While cooperating daemon dispatch and lifecycle changes are fenced: whether this install replaces what a
+            change whose owner ended left behind.
 
         Raises:
             HeinzelError: If a lock is busy or daemon quiescence cannot be established.
@@ -500,12 +501,12 @@ class QuiescenceChecks:
                         msg = "The daemon is not proven quiescent on this platform; inspect it before installing."
                     raise HeinzelError(msg)
                 if orphan is not None:
-                    yield
+                    yield True
                     self._replace_orphaned_mutation(binary, orphan)
                     return
                 token = secrets.token_hex(32)
                 self._write_state("standard-install-pending.json", {"token": token})
-                yield
+                yield False
                 self._finish_quiescent_install(binary, token)
 
     def _finish_quiescent_install(self, binary: Path, token: str) -> None:
