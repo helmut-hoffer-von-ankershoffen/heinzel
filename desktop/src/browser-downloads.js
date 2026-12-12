@@ -36,7 +36,7 @@ function shortName(name) {
 /** A file name that cannot leave the folder, hide itself or carry control characters; never empty. */
 export function safeFileName(value) {
   const base = String(value ?? "").split(/[\\/]/).pop().normalize("NFC")
-    .replace(/[\u0000-\u001f\u007f‪-‮⁦-⁩:*?"<>|]/gu, "_").trim().replace(/^\.+/, "");
+    .replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069:*?"<>|]/gu, "_").trim().replace(/^\.+/, "");
   return trimNameEnd(shortName(trimNameEnd(base))) || "download";
 }
 
