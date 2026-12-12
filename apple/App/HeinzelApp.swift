@@ -2427,7 +2427,7 @@ struct ConnectionView: View {
         }, machineWorkspaces: {
             guard self.endpoint == endpoint, confirmedOrigin == endpoint.origin, loadRevision == revision else { return [] }
             #if os(macOS)
-            let name = Self.machineName, localSession = service.localSession
+            let name = Self.machineName ?? "This Mac", localSession = service.localSession
             #else
             let name: String? = nil, localSession: Endpoint? = nil
             #endif
