@@ -901,3 +901,26 @@ it("shows the page's icon beside the address, and none while another address is 
   fireEvent.change(address, { target: { value: "other.example.com" } });
   expect(beside()).toBeNull();
 });
+
+it("a page that cannot open here offers Open in the default browser next to the message", async () => {
+  const browser = vi.fn(async () => ({ status: "unavailable", url: "https://assets.example.com/file.pdf" }));
+  Object.defineProperty(window, "heinzelDesktop", { value: { browser }, configurable: true });
+  render(<BrowserPanel active onClose={vi.fn()} />);
+  fireEvent.change(screen.getByRole("textbox", { name: "Website address" }), {
+    target: { value: "https://assets.example.com/file.pdf#page=3" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Open this address" }));
+  const message = await screen.findByText("This site could not open here");
+  const fallback = message.parentElement?.querySelector("[data-heinzel-browser-fallback]");
+  expect(fallback).not.toBeNull();
+  fireEvent.click(fallback as Element);
+  expect(browser).toHaveBeenCalledWith({ action: "external" });
+});
+
+it("no fallback action while a page is loading or ready", async () => {
+  const browser = vi.fn(async () => ({ status: "ready", url: "https://example.com/" }));
+  Object.defineProperty(window, "heinzelDesktop", { value: { browser }, configurable: true });
+  const { container } = render(<BrowserPanel active onClose={vi.fn()} />);
+  await screen.findByRole("button", { name: "Reload the website" });
+  expect(container.querySelector("[data-heinzel-browser-fallback]")).toBeNull();
+});
