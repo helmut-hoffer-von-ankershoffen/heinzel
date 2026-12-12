@@ -292,18 +292,12 @@ class ToolCommands:
         else:
             return owned
 
+    @staticmethod
     def _target_directories(
-        self, target: Mapping[str, str], owned: Mapping[str, tuple[int, int, str]] | None = None
+        target: Mapping[str, str], owned: Mapping[str, tuple[int, int, str]] | None = None
     ) -> tuple[tuple[int, int], ...]:
         """Refuse a missing, replaced or symlinked authority directory (`services.install._tool_links`)."""
-        return _tool_links.target_directories(target, owned, self.prefix.resolve(), self._entrypoint_names)
-
-    def _entrypoint_names(self) -> frozenset[str] | None:
-        """The executable names uv writes for this tool, per its receipt; None when the receipt can't say."""
-        try:
-            return frozenset(str(entry["name"]) for entry in read_tool_receipt(self.prefix)["tool"]["entrypoints"])
-        except (OSError, ValueError, TypeError, KeyError):
-            return None
+        return _tool_links.target_directories(target, owned)
 
     def _current_tool_target(self, *, recovery: bool = False) -> dict[str, str]:
         scope = self._tool_scope.get()
