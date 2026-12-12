@@ -3,7 +3,8 @@
 // over the sidebar's dock slot (its position and width follow the slot, and the slot keeps the card's height, so
 // nothing overlaps); floating it is a card over the content that can be dragged, moved with the arrow keys, and
 // snapped back by letting go near the dock spot. In the collapsed rail the docked card is hidden, with playback
-// controlled by the rail button; the same iframe remains mounted when the full sidebar returns.
+// controlled by the rail button; the same iframe remains mounted when the full sidebar returns. Its close button
+// minimizes it the same way: hidden, still mounted and playing, until the speaker button brings it back.
 import {
   ExternalLink,
   GripHorizontal,
@@ -38,6 +39,7 @@ import {
   setDocked,
   setFloating,
   setFloatingWidth,
+  setMinimized,
   setPhoneDocked,
   setYoutubeCard,
   showDrawer,
@@ -89,7 +91,6 @@ type Props = {
   children: ReactNode;
   artwork?: ReactNode;
   headerAction?: ReactNode;
-  onClose?: () => void;
   chromeIntent?: { action: string; value?: number; x?: number; y?: number };
   /** What the Share button sends: the current track's public page. No button without it. */
   share?: { title: string; url: string };
@@ -104,7 +105,6 @@ export function PlayerCard({
   children,
   artwork,
   headerAction,
-  onClose = stop,
   chromeIntent,
   share,
 }: Props) {
@@ -123,6 +123,7 @@ export function PlayerCard({
   const slot = phone ? drawerSlot : registeredSlot;
   const docked = phone ? pref.phone : pref.docked && slot !== null;
   const compact = docked && (slot === null || slot.dataset.soundCompact === "true");
+  const hidden = compact || pref.minimized;
   const dockable = phone
     ? viewport.height >= PHONE_DOCK_MIN_HEIGHT && (!youtube || viewport.width >= PHONE_YOUTUBE_MIN_WIDTH)
     : slot !== null;
@@ -169,7 +170,7 @@ export function PlayerCard({
   // Docked, the slot keeps the card's height, so what follows it in the sidebar stays below the card.
   useLayoutEffect(() => {
     const element = card.current;
-    if (!docked || compact || !slot || !element) return;
+    if (!docked || hidden || !slot || !element) return;
     const reserve = () => {
       slot.style.height = `${element.offsetHeight}px`;
       // Resizing the slot can move its top as the sidebar's flex navigation gives up space. Read again now,
@@ -188,10 +189,11 @@ export function PlayerCard({
       watch?.disconnect();
       slot.style.height = "";
     };
-  }, [docked, compact, slot]);
+  }, [docked, hidden, slot]);
 
   useLayoutEffect(() => {
-    if (pref.docked || (phone && pref.phone)) return;
+    // Minimized, the card has no box: measuring it would move the remembered place.
+    if (pref.minimized || pref.docked || (phone && pref.phone)) return;
     const keepVisible = () => {
       const rect = card.current?.getBoundingClientRect();
       if (!rect) return;
@@ -207,7 +209,7 @@ export function PlayerCard({
       unwatch();
       observer?.disconnect();
     };
-  }, [pref.docked, pref.phone, phone]);
+  }, [pref.minimized, pref.docked, pref.phone, phone]);
 
   const size = () => {
     const rect = card.current?.getBoundingClientRect();
@@ -320,7 +322,7 @@ export function PlayerCard({
 
   useEffect(() => {
     if (!chromeIntent) return;
-    if (chromeIntent.action === "close") onClose();
+    if (chromeIntent.action === "close") setMinimized(true);
     if (chromeIntent.action === "redock") setDocked(true);
     if (chromeIntent.action === "resize" && chromeIntent.value !== undefined) setFloatingWidth(chromeIntent.value);
     if (chromeIntent.action === "move") {
@@ -335,7 +337,7 @@ export function PlayerCard({
         setFloating(next.x, next.y);
       }
     }
-  }, [chromeIntent, onClose]);
+  }, [chromeIntent]);
 
   // Floating, the card is narrowed until its media fits the window's height too (measured: the chrome around the
   // media varies with the title, the controls and the help line).
@@ -441,7 +443,7 @@ export function PlayerCard({
               ...(subminimum ? { maxHeight, overflow: "auto" } : {}),
             }
       }
-      hidden={compact}
+      hidden={hidden}
       className={cn(
         "viewport-popover fixed z-(--layer-media) overflow-y-auto bg-popover",
         docked && phone && "z-[calc(var(--layer-popover)-1)]", // above the drawer, which covers the top bar
@@ -532,7 +534,7 @@ export function PlayerCard({
                   {t("sound.openOn", { host: "YouTube" })}
                 </PaneAction>
               )}
-              <PaneAction ghost icon={X} onClick={onClose}>
+              <PaneAction ghost icon={X} onClick={() => setMinimized(true)}>
                 {t("sound.close")}
               </PaneAction>
             </div>

@@ -16,7 +16,7 @@ import { placePopover, popoverHeight } from "@/lib/placement";
 import { cn } from "@/lib/utils";
 import { viewportBounds, watchViewport } from "@/lib/viewport";
 import { ALBUM_TITLE, albumAction, nativeAlbum, useAlbum } from "./album";
-import { setDocked, setPhoneDocked, useDockPref } from "./dock";
+import { setDocked, setMinimized, setPhoneDocked, useDockPref, useMinimizedPlayer } from "./dock";
 import { effective, isProgramme, pendingResume, useSetSound, useSoundSetting, useSoundscapes } from "./queries";
 import { inDesktop } from "./StreamPlayer";
 import { play, selectAlbum, toggle, useSound } from "./store";
@@ -95,6 +95,7 @@ export function SoundChoices({ list, onActivate }: Readonly<{ list: SchemaSoundL
               onClick={() => {
                 // Not disabled while saving: a disabled button would take the keyboard focus out of the picker.
                 if (choose.isPending) return;
+                setMinimized(false); // a pick asks for the player too
                 if (sound.albumSelected && soundscape.name === list.effective) play(soundscape.name);
                 else if (!checked || list.follow_theme) choose.pick(soundscape.name);
                 else if (!sound.playing) play(soundscape.name);
@@ -118,6 +119,7 @@ export function SoundChoices({ list, onActivate }: Readonly<{ list: SchemaSoundL
           aria-checked={sound.albumSelected}
           onClick={() => {
             setDocked(true);
+            setMinimized(false);
             selectAlbum();
             void albumAction("play");
             onActivate?.();
@@ -279,6 +281,10 @@ export function SoundButton({ compact = false, closeNavigation }: { compact?: bo
   const list = useSoundscapes();
   const sound = useSound();
   const album = useAlbum();
+  // A minimized player comes back with the first click; the next one opens the picker as always. In the collapsed
+  // rail a docked card stays hidden, so there the click opens the picker and the card is back once it expands.
+  const minimized = useMinimizedPlayer();
+  const restores = minimized && !(compact && docked);
   const playing = sound.albumSelected ? Boolean(album?.playing) : sound.playing;
   // After a pick that reloaded the page the picker is open again, with the pick playing.
   const [open, setOpen] = useState(() => pendingResume() !== null);
@@ -312,9 +318,10 @@ export function SoundButton({ compact = false, closeNavigation }: { compact?: bo
     advancing &&
     playing &&
     (!sound.albumSelected || (!album?.muted && (album?.effectiveGain ?? album?.volume ?? album?.gain ?? 1) > 0));
-  const label = sound.albumSelected
-    ? `${t("sound.choose")} · ${playing ? "Playing" : "Paused"}${playing && (album?.muted || (album?.volume ?? album?.gain) === 0) ? " · Muted" : ""}`
-    : t("sound.choose");
+  let label = t("sound.choose");
+  if (restores) label = t("sound.show");
+  else if (sound.albumSelected)
+    label = `${label} · ${playing ? "Playing" : "Paused"}${playing && (album?.muted || (album?.volume ?? album?.gain) === 0) ? " · Muted" : ""}`;
   const size = compact ? "size-7" : "size-9";
   const finishSelection = () => {
     setOpen(false);
@@ -342,7 +349,10 @@ export function SoundButton({ compact = false, closeNavigation }: { compact?: bo
                 key="play"
                 icon={sound.playing ? Pause : Play}
                 disabled={!current}
-                onClick={() => toggle(current?.name)}
+                onClick={() => {
+                  if (!sound.playing) setMinimized(false);
+                  toggle(current?.name);
+                }}
               >
                 {current
                   ? sound.playing
@@ -358,6 +368,7 @@ export function SoundButton({ compact = false, closeNavigation }: { compact?: bo
                 onClick={() => {
                   setDocked(false);
                   setPhoneDocked(false);
+                  setMinimized(false);
                   closeNavigation();
                 }}
               >
@@ -393,6 +404,12 @@ export function SoundButton({ compact = false, closeNavigation }: { compact?: bo
             pressed.current = false; // the long press opened the options: this click doesn't also play
             return;
           }
+          if (minimized) setMinimized(false);
+          if (restores) {
+            // A floating card would sit under the phone drawer: close the drawer to show it.
+            if (!phone) closeNavigation?.();
+            return;
+          }
           if (desktop) setDocked(true);
           setOpen((value) => !value);
         }}
@@ -415,7 +432,7 @@ export function SoundButton({ compact = false, closeNavigation }: { compact?: bo
         }}
         onPointerUp={() => clearTimeout(press.current)}
         onPointerLeave={() => clearTimeout(press.current)}
-        aria-haspopup={desktop ? undefined : "dialog"}
+        aria-haspopup={desktop || restores ? undefined : "dialog"}
         aria-expanded={open}
         aria-keyshortcuts="ArrowDown"
         aria-description={t("sound.optionsKeyboardHelp")}
