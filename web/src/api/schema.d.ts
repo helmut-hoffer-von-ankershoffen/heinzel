@@ -26657,7 +26657,7 @@ export interface operations {
                 with_recommended?: boolean;
                 /** @description After installing, set the connector bindings its playbooks recommend; a binding you set is always kept, and `hz system plugin unbind <module>` undoes them. */
                 bind?: boolean;
-                /** @description The CLI only: after a confirmed install that needs it, restart hz ui so the plugin is loaded; `--no-restart` leaves it. Unset, a terminal asks. The app has Restart and apply. */
+                /** @description The CLI only: after a confirmed install that needs it, restart hz ui so the plugin is loaded; `--no-restart` leaves it. Unset, a terminal asks. The app has a Restart now button. */
                 restart?: boolean | null;
             };
             header?: never;

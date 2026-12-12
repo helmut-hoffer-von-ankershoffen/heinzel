@@ -103,7 +103,7 @@ try {
     assert.equal(await row.getByRole("group", { name: /Install this plugin/ }).count(), 0, "no inline card");
     assert.equal(await page.locator("[data-plugin-confirm]").count(), 0, "no inline card");
     assert.equal(await page.locator("[data-operation]").count(), 1, `${name}: one confirmation`);
-    assert.equal(await page.getByText(/Restart and apply|Restart the server to apply/).count(), 0);
+    assert.equal(await page.getByText(/Restart now|Restart to finish/).count(), 0);
     assert.equal(
       await confirm
         .getByRole("button", { name: "Cancel", exact: true })

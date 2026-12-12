@@ -28,7 +28,7 @@ import { McpSettings } from "./McpSettings";
 import { ModuleHeader, PluginsSection } from "./PluginsSection";
 import { pendingSettings, usePendingSettings } from "./pendingSettings";
 import { Row, Switch } from "./SettingControls";
-import { pendingCount, SettingsRestartBar } from "./SettingsRestartBar";
+import { pendingSentence, SettingsRestartBar } from "./SettingsRestartBar";
 import type { JsonSchema } from "./settingSchema";
 import {
   CONNECTORS,
@@ -123,9 +123,7 @@ export function SettingsDialog({ section, initialQuery, onSection, onClose }: Pr
             <p id={promptId} className="text-ui font-medium">
               {t("settings.pending.closeTitle")}
             </p>
-            <p className="text-muted-foreground">
-              {t("settings.pending.closeBody", { count: pendingCount(pending.changes.length) })}
-            </p>
+            <p className="text-muted-foreground">{pendingSentence(pending.changes)}</p>
             <PaneActions align="end" words="all">
               <PaneAction
                 key="discard"
@@ -166,6 +164,7 @@ export function SettingsDialog({ section, initialQuery, onSection, onClose }: Pr
         )}
         <SettingsRestartBar
           start={start || undefined}
+          hidden={asking}
           onApplied={() => {
             if (!closeWhenApplied) return;
             setCloseWhenApplied(false);

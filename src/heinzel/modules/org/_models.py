@@ -176,6 +176,7 @@ class OrgSettings(ModuleSettings):
     name: str | None = Field(
         default=None,
         title="Name",
+        json_schema_extra={"x-live": True},  # the profile rereads it
         description="Your name, from your Google or GitHub sign-in. It stays on this computer, never in a repository.",
     )
     email: str | None = Field(
