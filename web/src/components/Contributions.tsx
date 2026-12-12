@@ -1105,7 +1105,7 @@ const textOf = (value: unknown): string => (typeof value === "string" ? value.sl
 /** Another workspace's status detail: its words and tones only. Nothing it sends can run here. */
 function RemoteLines({ entry }: { entry: RemoteEntry }) {
   const lines = Array.isArray(entry.item?.detail) ? entry.item.detail : [];
-  if (!lines.length) return <MachineNote state="unsupported" />;
+  if (!lines.length) return <MachineNote state="unsupported" inset />;
   return (
     <ul>
       {lines.slice(0, 12).map((line, index) => (

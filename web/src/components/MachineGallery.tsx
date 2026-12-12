@@ -7,6 +7,7 @@ import type { SchemaStatusEntry, SchemaWidgetEntry } from "@/api/client";
 import { keys } from "@/api/keys";
 import { ViewSwitcher } from "@/components/WidgetViews";
 import { t } from "@/i18n";
+import { cn } from "@/lib/utils";
 
 export const MACHINE_ENTRY = "resource:machine";
 /** The app gives up after six seconds; this also ends the wait if its answer never comes. */
@@ -28,8 +29,11 @@ const bridge = (): Bridge | undefined =>
 
 const ARROWS = "size-6 pointer-coarse:size-11 aria-disabled:cursor-default aria-disabled:text-muted-foreground/30";
 
-export function MachineNote({ state }: { state: State }) {
-  return <p className="px-2.5 py-1.5 text-xs text-muted-foreground">{t(`contrib.machines.${state}`)}</p>;
+/** The pane's lines are inset, a card's content is not; the name and notes above and below follow them. */
+export function MachineNote({ state, inset }: { state: State; inset?: boolean }) {
+  return (
+    <p className={cn("py-1.5 text-xs text-muted-foreground", inset && "px-2.5")}>{t(`contrib.machines.${state}`)}</p>
+  );
 }
 
 function read(id: string, kind: Kind): Promise<Reading> {
@@ -54,8 +58,9 @@ function Remote({
     refetchInterval: active ? REFRESH : false,
     retry: false,
   }).data;
-  if (!reading) return <MachineNote state="checking" />;
-  return reading.state === "ok" ? children(reading.entry) : <MachineNote state={reading.state} />;
+  const inset = kind === "status";
+  if (!reading) return <MachineNote state="checking" inset={inset} />;
+  return reading.state === "ok" ? children(reading.entry) : <MachineNote state={reading.state} inset={inset} />;
 }
 
 export function MachineGallery({
@@ -94,7 +99,7 @@ export function MachineGallery({
     >
       {(machine, active) => (
         <div className="flex min-w-0 flex-col gap-1">
-          <p className="truncate px-2.5 text-xs font-medium">
+          <p className={cn("truncate text-xs font-medium", kind === "status" && "px-2.5")}>
             {machine.local ? t("contrib.machines.thisComputer", { name: machine.name }) : machine.name}
           </p>
           {machine.current ? (
