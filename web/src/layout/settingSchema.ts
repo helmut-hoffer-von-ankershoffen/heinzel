@@ -1,6 +1,8 @@
 // A setting's JSON Schema (`SettingInfo.json_schema`, pydantic's, with every $ref inlined) read for one purpose:
 // which control edits it. And the TOML text `hz system config set` takes for a value the control produced.
 
+import { ownZone } from "@/lib/ownZone";
+
 export type JsonSchema = {
   type?: string | string[];
   enum?: unknown[];
@@ -179,8 +181,7 @@ export function controlFor(raw: JsonSchema | undefined | null): Control {
   return { kind: "text" };
 }
 
-/** The browser's own time zone, for a new row. */
-export const ownZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+export { ownZone };
 
 /** A sensible new value of `schema`: its default; for a time zone the browser's; for bounds their lowest. */
 export function initial(raw: JsonSchema): unknown {
