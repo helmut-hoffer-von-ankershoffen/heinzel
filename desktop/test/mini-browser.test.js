@@ -201,14 +201,19 @@ test("an Electron ERR_ABORTED load rejection does not become a refresh failure",
   assert.equal(current.status, "loading");
   assert.equal(current.revision, loading.revision);
 });
-test("all permissions, popup dispatch and local redirects/subresources refuse", async () => {
-  const f = fixture(); await f.invoke({ action: "navigate", url: "https://example.com" });
+test("all permissions, downloads, popup dispatch and local redirects/subresources refuse", async () => {
+  const folder = (await import("node:fs")).mkdtempSync((await import("node:path")).join((await import("node:os")).tmpdir(), "hz-mb-perm-"));
+  const f = fixture(undefined, { downloadsDirectory: () => folder }); await f.invoke({ action: "navigate", url: "https://example.com" });
   const session = f.sessions[0], contents = f.views[0].webContents;
   for (const permission of ["media", "geolocation", "notifications", "display-capture", "clipboard-read", undefined])
     assert.equal(session.check(null, permission), false, permission);
   for (const permission of ["media", "display-capture", "geolocation", "hid", "usb", "serial"])
     session.request(null, permission, (allowed) => assert.equal(allowed, false));
   let prevented = 0;
+  // A download is no longer refused: it is saved and shown (see the download test below), never cancelled by the policy.
+  const download = Object.assign(new EventEmitter(), { getFilename: () => "a.txt", getTotalBytes: () => 1, setSavePath: () => {}, cancel: () => prevented++ });
+  session.emit("will-download", { preventDefault: () => prevented++ }, download, contents);
+  assert.equal(prevented, 0);
   assert.deepEqual(contents.popup({ url: "https://other.example.com" }), { action: "deny" });
   contents.emit("will-redirect", { url: "http://127.0.0.1:8737", preventDefault: () => prevented++ });
   assert.equal(prevented, 1);
