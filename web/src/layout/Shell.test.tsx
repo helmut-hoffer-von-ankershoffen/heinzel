@@ -96,6 +96,17 @@ describe("Shell", () => {
     }
   });
 
+  it("opens another page at its top, not at the scroll position of the one before", async () => {
+    mockApi({ ...answers, "/api/system/config/show": config });
+    const user = userEvent.setup();
+    renderAt("/doctor");
+    const main = await screen.findByRole("main");
+    const scroller = main.closest<HTMLElement>(".workspace-scroll") as HTMLElement;
+    for (const box of [main, scroller]) Object.defineProperty(box, "scrollTop", { value: 430, writable: true });
+    await user.click(screen.getByRole("link", { name: "Today" }));
+    await waitFor(() => expect([scroller.scrollTop, main.scrollTop]).toEqual([0, 0]));
+  });
+
   it("opens the Chat tab on a phone when the link names a conversation", async () => {
     mockApi({ ...answers });
     const initialWidth = window.innerWidth;
