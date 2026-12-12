@@ -456,3 +456,121 @@ def test_a_process_of_another_user_counts_as_existing(monkeypatch):
 def test_a_record_drops_an_unrecognized_boot_and_markers_need_a_valid_token():
     assert abandoned.mutation_record(TOKEN, 7, "not-a-boot") == {"token": TOKEN, "pid": 7}
     assert parse_marker((json.dumps({"token": "short", "pid": 7}, indent=2) + "\n").encode()) is None
+
+
+def _rebuilt_outside_hz(service: DaemonService) -> Installation:
+    """A dead update's marker beside a tool `uv tool` rebuilt by hand: no checkpoint can vouch for it."""
+    service._write_state("mutation-pending.json", {"token": TOKEN, "pid": _dead_pid(), "boot": BOOT_BEFORE})
+    tool = service._quiescence_installation
+    assert tool is not None
+    (tool.prefix / "bin/hz").write_text("rebuilt by hand")
+    (tool.prefix / ".heinzel-startup-state").unlink()
+    return tool
+
+
+def _reinstall(tool: Installation) -> None:
+    (tool.prefix / "bin/hz").write_text("the verified standard app")
+    tool.record_startup_state(expected=tool.startup_fingerprint())
+
+
+def test_a_dead_owners_marker_beside_a_rebuilt_tool_is_retired_by_the_standard_install(service, tmp_path):
+    tool = _rebuilt_outside_hz(service)
+    marker = _marker(service)
+    original = marker.read_bytes()
+    assert service.tick().locked  # nothing vouches for the tool: the fence holds
+    with pytest.raises(HeinzelError, match="requires recovery"):
+        service.restart()
+    assert service.replaceable_mutation()
+    with service.quiescence_guard(tmp_path / "bin"):
+        assert marker.read_bytes() == original  # the fence stays while the install runs
+        _reinstall(tool)
+    assert not marker.exists()
+    (receipt,) = _receipts(service)
+    assert receipt["status"] == "archived"
+    assert receipt["recovered_by"] == "standard-install"
+    assert receipt["evidence"] == "owner-exited"
+    assert receipt["verified_generation"] == tool.startup_fingerprint()
+    assert Path(receipt["archive"]).read_bytes() == original
+    assert not service.replaceable_mutation()
+    assert not service.restart().restarted  # no daemon installed; the point is that it no longer refuses
+
+
+def test_the_reinstall_retires_a_handover_request_of_the_replaced_tool(service, tmp_path):
+    tool = _rebuilt_outside_hz(service)
+    service._write_state("handover-request.json", {"request_id": "d" * 64})
+    request = service.state_dir / "handover-request.json"
+    original = request.read_bytes()
+    with service.quiescence_guard(tmp_path / "bin"):
+        _reinstall(tool)
+    assert not request.exists()
+    (receipt,) = _receipts(service)
+    assert Path(receipt["retired_handover_request"]["archive"]).read_bytes() == original
+
+
+def test_a_failed_reinstall_keeps_the_marker_and_can_be_run_again(service, tmp_path):
+    tool = _rebuilt_outside_hz(service)
+
+    def fail() -> None:
+        with service.quiescence_guard(tmp_path / "bin"):
+            raise RuntimeError
+
+    with pytest.raises(RuntimeError):
+        fail()
+    assert _marker(service).exists()
+    assert not (service.state_dir / "standard-install-pending.json").exists()
+    with service.quiescence_guard(tmp_path / "bin"):
+        _reinstall(tool)
+    assert not _marker(service).exists()
+
+
+@pytest.mark.parametrize("outcome", ["unrecorded", "other-marker"])
+def test_an_unverified_reinstall_keeps_the_marker(service, tmp_path, outcome):
+    tool = _rebuilt_outside_hz(service)
+
+    def install() -> None:
+        with service.quiescence_guard(tmp_path / "bin"):
+            if outcome == "other-marker":
+                _reinstall(tool)
+                service._write_state("mutation-pending.json", {"token": "c" * 64, "pid": os.getpid()})
+
+    with pytest.raises(HeinzelError, match="marker was kept"):
+        install()
+    assert _marker(service).exists()
+    assert not _receipts(service) or _receipts(service)[0]["status"] == "archiving"
+
+
+@pytest.mark.parametrize("gate", ["live-owner", "legacy", "before-update", "standard-install", "handover-pending"])
+def test_the_standard_install_refuses_a_marker_it_may_not_retire(service, tmp_path, gate):
+    _rebuilt_outside_hz(service)
+    child = None
+    if gate == "live-owner":
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+        service._write_state("mutation-pending.json", {"token": TOKEN, "pid": child.pid, "boot": BOOT_BEFORE})
+    elif gate == "legacy":
+        service._write_state("mutation-pending.json", {"token": TOKEN})
+    elif gate == "before-update":
+        (service.state_dir.parent / "auto-update/before-update").mkdir(parents=True)
+    elif gate == "standard-install":
+        service._write_state("standard-install-pending.json", {"token": "c" * 64})
+    else:
+        service._write_state("handover-pending.json", {"request_id": "d" * 64})
+    try:
+        assert not service.replaceable_mutation()
+        with pytest.raises(HeinzelError, match="requires recovery"), service.quiescence_guard(tmp_path / "bin"):
+            pytest.fail("service admitted")
+    finally:
+        if child is not None:
+            child.kill()
+            child.wait(timeout=scaled(10))
+    assert _marker(service).exists()
+    assert not _receipts(service)
+
+
+def test_the_standard_install_first_recovers_a_marker_the_tool_vouches_for(service, tmp_path):
+    service._write_state("mutation-pending.json", {"token": TOKEN, "pid": _dead_pid(), "boot": BOOT_BEFORE})
+    assert not service.replaceable_mutation()
+    tool = service._quiescence_installation
+    with service.quiescence_guard(tmp_path / "bin"):
+        assert not _marker(service).exists()
+        _reinstall(tool)
+    assert [receipt["evidence"] for receipt in _receipts(service)] == ["owner-exited"]
