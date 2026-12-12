@@ -19,7 +19,6 @@ final class LoadWorkspace: NSObject, WKNavigationDelegate {
 
     func run(in view: WKWebView, url: URL) async {
         expected = url
-        view.navigationDelegate = self
         await withCheckedContinuation { continuation in
             loaded = continuation
             view.load(URLRequest(url: url))
@@ -148,6 +147,7 @@ struct BrowserClearProbe {
         configuration.websiteDataStore = .nonPersistent()
         let workspace = WKWebView(frame: CGRect(x: 0, y: 0, width: 800, height: 600), configuration: configuration)
         let load = LoadWorkspace()
+        workspace.navigationDelegate = load
         await load.run(in: workspace, url: endpoint.origin)
 
         let browser = IntegratedBrowser()
@@ -257,6 +257,8 @@ struct BrowserClearProbe {
             let workspaceConfiguration = WKWebViewConfiguration()
             workspaceConfiguration.websiteDataStore = .nonPersistent()
             let workspace = WKWebView(frame: .zero, configuration: workspaceConfiguration)
+            let rejectNavigation = RejectWorkspaceNavigation()
+            workspace.navigationDelegate = rejectNavigation
             let state = await IntegratedBrowser().handle(["action": "clear"], in: workspace, excluding: endpoint)
             precondition(state["notice"] == nil, "Clear reported a failure: \(state)")
             try? await Task.sleep(for: .seconds(2))

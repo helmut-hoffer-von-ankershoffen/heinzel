@@ -67,7 +67,9 @@ chooser and the per-window session wiped on close.
 The native Swift app (ADR 0147) keeps sign-ins the same way. All its guests, in every window and for every workspace,
 use one persistent WebKit website data store of their own (`WKWebsiteDataStore(forIdentifier:)`, inside the app's
 container), never the default store or the workspace's session. "Clear browsing data" takes the guests of every window
-down and empties that store, also when no page was opened since the app started. Session cookies still end with the
+down and empties that store, also when no page was opened since the app started.
+
+Session cookies still end with the
 app. Like the desktop partition, the store is a file of the person's own account: a local process with that account's
 rights can read it. No agent drives the native browser (it has no bridge, ADR 0162); letting one into this store is a
 separate decision. A page that could not open keeps its public address, so "Reload" tries it again and "Open in
