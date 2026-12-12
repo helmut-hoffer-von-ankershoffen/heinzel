@@ -6,6 +6,7 @@ import type { Edge } from "@xyflow/react";
 import { Check, Copy } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { problem } from "@/api/client";
+import { readDeadline } from "@/api/deadline";
 import { useInfo, useSetting } from "@/api/queries";
 import { token } from "@/api/token";
 import { Empty, Loaded } from "@/components/common";
@@ -26,10 +27,11 @@ export function useTeamGraph() {
   return useQuery({
     enabled: info.data !== undefined || info.isError,
     queryKey: ["graph", "graph", absent],
-    queryFn: async (): Promise<TeamGraph | null> => {
+    queryFn: async ({ signal }): Promise<TeamGraph | null> => {
       if (absent) return null;
       const request = new Request(new URL("/api/graph", window.location.origin), {
         headers: { Authorization: `Bearer ${token() ?? ""}` },
+        signal: readDeadline(signal),
       });
       const response = await fetch(request);
       if (response.status === 404) return null;
