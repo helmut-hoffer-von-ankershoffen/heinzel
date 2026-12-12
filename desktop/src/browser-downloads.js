@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
-import { randomBytes } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { randomBytes, randomUUID } from "node:crypto";
 
 /** Per window, the newest rows kept; finished rows beyond it drop off first. */
 export const MAX_DOWNLOAD_ROWS = 12;
@@ -60,12 +61,23 @@ export function reserveName(directory, wanted, { fsApi = fs } = {}) {
 }
 
 /**
+ * Marks a saved file as downloaded from the web, so macOS Gatekeeper checks it before it first runs. Set here because
+ * the app's Info.plist does not quarantine what the app writes (LSFileQuarantineEnabled would mark its own files too).
+ */
+export function quarantine(file, { platform = process.platform, run = execFileSync, now = Date.now } = {}) {
+  if (platform !== "darwin") return;
+  const value = `0083;${Math.floor(now() / 1000).toString(16)};Heinzel;${randomUUID().toUpperCase()}`;
+  run("/usr/bin/xattr", ["-w", "com.apple.quarantine", value, file], { stdio: "ignore", timeout: 5000 });
+}
+
+/**
  * Downloads of the website partition (ADR 0140: the person's click saves a file, nothing else happens). Every download
  * ends in a row the person can see: progress, done, failed with a reason, or cancelled. Nothing is ever opened here.
  * `directory()` is the person's Downloads folder; `reveal(path)` shows one saved file in the file manager;
- * `ownerOf(contents)` is the window whose panel shows the row; `changed(window)` tells the surface to publish.
+ * `ownerOf(contents)` is the window whose panel shows the row,
+ * or null to refuse the download; `mark(path)` quarantines a saved file, and a file it cannot mark is removed; `changed(window)` tells the surface to publish.
  */
-export function createDownloads({ directory, reveal, ownerOf, changed = () => {}, fsApi = fs, id = () => randomBytes(6).toString("hex") }) {
+export function createDownloads({ directory, reveal, ownerOf, changed = () => {}, mark = quarantine, fsApi = fs, id = () => randomBytes(6).toString("hex") }) {
   const rows = new Map();
   const items = new Map();
   const forWindow = (window) => [...rows.values()].filter((row) => row.window === window);
@@ -81,6 +93,14 @@ export function createDownloads({ directory, reveal, ownerOf, changed = () => {}
   // A reserved empty file is a leftover once the download did not complete.
   const dropPlaceholder = (row) => {
     try { if (row.path && fsApi.statSync(row.path).size === 0) fsApi.unlinkSync(row.path); } catch { /* already gone */ }
+  };
+  // Whatever the download left on disk carries the quarantine mark, or does not stay.
+  const marked = (row) => {
+    try { if (!row.path || !fsApi.existsSync(row.path)) return true; mark(row.path); return true; }
+    catch {
+      try { fsApi.unlinkSync(row.path); } catch { /* already gone */ }
+      return false;
+    }
   };
   const fail = (row, reason) => {
     row.state = "failed";
@@ -99,7 +119,7 @@ export function createDownloads({ directory, reveal, ownerOf, changed = () => {}
   const onDownload = (event, item, contents) => {
     const window = ownerOf(contents);
     const name = safeFileName(item.getFilename?.());
-    // No panel to show the row in: say so to the site's side by refusing, never saving something the person cannot see.
+    // Not admitted (an agent's tab, an unknown page, no input of the person, a hidden panel): nothing is saved.
     if (!window) { event.preventDefault?.(); return; }
     let target;
     try {
@@ -123,8 +143,10 @@ export function createDownloads({ directory, reveal, ownerOf, changed = () => {}
     });
     item.on("done", (_event, state) => {
       items.delete(row.id);
-      if (row.state === "cancelled") { dropPlaceholder(row); changed(window); return; }
-      if (state === "completed") {
+      if (row.state === "cancelled") { dropPlaceholder(row); marked(row); changed(window); return; }
+      const safe = marked(row);
+      if (state === "completed" && !safe) fail(row, "interrupted");
+      else if (state === "completed") {
         row.state = "completed";
         row.received = Math.max(0, Number(item.getReceivedBytes?.()) || row.received);
         row.total = row.received || row.total;

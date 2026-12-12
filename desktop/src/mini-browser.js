@@ -19,6 +19,10 @@ export const MAX_AGENT_TABS = 4;
 export const MAX_WINDOW_TABS = 16;
 /** An agent tab closes after this long without a call from its agent. */
 export const AGENT_IDLE_MS = 30 * 60 * 1000;
+// A file needs the person's own input in that tab, this recently (a server may take a while to build it); one input
+// saves one file, and never two within the interval (a click is several input events).
+const DOWNLOAD_GESTURE_MS = 30_000;
+const DOWNLOAD_INTERVAL_MS = 1000;
 const AGENT_ID = /^[A-Za-z0-9_.:-]{1,80}$/;
 const AGENT_KINDS = new Set(["heinzel", "external"]);
 // Until the panel was laid out once, an agent tab still needs a size to render and to be captured.
@@ -256,11 +260,22 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
   const everyGuest = () => [...surfaces].flatMap(([window, surface]) =>
     [...surface.tabs.values()].map((guest) => [window, guest, surface]));
   const tabCount = () => everyGuest().length;
-  // The window whose panel shows a download: the page's own tab, else (the media player) any window with a panel.
+  /**
+   * The window whose panel shows a download, or null to refuse it. Only a tab of this table saves a file: never an
+   * agent's tab the person has not taken over (ADR 0162), never one of an unknown page, and (ADR 0140) only after the
+   * person's own input, while the panel is shown.
+   */
+  const downloadWindow = (contents) => {
+    const [window, guest, surface] = everyGuest().find(([, tab]) => tab.view.webContents === contents) ?? [];
+    if (!guest || (guest.agent && !guest.paused) || !surface.shown) return null;
+    if (now() - guest.lastDownload < DOWNLOAD_INTERVAL_MS || !guest.downloadGesture.consume()) return null;
+    guest.lastDownload = now();
+    return window;
+  };
   const downloads = createDownloads({
     directory: () => downloadsDirectory() ?? (() => { throw new Error("No downloads folder."); })(),
     reveal: (file) => revealFile(file),
-    ownerOf: (contents) => everyGuest().find(([, guest]) => guest.view.webContents === contents)?.[0] ?? surfaces.keys().next().value ?? null,
+    ownerOf: downloadWindow,
     changed: (window) => { const surface = surfaces.get(window); if (surface) surface.revision += 1; },
   });
   const loadGuest = (window, guest, url) => {
@@ -506,7 +521,8 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
         safeDialogs: true, disableDialogs: true, spellcheck, additionalArguments: [chromeBrandsArgument()],
       } });
       const guest = { id: newTabId(window), owner: agent ? agentOwner(agent.id) : "person", agent, paused: false, shown: false, expected: [],
-        blank: true, view, session: partition, network, status: "empty", notice: null, navigationURL: null };
+        blank: true, view, session: partition, network, status: "empty", notice: null, navigationURL: null,
+        downloadGesture: createUserActivation({ now, windowMs: DOWNLOAD_GESTURE_MS }), lastDownload: Number.NEGATIVE_INFINITY };
       if (popup) Object.assign(guest, { blank: false, status: "loading", navigationURL: popup.url, opener: popup.opener });
       const contents = view.webContents;
       // A page's window.close() on a tab it opened ends that tab, and the opener's tab is shown again.
@@ -599,7 +615,12 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
         const mine = [...(surface?.tabs.values() ?? [])].filter((tab) => tab.owner === "person").length;
         // Sign-in popups need their opener: the child is a tab of this table, in this partition, behind the same broker.
         if (url && surface && !stopped && !window.isDestroyed() && mine + surface.pending < MAX_PERSON_TABS && surface.tabs.has(guest.id))
-          return { action: "allow", createWindow: () => assemble(window, null, network, { opener: guest.id, url }).view.webContents };
+          return { action: "allow", createWindow: () => {
+            const child = assemble(window, null, network, { opener: guest.id, url });
+            // The click that opened the tab is the one its download needs; it moves along, it is not doubled.
+            if (guest.downloadGesture.consume()) child.downloadGesture.grant();
+            return child.view.webContents;
+          } };
         void openLink(window, target).catch(() => {});
         return { action: "deny" };
       });
@@ -631,6 +652,8 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
         };
         for (const name of INPUT_CHANNELS) contents.on(name, own(name));
       }
+      // After the take-over listeners, so the input that takes a tab over counts; an agent's own input never does.
+      grantOnNativeInput(contents, { grant: () => { if (!guest.agent || guest.paused) guest.downloadGesture.grant(); } });
       contents.on("did-start-loading", () => { guest.status = "loading"; surfaceOf(window).revision += 1; });
       contents.on("did-stop-loading", () => { if (guest.status === "loading") { guest.status = "ready"; surfaceOf(window).revision += 1; } });
       contents.on("did-fail-load", (_event, code, _description, url, mainFrame) => {
@@ -758,6 +781,8 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
     const guest = await create({ sender: window.webContents }, window);
     surfaceOf(window).link = null;
     guest.blank = false;
+    // Every caller of openLink has checked the person's click.
+    guest.downloadGesture.grant();
     loadGuest(window, guest, url);
     return state(window);
   }
@@ -930,6 +955,8 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
         surface = surfaces.get(window);
         if (url) {
           guest.blank = false;
+          // The person typed or picked this address: it may be a file.
+          guest.downloadGesture.grant();
           loadGuest(window, guest, url);
         }
         if (action === "new-tab") return state(window);

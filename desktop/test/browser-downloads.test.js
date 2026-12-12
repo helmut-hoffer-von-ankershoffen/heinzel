@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { createDownloads, isRiskyName, reserveName, safeFileName } from "../src/browser-downloads.js";
+import { createDownloads, isRiskyName, quarantine, reserveName, safeFileName } from "../src/browser-downloads.js";
 
 const WINDOW = {};
 function setup(extra = {}) {
@@ -126,4 +127,23 @@ test("closing the window cancels running downloads", () => {
 test("a download with no window to show it in is stopped, not saved", () => {
   const f = setup({ ownerOf: () => null }), it = item("a.txt");
   assert.equal(start(f, it).prevented, true);
+});
+
+test("a saved file carries the macOS quarantine flag", { skip: process.platform !== "darwin" }, () => {
+  const f = setup(), it = item("run.command");
+  start(f, it);
+  fs.writeFileSync(it.savePath, "x");
+  it.emit("done", {}, "completed");
+  const flag = execFileSync("/usr/bin/xattr", ["-p", "com.apple.quarantine", it.savePath], { encoding: "utf8" });
+  assert.match(flag, /^0083;[0-9a-f]+;Heinzel;/);
+});
+
+test("a file that cannot be quarantined does not stay, and other systems need no mark", () => {
+  const f = setup({ mark: () => { throw new Error("no xattr"); } }), it = item("run.command");
+  start(f, it);
+  fs.writeFileSync(it.savePath, "x");
+  it.emit("done", {}, "completed");
+  assert.equal(f.downloads.list(WINDOW)[0].state, "failed");
+  assert.equal(fs.existsSync(it.savePath), false);
+  quarantine("/nowhere", { platform: "linux", run: () => assert.fail("no command off macOS") });
 });

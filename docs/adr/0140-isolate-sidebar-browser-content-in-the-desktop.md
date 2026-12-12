@@ -26,7 +26,7 @@ Many websites also refuse embedding in another web page. A fetching proxy would 
 
 Use an Electron WebContentsView with its own website session, sandbox, context isolation and no preload or
 Node integration. The authenticated product main frame controls this surface through narrowly validated commands.
-Do not grant guest permissions, popups or external protocol dispatch. Downloads (an owner decision that supersedes the earlier refusal): a page's download saves to the person's Downloads folder under a unique name, shows as a row in the Browser panel (progress, Show in Finder, failure reason, cancel), is never opened by the app, and is never silent. Keep ordinary certificate checks.
+Do not grant guest permissions, popups or external protocol dispatch. Downloads (an owner decision that supersedes the earlier refusal): a page's download saves to the person's Downloads folder under a unique name, shows as a row in the Browser panel (progress, Show in Finder, failure reason, cancel), is never opened by the app, and is never silent. A file is saved only from a tab of the person (or an agent tab the person took over, [ADR 0162](0162-agents-control-the-built-in-browser.md)), after their own input there, one file per input, while the panel is shown; any other download is refused. On macOS the saved file carries the quarantine flag. Keep ordinary certificate checks.
 
 Bluetooth, HID, serial and USB prompts open a native chooser naming the requesting origin (an embed's own): the
 person picks one listed device, each labelled as a device, or cancels. The device permission handler grants only a

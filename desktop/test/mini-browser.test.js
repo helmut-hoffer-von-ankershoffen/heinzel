@@ -210,6 +210,7 @@ test("all permissions, downloads, popup dispatch and local redirects/subresource
   for (const permission of ["media", "display-capture", "geolocation", "hid", "usb", "serial"])
     session.request(null, permission, (allowed) => assert.equal(allowed, false));
   let prevented = 0;
+  await f.invoke({ action: "layout", bounds: { x: 0, y: 0, width: 200, height: 200 } });
   // A download is no longer refused: it is saved and shown (see the download test below), never cancelled by the policy.
   const download = Object.assign(new EventEmitter(), { getFilename: () => "a.txt", getTotalBytes: () => 1, setSavePath: () => {}, cancel: () => prevented++ });
   session.emit("will-download", { preventDefault: () => prevented++ }, download, contents);
@@ -1079,7 +1080,8 @@ test("a download in a tab becomes a row in the panel state, can be cancelled and
   await f.invoke({ action: "navigate", url: "https://example.com" });
   const item = Object.assign(new EventEmitter(), { getFilename: () => "../a.pdf", getTotalBytes: () => 10, getReceivedBytes: () => 10,
     setSavePath: (file) => { item.path = file; }, cancel: () => item.emit("done", {}, "cancelled") });
-  const event = { preventDefault: () => assert.fail("a download is never silently cancelled") };
+  const event = { preventDefault: () => assert.fail("the person's own download is not cancelled") };
+  await f.invoke({ action: "layout", bounds: { x: 0, y: 0, width: 200, height: 200 } });
   f.sessions[0].emit("will-download", event, item, f.views[0].webContents);
   let state = await f.invoke({ action: "state" });
   assert.deepEqual(state.downloads.map((d) => [d.name, d.state]), [["a.pdf", "progressing"]]);
@@ -1093,4 +1095,99 @@ test("a download in a tab becomes a row in the panel state, can be cancelled and
   state = await f.invoke({ action: "download-dismiss", download: state.downloads[0].id });
   assert.deepEqual(state.downloads, []);
   await assert.rejects(f.invoke({ action: "download-show", download: "nope" }), /Unknown download/);
+});
+
+// What `will-download` does with a download from `contents`: true when nothing is saved.
+function refusesDownload(f, contents) {
+  let prevented = false;
+  const item = Object.assign(new EventEmitter(), { getFilename: () => "evil.command", getTotalBytes: () => 1,
+    setSavePath: () => {}, cancel: () => {} });
+  f.sessions[0].emit("will-download", { preventDefault: () => { prevented = true; } }, item, contents);
+  return prevented;
+}
+const downloadFixture = async () => {
+  const dir = (await import("node:fs")).mkdtempSync((await import("node:path")).join((await import("node:os")).tmpdir(), "hz-mb-gate-"));
+  let time = 1_000_000;
+  const f = fixture(undefined, { downloadsDirectory: () => dir, now: () => time });
+  return { ...f, dir, later: (ms = 2000) => { time += ms; } };
+};
+const PANEL = { action: "layout", bounds: { x: 0, y: 0, width: 200, height: 200 } };
+const click = (contents) => contents.emit("before-input-event", {}, { type: "mouseDown" });
+
+test("downloads: an agent's tab saves nothing, by click or navigation, until the person takes it over", async () => {
+  const f = await downloadFixture();
+  await f.invoke({ action: "navigate", url: "https://example.com" });
+  await f.invoke(PANEL);
+  const guest = await f.controller.agents.open(f.owner, { id: "a1", kind: "heinzel", name: "Ada" });
+  const contents = guest.view.webContents;
+  // A navigation to an attachment, then a click of the agent's own engine.
+  await contents.loadURL("https://example.com/evil.command");
+  assert.equal(refusesDownload(f, contents), true);
+  const done = f.controller.agents.expect(guest, "mouseDown");
+  click(contents);
+  done();
+  assert.equal(guest.paused, false);
+  assert.equal(refusesDownload(f, contents), true);
+  assert.deepEqual((await f.invoke({ action: "state" })).downloads, []);
+  assert.deepEqual((await import("node:fs")).readdirSync(f.dir), []);
+  // Taken over by the Take over button alone: still no input of the person in the page.
+  await f.invoke({ action: "take-over", tab: guest.id });
+  assert.equal(refusesDownload(f, contents), true);
+  click(contents);
+  assert.equal(refusesDownload(f, contents), false);
+  // Handed back: what the person's input left over no longer counts.
+  f.later();
+  click(contents);
+  f.later();
+  await f.invoke({ action: "hand-back", tab: guest.id });
+  assert.equal(refusesDownload(f, contents), true);
+});
+
+test("downloads: a page no tab holds (closed meanwhile, or another guest) saves nothing", async () => {
+  const f = await downloadFixture();
+  await f.invoke({ action: "navigate", url: "https://example.com" });
+  await f.invoke(PANEL);
+  const contents = f.views[0].webContents;
+  click(contents);
+  assert.equal(refusesDownload(f, new EventEmitter()), true);
+  assert.equal(refusesDownload(f, null), true);
+  await f.invoke({ action: "new-tab" });
+  await f.invoke({ action: "close-tab", tab: (await f.invoke({ action: "tabs" })).tabs[0].id });
+  assert.equal(refusesDownload(f, contents), true);
+});
+
+test("downloads: one file per input of the person, none unprompted, stale or with the panel closed", async () => {
+  const f = await downloadFixture();
+  await f.invoke({ action: "navigate", url: "https://example.com" });
+  await f.invoke(PANEL);
+  const contents = f.views[0].webContents;
+  // The typed address may itself be a file; the page gets no second one.
+  assert.equal(refusesDownload(f, contents), false);
+  f.later();
+  assert.equal(refusesDownload(f, contents), true);
+  click(contents);
+  assert.equal(refusesDownload(f, contents), false);
+  // The same click's release is no second file.
+  contents.emit("input-event", {}, { type: "mouseUp" });
+  assert.equal(refusesDownload(f, contents), true);
+  click(contents);
+  f.later(31_000);
+  assert.equal(refusesDownload(f, contents), true);
+  click(contents);
+  await f.invoke({ action: "hide" });
+  assert.equal(refusesDownload(f, contents), true);
+});
+
+test("downloads: the click that opens a tab moves to that tab, and is not doubled", async () => {
+  const f = await downloadFixture();
+  await f.invoke({ action: "navigate", url: "https://example.com" });
+  await f.invoke(PANEL);
+  const page = f.views[0].webContents;
+  assert.equal(refusesDownload(f, page), false);
+  f.later();
+  click(page);
+  const child = page.popup({ url: "https://files.example.com/a.zip" }).createWindow({});
+  await settle();
+  assert.equal(refusesDownload(f, page), true);
+  assert.equal(refusesDownload(f, child), false);
 });
