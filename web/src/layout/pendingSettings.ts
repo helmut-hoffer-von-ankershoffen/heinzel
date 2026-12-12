@@ -1,7 +1,8 @@
 // Settings that need a restart wait here until one "Restart and apply" writes them all in one request and restarts
 // once. The list outlives a settings page and the dialog itself ("Keep for later"), but not a reload of the app.
 import { useSyncExternalStore } from "react";
-import type { ExpectedSetting } from "@/features/runtime/lifecycle/controller";
+import { api, unwrap } from "@/api/client";
+import { carryAcrossRestarts, type ExpectedSetting } from "@/features/runtime/lifecycle/controller";
 
 export type PendingSetting = {
   /** `section.key`, as `hz system config set` names it. */
@@ -110,3 +111,17 @@ export function batchOf(changes: PendingSetting[]): { assign: string[]; unset: s
     unset: changes.filter((item) => item.text === null).map((item) => item.key),
   };
 }
+
+// A restart asked for elsewhere (plugins, an install, an update) writes the waiting changes first, so none is lost.
+carryAcrossRestarts({
+  async save() {
+    if (state.saved) return;
+    await pendingSettings.save((changes) =>
+      unwrap(api.POST("/system/config/set-many", { params: { query: { ...batchOf(changes), scope: "user" } } })),
+    );
+  },
+  done() {
+    // A change staged after the write still waits.
+    if (state.saved) pendingSettings.applied();
+  },
+});

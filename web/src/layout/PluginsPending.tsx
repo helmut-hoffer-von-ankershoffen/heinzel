@@ -4,6 +4,7 @@ import { pluginChangeKey, usePluginsPending } from "@/api/queries";
 import { FooterItem } from "@/components/FooterItem";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { t } from "@/i18n";
+import { usePendingSettings } from "./pendingSettings";
 import {
   activatePlugins,
   pluginInstallReceiptExists,
@@ -27,7 +28,11 @@ export function PluginsPending({
   const activation = usePluginActivation();
   const client = useQueryClient();
   const changing = useIsMutating({ mutationKey: pluginChangeKey }) > 0;
+  const staged = usePendingSettings().changes.length > 0;
   const changes = pending.data?.changes ?? [];
+  // In Settings the bottom bar is then the one banner: it names the plugins too and restarts once for both.
+  if (inline && staged && !activation.pending && !activation.observation && !activation.blocked && !activation.error)
+    return null;
   if (changes.length === 0 && !activation.pending && !activation.observation && !activation.blocked) return null;
   const receipt = pluginInstallReceiptExists();
   const busy = receipt || changing || activation.changing;

@@ -122,6 +122,7 @@ export const settings = {
   "settings.onlyInstalled": "not set: {adapter} serves it, the only one installed",
   "settings.linkOverlap": "Links refused: two connectors claim the same host",
   "settings.pending.changed": "{names} changed.",
+  "settings.pending.plugins": "plugins",
   "settings.pending.restartToApply": "Restart to finish.",
   "settings.pending.mark": "Applies after restart",
   "settings.pending.discard": "Discard",

@@ -136,6 +136,15 @@ async function session<T>(options: ApplyOptions, run: (signal: AbortSignal) => P
   }
 }
 
+/** Work waiting in the page that a restart or its reload would lose: saved first, forgotten once verified. */
+export type CarriedWork = { save(): Promise<unknown>; done(): void };
+
+let carried: CarriedWork | undefined;
+
+export function carryAcrossRestarts(work: CarriedWork) {
+  carried = work;
+}
+
 /** Retry a transient preflight failure because no confirmed change has been sent yet. */
 async function readyBeforeChange(options: ApplyOptions, owner: AbortSignal): Promise<Lifecycle> {
   const transport = options.transport ?? lifecycleTransport;
@@ -265,7 +274,11 @@ export function resumeRestartAndApply(observation: RestartObservation, options: 
   ) {
     return Promise.reject(new RestartApplyError("configuration", t("lifecycle.missingIdentity")));
   }
-  return session(options, (signal) => observe(observation, options, signal));
+  return session(options, async (signal) => {
+    const running = await observe(observation, options, signal);
+    carried?.done();
+    return running;
+  });
 }
 
 /** Confirm first, preserve work, restart once, then require a different instance with the exact loaded target. */
@@ -307,6 +320,8 @@ export function restartAndApply(
         )) !== false;
     }
     if (!restartRequired) return before;
+    // Every restart takes the page's waiting settings with it, whichever button asked.
+    await bounded(async () => carried?.save(), signal, options.requestTimeout ?? 4_000);
     options.onObservation?.(observation);
     options.onPhase?.("restarting");
     let acknowledged = false;
@@ -336,7 +351,9 @@ export function restartAndApply(
         );
       }
     }
-    return observe(observation, options, signal);
+    const running = await observe(observation, options, signal);
+    carried?.done();
+    return running;
   });
 }
 
