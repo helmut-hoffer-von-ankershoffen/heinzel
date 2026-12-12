@@ -101,7 +101,7 @@ Restart = Annotated[
     bool | None,
     Field(
         description="The CLI only: after a confirmed install that needs it, restart hz ui so the plugin is loaded; "
-        "`--no-restart` leaves it. Unset, a terminal asks. The app has Restart and apply."
+        "`--no-restart` leaves it. Unset, a terminal asks. The app has a Restart now button."
     ),
 ]
 
@@ -121,7 +121,7 @@ def _refuse_restart(user: CurrentUser) -> None:
         HeinzelError: If the call did not come from the CLI.
     """
     if not _from_cli(user):
-        msg = "--restart works only from the CLI; in the app, use Restart and apply."
+        msg = "--restart works only from the CLI; in the app, use Restart now."
         raise HeinzelError(msg)
 
 

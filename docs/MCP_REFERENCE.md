@@ -3525,7 +3525,7 @@ Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| '
         }
       ],
       "default": null,
-      "description": "The CLI only: after a confirmed install that needs it, restart hz ui so the plugin is loaded; `--no-restart` leaves it. Unset, a terminal asks. The app has Restart and apply.",
+      "description": "The CLI only: after a confirmed install that needs it, restart hz ui so the plugin is loaded; `--no-restart` leaves it. Unset, a terminal asks. The app has a Restart now button.",
       "title": "Restart"
     }
   },

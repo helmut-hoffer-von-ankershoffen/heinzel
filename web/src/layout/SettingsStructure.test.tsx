@@ -195,11 +195,7 @@ const answersWithRestart = (restartable = true) => {
 };
 
 async function confirmSettingsApply(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole("button", { name: "Restart and apply" }));
-  const dialog = await screen.findByRole("alertdialog", {
-    name: "Restart and apply hz ui",
-  });
-  await user.click(within(dialog).getByRole("button", { name: "Restart and apply hz ui" }));
+  await user.click(await screen.findByRole("button", { name: "Restart now" }));
 }
 
 /** The value of the last `config set`, or of the last change in a `config set-many` (KEY=VALUE). */
@@ -313,7 +309,6 @@ describe("Settings: Preferences, Customize, This computer", () => {
         ],
       },
     });
-    const user = userEvent.setup();
     renderAt(`/doctor?settings=${section}`);
 
     const dialog = await screen.findByRole("dialog", {
@@ -325,16 +320,8 @@ describe("Settings: Preferences, Customize, This computer", () => {
       }),
     ).toBeVisible();
     expect(within(dialog).getByText("heinzel-google was installed")).toBeVisible();
-    await user.click(
-      within(dialog).getByRole("button", {
-        name: "Restart and apply",
-      }),
-    );
-    expect(
-      within(dialog).getByRole("alertdialog", {
-        name: "Restart and apply Plugins",
-      }),
-    ).toBeVisible();
+    expect(within(dialog).getByRole("button", { name: "Restart now" })).toBeVisible();
+    expect(within(dialog).queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
   it("defers to a recorded install instead of offering a fresh restart in Connectors", async () => {
@@ -359,7 +346,7 @@ describe("Settings: Preferences, Customize, This computer", () => {
       expect(await within(dialog).findByText("Finish the current change in Plugins before restarting.")).toBeVisible();
       expect(
         within(dialog).queryByRole("button", {
-          name: "Restart and apply",
+          name: "Restart now",
         }),
       ).toBeNull();
     } finally {
@@ -403,12 +390,7 @@ describe("Settings: Preferences, Customize, This computer", () => {
     const dialog = await screen.findByRole("dialog", { name: "Settings" });
     await user.click(
       await within(dialog).findByRole("button", {
-        name: "Restart and apply",
-      }),
-    );
-    await user.click(
-      within(dialog).getByRole("button", {
-        name: "Restart and apply Plugins",
+        name: "Restart now",
       }),
     );
     await within(dialog).findByRole("button", { name: "Stop checking" });
@@ -423,7 +405,7 @@ describe("Settings: Preferences, Customize, This computer", () => {
       }),
     );
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("Stopped checking");
-    expect(within(dialog).queryByRole("button", { name: "Restart and apply" })).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: "Restart now" })).toBeNull();
 
     running = { ...running, instance: "new" };
     await user.click(within(dialog).getByRole("button", { name: "Check again" }));
@@ -673,8 +655,8 @@ describe("Settings: Preferences, Customize, This computer", () => {
     expect(toggle).toHaveAttribute("aria-checked", "true");
     expect(dialog).toHaveTextContent("after a 30-second warning you can postpone");
     await user.click(toggle);
-    await waitFor(() => expect(lastSet(calls)).toBe("false")); // saved at once: no Restart and apply
-    expect(within(dialog).queryByRole("button", { name: "Restart and apply" })).not.toBeInTheDocument();
+    await waitFor(() => expect(lastSet(calls)).toBe("false")); // saved at once: no restart
+    expect(within(dialog).queryByRole("button", { name: "Restart now" })).not.toBeInTheDocument();
     expect(calls.filter((call) => call.url.includes("/system/config/set")).at(-1)?.url).toContain("key=hz.auto_update");
     await user.click(within(dialog).getByRole("button", { name: "Configuration files" }));
     expect(within(dialog).queryByRole("switch", { name: "Automatic updates" })).not.toBeInTheDocument();
@@ -850,7 +832,7 @@ describe("The time zones editor (a list of tables by its schema)", () => {
     renderAt("/doctor?settings=clock");
     const zones = await screen.findByRole("group", { name: "Zones" });
     await user.selectOptions(within(zones).getByRole("combobox", { name: "Hours (Berlin) to" }), "3");
-    expect(await screen.findByRole("button", { name: "Restart and apply" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Restart now" })).toBeInTheDocument();
     expect(calls.some((call) => call.url.includes("/system/config/set"))).toBe(false);
     await confirmSettingsApply(user);
     await waitFor(() =>
@@ -869,7 +851,7 @@ describe("The time zones editor (a list of tables by its schema)", () => {
     await confirmSettingsApply(user);
 
     await waitFor(() => expect(calls.some((call) => call.url.includes("/system/config/set"))).toBe(true));
-    expect(await screen.findByText("Saved. They take effect the next time this server starts.")).toHaveAttribute(
+    expect(await screen.findByText("Saved. It applies the next time Heinzel starts.")).toHaveAttribute(
       "role",
       "status",
     );
