@@ -264,6 +264,14 @@ def _without_core_browser_setup(text: str) -> str:
     )
 
 
+def _without_focused_selection(text: str) -> str:
+    """The focused pull request selection (scripts/ci_focus.py) is Core's: a plugin's suite runs whole."""
+    text = re.sub(r"(?ms)^ *# focused PR: begin\n.*?^ *# focused PR: end\n", "", text)
+    text = re.sub(r"(?m)^ *if: [^\n]* # focused PR\n", "", text)
+    text = re.sub(r"(?:needs\.changes\.outputs\.affected != 'true'|env\.SELECTED == 'true') && \((.*)\)", r"\1", text)
+    return text.replace(" && needs.changes.outputs.affected != 'true'", "")
+
+
 def _without_release_candidate(text: str) -> str:
     """Keep owner-Core candidate selection and source proof out of independent plugin CI."""
     # A plugin's suite fits one Linux cell; only the core outgrew it and shards by level.
@@ -438,7 +446,9 @@ def ci_workflow() -> str:
             _without_core_coverage_floor(
                 _without_homepage_routing(
                     _without_self_hosted_mac_routing(
-                        (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+                        _without_focused_selection(
+                            (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+                        )
                     )
                 )
             )

@@ -96,6 +96,11 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         ),
         "uv run --no-build --frozen --script scripts/focused_coverage.py": "runs and measures reviewed test selectors",
         "required=(admission changes lint": "requires every owning focused job",
+        "echo 'This pull request runs its selected tests": "says which job of a focused run ran the tests",
+        "echo 'Lane ": "says that a focused run left this E2E lane to main",
+        "uv run --no-project --no-build --python 3.15 python scripts/ci_focus.py select": "selects a PR's tests",
+        "uv run --no-build python scripts/ci_focus.py": "runs and judges the tests a pull request selects",
+        "read -ra tests <<<": "runs the pull request's selected tests on the Mac",
         "sudo sed -i ": "uses the primary signed Ubuntu archive for focused browser runtime setup",
         "uv run --frozen --no-sync --no-build python scripts/ci_node.py": (
             "exports the already installed locked runtime through GitHub's step-local GITHUB_PATH setup contract"
@@ -479,7 +484,7 @@ def test_plugin_only_changes_skip_core_work_and_keep_required_plugin_checks(
     git("add", ".")
     git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.com", "commit", "--quiet", "-m", "feat: change")
     output = tmp_path / "outputs"
-    script = jobs["changes"]["steps"][-1]["run"]
+    [script] = [step["run"] for step in jobs["changes"]["steps"] if step.get("id") == "paths"]
     subprocess.run(
         ["bash", "-euo", "pipefail", "-c", script],
         cwd=tmp_path,
@@ -2400,7 +2405,10 @@ def test_changed_paths_event_policy(event, candidate, selected):
         nonscheduled + " && steps.release.outputs.full_release != 'true'": event != "schedule" and not candidate,
         None: True,
     }
-    assert {step["id"] for step in changes["steps"] if "id" in step and conditions[step.get("if")]} == selected
+    [affected] = [step for step in changes["steps"] if step.get("id") == "affected"]
+    assert affected["if"].startswith("github.event_name == 'pull_request' && ")
+    steps = [step for step in changes["steps"] if "id" in step and step["id"] != "affected"]
+    assert {step["id"] for step in steps if conditions[step.get("if")]} == selected
     # checkout and setup-uv run on every event, the schedule included: the paths step reads the checkout
     assert all("if" not in step for step in changes["steps"] if "uses" in step)
     assert changes["outputs"]["scheduled_maintenance"] == "${{ steps.maintenance.outputs.selected }}"
@@ -2623,7 +2631,8 @@ def test_every_event_tests_only_python_3_15(event, expected):
     assert _oses(test["strategy"]["matrix"]["python"], event) == expected
     probe = next(step for step in test["steps"] if step.get("run") == "make linux-user-manager-proof")
     assert probe["if"] == (  # a cell every pull request runs, once
-        "matrix.os == 'ubuntu-24.04' && matrix.python == '3.15' && matrix.levels == 'unit'"
+        "needs.changes.outputs.affected != 'true' && "
+        "(matrix.os == 'ubuntu-24.04' && matrix.python == '3.15' && matrix.levels == 'unit')"
     )
     assert test["strategy"]["matrix"]["levels"] == ["unit", "integration"]  # Linux shards by level under the cap
 

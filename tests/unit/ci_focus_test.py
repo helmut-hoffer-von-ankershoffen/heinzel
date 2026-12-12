@@ -1,0 +1,112 @@
+"""A pull request's focused selection narrows only what it can prove and answers the full run otherwise."""
+
+import importlib.util
+import subprocess
+from pathlib import Path
+
+import pytest
+import yaml
+
+from heinzel.testing import scaled
+
+ROOT = Path(__file__).resolve().parents[2]
+spec = importlib.util.spec_from_file_location("ci_focus", ROOT / "scripts" / "ci_focus.py")
+assert spec
+assert spec.loader
+ci_focus = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ci_focus)
+
+pytestmark = [pytest.mark.unit, pytest.mark.timeout(120)]  # the import graph parses the whole tree
+
+
+def select(monkeypatch, changed):
+    monkeypatch.setattr(ci_focus, "changed_paths", lambda _root, _base: changed)
+    return ci_focus.selection(ROOT, "HEAD^1")
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".github/workflows/ci.yml",
+        "Makefile",
+        "pyproject.toml",
+        "uv.lock",
+        "scripts/affected.py",
+        "src/heinzel/kernel/__init__.py",
+        "tests/conftest.py",
+        "web/package.json",
+        "something/nobody/knows.bin",
+    ],
+)
+def test_shared_build_dependency_and_unknown_paths_run_everything(monkeypatch, path):
+    with pytest.raises(LookupError):
+        select(monkeypatch, [path])
+
+
+@pytest.mark.parametrize("changed", [None, [], [f"docs/{i}.md" for i in range(ci_focus.MAX_FILES)]])
+def test_deletions_renames_empty_and_large_changes_run_everything(monkeypatch, changed):
+    with pytest.raises(LookupError):
+        select(monkeypatch, changed)
+
+
+def test_a_web_change_runs_the_browser_lanes_and_the_repository_guards(monkeypatch):
+    tests, lanes, _ = select(monkeypatch, ["web/src/layout/SearchPalette.tsx"])
+    assert set(ci_focus.GUARDS) <= set(tests)
+    assert {"web-1", "web-2", "web-3", "web-4"} <= set(lanes)
+    assert "cli" not in lanes
+
+
+def test_a_module_change_runs_its_own_tests(monkeypatch):
+    tests, _, _ = select(monkeypatch, ["src/heinzel/modules/system/notify/_store.py"])
+    assert "tests/unit/modules/notify_service_test.py" in tests
+
+
+def test_an_error_is_the_full_run(monkeypatch, tmp_path):
+    output = tmp_path / "output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setattr(ci_focus, "selection", lambda *_: 1 / 0)
+    assert ci_focus.select("HEAD^1") == 0
+    assert output.read_text() == "affected=false\naffected_tests=\naffected_lanes=\n"
+
+
+def test_a_deletion_is_read_from_git(tmp_path):
+    def git(*args):
+        identity = ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.com", "-c", "core.hooksPath=/dev/null"]
+        subprocess.run(["git", *identity, *args], cwd=tmp_path, check=True, timeout=scaled(30), capture_output=True)
+
+    git("init", "--quiet")
+    (tmp_path / "kept.py").write_text("a = 1\n")
+    (tmp_path / "gone.py").write_text("b = 1\n")
+    git("add", ".")
+    git("commit", "--quiet", "-m", "chore: init")
+    (tmp_path / "kept.py").write_text("a = 2\n")
+    git("commit", "--quiet", "-am", "fix: edit")
+    assert ci_focus.changed_paths(tmp_path, "HEAD^1") == ["kept.py"]
+    git("rm", "--quiet", "gone.py")
+    git("commit", "--quiet", "-m", "fix: remove")
+    assert ci_focus.changed_paths(tmp_path, "HEAD^1") is None
+
+
+def test_only_the_changed_executable_lines_are_judged():
+    diff = "+++ b/src/heinzel/a.py\n@@ -1 +1,3 @@\n@@ -9,2 +11,0 @@\n+++ b/src/heinzel/b.py\n@@ -0,0 +5 @@\n"
+    changed = ci_focus.added_lines(diff)
+    assert changed == {"src/heinzel/a.py": {1, 2, 3}, "src/heinzel/b.py": {5}}
+    measured = {"src/heinzel/a.py": ([1, 2, 9], [2, 9]), "src/heinzel/b.py": ([5], [])}
+    percent, rows = ci_focus.judge(changed, measured.__getitem__)
+    assert round(percent, 2) == 66.67
+    assert rows == ["src/heinzel/a.py: changed lines not run: 2"]
+    assert ci_focus.judge({}, measured.__getitem__) == (100.0, [])
+
+
+def test_only_a_pull_request_can_be_focused_and_the_full_run_is_the_default():
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
+    [step] = [s for s in jobs["changes"]["steps"] if s.get("id") == "affected"]
+    for guard in ("github.event_name == 'pull_request'", "full_release != 'true'", "full_matrix != 'true'"):
+        assert guard in step["if"]
+    assert "release/" in step["if"]
+    assert "integrate/" in step["if"]
+    # Every step a focused run drops is dropped only on the literal `true`: no output, a skipped or a failed
+    # selection keep it.
+    [suite] = [s for s in jobs["coverage"]["steps"] if s.get("run") == "make test"]
+    assert suite["if"] == "needs.changes.outputs.affected != 'true'"
+    assert jobs["e2e"]["env"]["SELECTED"].startswith("${{ needs.changes.outputs.affected != 'true' || ")

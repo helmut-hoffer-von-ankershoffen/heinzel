@@ -147,8 +147,9 @@ def test_python_cells_and_apple_build_select_locked_node():
         for step in test["steps"]
         if step.get("run") == "uv run --frozen --no-sync --no-build python scripts/ci_node.py"
     )
-    assert selected["if"] == "matrix.levels != 'integration'"
-    assert "if" not in next(step for step in test["steps"] if "bootstrap-pyyaml.sh" in step.get("run", ""))
+    assert selected["if"] == "needs.changes.outputs.affected != 'true' && (matrix.levels != 'integration')"
+    bootstrap = next(step for step in test["steps"] if "bootstrap-pyyaml.sh" in step.get("run", ""))
+    assert bootstrap["if"] == "needs.changes.outputs.affected != 'true'"  # a focused run tests in the Coverage job
     for mac, run in (("macos-tests", "make test-parallel"), ("macos-apps", "make build-apple-ci")):
         steps = jobs[mac]["steps"]
         [sync] = [i for i, step in enumerate(steps) if step.get("run", "").startswith("uv sync")]
