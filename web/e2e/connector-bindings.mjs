@@ -72,7 +72,7 @@ async function bind(capability, adapter) {
   assert.equal(await row.count(), 1, title);
   // Settings collects changes that wait for a restart in one bar; it saves them all and restarts once.
   const bar = page.getByRole("region", { name: /Restart to finish\.$/ });
-    // This server can't restart itself: the bar saves every waiting change in one write and says when they apply.
+  // This server can't restart itself: the bar saves every waiting change in one write and says when they apply.
   const saved = page.waitForResponse(
     (response) => new URL(response.url()).pathname === "/api/system/config/set-many" && response.ok(),
     { timeout: 15000 },

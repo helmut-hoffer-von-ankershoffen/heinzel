@@ -149,11 +149,16 @@ try {
         await drafts.waitFor({ timeout: 20000 });
         await drafts.click();
         await dialog.getByRole("switch", { name: "Failed runs" }).click();
-        const bar = dialog.getByRole("region", { name: "Drafts ready for review and Failed runs changed. Restart to finish." });
+        const bar = dialog.getByRole("region", {
+          name: "Drafts ready for review and Failed runs changed. Restart to finish.",
+        });
         await bar.waitFor();
         assert.equal(await drafts.getAttribute("aria-checked"), "false");
         assert.equal(await dialog.getByText("Applies after restart").count(), 2);
-        assert.equal(await page.locator("[data-settings-restart-live]").textContent(), "Drafts ready for review and Failed runs changed. Restart to finish.");
+        assert.equal(
+          await page.locator("[data-settings-restart-live]").textContent(),
+          "Drafts ready for review and Failed runs changed. Restart to finish.",
+        );
         await fits(page, bar, "the restart bar");
         // The bar stays in view while the settings scroll under it.
         await page.locator("[data-settings-content]").evaluate((element) => element.scrollTo(0, element.scrollHeight));
@@ -169,7 +174,9 @@ try {
         await dialog.getByRole("combobox", { name: "Log level" }).selectOption("DEBUG");
         await dialog.getByRole("region", { name: /^Drafts.*and Log level changed/ }).waitFor();
         await dialog.getByRole("combobox", { name: "Log level" }).selectOption("INFO");
-        await dialog.getByRole("region", { name: "Drafts ready for review and Failed runs changed. Restart to finish." }).waitFor();
+        await dialog
+          .getByRole("region", { name: "Drafts ready for review and Failed runs changed. Restart to finish." })
+          .waitFor();
         await shot("joined");
 
         // Closing asks; Keep for later keeps them for when Settings opens again.
@@ -181,12 +188,16 @@ try {
         await shot("close-question");
         await ask.getByRole("button", { name: "Keep for later" }).click();
         await page.getByRole("button", { name: "Open settings" }).click();
-        await dialog.getByRole("region", { name: "Drafts ready for review and Failed runs changed. Restart to finish." }).waitFor();
+        await dialog
+          .getByRole("region", { name: "Drafts ready for review and Failed runs changed. Restart to finish." })
+          .waitFor();
         assert.equal(writes.length, 0);
         assert.equal(restarts, 0);
 
         // One write with both changes, then one restart.
-        const again = dialog.getByRole("region", { name: "Drafts ready for review and Failed runs changed. Restart to finish." });
+        const again = dialog.getByRole("region", {
+          name: "Drafts ready for review and Failed runs changed. Restart to finish.",
+        });
         await again.getByRole("button", { name: "Restart now", exact: true }).click();
         assert.equal(await dialog.getByRole("alertdialog").count(), 0);
         await page
