@@ -81,9 +81,13 @@ class UpdateInstall(UpdateSkip):
         current = self._installation.installed_core_version()
         prefix = self._installation.prefix.resolve(strict=True)
         with self._mutation() as scope:
+            self._note_change()  # first: a kill from here on leaves a mutation that only this note can explain
             if scope is not None:
-                scope.capture()  # changes nothing, and a refusal here must leave nothing behind
-            self._note_change()  # before the tool: a kill from here on leaves a mutation only this note explains
+                try:
+                    scope.capture()
+                except (HeinzelError, OSError):
+                    self._forget_change()  # a refusal changed nothing, so it leaves nothing behind
+                    raise
             with self._installation.tool_transaction():
                 try:
                     before = self._fingerprints(include_content=True)
