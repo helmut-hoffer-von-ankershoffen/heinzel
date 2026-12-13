@@ -28650,7 +28650,7 @@ export interface operations {
             query?: {
                 /** @description Install from here instead, e.g. git+https://github.com/org/heinzel@v1.2.0 or a wheel. */
                 source?: string | null;
-                /** @description Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest published stable release, also from `main` or edge once it is as new; `edge`: the newest edge release; or `main`: its newest commit. */
+                /** @description Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest published stable release, also from `main` or edge once it is as new; `edge`: the newest release candidate, or stable once it is newer; or `main`: its newest commit. */
                 channel?: ("stable" | "edge" | "main" | "release") | null;
                 /** @description Accepted and ignored: the update never asks, so there is nothing to agree to. */
                 yes?: boolean;
