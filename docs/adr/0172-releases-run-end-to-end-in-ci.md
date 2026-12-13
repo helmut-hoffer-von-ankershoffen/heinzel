@@ -3,7 +3,8 @@ status: proposed
 date: 2026-11-28
 implementation: partial
 decision-makers: owner
-related: 0008, 0013, 0114, 0134
+amended-by: 0114
+related: 0008, 0013, 0134
 ---
 
 # 0172: Releases run end to end in CI
