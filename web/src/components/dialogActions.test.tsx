@@ -12,18 +12,16 @@ const names = (container: HTMLElement) =>
     .map((button) => button.textContent?.trim());
 
 it("restart confirmation: Cancel, then the committing action, both with words, in one row", () => {
-  render(<RestartAndApply target="Clock" changes={["Primary time zone"]} />);
-  fireEvent.click(screen.getByRole("button", { name: "Restart and apply" }));
-  const dialog = screen.getByRole("alertdialog", { name: "Restart and apply Clock" });
-  expect(names(dialog)).toEqual(["Cancel", "Restart and apply Clock"]);
+  render(<RestartAndApply changes={["Primary time zone"]} />);
+  fireEvent.click(screen.getByRole("button", { name: "Restart now" }));
+  const dialog = screen.getByRole("alertdialog", { name: "Restart now" });
+  expect(names(dialog)).toEqual(["Cancel", "Restart now"]);
   const row = dialog.querySelector("[data-pane-actions]");
   expect(row).toHaveAttribute("data-words", "all");
   expect(row).toHaveClass("justify-end");
   for (const button of within(dialog).getAllByRole("button"))
     expect(button).toHaveAttribute("data-pane-action", "text");
-  expect(within(dialog).getByRole("button", { name: "Restart and apply Clock" }).className).toMatch(
-    /bg-foreground|bg-bad/,
-  );
+  expect(within(dialog).getByRole("button", { name: "Restart now" }).className).toMatch(/bg-foreground|bg-bad/);
   expect(() => assertActionStructure(dialog)).not.toThrow();
 });
 
@@ -39,16 +37,9 @@ it("command dialog: Close first, the committing action last", () => {
 });
 
 it("a destructive change confirms with a red committing button", () => {
-  render(
-    <RestartAndApply
-      target="Clock"
-      changes={["Remove x"]}
-      destructive
-      cancel={{ label: "Cancel", onClick: vi.fn() }}
-    />,
-  );
-  expect(screen.getByRole("button", { name: "Restart and apply" }).className).toMatch(/bg-bad/);
-  fireEvent.click(screen.getByRole("button", { name: "Restart and apply" }));
+  render(<RestartAndApply changes={["Remove x"]} destructive cancel={{ label: "Cancel", onClick: vi.fn() }} />);
+  expect(screen.getByRole("button", { name: "Restart now" }).className).toMatch(/bg-bad/);
+  fireEvent.click(screen.getByRole("button", { name: "Restart now" }));
   const dialog = screen.getByRole("alertdialog");
-  expect(within(dialog).getByRole("button", { name: "Restart and apply Clock" }).className).toMatch(/bg-bad/);
+  expect(within(dialog).getByRole("button", { name: "Restart now" }).className).toMatch(/bg-bad/);
 });

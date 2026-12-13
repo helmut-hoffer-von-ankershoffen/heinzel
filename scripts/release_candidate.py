@@ -48,7 +48,10 @@ SERVER_ERROR = re.compile(r"HTTP 50[0234]\b|Server Error", re.IGNORECASE)
 MAX_ATTEMPTS = 3
 SOURCE_JOB = "Release candidate source"
 # The macOS apps Publish promotes, each bound to the job attempt that uploaded it (scripts/release_apps.py).
-APP_ARTIFACTS = {"notifier": "Heinzel Notifier (macOS app)", "release-desktop-macos-arm64": "Electron (macos-latest)"}
+MAC_APPS = "macOS apps and CLI end-to-end"
+APP_ARTIFACTS = {"notifier": MAC_APPS, "release-desktop-macos-arm64": MAC_APPS}
+MAC_JOBS = ("macOS tests", "macOS web end-to-end", MAC_APPS)
+"""The three self-hosted Mac jobs: unit, integration and macOS-only tests; web E2E; CLI E2E and the app builds."""
 CONSUMERS = (
     "atlassian",
     "clock",
@@ -278,7 +281,7 @@ def record(root: Path) -> dict[str, Any]:
 
 
 def expected_jobs(event: str) -> dict[str, str]:
-    """Name the complete reviewed full-candidate workload: four Python 3.15 test cells and eight E2E cells."""
+    """Name the complete reviewed full-candidate workload: two test cells, six E2E cells and three Mac jobs."""
     require(event in ("pull_request", "workflow_dispatch"), "unsupported candidate event")
     success = {
         "Main batch admission",
@@ -291,30 +294,17 @@ def expected_jobs(event: str) -> dict[str, str]:
         "Plugin SDK candidate",
         "Lint, contracts and types",
         "Performance tests",
-        "Heinzel Notifier (macOS app)",
-        "macOS-specific tests",
-        "macOS Apple build",
+        *MAC_JOBS,
         "Public contract consumers",
         "Build",
         "Upgrade in place (published to candidate, Linux)",
         "Plugin template",
         "Release candidate source",
         "CI OK",
-        *[f"make setup ({runner})" for runner in ("ubuntu-24.04", "ubuntu-24.04-arm", "macos-latest")],
-        *[
-            f"Test ({runner}, Python 3.15, {level})"
-            for runner, levels in (
-                ("ubuntu-24.04", ("unit", "integration")),
-                ("macos-latest", ("unit", "integration 1", "integration 2")),
-            )
-            for level in levels
-        ],
-        *[
-            f"End-to-end {suite} ({runner})"
-            for suite in ("supervised", "cli", "web-1", "web-2", "web-3", "web-4")
-            for runner in ("ubuntu-24.04", "macos-latest")
-        ],
-        *[f"Electron ({runner})" for runner in ("ubuntu-24.04", "macos-latest")],
+        *[f"make setup ({runner})" for runner in ("ubuntu-24.04", "ubuntu-24.04-arm")],
+        *[f"Test (ubuntu-24.04, Python 3.15, {level})" for level in ("unit", "integration")],
+        *[f"End-to-end {suite} (ubuntu-24.04)" for suite in ("supervised", "cli", "web-1", "web-2", "web-3", "web-4")],
+        "Electron (ubuntu-24.04)",
         *[f"Consumer (heinzel-{name})" for name in CONSUMERS],
     }
     skipped = {

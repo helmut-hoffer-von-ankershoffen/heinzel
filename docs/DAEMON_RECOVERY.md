@@ -25,6 +25,13 @@ It restores and verifies an armed rollback copy, then archives the abandoned mut
 web server. Any verified handover request from the same transaction stays available for the daemon.
 For an older owned web launcher, run `hz ui install` at its recorded port before applying automatic updates.
 
+If the installed program no longer matches its checkpoint (for example `uv tool` rebuilt it by hand), it cannot vouch
+for the interrupted update. Run `hz system doctor fix`: it names the commands that stop the daemon, reinstall with
+`uvx --from heinzel@latest hz-install` and start the daemon again. The installer accepts the marker only when the update
+that wrote it provably ended and no rollback copy or other pending change remains. The marker stays until the new
+program is verified, so a failed install can be run again; then the marker and any daemon handover request are moved to
+the archive.
+
 If the updater is still running or the recovery evidence is incomplete, the marker stays. For unresolved updates, check
 `hz system daemon status --json` and `hz ui status --json`, and the web server's own errors in `web.err.log` in the
 log folder (`hz system config get hz.log_dir`).

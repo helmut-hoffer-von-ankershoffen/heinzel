@@ -1,7 +1,7 @@
 # Which settings need a restart
 
 Settings saves a live setting at once; every other setting waits, marked "Applies after restart", in one bar at the
-bottom of Settings that collects them across pages. Its "Restart and apply" writes them all in one validated save
+bottom of Settings that collects them across pages. Its "Restart now" writes them all in one validated save
 (`hz system config set-many`) and restarts once. The marker is `x-live` on the
 setting (docs/SETTINGS_UX.md). A setting is live only when everything that uses it reads it again by itself.
 `tests/unit/settings_restart_test.py` keeps this table and the markers the same, and fails for a setting
@@ -77,7 +77,7 @@ set of modules truly needs a restart.
 | `org.working_hours` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `org.github` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `org.coding_agent` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
-| `org.name` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
+| `org.name` | no | The profile reads the file again each time it is shown. |
 | `org.email` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `org.countdown.extend_notify_slack` | no | Read again with every extend. |
 | `org.countdown.extend_updates_calendar` | no | Read again with every extend. |
@@ -150,7 +150,7 @@ set of modules truly needs a restart.
 | `system.ui.contributions` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `system.ui.views` | no | Read again with every request for the cards. The card itself changes it, so it is not listed. |
 | `system.ui.audio_visualizer` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
-| `team.name` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
+| `team.name` | no | The web app reads it with its settings, and `team show` reads the file again. |
 | `team.short_name` | no | Read through the current configuration report when displaying the team label. |
 | `team.repository` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `team.checkout` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |

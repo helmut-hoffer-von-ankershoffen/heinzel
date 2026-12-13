@@ -15,7 +15,6 @@ import {
 } from "./controller";
 
 type Props = {
-  target: string;
   changes: string[];
   actionLabel?: string;
   confirmation?: string;
@@ -36,16 +35,17 @@ type Props = {
   /** A Cancel for the surface that holds this one: drawn with the apply action as one dialog row, Cancel first. */
   /** The change destroys something: its committing buttons are red. */
   destructive?: boolean;
-  cancel?: { label: string; disabled?: boolean; onClick: () => void };
+  cancel?: { label: string; disabled?: boolean; hidden?: boolean; onClick: () => void };
   /** The action row sits in a bar that draws its own edge (SettingsRestartBar): no divider of its own. */
   bare?: boolean;
+  /** The button itself restarts: the surface already says what changed, so no confirmation box follows. */
+  direct?: boolean;
   /** Each new number runs the restart at once: the person already confirmed it elsewhere (Restart now). */
   start?: number;
 };
 
 /** A shared explicit confirmation and recovery surface. It keeps the page mounted and never reloads user drafts. */
 export function RestartAndApply({
-  target,
   changes,
   actionLabel,
   confirmation,
@@ -64,6 +64,7 @@ export function RestartAndApply({
   destructive = false,
   start,
   bare = false,
+  direct = false,
 }: Props) {
   const [confirming, setConfirming] = useState(false);
   const [phase, setPhase] = useState<ApplyPhase | null>(null);
@@ -159,13 +160,19 @@ export function RestartAndApply({
     void latest.current();
   }, [start]);
 
+  const apply = () => (direct ? void run() : setConfirming(true));
+  // After a click on a direct button only "Restarting…" is left.
+  const busy = direct && pending;
+
   return (
     <div className="space-y-2 text-sm">
-      {cancel ? (
+      {busy ? null : cancel ? (
         <PaneActions align="end" words="all" className={bare ? "mt-0 border-t-0 pt-0 pb-0" : undefined}>
-          <PaneAction key="cancel" icon={X} disabled={cancel.disabled} onClick={cancel.onClick}>
-            {cancel.label}
-          </PaneAction>
+          {!cancel.hidden && (
+            <PaneAction key="cancel" icon={X} disabled={cancel.disabled} onClick={cancel.onClick}>
+              {cancel.label}
+            </PaneAction>
+          )}
           {!deferred && !observation && (
             <PaneAction
               key="apply"
@@ -173,7 +180,7 @@ export function RestartAndApply({
               primary
               destructive={destructive}
               disabled={pending}
-              onClick={() => setConfirming(true)}
+              onClick={apply}
             >
               {actionLabel ?? t("lifecycle.action")}
             </PaneAction>
@@ -182,7 +189,7 @@ export function RestartAndApply({
       ) : (
         !deferred &&
         !observation && (
-          <Button size="sm" variant="outline" disabled={pending} onClick={() => setConfirming(true)}>
+          <Button size="sm" variant="outline" disabled={pending} onClick={apply}>
             {actionLabel ?? t("lifecycle.action")}
           </Button>
         )
@@ -191,10 +198,10 @@ export function RestartAndApply({
       {confirming && (
         <div
           role="alertdialog"
-          aria-label={actionLabel ?? t("lifecycle.targetAction", { target })}
+          aria-label={actionLabel ?? t("lifecycle.action")}
           className="space-y-3 rounded-xl border border-border p-3"
         >
-          <p>{confirmation ?? t("lifecycle.question", { target })}</p>
+          <p>{confirmation ?? t("lifecycle.question")}</p>
           <ul className="list-inside list-disc">
             {changes.map((change) => (
               <li key={change}>{change}</li>
@@ -206,13 +213,15 @@ export function RestartAndApply({
               {t("lifecycle.cancel")}
             </PaneAction>
             <PaneAction key="apply" icon={RotateCw} primary destructive={destructive} onClick={() => void run()}>
-              {actionLabel ?? t("lifecycle.targetAction", { target })}
+              {actionLabel ?? t("lifecycle.action")}
             </PaneAction>
           </PaneActions>
         </div>
       )}
       {phase && !error && (
-        <p role="status">{phase === "applied" && appliedMessage ? appliedMessage : t(`lifecycle.phase.${phase}`)}</p>
+        <p role="status">
+          {phase === "applied" ? (appliedMessage ?? t("lifecycle.phase.applied")) : t("lifecycle.restarting")}
+        </p>
       )}
       {error && (
         <p role="alert" className="text-bad">
