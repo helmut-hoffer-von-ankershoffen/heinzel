@@ -133,6 +133,64 @@ def test_producer_rejects_inconsistent_release_identity(monkeypatch, field):
         release._check_producer(_core(), TAG)
 
 
+PARENT = "b" * 40
+STAMP_FILES = [
+    {
+        "filename": "pyproject.toml",
+        "status": "modified",
+        "patch": '-version = "1.2.2"\n+version = "1.2.3"',
+        "changes": 2,
+    }
+]
+
+
+def _branch_records():
+    """A release built by Publish on the tag of a release-branch stamp whose parent is on main (ADR 0114)."""
+    records = _producer_records()
+    records["actions/runs/123/attempts/1"].update(path=".github/workflows/publish.yml", head_branch=TAG)
+    records[f"commits/{TAG}"].update(parents=[{"sha": PARENT}], files=list(STAMP_FILES), stats={"total": 2})
+    records[f"compare/{COMMIT}...main?per_page=1"]["status"] = "diverged"
+    records[f"compare/{PARENT}...main?per_page=1"] = {"status": "ahead"}
+    return records
+
+
+def _tag_core():
+    return _core(source=f"refs/tags/{TAG}", workflow=".github/workflows/publish.yml")
+
+
+def test_producer_accepts_a_release_branch_stamp_on_main(monkeypatch):
+    records = _branch_records()
+    monkeypatch.setattr(release, "_api", lambda path, *_: records[path])
+    release._check_producer(_tag_core(), TAG)
+
+
+def test_producer_refuses_a_stamp_whose_parent_is_not_on_main(monkeypatch):
+    records = _branch_records()
+    records[f"compare/{PARENT}...main?per_page=1"]["status"] = "diverged"
+    monkeypatch.setattr(release, "_api", lambda path, *_: records[path])
+    with pytest.raises(release.HeinzelError, match="protected Core release"):
+        release._check_producer(_tag_core(), TAG)
+
+
+def test_producer_refuses_a_stamp_that_changes_code(monkeypatch):
+    records = _branch_records()
+    tagged = records[f"commits/{TAG}"]
+    tagged["files"].append({"filename": "src/heinzel/x.py", "status": "modified", "patch": "+x", "changes": 1})
+    tagged["stats"]["total"] = 3
+    monkeypatch.setattr(release, "_api", lambda path, *_: records[path])
+    with pytest.raises(release.HeinzelError, match="not a release file"):
+        release._check_producer(_tag_core(), TAG)
+
+
+def test_a_main_build_off_main_is_never_judged_as_a_stamp(monkeypatch):
+    records = _branch_records()
+    run = records["actions/runs/123/attempts/1"]
+    run.update(path=".github/workflows/release-tag.yml", head_branch="main")
+    monkeypatch.setattr(release, "_api", lambda path, *_: records[path])
+    with pytest.raises(release.HeinzelError, match="protected Core release"):
+        release._check_producer(_core(), TAG)
+
+
 def test_producer_rejects_unofficial_workflow_before_network(monkeypatch):
     monkeypatch.setattr(release, "_api", lambda *_: pytest.fail("network must not be read"))
     with pytest.raises(release.HeinzelError, match="outside the official"):

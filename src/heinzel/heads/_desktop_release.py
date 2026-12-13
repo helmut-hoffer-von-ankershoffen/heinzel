@@ -23,6 +23,7 @@ from heinzel.heads import _desktop_messages as copy
 from heinzel.heads._desktop_archive import MAX_ARCHIVE_BYTES
 from heinzel.heads._desktop_log import step
 from heinzel.heads._desktop_report import SILENT, Advance, Reporter
+from heinzel.heads._release_source import check_stamp
 
 
 class DesktopFlavor(StrEnum):
@@ -239,6 +240,10 @@ def _check_producer(core: _CoreManifest, tag: str, reporter: Reporter = SILENT) 
     run = _api(f"actions/runs/{producer.run_id}/attempts/{producer.attempt}", reporter)
     tagged = _api(f"commits/{tag}", reporter)
     ancestry = _api(f"compare/{core.commit}...main?per_page=1", reporter)
+    if not main and tagged.get("sha") == core.commit and ancestry.get("status") not in {"ahead", "identical"}:
+        # A release built from a release branch (ADR 0114): one stamp commit whose parent is on main.
+        parent = check_stamp(tagged, tag.removeprefix("v"))
+        ancestry = _api(f"compare/{parent}...main?per_page=1", reporter)
     if (
         branch.get("protected") is not True
         or tagged.get("sha") != core.commit
