@@ -242,7 +242,7 @@ def _check_producer(core: _CoreManifest, tag: str, reporter: Reporter = SILENT) 
     ancestry = _api(f"compare/{core.commit}...main?per_page=1", reporter)
     if not main and tagged.get("sha") == core.commit and ancestry.get("status") not in {"ahead", "identical"}:
         # A release built from a release branch (ADR 0114): one stamp commit whose parent is on main.
-        parent = check_stamp(tagged, tag.removeprefix("v"))
+        parent = check_stamp(tagged, tag.removeprefix("v"), lambda resource: _api(resource, reporter))
         ancestry = _api(f"compare/{parent}...main?per_page=1", reporter)
     if (
         branch.get("protected") is not True

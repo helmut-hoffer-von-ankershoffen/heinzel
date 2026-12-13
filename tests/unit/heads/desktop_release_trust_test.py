@@ -1,5 +1,6 @@
 """Exercise desktop release identity and verification boundaries with fictional bytes."""
 
+import base64
 import hashlib
 import json
 import subprocess
@@ -134,21 +135,33 @@ def test_producer_rejects_inconsistent_release_identity(monkeypatch, field):
 
 
 PARENT = "b" * 40
-STAMP_FILES = [
-    {
-        "filename": "pyproject.toml",
-        "status": "modified",
-        "patch": '-version = "1.2.2"\n+version = "1.2.3"',
-        "changes": 2,
+PYPROJECT = b'[project]\nname = "heinzel"\nversion = "{}"\n'
+OLD, NEW = PYPROJECT.replace(b"{}", b"1.2.2"), PYPROJECT.replace(b"{}", b"1.2.3")
+
+
+def _blob(content):
+    sha = hashlib.sha1(b"blob %d\0" % len(content) + content, usedforsecurity=False).hexdigest()
+    return sha, {"sha": sha, "encoding": "base64", "content": base64.b64encode(content).decode()}
+
+
+def _stamp_records():
+    """GitHub's records of a stamp that only sets the project version from 1.2.2 to 1.2.3."""
+    (_, old_blob), (new, new_blob) = _blob(OLD), _blob(NEW)
+    return {
+        f"contents/pyproject.toml?ref={PARENT}": {"type": "file", "path": "pyproject.toml", **old_blob},
+        f"git/blobs/{new}": new_blob,
+        "files": [{"filename": "pyproject.toml", "status": "modified", "sha": new, "changes": 2}],
     }
-]
 
 
 def _branch_records():
     """A release built by Publish on the tag of a release-branch stamp whose parent is on main (ADR 0114)."""
     records = _producer_records()
     records["actions/runs/123/attempts/1"].update(path=".github/workflows/publish.yml", head_branch=TAG)
-    records[f"commits/{TAG}"].update(parents=[{"sha": PARENT}], files=list(STAMP_FILES), stats={"total": 2})
+    stamp = _stamp_records()
+    files = stamp.pop("files")
+    records.update(stamp)
+    records[f"commits/{TAG}"].update(parents=[{"sha": PARENT}], files=files, stats={"total": 2})
     records[f"compare/{COMMIT}...main?per_page=1"]["status"] = "diverged"
     records[f"compare/{PARENT}...main?per_page=1"] = {"status": "ahead"}
     return records
@@ -175,10 +188,21 @@ def test_producer_refuses_a_stamp_whose_parent_is_not_on_main(monkeypatch):
 def test_producer_refuses_a_stamp_that_changes_code(monkeypatch):
     records = _branch_records()
     tagged = records[f"commits/{TAG}"]
-    tagged["files"].append({"filename": "src/heinzel/x.py", "status": "modified", "patch": "+x", "changes": 1})
+    tagged["files"].append({"filename": "src/heinzel/x.py", "status": "modified", "sha": "c" * 40, "changes": 1})
     tagged["stats"]["total"] = 3
     monkeypatch.setattr(release, "_api", lambda path, *_: records[path])
     with pytest.raises(release.HeinzelError, match="not a release file"):
+        release._check_producer(_tag_core(), TAG)
+
+
+def test_producer_refuses_a_stamp_that_hides_code_in_a_release_file(monkeypatch):
+    records = _branch_records()
+    sha, blob = _blob(NEW.replace(b'"1.2.3"\n', b'"1.2.3"\r__import__("os").system("id")\n'))
+    tagged = records[f"commits/{TAG}"]
+    tagged["files"][0]["sha"] = sha
+    records[f"git/blobs/{sha}"] = blob
+    monkeypatch.setattr(release, "_api", lambda path, *_: records[path])
+    with pytest.raises(release.HeinzelError, match="more than the version"):
         release._check_producer(_tag_core(), TAG)
 
 
