@@ -52,6 +52,19 @@ describe("Shell", () => {
     expect(visualizer).toHaveClass("self-stretch", "min-h-0");
   });
 
+  it("holds the visualizer's column while the setting loads, so the layout does not jump", async () => {
+    let answer: (value: typeof config) => void = () => undefined;
+    const held = new Promise<typeof config>((resolve) => {
+      answer = resolve;
+    });
+    mockApi({ ...answers, "/api/system/config/show": () => held });
+    const { container } = renderAt("/doctor");
+    expect(container.querySelector("[data-audio-rail]")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Audio visualizer" })).not.toBeInTheDocument();
+    answer(config);
+    await waitFor(() => expect(container.querySelector("[data-audio-rail]")).not.toBeInTheDocument());
+  });
+
   it("puts the visualizer into the top bar on a narrow screen instead of giving it a column", async () => {
     const setting = {
       section: "system.ui",

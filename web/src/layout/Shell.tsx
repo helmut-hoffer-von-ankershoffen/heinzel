@@ -121,6 +121,8 @@ function Layout() {
     (setting) => setting.section === "system.ui" && setting.key === "audio_visualizer",
   );
   const showAudioVisualizer = (audioVisualizer?.value ?? audioVisualizer?.default) === true;
+  // Hold the rail's column until the setting is known: a late rail narrows the screen and moves a chat beside it below.
+  const audioRail = showAudioVisualizer || config.isPending;
   const [mobile] = useState(nativeMobileWorkspace);
   // Narrow windows start with the navigation as a rail, so the screen keeps its room.
   const [navOpen, setNavOpen] = useRemembered("hz.nav.open", () => window.innerWidth >= 1024);
@@ -961,10 +963,11 @@ function Layout() {
         {/* Moving the mounted controls preserves their state when the side panel moves below. */}
         {createPortal(<StatusBar onOpenCalendar={openCalendar} />, footerHost)}
       </div>
-      {showAudioVisualizer && !audioInBar && (
+      {audioRail && !audioInBar && (
         <section
           ref={audioRailSlot}
-          aria-label="Audio visualizer"
+          data-audio-rail=""
+          aria-label={showAudioVisualizer ? "Audio visualizer" : undefined}
           className="min-h-0 w-11 shrink-0 self-stretch border-l border-border"
         />
       )}
