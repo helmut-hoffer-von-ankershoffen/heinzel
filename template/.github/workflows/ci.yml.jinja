@@ -280,6 +280,7 @@ jobs:
             ~/.cache/ms-playwright
             ~/Library/Caches/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('web/pnpm-lock.yaml') }}
+          lookup-only: ${{ runner.environment == 'self-hosted' }} # our VM image has them: ask, never download
       # Keep the full pytest traceback in CI logs when a browser interaction flakes; the step wrapper's default tail
       # can otherwise hide the test name and the action that timed out.
       - run: make test-e2e

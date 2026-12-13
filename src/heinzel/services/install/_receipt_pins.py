@@ -146,6 +146,27 @@ def constraint_policy(data: dict[str, Any]) -> ToolConstraintPolicy:
     )
 
 
+def released_view(data: dict[str, Any], left: Mapping[str, object]) -> dict[str, Any]:
+    """The receipt without what an abandoned change recorded adding (`constraints`, `options`).
+
+    Only exact matches go: a constraint entry recorded before uv ran, and resolver options equal to the recorded ones.
+    """
+    tool = data.get("tool")
+    if not left or not isinstance(tool, dict):
+        return data
+    table = dict(cast("dict[str, Any]", tool))
+    entries, recorded = table.get("constraints"), left.get("constraints")
+    if isinstance(entries, list) and isinstance(recorded, list):
+        table["constraints"] = [
+            entry
+            for entry in cast("list[object]", entries)
+            if json.dumps(entry, sort_keys=True, separators=(",", ":")) not in cast("list[object]", recorded)
+        ]
+    if left.get("options") and table.get("options") == left.get("options"):
+        del table["options"]
+    return data | {"tool": table}
+
+
 def transient_entry(added: str) -> str:
     """The receipt entry one exact-version or hash-bound local wheel guard becomes.
 

@@ -63,6 +63,10 @@ upgrade lane and macOS selection); until they merge, the current workflows apply
   upgrade selector picks it; it always runs on main and on release commits. This supersedes the "in-place upgrade job
   on every PR" half of the 2026-11-22 entry above.
 
+- 2026-12-12, owner (push to merged in about 15 minutes): an ordinary PR runs the Linux tests its change can affect,
+  not the full suite; main and release candidates keep everything. Selection and coverage rules:
+  [.github/AGENTS.md](.github/AGENTS.md). This supersedes "every PR still runs the full Linux suite" above.
+
 - Repeat a hosted-only failure in one focused job on the failing runner. This Linux example uses stress to reproduce
   a timing failure. `--throwaway` dispatches on a new validation commit with the same tree as `BRANCH`.
 

@@ -240,6 +240,8 @@ def schedule_context(jobs: dict[str, Any]) -> dict[str, Any]:
         "needs.admission.outputs.full": "true",
         "needs.admission.outputs.base": "",
         "needs.admission.outputs.run": "",
+        "steps.release.outputs.full_release": "",  # the release step is skipped on a schedule
+        "steps.release.outputs.full_matrix": "",
         "needs.local-plugin-plan.outputs.selected": "False",
         "needs.quarantine-plan.outputs.selected": "false",
         "needs.consumer-plan.outputs.selected": "True",
@@ -256,6 +258,9 @@ def schedule_context(jobs: dict[str, Any]) -> dict[str, Any]:
         "full_release": "",
         "full_matrix": "",
         "focused_mode": "",
+        "affected": "",  # a schedule is never focused
+        "affected_tests": "",
+        "affected_lanes": "",
         "scheduled_maintenance": "true",
         "core": "true",
         "site_only": "false",

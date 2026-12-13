@@ -150,3 +150,44 @@ def test_captured_constraints_remain_available_to_recovery(target):
     assert paths[0] == paths[1]
     assert not paths[0].exists()
     assert probes == [("--version",)]
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_released_entries_leave_the_attempt_but_never_the_recovery(target, fails):
+    installation, receipt, binary, _calls = target
+    own = 'constraints = [{name="other", specifier="<3"}, {name="httpx", specifier="==0.28.1"}]\n'
+    receipt.write_text(receipt.read_text() + own)
+    previous = receipt.read_text()
+    seen = []
+
+    def uv(command, _environment):
+        seen.append(Path(command[command.index("--constraints") + 1]).read_text())
+        if fails and len(seen) == 1:
+            receipt.unlink()
+            (binary / "hz").unlink()
+            return subprocess.CompletedProcess(command, 1, "", "fixture failure")
+        if fails:
+            receipt.write_text(previous)
+            (binary / "hz").symlink_to(installation.prefix / "bin/hz")
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    installation._runner = uv
+    installation.hz = lambda *_args: "ok"  # type: ignore[method-assign]
+    command = installation.tool_install_command("heinzel", [])
+    with installation.releasing({"constraints": ['{"name":"httpx","specifier":"==0.28.1"}']}):
+        if fails:
+            with pytest.raises(HeinzelError, match="previous tool was restored"):
+                installation.run(command, "Failed", "Changing")
+        else:
+            installation.run(command, "Failed", "Changing")
+        assert receipt.read_text() == previous  # hz never rewrites the receipt for a release; uv does
+    assert seen == ["other<3\n", *(["other<3\nhttpx==0.28.1\n"] if fails else [])]
+    assert installation.tool_constraints() == ["other<3", "httpx==0.28.1"]
+
+
+def test_abandoned_resolver_options_do_not_stop_the_replacing_install(target):
+    installation, receipt, _binary, calls = target
+    receipt.write_text(receipt.read_text() + '[tool.options]\nexclude-newer = "2026-01-01T00:00:00Z"\n')
+    with installation.releasing({"options": {"exclude-newer": "2026-01-01T00:00:00Z"}}):
+        installation.run(installation.tool_install_command("heinzel", []), "Failed", "Changing")
+    assert len(calls) == 1
