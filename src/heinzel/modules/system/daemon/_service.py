@@ -911,7 +911,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
             executable = self._shim(dry_run=not installed) if installed else None
             owned = executable is not None and not self._handover_pending() and self.owned_unit_state(executable.parent)
             if owned and executable is not None:
-                loaded = self.owned_manager_state(executable.parent).active
+                loaded = self.owned_manager_state(executable.parent, inspection=True).active
         except (OSError, ValueError, HeinzelError):
             owned = False
         resident = resident_view(heartbeat, self._clock()) if installed else ResidentView()
