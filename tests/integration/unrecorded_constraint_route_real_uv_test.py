@@ -132,6 +132,7 @@ def case(tmp_path, monkeypatch, original_python):  # noqa: F811 - the imported f
 
     return SimpleNamespace(
         uv=uv,
+        python=original_python,
         target=target,
         settings=settings,
         new=new,
@@ -172,6 +173,52 @@ def test_the_wedged_route_on_macos_leads_to_the_new_release(case):
     assert installation(case).startup_state_matches()
     assert installation(case).tool_constraints() == []
     assert not marker.exists()
+
+
+def leftover_overrides(case, folder: Path) -> None:
+    """What a standard install stopped after uv leaves: the receipt still names its wheel as an override."""
+    subprocess.run([case.uv, "tool", "uninstall", "heinzel"], check=True, capture_output=True, timeout=scaled(60))
+    old = case.new.with_name("heinzel-1.0.0-py3-none-any.whl")
+    published = folder / hashlib.sha256(old.read_bytes()).hexdigest() / old.name
+    published.parent.mkdir(parents=True)
+    shutil.copy(old, published)
+    overrides = folder.parent / "overrides.txt"
+    overrides.write_text(f"heinzel @ {published.as_uri()}\n")
+    subprocess.run(
+        [case.uv, "tool", "install", "heinzel", "--override", overrides, "--python", case.python],
+        check=True,
+        capture_output=True,
+        timeout=scaled(60),
+    )
+
+
+def test_the_installer_replaces_the_overrides_it_left_behind(case):
+    leftover_overrides(case, case.settings.data_dir / "app-artifacts")
+    marker = case.settings.state_dir / "daemon/mutation-pending.json"
+    marker.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+    dead = subprocess.Popen(["/usr/bin/true"])
+    dead.wait(timeout=scaled(10))
+    marker.write_text(json.dumps({"token": "a" * 64, "pid": dead.pid}, indent=2) + "\n")
+    marker.chmod(0o600)
+    with pytest.raises(HeinzelError, match="constraints cannot be safely preserved"):
+        installation(case).tool_constraints()  # what blocks update and uninstall
+
+    assert case.install() == 0
+
+    assert installation(case).startup_state_matches()
+    assert installation(case).tool_constraints() == []
+    assert "overrides" not in (case.target.prefix / "uv-receipt.toml").read_text()
+    assert not marker.exists()
+
+
+def test_the_installer_keeps_overrides_it_did_not_publish(case):
+    leftover_overrides(case, case.settings.data_dir / "own-wheels")
+    receipt = (case.target.prefix / "uv-receipt.toml").read_bytes()
+
+    with pytest.raises(HeinzelError, match="constraints cannot be safely preserved"):
+        case.install()
+
+    assert (case.target.prefix / "uv-receipt.toml").read_bytes() == receipt
 
 
 def test_a_refused_verified_tool_stays_open_to_the_printed_route(case):
