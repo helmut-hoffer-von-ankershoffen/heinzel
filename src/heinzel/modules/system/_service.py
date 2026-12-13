@@ -28,7 +28,7 @@ from packaging.version import InvalidVersion, Version
 from pydantic import BaseModel, SecretStr
 
 from heinzel import InfoLet, Kernel, __version__
-from heinzel.kernel import EDGE_WHEEL_PREFIX, EdgeRelease, Installation, ReleaseCache, ReleaseFacts, ReleaseSource
+from heinzel.kernel import EdgeRelease, Installation, ReleaseCache, ReleaseFacts, ReleaseSource
 from heinzel.kernel._desktop_app import desktop_app_here
 from heinzel.kernel._install_source import installed_from, source_record
 from heinzel.kernel._logging import log_event
@@ -94,7 +94,8 @@ def _github_link(url: object) -> str | None:
     return url if isinstance(url, str) and url.startswith("https://github.com/") else None
 
 
-EDGE_POINTER = f"https://github.com/{DEFAULT_REPOSITORY}/releases/download/edge-channel/edge.json"
+RELEASE_WHEELS = f"https://github.com/{DEFAULT_REPOSITORY}/releases/download/v"
+"""Where each release's wheel lives; the edge channel installs only from here (ADR 0114)."""
 MAX_POINTER = 4096
 ACCEPTANCE_ASSET = "acceptance.json"
 """The release asset the release train uploads once acceptance has judged the published release."""
@@ -127,13 +128,13 @@ class GitHubReleases(ReleaseSource):
             KeyError: If the answer lacks a field.
             TypeError: If the answer is no JSON object.
         """
+        if self.channel == "edge":  # the newest release candidate, or stable once it is newer (ADR 0114)
+            return self.edge_release(timeout).version, None
         try:  # first from github.com's redirect, which costs none of the anonymous REST API's hourly quota
             url = _github.latest_release_url(self.repository, timeout)
             return str(Version(url.rsplit("/", 1)[1].removeprefix("v"))), _github_link(url)
         except (OSError, ValueError):
             pass  # whatever is wrong there, the REST API answers or says why not
-        if self.channel == "edge":
-            return self.edge_release(timeout).version, None
         answer = _github.get_json(self.latest_url, None, timeout)
         return str(Version(str(answer["tag_name"]).removeprefix("v"))), _github_link(answer["html_url"])
 
@@ -238,18 +239,21 @@ class GitHubReleases(ReleaseSource):
 
     @override
     def edge_release(self, timeout: float) -> EdgeRelease:
-        """The newest edge release from the channel pointer: a release asset, so it needs no API quota (ADR 0114).
+        """The edge channel's release: the highest published one, a release candidate or stable (ADR 0114).
+
+        One unauthenticated GET of the newest `PAGE_SIZE` releases, like `highest_version`. Edge never falls behind
+        stable: a stable release is newer than its own candidates, and the next candidates are newer than it.
 
         Raises:
-            OSError: If GitHub can't be reached or answers with an error.
-            TypeError: If the pointer is no JSON object.
-            ValueError: If the pointer is too large, not JSON or names anything but an edge release.
+            OSError: If GitHub can't be reached or answers with an error, e.g. when rate-limited.
+            TypeError: If the answer is no list.
+            ValueError: If the answer is too large or not JSON, or the highest release has no wheel with a digest.
         """
-        body = _github.read_asset(EDGE_POINTER, timeout)
-        if len(body) > MAX_POINTER:
-            msg = "the edge pointer is too large"
-            raise ValueError(msg)
-        return _edge_release(json.loads(body))
+        answer: object = _github.get_json(self.releases_url(1), None, timeout)
+        if not isinstance(answer, list):
+            msg = "the answer is no list of releases"
+            raise TypeError(msg)
+        return _edge_release(cast("list[object]", answer))
 
     def releases_url(self, page: int) -> str:
         """Where a page of releases, newest first, is asked for."""
@@ -285,27 +289,40 @@ class GitHubReleases(ReleaseSource):
         return [found[key] for key in sorted(found, reverse=True)]
 
 
-def _edge_release(answer: object) -> EdgeRelease:
-    """The channel pointer's facts, each checked; the digest is what the installer then verifies against.
+def _edge_release(releases: list[object]) -> EdgeRelease:
+    """The highest published release in `releases`, with its wheel and that wheel's digest, each checked.
+
+    Drafts, final versions still held for acceptance and the earlier `.dev` edge tags never count. The installer then
+    verifies the wheel against the digest GitHub computed for the asset.
 
     Raises:
-        TypeError: If the pointer is no JSON object.
-        ValueError: If the pointer doesn't name one edge release's wheel on the official repository.
+        ValueError: If no release counts, or the highest one has no wheel of the official repository with a digest.
     """
-    if not isinstance(answer, dict):
-        msg = "the edge pointer is no JSON object"
-        raise TypeError(msg)
-    pointer = cast("dict[str, object]", answer)
-    version, wheel, digest = pointer.get("version"), pointer.get("wheel"), pointer.get("sha256")
-    if not (isinstance(version, str) and isinstance(wheel, str) and isinstance(digest, str)):
-        msg = "the edge pointer lacks its version, wheel or digest"
-        raise TypeError(msg)
-    parsed = Version(version)
-    expected = f"{EDGE_WHEEL_PREFIX}{version}/heinzel-{version}-py3-none-any.whl"
-    if str(parsed) != version or not parsed.is_devrelease or wheel != expected or not _SHA256.fullmatch(digest):
-        msg = "the edge pointer does not name an edge release"
+    found = [
+        (version, cast("dict[str, object]", item))
+        for item in releases
+        if (version := _published_version(item, prereleases=True)) is not None and not version.is_devrelease
+    ]
+    if not found:
+        msg = "no published release to follow on edge"
         raise ValueError(msg)
-    return EdgeRelease(version, wheel, digest)
+    version, release = max(found, key=lambda pair: pair[0])
+    filename = f"heinzel-{version}-py3-none-any.whl"
+    expected = f"{RELEASE_WHEELS}{version}/{filename}"
+    assets = release.get("assets")
+    for asset in cast("list[object]", assets) if isinstance(assets, list) else []:
+        fields = cast("dict[str, object]", asset) if isinstance(asset, dict) else {}
+        digest = fields.get("digest")
+        if (
+            fields.get("name") == filename
+            and fields.get("browser_download_url") == expected
+            and isinstance(digest, str)
+            and digest.startswith("sha256:")
+            and _SHA256.fullmatch(digest.removeprefix("sha256:"))
+        ):
+            return EdgeRelease(str(version), expected, digest.removeprefix("sha256:"))
+    msg = f"release {version} has no wheel with a digest to install on edge"
+    raise ValueError(msg)
 
 
 def _published_version(item: object, *, prereleases: bool) -> Version | None:

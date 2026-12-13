@@ -2261,7 +2261,7 @@ Module `system`. Changes state. Result: `UpdateResult {before: string, after: st
         }
       ],
       "default": null,
-      "description": "Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest published stable release, also from `main` or edge once it is as new; `edge`: the newest edge release; or `main`: its newest commit.",
+      "description": "Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest published stable release, also from `main` or edge once it is as new; `edge`: the newest release candidate, or stable once it is newer; or `main`: its newest commit.",
       "title": "Channel"
     },
     "yes": {

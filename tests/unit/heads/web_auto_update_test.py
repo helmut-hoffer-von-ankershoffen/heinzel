@@ -28,6 +28,7 @@ from heinzel.kernel import (
     ReleaseSource,
     discover,
 )
+from heinzel.modules.system.updater import _busy as busy_rules
 from heinzel.modules.system.updater import _schedule as auto
 from heinzel.modules.system.updater import _schedule_plan as auto_plan
 from heinzel.modules.system.updater import _schedule_policy
@@ -1738,3 +1739,82 @@ def test_the_success_notice_is_the_one_settling_recognises():
     plan = Plan(message=auto_plan.success_message("1.0.0"))
     auto_plan.settle(plan, "1.0.1", datetime(2026, 12, 5, tzinfo=UTC))
     assert plan.message is None
+
+
+# Another installation change holds the tool ---------------------------------------------------------------------------
+
+
+def test_an_update_another_change_met_tries_again_in_minutes_without_a_failure(make_kernel, tmp_path):
+    outcomes: list[object] = [busy_rules.InstallationBusyError("Another installation change requires recovery.")]
+    made, clock, calls, _ = updater(make_kernel, tmp_path)
+
+    def update(news):
+        calls["update"] += 1
+        outcome = outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    made._run_update = update
+    advance(made, clock, 5 * 60)
+    advance(made, clock, 30)
+    assert calls == {"restart": 0, "update": 1}
+    status = made.status()
+    assert (status.message, status.last_failure) == (None, None)  # nothing for the person: it was not a failure
+    assert (made.plan.retry_at, made.plan.failed_at) == (None, None)
+    assert made.plan.window_at == clock.now + timedelta(minutes=5)
+    outcomes.append(Result(updated=True, after="9.9.9"))
+    advance(made, clock, 4 * 60)
+    assert calls["update"] == 1
+    advance(made, clock, 60)  # the window is back: a fresh countdown
+    advance(made, clock, 30)
+    assert calls == {"restart": 1, "update": 2}
+
+
+def test_a_gate_of_another_change_holds_the_countdown_until_it_is_gone(make_kernel, tmp_path):
+    made, clock, calls, _ = updater(make_kernel, tmp_path)
+    gate = tmp_path / "state" / "daemon" / "mutation-pending.json"
+    gate.parent.mkdir(parents=True)
+    gate.write_text("{}")
+    advance(made, clock, 5 * 60)
+    for _ in range(10):
+        advance(made, clock, 60)
+    assert calls == {"restart": 0, "update": 0}
+    assert busy_rules.BUSY in made.waiting_for()
+    assert made.status().message is None
+    gate.unlink()
+    advance(made, clock, 1)
+    advance(made, clock, 30)
+    assert calls == {"restart": 1, "update": 1}
+
+
+def test_a_gate_older_than_the_limit_no_longer_holds_and_its_refusal_is_reported(make_kernel, tmp_path):
+    busy = busy_rules.InstallationBusyError("Another installation change requires recovery before an automatic update.")
+    made, clock, calls, _ = updater(make_kernel, tmp_path, outcome=busy)
+    gate = tmp_path / "state" / "daemon" / "mutation-pending.json"
+    gate.parent.mkdir(parents=True)
+    gate.write_text("{}")
+    advance(made, clock, 5 * 60)
+    assert calls["update"] == 0
+    clock.now += busy_rules.BUSY_LIMIT
+    advance(made, clock, 1)
+    advance(made, clock, 30)
+    assert calls["update"] == 1
+    assert made.plan.retry_at == made.plan.failed_at + timedelta(hours=6)
+    assert "requires recovery" in (made.status().message or "")
+
+
+def test_an_update_met_by_changes_for_longer_than_the_limit_is_a_failure(make_kernel, tmp_path):
+    busy = busy_rules.InstallationBusyError(
+        "This update couldn't start within 15 minutes because another update was running."
+    )
+    made, clock, calls, _ = updater(make_kernel, tmp_path, outcome=busy)
+    advance(made, clock, 5 * 60)
+    advance(made, clock, 30)
+    assert made.plan.failed_at is None
+    while made.plan.failed_at is None and calls["update"] < 100:
+        advance(made, clock, 5 * 60)
+        advance(made, clock, 30)
+    assert made.plan.failed_at is not None
+    assert calls["update"] > 2  # minutes apart, not six hours apart, until the limit
+    assert made.plan.retry_at == made.plan.failed_at + timedelta(hours=6)
