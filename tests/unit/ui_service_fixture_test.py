@@ -538,8 +538,8 @@ def test_startup_stacks_are_dumped_only_on_request_from_the_owned_live_child(tmp
     _ui_service.startup_diagnostics(prefix, tmp_path)
     assert "dump_traceback_later" not in (site / "_heinzel_fixture_startup_diagnostics.py").read_text()
     code = (
-        f"import site, sys, time; site.addsitedir({str(site)!r}); print('armed', flush=True)\n"
-        "def waiting():\n    time.sleep(60)\nwaiting()\n"
+        f"import site, sys, time; site.addsitedir({str(site)!r})\n"
+        "def waiting():\n    print('armed', flush=True)\n    time.sleep(60)\nwaiting()\n"
     )
     child = subprocess.Popen([sys.executable, "-I", "-c", code], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
@@ -549,7 +549,11 @@ def test_startup_stacks_are_dumped_only_on_request_from_the_owned_live_child(tmp
         (tmp_path / "startup-stacks.txt").write_bytes(b'Stack (most recent call first):\n  File "x", line 1 in y\n')
         frames = fixture.startup_metadata()
         assert child.poll() is None
-        assert frames == [[("other", 3), ("other", 4)]]
+        # One snapshot of only the signalled thread, taken inside `waiting` (print or sleep line) called from line 5;
+        # never the seeded bytes before the request.
+        assert len(frames) == 1
+        assert frames[0][-1] == ("other", 5)
+        assert frames[0][:-1] in ([("other", 3)], [("other", 4)])
     finally:
         child.kill()
         child.communicate(timeout=scaled(5))
