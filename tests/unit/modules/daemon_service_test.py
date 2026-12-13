@@ -1952,6 +1952,37 @@ def test_mutation_scope_commits_verified_checkpoint_and_requests_active_handover
         scope.capture()
 
 
+@pytest.mark.parametrize("tool_changed", [False, True])
+def test_a_capture_refused_outside_the_desktop_session_leaves_no_marker_unless_the_tool_changed(
+    make, bin_dir, tool_changed
+):
+    from heinzel.kernel import ProcessOutcome
+
+    runner = Runner(bin_dir)
+    service = make(runner=runner)
+    service.install(timedelta(minutes=5))
+    generation = ["a" * 64]
+    service._continuity_fingerprint = lambda: generation[0]
+    desktop = service._quiescence_probe
+
+    def over_ssh(command):
+        if command[-1] != "managername":
+            return desktop(command)
+        if tool_changed:
+            generation[0] = "c" * 64
+        return ProcessOutcome(0, "Background\n", "")
+
+    service._quiescence_probe = over_ssh
+
+    def attempt():
+        with service.mutation_guard(lambda: True, lambda: "b" * 64) as scope:
+            scope.capture()
+
+    with pytest.raises(HeinzelError, match="cannot be verified; nothing was changed"):
+        attempt()
+    assert (service.state_dir / "mutation-pending.json").exists() == tool_changed
+
+
 @pytest.mark.parametrize("state", ["off", "paused"])
 def test_mutation_scope_preserves_inactive_daemon(make, bin_dir, state):
     runner = Runner(bin_dir)

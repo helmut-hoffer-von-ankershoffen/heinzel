@@ -6,6 +6,7 @@ import hmac
 import json
 import re
 from collections.abc import Callable, Mapping
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
@@ -109,11 +110,22 @@ class MutationScope:
             raise HeinzelError(msg)
 
     def capture(self) -> DaemonHandoverPlan:
+        """Observe the daemon before anything changes; a refusal here takes the pending marker back.
+
+        Raises:
+            HeinzelError: If the daemon cannot be observed, for example outside the desktop session.
+        """
         self._require_active()
         if self.plan is not None:
             msg = "The daemon mutation state was already captured."
             raise HeinzelError(msg)
-        self.plan = self.authority.capture()
+        try:
+            self.plan = self.authority.capture()
+        except BaseException:
+            # The refusal stays the message; a tool that cannot be proven unchanged keeps its marker.
+            with suppress(HeinzelError, OSError):
+                self._close_unchanged()
+            raise
         return self.plan
 
     def record_added(self, constraints: tuple[str, ...], options: Mapping[str, object]) -> None:
@@ -159,6 +171,9 @@ class MutationScope:
         if self.plan is None or self.expected is not None or self.requested:
             msg = "The mutation cannot be aborted after verification or handover."
             raise HeinzelError(msg)
+        self._close_unchanged()
+
+    def _close_unchanged(self) -> None:
         self._verify(self.authority.original_fingerprint)
         if self.authority.rollback_identity() != self.authority.original_identity:
             msg = "The installation identity changed; explicit recovery is required."
