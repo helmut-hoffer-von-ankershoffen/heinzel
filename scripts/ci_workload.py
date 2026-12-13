@@ -132,7 +132,7 @@ def plan_workload(
         "reviewed focused jobs must be nonempty and unique",
     )
     require(
-        all(job != "Coverage" and not job.startswith("Test (") for job in focused.jobs),
+        all(job != "Coverage" and not job.startswith(("Test (", "Coverage tests (")) for job in focused.jobs),
         "the complete Python matrix and coverage jobs are reserved for release candidates",
     )
     return focused

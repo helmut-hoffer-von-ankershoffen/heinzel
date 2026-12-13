@@ -534,7 +534,15 @@ def main_workload(candidate: Any, runner: str) -> dict[str, tuple[str, ...]]:  #
                 ("Test one consumer against the built public contract",),
             )
         )
-        required["Coverage"] = ("Run make test", "Enforce coverage and record the measured total")
+        required.update(
+            (f"Coverage tests ({part})", ("Run make test-cover", "Upload this part's coverage data"))
+            for part in candidate.COVERAGE_PARTS
+        )
+        required["Coverage"] = (
+            "Run make coverage-combine",
+            "Require every measured part to have passed",
+            "Enforce coverage and record the measured total",
+        )
         required["Dispatch the coalesced macOS main run"] = (
             "Queue lane macos on main in group ci-main-macos (it replaces an older pending run)",
         )

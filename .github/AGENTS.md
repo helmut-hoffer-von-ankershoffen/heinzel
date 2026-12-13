@@ -60,7 +60,8 @@ request runs the unit and integration tests and the Linux E2E lanes its change c
 everything. The full run is the default: it is taken for CI, build, dependency, script, kernel, fixture and unknown
 paths, for a deleted or renamed file, for 200 or more files and when the selector fails. In a focused run:
 
-- the Coverage job runs the selected tests once (the two `test` cells run no step) and requires 90 percent of the
+- the Coverage job runs the selected tests once (the two `test` cells and the three `Coverage tests` jobs run no
+  step) and requires 90 percent of the
   changed executable lines under `src/heinzel/` to be run by them. That is line coverage of the change, not the
   whole-project floor, which only main and the full runs judge;
 - every E2E lane keeps its job and name; a lane the change cannot affect runs no step, so a green lane job of a pull
@@ -76,6 +77,9 @@ Constraints per workflow:
   ordinary PRs the focused selection above, without an external admission manifest. Schedules retain bounded maintenance. `CI OK` requires
   every selected owning job to succeed; skipped required jobs fail. Coverage runs read-only and enforces 90 percent.
   Candidate identity and source recording remain separate from ordinary full CI. Forks remain read-only.
+  A full run measures in three `Coverage tests` jobs (unit, integration-1, integration-2, `make test-cover`); the
+  `Coverage` job combines their data (`make coverage-combine`), fails unless all three passed and alone judges 90
+  percent.
 - Merge policy: require `CI OK` from GitHub Actions and `SonarCloud Code Analysis` from the Sonar integration.
   Independently review the exact head before merging, especially workflow and gate changes. This uses conventional
   reviewed-PR trust: PR jobs execute the reviewed repository code; job names alone do not authenticate that code.

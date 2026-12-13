@@ -134,6 +134,7 @@ def test_only_a_pull_request_can_be_focused_and_the_full_run_is_the_default():
     assert "integrate/" in step["if"]
     # Every step a focused run drops is dropped only on the literal `true`: no output, a skipped or a failed
     # selection keep it.
-    [suite] = [s for s in jobs["coverage"]["steps"] if s.get("run") == "make test"]
-    assert suite["if"] == "needs.changes.outputs.affected != 'true'"
+    for job, run in (("coverage-tests", "make test-cover"), ("coverage", "make coverage-combine")):
+        [suite] = [s for s in jobs[job]["steps"] if s.get("run") == run]
+        assert suite["if"] == "needs.changes.outputs.affected != 'true'"
     assert jobs["e2e"]["env"]["SELECTED"].startswith("${{ needs.changes.outputs.affected != 'true' || ")

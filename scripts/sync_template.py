@@ -95,10 +95,18 @@ def _without_desktop_recipes(text: str) -> str:
     )
 
 
+def _without_split_coverage(text: str) -> str:
+    """Drop Core's three-part coverage run and its combine step; a plugin keeps `make test`."""
+    text = text.replace(" test-cover coverage-combine", "")
+    return re.sub(r"\n# CI measures the same suite in three jobs.*?(?=\n# TEST_LEVELS )", "", text, flags=re.DOTALL)
+
+
 def makefile() -> str:
     """The Makefile without Heinzelmännchen-only targets, plus `update-template`."""
     text = (
-        _without_upgrade_lane(_without_quarantine((ROOT / "Makefile").read_text(encoding="utf-8")))
+        _without_split_coverage(
+            _without_upgrade_lane(_without_quarantine((ROOT / "Makefile").read_text(encoding="utf-8")))
+        )
         # Core-only guards read core standards, CLI guides and E2E lane inventory.
         .replace("\t@uv run --quiet --script scripts/scoped_checks.py early-fast\n", "")
         .replace('\t@uv run --quiet --script scripts/scoped_checks.py early-preflight --base "$(BASE)"\n', "")
@@ -363,7 +371,7 @@ def _without_core_coverage_floor(text: str) -> str:
 
 def _plugin_coverage(text: str) -> str:
     """Preserve plugins' coverage badge and merge-gate protocol during Core migration."""
-    start, end = text.index("  coverage:\n"), text.index("  perf:\n")
+    start, end = text.index("  # The measured suite of a full run"), text.index("  perf:\n")
     coverage = (ROOT / "scripts" / "template_coverage.yml.tmpl").read_text().rstrip() + "\n\n"
     return text[:start] + coverage + text[end:]
 
@@ -555,6 +563,7 @@ def ci_workflow() -> str:
         "electron",
         "consumer-plan",
         "consumer-check",
+        "coverage-tests",  # Core cuts its measured suite in three; a plugin keeps one Coverage job
         "local-plugin-plan",
         "local-plugin-check",
         "core-wheel",
