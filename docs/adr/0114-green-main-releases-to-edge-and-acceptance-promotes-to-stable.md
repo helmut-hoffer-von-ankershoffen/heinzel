@@ -22,11 +22,11 @@ candidate is a real release: tag `vX.Y.ZrcN`, a GitHub release marked pre-releas
 dispatched; there is no scheduled release chain. How do we release candidates every hour, keep stable users on what
 passed the full suite, and stay inside PyPI's storage limit?
 
-What works on 2026-12-13 (`main` at `2bfae706`):
+What works at `main` `2bfae706` (stable 0.9.87):
 
 - **Edge release** (`edge.yml`) runs after every green `main` and builds and verifies `0.9.88.dev899` in about 2.5
   minutes. Publishing is skipped because `RELEASE_CHANNELS` is unset. The only edge release ever published is
-  `edge-v0.9.11.dev357` (dispatched on 2026-11-01), so the `edge.json` pointer still names it.
+  `edge-v0.9.11.dev357` (a manual dispatch), so the `edge.json` pointer still names it.
 - **`hz system update --channel edge`** reads that pointer. In an isolated profile, hz 0.9.86 stayed on 0.9.86 and
   reported "newest release" although stable 0.9.87 was out, so today edge falls behind stable.
 - **Automatic updates follow `stable` only**. The scheduler, the refresh after the app quits and the web app's automatic
@@ -45,10 +45,10 @@ Measured cost (0.9.87): candidate CI on the release pull request took 33 minutes
 notarization and the GitHub release took 7 minutes, and the Release tail took 17 minutes. The tail included PyPI in
 2 minutes and sharded acceptance in 2 to 7 minutes per shard. From the candidate to Latest took about 58 minutes. CI
 on every `main` push already runs the full Linux suite, and the macOS main lane runs the full macOS set. These runs
-took 7 to 21 minutes and 16 to 47 minutes. From 2026-12-06 to 12-13, `main` had 73 pushes in 69 distinct hours,
+took 7 to 21 minutes and 16 to 47 minutes. In the week before 0.9.88, `main` had 73 pushes in 69 distinct hours,
 and all 73 were green, an average of about 10 a day.
 
-PyPI (2026-12-13): `heinzel` uses 1.559 GB in 103 releases. 0.9.87 has a 5.66 MB wheel and a 17.82 MB sdist. All 13
+PyPI at 0.9.87: `heinzel` uses 1.559 GB in 103 releases. 0.9.87 has a 5.66 MB wheel and a 17.82 MB sdist. All 13
 plugins together use 0.082 GB; their newest wheels are 0.01 to 0.20 MB. A project's default limit is
 [10 GB](https://docs.pypi.org/project-management/storage-limits). The `heinzel` project's own limit can be read only
 in the maintainer's PyPI settings. A file name can never be uploaded again, even after deletion.
@@ -71,7 +71,7 @@ rate limit is published on those pages; it is unknown.
 
 - **Release candidates through the stable pipeline, tagged on green `main` commits; stable cut from a candidate**
   (chosen)
-- **Edge as `.dev` GitHub pre-releases with a pointer asset, nothing on PyPI** (this ADR before 2026-12-13): this is
+- **Edge as `.dev` GitHub pre-releases with a pointer asset, nothing on PyPI** (this ADR before the amendment): this is
   not a real release. It skips PyPI and TestFlight, uses a separate trust path, and its pointer falls behind stable.
 - **A release pull request per candidate** (`chore(release): vX.Y.ZrcN` merged to `main`): this means 24 release
   pull requests a day, an hourly freeze of `main` and full candidate CI on each one (33 minutes measured). It also
