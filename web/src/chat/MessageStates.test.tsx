@@ -379,6 +379,11 @@ describe("message states", () => {
         const body = await request.clone().json();
         return { session_id: helmi, request_id: body.request_id, disposition: "accepted", inbox_position: 1 };
       },
+      "/api/heinzel/chat-turn-state": (request: Request) => ({
+        session_id: helmi,
+        request_id: new URL(request.url).searchParams.get("request_id"),
+        status: "pending",
+      }),
       "/api/heinzel/answer-chat": async (request: Request) => {
         answers += 1;
         if (answers === 1) return { status: 503, body: { detail: "busy" } };
