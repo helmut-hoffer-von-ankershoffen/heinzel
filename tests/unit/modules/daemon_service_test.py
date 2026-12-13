@@ -2003,24 +2003,6 @@ def test_status_over_ssh_reads_the_owned_loaded_daemon_but_list_and_changes_stay
             service.owned_manager_command(command)
 
 
-def test_status_over_ssh_of_another_user_or_domain_is_not_inspected(make, bin_dir):
-    from heinzel.kernel import ProcessOutcome
-
-    service = make(runner=Runner(bin_dir))
-    calls = []
-
-    def probe(command):
-        calls.append(command)
-        return ProcessOutcome(0, {"managername": "Background\n", "manageruid": "0\n"}.get(command[-1], ""), "")
-
-    service._quiescence_probe = probe
-    uid = service._uid()
-    for target in (f"gui/{uid}/{LABEL}", f"user/{uid}/{LABEL}", f"gui/{uid}/../x"):
-        with pytest.raises(HeinzelError, match="cannot be verified; nothing was changed"):
-            service.owned_manager_command(["/bin/launchctl", "print", target])
-    assert all(command[1] in {"managername", "manageruid"} for command in calls)
-
-
 @pytest.mark.parametrize("state", ["off", "paused"])
 def test_mutation_scope_preserves_inactive_daemon(make, bin_dir, state):
     runner = Runner(bin_dir)

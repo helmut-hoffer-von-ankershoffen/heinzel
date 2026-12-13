@@ -46,9 +46,10 @@ installation, paired devices and update handoff while making process availabilit
    The root `ui` module provides these operations; its CLI callback retains the existing foreground command.
 2. **Ownership.** A private installation record binds port, generation, stable uv shim, exact unit bytes and exact
    external launcher bytes. Installation verifies the current owned uv installation and refuses an occupied port,
-   edited or foreign integration, unsafe filesystem paths and unsupported user sessions. Status alone reads the
-   loaded launchd job (`launchctl print gui/UID/LABEL`) from any session of its owner, SSH included; every change,
-   and any evidence of absence (`launchctl list`), needs the desktop session. Mutations hold one private
+   edited or foreign integration, unsafe filesystem paths and unsupported user sessions. Status and the read-only
+   facts derived from it (web facts, update schedule) read the loaded launchd job (`launchctl print gui/UID/LABEL`)
+   from any session of its owner, SSH included; every change, and any evidence of absence (`launchctl list`), needs
+   the desktop session. Mutations hold one private
    lifecycle lock. Before restart or removal, launchd's loaded program, arguments and definition path, or systemd's
    loaded executable, arguments, fragment and absence of drop-ins, must match the recorded installation. A PID or
    matching file on disk alone cannot authorize stopping a process. After an authorized stop request, a five-second polling

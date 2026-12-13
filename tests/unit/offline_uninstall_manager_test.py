@@ -12,6 +12,7 @@ from heinzel.kernel import ProcessOutcome
 from heinzel.modules.system.daemon import _manager_commands as daemon_module
 from heinzel.modules.system.daemon._models import DaemonSettings
 from heinzel.modules.system.daemon._service import DaemonService
+from heinzel.modules.system.daemon._units import LABEL
 from heinzel.modules.system.lifecycle import _service as web_module
 from tests.integration.ui_service_test import service_factory
 from tests.unit.modules.daemon_service_test import bin_dir, make
@@ -246,8 +247,12 @@ def test_web_status_over_ssh_reads_the_owned_loaded_job_and_changes_stay_desktop
     assert status.loaded
     assert status.pid is not None
     assert "ownership is unknown" not in (status.problem or "")
-    with pytest.raises(HeinzelError, match="cannot be verified"):
-        web.restart()
+    inspected = []
+    web.inspector = lambda command: inspected.append(command) or service.owned_manager_inspection(command)
+    for change in (web.restart, web.restart_job, web.open_local, web.uninstall, lambda: web.install(port)):
+        with pytest.raises(HeinzelError, match="cannot be verified"):
+            change()
+    assert inspected == []
     assert fake.loaded
 
 
@@ -271,3 +276,42 @@ def test_web_status_over_ssh_without_a_loaded_job_says_why_it_is_unknown(service
     problem = web.status().problem or ""
 
     assert problem.startswith("Service ownership is unknown (The daemon's user service manager cannot be verified")
+
+
+@pytest.mark.parametrize("answer_uid", ["own", "0", "own-truncated"])
+def test_inspection_over_ssh_reads_only_this_users_exact_gui_job(tmp_path, answer_uid):
+    ran = []
+
+    def probe(command):
+        if command[1] == "managername":
+            return ProcessOutcome(0, "Background\n", "")
+        if command[1] == "manageruid":
+            uid = "0" if answer_uid == "0" else str(os.getuid())
+            return ProcessOutcome(0, f"{uid}\n", "", truncated=answer_uid == "own-truncated")
+        ran.append(command)
+        return ProcessOutcome(0, "", "")
+
+    service = manager(tmp_path, probe=probe)
+    uid = os.getuid()
+    refused = [
+        ["/bin/launchctl", "print", f"gui/{uid + 1}/{LABEL}"],
+        ["/bin/launchctl", "print", f"user/{uid}/{LABEL}"],
+        ["/bin/launchctl", "print", f"gui/{uid}/../x"],
+        ["/bin/launchctl", "print", f"gui/{uid}/{LABEL}\n"],
+        ["/bin/launchctl", "print", f"gui/{uid}"],
+        ["/bin/launchctl", "print", f"gui/{uid}/{LABEL}", "extra"],
+        ["/bin/launchctl", "list"],
+        ["/bin/launchctl", "bootout", f"gui/{uid}/{LABEL}"],
+        ["/bin/launchctl", "kickstart", "-k", f"gui/{uid}/{LABEL}"],
+    ]
+    for command in refused:
+        with pytest.raises(HeinzelError, match="cannot be verified; nothing was changed"):
+            service.owned_manager_inspection(command)
+    exact = ["/bin/launchctl", "print", f"gui/{uid}/{LABEL}"]
+    if answer_uid == "own":
+        assert service.owned_manager_inspection(exact).returncode == 0
+        assert ran == [exact]
+    else:
+        with pytest.raises(HeinzelError, match="cannot be verified; nothing was changed"):
+            service.owned_manager_inspection(exact)
+        assert ran == []
