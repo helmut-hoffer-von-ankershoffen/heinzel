@@ -83,7 +83,11 @@ class UpdateInstall(UpdateSkip):
         with self._mutation() as scope:
             self._note_change()  # first: a kill from here on leaves a mutation that only this note can explain
             if scope is not None:
-                scope.capture()
+                try:
+                    scope.capture()
+                except (HeinzelError, OSError):
+                    self._forget_change()  # a refusal changed nothing, so it leaves nothing behind
+                    raise
             with self._installation.tool_transaction():
                 try:
                     before = self._fingerprints(include_content=True)

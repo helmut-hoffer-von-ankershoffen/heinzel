@@ -806,6 +806,18 @@ def test_a_sigkilled_change_never_leaves_the_installation_stuck(case, monkeypatc
     assert case.installation.startup_state_matches() == (record == "recorded")
 
 
+def test_a_keep_the_daemon_refuses_to_capture_leaves_no_change_note(case, monkeypatch):
+    def refuse(_scope):
+        msg = "The daemon cannot be observed here; nothing was changed."
+        raise HeinzelError(msg)
+
+    monkeypatch.setattr(MutationScope, "capture", refuse)
+    service = supervised(case, lifecycle(case))
+    with pytest.raises(HeinzelError, match="nothing was changed"):
+        service.keep("heinzel-example")
+    assert not service.cut_short()
+
+
 def test_a_sigkilled_skip_is_recovered_by_the_next_update(case, monkeypatch):
     (case.prefix / ".heinzel-startup-state").unlink()  # the harder kind: no record to vouch for the result
     daemon = lifecycle(case)
