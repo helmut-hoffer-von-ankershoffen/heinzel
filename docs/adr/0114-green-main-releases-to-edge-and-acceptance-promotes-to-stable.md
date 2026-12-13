@@ -83,13 +83,16 @@ rate limit is published on those pages; it is unknown.
 
 Chosen option: **release candidates through the stable pipeline, tagged on green `main` commits, with stable cut from
 one of them**, because it makes every candidate a real release on GitHub, PyPI and TestFlight without changing `main`,
-needs neither the release freeze nor the queue, and keeps the full suite as the bar for stable.
+needs no change to release trust, and keeps the full suite as the bar for stable.
 
 **Trigger, without a schedule.** The candidate workflow runs on each completed CI run on `main`, both the push run
-and the macOS main lane, whichever finishes last. On each one, it picks the newest commit of `main` whose push CI and
-macOS lane both passed. That commit does not have to be `main`'s tip. Because the macOS lane is coalesced and takes
-16 to 47 minutes, the lane's completion is what usually fires the workflow, so a moving `main` cannot starve it. The
-workflow checks out that exact commit and verifies it is on `main`. It goes on only when all of these hold:
+and the macOS main lane. It continues only when **`main`'s head at run start** has passed both. The run is on `main`,
+so `GITHUB_SHA` is that head. A candidate is therefore tagged only at `main`'s head and signed exactly like stable
+today, through the Release tag and Publish workflows on `main`. Those workflows require the tagged commit to be
+`GITHUB_SHA` and an ancestor of `main`. The signing environment and its policy, `main` only, do not change, and no
+new ref can reach the signing secrets. The macOS lane is coalesced onto the newest commit, so its completion
+usually finds that commit still at the head. If `main` has moved by then, the next completed run tries again. The
+workflow also requires all of these:
 
 - A shipping path changed since the newest candidate. The "releasable" rule stays as it was.
 - No candidate was tagged in the last 60 minutes.
@@ -141,40 +144,31 @@ the workflow's 120-minute ceiling.
   above an installed candidate contains all of its commits. The state schema rule, "fix forward, never revert", stays.
 - `main` (newest commit) is unchanged by this decision.
 
-**Stable once a day, from a candidate.** Stable is dispatched with `sm release`, never on a schedule, and runs in
-two parts.
+**Stable once a day, from a candidate at `main`'s head, with no change to release trust.** Stable is dispatched with
+`sm release`, never on a schedule. While the promotion window is open, `main` is frozen with the existing release
+freeze. The promotion candidate is the candidate at the frozen head, and stable is cut, signed and verified exactly
+as today: the release pull request on `main`'s head, `main_moved`, the Release tag and Publish workflows on `main`,
+and the producer refs that installed clients accept. No ref, environment, policy or binding check changes.
 
-1. **Promotion window.** `sm release` names the newest candidate whose focused acceptance passed as the promotion
-   candidate and opens the window. While the window is open, no new candidate is published. Every fleet installation
-   therefore converges on the promotion candidate at its next automatic check, which happens every 30 minutes, and
-   then completes its soak.
-2. **The cut**, once the fleet gate passes. It runs everything as today:
-   - full candidate CI on Linux and macOS;
-   - the tag, Publish, wheel and sdist on PyPI;
-   - composition;
-   - full sharded acceptance;
-   - Latest;
-   - TestFlight, internal testers only.
+1. **Open.** `sm release` turns on the freeze. If the newest accepted candidate is not at `main`'s head, it dispatches
+   one there, which takes about 20 minutes. To keep the freeze short, `sm release` opens the window right after a
+   candidate passed, while no merge has followed it.
+2. **Run in parallel.**
+   - The fleet converges on the candidate at its next automatic check (every 30 minutes) and soaks it for 60
+     minutes.
+   - At the same time, the release pull request is cut from the frozen head and runs full candidate CI on Linux and
+     macOS (33 minutes measured).
+3. **Merge** once both the fleet gate and the candidate CI pass. The freeze lifts at that merge, as today. The tag,
+   Publish, the wheel and sdist on PyPI, composition, full sharded acceptance, Latest and TestFlight (internal testers
+   only) then run with `main` open again. The tail took 24 minutes for 0.9.87.
 
-   This takes about 58 minutes, measured on 0.9.87. The window closes when stable is tagged or the candidate is
-   rejected. The window plus the cut take about 2.5 hours on a fleet that is awake. No `AUTO_CUT`.
-
-**How stable lands on an older commit.** The promotion candidate is usually some commits behind `main`. Today
-`main_moved` in the release chain refuses a release commit whose parent is not `main`'s tip, because a squash merge
-would carry unproven commits. That rule changes:
-
-- The release pull request's branch starts at the candidate's commit. Its one commit, `chore(release): vX.Y.Z`, changes
-  only the version and the changelog.
-- Full candidate CI runs on that branch head.
-- The tag `vX.Y.Z` is placed on that branch head, the tested tree. It is not placed on the squash commit on `main`.
-- The pull request then merges into `main` as bookkeeping. A check refuses it unless it changes only the version and
-  changelog files.
-
-The checks that bind a release to `main` require something new: the tagged commit's parent must be a candidate commit
-on `main`, and its diff to that parent must be only version and changelog. Today they require the tagged commit to be
-`main`'s tip or one of its ancestors. These checks are `main_moved`, the `chore(release)` binding in
-`pypi_release.py`, and the iOS release's ancestor check. The stable bytes then differ from the candidate's only in
-the version and the changelog.
+**Expected freeze:** about 1.5 hours when a passed candidate is already at the head. That is up to 30 minutes for the
+next check, plus the 60-minute soak, and the candidate CI runs inside the soak. If a candidate must be made first, it
+is about 2 hours. **The freeze closes itself.** The window carries a deadline of 3 hours, written when it opens. The
+freeze check passes once the deadline is past, and the queue loop re-runs the held pull requests' freeze checks when
+the window closes. So a Mac that is asleep, a failed gate or a stopped driver can never keep `main` frozen. It closes
+early on any of these: the merge, a failed candidate CI or fleet gate, or `sm release --abort`. A closed window
+without a merge leaves no stable release for that day.
 
 **Fleet receipt: a candidate is promotable only after the maintainers' own installations ran it.** Besides the full
 suite, every installation in the maintainers' edge fleet must have installed the promotion candidate through hz's own
@@ -200,8 +194,8 @@ installation ids and private addresses, lives in the maintainers' private config
 - **The stable gate reads it.** `sm release` reads every fleet installation's receipts during the promotion window. For
   each installation, it requires a passed soak of the promotion candidate, with trigger `automatic` and hz's service
   as the owner. It keeps every receipt it has read, so a single successful read is enough. No ssh update or remote
-  shell takes part. If the gate is still not met after 6 hours, the window closes without a stable release, and the
-  gate names each installation that is missing and the last state it reported.
+  shell takes part. If the gate is not met by the window's deadline, the window closes without a stable release, and
+  the gate names each installation that is missing and the last state it reported.
 - **When a Mac is off or asleep**, its automatic update and soak run once it wakes: hz's scheduler catches up on wake,
   and the soak starts then. The receipt stays on disk, so a Mac that sleeps after its soak is read when it is next
   reachable. No quorum applies; only the maintainer's recorded word can waive a missing receipt.
@@ -237,32 +231,31 @@ nothing. `edge` turns on candidates. Only a maintainer sets it.
    (internal testers only). The GitHub release is a pre-release and never Latest. A failed candidate is turned back
    into a draft.
 5. **Focused acceptance**: `acceptance.yml` takes a shard selection, and a candidate runs `public` and `update`.
-6. **The candidate workflow** replaces `edge.yml`. It covers the trigger on both CI runs, the version rule, the tag,
-   Publish, PyPI, focused acceptance, the marker or draft, and the TestFlight dispatch. It runs dark until
-   `RELEASE_CHANNELS=edge`.
-7. **Stable from a candidate**: the release branch starts at the candidate's commit, the tag goes on the branch head,
-   and a bookkeeping merge follows; the binding checks change as above. Plugin CI refuses a core floor that has no
-   final release.
+6. **The candidate workflow** replaces `edge.yml`. It covers the trigger on both CI runs, only at `main`'s head, the
+   version rule, the tag, Publish, PyPI, focused acceptance, the marker or draft, and the TestFlight dispatch. It runs
+   dark until `RELEASE_CHANNELS=edge`.
+7. **Stable from a candidate**: the next candidate moves to the next version after a cut. Plugin CI refuses a core
+   floor that has no final release. The release chain itself does not change.
 8. **Update receipt and soak**: hz records the receipt, holds automatic updates during the soak and serves the
    receipts through a read-only operation.
-9. **Promotion window and fleet gate** in `sm release`, with the private fleet list.
+9. **Promotion window and fleet gate** in `sm release`: the freeze with its 3-hour deadline and the private fleet
+   list.
 10. **PyPI budget guard** at 80%, then retire the `edge.json` pointer and the `edge-v` tags.
 
 ### Consequences
 
 - Good: edge users get a signed, notarized, attested release about every hour that main changes, on the same paths as
   stable (PyPI, GitHub, TestFlight).
-- Good: neither `main` nor its freeze changes for a candidate, so this needs no hosted freeze or queue integration.
+- Good: signing, the producer refs and every binding check stay as they are. Candidates and stable are both signed
+  from `main`'s head.
 - Good: edge is never behind stable, by version order and not by a pointer.
 - Bad: the stable bytes are rebuilt with the final version. They are not the candidate's bytes. The full suite and
   acceptance of the final bytes cover that.
 - Bad: candidates use PyPI storage that can never be reused for the same names. The runway is weeks to months unless
   the limit grows.
-- Bad: stable waits for the slowest fleet installation, and no candidate is published during the promotion window
-  (about 2.5 hours a day). A Mac that stays off makes the window close without a stable release, unless the
-  maintainer waives it.
-- Bad: the stable tag is not on a commit of `main` itself but on the release branch head next to it. The binding
-  checks prove that it differs from a `main` commit only in version and changelog.
+- Bad: merges wait while `main` is frozen, about 1.5 to 2 hours a day, and at most 3. No candidate is published in
+  that window. A Mac that stays off makes the window close without a stable release, unless the maintainer waives
+  it.
 - Bad: a commit held back by the hourly limit waits for the next green `main`. In a quiet hour, that can be the next
   day.
 - Bad: the candidate path cannot be tested without publishing. The first real candidate must be a deliberate
