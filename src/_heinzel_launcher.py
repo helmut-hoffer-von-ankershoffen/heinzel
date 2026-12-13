@@ -7,6 +7,8 @@ import sys
 def _launch(module: str) -> None:
     environment = {key: value for key, value in os.environ.items() if key not in {"PYTHONPATH", "PYTHONHOME"}}
     flags = ["-I", "-B"] if sys.dont_write_bytecode else ["-I"]
+    if sys.pycache_prefix:  # -I drops PYTHONPYCACHEPREFIX: a supervised server's `hz` must not compile into the tool
+        flags += ["-X", f"pycache_prefix={sys.pycache_prefix}"]
     os.execve(  # noqa: S606 - selected interpreter, isolated module and argument vector; no shell
         sys.executable,
         [sys.executable, *flags, "-m", module, *sys.argv[1:]],

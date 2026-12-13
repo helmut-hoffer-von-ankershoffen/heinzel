@@ -53,6 +53,17 @@ export const calendar = {
   "browser.linkLimit": "All 8 tabs are in use. Close one, or open this link in your default browser.",
   "browser.linkOpenExternal": "Open this link in your browser",
   "browser.linkDismiss": "Dismiss",
+  "browser.downloads": "Downloads",
+  "browser.downloadProgress": "{done} of {total}",
+  "browser.downloadDone": "Saved to Downloads",
+  "browser.downloadCancelled": "Cancelled",
+  "browser.downloadInterrupted": "Download failed: the connection was interrupted or the file could not be written.",
+  "browser.downloadFolder": "Download failed: the Downloads folder could not be written to.",
+  "browser.downloadRisky":
+    "This type of file can run on your Mac. Heinzel never opens it; check where it came from first.",
+  "browser.downloadCancel": "Cancel",
+  "browser.downloadShow": "Show in Finder",
+  "browser.downloadDismiss": "Dismiss {name}",
   "browser.agentUsing": "{name} is using this tab",
   "browser.agentPaused": "You took over this tab. {name} waits until you hand it back.",
   "browser.takeOver": "Take over",
@@ -83,7 +94,7 @@ export const calendar = {
   "browser.unavailable": "This site could not open here",
   "browser.surfaceFailed": "The desktop view could not be displayed. Try reopening the pane or restarting the app.",
   "browser.private":
-    "Websites get their own session, separate from your Heinzel. Sign-ins stay until you clear browsing data. Downloads and popups are unavailable.",
+    "Websites get their own session, separate from your Heinzel. Sign-ins stay until you clear browsing data. A file downloads only after your own click or key press in that tab.",
   "browser.automationNote":
     "Some websites forbid automated use of an account: whether an agent may use a site with your sign-ins is your choice.",
   "browser.openInBrowser": "Open in default browser",

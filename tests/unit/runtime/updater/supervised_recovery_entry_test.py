@@ -15,7 +15,7 @@ from heinzel.kernel import Installation, host_maintenance_lock, private_write
 from heinzel.modules.system._recovery_boot import NAME
 from heinzel.modules.system.lifecycle._recovery_launcher import interpreter
 from heinzel.modules.system.lifecycle._service import WebService
-from heinzel.modules.system.updater import _recovery_staging
+from heinzel.modules.system.updater import _busy, _recovery_staging
 
 pytestmark = pytest.mark.unit
 
@@ -146,3 +146,23 @@ def test_automatic_update_tightens_a_legacy_0755_state_folder_and_stages_recover
         assert (state / NAME / "proof.json").is_file()
         assert stat.S_IMODE(state.lstat().st_mode) == 0o700
     assert not (state / NAME).exists()
+
+
+def test_a_gate_of_another_change_refuses_as_busy_before_anything_is_staged(installed_launch):
+    web, installation, _ = installed_launch
+    selected = interpreter(web.prefix)
+    assert selected is not None
+    _launch(web, recovery=selected)
+    state = web.directory.parent
+    gate = state / "daemon" / "mutation-pending.json"
+    gate.parent.mkdir(parents=True, exist_ok=True)
+    gate.write_text("{}")
+    with (
+        pytest.raises(_busy.InstallationBusyError, match="Another installation change"),
+        _recovery_staging.supervised_recovery(installation, state / "auto-update", web.recovery_ready),
+    ):
+        pytest.fail("an update began beside another installation change")
+    assert gate.read_text() == "{}"  # the other change's record is never touched
+    assert not (state / "auto-update" / "before-update").exists()
+    assert not (state / NAME).exists()
+    assert issubclass(_busy.InstallationBusyError, HeinzelError)  # every caller that handled the refusal still does

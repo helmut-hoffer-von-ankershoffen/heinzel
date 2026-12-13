@@ -14,7 +14,8 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Generator, Mapping, Sequence
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import field as _field
 from pathlib import Path
@@ -73,6 +74,7 @@ _constraints_from_receipt = _receipt_pins.constraints_from_receipt
 _core_by_tag = _receipt_pins.core_by_tag
 _core_requirement = _receipt_pins.core_requirement
 _is_release_tag = _receipt_pins.is_release_tag
+_released_view = _receipt_pins.released_view
 _remove_transient_constraint = _receipt_pins.remove_transient_constraint
 _requirements_from = _receipt_pins.requirements_from
 _transient_entry = _receipt_pins.transient_entry
@@ -149,6 +151,9 @@ class Installation(_tool_commands.ToolCommands):
         ] = ContextVar("installation_tool_scope", default=None)
         self._target_python: ContextVar[tuple[str, str, tuple[int, ...]] | None] = ContextVar(
             "installation_target_python", default=None
+        )
+        self._released: ContextVar[Mapping[str, object] | None] = ContextVar(
+            "installation_released_constraints", default=None
         )
 
     @property
@@ -398,6 +403,41 @@ class Installation(_tool_commands.ToolCommands):
 
         return _installation_continuity.replace_receipt(self.prefix, self._continuity_authority, expected, transform)
 
+    @staticmethod
+    def added_constraint_entries(original: ToolConstraintPolicy, added: Sequence[str]) -> tuple[str, ...]:
+        """The receipt entries the guards `added` will become, without those the receipt already had.
+
+        A change records them before uv runs, so a later install can release exactly them if it is killed.
+
+        Raises:
+            HeinzelError: If a guard is not a supported exact-version or wheel requirement.
+        """
+        return tuple(entry for entry in map(_receipt_pins.transient_entry, added) if entry not in original.entries)
+
+    @contextmanager
+    def releasing(self, left: Mapping[str, object] | None) -> Generator[None]:
+        """Install without what a stopped change added (`released_view`); the receipt changes only when uv succeeds.
+
+        Yields:
+            While `tool_constraints` leaves those entries out.
+        """
+        token = self._released.set(left)
+        try:
+            yield
+        finally:
+            self._released.reset(token)
+
+    @contextmanager
+    def recovering(self) -> Generator[None]:
+        """Read the whole constraint policy for a recovery: no constraint released, only options and overrides.
+
+        Yields:
+            While `tool_constraints` has every constraint; options would make it refuse the receipt.
+        """
+        left = self._released.get() or {}
+        with self.releasing({key: left.get(key) for key in ("options", "overrides")}):
+            yield
+
     def installed_versions(self, names: Sequence[str]) -> dict[str, str]:
         """The installed version of each named distribution, read without starting its interpreter.
 
@@ -635,7 +675,7 @@ class Installation(_tool_commands.ToolCommands):
         """
         try:
             data = _read_tool_receipt(self.prefix.resolve(strict=True))
-            result = _constraints_from_receipt(data)
+            result = _constraints_from_receipt(_released_view(data, self._released.get() or {}))
         except (OSError, ValueError, KeyError, TypeError, tomllib.TOMLDecodeError) as exc:
             msg = (
                 "The tool's existing constraints cannot be safely preserved; the update was not started. "

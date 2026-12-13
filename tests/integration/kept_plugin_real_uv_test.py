@@ -506,7 +506,7 @@ def changed(case, *, adding=None, removing=None, lifecycle=None):
     core, *plugins = case.installation.requirements()
     plugins = [r for r in plugins if canonicalize_name(Requirement(r).name) != removing]
     command = case.installation.tool_install_command(core, [*plugins, *([adding] if adding else [])])
-    mutation = _PackageMutation(SimpleNamespace(), case.installation.startup_fingerprint())  # type: ignore[arg-type]
+    mutation = _PackageMutation(SimpleNamespace(record_added=lambda *_: None), case.installation.startup_fingerprint())  # type: ignore[arg-type]
     context = (mutation, (removing,) if removing else ())
     service._run_package_change(
         command, "Failed to change plugins.", "Changing plugins", context=context, adding=adding
@@ -804,6 +804,18 @@ def test_a_sigkilled_change_never_leaves_the_installation_stuck(case, monkeypatc
     assert case.installed() == case.identity
     case.installs_cleanly()
     assert case.installation.startup_state_matches() == (record == "recorded")
+
+
+def test_a_keep_the_daemon_refuses_to_capture_leaves_no_change_note(case, monkeypatch):
+    def refuse(_scope):
+        msg = "The daemon cannot be observed here; nothing was changed."
+        raise HeinzelError(msg)
+
+    monkeypatch.setattr(MutationScope, "capture", refuse)
+    service = supervised(case, lifecycle(case))
+    with pytest.raises(HeinzelError, match="nothing was changed"):
+        service.keep("heinzel-example")
+    assert not service.cut_short()
 
 
 def test_a_sigkilled_skip_is_recovered_by_the_next_update(case, monkeypatch):

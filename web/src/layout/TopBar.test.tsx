@@ -169,7 +169,7 @@ describe("TopBar reload", () => {
     fireEvent.click(reload);
     await waitFor(() => expect(reload).toHaveAttribute("aria-busy", "true"));
     // While it spins the tooltip says why; the accessible name stays the action.
-    expect(reload).toHaveAttribute("title", "Getting the latest data…");
+    expect(reload.getAttribute("title")).toMatch(/^Getting the latest data… probe/);
     expect(reload).toHaveAccessibleName("Refresh");
     await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
     act(() => pending.shift()?.("second"));

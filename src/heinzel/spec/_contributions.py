@@ -172,6 +172,7 @@ Icon = Literal[
     "party-popper",
     "play",
     "rocket",
+    "ship-wheel",
     "star",
     "sun",
     "terminal",

@@ -2261,7 +2261,7 @@ Module `system`. Changes state. Result: `UpdateResult {before: string, after: st
         }
       ],
       "default": null,
-      "description": "Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest published stable release, also from `main` or edge once it is as new; `edge`: the newest edge release; or `main`: its newest commit.",
+      "description": "Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest published stable release, also from `main` or edge once it is as new; `edge`: the newest release candidate, or stable once it is newer; or `main`: its newest commit.",
       "title": "Channel"
     },
     "yes": {
@@ -3525,7 +3525,7 @@ Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| '
         }
       ],
       "default": null,
-      "description": "The CLI only: after a confirmed install that needs it, restart hz ui so the plugin is loaded; `--no-restart` leaves it. Unset, a terminal asks. The app has Restart and apply.",
+      "description": "The CLI only: after a confirmed install that needs it, restart hz ui so the plugin is loaded; `--no-restart` leaves it. Unset, a terminal asks. The app has a Restart now button.",
       "title": "Restart"
     }
   },
@@ -4284,7 +4284,7 @@ Module `system.ui`. Read-only. Result: `list[StatusEntry] {id: string, module: s
 
 List the buttons modules add to the web app's header, with what each does and its badge.
 
-Module `system.ui`. Read-only. Result: `list[ActionEntry] {id: string, module: string, plugin: string \| null, order: integer, refresh: integer, slots: dict[string, boolean], problem: string \| null, label: string, icon: 'activity' \| 'alarm-clock' \| 'bell' \| 'bot' \| 'briefcase-business' \| 'calendar' \| 'calendar-clock' \| 'chart-line' \| 'circle-alert' \| 'circle-check' \| 'clock' \| 'cloud' \| 'cloud-drizzle' \| 'cloud-fog' \| 'cloud-lightning' \| 'cloud-rain' \| 'cloud-snow' \| 'cloud-sun' \| 'code' \| 'file-text' \| 'git-pull-request' \| 'globe' \| 'heart' \| 'inbox' \| 'info' \| 'link' \| 'list-checks' \| 'mail' \| 'message-square' \| 'moon' \| 'party-popper' \| 'play' \| 'rocket' \| 'star' \| 'sun' \| 'terminal' \| 'timer' \| 'users' \| 'video' \| 'wind' \| 'zap', effect: Navigate \| OpenUrl \| RunOperation \| RunCommand \| null, badge: integer \| string \| null}`.
+Module `system.ui`. Read-only. Result: `list[ActionEntry] {id: string, module: string, plugin: string \| null, order: integer, refresh: integer, slots: dict[string, boolean], problem: string \| null, label: string, icon: 'activity' \| 'alarm-clock' \| 'bell' \| 'bot' \| 'briefcase-business' \| 'calendar' \| 'calendar-clock' \| 'chart-line' \| 'circle-alert' \| 'circle-check' \| 'clock' \| 'cloud' \| 'cloud-drizzle' \| 'cloud-fog' \| 'cloud-lightning' \| 'cloud-rain' \| 'cloud-snow' \| 'cloud-sun' \| 'code' \| 'file-text' \| 'git-pull-request' \| 'globe' \| 'heart' \| 'inbox' \| 'info' \| 'link' \| 'list-checks' \| 'mail' \| 'message-square' \| 'moon' \| 'party-popper' \| 'play' \| 'rocket' \| 'ship-wheel' \| 'star' \| 'sun' \| 'terminal' \| 'timer' \| 'users' \| 'video' \| 'wind' \| 'zap', icon_src: string \| null, effect: Navigate \| OpenUrl \| RunOperation \| RunCommand \| null, badge: integer \| string \| null}`.
 
 ```json
 {
@@ -4340,7 +4340,7 @@ Module `system.ui`. Read-only. Result: `list[WidgetEntry] {id: string, module: s
 
 List active installed views, their compatible bundles and read-only operation calls.
 
-Module `system.ui`. Read-only. Result: `list[ViewEntry] {id: string, module: string, plugin: string \| null, title: string, fallback: string, slot: 'page' \| 'panel' \| 'sidebar' \| 'settings' \| 'background', order: integer, refresh: integer, abi: integer, section: string \| null, route: string \| null, bundle: string \| null, styles: list[string], actions: dict[string, Navigate \| OpenUrl \| RunOperation \| RunCommand], source: OperationCall \| null, problem: string \| null}`.
+Module `system.ui`. Read-only. Result: `list[ViewEntry] {id: string, module: string, plugin: string \| null, title: string, icon_src: string \| null, fallback: string, slot: 'page' \| 'panel' \| 'sidebar' \| 'settings' \| 'background', order: integer, refresh: integer, abi: integer, section: string \| null, route: string \| null, bundle: string \| null, styles: list[string], actions: dict[string, Navigate \| OpenUrl \| RunOperation \| RunCommand], source: OperationCall \| null, problem: string \| null}`.
 
 ```json
 {
@@ -4354,7 +4354,7 @@ Module `system.ui`. Read-only. Result: `list[ViewEntry] {id: string, module: str
 
 List active providers' navigation and owned Settings metadata without running their operations.
 
-Module `system.ui`. Read-only. Result: `list[NavEntry] {id: string, module: string, declared: boolean, plugin: string \| null, title: string, icon: 'activity' \| 'alarm-clock' \| 'bell' \| 'bot' \| 'briefcase-business' \| 'calendar' \| 'calendar-clock' \| 'chart-line' \| 'circle-alert' \| 'circle-check' \| 'clock' \| 'cloud' \| 'cloud-drizzle' \| 'cloud-fog' \| 'cloud-lightning' \| 'cloud-rain' \| 'cloud-snow' \| 'cloud-sun' \| 'code' \| 'file-text' \| 'git-pull-request' \| 'globe' \| 'heart' \| 'inbox' \| 'info' \| 'link' \| 'list-checks' \| 'mail' \| 'message-square' \| 'moon' \| 'party-popper' \| 'play' \| 'rocket' \| 'star' \| 'sun' \| 'terminal' \| 'timer' \| 'users' \| 'video' \| 'wind' \| 'zap', order: integer, settings: NavSettings \| null, sidebar: Navigate \| OpenUrl \| RunOperation \| RunCommand \| null, problem: string \| null}`.
+Module `system.ui`. Read-only. Result: `list[NavEntry] {id: string, module: string, declared: boolean, plugin: string \| null, title: string, icon: 'activity' \| 'alarm-clock' \| 'bell' \| 'bot' \| 'briefcase-business' \| 'calendar' \| 'calendar-clock' \| 'chart-line' \| 'circle-alert' \| 'circle-check' \| 'clock' \| 'cloud' \| 'cloud-drizzle' \| 'cloud-fog' \| 'cloud-lightning' \| 'cloud-rain' \| 'cloud-snow' \| 'cloud-sun' \| 'code' \| 'file-text' \| 'git-pull-request' \| 'globe' \| 'heart' \| 'inbox' \| 'info' \| 'link' \| 'list-checks' \| 'mail' \| 'message-square' \| 'moon' \| 'party-popper' \| 'play' \| 'rocket' \| 'ship-wheel' \| 'star' \| 'sun' \| 'terminal' \| 'timer' \| 'users' \| 'video' \| 'wind' \| 'zap', icon_src: string \| null, order: integer, settings: NavSettings \| null, sidebar: Navigate \| OpenUrl \| RunOperation \| RunCommand \| null, problem: string \| null}`.
 
 ```json
 {

@@ -70,6 +70,9 @@ class Heads:
     def capture(self) -> DaemonHandoverPlan:
         return DaemonHandoverPlan(active=True, platform="darwin", unit_signature="unit")
 
+    def record_added(self, _constraints: tuple[str, ...], _options: object) -> None:
+        pass  # the record itself is tested with a real scope
+
     def verified_complete(self, _generation: str) -> None:
         self.complete = True
 

@@ -146,6 +146,7 @@ class TeamSettings(ModuleSettings):
         title="Team name",
         description="What your team is called here, e.g. Payments. Shown in the team graph and on your profile.",
         examples=["Payments"],
+        json_schema_extra={"x-live": True},  # the web app reads it with its settings; `team show` rereads it
     )
     short_name: str | None = Field(
         default=None,

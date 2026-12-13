@@ -155,6 +155,17 @@ class UpdateService(UpdateChannels):
         with self._across_processes("automatic"):
             return ToolSnapshot.recover_interrupted(self._installation, folder)
 
+    def _record_added(
+        self,
+        scope: DaemonMutationScope | None,
+        policy: ToolConstraintPolicy,
+        transient: tuple[str, ...],
+        options: dict[str, object],
+    ) -> None:
+        """Note what this update adds to the receipt while uv runs, so a killed one can be released."""
+        if scope is not None:
+            scope.record_added(self._installation.added_constraint_entries(policy, transient), options)
+
     def _apply_announced(
         self, announced: Announcement, *, current: str, folder: Path | None, trial: Callable[[str], bool]
     ) -> AnnouncedUpdate:
@@ -194,6 +205,7 @@ class UpdateService(UpdateChannels):
                     transient = (*guards, *sources)
                     constraints = (*self._installation.tool_constraints(), *transient)
                     self._installation.validate_install_constraints([core_requirement, *specs], constraints)
+                    self._record_added(scope, policy, transient, added_options(announced))
                     before = self._fingerprints(include_content=True)
                     snapshot = ToolSnapshot.take(prefix, folder, content=before.content if before.matched else None)
                     self._require_generation(current, before.generation)

@@ -16,6 +16,7 @@ import pytest
 from heinzel import HeinzelError
 from heinzel.modules.system.updater import _update_core
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
+from heinzel.modules.system.updater._busy import InstallationBusyError
 from heinzel.modules.system.updater._update import UpdateService
 from heinzel.testing import scaled
 from tests.unit.runtime.updater.system_update_all_test import AT_VERSION, _Told, tool
@@ -112,6 +113,7 @@ def test_a_record_left_by_a_crashed_update_is_ignored_when_an_older_update_holds
     with _held_update(state.folder, "legacy"), pytest.raises(HeinzelError, match="another update was running") as exc:
         service.update(current="0.2.0")
     assert "PID" not in str(exc.value)
+    assert isinstance(exc.value, InstallationBusyError)  # an automatic update tries again in minutes (ADR 0116)
     assert told.tasks == ["Waiting for another update…"]
     assert uv.commands == []
 

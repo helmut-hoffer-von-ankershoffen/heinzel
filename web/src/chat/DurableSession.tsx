@@ -40,6 +40,7 @@ import { t } from "@/i18n";
 import { useCalendarZone } from "@/layout/agenda";
 import { isDurableSession, useComposerFocus } from "@/lib/chatIntent";
 import { dayStarts } from "@/lib/dayTime";
+import { ownZone } from "@/lib/ownZone";
 import { cn } from "@/lib/utils";
 import { AnsweredInChat } from "@/notifications/ChatChannelSettings";
 import { typed } from "@/sound/store";
@@ -575,7 +576,7 @@ function DurableSessionView({
               query: {
                 session_id: sessionId,
                 request_id: stableRequestId,
-                timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+                timezone: ownZone(),
               },
             },
           }),
@@ -769,7 +770,7 @@ function DurableSessionView({
           body: {
             session_id: sessionId,
             request_id: requestId,
-            timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+            timezone: ownZone(),
           },
         }),
       );

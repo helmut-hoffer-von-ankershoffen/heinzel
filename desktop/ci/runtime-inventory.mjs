@@ -8,7 +8,7 @@ import { extractFile, getRawHeader, listPackage, statFile, uncacheAll } from "@e
 export const RUNTIME_FILES = Object.freeze([
   "album-audio.html", "album-audio.js", "album-catalog.json", "album-scheme.js", "album-transport.js",
   "player-chrome-preload.cjs", "player-chrome-ui.js", "player-chrome.css", "player-chrome.html", "player-chrome.js",
-  "app-menu.js", "browser-agent.js", "browser-bridge.js", "chrome-brands-preload.cjs", "chrome-identity.js",
+  "app-menu.js", "browser-agent.js", "browser-bridge.js", "browser-downloads.js", "chrome-brands-preload.cjs", "chrome-identity.js",
   "client-identity.js", "connection.js", "cookie-import.js", "identity.js", "instance-lifecycle.js",
   "lifecycle-ipc.js", "main-controller.js", "main-ipc.js", "main-menu-bar.js", "main-menu.js", "main-picker.js",
   "main-quit.js", "main-service-watch.js", "main-services.js", "main-startup.js", "main-state.js", "main-window.js",

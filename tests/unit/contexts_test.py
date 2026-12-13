@@ -421,3 +421,68 @@ def test_ci_asks_the_apple_selector_and_fails_closed():
     workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
     assert 'python3 -I scripts/contexts.py apple 2>/dev/null)" = apple=false ]' in workflow
     assert "apple_build=true" in workflow  # no answer from the selector keeps the job
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "brand/new/thing.py",
+        "src/heinzel/modules/brand_new/_thing.py",
+        "src/heinzel/modules/ai/_removed_file.py",
+        "scripts/build.py",
+        "scripts/release_chain.py",
+        ".github/workflows/publish.yml",
+        ".github/dependabot.yml",
+        "web/package.json",
+        "web/pnpm-lock.yaml",
+        "hatch_build.py",
+        "tests/fixtures/ci/macos_sessions.toml",
+        "release/pins.toml",
+    ],
+)
+def test_unknown_new_removed_ci_build_and_dependency_paths_run_the_mac(path):
+    """Owner decision 2026-12-12: only a clearly platform-neutral change skips the Mac on a pull request."""
+    assert _macos("docs/guide/start.md", path)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "docs/guide/start.md",
+        "README.md",
+        "mkdocs.yml",
+        "web/src/App.tsx",
+        "web/e2e/mobile-responsive.mjs",
+        "desktop/src/main.js",
+        "agent-skills/.claude-plugin/plugin.json",
+        "src/heinzel/modules/ai/__init__.py",
+        "tests/integration/chat_test.py",
+    ],
+)
+def test_clearly_platform_neutral_changes_skip_the_macos_specific_job(path):
+    assert not _macos(path)
+
+
+@pytest.mark.parametrize(
+    ("path", "source", "neutral"),
+    [
+        ("src/heinzel/modules/ai/x.py", "def add(a, b):\n    return a + b\n", True),
+        ("src/heinzel/modules/ai/x.py", "import subprocess\n", False),
+        ("src/heinzel/modules/ai/x.py", "if sys.platform == 'win32':\n    pass\n", False),
+        ("src/heinzel/modules/ai/x.py", "# Differs on macOS.\n", False),
+        ("tests/unit/x_test.py", "name = 'macOS-specific tests'\n", True),
+        ("tests/unit/x_test.py", "@pytest.mark.skipif(sys.platform != 'darwin', reason='mac')\n", False),
+        ("tests/unit/x_test.py", "    if platform.system() == 'Darwin':\n", False),
+    ],
+)
+def test_python_is_neutral_only_when_it_names_nothing_platform_bound(tmp_path, path, source, neutral):
+    (tmp_path / path).parent.mkdir(parents=True)
+    (tmp_path / path).write_text(source, encoding="utf-8")
+    assert contexts.platform_neutral(CONFIG, path, tmp_path) is neutral
+
+
+def test_the_apple_build_runs_for_unknown_paths_and_skips_what_it_never_builds():
+    assert _apple("brand/new/thing.swift")
+    assert _apple("release/pins.toml")
+    for path in ("uv.lock", "copier.yml", "scripts/build.py", ".github/workflows/publish.yml", "template/Makefile"):
+        assert not _apple(path), path

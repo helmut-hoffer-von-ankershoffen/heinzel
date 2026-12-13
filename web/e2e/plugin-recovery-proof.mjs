@@ -103,7 +103,7 @@ try {
       await page.getByRole("alert").getByText("fixture verification failed").waitFor({ timeout: 10000 });
       assert.equal(checks, 1);
       assert.equal(await page.getByRole("button", { name: "Install", exact: true }).count(), 0);
-      assert.equal(await page.getByRole("button", { name: "Restart and apply" }).count(), 0);
+      assert.equal(await page.getByRole("button", { name: "Restart now" }).count(), 0);
       assert.ok(await page.evaluate(() => sessionStorage.getItem("hz.plugin-add-restart.v1")));
       await page.reload();
       await page.locator('body[data-fixture-reloaded="yes"]').waitFor({ timeout: 10000 });

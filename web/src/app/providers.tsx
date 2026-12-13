@@ -2,6 +2,7 @@
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { type ReactNode, useEffect } from "react";
 import { ApiError, failedWorkspaceRead } from "@/api/client";
+import { timedOut } from "@/api/deadline";
 import { nativeWorkspaces } from "@/layout/titlebar";
 import { splash, unreachableError } from "@/splash/store";
 
@@ -19,7 +20,8 @@ export function queryClient(): QueryClient {
         staleTime: 30_000,
         refetchOnWindowFocus: false,
         // A refused token won't get better by retrying.
-        retry: (count, error) => !(error instanceof ApiError && error.status < 500) && count < 1,
+        // Nor will a server that did not answer within the deadline.
+        retry: (count, error) => !(timedOut(error) || (error instanceof ApiError && error.status < 500)) && count < 1,
       },
     },
   });

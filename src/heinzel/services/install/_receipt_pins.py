@@ -146,6 +146,54 @@ def constraint_policy(data: dict[str, Any]) -> ToolConstraintPolicy:
     )
 
 
+def released_view(data: dict[str, Any], left: Mapping[str, object]) -> dict[str, Any]:
+    """The receipt without what an abandoned change or a stopped standard install added.
+
+    `constraints` and `options`: what a change recorded adding. Only exact matches go: a constraint entry recorded
+    before uv ran, and resolver options equal to the recorded ones. `overrides`: hz's artifact folder; the receipt's
+    overrides go only if every one is a wheel the standard installer published there (`_published_wheel`).
+    """
+    tool = data.get("tool")
+    if not left or not isinstance(tool, dict):
+        return data
+    table = dict(cast("dict[str, Any]", tool))
+    entries, recorded = table.get("constraints"), left.get("constraints")
+    if isinstance(entries, list) and isinstance(recorded, list):
+        table["constraints"] = [
+            entry
+            for entry in cast("list[object]", entries)
+            if json.dumps(entry, sort_keys=True, separators=(",", ":")) not in cast("list[object]", recorded)
+        ]
+    if left.get("options") and table.get("options") == left.get("options"):
+        del table["options"]
+    overrides, folder = table.get("overrides"), left.get("overrides")
+    if (
+        isinstance(overrides, list)
+        and isinstance(folder, str)
+        and all(_published_wheel(entry, Path(folder)) for entry in cast("list[object]", overrides))
+    ):
+        del table["overrides"]
+    return data | {"tool": table}
+
+
+def _published_wheel(entry: object, folder: Path) -> bool:
+    """Whether a receipt override is exactly `name` and `folder/<sha256>/<that distribution's wheel>`."""
+    if not isinstance(entry, dict):
+        return False
+    values = cast("dict[str, object]", entry)
+    name, text = values.get("name"), values.get("path")
+    if set(values) != {"name", "path"} or not isinstance(name, str) or not isinstance(text, str):
+        return False
+    path = Path(text)
+    if not path.is_absolute() or ".." in path.parts or not re.fullmatch(r"[a-f0-9]{64}", path.parent.name):
+        return False
+    try:
+        distribution = parse_wheel_filename(path.name)[0]
+    except (InvalidWheelFilename, InvalidVersion):
+        return False
+    return distribution == canonicalize_name(name) and path.parent.parent.resolve() == folder.resolve()
+
+
 def transient_entry(added: str) -> str:
     """The receipt entry one exact-version or hash-bound local wheel guard becomes.
 
@@ -412,7 +460,10 @@ def core_by_tag(raw: bytes, commit: str, tag: str) -> bytes:
 
 
 EDGE_WHEEL_PREFIX = "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download/edge-v"
-"""Where edge wheels live; a pin elsewhere is someone's own choice and stays theirs."""
+"""Where the earlier `.dev` edge wheels live; a pin elsewhere is someone's own choice and stays theirs."""
+
+RELEASE_WHEEL_PREFIX = "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download/v"
+"""Where the wheel of each release lives, a release candidate's too: the edge channel installs it from there."""
 
 type PinKind = Literal["release", "ref", "commit", "default", "local", "url", "index"]
 """What the core requirement installs from: a release tag `vX.Y.Z`, another git ref (a branch or a tag that is no
@@ -450,8 +501,13 @@ class CorePin:
 
     @property
     def is_edge(self) -> bool:
-        """Whether this is an edge release's wheel, the only pin the edge channel makes (ADR 0114)."""
-        return self.kind == "url" and (self.ref or "").startswith(EDGE_WHEEL_PREFIX)
+        """Whether this is a release's own wheel, the only pin the edge channel makes (ADR 0114).
+
+        The edge channel installs the newest release, a release candidate or stable, from its GitHub release; the
+        earlier `.dev` edge wheels count too, so an installation on one can still leave it.
+        """
+        ref = self.ref or ""
+        return self.kind == "url" and ref.startswith((EDGE_WHEEL_PREFIX, RELEASE_WHEEL_PREFIX))
 
     @property
     def version(self) -> str | None:

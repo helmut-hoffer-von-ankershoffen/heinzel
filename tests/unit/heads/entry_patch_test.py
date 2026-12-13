@@ -631,6 +631,9 @@ def test_web_serve_resolves_every_lifecycle_hook_and_hands_over_on_restart(monke
         SimpleNamespace(load=lambda home: SimpleNamespace(settings=lambda *a: SimpleNamespace(state_dir=tmp_path))),
     )
     monkeypatch.setattr(web, "WebPublication", Publication)
+    # The restart deadline is a `threading.Timer`, which the patched `Thread` below would leave half built.
+    deadlines: list[tuple] = []
+    monkeypatch.setattr(web._serve, "restart_deadline", lambda *args: deadlines.append(args))
     monkeypatch.setattr(web.threading, "Thread", lambda target, daemon: SimpleNamespace(start=target))
     monkeypatch.setattr(sys, "argv", ["hz", "ui", "serve"])
     kernel = SimpleNamespace(settings=SimpleNamespace(state_dir=tmp_path, activity_sampling=False))
@@ -644,6 +647,7 @@ def test_web_serve_resolves_every_lifecycle_hook_and_hands_over_on_restart(monke
         "updater-stop",
         "publication-close",
     ]
+    assert len(deadlines) == 1
     ((executable, command, environment),) = executed
     assert executable == sys.executable
     assert command == [sys.executable, "-m", "heinzel", "ui", "serve"]

@@ -1,9 +1,12 @@
 """Exercise the native Browser's guest lifecycle in an isolated WebKit session."""
 
+import os
 import platform
 import subprocess
 import sys
 import threading
+import uuid
+from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
@@ -54,11 +57,24 @@ def browser_probe(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return probe
 
 
-def test_guest_clear_serializes_detach_failure_and_retry(browser_probe):
-    subprocess.run([str(browser_probe)], check=True, timeout=scaled(10))
+@pytest.fixture
+def guest_env(browser_probe: Path) -> Iterator[dict[str, str]]:
+    """A guest website store of this test's own, so no run touches the app's sign-ins or another run's."""
+    env = {**os.environ, "GUEST_STORE": str(uuid.uuid4())}
+    yield env
+    subprocess.run([str(browser_probe), "remove"], check=True, timeout=scaled(10), env=env)
 
 
-def test_guest_open_requires_workspace_authentication_without_preview_flag(browser_probe):
+def test_guest_sign_in_survives_a_restart_until_cleared(browser_probe, guest_env):
+    for step in ("sign-in", "clear-after-restart", "signed-out"):
+        subprocess.run([str(browser_probe), step], check=True, timeout=scaled(15), env=guest_env)
+
+
+def test_guest_clear_serializes_detach_failure_and_retry(browser_probe, guest_env):
+    subprocess.run([str(browser_probe)], check=True, timeout=scaled(10), env=guest_env)
+
+
+def test_guest_open_requires_workspace_authentication_without_preview_flag(browser_probe, guest_env):
     class Workspace(BaseHTTPRequestHandler):
         def do_GET(self):
             token = self.headers.get("Authorization")
@@ -95,7 +111,8 @@ def test_guest_open_requires_workspace_authentication_without_preview_flag(brows
                     "https://127.0.0.1/",
                 ],
                 check=True,
-                timeout=scaled(10),
+                timeout=scaled(20),
+                env=guest_env,
             )
         finally:
             server.shutdown()

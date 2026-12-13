@@ -108,6 +108,7 @@ def repository_files() -> list[str]:
 
 SHARED = [".claude", ".github/workflows", "scripts"]
 CORE_ONLY = {  # path: why plugins don't get it
+    "scripts/ci_focus.py": "narrows Core's pull request CI to the affected tests; a plugin's suite runs whole",
     "scripts/contexts.py": "reads Core's contexts.toml and generates its import contracts; plugins have no context map",
     "scripts/preflight_standards.txt": "lists the whole-tree tests of Core; plugins carry none of those ratchets",
     "scripts/album_beats.py": "measures the beat grid of Core's soundscape album; plugins have no album",

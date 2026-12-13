@@ -373,7 +373,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
             )
         return (
             "The daemon lifecycle requires recovery: an earlier update or service change did not finish. "
-            "Nothing was changed; `hz system daemon status` and `hz system doctor` show the service."
+            "Nothing was changed; `hz system doctor fix` repairs it or names the fix."
         )
 
     def install(

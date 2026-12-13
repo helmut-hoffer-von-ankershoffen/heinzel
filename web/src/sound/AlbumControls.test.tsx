@@ -101,12 +101,12 @@ it("attaches an intentional iPhone album pick in the drawer and refreshes host m
   status = { ...status, playing: true, muted: true, effectiveGain: 0 };
   act(() => window.dispatchEvent(new Event("heinzel-album-change")));
   await screen.findByRole("button", { name: /Choose a soundscape · Playing · Muted/ });
-  await user.click(within(card).getByRole("button", { name: "Stop and close the player" }));
-  await waitFor(() => expect(card).not.toBeInTheDocument());
-  expect(album).toHaveBeenCalledWith("releasePlayback");
-  expect(status.active).toBe(false);
-  act(() => window.dispatchEvent(new Event("pageshow")));
-  expect(screen.queryByRole("region", { name: `${ALBUM_TITLE} player` })).toBeNull();
+  await user.click(within(card).getByRole("button", { name: "Hide the player (sound keeps playing)" }));
+  await waitFor(() => expect(card).not.toBeVisible());
+  expect(album).not.toHaveBeenCalledWith("releasePlayback");
+  expect(status.active).toBe(true);
+  await user.click(screen.getByRole("button", { name: "Show the player" }));
+  expect(card).toBeVisible();
 });
 it("starts attached to the phone drawer, pops out on request and docks again", async () => {
   vi.stubGlobal("heinzelDesktop", { album: vi.fn(async (_action: AlbumAction) => downloading) });
@@ -358,24 +358,17 @@ it("does not start ordinary audio when native playback has not actually paused",
   expect(soundState()).toMatchObject({ playing: false, albumSelected: true });
 });
 
-it("closes the album player and clears selection while saving continues", async () => {
-  let status = downloading;
-  const album = vi.fn(async (action: AlbumAction) => {
-    if (action === "pausePlayback") status = { ...status, playing: false };
-    return status;
-  });
+it("hides the album player without touching playback or saving", async () => {
+  const album = vi.fn(async (_action: AlbumAction) => downloading);
   vi.stubGlobal("heinzelDesktop", { album });
   const { user } = await open();
   const dock = await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
-  await user.click(within(dock).getByRole("button", { name: "Stop and close the player" }));
-  await waitFor(() => expect(screen.queryByRole("region", { name: `${ALBUM_TITLE} player` })).toBeNull());
-  expect(soundState()).toMatchObject({ albumSelected: false, playing: false });
-  await user.click(screen.getByRole("button", { name: /^Choose a soundscape/ }));
-  const reopened = screen.getByRole("dialog", { name: "Sound" });
-  expect(within(reopened).getByRole("radio", { name: /Singularity/ })).toHaveAttribute("aria-checked", "true");
-  expect(status).toMatchObject({ phase: "downloading", verified: 2, receivedBytes: 200 });
-  expect(album).not.toHaveBeenCalledWith("pauseDownload");
-  expect(album).not.toHaveBeenCalledWith("cancelDownload");
+  await user.click(within(dock).getByRole("button", { name: "Hide the player (sound keeps playing)" }));
+  expect(dock).not.toBeVisible();
+  expect(dock).toBeInTheDocument();
+  expect(soundState()).toMatchObject({ albumSelected: true });
+  for (const action of ["pausePlayback", "releasePlayback", "pauseDownload", "cancelDownload"] as const)
+    expect(album).not.toHaveBeenCalledWith(action);
 });
 
 it.each(["idle", "ready", "failed", "paused"] as const)(
@@ -479,26 +472,22 @@ it("opens the inline picker from a widget and displays a routed track without st
   expect(album.mock.calls.every(([action]) => action === "status" || action === "catalog")).toBe(true);
 });
 
-it("uses actual widget playback after the web player was closed", async () => {
+it("follows widget playback while hidden and shows it when brought back", async () => {
   let status = downloading;
-  const album = vi.fn(async (action: AlbumAction) => {
-    if (action === "pausePlayback") status = { ...status, playing: false };
-    return status;
-  });
+  const album = vi.fn(async (_action: AlbumAction) => status);
   vi.stubGlobal("heinzelDesktop", { album });
   const { user } = await open();
-  const player = () => screen.queryByRole("region", { name: `${ALBUM_TITLE} player` });
-  const original = await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
-  await user.click(within(original).getByRole("button", { name: "Stop and close the player" }));
-  expect(player()).toBeNull();
+  const card = await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
+  await user.click(within(card).getByRole("button", { name: "Hide the player (sound keeps playing)" }));
   status = { ...status, playing: true, positionSeconds: 27 };
-  act(() => window.dispatchEvent(new Event("heinzel-album-change")));
-  await waitFor(() => expect(album).toHaveBeenCalledWith("status"));
-  expect(player()).toBeNull();
   act(() => window.dispatchEvent(new Event("heinzel-album-widget-playback")));
-  const reopened = await screen.findByRole("region", { name: `${ALBUM_TITLE} player` });
-  expect(within(reopened).getByRole("button", { name: "Pause Album" })).toBeInTheDocument();
-  expect(within(reopened).getByRole("slider", { name: "Seek in track" })).toHaveValue("27");
+  await waitFor(() =>
+    expect(within(card).getByRole("slider", { name: "Seek in track", hidden: true })).toHaveValue("27"),
+  );
+  expect(card).not.toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Show the player" }));
+  expect(card).toBeVisible();
+  expect(within(card).getByRole("button", { name: "Pause Album" })).toBeInTheDocument();
   expect(album).not.toHaveBeenCalledWith("play");
   expect(album).not.toHaveBeenCalledWith("toggle");
 });
@@ -677,7 +666,7 @@ describe("Share in the player header (q0h28)", () => {
     const names = within(chrome)
       .getAllByRole("button")
       .map((button) => button.getAttribute("aria-label"));
-    expect(names).toEqual(["Share", "Pop the player out of the sidebar", "Stop and close the player"]);
+    expect(names).toEqual(["Share", "Pop the player out of the sidebar", "Hide the player (sound keeps playing)"]);
     // One row: the controls never wrap under each other.
     expect(chrome).toHaveClass("flex-nowrap");
     expect(within(chrome).getByRole("button", { name: "Share" })).toHaveAttribute("title", "Share");

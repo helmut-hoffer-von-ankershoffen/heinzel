@@ -37,7 +37,8 @@ runs:
       with:
         version: "0.13.7"
         manifest-file: ${{ steps.manifest.outputs.url }}
-        enable-cache: ${{ inputs.enable-cache }}
+        # Our VM runners carry a warm uv cache in their image; restoring the remote one over it cost 45 s to 5 min.
+        enable-cache: ${{ runner.environment == 'self-hosted' && 'false' || inputs.enable-cache }}
         save-cache: ${{ inputs.save-cache }}
         cache-dependency-glob: ${{ inputs.cache-dependency-glob }}
         python-version: ${{ inputs.python-version }}

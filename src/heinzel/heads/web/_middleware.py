@@ -50,11 +50,14 @@ def page_csp(kernel: HeadKernel, *, desktop_album: bool = False) -> str:
     if desktop_album:
         # The desktop dock has one approved film, served online or from the verified host cache.
         digest = "306c4b7f00c9f89aa80b624f7dcaeace22c52a14ece3b3f7a1e9b107d6c0f126"
-        # The band site's previous address still serves the film while installed apps catch up with the new one.
+        # The band site's previous spelling still serves the film while installed apps catch up with the new one.
+        # The new hosts are listed so the current one may redirect there.
         admitted.extend(
             (
                 f"https://latent-heinzels.heinzel.team/media/sha256/{digest}.mp4",
                 f"https://latentheinzels.heinzel.team/media/sha256/{digest}.mp4",
+                f"https://latent-heinzels.com/media/sha256/{digest}.mp4",
+                f"https://hard-felt.com/media/sha256/{digest}.mp4",
                 f"heinzel-album://film/{digest}.mp4",
             )
         )
@@ -77,6 +80,8 @@ def secure(response: Response, path: str) -> None:
         return
     if path.startswith(web.SOUND_ROUTE + "/"):
         response.headers[header] = web.SOUND_CSP  # an audio file opened on its own loads and runs nothing
+    if path.startswith(web.plugin_icons.ICON_ROUTE + "/"):
+        response.headers[header] = web.plugin_icons.ICON_CSP  # a plugin's icon opened on its own loads and runs nothing
     if path.startswith(web.LOGO_ROUTE + "/"):
         response.headers["Content-Security-Policy"] = web.LOGO_CSP  # an SVG opened on its own loads and runs nothing
     if path.startswith("/assets/"):

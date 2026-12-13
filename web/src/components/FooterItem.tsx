@@ -1,9 +1,9 @@
 // One item of the footer: only an icon, in the colour and shape of its state, or a short text; what it says in a pane
 // above it on hover, focus or a click (which pins it), like the clock's. Every footer item is drawn with this, so
 // plugin items get it for free: they declare `tone` as data and the renderer does the rest.
-import type { LucideIcon } from "lucide-react";
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import type { AppIcon } from "@/components/PluginIcon";
 import { t } from "@/i18n";
 import { placePopover, popoverHeight } from "@/lib/placement";
 import { cn } from "@/lib/utils";
@@ -23,6 +23,7 @@ const COLOUR: Record<State, string> = {
   bad: "text-bad",
   off: "text-muted-foreground",
 };
+const DOT = { warn: "bg-warn", bad: "bg-bad" } as const;
 const WORD: Record<State, string> = {
   ok: "state.ok",
   warn: "state.warn",
@@ -61,7 +62,7 @@ export function FooterItem({
   disabled?: boolean;
   state: State;
   /** Its icon; without one, `text` is shown. */
-  icon?: LucideIcon;
+  icon?: AppIcon;
   text?: string;
   /** A compact custom trigger; the button keeps its accessible label. */
   content?: ReactNode;
@@ -263,6 +264,14 @@ export function FooterItem({
         {Icon ? (
           <>
             <Icon aria-hidden className="size-4" />
+            {/* A coloured image can't take the state's colour, so a state that needs attention gets a dot. */}
+            {Icon.ownColours && (state === "warn" || state === "bad") && (
+              <span
+                aria-hidden
+                data-state-dot=""
+                className={cn("absolute top-0 right-0 size-1.5 rounded-full", DOT[state])}
+              />
+            )}
             <span className="sr-only">
               {label}, {t(WORD[state] as "state.ok")}
             </span>
