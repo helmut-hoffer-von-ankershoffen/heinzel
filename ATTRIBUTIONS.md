@@ -3743,7 +3743,7 @@ Bundled into the web app that `hz ui` serves: the production dependencies of [we
 | [is-hexadecimal](#is-hexadecimal-201) | 2.0.1 | MIT |
 | [is-plain-obj](#is-plain-obj-410) | 4.1.0 | MIT |
 | [longest-streak](#longest-streak-310) | 3.1.0 | MIT |
-| [lucide-react](#lucide-react-1830) | 1.83.0 | ISC |
+| [lucide-react](#lucide-react-1880) | 1.88.0 | ISC |
 | [markdown-table](#markdown-table-304) | 3.0.4 | MIT |
 | [mdast-util-find-and-replace](#mdast-util-find-and-replace-303) | 3.0.3 | MIT |
 | [mdast-util-from-markdown](#mdast-util-from-markdown-210) | 2.1.0 | MIT |
@@ -3794,8 +3794,8 @@ Bundled into the web app that `hz ui` serves: the production dependencies of [we
 | [openapi-typescript-helpers](#openapi-typescript-helpers-010) | 0.1.0 | MIT |
 | [parse-entities](#parse-entities-402) | 4.0.2 | MIT |
 | [property-information](#property-information-720) | 7.2.0 | MIT |
-| [@radix-ui/react-compose-refs](#radix-uireact-compose-refs-115) | 1.1.5 | MIT |
-| [@radix-ui/react-slot](#radix-uireact-slot-150) | 1.5.0 | MIT |
+| [@radix-ui/react-compose-refs](#radix-uireact-compose-refs-116) | 1.1.6 | MIT |
+| [@radix-ui/react-slot](#radix-uireact-slot-151) | 1.5.1 | MIT |
 | [react](#react-1931) | 19.3.1 | MIT |
 | [react-compiler-runtime](#react-compiler-runtime-100) | 1.0.0 | MIT |
 | [react-dom](#react-dom-1931) | 19.3.1 | MIT |
@@ -3812,9 +3812,9 @@ Bundled into the web app that `hz ui` serves: the production dependencies of [we
 | [style-to-js](#style-to-js-1121) | 1.1.21 | MIT |
 | [style-to-object](#style-to-object-1014) | 1.0.14 | MIT |
 | [supports-color](#supports-color-1022) | 10.2.2 | MIT |
-| [tailwind-merge](#tailwind-merge-371) | 3.7.1 | MIT |
-| [@tanstack/query-core](#tanstackquery-core-51084) | 5.108.4 | MIT |
-| [@tanstack/react-query](#tanstackreact-query-51084) | 5.108.4 | MIT |
+| [tailwind-merge](#tailwind-merge-373) | 3.7.3 | MIT |
+| [@tanstack/query-core](#tanstackquery-core-51085) | 5.108.5 | MIT |
+| [@tanstack/react-query](#tanstackreact-query-51085) | 5.108.5 | MIT |
 | [trim-lines](#trim-lines-301) | 3.0.1 | MIT |
 | [trough](#trough-220) | 2.2.0 | MIT |
 | [@types/d3-color](#typesd3-color-313) | 3.1.3 | MIT |
@@ -5552,7 +5552,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 </details>
 
-### lucide-react 1.83.0
+### lucide-react 1.88.0
 
 - License: ISC
 - Homepage: <https://lucide.dev>
@@ -7356,7 +7356,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 </details>
 
-### @radix-ui/react-compose-refs 1.1.5
+### @radix-ui/react-compose-refs 1.1.6
 
 - License: MIT
 - Homepage: <https://radix-ui.com/primitives>
@@ -7390,7 +7390,7 @@ SOFTWARE.
 
 </details>
 
-### @radix-ui/react-slot 1.5.0
+### @radix-ui/react-slot 1.5.1
 
 - License: MIT
 - Homepage: <https://radix-ui.com/primitives>
@@ -7937,7 +7937,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 </details>
 
-### tailwind-merge 3.7.1
+### tailwind-merge 3.7.3
 
 - License: MIT
 - Homepage: <https://github.com/dcastil/tailwind-merge>
@@ -7971,7 +7971,7 @@ SOFTWARE.
 
 </details>
 
-### @tanstack/query-core 5.108.4
+### @tanstack/query-core 5.108.5
 
 - License: MIT
 - Homepage: <https://tanstack.com/query>
@@ -8005,7 +8005,7 @@ SOFTWARE.
 
 </details>
 
-### @tanstack/react-query 5.108.4
+### @tanstack/react-query 5.108.5
 
 - License: MIT
 - Homepage: <https://tanstack.com/query>
