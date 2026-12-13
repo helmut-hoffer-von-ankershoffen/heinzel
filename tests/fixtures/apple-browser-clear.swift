@@ -231,6 +231,23 @@ struct BrowserClearProbe {
         browser.reset()
     }
 
+    static let signIn = "hz-fixture-sign-in"
+
+    /// WebKit's network process writes the cookie file seconds after the call returns, and ending the probe does
+    /// not flush it, so a step ends only once the file on disk says what the next process must find.
+    @MainActor
+    static func waitForCookieFile(holdsSignIn: Bool) async throws {
+        let store = URL.libraryDirectory.appending(path: "WebKit/\(ProcessInfo.processInfo.processName)")
+            .appending(path: "WebsiteDataStore/\(IntegratedBrowser.storeID.uuidString.lowercased())")
+        let file = store.appending(path: "Cookies/Cookies.binarycookies")
+        let deadline = ContinuousClock.now + .seconds(10)
+        while ((try? Data(contentsOf: file))?.range(of: Data(signIn.utf8)) != nil) != holdsSignIn {
+            precondition(ContinuousClock.now < deadline,
+                         "WebKit did not write the cookie file (sign-in expected: \(holdsSignIn)): \(file.path)")
+            try await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
     /// Run as separate processes on one store: a sign-in outlives the app, and Clear ends it even before the
     /// restarted app opened any page.
     @MainActor
@@ -245,14 +262,13 @@ struct BrowserClearProbe {
         switch step {
         case "sign-in":
             await store.httpCookieStore.setCookie(HTTPCookie(properties: [
-                .domain: "example.com", .path: "/", .name: "session", .value: "1", .secure: "TRUE",
+                .domain: "example.com", .path: "/", .name: signIn, .value: "1", .secure: "TRUE",
                 .expires: Date().addingTimeInterval(3600),
             ])!)
-            // WebKit's network process writes the cookie file after the call returns.
-            try? await Task.sleep(for: .seconds(2))
+            try await waitForCookieFile(holdsSignIn: true)
         case "clear-after-restart":
             let kept = await store.httpCookieStore.allCookies()
-            precondition(kept.contains { $0.name == "session" }, "the sign-in did not survive a restart")
+            precondition(kept.contains { $0.name == signIn }, "the sign-in did not survive a restart")
             let endpoint = Endpoint("https://workspace.example.com")!
             let workspaceConfiguration = WKWebViewConfiguration()
             workspaceConfiguration.websiteDataStore = .nonPersistent()
@@ -261,7 +277,7 @@ struct BrowserClearProbe {
             workspace.navigationDelegate = rejectNavigation
             let state = await IntegratedBrowser().handle(["action": "clear"], in: workspace, excluding: endpoint)
             precondition(state["notice"] == nil, "Clear reported a failure: \(state)")
-            try? await Task.sleep(for: .seconds(2))
+            try await waitForCookieFile(holdsSignIn: false)
         case "signed-out":
             let left = await store.httpCookieStore.allCookies()
             let records = await store.dataRecords(ofTypes: types)
