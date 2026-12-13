@@ -213,3 +213,32 @@ def test_a_merge_on_a_release_branch_is_never_a_stamp(stamped):
     git("update-ref", "refs/remotes/origin/release/v1.2.4", "HEAD")
     with pytest.raises(release.ReleaseError, match="exactly one parent"):
         release.verify_source(root, "v1.2.4", published)
+
+
+def test_a_stamp_that_moves_a_submodule_hidden_by_gitmodules_is_refused(stamped):
+    root, git, published = stamped
+    git("switch", "--detach", "origin/main")
+    (root / ".gitmodules").write_text('[submodule "sub"]\n\tpath = sub\n\turl = ./sub\n\tignore = all\n')
+    git("update-index", "--add", "--cacheinfo", f"160000,{'b' * 40},sub")
+    git("add", ".gitmodules")
+    git("commit", "-m", "feat: a submodule (#12)")
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+    git("config", "diff.ignoreSubmodules", "all")
+    git("tag", "-d", "v1.2.4")
+    (root / "pyproject.toml").write_text(PROJECT.format("1.2.4"))
+    git("update-index", "--cacheinfo", f"160000,{'a' * 40},sub")
+    git("add", "pyproject.toml")
+    git("commit", "-m", "chore(release): v1.2.4")
+    git("tag", "-a", "v1.2.4", "-m", "v1.2.4")
+    git("update-ref", "refs/remotes/origin/release/v1.2.4", "HEAD")
+    assert git("diff", "--raw", "HEAD~1", "HEAD").count("\n") == 0  # plain diff hides the moved gitlink
+    with pytest.raises(release.ReleaseError, match="sub, which is not a release file"):
+        release.verify_source(root, "v1.2.4", published)
+
+
+def test_a_tag_named_origin_main_cannot_stand_in_for_main(stamped):
+    root, git, published = stamped
+    _restamp(root, git, "origin/release/v1.2.4", _code)
+    git("tag", "origin/main", "v1.2.4^{commit}")
+    with pytest.raises(release.ReleaseError, match=r"src\.py, which is not a release file"):
+        release.verify_source(root, "v1.2.4", published)

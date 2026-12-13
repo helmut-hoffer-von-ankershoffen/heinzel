@@ -105,7 +105,7 @@ def verify_source_rule(root: Path, tag: str, commit: str) -> None:
         ReleaseError: Neither case holds.
     """
     try:
-        _git(root, "merge-base", "--is-ancestor", commit, "origin/main")
+        _git(root, "merge-base", "--is-ancestor", commit, "refs/remotes/origin/main")
     except ReleaseError:
         pass
     else:
@@ -120,8 +120,19 @@ def verify_source_rule(root: Path, tag: str, commit: str) -> None:
         parent = rule.sole_parent(
             {"parents": [{"sha": sha} for sha in _git(root, "rev-list", "--parents", "-n", "1", commit).split()[1:]]}
         )
-        _git(root, "merge-base", "--is-ancestor", parent, "origin/main")
-        records = _git(root, "diff", "--raw", "-z", "--no-abbrev", "--no-renames", parent, commit).split("\0")
+        _git(root, "merge-base", "--is-ancestor", parent, "refs/remotes/origin/main")
+        records = _git(
+            root,
+            "diff-tree",
+            "-r",
+            "--raw",
+            "-z",
+            "--no-abbrev",
+            "--no-renames",
+            "--ignore-submodules=none",
+            parent,
+            commit,
+        ).split("\0")
         if records[-1] or len(records) % 2 != 1:
             msg = "The stamp's change cannot be read in full."
             raise ReleaseError(msg)
