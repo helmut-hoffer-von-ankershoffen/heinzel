@@ -158,6 +158,7 @@ CORE_ONLY = {  # path: why plugins don't get it
     "scripts/release_testflight.py": "uploads the Core iOS apps to TestFlight (ADR 0172); plugins ship no apps",
     ".github/workflows/release-tail.yml": "the tail run of one Core release (release-chain.yml); plugins have none",
     ".github/workflows/release-freeze.yml": "freezes Core's main for its release candidate; plugins have no candidate",
+    "scripts/release_base.py": "chooses the base of Core's release candidates (ADR 0114), which plugins don't cut",
     "scripts/release_chain.py": "the steps of Core's release chain (release-chain.yml), which plugins don't get",
     "scripts/integration_changelog.py": "writes a Core integration pull request's body; plugins have none",
     "scripts/release_latest.py": "binds deferred Latest to Core's release chain; plugins publish independently",
