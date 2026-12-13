@@ -2,12 +2,14 @@
 
 import json
 from datetime import UTC, datetime, timedelta
+from itertools import pairwise
 from zoneinfo import ZoneInfo
 
 import pytest
 
 from heinzel import CatchUp
 from heinzel.modules.system.daemon._scheduler import (
+    ADMIT_RETRY,
     BACKOFF_MAX,
     EXIT_INACTIVE,
     QUARANTINE_AFTER,
@@ -410,8 +412,9 @@ def test_scheduled_children_start_only_while_admitted_and_release_when_idle(make
     clocks.advance(1)
     scheduler.step()
     assert spawner.started == []
+    assert calls == ["admit"]  # a refusal is asked again only after ADMIT_RETRY
     admitted[0] = True
-    clocks.advance(1)
+    clocks.advance(ADMIT_RETRY.total_seconds())
     scheduler.step()
     scheduler.step()
     spawner.finish()
@@ -419,7 +422,7 @@ def test_scheduled_children_start_only_while_admitted_and_release_when_idle(make
     assert calls == ["admit", "admit", "free"]
 
 
-def test_resident_children_never_hold_the_tick_lock(make, spawner):
+def test_resident_children_never_hold_the_tick_lock(make, clocks, spawner):
     calls = []
     allowed = [False]
     scheduler = make(
@@ -430,6 +433,7 @@ def test_resident_children_never_hold_the_tick_lock(make, spawner):
     scheduler.step()
     assert spawner.started == []
     allowed[0] = True
+    clocks.advance(ADMIT_RETRY.total_seconds())
     scheduler.step()
     assert spawner.ids() == ["org:resident"]
     assert calls == []
@@ -555,3 +559,39 @@ def test_a_clock_set_far_back_restarts_the_cursor_from_now(make, clocks, spawner
     clocks.advance(30)
     scheduler.step()
     assert spawner.started[0][1] == datetime(2026, 10, 5, 10, 1, tzinfo=BERLIN)
+
+
+@pytest.mark.parametrize("trigger", ["resident", "every"])
+def test_a_refused_admission_sleeps_instead_of_spinning(make, clocks, spawner, trigger):
+    """A gate that stays (Air, 13 Dec: an orphaned mutation marker) once spun the supervisor at 50 ms loops."""
+    asked = []
+
+    def refuse():
+        asked.append(clocks.now)
+        return False
+
+    task = Task(id="org:job", trigger=trigger, every=timedelta(seconds=1) if trigger == "every" else None)
+    scheduler = make(task, admit=refuse, admit_resident=refuse)
+    clocks.advance(1)
+    delays = []
+    for _ in range(20):
+        delays.append(scheduler.step())
+        clocks.advance(delays[-1])
+    assert spawner.started == []
+    assert min(delays) >= 1.0
+    assert sum(delays) >= ADMIT_RETRY.total_seconds() * 2
+    gaps = [later - earlier for earlier, later in pairwise(asked)]
+    assert gaps
+    assert all(gap >= ADMIT_RETRY for gap in gaps)
+
+
+def test_a_refused_resident_start_does_not_hold_scheduled_ones(make, clocks, spawner):
+    scheduler = make(
+        Task(id="org:resident", trigger="resident"),
+        Task(id="example:often", trigger="every", every=timedelta(seconds=1)),
+        admit_resident=lambda: False,
+    )
+    scheduler.step()
+    clocks.advance(1)
+    scheduler.step()
+    assert spawner.ids() == ["example:often"]

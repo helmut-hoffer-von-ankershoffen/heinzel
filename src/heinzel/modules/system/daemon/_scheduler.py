@@ -60,6 +60,8 @@ WAKE_DRIFT = timedelta(seconds=60)
 """Wall-clock movement beyond the monotonic clock's that counts as a wake from sleep."""
 SKIP_WINDOW = timedelta(seconds=90)
 """`catch_up=skip` runs a slot only this close to it; older ones were missed."""
+ADMIT_RETRY = timedelta(seconds=30)
+"""After a refused admission (a lifecycle gate, a busy `tick.lock`) that kind of start is asked for again this late."""
 EXIT_INACTIVE = 4
 """Exit code of a run that had nothing to do (its job returned `JobInactive`)."""
 STATE_VERSION = 1
@@ -242,6 +244,8 @@ class Scheduler:
     _last_wall: datetime | None = None
     _last_monotonic: float | None = None
     _admitted: bool = False
+    _refused_until: dict[bool, datetime] = field(default_factory=dict[bool, datetime])
+    """By resident or not: while admission is refused, queued starts of that kind wait until then, not 50 ms."""
 
     def __post_init__(self) -> None:
         """Load the durable state; a quarantine from another version is lifted."""
@@ -405,17 +409,32 @@ class Scheduler:
                 return
             if len(self.running[task.id]) >= task.max_parallel:
                 continue
-            if task.trigger == "resident":
+            resident = task.trigger == "resident"
+            if now < self._refused_until.get(resident, now):
+                continue
+            if resident:
                 if not self.admit_resident():
+                    self._refuse(now, resident=resident)
                     continue
             elif not self._admitted:
                 if not self.admit():
+                    self._refuse(now, resident=resident)
                     continue
                 self._admitted = True
             slot = self.queue[task.id].popleft()
             if not self.queue[task.id]:
                 self.queued_at.pop(task.id, None)
             self._spawn(task, None if task.trigger == "resident" else slot, now, mono)
+
+    def _refuse(self, now: datetime, *, resident: bool) -> None:
+        """A lifecycle gate refused a start: ask again after ADMIT_RETRY, not on the next 50 ms loop.
+
+        Each admission takes the lifecycle lock and, while a pending marker stays, its recovery inspects the whole
+        installed tool; retrying at once spun the supervisor at full CPU for as long as the gate stayed.
+        """
+        if now >= self._refused_until.get(resident, now):
+            log_event(logger, "daemon.schedule.refused", resident=resident, retry_seconds=ADMIT_RETRY.total_seconds())
+        self._refused_until[resident] = now + ADMIT_RETRY
 
     def _spawn(self, task: Task, slot: datetime | None, now: datetime, mono: float) -> None:
         state = self.states[task.id]
@@ -524,9 +543,12 @@ class Scheduler:
         if state.quarantined is not None:
             return None
         if self.queue[task.id]:
-            return now
+            return max(now, self._refused_until.get(task.trigger == "resident", now))
         if task.trigger == "resident":
-            return None if self.running[task.id] else max(filter(None, (state.restart_at, state.backoff_until, now)))
+            if self.running[task.id]:
+                return None
+            refused = self._refused_until.get(True)
+            return max(filter(None, (state.restart_at, state.backoff_until, refused, now)))
         upcoming = schedule.next_due(task.schedule, task.every, now, self.zone)
         return max(upcoming, state.backoff_until) if state.backoff_until else upcoming
 

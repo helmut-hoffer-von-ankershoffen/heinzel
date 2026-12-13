@@ -201,9 +201,9 @@ def test_a_failed_install_never_launches_a_partial_app(monkeypatch, capsys):
     assert "Installing Heinzel and its default plugins" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("matching", [False, True])
+@pytest.mark.parametrize(("matching", "orphaned"), [(False, False), (True, False), (False, True), (True, True)])
 def test_current_continuity_governs_updated_versions_and_removed_membership_without_target_execution(
-    tmp_path, monkeypatch, matching
+    tmp_path, monkeypatch, matching, orphaned
 ):
     directory = tmp_path / "tools/heinzel/bin"
     directory.mkdir(parents=True)
@@ -235,7 +235,9 @@ def test_current_continuity_governs_updated_versions_and_removed_membership_with
     metadata.mkdir()
     (metadata / "METADATA").write_text("Name: heinzel\nVersion: 2.0.0\n")
     monkeypatch.setattr(
-        bootstrap.Config, "load", lambda: SimpleNamespace(settings=lambda *_: SimpleNamespace(data_dir=data))
+        bootstrap.Config,
+        "load",
+        lambda: SimpleNamespace(settings=lambda *_: SimpleNamespace(data_dir=data, state_dir=tmp_path / "state")),
     )
     monkeypatch.setattr(install, "uv_executable", lambda: "/trusted/uv")
     (tmp_path / "bin").mkdir()
@@ -256,11 +258,17 @@ def test_current_continuity_governs_updated_versions_and_removed_membership_with
         return subprocess.CompletedProcess(command, 0, str(selected), "")
 
     monkeypatch.setattr(bootstrap.subprocess, "run", run)
+    asked = []
+    monkeypatch.setattr(bootstrap, "_orphaned_change", lambda _inst, state: asked.append(state) or orphaned)
     if matching:
         assert bootstrap.installed_app() == directory / "hz"
+    elif orphaned:  # only a change whose process provably ended left it: the standard install is its recovery
+        with pytest.raises(bootstrap.OrphanedChangeError):
+            bootstrap.installed_app()
     else:
         with pytest.raises(HeinzelError, match="older composition will not be reapplied"):
             bootstrap.installed_app()
+    assert asked == ([] if matching else [tmp_path / "state"])
     assert len(commands) == 2
 
 
@@ -278,7 +286,9 @@ def test_a_plain_sdk_without_an_app_receipt_can_be_converted(tmp_path, monkeypat
     monkeypatch.setattr(
         bootstrap.Config,
         "load",
-        lambda: SimpleNamespace(settings=lambda *_: SimpleNamespace(data_dir=tmp_path / "data")),
+        lambda: SimpleNamespace(
+            settings=lambda *_: SimpleNamespace(data_dir=tmp_path / "data", state_dir=tmp_path / "state")
+        ),
     )
     assert bootstrap.installed_app() is None
 
@@ -316,7 +326,9 @@ def test_a_stale_global_app_receipt_cannot_promote_an_unmarked_sdk(tmp_path, mon
     monkeypatch.setattr(install, "uv_executable", lambda: "/trusted/uv")
     monkeypatch.setattr(bootstrap, "resolve_target", lambda _uv: target)
     monkeypatch.setattr(
-        bootstrap.Config, "load", lambda: SimpleNamespace(settings=lambda *_: SimpleNamespace(data_dir=data))
+        bootstrap.Config,
+        "load",
+        lambda: SimpleNamespace(settings=lambda *_: SimpleNamespace(data_dir=data, state_dir=tmp_path / "state")),
     )
     monkeypatch.setattr(
         bootstrap.subprocess,

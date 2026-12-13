@@ -202,6 +202,7 @@ def installed_app() -> Path | None:
     """Find a verified current app without starting its interpreter or reverting independent changes.
 
     Raises:
+        OrphanedChangeError: If it is unverified only because a change whose process ended left it half done.
         HeinzelError: If a marked installation no longer matches its recorded state.
     """
     uv = install.uv_executable()
@@ -215,21 +216,50 @@ def installed_app() -> Path | None:
     if not receipt.exists():
         return None  # An independently installed SDK can be converted without losing its extra requirements.
     reason = "The installed app could not be verified; an older composition will not be reapplied automatically"
+    settings = Config.load().settings(Settings, "hz")
     try:
         profile = install.read_profile(str(receipt))
         installation = Installation(Progress(), prefix=directory, uv=uv)
         installation.verify_tool_destination(target.store, target.binary)
-        matching = (
-            profile.format == install.PROFILE_FORMAT
-            and executable.is_file()
-            and (directory / "bin/python").is_file()
-            and installation.startup_state_matches()
-        )
+        complete = profile.format == install.PROFILE_FORMAT and executable.is_file()
+        complete = complete and (directory / "bin/python").is_file()
+        matching = complete and installation.startup_state_matches()
+        orphaned = complete and not matching and _orphaned_change(installation, settings.state_dir)
     except (OSError, ValueError, HeinzelError) as exc:
         raise HeinzelError(inspection_guidance(target, uv, reason)) from exc
+    if orphaned:
+        raise OrphanedChangeError(directory)
     if not matching:
         raise HeinzelError(inspection_guidance(target, uv, reason))
     return executable
+
+
+class OrphanedChangeError(HeinzelError):
+    """The installed app is unverified only because a change whose process provably ended left it half done.
+
+    The standard install is that state's supported recovery (ADR 0117): under the daemon's quiescence guard it
+    verifies the new tool and archives the dead change's marker with a receipt. No uninstall is needed.
+    """
+
+    def __init__(self, prefix: Path) -> None:
+        """Name the tool folder the interrupted change left."""
+        super().__init__(
+            f"An installation change in {prefix} ended without finishing; the standard install retires it."
+        )
+
+
+def _orphaned_change(installation: Installation, state: Path) -> bool:
+    """Whether a pending change's owner provably ended and nothing but its marker holds the app (`find_orphan`).
+
+    Only the evidence is read here; the standard install checks it again under its locks before it changes anything.
+    """
+    from heinzel.modules.system.daemon._abandoned_mutation import (  # noqa: PLC0415 - only for an unverified app
+        Evidence,
+        find_orphan,
+        host_boot,
+    )
+
+    return find_orphan(state.expanduser(), installation, lambda: Evidence(*host_boot())) is not None
 
 
 def _newer_profile(executable: Path) -> install.AppProfile | None:
@@ -647,9 +677,45 @@ def _app_environment(executable: Path) -> dict[str, str]:
     return environment
 
 
+def _finish_orphaned_change() -> Path | None:
+    """Reinstall the standard app over a change that died half way, never an older one; the verified app after.
+
+    Raises:
+        HeinzelError: If an explicit profile is selected, the latest one would be older than the installed Core,
+            or the reinstall leaves no verified app.
+    """
+    if os.environ.get("HZ_APP_PROFILE"):
+        msg = (
+            "An installation change ended without finishing. Run `uvx heinzel@latest` without HZ_APP_PROFILE: "
+            "the latest standard app finishes it."
+        )
+        raise HeinzelError(msg)
+    try:
+        uv = install.uv_executable()
+        current = Version(Installation(Progress(), prefix=resolve_target(uv).prefix, uv=uv).installed_core_version())
+        latest = install.latest_profile()
+    except (OSError, ValueError) as exc:
+        msg = "The interrupted installation could not be inspected; check your connection and retry."
+        raise HeinzelError(msg) from exc
+    if Version(latest.core_version) < current:
+        msg = (
+            f"An installation change ended without finishing, and the latest standard app ({latest.core_version}) is "
+            f"older than the installed Core ({current}). Run `hz system doctor` and report this."
+        )
+        raise HeinzelError(msg)
+    sys.stderr.write("Finishing an installation change that was interrupted: reinstalling Heinzel…\n")
+    status = install.main([], newer_profile=None)
+    if status:
+        sys.exit(status)
+    return installed_app()
+
+
 def _ensure_app(*, interactive: bool) -> Path:
     """Install or refresh the standard app before its workspace or profile is opened."""
-    executable = installed_app()
+    try:
+        executable = installed_app()
+    except OrphanedChangeError:
+        executable = _finish_orphaned_change()
     if executable is None:
         sys.stderr.write("Installing Heinzel and its default plugins…\n")
         status = install.main([])
