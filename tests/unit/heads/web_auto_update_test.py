@@ -28,6 +28,7 @@ from heinzel.kernel import (
     ReleaseSource,
     discover,
 )
+from heinzel.modules.system.updater import _busy as busy_rules
 from heinzel.modules.system.updater import _schedule as auto
 from heinzel.modules.system.updater import _schedule_plan as auto_plan
 from heinzel.modules.system.updater import _schedule_policy
@@ -1744,7 +1745,7 @@ def test_the_success_notice_is_the_one_settling_recognises():
 
 
 def test_an_update_another_change_met_tries_again_in_minutes_without_a_failure(make_kernel, tmp_path):
-    outcomes: list[object] = [auto.InstallationBusyError("Another installation change requires recovery.")]
+    outcomes: list[object] = [busy_rules.InstallationBusyError("Another installation change requires recovery.")]
     made, clock, calls, _ = updater(make_kernel, tmp_path)
 
     def update(news):
@@ -1779,7 +1780,7 @@ def test_a_gate_of_another_change_holds_the_countdown_until_it_is_gone(make_kern
     for _ in range(10):
         advance(made, clock, 60)
     assert calls == {"restart": 0, "update": 0}
-    assert auto.BUSY in made.waiting_for()
+    assert busy_rules.BUSY in made.waiting_for()
     assert made.status().message is None
     gate.unlink()
     advance(made, clock, 1)
@@ -1788,14 +1789,14 @@ def test_a_gate_of_another_change_holds_the_countdown_until_it_is_gone(make_kern
 
 
 def test_a_gate_older_than_the_limit_no_longer_holds_and_its_refusal_is_reported(make_kernel, tmp_path):
-    busy = auto.InstallationBusyError("Another installation change requires recovery before an automatic update.")
+    busy = busy_rules.InstallationBusyError("Another installation change requires recovery before an automatic update.")
     made, clock, calls, _ = updater(make_kernel, tmp_path, outcome=busy)
     gate = tmp_path / "state" / "daemon" / "mutation-pending.json"
     gate.parent.mkdir(parents=True)
     gate.write_text("{}")
     advance(made, clock, 5 * 60)
     assert calls["update"] == 0
-    clock.now += auto.BUSY_LIMIT
+    clock.now += busy_rules.BUSY_LIMIT
     advance(made, clock, 1)
     advance(made, clock, 30)
     assert calls["update"] == 1
@@ -1804,7 +1805,7 @@ def test_a_gate_older_than_the_limit_no_longer_holds_and_its_refusal_is_reported
 
 
 def test_an_update_met_by_changes_for_longer_than_the_limit_is_a_failure(make_kernel, tmp_path):
-    busy = auto.InstallationBusyError(
+    busy = busy_rules.InstallationBusyError(
         "This update couldn't start within 15 minutes because another update was running."
     )
     made, clock, calls, _ = updater(make_kernel, tmp_path, outcome=busy)

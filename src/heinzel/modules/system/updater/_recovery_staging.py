@@ -3,6 +3,7 @@
 __lazy_modules__ = [
     "heinzel.modules.system._recovery_boot",
     "heinzel.modules.system.updater._announced",
+    "heinzel.modules.system.updater._busy",
 ]
 
 import json
