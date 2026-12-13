@@ -252,14 +252,15 @@ class PyPIPluginReleases(PluginReleases):
         if not isinstance(files, list):
             return set(), None
         digests: set[str] = set()
-        uploads = _uploads(files)
-        for entry in cast("list[object]", files):
+        listed = cast("list[object]", files)
+        uploads = _uploads(listed)
+        for entry in listed:
             item = cast("dict[str, Any]", entry) if isinstance(entry, dict) else {}
             digest = cast("dict[str, Any]", item.get("digests") or {}).get("sha256")
             if item.get("yanked") or not isinstance(digest, str) or not SHA256.fullmatch(digest):
                 return set(), None
             digests.add(digest)
-        return digests, (max(uploads) if uploads and len(uploads) == len(files) else None)
+        return digests, (max(uploads) if uploads and len(uploads) == len(listed) else None)
 
     def _release_digests(self, base: str, name: str, version: str) -> set[str]:
         """The SHA-256 of each file of the published GitHub Release `<name>/v<version>`; empty for a draft.
