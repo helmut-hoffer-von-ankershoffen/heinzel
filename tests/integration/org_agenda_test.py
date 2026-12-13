@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from heinzel import CalendarSource, Config, Event, FreeBusy, HeinzelError, Module, Window
 from heinzel.heads import api, web
 from heinzel.heads._exposure import exposed
+from heinzel.modules.org import _agenda
 from heinzel.testing.heads import OperationNotExposedError, operate
 
 pytestmark = pytest.mark.integration
@@ -19,6 +20,29 @@ pytestmark = pytest.mark.integration
 TOKEN = "s3ssion-token-for-tests"
 BASE = "http://127.0.0.1:8000"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
+
+# A Wednesday noon: both diary meetings lie inside its calendar week in every zone (ss1hn: a run at the Sunday to
+# Monday turn put the Review into the next week).
+MIDWEEK = datetime(2026, 12, 9, 12, 0, tzinfo=UTC)
+
+
+@pytest.fixture(autouse=True)
+def clock(monkeypatch):
+    """Freeze the clock the agenda and the week read and the test diaries build from; returns the list a test sets."""
+    now = [MIDWEEK]
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now[0].astimezone(tz) if tz is not None else now[0].astimezone().replace(tzinfo=None)
+
+    monkeypatch.setattr(_agenda, "datetime", Clock)
+    return now
+
+
+def frozen_now() -> datetime:
+    """Now on the frozen clock, in UTC."""
+    return _agenda.datetime.now(UTC)
 
 
 class Diary:
@@ -30,7 +54,7 @@ class Diary:
         if Diary.fail:
             msg = "Your diary sign-in expired; run `diary login`."
             raise HeinzelError(msg)
-        now = datetime.now(UTC)
+        now = frozen_now()
         return [
             Event(id="1", title="Standup", start=now - timedelta(minutes=10), end=now + timedelta(minutes=5)),
             Event(id="2", title="Review", start=now + timedelta(hours=1), end=now + timedelta(hours=2)),
@@ -110,6 +134,31 @@ def test_calendar_week_is_private_and_limited(make_kernel):
     assert web_client.get("/api/org/calendar?offset=53", headers=AUTH).status_code == 400
 
 
+@pytest.mark.parametrize(
+    ("zone", "instant", "weeks"),
+    [
+        ("Europe/Berlin", "2026-12-13T23:30:00+01:00", (["Standup"], ["Review"])),
+        ("Europe/Berlin", "2026-12-14T00:30:00+01:00", (["Standup", "Review"], [])),
+        ("UTC", "2026-12-13T23:30:00+00:00", (["Standup"], ["Review"])),
+        ("UTC", "2026-12-14T00:30:00+00:00", (["Standup", "Review"], [])),
+        # The moment of main run 49176130832: Monday in Berlin, still Sunday in UTC.
+        ("Europe/Berlin", "2026-12-13T23:05:00+00:00", (["Standup", "Review"], [])),
+        ("UTC", "2026-12-13T23:05:00+00:00", (["Standup"], ["Review"])),
+    ],
+)
+def test_the_week_turns_at_monday_midnight_in_your_zone(make_kernel, clock, zone, instant, weeks):
+    clock[0] = datetime.fromisoformat(instant)
+    kernel = make_kernel(
+        builtins=True,
+        diary=diary(),
+        config=Config(files=(), data={"capabilities": {"calendar": "diary"}, "org": {"timezone": zone}}),
+    )
+    web_client = TestClient(web.build(kernel, port=8000, token=TOKEN, static=None), base_url=BASE)
+    read = [web_client.get(f"/api/org/calendar?offset={offset}", headers=AUTH).json() for offset in (0, 1)]
+    assert read[0]["timezone"] == zone
+    assert tuple([event["title"] for event in week["events"]] for week in read) == weeks
+
+
 def test_week_reads_selected_calendars_through_read_only_capability(make_kernel):
     class Multiple(Diary):
         calls: ClassVar[list[str]] = []
@@ -126,8 +175,9 @@ def test_week_reads_selected_calendars_through_read_only_capability(make_kernel)
             if calendar == "family" and self.fail_family:
                 msg = "Access expired"
                 raise HeinzelError(msg)
-            now = datetime.now(UTC)
-            return [Event(id="shared-id", title=calendar, start=now, end=now + timedelta(minutes=10))]
+            # The same id at another start stays two entries (a copy shares id and start; _calendar_merge).
+            start = frozen_now() + timedelta(minutes=["personal", "family"].index(calendar))
+            return [Event(id="shared-id", title=calendar, start=start, end=start + timedelta(minutes=10))]
 
     module = Module("diary", "Provides calendars for tests.")
     module.provides("calendar", modes={"read"})(Multiple)
