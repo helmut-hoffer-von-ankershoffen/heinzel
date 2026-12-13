@@ -1983,6 +1983,26 @@ def test_a_capture_refused_outside_the_desktop_session_leaves_no_marker_unless_t
     assert (service.state_dir / "mutation-pending.json").exists() == tool_changed
 
 
+def test_status_over_ssh_reads_the_owned_loaded_daemon_but_list_and_changes_stay_desktop_only(make, bin_dir):
+    from heinzel.kernel import ProcessOutcome
+
+    runner = Runner(bin_dir)
+    service = make(runner=runner)
+    service.install(timedelta(minutes=5))
+    desktop = service._quiescence_probe
+    service._quiescence_probe = lambda command: (
+        ProcessOutcome(0, "Background\n", "") if command[-1] == "managername" else desktop(command)
+    )
+
+    status = service.status()
+
+    assert status.owned
+    assert status.loaded
+    for command in (["/bin/launchctl", "list"], ["/bin/launchctl", "bootout", f"gui/{service._uid()}/{LABEL}"]):
+        with pytest.raises(HeinzelError, match="cannot be verified; nothing was changed"):
+            service.owned_manager_command(command)
+
+
 @pytest.mark.parametrize("state", ["off", "paused"])
 def test_mutation_scope_preserves_inactive_daemon(make, bin_dir, state):
     runner = Runner(bin_dir)

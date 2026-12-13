@@ -12,6 +12,7 @@ from heinzel.kernel import ProcessOutcome
 from heinzel.modules.system.daemon import _manager_commands as daemon_module
 from heinzel.modules.system.daemon._models import DaemonSettings
 from heinzel.modules.system.daemon._service import DaemonService
+from heinzel.modules.system.daemon._units import LABEL
 from heinzel.modules.system.lifecycle import _service as web_module
 from tests.integration.ui_service_test import service_factory
 from tests.unit.modules.daemon_service_test import bin_dir, make
@@ -219,3 +220,112 @@ def test_offline_daemon_stop_failure_retains_owned_files_and_sdk(make, bin_dir, 
         assert all(file.path.exists() for file in plan.files)
         assert service._quiescence_installation.prefix.is_dir()
         assert (service.state_dir / "standard-install-pending.json").is_file()
+
+
+def test_web_status_over_ssh_reads_the_owned_loaded_job_and_changes_stay_desktop_only(service_factory, tmp_path):
+    """`sm mini verify` asks over SSH, where launchd names the session `Background`: status reads, changes refuse."""
+    web, fake, port = service_factory("darwin")
+    web.install(port)
+
+    def probe(command):
+        if command[1] == "managername":
+            return ProcessOutcome(0, "Background\n", "")
+        if command[1] == "manageruid":
+            return ProcessOutcome(0, f"{web.uid}\n", "")
+        answer = fake(command)
+        return ProcessOutcome(answer.returncode, answer.stdout, answer.stderr)
+
+    service = manager(tmp_path, probe=probe)
+    service._uid = lambda: web.uid
+    web.runner = service.owned_manager_command
+    web.inspector = service.owned_manager_inspection
+    web.which = lambda _: "/bin/launchctl"
+
+    status = web.status()
+
+    assert status.installed
+    assert status.loaded
+    assert status.pid is not None
+    assert "ownership is unknown" not in (status.problem or "")
+    inspected = []
+    web.inspector = lambda command: inspected.append(command) or service.owned_manager_inspection(command)
+    for change in (web.restart, web.restart_job, web.open_local, web.uninstall, lambda: web.install(port)):
+        with pytest.raises(HeinzelError, match="cannot be verified"):
+            change()
+    assert inspected == []
+    assert fake.loaded
+
+
+def test_web_status_over_ssh_without_a_loaded_job_says_why_it_is_unknown(service_factory, tmp_path):
+    web, fake, port = service_factory("darwin")
+    web.install(port)
+    fake.loaded = False
+
+    def probe(command):
+        if command[1] in {"managername", "manageruid"}:
+            return ProcessOutcome(0, "Background\n" if command[1] == "managername" else f"{web.uid}\n", "")
+        answer = fake(command)
+        return ProcessOutcome(answer.returncode, answer.stdout, answer.stderr)
+
+    service = manager(tmp_path, probe=probe)
+    service._uid = lambda: web.uid
+    web.runner = service.owned_manager_command
+    web.inspector = service.owned_manager_inspection
+    web.which = lambda _: "/bin/launchctl"
+
+    problem = web.status().problem or ""
+
+    assert problem.startswith("Service ownership is unknown (The daemon's user service manager cannot be verified")
+
+
+@pytest.mark.parametrize("answer_uid", ["own", "0", "own-truncated"])
+def test_inspection_over_ssh_reads_only_this_users_exact_gui_job(tmp_path, answer_uid):
+    ran = []
+
+    def probe(command):
+        if command[1] == "managername":
+            return ProcessOutcome(0, "Background\n", "")
+        if command[1] == "manageruid":
+            uid = "0" if answer_uid == "0" else str(os.getuid())
+            return ProcessOutcome(0, f"{uid}\n", "", truncated=answer_uid == "own-truncated")
+        ran.append(command)
+        return ProcessOutcome(0, "", "")
+
+    service = manager(tmp_path, probe=probe)
+    uid = os.getuid()
+    refused = [
+        ["/bin/launchctl", "print", f"gui/{uid + 1}/{LABEL}"],
+        ["/bin/launchctl", "print", f"user/{uid}/{LABEL}"],
+        ["/bin/launchctl", "print", f"gui/{uid}/../x"],
+        ["/bin/launchctl", "print", f"gui/{uid}/{LABEL}\n"],
+        ["/bin/launchctl", "print", f"gui/{uid}"],
+        ["/bin/launchctl", "print", f"gui/{uid}/{LABEL}", "extra"],
+        ["/bin/launchctl", "list"],
+        ["/bin/launchctl", "bootout", f"gui/{uid}/{LABEL}"],
+        ["/bin/launchctl", "kickstart", "-k", f"gui/{uid}/{LABEL}"],
+    ]
+    for command in refused:
+        with pytest.raises(HeinzelError, match="cannot be verified; nothing was changed"):
+            service.owned_manager_inspection(command)
+    exact = ["/bin/launchctl", "print", f"gui/{uid}/{LABEL}"]
+    if answer_uid == "own":
+        assert service.owned_manager_inspection(exact).returncode == 0
+        assert ran == [exact]
+    else:
+        with pytest.raises(HeinzelError, match="cannot be verified; nothing was changed"):
+            service.owned_manager_inspection(exact)
+        assert ran == []
+
+
+def test_a_published_daemon_class_without_inspection_keeps_the_desktop_only_read(tmp_path):
+    """During `hz system update` the new manager port may wrap a DaemonService class from the old tree in memory."""
+    from types import SimpleNamespace
+
+    from heinzel.modules.system.daemon._maintenance import SystemHostServiceManager
+
+    calls = []
+    port = SystemHostServiceManager.__new__(SystemHostServiceManager)
+    port.service = SimpleNamespace(owned_manager_command=lambda command: calls.append(command) or "desktop-only")
+    command = ["/bin/launchctl", "print", f"gui/{os.getuid()}/{LABEL}"]
+    assert port.inspect(command) == "desktop-only"
+    assert calls == [command]

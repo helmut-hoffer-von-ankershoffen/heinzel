@@ -20,3 +20,8 @@ class SystemHostServiceManager(HostServiceManager):
     def command(self, arguments: list[str]) -> subprocess.CompletedProcess[str]:
         """Retain the existing fixed executable, bounded output and before/after UID/session/bus checks."""
         return self.service.owned_manager_command(arguments)
+
+    def inspect(self, arguments: list[str]) -> subprocess.CompletedProcess[str]:
+        """Read one job of this user's gui domain from any of its sessions (SSH too); anything else as `command`."""
+        # A published DaemonService class still in memory during an update has no inspection: desktop-only read.
+        return getattr(self.service, "owned_manager_inspection", self.service.owned_manager_command)(arguments)

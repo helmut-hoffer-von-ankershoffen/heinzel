@@ -327,7 +327,7 @@ def _restartable(tmp_path, repair=None):
     controls: list[str] = []
     web._transition_needed = lambda: False  # type: ignore[method-assign]
     web._record = lambda: {"port": 8737}  # type: ignore[method-assign]
-    web._manager = lambda _record: (True, 4242)  # type: ignore[method-assign]
+    web._manager = lambda _record, **_status: (True, 4242)  # type: ignore[method-assign]
 
     def control(_record, _pid, verb):
         controls.append(verb)
@@ -378,7 +378,7 @@ def _managed(tmp_path, platform, *, returncode=0, loaded=True):
     web, _marker, _controls = _restartable(tmp_path)
     web.platform = platform
     web.uid = 501
-    web._manager = lambda _record: (loaded, 4242)  # type: ignore[method-assign]
+    web._manager = lambda _record, **_status: (loaded, 4242)  # type: ignore[method-assign]
     web.which = lambda _name: "mgr"
     commands: list[list[str]] = []
 
@@ -436,7 +436,7 @@ def test_restart_has_the_manager_replace_a_server_that_accepted_and_stayed(tmp_p
 
 def test_restart_asked_by_the_server_itself_does_not_wait_for_its_successor(tmp_path):
     web, commands = _managed(tmp_path, "darwin")
-    web._manager = lambda _record: (True, os.getpid())  # type: ignore[method-assign]
+    web._manager = lambda _record, **_status: (True, os.getpid())  # type: ignore[method-assign]
     web.status = lambda: pytest.fail("it can't observe its own successor")  # type: ignore[method-assign]
     assert web.restart().requested
     assert commands == []
