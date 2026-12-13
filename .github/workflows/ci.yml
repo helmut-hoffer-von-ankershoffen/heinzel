@@ -734,6 +734,7 @@ jobs:
             ~/.cache/ms-playwright
             ~/Library/Caches/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('web/pnpm-lock.yaml') }}
+          lookup-only: ${{ runner.environment == 'self-hosted' }} # our VM image has them: ask, never download
       - name: Use Ubuntu's primary archive for browser dependencies
         if: env.SELECTED == 'true' && (matrix.os == 'ubuntu-24.04' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web')))
         run: sudo sed -i 's|http://azure\.archive\.ubuntu\.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' /etc/apt/apt-mirrors.txt /etc/apt/sources.list.d/ubuntu.sources
@@ -895,6 +896,7 @@ jobs:
         with:
           path: ~/Library/Caches/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('web/pnpm-lock.yaml') }}
+          lookup-only: ${{ runner.environment == 'self-hosted' }} # our VM image has them: ask, never download
       - name: Fetch the pinned pnpm for the browser installer
         run: make web-pnpm
         env:
@@ -982,6 +984,7 @@ jobs:
         with:
           path: ~/Library/Caches/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('web/pnpm-lock.yaml') }}
+          lookup-only: ${{ runner.environment == 'self-hosted' }} # our VM image has them: ask, never download
       - name: Fetch the pinned pnpm for the browser installer
         if: ${{ !cancelled() && steps.uv.outcome == 'success' && env.MAC_E2E == 'true' }}
         run: make web-pnpm
