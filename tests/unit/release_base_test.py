@@ -11,6 +11,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from heinzel.testing import scaled
+
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location("release_base", ROOT / "scripts/release_base.py")
@@ -242,12 +244,13 @@ def test_record_binds_the_checkout_tree_of_a_same_repository_pull_request_run(tm
 
 
 def test_git_reads_the_checkout_it_runs_in(tmp_path, monkeypatch):
-    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True, timeout=scaled(30))
     (tmp_path / "f").write_text("x")
-    subprocess.run(["git", "-C", str(tmp_path), "add", "f"], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "add", "f"], check=True, timeout=scaled(30))
     subprocess.run(
         ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "c"],
         check=True,
+        timeout=scaled(30),
     )
     monkeypatch.chdir(tmp_path)
     assert base.SHA.fullmatch(base.git("rev-parse", "HEAD^{tree}"))
