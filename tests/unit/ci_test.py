@@ -88,6 +88,7 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         ),
         'version="$(sed -n': "archives a release candidate's desktop apps under its version for Publish to promote",
         "python3 -I scripts/release_candidate.py": "records release source",
+        "python3 -I scripts/release_base.py record": "records the tested tree of a pull request run (ADR 0114)",
         'test "$PARTS" = success': "fails Coverage when a measuring job of its own run did not pass",
         "python3 -I scripts/coverage_floor.py": "judges this run's coverage floor, standard library only",
         "python3 -I scripts/sonar_ratings.py": "judges Sonar's overall-code ratings, standard library only",
@@ -2164,7 +2165,9 @@ def test_changed_paths_event_policy(event, candidate, selected):
     steps = [step for step in changes["steps"] if "id" in step and step["id"] != "affected"]
     assert {step["id"] for step in steps if conditions[step.get("if")]} == selected
     # checkout and setup-uv run on every event, the schedule included: the paths step reads the checkout
-    assert all("if" not in step for step in changes["steps"] if "uses" in step)
+    assert all(
+        "if" not in step for step in changes["steps"] if "uses" in step and "upload-artifact" not in step["uses"]
+    )
     assert changes["outputs"]["scheduled_maintenance"] == "${{ steps.maintenance.outputs.selected }}"
     assert changes["outputs"]["full_release"] == "${{ steps.release.outputs.full_release }}"
     assert changes["outputs"]["full_ci"] == (
