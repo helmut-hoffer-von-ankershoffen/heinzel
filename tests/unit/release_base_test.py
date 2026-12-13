@@ -5,6 +5,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import re
 import subprocess
 import sys
 import zipfile
@@ -160,7 +161,7 @@ PULL = {
     "merge_commit_sha": MERGED,
     "merged_at": "2026-12-13T10:00:00Z",
     "base": {"ref": "main"},
-    "head": {"sha": HEAD},
+    "head": {"sha": HEAD, "ref": "feat/x"},
 }
 RUN = {
     "id": 11,
@@ -171,7 +172,8 @@ RUN = {
     "conclusion": "success",
     "path": base.WORKFLOW,
     "head_repository": {"full_name": base.REPOSITORY},
-    "pull_requests": [{"number": 7}],
+    "head_branch": "feat/x",
+    "pull_requests": [],  # what GitHub returns once the pull request merged
 }
 FILES = {base.WORKFLOW: b"workflow", base.RECORDER: b"recorder"}
 PINS = {path: hashlib.sha256(data).hexdigest() for path, data in FILES.items()}
@@ -260,9 +262,9 @@ class Api:
             return self.pulls
         if path.startswith("actions/workflows/ci.yml/runs?event=pull_request"):
             return {"total_count": len(self.runs), "workflow_runs": self.runs}
-        if path.startswith("actions/runs/11/attempts/1/jobs"):
+        if re.match(r"actions/runs/1[12]/attempts/1/jobs", path):
             return {"total_count": len(self.jobs), "jobs": self.jobs}
-        if path.startswith("actions/runs/11/artifacts"):
+        if re.match(r"actions/runs/1[12]/artifacts", path):
             return {"total_count": len(self.artifacts), "artifacts": self.artifacts}
         if path == f"commits/{MERGE}":
             return self.tested
@@ -276,8 +278,8 @@ class Api:
         return self.archive
 
 
-def found(api, tree=TREE):
-    return base.has_receipt(api.read, api.download, Commit(MERGED, tree), PINS)
+def found(api, tree=TREE, walked=frozenset({BASE})):
+    return base.has_receipt(api.read, api.download, Commit(MERGED, tree), PINS, walked)
 
 
 def test_has_receipt_accepts_the_merged_pull_requests_own_green_first_attempt():
@@ -291,7 +293,9 @@ def test_has_receipt_accepts_the_merged_pull_requests_own_green_first_attempt():
         Api(runs=[RUN | {"conclusion": "failure"}]),
         Api(runs=[RUN | {"head_repository": {"full_name": "fork/heinzel"}}]),
         Api(runs=[RUN | {"event": "workflow_dispatch"}]),
-        Api(runs=[RUN | {"pull_requests": [{"number": 8}]}]),  # a stacked pull request with the same head
+        Api(runs=[RUN | {"head_branch": "other"}]),  # a run of another branch at the same head
+        Api(runs=[RUN, RUN | {"id": 12}], archive=zipped(receipt(run_id=12, pr=8))),  # newest run: a stacked PR's
+        Api(runs=[RUN, RUN | {"id": 12}]),  # the newest run of the head has no receipt of its own
         Api(runs=[RUN, RUN | {"id": 12, "conclusion": "failure"}]),  # the newest run of that head decides
         Api(pulls=[PULL, PULL | {"number": 9}]),  # two merged pull requests: ambiguous
         Api(pulls=[PULL | {"base": {"ref": "stack"}}]),
@@ -320,8 +324,19 @@ def test_has_receipt_fails_closed(api):
     assert not found(api)
 
 
-def test_has_receipt_needs_the_merged_tree():
+def test_has_receipt_needs_the_merged_tree_and_a_main_base():
     assert not found(Api(), tree="f" * 40)  # main moved between the run and the merge
+    assert not found(Api(), walked=frozenset({"f" * 40}))  # the tested base is no main commit before this one
+
+
+@pytest.mark.parametrize("error", [NotImplementedError, RuntimeError, __import__("zlib").error, EOFError])
+def test_unreadable_archive_shapes_are_no_receipt(monkeypatch, error):
+    def broken(*_, **__):
+        raise error
+
+    api = Api()
+    monkeypatch.setattr(base.zipfile, "ZipFile", broken)
+    assert not found(api)
 
 
 def test_a_cut_off_listing_is_a_tool_error():
@@ -398,6 +413,7 @@ def test_ci_records_and_uploads_the_receipt_on_canonical_same_repository_pull_re
     for step in (steps[record_at], steps[upload_at]):
         assert "github.event_name == 'pull_request'" in step["if"]
         assert f"github.repository == '{base.REPOSITORY}'" in step["if"]
+        assert "github.base_ref == 'main'" in step["if"]  # a pull request into another branch records nothing
         assert "github.event.pull_request.head.repo.full_name == github.repository" in step["if"]
         assert "continue-on-error" not in step  # a required job: a broken recorder fails the run, never hides
     assert steps[record_at]["run"].startswith("python3 -I ")
@@ -472,6 +488,21 @@ def test_collect_stops_at_the_newest_passes_and_reads_receipts_only_after_the_an
     assert base.choose(commits) is commits[0]  # 3 has no receipt
 
 
+def test_without_a_recorder_on_main_only_own_push_runs_prove_a_base(capsys):
+    sha = f"{1:040x}"
+
+    class NoRecorder(Main):
+        def read(self, path):
+            if path.startswith("contents/"):
+                return {"message": "Not Found"}
+            return super().read(path)
+
+    fake = NoRecorder({sha: [main_row(1, sha), main_row(2, sha, "workflow_dispatch")]}, n=2)
+    assert base.decide(fake.read, lambda _: b"", fake.shas[-1], None).sha == sha
+    assert not any(path.endswith("/pulls") for path in fake.seen)
+    assert "no recorder readable" in capsys.readouterr().err
+
+
 def test_collect_stops_at_the_window(monkeypatch):
     monkeypatch.setattr(base, "WINDOW", 2)
     fake = Main({}, n=5)
@@ -524,8 +555,6 @@ def test_decide_waits_when_head_is_not_mains_head_or_moves():
     moving = Moving({head: [main_row(1, head)]}, n=1)
     with pytest.raises(base.Wait, match="moved past"):
         base.decide(moving.read, lambda _: b"", head, None)
-    with pytest.raises(base.BaseError, match="full SHAs"):
-        base.decide(fake.read, lambda _: b"", "short", None)
     with pytest.raises(base.ToolError, match="main's head"):
         base.main_head(lambda _: {})
 
@@ -550,6 +579,13 @@ def test_the_cli_prints_the_base_waits_refuses_or_reports_a_tool_error(monkeypat
     monkeypatch.setattr(base, "decide", broken)
     assert base.main() == base.TOOL_ERROR
     assert "tool error: cut off" in capsys.readouterr().err
+
+
+def test_a_malformed_head_is_a_usage_error_not_a_red_main(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["release_base.py", "base", "--head", "short"])
+    with pytest.raises(SystemExit) as exit_info:
+        base.main()
+    assert exit_info.value.code == 2
 
 
 def test_the_cli_records_a_receipt(monkeypatch, tmp_path):

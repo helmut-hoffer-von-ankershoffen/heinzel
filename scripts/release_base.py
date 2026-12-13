@@ -35,6 +35,7 @@ import re
 import subprocess
 import sys
 import zipfile
+import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -425,18 +426,31 @@ def receipt_of(read: Callable[[str], Any], download: Callable[[int], bytes], run
             require(zipped.namelist() == [RECEIPT_FILE], "unexpected receipt archive contents")
             require(zipped.getinfo(RECEIPT_FILE).file_size <= MAX_RECEIPT, "receipt too large")
             return json.loads(zipped.read(RECEIPT_FILE), object_pairs_hook=unique_object)
-    except (zipfile.BadZipFile, json.JSONDecodeError, UnicodeDecodeError) as exc:
+    except (
+        zipfile.BadZipFile,
+        zlib.error,
+        NotImplementedError,
+        RuntimeError,
+        EOFError,
+        json.JSONDecodeError,
+        UnicodeDecodeError,
+    ) as exc:
         msg = f"unreadable receipt: {exc}"
         raise BaseError(msg) from exc
 
 
 def has_receipt(
-    read: Callable[[str], Any], download: Callable[[int], bytes], commit: Commit, approved: dict[str, str]
+    read: Callable[[str], Any],
+    download: Callable[[int], bytes],
+    commit: Commit,
+    approved: dict[str, str],
+    walked: frozenset[str],
 ) -> bool:
     """Whether the merged pull request's newest run on its final head is a green first attempt that tested this tree.
 
     The receipt must name this commit's tree, a tested merge of exactly that head onto its recorded base, and the
-    workflow and recorder of `main`'s head. Anything missing or malformed is no receipt: the chain breaks (fail closed).
+    workflow and recorder of `main`'s head; its base must be one of the walked first-parent `main` commits. Anything
+    missing or malformed is no receipt: the chain breaks (fail closed).
     """
     pulls = read(f"commits/{commit.sha}/pulls")
     merged = [
@@ -465,13 +479,13 @@ def has_receipt(
         and row.get("path") == WORKFLOW
         and row.get("head_repository", {}).get("full_name") == REPOSITORY
         and type(row.get("id")) is int
-        and any(
-            isinstance(item, dict) and item.get("number") == pull["number"] for item in row.get("pull_requests") or []
-        )
+        # `pull_requests` of a run is empty once its pull request merged, so the number is bound by the receipt
+        # (written from the event payload by recorder bytes equal to main's) and checked by check_receipt.
+        and row.get("head_branch") == pull.get("head", {}).get("ref")
     ]
     if not mine:
         return False
-    run = max(mine, key=lambda row: row["id"])  # the newest run of the merged pull request decides
+    run = max(mine, key=lambda row: row["id"])  # the newest run of the head decides; a stacked PR's run names another
     if not (run.get("run_attempt") == 1 and run.get("status") == "completed" and run.get("conclusion") == "success"):
         return False
     try:
@@ -486,6 +500,7 @@ def has_receipt(
             and parents == [receipt["base"], head],
             "the tested merge commit is not this head on its base with this tree",
         )
+        require(receipt["base"] in walked, "the tested base is not a main commit before this one")
         require(receipt.get("sources") == approved, "the run's workflow or recorder differs from main's head")
         require(blob_digests(read, commit.sha) == approved, "the merged workflow or recorder differs from main's head")
     except (BaseError, ToolError, AttributeError, TypeError, KeyError):
@@ -508,7 +523,7 @@ def main_head(read: Callable[[str], Any]) -> str:
 
 
 def collect(
-    read: Callable[[str], Any], download: Callable[[int], bytes], head: str, approved: dict[str, str]
+    read: Callable[[str], Any], download: Callable[[int], bytes], head: str, approved: dict[str, str] | None
 ) -> list[Commit]:
     """`main`'s first-parent commits from `head` back to the newest decided run of each kind, oldest first.
 
@@ -534,8 +549,9 @@ def collect(
         sha = parents[0]["sha"] if parents else ""
     commits = list(reversed(found))
     last = max((index for index, commit in enumerate(commits) if anchor(commit)), default=len(commits))
-    for commit in commits[last + 1 :]:
-        commit.receipt = has_receipt(read, download, commit, approved)
+    for index in range(last + 1, len(commits) if approved is not None else last + 1):
+        before = frozenset(earlier.sha for earlier in commits[:index])
+        commits[index].receipt = has_receipt(read, download, commits[index], approved or {}, before)
     return commits
 
 
@@ -546,11 +562,15 @@ def decide(read: Callable[[str], Any], download: Callable[[int], bytes], head: s
         Wait: `main` moved (try again with the new head), or `choose` waits.
         BaseError: `choose` refuses.
     """
-    require(SHA.fullmatch(head) and (contains is None or SHA.fullmatch(contains)), "full SHAs only")
     if main_head(read) != head:
         msg = f"main is no longer at {head[:9]}; read its head again"
         raise Wait(msg)
-    base = choose(collect(read, download, head, blob_digests(read, head)), contains)
+    try:
+        approved: dict[str, str] | None = blob_digests(read, head)
+    except (ToolError, subprocess.SubprocessError):  # no recorder on main yet, or unreadable: no receipt counts
+        print(f"note: no recorder readable at {head[:9]}; only own push runs prove a base", file=sys.stderr)
+        approved = None
+    base = choose(collect(read, download, head, approved), contains)
     if main_head(read) != head:  # a covering run of a newer commit could be missed
         msg = f"main moved past {head[:9]} while the base was read; try again"
         raise Wait(msg)
@@ -573,6 +593,8 @@ def main() -> int:
         with args.output.open("x") as output:
             output.write(json.dumps(receipt, indent=2) + "\n")
         return 0
+    if not (SHA.fullmatch(args.head) and (args.contains is None or SHA.fullmatch(args.contains))):
+        parser.error("--head and --contains take full 40-character SHAs")  # a usage error (2), never a red main
     candidate = candidate_module()
     command = candidate.command
 
