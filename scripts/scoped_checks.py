@@ -217,7 +217,11 @@ def docs_steps(tooling: list[str]) -> list[str]:
     )
     # Each complete owning file gets its own deadline; the CI policy file is still required for docs-only changes.
     # A mixed CI change may also select it as an early guard. The docs plan cannot assume that guard actually ran.
-    tooling_tests = ["tests/unit/ci_test.py", *(path for path in own if path not in MARKDOWN_TESTS)]
+    tooling_tests = [
+        "tests/unit/ci_test.py",
+        "tests/unit/ci_selection_test.py",
+        *(path for path in own if path not in MARKDOWN_TESTS),
+    ]
     return [
         f"format=uv run ruff format --check {files}",
         f"&ruff=uv run ruff check --no-fix {files}",
@@ -699,6 +703,7 @@ def early_guard_commands(changed: list[str]) -> list[list[str]]:
         in {
             "tests/unit/browser_runtime_setup_test.py",
             "tests/unit/ci_test.py",
+            "tests/unit/ci_selection_test.py",
             "tests/unit/ci_supervised_test.py",
             "tests/unit/web_build_test.py",
             "tests/integration/e2e_lane_partition_test.py",
@@ -711,6 +716,8 @@ def early_guard_commands(changed: list[str]) -> list[list[str]]:
     if ci:
         # Run the owning workflow tests first, in their own session.
         groups.append(["tests/unit/ci_test.py"])
+        # The selector cases start the real selector each: their own session and deadline, not a share of the first.
+        groups.append(["tests/unit/ci_selection_test.py"])
     if fixture:
         groups.append(["tests/unit/standards_test.py::test_tests_and_template_use_only_variables_something_reads"])
     if guides:
@@ -726,7 +733,8 @@ def early_guard_commands(changed: list[str]) -> list[list[str]]:
                 ["tests/integration/e2e_lane_partition_test.py", E2E_DIRECTORY, "-m", "integration"],
             ]
         )
-    # Every core: on a loaded host two workers took 127 s for ci_test.py alone, past the session's own limit.
+    # Every core: on a loaded host two workers took 127 s for the CI tests in one session, past its own limit; they are
+    # two sessions (ci_test.py and ci_selection_test.py), each under it.
     commands = [["uv", "run", "pytest", *group, "-n", "auto", "-x", "-q", "--session-timeout=120"] for group in groups]
     return [*commands, *generated_check_commands(changed)]
 
