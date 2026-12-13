@@ -427,16 +427,23 @@ class _Diagnostics:
             _emit(f"E2E end {_node(nodeid)} seconds={self._durations.pop(nodeid, 0.0):.3f}")
 
 
+class _FailureNames:
+    """Name each failure when it happens: a session its step limit kills never reaches pytest's summary."""
+
+    def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
+        if report.failed:
+            _emit(f"\nTEST failure {report.nodeid.split('[', 1)[0]} phase={report.when} seconds={report.duration:.3f}")
+
+
 def pytest_configure(config: pytest.Config) -> None:
     """Only the controller emits reports; workers forward their normal reports unchanged."""
     if config.getoption("markexpr") == "(integration) and not perf":
         config.pluginmanager.register(_SessionTiming(config), "heinzel-integration-session-timing")
-    if (
-        not os.environ.get("PYTEST_XDIST_WORKER")
-        and not hasattr(config, "workerinput")
-        and config.getoption("markexpr") == "e2e"
-    ):
-        config.pluginmanager.register(_Diagnostics(), "heinzel-e2e-immediate-diagnostics")
+    if not os.environ.get("PYTEST_XDIST_WORKER") and not hasattr(config, "workerinput"):
+        if config.getoption("markexpr") == "e2e":
+            config.pluginmanager.register(_Diagnostics(), "heinzel-e2e-immediate-diagnostics")
+        elif os.environ.get("CI"):
+            config.pluginmanager.register(_FailureNames(), "heinzel-immediate-failure-names")
 
 
 @pytest.hookimpl(specname="pytest_configure")
