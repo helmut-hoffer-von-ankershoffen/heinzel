@@ -168,6 +168,7 @@ def mac_select(monkeypatch, changed):
         "tests/conftest.py",
         "something/nobody/knows.bin",
         "src/heinzel/does_not_exist_yet.py",
+        "tests/unit/ci_focus_test.py",  # names subprocess, branches on no platform
     ],
 )
 def test_installer_updater_daemon_apps_build_lock_and_unknown_paths_are_mac_relevant(path):
@@ -233,3 +234,15 @@ def test_the_mac_suite_is_narrowed_only_on_the_literal_true():
     focused = steps["Selected unit and integration tests (focused pull request run)"]
     assert focused["if"].endswith("needs.changes.outputs.mac_affected == 'true' }}")
     assert focused["env"]["AFFECTED_TESTS"] == "${{ needs.changes.outputs.mac_tests }}"
+
+
+def test_a_changed_repository_guard_still_runs_on_the_mac(monkeypatch):
+    guard = "tests/unit/real_system_test.py"
+    monkeypatch.setattr(ci_focus, "mac_relevant", lambda _root, changed: changed)
+    assert guard in mac_select(monkeypatch, [guard])
+
+
+def test_mac_relevant_paths_that_select_no_test_run_the_full_mac_suite():
+    with pytest.raises(LookupError):
+        ci_focus.verify(ROOT, set(), ["src/heinzel/heads/_desktop_archive.py"], mac=True)
+    ci_focus.verify(ROOT, set(), ["web/src/App.tsx"], mac=False)  # Linux: an empty selection is judged elsewhere

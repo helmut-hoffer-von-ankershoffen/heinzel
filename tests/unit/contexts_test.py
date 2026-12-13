@@ -358,12 +358,14 @@ def test_pr_1148_selects_no_macos_job_and_no_upgrade_lane():
     assert not _apple(*PR_1148)
     for path in (
         "src/heinzel/services/session/_chat_services.py",
-        "src/heinzel/services/look/_themes.py",
         "src/heinzel/services/ai/_usage.py",
         "src/heinzel/services/core/_jobs.py",
     ):
         assert not _macos(path), path
         assert not _upgrade(path), path
+    # Its font containment check resolves paths (/var is /private/var on a Mac): the Mac job, not the upgrade lane.
+    assert _macos("src/heinzel/services/look/_themes.py")
+    assert not _upgrade("src/heinzel/services/look/_themes.py")
 
 
 def test_the_services_that_reach_an_upgrade_or_the_mac_still_select_their_jobs():
@@ -480,6 +482,28 @@ def test_clearly_platform_neutral_changes_skip_the_macos_specific_job(path):
         ("src/heinzel/modules/ai/x.py", "base = Path.home() / '.heinzel'\n", False),
         ("src/heinzel/modules/ai/x.py", "scratch = tempfile.gettempdir()\n", False),
         ("src/heinzel/modules/ai/x.py", "os.replace(new, old)\n", False),
+        ("src/heinzel/modules/ai/x.py", "fd = os.open(path, os.O_NOFOLLOW)\n", False),
+        ("src/heinzel/modules/ai/x.py", "os.fsync(fd)\n", False),
+        ("src/heinzel/modules/ai/x.py", "os.fchmod(fd, 0o600)\n", False),
+        ("src/heinzel/modules/ai/x.py", "os.lstat(path)\n", False),
+        ("src/heinzel/modules/ai/x.py", "os.scandir(root)\n", False),
+        ("src/heinzel/modules/ai/x.py", "os.unlink(path)\n", False),
+        ("src/heinzel/modules/ai/x.py", "os.getuid()\n", False),
+        ("src/heinzel/modules/ai/x.py", "os.environ['HOME']\n", False),
+        ("src/heinzel/modules/ai/x.py", "real = path.resolve()\n", False),
+        ("src/heinzel/modules/ai/x.py", "real = path.resolve(strict=True)\n", False),
+        ("src/heinzel/modules/ai/x.py", "log = kernel.resolve(UsageLog)\n", True),  # dependency lookup, not a path
+        ("src/heinzel/modules/ai/x.py", "os.path.realpath(path)\n", False),
+        ("src/heinzel/modules/ai/x.py", "path.is_symlink()\n", False),
+        ("src/heinzel/modules/ai/x.py", "name.casefold()\n", True),  # names, not paths: PR 1148 stays off the Mac
+        ("src/heinzel/modules/ai/x.py", "import unicodedata\n", False),
+        ("src/heinzel/modules/ai/x.py", "import tarfile\n", False),
+        ("src/heinzel/modules/ai/x.py", "import zipfile\n", False),
+        ("src/heinzel/modules/ai/x.py", "import shutil\n", False),
+        ("src/heinzel/modules/ai/x.py", "import selectors\n", False),
+        ("src/heinzel/modules/ai/x.py", "import multiprocessing\n", False),
+        ("src/heinzel/modules/ai/x.py", "import pty\n", False),
+        ("src/heinzel/modules/ai/x.py", "import termios\n", False),
         ("src/heinzel/modules/ai/x.py", "skill = 'os.path.join of names'\n", True),
     ],
 )
@@ -510,6 +534,24 @@ def test_head_kit_and_system_core_files_select_the_macos_job_by_what_they_name(t
         assert contexts.macos_needed(CONFIG, [path], tmp_path)[0] is selected, path
 
 
-def test_the_desktop_lifecycle_and_update_heads_stay_macos_paths_whatever_they_name():
-    for path in ("src/heinzel/heads/_desktop_lifecycle.py", "src/heinzel/heads/_desktop_update.py"):
-        assert contexts.matches(path, CONFIG["select"]["macos_paths"]), path
+def test_every_desktop_head_starts_the_macos_job_whatever_it_names(tmp_path):
+    """The desktop heads unpack, install and report the app: a path rule, not the content check, selects them."""
+    for name in ("_desktop_archive.py", "_desktop_log.py", "_desktop_report.py"):
+        path = f"src/heinzel/heads/{name}"
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text("def stamp(text):\n    return text\n", encoding="utf-8")
+        assert contexts.macos_needed(CONFIG, [path], tmp_path)[0], path
+
+
+def test_every_mac_relevant_path_starts_a_mac_job():
+    """What the Mac cells call Mac-relevant always starts a Mac job: the two lists cannot drift apart."""
+    tracked = subprocess.run(
+        ["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True, timeout=scaled(30)
+    ).stdout.split()
+    select = CONFIG["select"]
+    relevant = [p for p in tracked if contexts.matches(p, select["mac_python_paths"] + select["apple_paths"])]
+    assert len(relevant) > 100
+    silent = [
+        p for p in relevant if not contexts.macos_needed(CONFIG, [p])[0] and not contexts.apple_needed(CONFIG, [p])[0]
+    ]
+    assert not silent

@@ -114,7 +114,20 @@ def mac_relevant(root: Path, changed: list[str]) -> list[str]:
         if contexts.matches(path, paths)
         or any(name in names for name in contexts.owners(config, [path])[path])
         or not contexts.platform_neutral(config, path, root)
+        or names_platform(root, path, contexts.PLATFORM)
     ]
+
+
+def names_platform(root: Path, path: str, pattern: re.Pattern[str]) -> bool:
+    """Whether a changed test file names something platform-bound (subprocess, signals, sockets, temp paths ...).
+
+    `platform_neutral` judges a test only by a platform branch, which is right for the macOS-specific job; a test that
+    starts a process or opens a socket can still fail only on a Mac, so the Mac cells run it.
+    """
+    file = root / path
+    if not path.startswith("tests/") or not path.endswith(".py") or not file.is_file():
+        return False
+    return bool(pattern.search(file.read_text(encoding="utf-8", errors="replace")))
 
 
 def checked_changes(root: Path, base: str) -> list[str]:
@@ -128,6 +141,21 @@ def checked_changes(root: Path, base: str) -> list[str]:
         msg = "an empty, large, deleting or renaming change"
         raise LookupError(msg)
     return changed
+
+
+def verify(root: Path, tests: set[str], changed: list[str], *, mac: bool) -> None:
+    """Refuse a selection that cannot be run as it stands.
+
+    Raises:
+        LookupError: A selected test is absent, or Mac-relevant paths select no test (the full Mac suite then).
+    """
+    if mac and not tests:
+        msg = f"Mac-relevant paths select no test file: {changed[:3]}"
+        raise LookupError(msg)
+    missing = [t for t in tests if not (root / t).exists()]
+    if missing:
+        msg = f"selected tests are absent: {missing[:3]}"
+        raise LookupError(msg)
 
 
 def selection(root: Path, base: str, *, mac: bool = False) -> tuple[list[str], list[str], str]:
@@ -154,7 +182,7 @@ def selection(root: Path, base: str, *, mac: bool = False) -> tuple[list[str], l
         raise LookupError(msg)
     tests = {t for t in result["pytest"] if t != "ALL"} | extra_tests(graph.files, root, changed)
     if mac:  # the repository guards read the tree, which is the same on every platform; Linux runs them
-        tests -= set(GUARDS)
+        tests -= set(GUARDS) - set(changed)
     lanes = set(result["e2e_lanes"])
     # A test or helper is also imported by other tests: run every test file that reaches a changed file.
     for test in graph.dependents({p for p in changed if p in graph.files}):
@@ -164,10 +192,7 @@ def selection(root: Path, base: str, *, mac: bool = False) -> tuple[list[str], l
             tests.add(test)
         elif lane := repo.lane_of(test):
             lanes.add(lane)
-    missing = [t for t in tests if not (root / t).exists()]
-    if missing:
-        msg = f"selected tests are absent: {missing[:3]}"
-        raise LookupError(msg)
+    verify(root, tests, changed, mac=mac)
     return sorted(tests), [lane for lane in ALL_LANES if lane in lanes], f"{len(changed)} changed file(s)"
 
 

@@ -71,8 +71,9 @@ paths, for a deleted or renamed file, for 200 or more files and when the selecto
   the Apple and desktop apps, build, CI and lock files, and Python that names subprocess, signals, sockets, `os.kill`,
   home or temp paths (`mac_relevant` in `scripts/ci_focus.py`, `[select] mac_python` in `contexts.toml`). This holds
   even when Linux runs everything; the same doubts (CI, build, lock, unknown paths, a failed selector) run the full Mac
-  suite, and no Mac-relevant path runs none. head-kit and system-core files select the macOS-specific tests by what
-  they name, not by their context.
+  suite, and so do Mac-relevant paths that select no test; only a change without a Mac-relevant path runs none. Every
+  Mac-relevant path of `[select] mac_python_paths` also starts the macOS-specific tests; head-kit and system-core
+  files start them by what they name, not by their context.
 
 A test the selection misses fails on main, not on the pull request: fix the selection with that fix
 (`tests/unit/ci_focus_test.py`).
