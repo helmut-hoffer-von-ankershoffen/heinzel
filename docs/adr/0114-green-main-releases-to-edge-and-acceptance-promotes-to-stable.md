@@ -5,163 +5,210 @@ implementation: partial
 decision-makers: maintainer
 amends: 0013, 0079, 0110
 amends-0013: release pull requests can merge without a person
-amends-0079: reviewed workflow code can dispatch the upload
+amends-0079: workflow code dispatches the upload, and candidates upload a wheel only
 amends-0110: discovery stays stable, and edge is opt-in
-related: 0008, 0031, 0085, 0094, 0096
+related: 0008, 0031, 0085, 0094, 0096, 0172
 ---
 
-# 0114: Green main releases to edge, and acceptance promotes to stable
+# 0114: Green main releases a candidate for edge every hour, and a daily full suite promotes one to stable
 
 ## Context and Problem Statement
 
-A release of 0.9.9 took these manual steps: squash merge, release pull request, checks, tag run, `pypi.yml` dispatch,
-`compose.yml` dispatch, verification, public acceptance. That limits delivery to about 3.5 releases a day, while the
-maintainer wants every green merge released, about 35 a day. Publishing everything to the place `uvx heinzel@latest`
-reads is not possible: a PyPI file can never be replaced or reused, even after deletion
-([PyPI](https://discuss.python.org/t/delete-an-existing-project-on-pypi-and-then-create-one-with-the-same-name-but-got-error-the-filename-has-already-been-used/11628)),
-and a project holds [10 GB by default](https://docs.pypi.org/project-management/storage-limits). One release is 11 MB
-(2.5 MB wheel, 8.5 MB source distribution), and the project already uses 283 MB. Every merge on PyPI would fill it in
-about 25 days. How do we release every green merge, keep users on what was accepted, and keep the trust chain?
+Users follow one of two channels: `stable`, the default, or `edge`, whose automatic updates also take published
+release candidates. The maintainer wants about one release candidate (RC) an hour, tested only where its published
+bytes can differ from the commit that `main` already tested, and one fully tested stable release a day. A release
+candidate is a real release: tag `vX.Y.ZrcN`, a GitHub release marked pre-release and never Latest, version
+`X.Y.ZrcN` on PyPI, an iOS build on TestFlight, and the same signing and provenance as stable. Releases are
+dispatched; there is no scheduled release chain. How do we release candidates every hour, keep stable users on what
+passed the full suite, and stay inside PyPI's storage limit?
+
+What works on 2026-12-13 (`main` at `2bfae706`):
+
+- **Edge release** (`edge.yml`) runs after every green `main` and builds and verifies `0.9.88.dev899` in about 2.5
+  minutes. Publishing is skipped because `RELEASE_CHANNELS` is unset. The only edge release ever published is
+  `edge-v0.9.11.dev357` (dispatched on 2026-11-01), so the `edge.json` pointer still names it.
+- **`hz system update --channel edge`** reads that pointer. In an isolated profile, hz 0.9.86 stayed on 0.9.86 and
+  reported "newest release" although stable 0.9.87 was out, so today edge falls behind stable.
+- **Automatic updates follow `stable` only**. The scheduler, the refresh after the app quits and the web app's automatic
+  desktop update all refuse every other channel. The release cache hides only `.dev` versions from stable users, so
+  an `rc` version in the cache would be offered to them.
+- **The hosted release chain** (`release-chain.yml`) refuses every real run with "hosted release writes require the
+  protected freeze and queue integration". It runs only as a dry run: the real cut, the release pull request, its
+  merge during the freeze and the queue hand-off run in the local `sm release` driver. Release tag, Publish, PyPI and
+  Release tail run in GitHub Actions once the release commit is on `main`.
+- **Release tooling accepts only `vX.Y.Z`** (Publish, PyPI, `pypi_release.py`, `release_apps.py`, Release iOS).
+  PyPI uploads must hold both the wheel and the sdist. The app composer (`next_app.py`) refuses pre-release cores.
+- **TestFlight has never run**. The Release tail dispatches Release iOS only when `HEINZEL_IOS_TESTFLIGHT` is `true`;
+  it is unset, and the workflow has no runs.
+
+Measured cost (0.9.87): candidate CI on the release pull request took 33 minutes, Release tag with signing,
+notarization and the GitHub release took 7 minutes, and the Release tail took 17 minutes. The tail included PyPI in
+2 minutes and sharded acceptance in 2 to 7 minutes per shard. From the candidate to Latest took about 58 minutes. CI
+on every `main` push already runs the full Linux suite, and the macOS main lane runs the full macOS set. These runs
+took 7 to 21 minutes and 16 to 47 minutes. From 2026-12-06 to 12-13, `main` had 73 pushes in 69 distinct hours,
+and all 73 were green, an average of about 10 a day.
+
+PyPI (2026-12-13): `heinzel` uses 1.559 GB in 103 releases. 0.9.87 has a 5.66 MB wheel and a 17.82 MB sdist. All 13
+plugins together use 0.082 GB; their newest wheels are 0.01 to 0.20 MB. A project's default limit is
+[10 GB](https://docs.pypi.org/project-management/storage-limits). The `heinzel` project's own limit can be read only
+in the maintainer's PyPI settings. A file name can never be uploaded again, even after deletion.
+
+TestFlight ([overview](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview),
+[TestFlight](https://developer.apple.com/testflight/)): a build can be tested for 90 days; up to 100 internal and
+10,000 external testers; with external testers "a review is required only for the first build". No upload count or
+rate limit is published on those pages; it is unknown.
 
 ## Decision Drivers
 
-- No human step between a green `main` and an edge release, or between passing acceptance and stable.
-- No weaker trust: pinned actions, provenance, trusted publishing and protections stay as they are.
-- Irreversible publishing only from reviewed workflow code, and only of bytes that passed acceptance.
-- Every default install path stays versionless and on stable. Edge is reachable only by an explicit choice.
-- Automation can merge dark and be switched on later, without disturbing the current release path.
+- Edge never falls behind stable, and stable never installs a release candidate.
+- The bar does not drop. Each release candidate is a commit whose full suite already passed on `main`, and stable
+  runs the full suite again on Linux and macOS.
+- Releases use one trust chain: the same tag namespace, signing, notarization, provenance and trusted publishing.
+- Releases have no schedule. Something that happened starts each one: a green `main` or a maintainer's dispatch.
+- PyPI storage lasts. Every release candidate costs storage, and a file name can never be reused.
 
 ## Considered Options
 
-- **Edge as GitHub pre-releases, stable on PyPI after acceptance** (chosen)
-- **PEP 440 dev versions on PyPI for every merge**: uv does not select them without opt-in (checked with uv 0.13.5:
-  `uvx pkg@latest` takes 1.0.0 over 1.1.0.dev5, `--prerelease allow` takes the dev version), so it would be safe for
-  users. But about 385 MB a day fills the project in about 25 days, with filenames that can never be reused.
-- **Release candidates (`X.Y.ZrcN`) on PyPI before each stable**: costs a further 11 MB per attempt, and the accepted
-  bytes are not the bytes that ship, because the version inside the wheel differs.
-- **A release pull request for every merge**: keeps the changelog on `main` for every release, but doubles merges and
-  CI, and caps throughput at one release per CI run.
-- **Merge queue**: solves up-to-date tests, which strict mode being off already stopped paying for. Main CI gates a
-  release either way, so the queue adds a settings migration and no release safety.
+- **Release candidates through the stable pipeline, tagged on green `main` commits; stable cut from a candidate**
+  (chosen)
+- **Edge as `.dev` GitHub pre-releases with a pointer asset, nothing on PyPI** (this ADR before 2026-12-13): this is
+  not a real release. It skips PyPI and TestFlight, uses a separate trust path, and its pointer falls behind stable.
+- **A release pull request per candidate** (`chore(release): vX.Y.ZrcN` merged to `main`): this means 24 release
+  pull requests a day, an hourly freeze of `main` and full candidate CI on each one (33 minutes measured). It also
+  needs the hosted freeze and queue integration that is not built.
+- **The existing release chain on a schedule** (`AUTO_CUT`): the maintainer declined scheduled releases.
+- **RCs with sdist**: 23.5 MB per candidate instead of 5.7 MB. Nothing installs a candidate from its sdist.
 
 ## Decision Outcome
 
-Chosen option: **edge as GitHub pre-releases, stable on PyPI after acceptance**, because it is the only option that
-releases every merge, avoids filling PyPI, and ships exactly the bytes that were accepted.
+Chosen option: **release candidates through the stable pipeline, tagged on green `main` commits, with stable cut from
+one of them**, because it makes every candidate a real release on GitHub, PyPI and TestFlight without changing `main`,
+needs neither the release freeze nor the queue, and keeps the full suite as the bar for stable.
 
-**Gate.** `CI OK` on the exact `main` commit gates a release. Strict up-to-date stays off: a pull request's CI is early
-feedback, and a semantic conflict between two merges turns `main` red and blocks the release until it is fixed forward.
-The `update-branch` loop in `update-prs.yml` no longer has a purpose and goes. A failed `main` run is retried once,
-failed jobs only, by reviewed workflow code. No deadline or assertion changes.
+**Trigger, without a schedule.** The candidate workflow runs when CI completes on `main`. It continues only when all
+of these hold:
 
-**Edge, on every releasable merge.**
+- `main`'s tip is the commit that just went green.
+- CI and the macOS main lane both passed on that exact commit.
+- A shipping path changed since the newest candidate. The "releasable" rule stays as it was.
+- No candidate was tagged in the last 60 minutes.
+- No stable release is in flight: no release pull request is open, and no stable tag is without its tail verdict.
 
-- The workflow runs from the default branch's tip, and only when that tip is the commit that just went green. A commit
-  that `main` has already passed is released with the next one. A dispatch on `main` publishes one edge release, to
-  prove the channel before it is activated.
-- A merge is releasable unless every changed path is non-shipping: `docs/`, `tests/`, `.github/`, `.claude/`, Markdown
-  at the root, `mkdocs.yml`. Unknown paths count as releasable. GitHub Pages stays independent of both channels.
-- The version is `<next>.dev<N>`, where `<next>` comes from the existing conventional-commit calculation and `<N>` is
-  the number of commits on `main`, so it only grows. No commit goes to `main`: the version is stamped in the build
-  checkout, and the changelog goes in the release notes.
-- The tag is `edge-v<version>`, outside the `v*` namespace, so `pypi.yml`, the `pypi` environment and the stable
-  tooling cannot select it.
-- The GitHub release is a pre-release with `latest` off. It carries the wheel, source distribution, SBOM and build
-  provenance, built by the same steps as stable.
-- Nothing goes to PyPI. A rolling pointer asset names the newest edge release and its digest, so the opt-in path needs
-  no GitHub API quota. The pointer selects; the immutable release's digests verify.
+A commit held back by the hourly limit goes out with the next green `main`. There is no catch-up timer. A maintainer
+can dispatch the workflow on `main` at any time, within the same limits.
 
-**Stable, promoted only by acceptance.**
+**Version.** `X.Y.Z` is the next stable version, calculated from conventional commits as today. `N` counts the
+candidates of `X.Y.Z`. The tag `vX.Y.ZrcN` points at the green `main` commit itself, and the version is stamped only in
+the build checkout. Nothing is committed to `main`. Once a stable `X.Y.Z` is cut, the next candidate is
+`X.Y.(Z+1)rc1`. PEP 440 orders `X.Y.ZrcN < X.Y.Z < X.Y.(Z+1)rc1`, so the newest version on PyPI that includes
+pre-releases is never older than stable.
 
-1. An edge commit passes acceptance, and the promotion throttle and PyPI budget allow a promotion.
-2. Reviewed workflow code opens `chore(release): vX.Y.Z`, with the version bump and changelog, and merges it on green.
-   This keeps [0013](0013-pull-request-based-development-and-releases.md): `main` changes only through a pull request
-   with `CI OK`. A manual release through `prepare-release.yml` stays available and still waits for a maintainer.
-3. **Release tag** creates the tag, and **Publish** creates a GitHub release held as a pre-release with `latest` off.
-4. Acceptance runs against those exact final-version bytes, downloaded from the release, on hosted macOS and Linux.
-5. On a pass, the release becomes final and `pypi.yml` is dispatched on the tag. Its isolation, tag checks and manifest
-   stay as [0079](0079-core-pypi-trusted-publishing-is-isolated-from-builds.md) set them, apart from that automatic
-   dispatch. It also refuses a tag without a passing acceptance receipt for the same commit and digests.
-6. The composer picks up the new core as today and makes `app-vX.Y.Z` the latest app.
-7. The literal public commands run as a final check. They cannot gate an upload that has already happened.
+**Focused tests per candidate.** A candidate runs only what its published bytes add to `main`'s full run:
 
-**What is irreversible, and how we avoid it.** PyPI files and filenames are permanent, and yanking needs a maintainer
-login. So PyPI receives only final versions that have passed acceptance, at most one per six hours by default, and
-promotion stops when the project exceeds 80% of its limit. At four a day, 10 GB lasts about 220 days. Trimming the
-source distribution and asking PyPI for a larger limit are the follow-ups. Git tags and GitHub releases can be removed,
-and an edge release can be left behind, so a bad edge costs nothing to skip.
+- Build, sign, notarize and attest it with the Publish steps used for stable.
+- Upload the wheel only to PyPI.
+- Run published-build acceptance with the `public` (install) and `update` shards on macOS and Linux.
+- Upload the iOS build to TestFlight as marketing version `X.Y.Z` with a new build number. App Store versions take only
+  numbers.
 
-**Rollback.** Before upload, rollback is not promoting. After upload, the fix is publishing the next version. A failed
-post-publish check stops further promotion and opens an issue. Re-designating the previous app as latest is possible,
-because the launcher selects the app and not the other way round, but it is left out until needed.
+Expected time from green `main` to a judged candidate, from the 0.9.87 measurements: about 1 minute to plan, 7 for
+Publish, 2 for PyPI and 7 for focused acceptance, plus about 2 for queueing. That is **about 20 minutes**. TestFlight
+is not measured because it has never run. Its upload runs after the verdict, outside this time, and is bounded by
+the workflow's 120-minute ceiling. The GitHub release stays a pre-release and is never Latest. The composer makes no
+`app-v` release for a candidate.
 
-**Default is stable.** `uvx heinzel@latest`, the curl installer, the app's update prompt and `hz system update` take no
-channel and resolve to stable. App discovery follows the `releases/latest` redirect, which never returns a pre-release,
-and also refuses any pre-release version it is handed. The acceptance harness and unit tests prove the default never
-selects edge.
+**Stable once a day.** Stable is still dispatched with `sm release`. It cuts the release pull request from the commit of
+the newest candidate whose focused acceptance passed, then runs everything as today:
 
-**Switching channels, at any time, in both directions.**
+- full candidate CI on Linux and macOS;
+- the tag, Publish, wheel and sdist on PyPI;
+- composition;
+- full sharded acceptance;
+- Latest;
+- TestFlight.
 
-- The setting `update_channel` takes `stable`, `edge` or `main`. The old value `release` still works and means
-  `stable`. The choice lives in configuration, which survives updates and reinstalls.
-- `hz system channel` shows the current channel and what a switch would do, and changes nothing without `--yes`.
-  Settings shows the same statement before the change is applied.
-- Stable to edge installs the newest edge release on the next update.
-- Edge to stable never downgrades. The installed edge stays until stable is at least as new, then the next update moves
-  to stable. Because the version is `<next>.dev<N>` and `<next>` only grows, the first stable at or above an installed
-  edge contains all of its commits, so its state schemas are never older than what the edge wrote.
-- To keep that guarantee, a state schema that reached `main` is never reverted; it is fixed forward. A reader that
-  meets a newer schema keeps refusing it, as [`hz` contracts](0049-heinzelmaennchen-are-durable-agents-one-session-each-owned-by-hz.md)
-  do today. No downgrade is offered: a downgrade would need reverse migrations nobody could test for every pair.
+This takes about 58 minutes, measured on 0.9.87. The full suite judges the final bytes. These differ from the
+candidate's bytes only in the version and changelog. No `AUTO_CUT`, and no schedule.
 
-**Composition.** The composer also composes edge from the core's pointer, on its existing schedule, so merges batch
-naturally. `app-v<dev version>` releases are pre-releases with `latest` off. Only `app-vX.Y.Z` can be latest.
+**Channels.**
 
-**Plugins follow on merge.** app-v0.9.9 failed to compose because a documentation pull request raised a plugin's
-version and no release of that version ever existed, which showed only at release time. So plugin CI refuses a version
-bump in a pull request that changes nothing the plugin ships. After a green `main`, reviewed workflow code in the
-plugins repository releases every plugin whose version has no tag yet, through its existing **Release one plugin**
-workflow. The same `RELEASE_CHANNELS` activation applies, because that workflow can upload to PyPI.
+- `stable`: `uvx heinzel@latest`, the curl installer, `hz system update` and every check without a channel resolve
+  only final versions. uv ignores pre-releases unless they are requested. The release cache hides every pre-release
+  (`is_prerelease`) from stable, not only `.dev`. A plugin release whose core floor has no final release yet is
+  refused in plugin CI, because a resolver would otherwise pull a candidate into a stable install.
+- `edge`: the newest version on PyPI, including pre-releases. That is the newest candidate, or stable when stable is
+  newer. Automatic updates on edge install it like stable updates do. The wheel's sha256 comes from PyPI.
+- Switching: edge to stable never downgrades. An installed candidate stays until stable is at least as new. Because a
+  stable `X.Y.Z` is cut from its newest candidate, and later commits become `X.Y.(Z+1)rcN`, the first stable at or
+  above an installed candidate contains all of its commits. The state schema rule, "fix forward, never revert", stays.
+- `main` (newest commit) is unchanged by this decision.
 
-**Acceptance** moves to this public repository as a workflow on hosted macOS and Linux runners, with no private
-material and no credentials. Cases needing a private plugin or a real daemon stay UNPROVABLE, and promotion accepts
-that result only for those named cases.
+**PyPI budget.** A candidate costs 5.7 MB, and a stable release 23.5 MB. About 10 releasable green hours a day, as
+measured, plus one stable release use about 80 MB a day. That leaves about 105 days of the 8.4 GB still free under a
+10 GB limit. The ceiling of 24 candidates a day, about 160 MB a day, leaves about 53 days. Candidates stop, and stable
+continues, once the project passes 80% of its limit. Ways to extend the runway, in order:
 
-**Source review** becomes one command with risk tiers: full for the installer, authentication, approvals and release;
-none or light for `docs/` and `tests/`. The trusted guard stays on a protected ref and verifies the live pull request
-head and base at run time. It never executes target code.
+1. Ask PyPI for a larger limit.
+2. Make the wheel and sdist smaller; the wheel has grown from 2.5 MB to 5.7 MB since 0.9.9.
+3. Delete old candidates on PyPI. This frees space, but the file names can never be reused, and it needs the
+   maintainer's PyPI sign-in.
 
-**Feature flags.** Big work merges dark behind a named flag, off by default: a registry in code, the setting
-`features`, and `HZ_FEATURES`. Unknown names are reported and ignored. Existing `disabled_modules` stays for whole
-modules. A flag does not hide state schema changes; those follow the rule above.
+**Unchanged from before:** `CI OK` on the exact `main` commit gates every release; a failed `main` run is retried
+once, failed jobs only. Plugins release on merge through **Release one plugin**. Feature flags, the trust guarantees
+of [0079](0079-core-pypi-trusted-publishing-is-isolated-from-builds.md) apart from the candidate upload, and default
+discovery from [0110](0110-one-versionless-launcher-installs-and-opens-the-standard-app.md) stay. The repository variable
+`RELEASE_CHANNELS` stays the switch. When unset, the candidate workflow builds and verifies but publishes nothing.
+`edge` turns on candidates. Only a maintainer sets it.
 
-**Activation.** The variable `RELEASE_CHANNELS` is unset by default, which runs nothing that publishes. `edge` turns on
-edge releases, and `stable` also turns on promotion. Only a maintainer sets it. Until then the manual path keeps
-working unchanged.
+**Build steps, one pull request each:**
+
+1. **Updater (first).** Edge is the newest version on PyPI including pre-releases. Stable hides every pre-release.
+   `channel_summary` and the update result name the version. No publishing is involved.
+2. **Automatic updates follow edge.** This covers the scheduler, the refresh after the app quits and the web app's
+   automatic desktop update.
+3. **Release tooling accepts `vX.Y.ZrcN`.** Version and tag patterns change in Publish, PyPI, `pypi_release.py`
+   (wheel-only for a candidate; the tag's commit is a green `main` commit, not a `chore(release)` commit),
+   `release_apps.py` and the iOS release. The GitHub release is a pre-release and never Latest.
+4. **Focused acceptance**: `acceptance.yml` takes a shard selection, and a candidate runs `public` and `update`.
+5. **The candidate workflow** replaces `edge.yml`. It covers the trigger, the version rule, the tag, Publish, PyPI,
+   focused acceptance and the TestFlight dispatch. It runs dark until `RELEASE_CHANNELS=edge`.
+6. **Stable from a candidate**: `sm release` cuts at the newest accepted candidate's commit, and the next candidate
+   moves to the next version. Plugin CI refuses a core floor that has no final release.
+7. **PyPI budget guard** at 80%, then retire the `edge.json` pointer and the `edge-v` tags.
 
 ### Consequences
 
-- Good: no human step on the way to edge or stable, with roughly 35 edge releases a day and stable bounded by budget.
-- Good: the accepted bytes are the shipped bytes, and PyPI holds only those.
-- Good: users are on stable unless they choose otherwise, and can leave edge safely.
-- Bad: someone leaving edge can wait for stable to catch up, up to the promotion cadence.
-- Bad: `CHANGELOG.md` on `main` changes only at stable; edge changes are in the release notes.
-- Bad: a window exists between a release becoming final and its PyPI upload. A failed upload leaves GitHub ahead of
-  PyPI, which is detected and retried by the same reviewed workflow, not by hand.
-- Bad: `main` was red in 33 of 67 runs in the last fortnight. Until that improves, edge will skip commits. It releases
-  only green commits and does not lower the bar.
-- Bad: hosted acceptance covers a fresh machine, not a real MacBook or a live daemon handover. The human's validation
-  from a user's seat stays separate.
+- Good: edge users get a signed, notarized, attested release about every hour that main changes, on the same paths as
+  stable (PyPI, GitHub, TestFlight).
+- Good: neither `main` nor its freeze changes for a candidate, so this needs no hosted freeze or queue integration.
+- Good: edge is never behind stable, by version order and not by a pointer.
+- Bad: the stable bytes are rebuilt with the final version. They are not the candidate's bytes. The full suite and
+  acceptance of the final bytes cover that.
+- Bad: candidates use PyPI storage that can never be reused for the same names. The runway is weeks to months unless
+  the limit grows.
+- Bad: a commit held back by the hourly limit waits for the next green `main`. In a quiet hour, that can be the next
+  day.
+- Bad: the candidate path cannot be tested without publishing. The first real candidate must be a deliberate
+  dispatch.
 
 ### Confirmation
 
-`tests/unit/ci_test.py` and `tests/unit/release_channel_test.py` pin the workflow triggers, gates and tag namespaces,
-and the releasable and version rules. `tests/unit/pypi_release_test.py` keeps the upload refusals. Update and install
-tests prove that the default never selects edge, that switching works both ways, and that edge never downgrades. The
-acceptance workflow's result file is the receipt that promotion and `pypi.yml` check.
+`tests/unit/release_channel_test.py` and `tests/unit/ci_test.py` pin the candidate trigger, the version and tag rules
+and the activation variable. `tests/unit/pypi_release_test.py` pins the wheel-only candidate and the final-only sdist.
+Update tests prove that stable never selects a pre-release, that edge never falls behind stable, and that leaving edge
+never downgrades.
 
 ## More Information
 
 Sources: [PyPI storage limits](https://docs.pypi.org/project-management/storage-limits),
 [uv pre-release handling](https://docs.astral.sh/uv/concepts/resolution/#pre-releases),
-[PyPI trusted publishers](https://docs.pypi.org/trusted-publishers/security-model/).
+[PyPI trusted publishers](https://docs.pypi.org/trusted-publishers/security-model/),
+[TestFlight overview](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview).
+
+Open: the `heinzel` project's actual PyPI limit; whether candidates go to external TestFlight testers (Beta App Review
+for the first build of each version) or internal ones only; TestFlight's upload limits and processing time.
+
+Amended 2026-12-13: the maintainer chose two channels. Edge is the newest release candidate, published as a real
+release on GitHub, PyPI (wheel only) and TestFlight, about hourly with focused tests. Stable is one of those candidates,
+promoted once a day after the full suite on Linux and macOS. This replaces the `.dev` GitHub-only edge releases, their
+pointer and automatic stable promotion.
