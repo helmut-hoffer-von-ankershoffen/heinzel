@@ -315,3 +315,17 @@ def test_inspection_over_ssh_reads_only_this_users_exact_gui_job(tmp_path, answe
         with pytest.raises(HeinzelError, match="cannot be verified; nothing was changed"):
             service.owned_manager_inspection(exact)
         assert ran == []
+
+
+def test_a_published_daemon_class_without_inspection_keeps_the_desktop_only_read(tmp_path):
+    """During `hz system update` the new manager port may wrap a DaemonService class from the old tree in memory."""
+    from types import SimpleNamespace
+
+    from heinzel.modules.system.daemon._maintenance import SystemHostServiceManager
+
+    calls = []
+    port = SystemHostServiceManager.__new__(SystemHostServiceManager)
+    port.service = SimpleNamespace(owned_manager_command=lambda command: calls.append(command) or "desktop-only")
+    command = ["/bin/launchctl", "print", f"gui/{os.getuid()}/{LABEL}"]
+    assert port.inspect(command) == "desktop-only"
+    assert calls == [command]

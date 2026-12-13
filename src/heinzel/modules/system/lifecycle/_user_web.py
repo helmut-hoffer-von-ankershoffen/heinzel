@@ -7,6 +7,8 @@ __lazy_modules__ = [
     "heinzel.modules.system.lifecycle._recovery_launcher",
 ]
 
+import subprocess
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -39,14 +41,13 @@ def user_web_service(cls: "type[WebService]", kernel: Kernel) -> "WebService":
     manager = boot(builtin_only=True, cwd=Path.home(), maintenance=True).resolve_builtin_service(
         HostServiceManager, "system.daemon"
     )
-    return cls(
+    service = cls(
         settings.state_dir,
         Path.home(),
         binary / "hz",
         prefix=installation.prefix.resolve(strict=True),
         uv=uv,
         runner=lambda command: manager.command(list(command)),
-        inspector=lambda command: manager.inspect(list(command)),
         which=lambda name: launchd.PATH if name == launchd.MANAGER else systemd.PATH,
         profile=user_profile(config, settings, Path.home(), installation.prefix.resolve(strict=True), binary / "hz"),
         unsupported=installation_overrides(config),
@@ -54,3 +55,13 @@ def user_web_service(cls: "type[WebService]", kernel: Kernel) -> "WebService":
         recovery=interpreter(installation.prefix),
         verify=InstallationVerifier(installation, binary / "hz", uv),
     )
+    # Set after construction, never as a keyword: during `hz system update` the published WebService class still in
+    # memory gets this function from the new file, and an unknown keyword would break the update. An old manager
+    # class in memory has no `inspect`; it then keeps the desktop-only read.
+    inspect: Callable[[list[str]], subprocess.CompletedProcess[str]] = getattr(manager, "inspect", manager.command)
+
+    def inspector(command: Sequence[str]) -> subprocess.CompletedProcess[str]:
+        return inspect(list(command))
+
+    service.inspector = inspector
+    return service
