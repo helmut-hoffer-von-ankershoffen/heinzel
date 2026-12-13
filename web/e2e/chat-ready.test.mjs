@@ -44,6 +44,6 @@ test("a press that a re-render undid is repeated until the box stays checked (ls
 });
 
 test("a box that never stays checked fails with the last reason (lswla)", async () => {
-  const f = fakeBox(1000);
+  const f = fakeBox(Number.POSITIVE_INFINITY);
   await assert.rejects(checkUntilKept(f.box, f.unlocks, { timeout: 50 }), /did not stay checked: locator.check/);
 });
