@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  checkUntilKept,
   createHeinzelWith,
   openAppWithSetupClosed,
   openChatJourney,
@@ -401,8 +402,9 @@ try {
   await page.reload();
   await revealChat(page);
   await page.getByText(/may still be running/).waitFor();
-  await page.getByRole("checkbox", { name: /will not retry it or undo/ }).check();
-  await page.getByRole("button", { name: "Set aside this turn" }).click();
+  const setAside = page.getByRole("button", { name: "Set aside this turn" });
+  await checkUntilKept(page.getByRole("checkbox", { name: /will not retry it or undo/ }), setAside);
+  await setAside.click();
   await page.getByText(/This turn was set aside/).waitFor();
   const ready = Promise.withResolvers();
   const release = Promise.withResolvers();
