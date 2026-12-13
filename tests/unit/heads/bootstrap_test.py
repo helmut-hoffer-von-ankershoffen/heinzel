@@ -259,7 +259,7 @@ def test_current_continuity_governs_updated_versions_and_removed_membership_with
 
     monkeypatch.setattr(bootstrap.subprocess, "run", run)
     asked = []
-    monkeypatch.setattr(bootstrap, "_orphaned_change", lambda _inst, state: asked.append(state) or orphaned)
+    monkeypatch.setattr(bootstrap, "_orphaned_change", lambda _inst, found: asked.append(found.state_dir) or orphaned)
     if matching:
         assert bootstrap.installed_app() == directory / "hz"
     elif orphaned:  # only a change whose process provably ended left it: the standard install is its recovery
@@ -335,6 +335,7 @@ def test_a_stale_global_app_receipt_cannot_promote_an_unmarked_sdk(tmp_path, mon
         "run",
         lambda *_args, **_kwargs: pytest.fail("SDK inspection must not start installed code"),
     )
+    monkeypatch.setattr(bootstrap, "_orphaned_change", lambda *_args: False)  # no interrupted change pending
     with pytest.raises(HeinzelError, match="older composition will not be reapplied"):
         bootstrap.installed_app()
 

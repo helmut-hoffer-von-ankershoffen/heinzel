@@ -428,6 +428,16 @@ class QuiescenceChecks:
     def _orphan_evidence(self) -> Evidence:
         return Evidence(*self._host_boot_evidence())
 
+    def orphaned_mutation(self) -> Orphan | None:
+        """`_orphaned_mutation` for the bare installer, which reinstalls over it instead of asking for an uninstall.
+
+        Only evidence is read; the install that follows checks it again under the lifecycle and tick locks.
+        """
+        try:
+            return self._orphaned_mutation()
+        except (OSError, HeinzelError):
+            return None
+
     def _orphaned_mutation(self) -> Orphan | None:
         """The pending marker a standard reinstall may retire (`find_orphan`); None when there is none."""
         installation = self._quiescence_installation

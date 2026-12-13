@@ -131,6 +131,8 @@ class DaemonInstallationLifecycle:
     recover_quiescent: Callable[[Path], None]
     mutation: Callable[[Callable[[], bool], Callable[[], str]], AbstractContextManager[DaemonMutationScope]]
     busy: Callable[[], bool]
+    orphaned: Callable[[], bool] = lambda: False
+    """Whether a pending change's owner provably ended beside no rollback copy: the standard install retires it."""
 
 
 # The kernel path stays the home of every class and function (pickles, resident processes).

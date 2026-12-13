@@ -15,6 +15,7 @@ from heinzel import HeinzelError
 from heinzel.heads import bootstrap, install
 from heinzel.heads._tool_install import ToolTarget
 from heinzel.modules.system.daemon import _abandoned_mutation as abandoned
+from heinzel.modules.system.daemon import _service as daemon_service
 from tests.fixtures.daemon_manager import record_tool
 
 pytestmark = pytest.mark.unit
@@ -39,30 +40,29 @@ def tool(tmp_path):
     return record_tool(tmp_path / "tool-store/heinzel", binary)
 
 
-def test_a_marker_from_an_earlier_boot_is_an_orphaned_change(tmp_path, tool, monkeypatch):
-    state = tmp_path / "state"
-    _marker(state)
-    monkeypatch.setattr(abandoned, "host_boot", lambda: (BOOT_AFTER, None))
-    assert bootstrap._orphaned_change(tool, state)
+@pytest.fixture
+def after_reboot(monkeypatch):
+    monkeypatch.setattr(daemon_service, "host_boot", lambda *_args: (BOOT_AFTER, None))
 
 
-def test_a_marker_of_this_boot_whose_owner_may_run_is_not(tmp_path, tool, monkeypatch):
-    state = tmp_path / "state"
-    _marker(state, boot=BOOT_AFTER, pid=os.getpid())  # this boot, and its process runs
-    monkeypatch.setattr(abandoned, "host_boot", lambda: (BOOT_AFTER, None))
-    assert not bootstrap._orphaned_change(tool, state)
+def test_a_marker_from_an_earlier_boot_is_an_orphaned_change(settings, tool, after_reboot):
+    _marker(settings.state_dir)
+    assert bootstrap._orphaned_change(tool, settings)
 
 
-def test_a_rollback_copy_beside_the_marker_keeps_the_refusal(tmp_path, tool, monkeypatch):
-    state = tmp_path / "state"
-    _marker(state)
-    (state / "auto-update/before-update").mkdir(parents=True)
-    monkeypatch.setattr(abandoned, "host_boot", lambda: (BOOT_AFTER, None))
-    assert not bootstrap._orphaned_change(tool, state)
+def test_a_marker_of_this_boot_whose_owner_may_run_is_not(settings, tool, after_reboot):
+    _marker(settings.state_dir, boot=BOOT_AFTER, pid=os.getpid())  # this boot, and its process runs
+    assert not bootstrap._orphaned_change(tool, settings)
 
 
-def test_no_marker_is_no_orphaned_change(tmp_path, tool):
-    assert not bootstrap._orphaned_change(tool, tmp_path / "state")
+def test_a_rollback_copy_beside_the_marker_keeps_the_refusal(settings, tool, after_reboot):
+    _marker(settings.state_dir)
+    (settings.state_dir / "auto-update/before-update").mkdir(parents=True)
+    assert not bootstrap._orphaned_change(tool, settings)
+
+
+def test_no_marker_is_no_orphaned_change(settings, tool):
+    assert not bootstrap._orphaned_change(tool, settings)
 
 
 @pytest.fixture

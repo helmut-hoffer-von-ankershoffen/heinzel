@@ -16,7 +16,7 @@ from heinzel import Config, HeinzelError, Progress, Prompter, Settings, __versio
 from heinzel.heads import _start_messages as words
 from heinzel.heads import install
 from heinzel.heads._tool_install import inspection_guidance, resolve_target
-from heinzel.kernel import FILENAME, Installation
+from heinzel.kernel import FILENAME, DaemonInstallationLifecycle, Installation, boot
 from heinzel.kernel._desktop_isolation import desktop_isolated
 from heinzel.kernel._logging import get_logger, log_event
 
@@ -224,7 +224,7 @@ def installed_app() -> Path | None:
         complete = profile.format == install.PROFILE_FORMAT and executable.is_file()
         complete = complete and (directory / "bin/python").is_file()
         matching = complete and installation.startup_state_matches()
-        orphaned = complete and not matching and _orphaned_change(installation, settings.state_dir)
+        orphaned = complete and not matching and _orphaned_change(installation, settings)
     except (OSError, ValueError, HeinzelError) as exc:
         raise HeinzelError(inspection_guidance(target, uv, reason)) from exc
     if orphaned:
@@ -248,18 +248,15 @@ class OrphanedChangeError(HeinzelError):
         )
 
 
-def _orphaned_change(installation: Installation, state: Path) -> bool:
-    """Whether a pending change's owner provably ended and nothing but its marker holds the app (`find_orphan`).
+def _orphaned_change(installation: Installation, settings: Settings) -> bool:
+    """Whether a pending change's owner provably ended and nothing but its marker holds the app.
 
-    Only the evidence is read here; the standard install checks it again under its locks before it changes anything.
+    The daemon decides (`DaemonInstallationLifecycle.orphaned`); only evidence is read here, and the standard install
+    checks it again under its locks before it changes anything.
     """
-    from heinzel.modules.system.daemon._abandoned_mutation import (  # noqa: PLC0415 - only for an unverified app
-        Evidence,
-        find_orphan,
-        host_boot,
-    )
-
-    return find_orphan(state.expanduser(), installation, lambda: Evidence(*host_boot())) is not None
+    kernel = boot(settings.model_copy(update={"plugins_enabled": False}))
+    kernel.bind(Installation, installation)
+    return kernel.provides(DaemonInstallationLifecycle) and kernel.resolve(DaemonInstallationLifecycle).orphaned()
 
 
 def _newer_profile(executable: Path) -> install.AppProfile | None:
