@@ -15,9 +15,11 @@ import base64
 import binascii
 import json
 import urllib.parse
+from collections.abc import Callable
 from typing import Any, cast
 
-from heinzel.modules.system.plugin._sources import JsonGetter
+type JsonGetter = Callable[[str], Any]
+"""Reads the GitHub API by path (`repos/o/r/...`); `plugin._sources.github_getter`, which this context can't import."""
 
 OWNER = "helmut-hoffer-von-ankershoffen"
 REPOSITORY = "heinzel-plugins"

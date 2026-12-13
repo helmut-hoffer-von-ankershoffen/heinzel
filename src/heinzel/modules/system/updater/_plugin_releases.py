@@ -33,8 +33,9 @@ from heinzel.kernel import CorePin, Installation, Kernel, PluginNews, PluginRele
 from heinzel.modules.system._pypi import PYPI
 from heinzel.modules.system._pypi import fetch as _fetch
 from heinzel.modules.system.plugin._sources import JsonGetter, PluginSource, github_getter, github_project_at
-from heinzel.modules.system.updater import _plugin_attestation
 from heinzel.modules.system.updater._announced import plugin_requires
+from heinzel.modules.system.updater._plugin_attestation import BASE as PLUGINS_REPOSITORY
+from heinzel.modules.system.updater._plugin_attestation import attested as _attested
 
 MAX_TAGS = 1000
 """At most this many release tags of one plugin are read; a repository with more is read only that far."""
@@ -506,11 +507,11 @@ class PyPIPluginReleases(PluginReleases):
         """
         try:
             files = self._index_digests(name, version, timeout)
-            released = self._release_digests(_plugin_attestation.BASE, name, version)
+            released = self._release_digests(PLUGINS_REPOSITORY, name, version)
         except (OSError, ValueError, LookupError):
             return False
         github = self._get()
-        return bool(files) and files <= released and all(_plugin_attestation.attested(github, d) for d in files)
+        return bool(files) and files <= released and all(_attested(github, d) for d in files)
 
     def release_requires(self, name: str, release: PluginRelease, timeout: float) -> list[str] | None:
         """What a new release needs, from its metadata (PyPI, or its tag's commit); None when it says another version.

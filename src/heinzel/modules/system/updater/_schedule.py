@@ -40,7 +40,6 @@ from heinzel.kernel import (
     DaemonAttestation,
     Installation,
     OperationLet,
-    PluginNews,
     PluginReleases,
     ReleaseCache,
     ReleaseSource,
@@ -55,8 +54,6 @@ from heinzel.modules.system.updater._schedule_plan import (
     ACCEPTANCE_EVENT,
     CHECK_EVERY,
     COUNTDOWN,
-    EDGE_CHECK_EVERY,
-    EDGE_JITTER,
     FILENAME,
     FIRST_CHECK,
     JITTER,
@@ -76,6 +73,7 @@ from heinzel.modules.system.updater._schedule_plan import (
     PluginHold,
     UpdateFailure,
     check_answer,
+    check_every,
     done,
     failed,
     failure_message,
@@ -94,7 +92,6 @@ from heinzel.modules.system.updater._schedule_policy import (
     PINNED,
     SOURCE_CHECKOUT,
     TEST_OVERRIDE,
-    AgeGate,
     development_reason,
     error_reason,
     update_summary,
@@ -253,10 +250,7 @@ class Schedule(SchedulePluginNews, ScheduleBusy):
         return self._installation_reason(edge=settings.update_channel == "edge")
 
     def _installation_reason(self, *, edge: bool = False) -> str | None:
-        """Why this installation can't update itself; None when it can.
-
-        On edge, hz installed from edge's release wheel updates its plugins too: hz itself stays (`_check_core`).
-        """
+        """Why this installation can't update itself; None when it can; on edge's wheel too (only plugins move)."""
         if self._restart is None:
             return "This server can't restart itself, so it can't update itself."
         if edge and (pin := self._kernel.resolve(Installation).core_pin()) is not None and pin.is_edge:
@@ -322,11 +316,7 @@ class Schedule(SchedulePluginNews, ScheduleBusy):
             self._next_check = now
         checking = now >= self._next_check
         if checking:
-            every, jitter = (
-                (EDGE_CHECK_EVERY, EDGE_JITTER)
-                if self._read_settings().update_channel == "edge"
-                else (CHECK_EVERY, JITTER)
-            )
+            every, jitter = check_every(self._read_settings().update_channel)
             self._next_check = now + every + self._between(timedelta(0), jitter)
             checking = self.check(now)  # False once this process restarts into an hz installed under it
         waiting = self.waiting_for()
@@ -400,8 +390,6 @@ class Schedule(SchedulePluginNews, ScheduleBusy):
         `auto_update_plugin_min_age_hours` (plugins), and never as a pre-release, a draft or a yanked one. For hz from
         a release tag, the commit its tag names now is recorded, so a tag moved later is refused at apply time and
         once installed. hz and the plugins are asked apart: GitHub or PyPI failing for one keeps the other's news.
-        On edge, hz isn't asked, and a first-party plugin release with a verified attestation is old enough at once
-        (ADR 0137, amended 13 Dec).
 
         Returns:
             False, asking nothing, when another update installed a different hz under this process: it restarts into
@@ -502,13 +490,6 @@ class Schedule(SchedulePluginNews, ScheduleBusy):
             return "accepted", None  # from PyPI: its release there is what counts, GitHub isn't asked again
         facts = source.release_facts(version, TIMEOUT)
         return ("pre-release", None) if facts.prerelease else ("accepted", facts.commit)
-
-    def _check_plugins(self, settings: Settings, now: datetime) -> PluginNews:
-        """Newer plugin releases old enough to install that can move with what they need, dependencies first."""
-        if not self._kernel.provides(PluginReleases):
-            return PluginNews({})
-        gate = AgeGate(settings.auto_update_plugin_min_age_hours, now, edge=settings.update_channel == "edge")
-        return self._kernel.resolve(PluginReleases).announceable(TIMEOUT, gate)
 
     def _from_tag(self) -> bool:
         """Whether hz is installed from a release tag (else from PyPI)."""
