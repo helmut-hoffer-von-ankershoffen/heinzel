@@ -1,7 +1,11 @@
 // Reject off-origin requests and redirects. A context being deliberately closed
-// can dispose a still-pending local fetch, or the fetched response before it is
-// fulfilled; no other fetch or fulfil failure is ignored.
-const DISPOSED = ["route.fetch: Request context disposed.", "route.fulfill: Fetch response has been disposed"];
+// can dispose a still-pending local fetch (Playwright words that two ways), or the
+// fetched response before it is fulfilled; no other fetch or fulfil failure is ignored.
+const DISPOSED = [
+  "route.fetch: Request context disposed.",
+  "route.fetch: Target page, context or browser has been closed",
+  "route.fulfill: Fetch response has been disposed",
+];
 
 export async function guardGalleryRequest(route, origin, unexpected, isClosing) {
   const address = new URL(route.request().url());

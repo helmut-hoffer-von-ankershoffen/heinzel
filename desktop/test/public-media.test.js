@@ -13,7 +13,10 @@ test("only bounded canonical immutable rasters and exact soundscape links may re
   for (const url of [screenshot, screenshot.replace(".png", ".jpg"), screenshot.replace(".png", ".webp"),
     screenshot.replace("docs/ui.png", `${"d".repeat(200)}/${"f".repeat(200)}.png`), sound])
     assert.equal(publicMediaUrl(url), url);
-  assert.equal(publicMediaUrl(artist), artist);
+  for (const page of [artist, "https://latent-heinzels.com/", "https://hard-felt.com/"])
+    assert.equal(publicMediaUrl(page), page);
+  for (const url of ["https://www.latent-heinzels.com/", "https://www.hard-felt.com/", "https://latent-heinzels.com.evil.example/",
+    "https://hard-felt.com/other", "http://hard-felt.com/", "https://evil.hard-felt.com/"]) assert.equal(publicMediaUrl(url), null);
   for (const url of ["https://latentheinzels.heinzel.team/", artist + "other", artist + "?other", null, {}, "x".repeat(1025), "file:///tmp/a.png", "javascript:alert(1)",
     "http://127.0.0.1/image.png", sound.replace("https:", "http:"), sound.replace("www.youtube.com", "www.youtube.com.evil.example"),
     sound + "&token=secret", sound + "#token=secret", sound.replace("www.youtube.com", "user:secret@www.youtube.com"),
