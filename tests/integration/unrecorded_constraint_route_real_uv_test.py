@@ -28,6 +28,7 @@ from heinzel.heads import _tool_install as tool
 from heinzel.heads import install
 from heinzel.kernel import Installation, Kernel, ProcessOutcome, installation_mutation_pending
 from heinzel.modules.system.daemon import _installation_lifecycle
+from heinzel.modules.system.daemon._abandoned_mutation import host_boot
 from heinzel.modules.system.daemon._models import DaemonSettings
 from heinzel.modules.system.daemon._service import DaemonService
 from heinzel.testing import scaled
@@ -111,6 +112,7 @@ def case(tmp_path, monkeypatch, original_python):  # noqa: F811 - the imported f
                     settings,
                     DaemonSettings(unit_dir=tmp_path / "units"),
                     platform="darwin",
+                    host_boot_evidence=host_boot,  # the machine running the test, also off a Mac
                     quiescence_probe=probe,
                     continuity_fingerprint=self.selected.startup_fingerprint,
                     quiescence_installation=self.selected,
