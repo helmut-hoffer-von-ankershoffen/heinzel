@@ -44,7 +44,9 @@ export function HeinzelPage() {
   const loaded = data !== undefined;
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new Heinzel's address moves focus too, even when cached
   useEffect(() => {
-    if (loaded) heading.current?.focus();
+    // Never out of a menu or dialog someone opened while the page loaded: losing the focus closes a menu.
+    const menu = document.activeElement?.closest('[role="dialog"], [aria-haspopup][aria-expanded="true"]');
+    if (loaded && !menu) heading.current?.focus();
   }, [loaded, id]);
   if (!valid || snapshot.isError)
     return (

@@ -88,6 +88,7 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         ),
         'version="$(sed -n': "archives a release candidate's desktop apps under its version for Publish to promote",
         "python3 -I scripts/release_candidate.py": "records release source",
+        'test "$PARTS" = success': "fails Coverage when a measuring job of its own run did not pass",
         "python3 -I scripts/coverage_floor.py": "judges this run's coverage floor, standard library only",
         "python3 -I scripts/sonar_ratings.py": "judges Sonar's overall-code ratings, standard library only",
         "echo 'selected=true'": "selects complete CI directly without an external plan",
@@ -96,6 +97,11 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         ),
         "uv run --no-build --frozen --script scripts/focused_coverage.py": "runs and measures reviewed test selectors",
         "required=(admission changes lint": "requires every owning focused job",
+        "echo 'This pull request runs its selected tests": "says which job of a focused run ran the tests",
+        "echo 'Lane ": "says that a focused run left this E2E lane to main",
+        "uv run --no-project --no-build --python 3.15 python scripts/ci_focus.py select": "selects a PR's tests",
+        "uv run --frozen --no-sync --no-build python scripts/ci_focus.py": "runs and judges the selected tests",
+        "read -ra tests <<<": "runs the pull request's selected tests on the Mac",
         "sudo sed -i ": "uses the primary signed Ubuntu archive for focused browser runtime setup",
         "uv run --frozen --no-sync --no-build python scripts/ci_node.py": (
             "exports the already installed locked runtime through GitHub's step-local GITHUB_PATH setup contract"
@@ -479,7 +485,7 @@ def test_plugin_only_changes_skip_core_work_and_keep_required_plugin_checks(
     git("add", ".")
     git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.com", "commit", "--quiet", "-m", "feat: change")
     output = tmp_path / "outputs"
-    script = jobs["changes"]["steps"][-1]["run"]
+    [script] = [step["run"] for step in jobs["changes"]["steps"] if step.get("id") == "paths"]
     subprocess.run(
         ["bash", "-euo", "pipefail", "-c", script],
         cwd=tmp_path,
@@ -2271,11 +2277,13 @@ def test_everything_else_runs_the_app_jobs(tmp_path, ci_paths, event, changed):
 def test_site_only_skips_exactly_the_app_test_jobs_and_ci_ok_waits_for_site_tests():
     jobs = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))["jobs"]
     for name, lane in (("test", "macos"), ("coverage", "macos"), ("perf", "macos"), ("e2e", "macos")):
-        assert jobs[name]["if"] == (
+        selected = (
             "needs.changes.outputs.full_ci == 'true' && "
             "(needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true')"
             + (f" && needs.changes.outputs.lane != '{lane}'" if lane else "")
         )
+        # Coverage also judges after a failed measuring job: a skipped Coverage would read as "nothing to cover".
+        assert jobs[name]["if"] == (f"${{{{ !cancelled() && {selected} }}}}" if name == "coverage" else selected)
     for name in ("lint", "build"):
         assert "needs.changes.outputs.site_only" not in jobs[name]["if"]
     assert jobs["site-tests"]["if"] == (
@@ -2400,7 +2408,10 @@ def test_changed_paths_event_policy(event, candidate, selected):
         nonscheduled + " && steps.release.outputs.full_release != 'true'": event != "schedule" and not candidate,
         None: True,
     }
-    assert {step["id"] for step in changes["steps"] if "id" in step and conditions[step.get("if")]} == selected
+    [affected] = [step for step in changes["steps"] if step.get("id") == "affected"]
+    assert affected["if"].startswith("github.event_name == 'pull_request' && ")
+    steps = [step for step in changes["steps"] if "id" in step and step["id"] != "affected"]
+    assert {step["id"] for step in steps if conditions[step.get("if")]} == selected
     # checkout and setup-uv run on every event, the schedule included: the paths step reads the checkout
     assert all("if" not in step for step in changes["steps"] if "uses" in step)
     assert changes["outputs"]["scheduled_maintenance"] == "${{ steps.maintenance.outputs.selected }}"
@@ -2623,7 +2634,8 @@ def test_every_event_tests_only_python_3_15(event, expected):
     assert _oses(test["strategy"]["matrix"]["python"], event) == expected
     probe = next(step for step in test["steps"] if step.get("run") == "make linux-user-manager-proof")
     assert probe["if"] == (  # a cell every pull request runs, once
-        "matrix.os == 'ubuntu-24.04' && matrix.python == '3.15' && matrix.levels == 'unit'"
+        "needs.changes.outputs.affected != 'true' && "
+        "(matrix.os == 'ubuntu-24.04' && matrix.python == '3.15' && matrix.levels == 'unit')"
     )
     assert test["strategy"]["matrix"]["levels"] == ["unit", "integration"]  # Linux shards by level under the cap
 
@@ -3229,6 +3241,7 @@ DIRECT_REQUIRED = [
     "setup",
     "audit",
     "test",
+    "coverage-tests",
     "coverage",
     "perf",
     "e2e",
@@ -3401,7 +3414,8 @@ def test_the_macos_lane_refuses_any_ref_but_main(tmp_path):
 def test_main_lanes_gate_every_platform_job():
     jobs = _ci_jobs()
     for name in LINUX_ONLY_JOBS:
-        assert jobs[name]["if"].split(" # ")[0].endswith(" && needs.changes.outputs.lane != 'macos'"), name
+        condition = jobs[name]["if"].split(" # ")[0].removesuffix(" }}")
+        assert condition.endswith(" && needs.changes.outputs.lane != 'macos'"), name
     for name in MACOS_JOBS:
         assert jobs[name]["if"].split(" # ")[0].endswith(" && needs.changes.outputs.lane != 'linux'"), name
     for name in ("setup", "test", "e2e", "electron", "quarantine"):

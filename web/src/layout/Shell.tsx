@@ -121,6 +121,8 @@ function Layout() {
     (setting) => setting.section === "system.ui" && setting.key === "audio_visualizer",
   );
   const showAudioVisualizer = (audioVisualizer?.value ?? audioVisualizer?.default) === true;
+  // Hold the rail's column until the setting is known: a late rail narrows the screen and moves a chat beside it below.
+  const audioRail = showAudioVisualizer || config.isPending;
   const [mobile] = useState(nativeMobileWorkspace);
   // Narrow windows start with the navigation as a rail, so the screen keeps its room.
   const [navOpen, setNavOpen] = useRemembered("hz.nav.open", () => window.innerWidth >= 1024);
@@ -382,6 +384,12 @@ function Layout() {
     if (previousRoute.current !== route && !beside) setActivePanel("page");
     previousRoute.current = route;
   }, [route, beside]);
+  // A page opens at its top: the scroll containers outlive the route, so Today's offset would carry into a card's page.
+  // A layout effect, so it precedes a page's own scroll to a part of itself and the scroll to a workspace panel.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the route is what triggers it
+  useLayoutEffect(() => {
+    for (const box of [scroller.current, mainContent.current]) if (box) box.scrollTop = 0;
+  }, [route]);
   const full = terminalOpen && terminalFull && selectedPanel === "terminal";
   const flowingWorkspace = !beside && !full;
   const workspaceShown =
@@ -955,10 +963,11 @@ function Layout() {
         {/* Moving the mounted controls preserves their state when the side panel moves below. */}
         {createPortal(<StatusBar onOpenCalendar={openCalendar} />, footerHost)}
       </div>
-      {showAudioVisualizer && !audioInBar && (
+      {audioRail && !audioInBar && (
         <section
           ref={audioRailSlot}
-          aria-label="Audio visualizer"
+          data-audio-rail=""
+          aria-label={showAudioVisualizer ? "Audio visualizer" : undefined}
           className="min-h-0 w-11 shrink-0 self-stretch border-l border-border"
         />
       )}

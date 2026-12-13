@@ -4,6 +4,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.daemon._abandoned_mutation",
     "heinzel.modules.system.daemon._handover_files",
     "heinzel.modules.system.daemon._manager_commands",
+    "heinzel.modules.system.daemon._mutation_scope",
     "heinzel.modules.system.daemon._ownership",
     "heinzel.modules.system.daemon._runtime",
     "heinzel.modules.system.daemon._units",
@@ -15,7 +16,7 @@ import re
 import secrets
 import stat
 import subprocess
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -44,6 +45,7 @@ from heinzel.modules.system.daemon._manager_commands import (
 from heinzel.modules.system.daemon._manager_commands import (
     systemd_quiescent_unit as _systemd_quiescent_unit,
 )
+from heinzel.modules.system.daemon._mutation_scope import CONSTRAINTS, added_by
 from heinzel.modules.system.daemon._ownership import (
     ManagerState,
     launchd_owned,
@@ -447,7 +449,7 @@ class QuiescenceChecks:
         retire_orphan(self.state_dir.parent, installation, orphan, self._orphan_evidence, self._clock)
 
     @contextmanager
-    def quiescence_guard(self, binary: Path) -> Generator[None]:
+    def quiescence_guard(self, binary: Path) -> Generator[Mapping[str, object] | None]:
         """Hold lifecycle and tick locks through a trusted, quiescent standard installation.
 
         Non-GUI, unsupported or malformed manager evidence denies. This does not fence noncooperating OS actors or
@@ -457,7 +459,8 @@ class QuiescenceChecks:
         install too: the marker stays the fence until the new tool is verified, so a failed install changes nothing.
 
         Yields:
-            Control while cooperating daemon dispatch and lifecycle changes are fenced.
+            While cooperating daemon dispatch and lifecycle changes are fenced: what the change this install replaces
+            recorded adding to the receipt, empty without a record; None when it replaces none.
 
         Raises:
             HeinzelError: If a lock is busy or daemon quiescence cannot be established.
@@ -500,13 +503,37 @@ class QuiescenceChecks:
                         msg = "The daemon is not proven quiescent on this platform; inspect it before installing."
                     raise HeinzelError(msg)
                 if orphan is not None:
-                    yield
+                    yield added_by(self.state_dir, orphan.owner.token)
                     self._replace_orphaned_mutation(binary, orphan)
+                    (self.state_dir / CONSTRAINTS).unlink(missing_ok=True)
                     return
-                token = secrets.token_hex(32)
-                self._write_state("standard-install-pending.json", {"token": token})
-                yield
-                self._finish_quiescent_install(binary, token)
+                with self._pending_install(binary):
+                    yield None
+
+    @contextmanager
+    def _pending_install(self, binary: Path) -> Generator[None]:
+        """Keep the standard-install marker over the install; a failed one that changed nothing leaves none."""
+        name = "standard-install-pending.json"
+        token = secrets.token_hex(32)
+        self._write_state(name, {"token": token})
+        before = self._installed_generation()
+        try:
+            yield
+        except BaseException:
+            unchanged = before is not None and self._installed_generation() == before
+            if unchanged and self._mutation_token_matches(token, name):
+                (self.state_dir / name).unlink()
+            raise
+        self._finish_quiescent_install(binary, token)
+
+    def _installed_generation(self) -> str | None:
+        """The tool's fingerprint; None when there is none to compare, such as before a first install."""
+        if self._quiescence_installation is None:
+            return None
+        try:
+            return self._quiescence_installation.startup_fingerprint()
+        except (OSError, HeinzelError):
+            return None
 
     def _finish_quiescent_install(self, binary: Path, token: str) -> None:
         installation = self._quiescence_installation

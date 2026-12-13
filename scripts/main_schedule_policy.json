@@ -58,6 +58,9 @@
     "Conventional commits": "commits",
     "Coverage": "coverage",
     "Coverage floor": "coverage-floor",
+    "Coverage tests (integration-1)": "coverage-tests",
+    "Coverage tests (integration-2)": "coverage-tests",
+    "Coverage tests (unit)": "coverage-tests",
     "Dependency audit": "audit",
     "Dependency review": "dependency-review",
     "Dispatch the coalesced macOS main run": "macos-main",
@@ -171,9 +174,29 @@
     "Coverage": [
       "Install dependencies with the verified PyYAML compatibility build (no 3.15 wheel)",
       "Select the locked wheel Node without executing it",
-      "Run make test",
+      "Download the coverage data of the three parts",
+      "Run make coverage-combine",
+      "Require every measured part to have passed",
       "Enforce coverage and record the measured total",
       "Name the least covered files for the Coverage floor verdict"
+    ],
+    "Coverage tests (integration-1)": [
+      "Install dependencies with the verified PyYAML compatibility build (no 3.15 wheel)",
+      "Select the locked wheel Node without executing it",
+      "Run make test-cover",
+      "Upload this part's coverage data"
+    ],
+    "Coverage tests (integration-2)": [
+      "Install dependencies with the verified PyYAML compatibility build (no 3.15 wheel)",
+      "Select the locked wheel Node without executing it",
+      "Run make test-cover",
+      "Upload this part's coverage data"
+    ],
+    "Coverage tests (unit)": [
+      "Install dependencies with the verified PyYAML compatibility build (no 3.15 wheel)",
+      "Select the locked wheel Node without executing it",
+      "Run make test-cover",
+      "Upload this part's coverage data"
     ],
     "Dependency audit": [
       "Run make audit"
@@ -345,5 +368,5 @@
     "macOS smoke"
   ],
   "workflow": ".github/workflows/ci.yml",
-  "workflow_sha256": "bfabee3345af5ee7d1ce1439ae028e09afd545aa130a543f95fa7bc7b9b18c94"
+  "workflow_sha256": "8eae36ddf8401e589b89c1218d678b3a0d24e14a3a2c48a5c554ccae307c08a0"
 }

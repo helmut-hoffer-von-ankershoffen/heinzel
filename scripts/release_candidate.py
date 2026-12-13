@@ -280,6 +280,9 @@ def record(root: Path) -> dict[str, Any]:
     }
 
 
+COVERAGE_PARTS = ("unit", "integration-1", "integration-2")
+
+
 def expected_jobs(event: str) -> dict[str, str]:
     """Name the complete reviewed full-candidate workload: two test cells, six E2E cells and three Mac jobs."""
     require(event in ("pull_request", "workflow_dispatch"), "unsupported candidate event")
@@ -289,6 +292,7 @@ def expected_jobs(event: str) -> dict[str, str]:
         "Secret scan",
         "Dependency audit",
         "Coverage",
+        *[f"Coverage tests ({part})" for part in COVERAGE_PARTS],
         "Coverage floor",
         "Optional source plugins",
         "Plugin SDK candidate",

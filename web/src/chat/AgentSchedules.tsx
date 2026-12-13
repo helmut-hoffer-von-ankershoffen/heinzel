@@ -17,6 +17,7 @@ import { StableInput } from "@/components/StableInput";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { TimeZonePicker } from "@/layout/TimeZonePicker";
+import { ownZone } from "@/lib/ownZone";
 import { refreshName } from "@/lib/refreshFeedback";
 
 async function result<T>(call: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
@@ -93,7 +94,7 @@ export function AgentSchedules({ sessionId }: { sessionId: string }) {
   const [quietHours, setQuietHours] = useState<QuietHours>(() => ({
     start: "22:00",
     end: "07:00",
-    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+    timezone: ownZone(),
   }));
   const [requests, setRequests] = useState(1);
   const [seconds, setSeconds] = useState(30);

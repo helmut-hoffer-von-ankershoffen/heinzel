@@ -31,6 +31,8 @@ export function verified(bytes, media) {
 export const filmDigest = "306c4b7f00c9f89aa80b624f7dcaeace22c52a14ece3b3f7a1e9b107d6c0f126";
 export const filmURL = `heinzel-album://film/${filmDigest}.mp4`;
 const BAND_ORIGIN = "https://latent-heinzels.heinzel.team";
+// Where the band site may redirect a track, to the same path. Each host is listed: no wildcards.
+const BAND_REDIRECTS = ["https://latent-heinzels.com", "https://hard-felt.com"];
 function objectKey(media) {
   if (!/^[a-f0-9]{64}$/.test(media.sha256) || media.key !== `/media/sha256/${media.sha256}.mp4`)
     throw new Error("Invalid catalog object.");
@@ -38,6 +40,9 @@ function objectKey(media) {
 }
 export function remoteURL(media) {
   return BAND_ORIGIN + objectKey(media);
+}
+function redirectURLs(media) {
+  return BAND_REDIRECTS.map(origin => origin + objectKey(media));
 }
 const verifiedFiles = new Map();
 const localURL = media => `heinzel-album://film/${media.sha256}.mp4`;
@@ -133,7 +138,7 @@ export function createAlbumTransport({ BrowserWindow, app, publish, fetchObject 
         sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false,
         partition: `album-audio-${randomUUID()}`,
       } });
-      const allowed = new Set(album.tracks.flatMap(track => [remoteURL(track.media), localURL(track.media)]));
+      const allowed = new Set(album.tracks.flatMap(({ media }) => [remoteURL(media), ...redirectURLs(media), localURL(media)]));
       const contents = window.webContents;
       const documentURL = new URL("./album-audio.html", import.meta.url).href;
       const scriptURL = new URL("./album-audio.js", import.meta.url).href;
@@ -167,8 +172,14 @@ export function createAlbumTransport({ BrowserWindow, app, publish, fetchObject 
   }
   async function download(track, signal) {
     if (await cached(track)) return;
-    const media = track.media, url = remoteURL(media);
-    const response = await fetchObject(url, { redirect: "error", signal });
+    const media = track.media;
+    let url = remoteURL(media);
+    let response = await fetchObject(url, { redirect: "manual", signal });
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      url = response.headers.get("location");
+      if (!redirectURLs(media).includes(url)) throw new Error("Album download failed.");
+      response = await fetchObject(url, { redirect: "error", signal });
+    }
     if (!response.ok || response.url !== url) throw new Error("Album download failed.");
     const chunks = []; let size = 0;
     for await (const chunk of response.body) {

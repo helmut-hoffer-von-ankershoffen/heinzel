@@ -1,9 +1,12 @@
 """One lock-held daemon mutation and the held plan of an owned daemon's removal."""
 
+__lazy_modules__ = ["heinzel.modules.system.daemon._runtime"]
+
 import hmac
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
@@ -12,6 +15,24 @@ from heinzel import HeinzelError
 from heinzel.kernel import DaemonHandoverPlan, DaemonHandoverRequest
 from heinzel.kernel.install._offline_uv import fsync_directory
 from heinzel.kernel.install._tool_uninstall import OwnedFile
+from heinzel.modules.system.daemon._runtime import write_private
+
+CONSTRAINTS = "mutation-constraints.json"
+"""Beside the pending marker: what its change adds to the uv receipt for the time uv runs, bound to its token."""
+
+
+def added_by(daemon: Path, token: str) -> dict[str, object]:
+    """What the change holding `token` recorded adding to the receipt; empty without a readable record of its own."""
+    try:
+        record = json.loads((daemon / CONSTRAINTS).read_text(encoding="utf-8"))
+        if record["token"] != token:
+            return {}
+        entries, options = record["constraints"], record["options"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+    if not isinstance(entries, list) or not isinstance(options, dict):
+        return {}
+    return {"constraints": cast("list[object]", entries), "options": cast("dict[str, object]", options)}
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,12 +110,41 @@ class MutationScope:
             raise HeinzelError(msg)
 
     def capture(self) -> DaemonHandoverPlan:
+        """Observe the daemon before anything changes; a refusal here takes the pending marker back.
+
+        Raises:
+            HeinzelError: If the daemon cannot be observed, for example outside the desktop session.
+        """
         self._require_active()
         if self.plan is not None:
             msg = "The daemon mutation state was already captured."
             raise HeinzelError(msg)
-        self.plan = self.authority.capture()
+        try:
+            self.plan = self.authority.capture()
+        except BaseException:
+            # The refusal stays the message; a tool that cannot be proven unchanged keeps its marker.
+            with suppress(HeinzelError, OSError):
+                self._close_unchanged()
+            raise
         return self.plan
+
+    def record_added(self, constraints: tuple[str, ...], options: Mapping[str, object]) -> None:
+        """Durably note, before uv runs, what this change adds to the receipt; several runs add up."""
+        self._require_active()
+        daemon = self.authority.pending_path.parent
+        known = added_by(daemon, self.token)
+        entries = dict.fromkeys((*cast("list[str]", known.get("constraints", [])), *constraints))
+        record = {
+            "token": self.token,
+            "constraints": list(entries),
+            "options": cast("dict[str, object]", known.get("options", {})) | dict(options),
+        }
+        write_private(daemon / CONSTRAINTS, json.dumps(record, indent=2) + "\n")
+
+    def _close_marker(self) -> None:
+        self.authority.pending_path.unlink()
+        (self.authority.pending_path.parent / CONSTRAINTS).unlink(missing_ok=True)
+        fsync_directory(self.authority.pending_path.parent)
 
     def verified_complete(self, expected: str) -> None:
         self._require_active()
@@ -121,13 +171,15 @@ class MutationScope:
         if self.plan is None or self.expected is not None or self.requested:
             msg = "The mutation cannot be aborted after verification or handover."
             raise HeinzelError(msg)
+        self._close_unchanged()
+
+    def _close_unchanged(self) -> None:
         self._verify(self.authority.original_fingerprint)
         if self.authority.rollback_identity() != self.authority.original_identity:
             msg = "The installation identity changed; explicit recovery is required."
             raise HeinzelError(msg)
         self._require_active()
-        self.authority.pending_path.unlink()
-        fsync_directory(self.authority.pending_path.parent)
+        self._close_marker()
         self.aborted = True
         self.active = False
 
@@ -151,8 +203,7 @@ class MutationScope:
             msg = "The mutation was not verified, or it was already handed over."
             raise HeinzelError(msg)
         self._verify(self.expected)
-        self.authority.pending_path.unlink()
-        fsync_directory(self.authority.pending_path.parent)
+        self._close_marker()
         self.aborted = True  # nothing is left to commit; the daemon keeps running what it loaded
 
     def commit(self) -> None:
@@ -163,8 +214,7 @@ class MutationScope:
             msg = "The mutation was not verified and handed over; explicit recovery is required."
             raise HeinzelError(msg)
         self._verify(self.expected)
-        self.authority.pending_path.unlink()
-        fsync_directory(self.authority.pending_path.parent)
+        self._close_marker()
 
 
 @dataclass(frozen=True)

@@ -1021,6 +1021,8 @@ def test_selected_inventory_follows_each_selector(focused_gate):
     assert site["Site tests"] == "success"
     assert {site[n] for n in ("Coverage", "Performance tests", "Plugin template", "macOS tests")} == {"skipped"}
     assert site[focused_gate.SKIPPED_TEMPLATES["test"]] == "skipped"
+    assert site[focused_gate.SKIPPED_TEMPLATES["coverage"]] == "skipped"
+    assert not [name for name in site if name.startswith("Coverage tests (") and site[name] == "success"]
     assert site["Consumer (${{ matrix.name }})"] == "skipped"
     assert site["Build"] == "success"
     surface = focused_gate.selected_pr_inventory(

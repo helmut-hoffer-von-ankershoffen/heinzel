@@ -947,7 +947,8 @@ try {
     await assertContained(page, page.getByRole("menu"), `${spec.name}: screen menu`);
     await page.keyboard.press("Escape");
     const initialChatTab = page.getByRole("tab", { name: "Chat", exact: true });
-    if (await initialChatTab.isVisible()) await initialChatTab.click();
+    // Every phone viewport puts the chat below the page: wait for its tab instead of reading it once.
+    await initialChatTab.click();
     // A private fixture suggestion stays inert until the person selects it and saves the profile;
     // it is served before the Heinzel exists, so its chat reads it from the start.
     await page.route("**/api/heinzel/latest-profile-proposal?*", async (route) => {

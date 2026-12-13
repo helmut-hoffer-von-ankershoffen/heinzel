@@ -423,7 +423,9 @@ def _managed_install(  # noqa: PLR0913 - the downgrade guard is explicit for ret
         msg = "The daemon lifecycle boundary is unavailable; the application was not installed."
         raise HeinzelError(msg)
     lifecycle = kernel.resolve(DaemonInstallationLifecycle)
-    with lifecycle.quiescent(target.binary):
+    artifacts = settings.data_dir / "app-artifacts"
+    leftover = {"overrides": str(artifacts)}  # a stopped standard install's own; uv replaces them with this one's
+    with lifecycle.quiescent(target.binary) as abandoned, installation.releasing(leftover | dict(abandoned or {})):
         if only_if_newer:
             if not installation.startup_state_matches():
                 msg = "The retained app changed before updating. Inspect the installation and retry."
@@ -443,7 +445,7 @@ def _managed_install(  # noqa: PLR0913 - the downgrade guard is explicit for ret
             if canonicalize_name(Requirement(requirement).name) not in selected_names | exclusions
         ]
         expected = {item.name: (item.version, item.sha256) for item in selected}
-        with _verified_overrides(settings.data_dir / "app-artifacts", wheels, expected) as overrides:
+        with _verified_overrides(artifacts, wheels, expected) as overrides:
             command = [uv, "tool", "install", "heinzel", "--override", str(overrides)]
             for requirement in preserved:
                 command += ["--with", requirement]

@@ -73,10 +73,26 @@ private struct SoundAlbum: Codable, Sendable {
     }
 }
 
+// The band site's addresses, listed one by one: the current download host, its earlier spelling, and the new hosts
+// it may redirect to.
+enum AlbumHosts {
+    static let band: Set<String> = ["latent-heinzels.heinzel.team", "latentheinzels.heinzel.team",
+                                    "latent-heinzels.com", "hard-felt.com"]
+
+    /// A band address may redirect only to the same HTTPS path on another band address.
+    static func admits(_ target: URL?, from source: URL?) -> Bool {
+        guard let source, let target, source.scheme == "https", band.contains(source.host() ?? ""),
+              let host = target.host(), band.contains(host),
+              var expected = URLComponents(url: source, resolvingAgainstBaseURL: true) else { return false }
+        expected.host = host
+        return target.absoluteString == expected.url?.absoluteString
+    }
+}
+
 private final class AlbumTransfer: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-        completionHandler(nil)
+        completionHandler(AlbumHosts.admits(request.url, from: task.originalRequest?.url) ? request : nil)
     }
 }
 
@@ -259,7 +275,7 @@ final class AlbumLibrary {
         struct Catalog: Decodable { let schemaVersion: Int; let albums: [SoundAlbum] }
         let limit = 2 * 1024 * 1024
         let (stream, response) = try await session.bytes(from: catalogURL, delegate: AlbumTransfer())
-        guard (response as? HTTPURLResponse)?.statusCode == 200, response.url == catalogURL,
+        guard (response as? HTTPURLResponse)?.statusCode == 200, response.url == catalogURL || AlbumHosts.admits(response.url, from: catalogURL),
               response.expectedContentLength <= limit else { throw AlbumFailure.catalog }
         var data = Data()
         for try await byte in stream {
@@ -453,7 +469,7 @@ final class AlbumLibrary {
         try requireSpace(root, bytes: remaining)
         // Streaming avoids URLSession's potentially unbounded download temporary file.
         let (stream, response) = try await session.bytes(from: remote, delegate: AlbumTransfer())
-        guard (response as? HTTPURLResponse)?.statusCode == 200, response.url == remote,
+        guard (response as? HTTPURLResponse)?.statusCode == 200, response.url == remote || AlbumHosts.admits(response.url, from: remote),
               response.expectedContentLength <= object.bytes else { throw AlbumFailure.media }
         guard FileManager.default.createFile(atPath: temporary.path, contents: nil) else { throw AlbumFailure.storage }
         defer { try? FileManager.default.removeItem(at: temporary) }
@@ -559,10 +575,6 @@ final class AlbumLibrary {
         return track.media.sha256 == Self.approvedFilmHash
     }
 
-    /// The band site's address and its previous one, which still serves the same objects during the move.
-    /// Objects resolve against the catalog's host, so today only the first can occur.
-    private static let bandHosts: Set<String> = ["latent-heinzels.heinzel.team", "latentheinzels.heinzel.team"]
-
     static var approvedFilmWebURL: URL {
         URL(string: "heinzel-album://film/\(approvedFilmHash).mp4")!
     }
@@ -588,7 +600,7 @@ final class AlbumLibrary {
         func publicURL(_ object: AlbumObject?) -> Any {
             guard let object else { return NSNull() }
             let url = remote(object)
-            guard url.scheme == "https", Self.bandHosts.contains(url.host ?? "") else { return NSNull() }
+            guard url.scheme == "https", AlbumHosts.band.contains(url.host ?? "") else { return NSNull() }
             return url.absoluteString
         }
         let still = selected.flatMap { Self.approvedPosters[$0.id] == $0.poster.sha256 ? $0.poster : nil }

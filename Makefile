@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: desktop-swift-admit-release desktop-swift-sign-release desktop-electron-sign-release desktop-electron-notarize desktop-bind-signed-release-assets ci-macos-arm help pyyaml install setup release-local doctor tools-verify check check-fast check-push linux-user-manager-proof preflight fix lint format typecheck test test-parallel commits test-all-pythons test-unit test-integration test-perf apple-integration-prepare test-macos-specific test-apple-ci build-apple-ci mac-dev build-apple-ios-ci test-macos-smoke test-notifier test-quarantine quarantine-check quarantine-plan test-e2e test-upgrade e2e-prepare web-pnpm test-browser-deps audit licenses secrets template-test template-sync docs attributions fuzz demo terminal-art notifier icons web-build web-dev test-web test-site managed-backend-setup managed-backend-static managed-backend-check desktop-electron-test desktop-electron-sandbox desktop-electron-native desktop-browser-journey desktop-electron-package desktop-swift-package desktop-bind-release-assets build pypi-clean-build-marker changelog ci-logs pr review sync docs-plugins docs-record docs-site docs-stage-apple-association docs-catalog docs-vendor docs-site-check docs-publish-check design-check release clean
+.PHONY: desktop-swift-admit-release desktop-swift-sign-release desktop-electron-sign-release desktop-electron-notarize desktop-bind-signed-release-assets ci-macos-arm help pyyaml install setup release-local doctor tools-verify check check-fast check-push linux-user-manager-proof preflight fix lint format typecheck test test-cover coverage-combine test-parallel commits test-all-pythons test-unit test-integration test-perf apple-integration-prepare test-macos-specific test-apple-ci build-apple-ci mac-dev build-apple-ios-ci test-macos-smoke test-notifier test-quarantine quarantine-check quarantine-plan test-e2e test-upgrade e2e-prepare web-pnpm test-browser-deps audit licenses secrets template-test template-sync docs attributions fuzz demo terminal-art notifier icons web-build web-dev test-web test-site managed-backend-setup managed-backend-static managed-backend-check desktop-electron-test desktop-electron-sandbox desktop-electron-native desktop-browser-journey desktop-electron-package desktop-swift-package desktop-bind-release-assets build pypi-clean-build-marker changelog ci-logs pr review sync docs-plugins docs-record docs-site docs-stage-apple-association docs-catalog docs-vendor docs-site-check docs-publish-check design-check release clean
 
 # Quiet by default: one line per passing step, the tail of a failing one. VERBOSE=1 streams everything.
 # A step starting with & runs concurrently with the one before it; the first failure cancels the rest.
@@ -297,6 +297,20 @@ test: ## Run unit and integration tests with coverage on adaptive workers (PARAL
 		"coverage=uv run coverage combine --quiet && uv run coverage report --skip-covered --skip-empty" \
 		"coverage-xml=uv run coverage xml -q"
 	@uv run --quiet coverage report --format=total | xargs printf '  coverage %s%%\n'
+
+# CI measures the same suite in three jobs (COVERAGE_PART unit, integration-1, integration-2) and combines their data.
+COVERAGE_PART ?= unit
+COVERAGE_HALF = $(filter 1 2,$(subst integration-,,$(COVERAGE_PART)))
+test-cover: ## One part (COVERAGE_PART) of make test's measured suite, its data left as .coverage.<part> (CI's coverage-tests)
+	$(STEPS) \
+		"tests=uv run coverage erase && uv run coverage run -m pytest -m '($(if $(COVERAGE_HALF),integration,unit)) and not perf' $(if $(COVERAGE_HALF),--integration-half=$(COVERAGE_HALF) )-n $(PARALLEL_WORKERS) -q --session-timeout=$(COVERAGE_SESSION_TIMEOUT) --junitxml=reports/junit.xml" \
+		"coverage=uv run coverage combine --quiet && mv .coverage .coverage.$(COVERAGE_PART)"
+
+coverage-combine: ## Combine the parts' .coverage.* files and report them (CI's Coverage job)
+	$(STEPS) \
+		"coverage-sources=uv run --no-build --frozen --script scripts/coverage_strays.py" \
+		"coverage=uv run coverage combine --quiet && uv run coverage report --skip-covered --skip-empty" \
+		"coverage-xml=uv run coverage xml -q"
 
 # TEST_LEVELS picks the unit or integration shard in hosted CI.
 TEST_LEVELS ?= unit or integration

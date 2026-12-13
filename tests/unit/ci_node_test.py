@@ -108,18 +108,72 @@ def test_invalid_wheel_never_exports_a_path_or_executes_node(selector, monkeypat
     assert not marker.exists()
 
 
-def test_hosted_coverage_allows_twenty_minutes_for_the_measured_suite(monkeypatch):
-    coverage = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]["coverage"]
-    measurement = next(step for step in coverage["steps"] if step.get("run") == "make test")
-    assert measurement["env"] == {"COVERAGE_SESSION_TIMEOUT": "1200", "STEP_TIMEOUT": "1260"}
-    assert coverage["timeout-minutes"] == 26
-    for name, value in measurement["env"].items():
-        monkeypatch.setenv(name, value)
+@pytest.mark.parametrize(
+    ("part", "selected"),
+    [
+        ("unit", "-m '(unit) and not perf' -n 4"),
+        ("integration-1", "-m '(integration) and not perf' --integration-half=1 -n 4"),
+        ("integration-2", "-m '(integration) and not perf' --integration-half=2 -n 4"),
+    ],
+)
+def test_hosted_coverage_allows_twenty_minutes_for_each_measured_part(monkeypatch, part, selected):
+    job = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]["coverage-tests"]
+    assert part in job["strategy"]["matrix"]["part"]
+    measurement = next(step for step in job["steps"] if step.get("run") == "make test-cover")
+    assert measurement["env"] == {
+        "COVERAGE_PART": "${{ matrix.part }}",
+        "COVERAGE_SESSION_TIMEOUT": "1200",
+        "STEP_TIMEOUT": "1260",
+    }
+    assert job["timeout-minutes"] == 26
+    monkeypatch.setenv("COVERAGE_PART", part)
     plan = subprocess.check_output(
-        ["make", "-n", "test", "PARALLEL_WORKERS=4"], cwd=ROOT, text=True, timeout=scaled(10)
+        ["make", "-n", "test-cover", "PARALLEL_WORKERS=4", "COVERAGE_SESSION_TIMEOUT=1200"],
+        cwd=ROOT,
+        text=True,
+        timeout=scaled(10),
     )
-    assert "-m '(unit or integration) and not perf' -n 4 -q --session-timeout=1200" in plan
+    assert f"{selected} -q --session-timeout=1200" in plan
+    assert f"mv .coverage .coverage.{part}" in plan
+
+
+def test_the_coverage_job_judges_the_combined_data_of_every_part():
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+    parts, verdict = jobs["coverage-tests"], jobs["coverage"]
+    assert parts["strategy"]["matrix"]["part"] == ["unit", "integration-1", "integration-2"]
+    assert verdict["needs"] == ["changes", "coverage-tests"]
+    upload = next(step for step in parts["steps"] if step.get("name") == "Upload this part's coverage data")
+    assert upload["with"]["include-hidden-files"] is True
+    assert upload["with"]["if-no-files-found"] == "error"
+    steps = {step.get("name", step.get("run")): step for step in verdict["steps"]}
+    order = list(steps)
+    download = steps["Download the coverage data of the three parts"]["with"]
+    assert (download["pattern"], download["merge-multiple"]) == ("coverage-data-*", True)
+    assert (
+        order.index("Download the coverage data of the three parts")
+        < order.index("make coverage-combine")
+        < order.index("Require every measured part to have passed")
+        < order.index("Enforce coverage and record the measured total")
+    )
+    plan = subprocess.check_output(["make", "-n", "coverage-combine"], cwd=ROOT, text=True, timeout=scaled(10))
     assert "coverage combine" in plan
+    assert "coverage erase" not in plan
+
+
+@pytest.mark.parametrize(("result", "code"), [("success", 0), ("failure", 1), ("skipped", 1), ("cancelled", 1)])
+def test_coverage_fails_unless_every_measuring_job_passed(result, code):
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+    step = next(
+        step for step in jobs["coverage"]["steps"] if step.get("name") == "Require every measured part to have passed"
+    )
+    run = subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        env={"PATH": os.environ["PATH"], "PARTS": result},
+        check=False,
+        capture_output=True,
+        timeout=scaled(10),
+    )
+    assert run.returncode == code
 
 
 def test_python_cells_and_apple_build_select_locked_node():
@@ -137,7 +191,7 @@ def test_python_cells_and_apple_build_select_locked_node():
     assert (
         steps.index(sync)
         < steps.index(selected)
-        < next(i for i, step in enumerate(steps) if step.get("run") == "make test")
+        < next(i for i, step in enumerate(steps) if step.get("run") == "make coverage-combine")
     )
     assert coverage["env"]["UV_NO_SYNC"] == "1"
     test = jobs["test"]
@@ -147,8 +201,9 @@ def test_python_cells_and_apple_build_select_locked_node():
         for step in test["steps"]
         if step.get("run") == "uv run --frozen --no-sync --no-build python scripts/ci_node.py"
     )
-    assert selected["if"] == "matrix.levels != 'integration'"
-    assert "if" not in next(step for step in test["steps"] if "bootstrap-pyyaml.sh" in step.get("run", ""))
+    assert selected["if"] == "needs.changes.outputs.affected != 'true' && (matrix.levels != 'integration')"
+    bootstrap = next(step for step in test["steps"] if "bootstrap-pyyaml.sh" in step.get("run", ""))
+    assert bootstrap["if"] == "needs.changes.outputs.affected != 'true'"  # a focused run tests in the Coverage job
     for mac, run in (("macos-tests", "make test-parallel"), ("macos-apps", "make build-apple-ci")):
         steps = jobs[mac]["steps"]
         [sync] = [i for i, step in enumerate(steps) if step.get("run", "").startswith("uv sync")]
@@ -158,7 +213,7 @@ def test_python_cells_and_apple_build_select_locked_node():
         assert commands.index("bash scripts/bootstrap-pyyaml.sh") < node
         assert sync < next(i for i, step in enumerate(steps) if step.get("run") == run)
     for name, job in jobs.items():
-        if name not in {"test", "coverage", "macos-tests", "macos-apps"}:
+        if name not in {"test", "coverage-tests", "coverage", "macos-tests", "macos-apps"}:
             assert not any("scripts/ci_node.py" in step.get("run", "") for step in job.get("steps", [])), name
 
 

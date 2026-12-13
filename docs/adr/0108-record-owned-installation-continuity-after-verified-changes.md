@@ -122,6 +122,14 @@ captured policy plus the guard. The projected receipt generation is rechecked be
 handover. Existing duplicate constraints remain intact, and uncertain or unexpected changes are not cleaned up
 automatically; they require explicit inspection and recovery. The constraint itself grants no authority.
 
+A change that is killed while uv runs never removes what it added. So before uv starts, the change records the exact
+receipt entries and resolver options it adds, without those the captured policy already had, beside the pending
+mutation marker and bound to its token. The one automatic cleanup: a standard install that replaces the change (its
+owner provably ended and no checkpoint vouches for the tool) installs without exactly the recorded entries. The
+receipt changes only when uv succeeds, and a recovery restores the previous tool with its whole policy. A constraint
+that was not recorded is never released, also when it equals an installed version; a refusal over it names it and how
+to drop it. A change without a pending marker records nothing.
+
 - Good: independent updates and removals survive offline relaunch, while inspection remains separate from execution.
 - Bad: continuity must be maintained by every successful supported mutation, and damaged or externally changed
   installations can require explicit repair. Bounded fingerprinting adds startup work.

@@ -95,10 +95,18 @@ def _without_desktop_recipes(text: str) -> str:
     )
 
 
+def _without_split_coverage(text: str) -> str:
+    """Drop Core's three-part coverage run and its combine step; a plugin keeps `make test`."""
+    text = text.replace(" test-cover coverage-combine", "")
+    return re.sub(r"\n# CI measures the same suite in three jobs.*?(?=\n# TEST_LEVELS )", "", text, flags=re.DOTALL)
+
+
 def makefile() -> str:
     """The Makefile without Heinzelmännchen-only targets, plus `update-template`."""
     text = (
-        _without_upgrade_lane(_without_quarantine((ROOT / "Makefile").read_text(encoding="utf-8")))
+        _without_split_coverage(
+            _without_upgrade_lane(_without_quarantine((ROOT / "Makefile").read_text(encoding="utf-8")))
+        )
         # Core-only guards read core standards, CLI guides and E2E lane inventory.
         .replace("\t@uv run --quiet --script scripts/scoped_checks.py early-fast\n", "")
         .replace('\t@uv run --quiet --script scripts/scoped_checks.py early-preflight --base "$(BASE)"\n', "")
@@ -264,6 +272,14 @@ def _without_core_browser_setup(text: str) -> str:
     )
 
 
+def _without_focused_selection(text: str) -> str:
+    """The focused pull request selection (scripts/ci_focus.py) is Core's: a plugin's suite runs whole."""
+    text = re.sub(r"(?ms)^ *# focused PR: begin\n.*?^ *# focused PR: end\n", "", text)
+    text = re.sub(r"(?m)^ *if: [^\n]* # focused PR\n", "", text)
+    text = re.sub(r"(?:needs\.changes\.outputs\.affected != 'true'|env\.SELECTED == 'true') && \((.*)\)", r"\1", text)
+    return text.replace(" && needs.changes.outputs.affected != 'true'", "")
+
+
 def _without_release_candidate(text: str) -> str:
     """Keep owner-Core candidate selection and source proof out of independent plugin CI."""
     # A plugin's suite fits one Linux cell; only the core outgrew it and shards by level.
@@ -355,7 +371,7 @@ def _without_core_coverage_floor(text: str) -> str:
 
 def _plugin_coverage(text: str) -> str:
     """Preserve plugins' coverage badge and merge-gate protocol during Core migration."""
-    start, end = text.index("  coverage:\n"), text.index("  perf:\n")
+    start, end = text.index("  # The measured suite of a full run"), text.index("  perf:\n")
     coverage = (ROOT / "scripts" / "template_coverage.yml.tmpl").read_text().rstrip() + "\n\n"
     return text[:start] + coverage + text[end:]
 
@@ -438,7 +454,9 @@ def ci_workflow() -> str:
             _without_core_coverage_floor(
                 _without_homepage_routing(
                     _without_self_hosted_mac_routing(
-                        (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+                        _without_focused_selection(
+                            (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+                        )
                     )
                 )
             )
@@ -545,6 +563,7 @@ def ci_workflow() -> str:
         "electron",
         "consumer-plan",
         "consumer-check",
+        "coverage-tests",  # Core cuts its measured suite in three; a plugin keeps one Coverage job
         "local-plugin-plan",
         "local-plugin-check",
         "core-wheel",

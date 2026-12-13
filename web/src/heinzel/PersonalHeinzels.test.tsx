@@ -129,12 +129,21 @@ describe("personal identities", () => {
     await waitFor(() => expect(sessionStorage.getItem(firstDraft)).not.toBeNull());
     firstView.unmount();
 
+    // Whether the picker was already held when the restored draft first appeared, before anything else could run.
+    const heldAtFirstSight: boolean[] = [];
+    const observer = new MutationObserver(() => {
+      if (heldAtFirstSight.length || !screen.queryByDisplayValue("Styled Alpha")) return;
+      heldAtFirstSight.push((screen.getByRole("radio", { name: /^Beta/ }) as HTMLButtonElement).disabled);
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
     const secondView = renderAt("/heinzel");
     section = await openAlpha();
     await waitFor(() => expect(section.getByLabelText("Name")).toHaveValue("Styled Alpha"));
     expect(section.getByLabelText("Umbrella")).toBeChecked();
     // Unsaved edits hold the picker, so the other Heinzel is opened in a fresh view.
     expect(section.getByRole("radio", { name: /^Beta/ })).toBeDisabled();
+    observer.disconnect();
+    expect(heldAtFirstSight).toEqual([true]);
     secondView.unmount();
     renderAt("/heinzel");
     section = within(await screen.findByRole("region", { name: "Personal Heinzels" }));

@@ -124,7 +124,7 @@ def test_plugin_mutation_keeps_checkpointed_standard_wheel_provenance(
     requirement = f"fixture-added @ {added.as_uri()}"
     command = service.add_command(requirement)
     assert "--reinstall" not in command
-    mutation = _PackageMutation(types.SimpleNamespace(), generation)
+    mutation = _PackageMutation(types.SimpleNamespace(record_added=lambda *_: None), generation)
     with installation.tool_transaction():
         service._run_package_change(
             command,

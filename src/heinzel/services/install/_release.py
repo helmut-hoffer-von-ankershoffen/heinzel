@@ -21,7 +21,7 @@ _PUBLISHED_MODULE = "heinzel.kernel.install._release"
 
 @dataclass(frozen=True)
 class EdgeRelease:
-    """The newest edge release (ADR 0114): an immutable wheel on GitHub, bound by its digest."""
+    """The edge channel's release (ADR 0114): the newest release candidate or stable, its wheel bound by its digest."""
 
     __module__ = _PUBLISHED_MODULE
 
@@ -249,12 +249,12 @@ class ReleaseCache:
     def newer_than(self, current: str, channel: str = "stable") -> str | None:
         """The latest release last seen if it is newer than `current`, else None.
 
-        An edge version is only ever news on the edge channel: right after someone goes back to stable, the cache can
-        still hold one (ADR 0114).
+        A pre-release, a release candidate included, is only ever news on the edge channel: right after someone goes
+        back to stable, the cache can still hold one (ADR 0114).
         """
         latest = self.latest
         try:
-            if latest is None or (Version(latest).is_devrelease and channel != "edge"):
+            if latest is None or (Version(latest).is_prerelease and channel != "edge"):
                 return None
             return latest if Version(latest) > Version(current) else None
         except InvalidVersion:

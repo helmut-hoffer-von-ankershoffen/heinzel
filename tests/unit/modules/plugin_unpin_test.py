@@ -49,6 +49,7 @@ def pinned(make_kernel, tool_env, monkeypatch):
         yield types.SimpleNamespace(
             checkpoint_matched=checkpoint(),
             capture=object,
+            record_added=lambda *_: None,
             verified_complete=lifecycle.append,
             request=lambda plan: lifecycle.append("handover"),
             abort_unchanged=lambda: lifecycle.append("abort"),

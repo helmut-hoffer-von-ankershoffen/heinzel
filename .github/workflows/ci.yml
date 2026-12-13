@@ -122,6 +122,12 @@ jobs:
       focused_mode: ""
       focused_matrix: '{"include":[]}'
       focused_base: ""
+      # focused PR: begin
+      # Focused pull request CI (scripts/ci_focus.py): unset or anything but `true` means the full run.
+      affected: ${{ steps.affected.outputs.affected }}
+      affected_tests: ${{ steps.affected.outputs.affected_tests }}
+      affected_lanes: ${{ steps.affected.outputs.affected_lanes }}
+      # focused PR: end
     steps:
       - id: lane # main lanes
         name: Select the lane, Linux for a push to main and macOS for its coalesced dispatch
@@ -319,6 +325,14 @@ jobs:
           if [ "$apple_only" = true ]; then echo "selector-output: apple_only=true"; fi
           # Printed only when the Apple build differs from macos_full, so earlier verifiers read unchanged evidence.
           if [ "$apple_build" != "$macos_jobs" ]; then echo "selector-output: apple_build=$apple_build"; fi
+      # focused PR: begin
+      # An ordinary pull request runs the tests its change can affect; main, the nightly, release candidates and
+      # integration pull requests keep everything. HEAD^1 is the base of the test merge this run checked out.
+      - id: affected
+        name: Select the tests this pull request can affect
+        if: github.event_name == 'pull_request' && steps.release.outputs.full_release != 'true' && steps.release.outputs.full_matrix != 'true' && !startsWith(github.head_ref, 'release/') && !startsWith(github.head_ref, 'integrate/')
+        run: uv run --no-project --no-build --python 3.15 python scripts/ci_focus.py select
+      # focused PR: end
 
   macos-main: # main lanes
     permissions:
@@ -522,29 +536,38 @@ jobs:
       # Unit-bearing cells need locked Node; integration-only dependency groups stay unchanged.
       CI_NODE_GROUP_ARGUMENT: ${{ matrix.levels != 'integration' && '--group=build' || '' }}
     steps:
+      # focused PR: begin
+      - name: Covered by the Coverage job in a focused run
+        if: needs.changes.outputs.affected == 'true'
+        run: echo 'This pull request runs its selected tests once, in the Coverage job.' >> "$GITHUB_STEP_SUMMARY"
+      # focused PR: end
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.changes.outputs.affected != 'true' # focused PR
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-uv
+        if: needs.changes.outputs.affected != 'true' # focused PR
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
           save-cache: ${{ github.ref == 'refs/heads/main' }} # pull requests reuse main's cache
           python-version: ${{ matrix.python }}
       - name: Install Python 3.15 dependencies with the verified PyYAML compatibility build
+        if: needs.changes.outputs.affected != 'true' # focused PR
         run: |
           uv sync --frozen --no-build --no-dev --group test ${CI_NODE_GROUP_ARGUMENT:+"$CI_NODE_GROUP_ARGUMENT"} --no-install-package pyyaml
           bash scripts/bootstrap-pyyaml.sh
       - name: Select the locked wheel Node without executing it
-        if: matrix.levels != 'integration'
+        if: needs.changes.outputs.affected != 'true' && (matrix.levels != 'integration')
         run: uv run --frozen --no-sync --no-build python scripts/ci_node.py
       - name: Inspect the Linux user manager without starting services
-        if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.15' && matrix.levels == 'unit' # a cell every pull request runs
+        if: needs.changes.outputs.affected != 'true' && (matrix.os == 'ubuntu-24.04' && matrix.python == '3.15' && matrix.levels == 'unit') # a cell every pull request runs
         env:
           UV_NO_SYNC: "1"
           PROBE_PREFIX: heinzel-probe-${{ github.run_id }}
         run: make linux-user-manager-proof
       - name: Unit and integration tests (unit first, 4 workers, stop at the first failure)
+        if: needs.changes.outputs.affected != 'true' # focused PR
         env:
           UV_NO_SYNC: "1" # use the test group just installed
           TEST_LEVELS: ${{ matrix.levels || 'unit or integration' }}
@@ -553,13 +576,69 @@ jobs:
           VERBOSE: "1" # a worker's INTERNALERROR trace comes first, above what the step wrapper's tail keeps
         run: make test-parallel
 
-  coverage:
+  # The measured suite of a full run, cut in three: unit tests and the two integration halves (--integration-half).
+  # Each uploads its raw coverage data; the Coverage job combines them and alone judges the threshold.
+  coverage-tests:
     needs: changes
     if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.lane != 'macos' # Core candidate-only
-    name: Coverage
-    # One measured run, in parallel with the matrix instead of after it.
+    name: Coverage tests (${{ matrix.part }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 26 # Dependency setup, the covered suite and its report uploads.
+    timeout-minutes: 26 # Dependency setup, one covered session and its data upload.
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false # every red part shows in one run
+      matrix:
+        part: [unit, integration-1, integration-2]
+    env:
+      UV_NO_SYNC: "1"
+    steps:
+      - name: Covered by the Coverage job in a focused run
+        if: needs.changes.outputs.affected == 'true'
+        run: echo 'This pull request runs its selected tests once, in the Coverage job.' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.changes.outputs.affected != 'true'
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-uv
+        if: needs.changes.outputs.affected != 'true'
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+          save-cache: ${{ github.ref == 'refs/heads/main' }} # pull requests reuse main's cache
+          python-version: "3.15"
+      - name: Install dependencies with the verified PyYAML compatibility build (no 3.15 wheel)
+        if: needs.changes.outputs.affected != 'true'
+        run: |
+          uv sync --frozen --no-build --no-dev --group test --group build --no-install-package pyyaml
+          bash scripts/bootstrap-pyyaml.sh
+      - name: Select the locked wheel Node without executing it
+        if: needs.changes.outputs.affected != 'true'
+        run: uv run --frozen --no-sync --no-build python scripts/ci_node.py
+      - run: make test-cover
+        if: needs.changes.outputs.affected != 'true' # focused PR
+        env:
+          COVERAGE_PART: ${{ matrix.part }}
+          COVERAGE_SESSION_TIMEOUT: "1200"
+          STEP_TIMEOUT: "1260" # Let pytest finish teardown and combine coverage after its 20-minute budget.
+      - name: Upload this part's coverage data
+        if: ${{ !cancelled() && needs.changes.outputs.affected != 'true' }} # a failed test still leaves data to judge
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-data-${{ matrix.part }}
+          path: .coverage.*
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true # a rerun of this part replaces its earlier attempt's data
+          retention-days: 7
+
+  coverage:
+    needs: [changes, coverage-tests]
+    if: ${{ !cancelled() && needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.lane != 'macos' }} # Core candidate-only
+    name: Coverage
+    # The verdict on the data of the three coverage-tests parts; a focused run measures its selected tests here.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 26 # Dependency setup, a focused run's tests or the combine, and the report uploads.
     permissions:
       contents: read
     outputs:
@@ -570,6 +649,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2 # the focused coverage judge diffs the test merge against its base
       - uses: ./.github/actions/setup-uv
         with:
           enable-cache: true
@@ -582,18 +662,36 @@ jobs:
           bash scripts/bootstrap-pyyaml.sh
       - name: Select the locked wheel Node without executing it
         run: uv run --frozen --no-sync --no-build python scripts/ci_node.py
-      - run: make test
+      - name: Run the tests this pull request selects, under coverage
+        if: needs.changes.outputs.affected == 'true'
         env:
-          COVERAGE_SESSION_TIMEOUT: "1200"
-          STEP_TIMEOUT: "1260" # Let pytest finish teardown and combine coverage after its 20-minute budget.
+          AFFECTED_TESTS: ${{ needs.changes.outputs.affected_tests }}
+        run: uv run --frozen --no-sync --no-build python scripts/ci_focus.py test
+      - name: Judge the coverage of the changed source lines
+        if: ${{ !cancelled() && needs.changes.outputs.affected == 'true' }}
+        run: uv run --frozen --no-sync --no-build python scripts/ci_focus.py coverage
+      - name: Download the coverage data of the three parts
+        if: needs.changes.outputs.affected != 'true' # focused PR
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-data-*
+          merge-multiple: true
+          path: .
+      - run: make coverage-combine
+        if: needs.changes.outputs.affected != 'true' # focused PR
+      - name: Require every measured part to have passed
+        if: ${{ !cancelled() && needs.changes.outputs.affected != 'true' }}
+        env:
+          PARTS: ${{ needs.coverage-tests.result }}
+        run: test "$PARTS" = success || { echo "::error::coverage-tests ended with $PARTS"; exit 1; }
       - name: Enforce coverage and record the measured total
-        if: ${{ !cancelled() }} # after make test's own threshold failed too, so the floor names the measured total
+        if: ${{ !cancelled() && needs.changes.outputs.affected != 'true' }} # after a failed combine or part too, so the floor names the measured total
         env:
           MINIMUM_ORANGE: 80
         run: uv run --no-build coverage report --format=total --precision=2 --fail-under=90 > coverage-total.txt
       - id: uncovered
         name: Name the least covered files for the Coverage floor verdict
-        if: ${{ !cancelled() && hashFiles('coverage-total.txt') != '' }}
+        if: ${{ !cancelled() && needs.changes.outputs.affected != 'true' && hashFiles('coverage-total.txt') != '' }}
         run: |
           uv run --no-build coverage report --sort=-miss --skip-covered --skip-empty --show-missing > coverage-files.txt || true
           { echo 'files<<COVERAGE_EOF'; sed -n '3,14p' coverage-files.txt | grep -v '^-' | cut -c1-300 || true; echo 'COVERAGE_EOF'; } >> "$GITHUB_OUTPUT"
@@ -661,6 +759,10 @@ jobs:
     # macOS: setup and browsers, the README check and the 750 s session budget (tests/fixtures/ci/macos_sessions.toml).
     timeout-minutes: ${{ contains(matrix.os, 'macos') && 18 || 15 }}
     env:
+      # focused PR: begin
+      # A focused run keeps every lane's job and name; a lane the change cannot affect runs no step.
+      SELECTED: ${{ needs.changes.outputs.affected != 'true' || contains(fromJSON(needs.changes.outputs.affected_lanes || '[]'), matrix.suite) }}
+      # focused PR: end
       HZ_TEST_TIMEOUT_SCALE: "${{ contains(matrix.os, 'macos') && '3' || '1' }}"
     strategy:
       fail-fast: false
@@ -670,11 +772,18 @@ jobs:
         # Core E2E lanes: supervised cold starts, tool-install/CLI, and four browser shards; every lane blocks CI OK.
         suite: [cli, supervised, web-1, web-2, web-3, web-4]
     steps:
+      # focused PR: begin
+      - name: Not affected by this pull request
+        if: env.SELECTED != 'true'
+        run: echo 'Lane ${{ matrix.suite }} is not affected by this change; main runs it.' >> "$GITHUB_STEP_SUMMARY"
+      # focused PR: end
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.SELECTED == 'true' # focused PR
         with:
           fetch-depth: 0 # the install-from-git tests clone this repository
           persist-credentials: false
       - uses: ./.github/actions/setup-uv
+        if: env.SELECTED == 'true' # focused PR
         env:
           # Create the CLI test venv from uv-managed Python on macOS so xdist can copy the exact patch without a download.
           UV_PYTHON_PREFERENCE: ${{ matrix.os == 'macos-latest' && matrix.suite == 'cli' && 'only-managed' || 'managed' }}
@@ -683,30 +792,32 @@ jobs:
           cache-dependency-glob: uv.lock
           save-cache: ${{ github.ref == 'refs/heads/main' }} # pull requests reuse main's cache
       - name: Reuse the browsers this lockfile's Playwright installs
-        if: matrix.suite == 'supervised' || startsWith(matrix.suite, 'web')
+        if: env.SELECTED == 'true' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web'))
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/ms-playwright
             ~/Library/Caches/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('web/pnpm-lock.yaml') }}
+          lookup-only: ${{ runner.environment == 'self-hosted' }} # our VM image has them: ask, never download
       - name: Use Ubuntu's primary archive for browser dependencies
-        if: matrix.os == 'ubuntu-24.04' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web'))
+        if: env.SELECTED == 'true' && (matrix.os == 'ubuntu-24.04' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web')))
         run: sudo sed -i 's|http://azure\.archive\.ubuntu\.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' /etc/apt/apt-mirrors.txt /etc/apt/sources.list.d/ubuntu.sources
       - name: Select the verified alternate mirror for Ubuntu browser dependencies
-        if: github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && matrix.os == 'ubuntu-24.04' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web'))
+        if: env.SELECTED == 'true' && (github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && matrix.os == 'ubuntu-24.04' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web')))
         run: make -f scripts/ubuntu_browser_mirror.mk
       - name: Fetch the pinned pnpm for the browser installer
-        if: matrix.suite == 'supervised' || startsWith(matrix.suite, 'web')
+        if: env.SELECTED == 'true' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web'))
         run: make web-pnpm
         env:
           GH_TOKEN: ${{ github.token }} # read-only, for the gh release-asset fallback only
       - name: Install browser runtimes and host dependencies
-        if: matrix.suite == 'supervised' || startsWith(matrix.suite, 'web')
+        if: env.SELECTED == 'true' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web'))
         run: make test-browser-deps
       # Keep the full pytest traceback in CI logs when a browser interaction flakes; the step wrapper's default tail
       # can otherwise hide the test name and the action that timed out.
       - run: make test-e2e SUITE=${{ matrix.suite }}
+        if: env.SELECTED == 'true' # focused PR
         env:
           VERBOSE: "1"
           # read-only (contents: read): e2e tests ask GitHub's API (`hz system changelog --newer`), which rate-limits
@@ -715,7 +826,7 @@ jobs:
           # Browser drivers write their screenshots (and a failure's page) here; a failed run keeps them.
           HZ_SCREENSHOTS: ${{ runner.temp }}/e2e-screenshots
       - name: Keep the browser screenshots of a failed run
-        if: failure()
+        if: env.SELECTED == 'true' && (failure())
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-screenshots-${{ matrix.suite }}-${{ matrix.os }}
@@ -782,14 +893,14 @@ jobs:
           APPLE_DEBUG_BUILD: ${{ runner.temp }}/heinzel-apple-debug
         run: make apple-integration-prepare APPLE_DEBUG_BUILD="$APPLE_DEBUG_BUILD"
       - name: Unit tests (4 workers, stop at the first failure)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' && env.MAC_PYTHON == 'true' }}
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' && env.MAC_PYTHON == 'true' && needs.changes.outputs.affected != 'true' }}
         env:
           UV_NO_SYNC: "1"
           TEST_LEVELS: unit
           VERBOSE: "1" # a worker's INTERNALERROR trace comes first, above what the step wrapper's tail keeps
         run: make test-parallel
       - name: Integration tests, sessions 1 to 4 (4 workers, stop at the first failure)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' && env.MAC_PYTHON == 'true' }}
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' && env.MAC_PYTHON == 'true' && needs.changes.outputs.affected != 'true' }}
         env:
           # The fixture reuses the prepared Debug app only after verifying it.
           HZ_TEST_APPLE_DEBUG_BUILD: ${{ runner.temp }}/heinzel-apple-debug
@@ -799,6 +910,16 @@ jobs:
           INTEGRATION_SHARDS: "4"
           VERBOSE: "1"
         run: make test-parallel
+      - name: Selected unit and integration tests (focused pull request run)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' && env.MAC_PYTHON == 'true' && needs.changes.outputs.affected == 'true' }}
+        env:
+          AFFECTED_TESTS: ${{ needs.changes.outputs.affected_tests }}
+          HZ_TEST_APPLE_DEBUG_BUILD: ${{ runner.temp }}/heinzel-apple-debug
+          UV_NO_SYNC: "1"
+          VERBOSE: "1"
+        run: |
+          read -ra tests <<< "$AFFECTED_TESTS"
+          uv run pytest -m '(unit or integration) and not perf' -n 4 --maxfail=25 -q --session-timeout=900 --durations=20 "${tests[@]}"
       # After the unit and integration tests: a built app would change which of them skip.
       - name: Build Heinzel Notifier for the real-launch tests
         if: ${{ !cancelled() && steps.deps.outcome == 'success' && env.MAC_SPECIFIC == 'true' }}
@@ -840,6 +961,7 @@ jobs:
         with:
           path: ~/Library/Caches/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('web/pnpm-lock.yaml') }}
+          lookup-only: ${{ runner.environment == 'self-hosted' }} # our VM image has them: ask, never download
       - name: Fetch the pinned pnpm for the browser installer
         run: make web-pnpm
         env:
@@ -927,6 +1049,7 @@ jobs:
         with:
           path: ~/Library/Caches/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('web/pnpm-lock.yaml') }}
+          lookup-only: ${{ runner.environment == 'self-hosted' }} # our VM image has them: ask, never download
       - name: Fetch the pinned pnpm for the browser installer
         if: ${{ !cancelled() && steps.uv.outcome == 'success' && env.MAC_E2E == 'true' }}
         run: make web-pnpm
@@ -1710,6 +1833,7 @@ jobs:
           COVERAGE_TOTAL: ${{ runner.temp }}/coverage-total/coverage-total.txt
           UNCOVERED: ${{ needs.coverage.outputs.uncovered }}
           FOCUSED_MODE: ${{ needs.changes.outputs.focused_mode }}
+          AFFECTED: ${{ needs.changes.outputs.affected }}
         run: python3 -I scripts/coverage_floor.py
 
   # Sonar ratings (scripts/sonar_ratings.py, ADR 0167). On a pull request: its new code must be rated A once
@@ -1742,7 +1866,7 @@ jobs:
       contents: read
     name: CI OK
     if: always() && (github.event_name != 'push' || needs.admission.outputs.full != 'false')
-    needs: [admission, batch-full, dependency-review, commits, changes, lint, secrets, setup, audit, test, coverage, perf, site-tests, e2e, template, macos-tests, macos-web, macos-apps, macos-smoke, electron, build, core-wheel, upgrade, local-plugin-plan, local-plugin-check, consumer-plan, consumer-check, release-candidate-source, quarantine-registry, focused-tests, coverage-floor, sonar-ratings, macos-main]
+    needs: [admission, batch-full, dependency-review, commits, changes, lint, secrets, setup, audit, test, coverage-tests, coverage, perf, site-tests, e2e, template, macos-tests, macos-web, macos-apps, macos-smoke, electron, build, core-wheel, upgrade, local-plugin-plan, local-plugin-check, consumer-plan, consumer-check, release-candidate-source, quarantine-registry, focused-tests, coverage-floor, sonar-ratings, macos-main]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -1823,9 +1947,9 @@ jobs:
           PLUGIN_PATHS: ${{ needs.changes.outputs.plugins }}
           LANE: ${{ needs.changes.outputs.lane }} # main lanes
         run: |
-          required=(admission changes lint secrets setup audit test coverage perf e2e template macos-tests macos-web macos-apps electron build core-wheel local-plugin-plan consumer-plan consumer-check quarantine-registry)
+          required=(admission changes lint secrets setup audit test coverage-tests coverage perf e2e template macos-tests macos-web macos-apps electron build core-wheel local-plugin-plan consumer-plan consumer-check quarantine-registry)
           case "${LANE:-all}" in # main lanes
-            linux) required=(admission changes lint secrets setup audit test coverage perf e2e template electron build core-wheel local-plugin-plan consumer-plan consumer-check quarantine-registry macos-main) ;; # main lanes
+            linux) required=(admission changes lint secrets setup audit test coverage-tests coverage perf e2e template electron build core-wheel local-plugin-plan consumer-plan consumer-check quarantine-registry macos-main) ;; # main lanes
             macos) required=(admission changes secrets macos-tests macos-web macos-apps build quarantine-registry) ;; # main lanes
           esac # main lanes
           if [ "$EVENT" = pull_request ]; then required+=(commits dependency-review); fi
@@ -1849,7 +1973,7 @@ jobs:
           elif [ "$EVENT" = pull_request ] && [ "${FULL_RELEASE:-true}" != true ] && [ "${FULL_MATRIX:-true}" != true ] \
             && [[ "${HEAD_REF:-}" != release/* ]] && [ "${LANE:-all}" = all ]; then
             # An ordinary pull request (not a release candidate or integration PR) requires what its paths select.
-            if [ "${SITE_ONLY:-false}" = true ]; then drop test coverage perf e2e template; required+=(site-tests); fi
+            if [ "${SITE_ONLY:-false}" = true ]; then drop test coverage-tests coverage perf e2e template; required+=(site-tests); fi
             [ "${ELECTRON:-true}" = true ] || drop electron
             drop macos-web # an ordinary pull request runs no Mac end-to-end suite
             # The Mac unit and integration cells follow the upgrade lane, the macOS-only tests their own selection.

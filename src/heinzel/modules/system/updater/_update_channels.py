@@ -117,10 +117,12 @@ class UpdateChannels(UpdateInstall):
         return f"{pin.name} @ git+https://github.com/{DEFAULT_REPOSITORY}@{ref}"
 
     def _to_edge(self, pin: CorePin, plugins: list[CorePin], current: str, generation: str | None) -> UpdateResult:
-        """Install the newest edge release, unless that would move back or the installation is pinned on purpose.
+        """Install edge's release (the newest candidate, or stable once newer).
+
+        Nothing happens when that would move back or the installation is pinned on purpose.
 
         Raises:
-            HeinzelError: If the edge pointer can't be read.
+            HeinzelError: If the releases can't be asked for.
         """
         if pin.kind in ("commit", "local", "url") and not pin.is_edge:
             return self._with_plugins(self._pinned(pin, current), pin, plugins, generation)
@@ -128,10 +130,10 @@ class UpdateChannels(UpdateInstall):
             edge = self._releases.edge_release(RELEASE_TIMEOUT)
         # Isolation boundary: whatever the package source raises, the user gets one error with what to do.
         except Exception as exc:
-            msg = f"Could not ask for the newest edge release ({exc}); hz {current} stays as it is."
+            msg = f"Could not ask for the newest release on edge ({exc}); hz {current} stays as it is."
             raise HeinzelError(msg) from exc
         if Version(edge.version) <= parse_version(current):
-            message = f"hz {current} is up to date (edge; the newest edge release is {edge.version})."
+            message = f"hz {current} is up to date (edge; the newest release is {edge.version})."
             same = UpdateResult(
                 before=current,
                 after=current,
@@ -207,8 +209,11 @@ class UpdateChannels(UpdateInstall):
             if chosen == "edge":
                 newest = self._releases.edge_release(RELEASE_TIMEOUT).version
                 if Version(newest) <= parse_version(current):
-                    return f"hz {current} stays: the newest edge release, {newest}, is not newer."
-                return f"That update moves hz {current} to edge {newest}: every green change, sooner and less tested."
+                    return f"hz {current} stays: the newest release on edge, {newest}, is not newer."
+                return (
+                    f"That update moves hz {current} to edge {newest}: the newest release candidate, sooner and "
+                    "less tested."
+                )
             if chosen == "main":
                 return f"That update moves hz {current} to the newest commit of main."
             stable = self._releases.highest_version(RELEASE_TIMEOUT, prereleases=False)
