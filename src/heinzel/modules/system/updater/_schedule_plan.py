@@ -22,11 +22,6 @@ EDGE_JITTER = timedelta(minutes=1)
 """At most this much is added to each check on edge at random."""
 
 
-def check_every(channel: str) -> tuple[timedelta, timedelta]:
-    """How often a server on `channel` asks for newer releases, and at most how much later at random."""
-    return (EDGE_CHECK_EVERY, EDGE_JITTER) if channel == "edge" else (CHECK_EVERY, JITTER)
-
-
 RECHECK_GAP = timedelta(seconds=60)
 """The least time between two looks that people ask for: a press of Check now never hammers GitHub or PyPI."""
 JITTER = timedelta(minutes=5)

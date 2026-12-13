@@ -422,6 +422,17 @@ def test_on_stable_the_gate_never_asks_for_attestations_and_checks_stay_half_hou
     assert made._next_check - checked >= auto_plan.CHECK_EVERY
 
 
+def test_the_check_cadence_is_read_from_the_schedule_module_so_the_end_to_end_fake_can_speed_it_up(
+    make_kernel, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(auto, "CHECK_EVERY", timedelta(seconds=2))
+    monkeypatch.setattr(auto, "JITTER", timedelta(0))
+    made, clock, _, kernel = updater(make_kernel, tmp_path)
+    kernel.bind(PluginReleases, Plugins())
+    advance(made, clock, 5 * 60)
+    assert made._next_check - clock.now <= timedelta(seconds=2)
+
+
 def test_a_daemon_job_or_a_running_request_holds_off_the_countdown(make_kernel, tmp_path):
     made, clock, calls, _ = updater(make_kernel, tmp_path)
     made._activity.enter()

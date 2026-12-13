@@ -54,6 +54,8 @@ from heinzel.modules.system.updater._schedule_plan import (
     ACCEPTANCE_EVENT,
     CHECK_EVERY,
     COUNTDOWN,
+    EDGE_CHECK_EVERY,
+    EDGE_JITTER,
     FILENAME,
     FIRST_CHECK,
     JITTER,
@@ -73,7 +75,6 @@ from heinzel.modules.system.updater._schedule_plan import (
     PluginHold,
     UpdateFailure,
     check_answer,
-    check_every,
     done,
     failed,
     failure_message,
@@ -316,7 +317,9 @@ class Schedule(SchedulePluginNews, ScheduleBusy):
             self._next_check = now
         checking = now >= self._next_check
         if checking:
-            every, jitter = check_every(self._read_settings().update_channel)
+            # This module's names, which the end-to-end fake replaces: no cadence helper of another module.
+            edge = self._read_settings().update_channel == "edge"
+            every, jitter = (EDGE_CHECK_EVERY, EDGE_JITTER) if edge else (CHECK_EVERY, JITTER)
             self._next_check = now + every + self._between(timedelta(0), jitter)
             checking = self.check(now)  # False once this process restarts into an hz installed under it
         waiting = self.waiting_for()
