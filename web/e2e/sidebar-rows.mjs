@@ -44,6 +44,21 @@ const measure = (page) =>
     };
   });
 
+/**
+ * The navigation lists its screens once hz said which mode it is in, and its contracts once hz listed them; the
+ * bookmarks wait for neither answer. Wait for both before measuring the rows, or dragging rows that still move.
+ */
+const navigationListed = (view) =>
+  view.waitForFunction(() => {
+    const nav = document.querySelector('nav[aria-label="Main"]');
+    const lists = [...(nav?.querySelectorAll("ul") ?? [])];
+    return (
+      nav?.querySelector('a[href="/heinzel"]') &&
+      nav.querySelector('a[href^="/contracts/"]') &&
+      lists.some((ul) => ul.querySelectorAll(":scope > li > a").length > 1)
+    );
+  });
+
 /** The titles of the tree's rows, top to bottom. */
 const order = (view) =>
   view
@@ -128,6 +143,7 @@ try {
     if (touch && (await expand.count())) await expand.first().tap();
     const tree = view.getByRole("tree", { name: "Bookmarks" });
     await tree.getByRole("treeitem").nth(2).waitFor();
+    await navigationListed(view);
     await tree.scrollIntoViewIfNeeded();
     const facts = await measure(view);
     assert.equal(facts.bookmark.length, 3, `${name}: three bookmark rows`);
@@ -183,6 +199,7 @@ try {
     await settled(view);
     if (touch && (await expand.count())) await expand.first().tap();
     await tree.getByRole("treeitem").nth(2).waitFor();
+    await navigationListed(view);
     assert.deepEqual(await order(view), dragged, `${name}: hz kept the new order over a reload`);
     await view.evaluate(axe);
     const again = await view.evaluate(() =>
