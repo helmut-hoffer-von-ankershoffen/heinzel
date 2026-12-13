@@ -252,10 +252,10 @@ continues, once the project passes 80% of its limit. Ways to extend the runway, 
 3. Delete old candidates on PyPI. This frees space, but the file names can never be reused, and it needs the
    maintainer's PyPI sign-in.
 
-**Unchanged from before:** `CI OK` on the exact `main` commit, the release's base, gates every release; a failed
-`main` run is retried once, failed jobs only. Plugins release on merge through **Release one plugin**. Feature flags,
-the trust guarantees of [0079](0079-core-pypi-trusted-publishing-is-isolated-from-builds.md) apart from the candidate upload, and default
-discovery from [0110](0110-one-versionless-launcher-installs-and-opens-the-standard-app.md) stay. The repository
+**Unchanged from before:** `CI OK` on the exact `main` commit, the release's base, gates every release; a failed `main`
+run is retried once, failed jobs only. Plugins release on merge through **Release one plugin**. Feature flags, the trust
+guarantees of [0079](0079-core-pypi-trusted-publishing-is-isolated-from-builds.md) apart from the candidate upload, and
+default discovery from [0110](0110-one-versionless-launcher-installs-and-opens-the-standard-app.md) stay. The repository
 variable `RELEASE_CHANNELS` stays the switch. When unset, the candidate workflow builds and verifies but publishes
 nothing. `edge` turns on candidates. Only a maintainer sets it.
 
