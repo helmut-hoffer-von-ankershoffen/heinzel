@@ -433,11 +433,8 @@ def added_options(announced: Announcement) -> dict[str, object]:
     options: dict[str, object] = {}
     if announced.exclude_newer is not None:
         options["exclude-newer"] = stamp(announced.exclude_newer)
-    packages = {name: stamp(moment) for name, moment in sorted(announced.exclude_newer_plugins.items())}
     if announced.exclude_newer_core is not None:
-        packages = {"heinzel": stamp(announced.exclude_newer_core), **packages}
-    if packages:
-        options["exclude-newer-package"] = packages
+        options["exclude-newer-package"] = {"heinzel": stamp(announced.exclude_newer_core)}
     return options
 
 

@@ -57,7 +57,7 @@ from heinzel.modules.system._uninstall import SystemOfflineUninstall
 from heinzel.modules.system.config._service import ConfigService
 from heinzel.modules.system.plugin._probe import probe_github
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
-from heinzel.modules.system.updater._announced import Announcement, cutoffs, trial_start
+from heinzel.modules.system.updater._announced import Announcement, trial_start
 from heinzel.modules.system.updater._plugin_releases import PyPIPluginReleases, plugin_releases
 from heinzel.modules.system.updater._schedule_plugins import ScheduledPlugins
 from heinzel.modules.system.updater._update import UpdateService
@@ -487,10 +487,6 @@ def apply_announced(  # noqa: PLR0913, PLR0917 - the services and each part of t
         list[str],
         Field(description="Each announced plugin pinned to a GitHub commit as `name@commit`, its tag's commit then."),
     ] = [],  # noqa: B006 - never changed
-    plugin_cutoffs: Annotated[
-        list[str],
-        Field(description="Each at-once plugin on edge as `name@time` (RFC 3339): nothing uploaded later resolves."),
-    ] = [],  # noqa: B006 - never changed
 ) -> AnnouncedUpdate:
     """Install exactly the announced versions for automatic updates, or put everything back.
 
@@ -510,9 +506,6 @@ def apply_announced(  # noqa: PLR0913, PLR0917 - the services and each part of t
         plugin_commits=dict(item.split("@", 1) for item in plugin_commits),
         exclude_newer=now - timedelta(hours=settings.auto_update_plugin_min_age_hours),
         exclude_newer_core=now - timedelta(hours=settings.auto_update_min_age_hours),
-        # On edge an attested first-party release may be minutes old: only such a plugin gets its own cutoff, the upload
-        # time the check verified (rounded up to the second, uv's resolution); every other plugin keeps the 24 h one.
-        exclude_newer_plugins=cutoffs(plugin_cutoffs, plugins) if settings.update_channel == "edge" else {},
     )
     return service.apply_announced(announcement, folder=kernel.settings.state_dir / "auto-update", trial=trial_start)
 

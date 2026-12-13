@@ -40,6 +40,7 @@ from heinzel.kernel import (
     DaemonAttestation,
     Installation,
     OperationLet,
+    PluginNews,
     PluginReleases,
     ReleaseCache,
     ReleaseSource,
@@ -54,8 +55,6 @@ from heinzel.modules.system.updater._schedule_plan import (
     ACCEPTANCE_EVENT,
     CHECK_EVERY,
     COUNTDOWN,
-    EDGE_CHECK_EVERY,
-    EDGE_JITTER,
     FILENAME,
     FIRST_CHECK,
     JITTER,
@@ -93,6 +92,7 @@ from heinzel.modules.system.updater._schedule_policy import (
     PINNED,
     SOURCE_CHECKOUT,
     TEST_OVERRIDE,
+    AgeGate,
     development_reason,
     error_reason,
     update_summary,
@@ -246,16 +246,14 @@ class Schedule(SchedulePluginNews, ScheduleBusy):
                 "Automatic updates are off. Turn them on in the Updates pane, in Settings or with "
                 "hz system config set hz.auto_update true."
             )
-        if settings.update_channel == "main":
-            return "Automatic updates follow the stable and edge channels only; this installation follows main."
-        return self._installation_reason(edge=settings.update_channel == "edge")
+        if settings.update_channel != "stable":
+            return "Automatic updates follow the stable channel only; this installation follows another."
+        return self._installation_reason()
 
-    def _installation_reason(self, *, edge: bool = False) -> str | None:
-        """Why this installation can't update itself; None when it can; on edge's wheel too (only plugins move)."""
+    def _installation_reason(self) -> str | None:
+        """Why this installation can't update itself; None when it can."""
         if self._restart is None:
             return "This server can't restart itself, so it can't update itself."
-        if edge and (pin := self._kernel.resolve(Installation).core_pin()) is not None and pin.is_edge:
-            return None
         return None if self._follows_releases() else PINNED
 
     def _follows_releases(self) -> bool:
@@ -317,10 +315,7 @@ class Schedule(SchedulePluginNews, ScheduleBusy):
             self._next_check = now
         checking = now >= self._next_check
         if checking:
-            # This module's names, which the end-to-end fake replaces: no cadence helper of another module.
-            edge = self._read_settings().update_channel == "edge"
-            every, jitter = (EDGE_CHECK_EVERY, EDGE_JITTER) if edge else (CHECK_EVERY, JITTER)
-            self._next_check = now + every + self._between(timedelta(0), jitter)
+            self._next_check = now + CHECK_EVERY + self._between(timedelta(0), JITTER)
             checking = self.check(now)  # False once this process restarts into an hz installed under it
         waiting = self.waiting_for()
         if waiting != self._waited:  # what holds the countdown off, in the log once per change
@@ -432,7 +427,6 @@ class Schedule(SchedulePluginNews, ScheduleBusy):
             if news is not None:
                 commits = {n: r.commit for n, r in news.releases.items() if r.commit is not None}
                 plan.plugin_commits = {n: c for n, c in commits.items() if n in plan.plugins}
-                plan.plugin_cutoffs = _schedule_release.at_once_cutoffs(news.releases, plan.plugins)
                 plan.followed = list(news.followed)
                 if news.held != plan.held_plugins:
                     for line in news.held:
@@ -455,8 +449,6 @@ class Schedule(SchedulePluginNews, ScheduleBusy):
         While the newest release is too new or not accepted, the newest older one between the running hz and it that
         is both counts: releases a few hours apart would otherwise keep every installation on its version for good.
         """
-        if settings.update_channel == "edge":
-            return None, None, None  # hz on edge moves with `hz system update` until ADR 0114 step 8; plugins do here
         source = self._kernel.resolve(ReleaseSource)
         latest = source.latest_version(TIMEOUT)
         ReleaseCache(self._kernel.settings.cache_dir).remember(latest, now)
@@ -495,6 +487,13 @@ class Schedule(SchedulePluginNews, ScheduleBusy):
         facts = source.release_facts(version, TIMEOUT)
         return ("pre-release", None) if facts.prerelease else ("accepted", facts.commit)
 
+    def _check_plugins(self, settings: Settings, now: datetime) -> PluginNews:
+        """Newer plugin releases old enough to install that can move with what they need, dependencies first."""
+        if not self._kernel.provides(PluginReleases):
+            return PluginNews({})
+        gate = AgeGate(settings.auto_update_plugin_min_age_hours, now)
+        return self._kernel.resolve(PluginReleases).announceable(TIMEOUT, gate)
+
     def _from_tag(self) -> bool:
         """Whether hz is installed from a release tag (else from PyPI)."""
         pin = self._kernel.resolve(Installation).core_pin()
@@ -510,7 +509,9 @@ class Schedule(SchedulePluginNews, ScheduleBusy):
         """
         if not (self._takes_apply() and self._left_to_apply()):
             return
-        news = _schedule_release.plan_news(self.plan)
+        news: dict[str, Any] = {"core": self.plan.core, "plugins": dict(self.plan.plugins), "commit": self.plan.commit}
+        if commits := {n: c for n, c in self.plan.plugin_commits.items() if n in self.plan.plugins}:
+            news["plugin_commits"] = commits
         # A moved tag of hz fails the plan; one of a plugin holds only that plugin and what needs it.
         if (moved := self._tag_moved(news) or self._hold_moved_plugins(news)) is not None:
             self._fail(moved)

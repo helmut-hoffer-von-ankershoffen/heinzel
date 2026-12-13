@@ -180,15 +180,11 @@ class AgeGate:
     """The minimum age automatic updates wait for before they install a plugin release (`old_enough` of one check).
 
     It is the `old_enough` callable `PluginReleases.announceable` takes. An implementation that also asks `waiting`
-    lists each release that is still too new, with when automatic updates accept it. On the edge channel (`edge`), a
-    first-party release whose files carry the plugin release workflow's attestation installs at once (ADR 0137,
-    amended 13 Dec); every other release, and every release on stable, waits `hours`.
+    lists each release that is still too new, with when automatic updates accept it.
     """
 
     hours: int
     now: datetime
-    edge: bool = False
-    """Whether this installation follows edge: then `announceable` asks for attested first-party releases."""
 
     def __call__(self, release: PluginRelease) -> bool:
         """Whether `release` is old enough to install now."""

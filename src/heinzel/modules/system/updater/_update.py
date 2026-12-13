@@ -310,8 +310,8 @@ class UpdateService(UpdateChannels):
             if commit is None:
                 return refused_by_hand(target, f"The release tag of hz {target} names no commit to hold it to")
             core_requirement = pin.at(commit)
-        elif (pin.kind in ("index", "default") and pin.git is None) or (pin.is_edge and announced.core is None):
-            core_requirement = pin.requirement  # on edge only the plugins move: hz stays the release wheel it is
+        elif pin.kind in ("index", "default") and pin.git is None:
+            core_requirement = pin.requirement
         else:
             msg = "Only installations from release tags or the package index update themselves."
             raise HeinzelError(msg)

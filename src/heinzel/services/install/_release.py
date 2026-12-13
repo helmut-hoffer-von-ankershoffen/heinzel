@@ -55,9 +55,6 @@ class PluginRelease:
     """When its last file was uploaded; None when the index can't tell, which counts as too new."""
     commit: str | None = None
     """For a plugin pinned to a GitHub commit: the commit its release tag named when it was asked (ADR 0137)."""
-    attested_until: datetime | None = None
-    """For an attested release that installs at once (edge): the upload time of the last file the check verified. The
-    install resolves nothing uploaded later, so a file added to the version after the check is never installed."""
 
 
 @dataclass(frozen=True)
