@@ -335,6 +335,52 @@ def _fresh_failure(target: ToolTarget, uv: str, environment: Mapping[str, str]) 
     return inspection_guidance(target, uv, problem)
 
 
+def _removal_route(target: ToolTarget, uv: str, installation: Installation, platform: str) -> str:
+    """The way to drop constraints that works from this state; without one, no removal advice at all.
+
+    `hz system uninstall` needs a verified tool. A killed change leaves it unverified: then only uv can remove the
+    program, and only macOS lets the installer accept the daemon unit that stays behind.
+    """
+    reinstall = (
+        "`uvx --from heinzel@latest hz-install`, `hz system plugin restore --confirm`, and `hz system daemon install` "
+        "and `hz ui install` for the services you use"
+    )
+    if installation.startup_state_matches():
+        return f"run `hz system uninstall` (removes the program, keeps your data), then {reinstall}."
+    if platform != "darwin":
+        return "hz has no safe way to drop them in this state yet; keep the installation as it is and report this."
+    scope = " ".join(f"{key}={shlex.quote(value)}" for key, value in target.environment.items())
+    return (
+        f"run `hz ui uninstall`, then `{scope} {shlex.quote(uv)} tool uninstall heinzel` (removes the program, keeps "
+        f"your data), then {reinstall}."
+    )
+
+
+def _validate_kept_constraints(  # noqa: PLR0913, PLR0917 - the refused install and the platform it runs on
+    target: ToolTarget,
+    uv: str,
+    installation: Installation,
+    requirements: list[str],
+    constraints: tuple[str, ...],
+    platform: str = sys.platform,
+) -> None:
+    """Refuse a refresh the receipt's constraints forbid, naming them and what to do (`_removal_route`).
+
+    Raises:
+        HeinzelError: If the requirements and constraints conflict.
+    """
+    try:
+        installation.validate_install_constraints(requirements, constraints)
+    except HeinzelError as exc:
+        if not constraints:
+            raise
+        msg = (
+            f"{exc}\nThe uv receipt keeps these constraints: {', '.join(constraints)}. hz releases only those it "
+            f"recorded adding itself. If you did not set them: {_removal_route(target, uv, installation, platform)}"
+        )
+        raise HeinzelError(msg) from exc
+
+
 def run_tool(  # noqa: PLR0913, PLR0917 - explicit selected installation and verified artifact inputs
     command: list[str],
     target: ToolTarget,
@@ -362,7 +408,7 @@ def run_tool(  # noqa: PLR0913, PLR0917 - explicit selected installation and ver
         before = _verify_existing_versions(target, installation, expected)
         constraints = tuple(installation.tool_constraints())
         selected_artifacts = [f"{name} @ {path.as_uri()}#sha256={expected[name][1]}" for name, path in wheels.items()]
-        installation.validate_install_constraints([*selected_artifacts, *preserved], constraints)
+        _validate_kept_constraints(target, command[0], installation, [*selected_artifacts, *preserved], constraints)
         # The kernel verifies the genuine receipt, target and owned links, and recovers a failed refresh.
         with installation.tool_transaction():
             if installation.startup_fingerprint() != before:

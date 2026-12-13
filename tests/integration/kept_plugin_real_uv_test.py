@@ -506,7 +506,7 @@ def changed(case, *, adding=None, removing=None, lifecycle=None):
     core, *plugins = case.installation.requirements()
     plugins = [r for r in plugins if canonicalize_name(Requirement(r).name) != removing]
     command = case.installation.tool_install_command(core, [*plugins, *([adding] if adding else [])])
-    mutation = _PackageMutation(SimpleNamespace(), case.installation.startup_fingerprint())  # type: ignore[arg-type]
+    mutation = _PackageMutation(SimpleNamespace(record_added=lambda *_: None), case.installation.startup_fingerprint())  # type: ignore[arg-type]
     context = (mutation, (removing,) if removing else ())
     service._run_package_change(
         command, "Failed to change plugins.", "Changing plugins", context=context, adding=adding
