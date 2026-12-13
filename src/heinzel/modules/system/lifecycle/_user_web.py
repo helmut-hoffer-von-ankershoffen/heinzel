@@ -46,6 +46,7 @@ def user_web_service(cls: "type[WebService]", kernel: Kernel) -> "WebService":
         prefix=installation.prefix.resolve(strict=True),
         uv=uv,
         runner=lambda command: manager.command(list(command)),
+        inspector=lambda command: manager.inspect(list(command)),
         which=lambda name: launchd.PATH if name == launchd.MANAGER else systemd.PATH,
         profile=user_profile(config, settings, Path.home(), installation.prefix.resolve(strict=True), binary / "hz"),
         unsupported=installation_overrides(config),

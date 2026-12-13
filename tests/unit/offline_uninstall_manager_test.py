@@ -219,3 +219,55 @@ def test_offline_daemon_stop_failure_retains_owned_files_and_sdk(make, bin_dir, 
         assert all(file.path.exists() for file in plan.files)
         assert service._quiescence_installation.prefix.is_dir()
         assert (service.state_dir / "standard-install-pending.json").is_file()
+
+
+def test_web_status_over_ssh_reads_the_owned_loaded_job_and_changes_stay_desktop_only(service_factory, tmp_path):
+    """`sm mini verify` asks over SSH, where launchd names the session `Background`: status reads, changes refuse."""
+    web, fake, port = service_factory("darwin")
+    web.install(port)
+
+    def probe(command):
+        if command[1] == "managername":
+            return ProcessOutcome(0, "Background\n", "")
+        if command[1] == "manageruid":
+            return ProcessOutcome(0, f"{web.uid}\n", "")
+        answer = fake(command)
+        return ProcessOutcome(answer.returncode, answer.stdout, answer.stderr)
+
+    service = manager(tmp_path, probe=probe)
+    service._uid = lambda: web.uid
+    web.runner = service.owned_manager_command
+    web.inspector = service.owned_manager_inspection
+    web.which = lambda _: "/bin/launchctl"
+
+    status = web.status()
+
+    assert status.installed
+    assert status.loaded
+    assert status.pid is not None
+    assert "ownership is unknown" not in (status.problem or "")
+    with pytest.raises(HeinzelError, match="cannot be verified"):
+        web.restart()
+    assert fake.loaded
+
+
+def test_web_status_over_ssh_without_a_loaded_job_says_why_it_is_unknown(service_factory, tmp_path):
+    web, fake, port = service_factory("darwin")
+    web.install(port)
+    fake.loaded = False
+
+    def probe(command):
+        if command[1] in {"managername", "manageruid"}:
+            return ProcessOutcome(0, "Background\n" if command[1] == "managername" else f"{web.uid}\n", "")
+        answer = fake(command)
+        return ProcessOutcome(answer.returncode, answer.stdout, answer.stderr)
+
+    service = manager(tmp_path, probe=probe)
+    service._uid = lambda: web.uid
+    web.runner = service.owned_manager_command
+    web.inspector = service.owned_manager_inspection
+    web.which = lambda _: "/bin/launchctl"
+
+    problem = web.status().problem or ""
+
+    assert problem.startswith("Service ownership is unknown (The daemon's user service manager cannot be verified")

@@ -119,6 +119,7 @@ class WebService(WebRegistration):
         *,
         platform: str = sys.platform,
         runner: Runner = _run,
+        inspector: Runner | None = None,
         manager: ServiceManager | None = None,
         which: Callable[[str], str | None] = shutil.which,
         uid: int | None = None,
@@ -137,7 +138,8 @@ class WebService(WebRegistration):
         """Keep the stable shim path unresolved, because uv replaces its destination during updates.
 
         `repair` removes a continuity marker an unfinished change left once the tool matches its record again
-        (`Installation.clear_stale_startup_pending`), so a restart isn't refused for it.
+        (`Installation.clear_stale_startup_pending`), so a restart isn't refused for it. `inspector` runs only the
+        status read of the loaded job (`launchctl print gui/UID/LABEL`); it defaults to `runner`.
         """
         self._spawn = spawn or support.spawn_detached
         self.repair = repair
@@ -152,6 +154,7 @@ class WebService(WebRegistration):
         self._clock, self._sleep = clock, sleep
         self.platform = platform
         self.runner = runner
+        self.inspector = inspector
         self._manager_port = manager
         self.which = which
         self.uid = os.getuid() if uid is None else uid
@@ -248,13 +251,15 @@ class WebService(WebRegistration):
             return None
         return value
 
-    def _manager(self, record: dict[str, JsonValue] | None) -> tuple[bool, int | None]:
+    def _manager(self, record: dict[str, JsonValue] | None, *, status: bool = False) -> tuple[bool, int | None]:
         if self.platform == "darwin":
-            return self._manager_darwin(record)
+            return self._manager_darwin(record, status=status)
         return self._manager_linux(record)
 
-    def _manager_darwin(self, record: dict[str, JsonValue] | None) -> tuple[bool, int | None]:
-        result = self.runner(self._commands().inspect())
+    def _manager_darwin(self, record: dict[str, JsonValue] | None, *, status: bool = False) -> tuple[bool, int | None]:
+        # Only status reads through the inspector (from SSH too); a change's own reads keep the desktop session.
+        read = self.inspector if status and self.inspector is not None else self.runner
+        result = read(self._commands().inspect())
         if result.returncode != 0:
             # A failed label-specific request is not evidence of absence: require the complete listing.
             listing = self.runner(cast("LaunchdWebCommands", self._commands()).listing())
@@ -305,8 +310,8 @@ class WebService(WebRegistration):
         record = self._record()
         transition = LauncherTransition(self.directory, self.prefix, self.executable)
         try:
-            loaded, pid = self._manager(record)
-        except (OSError, HeinzelError, subprocess.SubprocessError):
+            loaded, pid = self._manager(record, status=True)
+        except (OSError, HeinzelError, subprocess.SubprocessError) as error:
             # Half way through a launcher change the manager's definition and the record differ by design.
             pending = os.path.lexists(transition.path)
             return WebStatus(
@@ -315,7 +320,7 @@ class WebService(WebRegistration):
                 ready=False,
                 problem=support.transition_problem(transition)
                 if pending
-                else "Service ownership is unknown; no process was changed.",
+                else f"Service ownership is unknown ({support.cause(error)}); no process was changed.",
             )
         result = WebStatus(installed=record is not None, loaded=loaded, ready=False, pid=pid)
         if record is not None:
@@ -357,7 +362,7 @@ class WebService(WebRegistration):
             record = self._record()
             if record is None or self._transition_needed() or self.historical_record(record):
                 return None
-            loaded, pid = self._manager(record)
+            loaded, pid = self._manager(record, status=True)
             if not loaded or pid is None:
                 return None
             return self._control(record, pid, "status")

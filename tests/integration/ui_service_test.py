@@ -843,6 +843,7 @@ PUBLISHED_WEB_SERVICE_KEYWORDS = frozenset(
     {
         "platform",
         "runner",
+        "inspector",
         "manager",
         "which",
         "uid",
