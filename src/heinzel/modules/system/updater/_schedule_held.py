@@ -10,15 +10,15 @@ from contextlib import AbstractContextManager
 from datetime import datetime
 from typing import IO
 
-from heinzel.kernel import Installation
+from heinzel.kernel import Installation, PluginNews, PluginReleases, Settings
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.modules.system.updater._schedule_kernel import UpdateKernel
-from heinzel.modules.system.updater._schedule_plan import Plan, PluginHold
+from heinzel.modules.system.updater._schedule_plan import TIMEOUT, Plan, PluginHold
 from heinzel.modules.system.updater._schedule_plan import block as _block
 from heinzel.modules.system.updater._schedule_plan import not_newer as _not_newer
 from heinzel.modules.system.updater._schedule_plan import unblock as _unblock
 from heinzel.modules.system.updater._schedule_plugins import ScheduledPlugins
-from heinzel.modules.system.updater._schedule_policy import plugin_holds, source_plugins
+from heinzel.modules.system.updater._schedule_policy import AgeGate, plugin_holds, source_plugins
 from heinzel.modules.system.updater._schedule_state import unlock as _unlock
 
 log = logging.getLogger("heinzel.heads.web._auto_update")
@@ -41,6 +41,17 @@ class SchedulePluginNews:
     def _editing(self) -> AbstractContextManager[Plan]:
         """The saved plan, to change and save."""
         raise NotImplementedError
+
+    def _check_plugins(self, settings: Settings, now: datetime) -> PluginNews:
+        """Newer plugin releases old enough to install that can move with what they need, dependencies first.
+
+        On edge, a first-party release whose files carry its release workflow's attestation is old enough at once
+        (ADR 0137, amended 13 Dec); every other release, and every one on stable, waits the minimum age.
+        """
+        if not self._kernel.provides(PluginReleases):
+            return PluginNews({})
+        gate = AgeGate(settings.auto_update_plugin_min_age_hours, now, edge=settings.update_channel == "edge")
+        return self._kernel.resolve(PluginReleases).announceable(TIMEOUT, gate)
 
     def _forget_installed_plugins(self, plan: Plan) -> None:
         """Drop plugin news the installation already has or holds as it is: no needless restart."""

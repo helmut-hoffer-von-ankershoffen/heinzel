@@ -146,6 +146,8 @@ class UpdateInstall(UpdateSkip):
             command += ["--exclude-newer", stamp(announced.exclude_newer)]
         if announced.exclude_newer_core is not None:
             command += ["--exclude-newer-package", f"heinzel={stamp(announced.exclude_newer_core)}"]
+        for name, moment in sorted(announced.exclude_newer_plugins.items()):
+            command += ["--exclude-newer-package", f"{name}={stamp(moment)}"]
         # uv records both in the receipt (`[tool.options]`); `added_options` names them so they are taken out again.
         self._installation.run(
             command,

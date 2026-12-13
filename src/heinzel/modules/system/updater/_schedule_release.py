@@ -13,7 +13,7 @@ __lazy_modules__ = [
 ]
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager
 from typing import Any, cast
 
@@ -56,6 +56,22 @@ def core_tag_moved(
         f"The tag of hz {core} names another commit than when it was announced, so nothing was installed and "
         f"hz {version} keeps running. It will look again in 6 hours."
     )
+
+
+def plan_news(plan: Plan) -> dict[str, Any]:
+    """What the plan announces: hz, the plugins, and for plugins their commits and at-once cutoffs."""
+    news: dict[str, Any] = {"core": plan.core, "plugins": dict(plan.plugins), "commit": plan.commit}
+    for key, held in (("plugin_commits", plan.plugin_commits), ("plugin_cutoffs", plan.plugin_cutoffs)):
+        if kept := {n: v for n, v in held.items() if n in plan.plugins}:
+            news[key] = kept
+    return news
+
+
+def at_once_cutoffs(releases: Mapping[str, PluginRelease], plugins: Mapping[str, str]) -> dict[str, str]:
+    """The checked upload time of each plugin in `plugins` that installs at once, as the plan keeps it."""
+    return {
+        n: r.attested_until.isoformat() for n, r in releases.items() if r.attested_until is not None and n in plugins
+    }
 
 
 def plugin_tag_moved(kernel: UpdateKernel, news: dict[str, Any]) -> dict[str, tuple[str, bool]]:
@@ -114,6 +130,11 @@ def hold_moved_plugins(
         news["plugin_commits"] = kept
     else:
         news.pop("plugin_commits", None)
+    cutoffs: dict[str, str] = news.get("plugin_cutoffs") or {}
+    if kept_cutoffs := {name: at for name, at in cutoffs.items() if name in news["plugins"]}:
+        news["plugin_cutoffs"] = kept_cutoffs
+    else:
+        news.pop("plugin_cutoffs", None)
     with editing() as plan:
         plan.held_plugins = [*plan.held_plugins, *(line for line in lines if line not in plan.held_plugins)]
     return None
@@ -163,11 +184,18 @@ def run_update(kernel: UpdateKernel, news: dict[str, Any]) -> object:
     plugins = [f"{name}=={version}" for name, version in news["plugins"].items()]
     tagged: dict[str, str] = news.get("plugin_commits") or {}
     commits = [f"{name}@{commit}" for name, commit in tagged.items()]
+    at_once: dict[str, str] = news.get("plugin_cutoffs") or {}
+    cutoffs = [f"{name}@{at}" for name, at in at_once.items()]
     for record, operation in kernel.lets(OperationLet):
         if record.qualname == UPDATE_MODULE and operation.name == UPDATE_OPERATION:
             with kernel.resolve(CurrentUser).local("daemon"):
                 return kernel.invoke(
-                    operation, core=news["core"], plugins=plugins, commit=news["commit"], plugin_commits=commits
+                    operation,
+                    core=news["core"],
+                    plugins=plugins,
+                    commit=news["commit"],
+                    plugin_commits=commits,
+                    plugin_cutoffs=cutoffs,
                 )
     msg = "The system module is off, so hz can't update itself."
     raise RuntimeError(msg)
