@@ -147,9 +147,11 @@ def constraint_policy(data: dict[str, Any]) -> ToolConstraintPolicy:
 
 
 def released_view(data: dict[str, Any], left: Mapping[str, object]) -> dict[str, Any]:
-    """The receipt without what an abandoned change recorded adding (`constraints`, `options`).
+    """The receipt without what an abandoned change or a stopped standard install added.
 
-    Only exact matches go: a constraint entry recorded before uv ran, and resolver options equal to the recorded ones.
+    `constraints` and `options`: what a change recorded adding. Only exact matches go: a constraint entry recorded
+    before uv ran, and resolver options equal to the recorded ones. `overrides`: hz's artifact folder; the receipt's
+    overrides go only if every one is a wheel the standard installer published there (`_published_wheel`).
     """
     tool = data.get("tool")
     if not left or not isinstance(tool, dict):
@@ -164,7 +166,32 @@ def released_view(data: dict[str, Any], left: Mapping[str, object]) -> dict[str,
         ]
     if left.get("options") and table.get("options") == left.get("options"):
         del table["options"]
+    overrides, folder = table.get("overrides"), left.get("overrides")
+    if (
+        isinstance(overrides, list)
+        and isinstance(folder, str)
+        and all(_published_wheel(entry, Path(folder)) for entry in cast("list[object]", overrides))
+    ):
+        del table["overrides"]
     return data | {"tool": table}
+
+
+def _published_wheel(entry: object, folder: Path) -> bool:
+    """Whether a receipt override is exactly `name` and `folder/<sha256>/<that distribution's wheel>`."""
+    if not isinstance(entry, dict):
+        return False
+    values = cast("dict[str, object]", entry)
+    name, text = values.get("name"), values.get("path")
+    if set(values) != {"name", "path"} or not isinstance(name, str) or not isinstance(text, str):
+        return False
+    path = Path(text)
+    if not path.is_absolute() or ".." in path.parts or not re.fullmatch(r"[a-f0-9]{64}", path.parent.name):
+        return False
+    try:
+        distribution = parse_wheel_filename(path.name)[0]
+    except (InvalidWheelFilename, InvalidVersion):
+        return False
+    return distribution == canonicalize_name(name) and path.parent.parent.resolve() == folder.resolve()
 
 
 def transient_entry(added: str) -> str:

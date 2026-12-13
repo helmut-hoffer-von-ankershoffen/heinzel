@@ -416,7 +416,7 @@ class Installation(_tool_commands.ToolCommands):
 
     @contextmanager
     def releasing(self, left: Mapping[str, object] | None) -> Generator[None]:
-        """Install without what an abandoned change recorded adding; the receipt changes only when uv succeeds.
+        """Install without what a stopped change added (`released_view`); the receipt changes only when uv succeeds.
 
         Yields:
             While `tool_constraints` leaves those entries out.
@@ -429,13 +429,13 @@ class Installation(_tool_commands.ToolCommands):
 
     @contextmanager
     def recovering(self) -> Generator[None]:
-        """Read the whole constraint policy for a recovery: nothing released but the abandoned resolver options.
+        """Read the whole constraint policy for a recovery: no constraint released, only options and overrides.
 
         Yields:
             While `tool_constraints` has every constraint; options would make it refuse the receipt.
         """
         left = self._released.get() or {}
-        with self.releasing({"options": left.get("options")}):
+        with self.releasing({key: left.get(key) for key in ("options", "overrides")}):
             yield
 
     def installed_versions(self, names: Sequence[str]) -> dict[str, str]:

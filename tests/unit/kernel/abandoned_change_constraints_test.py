@@ -44,3 +44,23 @@ def test_without_its_own_record_nothing_is_released(tmp_path, record):
         (tmp_path / CONSTRAINTS).write_text(record, encoding="utf-8")
     receipt = data(("heinzel", "==0.9.84"))
     assert _receipt_pins.released_view(receipt, added_by(tmp_path, TOKEN)) == receipt
+
+
+@pytest.mark.parametrize(
+    ("changed", "released"),
+    [
+        ({}, True),
+        ({"path": "/elsewhere/" + "b" * 64 + "/heinzel-1.0.0-py3-none-any.whl"}, False),
+        ({"path": "{folder}/heinzel-1.0.0-py3-none-any.whl"}, False),
+        ({"path": "{folder}/" + "b" * 64 + "/other-1.0.0-py3-none-any.whl"}, False),
+        ({"path": "{folder}/" + "b" * 64 + "/notes.txt"}, False),
+        ({"name": "other"}, False),
+        ({"specifier": "==1.0.0"}, False),
+    ],
+)
+def test_only_overrides_the_standard_installer_published_go(tmp_path, changed, released):
+    own = {"name": "heinzel", "path": f"{tmp_path}/{'b' * 64}/heinzel-1.0.0-py3-none-any.whl"}
+    other = own | {key: value.format(folder=tmp_path) for key, value in changed.items()}
+    receipt = {"tool": {"overrides": [own, other]}}
+    view = _receipt_pins.released_view(receipt, {"overrides": str(tmp_path)})
+    assert view == ({"tool": {}} if released else receipt)
