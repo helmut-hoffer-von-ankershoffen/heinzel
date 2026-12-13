@@ -66,7 +66,13 @@ paths, for a deleted or renamed file, for 200 or more files and when the selecto
   whole-project floor, which only main and the full runs judge;
 - every E2E lane keeps its job and name; a lane the change cannot affect runs no step, so a green lane job of a pull
   request does not mean its suite ran (the job summary says so);
-- macOS unit and integration, when the upgrade selector picks them, run the selected tests.
+- macOS unit and integration, when the upgrade selector picks them, run only the tests of the changed paths that can
+  behave differently on a Mac (owner decision 2026-12-13): installer, updater, daemon and launchd, lifecycle, launcher,
+  the Apple and desktop apps, build, CI and lock files, and Python that names subprocess, signals, sockets, `os.kill`,
+  home or temp paths (`mac_relevant` in `scripts/ci_focus.py`, `[select] mac_python` in `contexts.toml`). This holds
+  even when Linux runs everything; the same doubts (CI, build, lock, unknown paths, a failed selector) run the full Mac
+  suite, and no Mac-relevant path runs none. head-kit and system-core files select the macOS-specific tests by what
+  they name, not by their context.
 
 A test the selection misses fails on main, not on the pull request: fix the selection with that fix
 (`tests/unit/ci_focus_test.py`).

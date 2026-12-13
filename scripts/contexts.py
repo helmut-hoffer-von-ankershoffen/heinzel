@@ -116,7 +116,9 @@ def upgrade_needed(config: dict[str, Any], changed: list[str]) -> tuple[bool, st
 # What makes Python code able to behave differently on macOS. Wide on purpose: a false hit only costs one Mac job.
 PLATFORM = re.compile(
     r"sys\.platform|platform\.(?:system|machine|release|mac_ver)|os\.uname|darwin|macos|launchctl|launchd|osascript"
-    r"|subprocess|signal\.|fcntl|psutil|socket",
+    r"|subprocess|signal\.|fcntl|psutil|socket"
+    r"|os\.(?:kill|killpg|exec\w*|spawn\w*|fork|setsid|getpgid|chmod|chown|symlink|replace|rename)\b"
+    r"|expanduser|gettempdir|Path\.home|tempfile|TMPDIR",
     re.IGNORECASE,
 )
 # A test takes another path on a Mac when a statement or a skip mark branches on the platform; naming macOS does not.

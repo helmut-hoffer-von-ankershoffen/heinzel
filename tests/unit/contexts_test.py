@@ -473,6 +473,14 @@ def test_clearly_platform_neutral_changes_skip_the_macos_specific_job(path):
         ("tests/unit/x_test.py", "name = 'macOS-specific tests'\n", True),
         ("tests/unit/x_test.py", "@pytest.mark.skipif(sys.platform != 'darwin', reason='mac')\n", False),
         ("tests/unit/x_test.py", "    if platform.system() == 'Darwin':\n", False),
+        ("src/heinzel/modules/ai/x.py", "os.kill(pid, 0)\n", False),
+        ("src/heinzel/modules/ai/x.py", "os.killpg(group, 15)\n", False),
+        ("src/heinzel/modules/ai/x.py", "os.execv(path, argv)\n", False),
+        ("src/heinzel/modules/ai/x.py", "home = Path('~').expanduser()\n", False),
+        ("src/heinzel/modules/ai/x.py", "base = Path.home() / '.heinzel'\n", False),
+        ("src/heinzel/modules/ai/x.py", "scratch = tempfile.gettempdir()\n", False),
+        ("src/heinzel/modules/ai/x.py", "os.replace(new, old)\n", False),
+        ("src/heinzel/modules/ai/x.py", "skill = 'os.path.join of names'\n", True),
     ],
 )
 def test_python_is_neutral_only_when_it_names_nothing_platform_bound(tmp_path, path, source, neutral):
@@ -486,3 +494,22 @@ def test_the_apple_build_runs_for_unknown_paths_and_skips_what_it_never_builds()
     assert _apple("release/pins.toml")
     for path in ("uv.lock", "copier.yml", "scripts/build.py", ".github/workflows/publish.yml", "template/Makefile"):
         assert not _apple(path), path
+
+
+@pytest.mark.parametrize(
+    ("source", "selected"),
+    [("def stamp(text):\n    return text.strip()\n", False), ("import subprocess\n", True)],
+)
+def test_head_kit_and_system_core_files_select_the_macos_job_by_what_they_name(tmp_path, source, selected):
+    """Owning a head-kit or system-core file no longer selects the Mac; naming something platform-bound does."""
+    assert "head-kit" not in CONFIG["select"]["macos"]
+    assert "system-core" not in CONFIG["select"]["macos"]
+    for path in ("src/heinzel/heads/_release_source.py", "src/heinzel/modules/system/_service.py"):
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text(source, encoding="utf-8")
+        assert contexts.macos_needed(CONFIG, [path], tmp_path)[0] is selected, path
+
+
+def test_the_desktop_lifecycle_and_update_heads_stay_macos_paths_whatever_they_name():
+    for path in ("src/heinzel/heads/_desktop_lifecycle.py", "src/heinzel/heads/_desktop_update.py"):
+        assert contexts.matches(path, CONFIG["select"]["macos_paths"]), path

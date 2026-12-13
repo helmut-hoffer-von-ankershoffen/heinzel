@@ -253,7 +253,9 @@ upgrade_paths = [
 # are the scarce resource (bead: macOS CI jobs time out or are never acquired); every other app PR skips them.
 # The Apple build has its own, narrower list: `apple_paths` below. The services context is not listed whole: only
 # its files with a macOS branch are macOS paths.
-macos = ["apple", "daemon", "runtime-update", "runtime-lifecycle", "spec", "testing", "head-kit", "system-core"]
+# head-kit and system-core are not listed whole (bead 7aejb): their files select the job by what they name
+# (scripts/contexts.py `platform_neutral`), like every other file.
+macos = ["apple", "daemon", "runtime-update", "runtime-lifecycle", "spec", "testing"]
 macos_marker = "macos_specific"
 macos_paths = [
     "src/heinzel/services/core/_activity_clock.py",
@@ -270,13 +272,19 @@ macos_paths = [
     "src/heinzel/modules/system/config/**",
     "src/heinzel/modules/org/_attention_service.py",
     "src/heinzel/heads/_tool_install.py",
-    "src/heinzel/heads/_desktop_*.py",
+    "src/heinzel/heads/_desktop_lifecycle.py",
+    "src/heinzel/heads/_desktop_update.py",
     "src/heinzel/heads/cli/_update.py",
     "Makefile",
     "pyproject.toml",
     "uv.lock",
+    "**/uv.lock",
+    "**/*.py.lock",
+    "**/package-lock.json",
+    "**/Package.resolved",
     "contexts.toml",
     "scripts/contexts.py",
+    "scripts/ci_focus.py",
     "scripts/notifier.py",
     "scripts/tools.toml",
     "scripts/bootstrap-pyyaml.sh",
@@ -291,6 +299,41 @@ macos_paths = [
     "tests/**/*macos*",
     "tests/**/*notif*",
     "tests/**/apple_*",
+]
+
+# The Mac unit and integration cells on an ordinary pull request (owner decision 2026-12-13, bead 7aejb) run the tests of
+# only the changed paths that can behave differently on a Mac (scripts/ci_focus.py `mac_relevant`): the source and tests
+# of these contexts, the paths below, `macos_paths`, `apple_paths`, and every path that is not clearly platform neutral.
+# Which pull requests start the cells at all stays with `upgrade` above. Main, the nightly, release candidates and
+# integration PRs run the full Mac suite; a selector that does not answer runs it too.
+mac_python = ["apple", "daemon", "runtime-update", "runtime-lifecycle"]
+mac_python_paths = [
+    "src/_heinzel_launcher.py",
+    "src/heinzel/_lifecycle_control.py",
+    "src/heinzel/services/install/**",
+    "src/heinzel/services/core/_desktop_*.py",
+    "src/heinzel/services/core/_bounded_process.py",
+    "src/heinzel/modules/system/updater/**",
+    "src/heinzel/modules/system/lifecycle/**",
+    "src/heinzel/modules/system/daemon/**",
+    "src/heinzel/heads/daemon/**",
+    "src/heinzel/heads/_desktop_*.py",
+    "src/heinzel/heads/install.py",
+    "src/heinzel/heads/cli/_update.py",
+    "src/heinzel/heads/web/_auto_update.py",
+    "src/heinzel/heads/web/_lifecycle.py",
+    "src/heinzel/heads/web/_supervision.py",
+    "src/heinzel/heads/web/_updates.py",
+    "pyproject.toml",
+    "uv.lock",
+    "Makefile",
+    "hatch_build.py",
+    "scripts/build.py",
+    "scripts/tools.toml",
+    ".github/workflows/ci.yml",
+    ".github/actions/**",
+    "tests/conftest.py",
+    "tests/fixtures/**",
 ]
 
 # Fail safe (owner decision 2026-12-12, .github/AGENTS.md): a pull request skips the Mac jobs only when every changed path
