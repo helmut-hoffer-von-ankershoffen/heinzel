@@ -533,7 +533,9 @@ def test_desktop_album_policy_only_admits_the_fixed_film_locations(kernel, stati
     policy = browser.get("/", headers=header).headers["content-security-policy"]
     assert (
         policy == f"{web.CSP}; media-src https://latent-heinzels.heinzel.team/media/sha256/{digest}.mp4 "
-        f"https://latentheinzels.heinzel.team/media/sha256/{digest}.mp4 heinzel-album://film/{digest}.mp4"
+        f"https://latentheinzels.heinzel.team/media/sha256/{digest}.mp4 "
+        f"https://latent-heinzels.com/media/sha256/{digest}.mp4 "
+        f"https://hard-felt.com/media/sha256/{digest}.mp4 heinzel-album://film/{digest}.mp4"
     )
     assert browser.get("/", headers={"user-agent": "OtherHeinzelAlbum/1"}).headers["content-security-policy"] == web.CSP
     assert browser.get("/favicon.svg", headers=header).headers["content-security-policy"] == web.CSP
