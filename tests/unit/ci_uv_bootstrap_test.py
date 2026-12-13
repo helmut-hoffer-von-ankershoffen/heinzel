@@ -228,3 +228,16 @@ def test_node_identity_escapes_newlines_and_bounds_static_header_reads(tmp_path)
 def test_later_downloads_of_the_job_are_retried_more_often():
     steps = (ACTION / "action.yml").read_text(encoding="utf-8")
     assert "echo 'UV_HTTP_RETRIES=8' >> \"$GITHUB_ENV\"" in steps
+
+
+def test_self_hosted_runners_never_wait_for_a_remote_cache():
+    """Our VM images carry warm caches; restoring GitHub's over them cost a Mac job up to five minutes."""
+    action = yaml.safe_load((ACTION / "action.yml").read_text())
+    setup = next(s for s in action["runs"]["steps"] if s.get("uses", "").startswith("astral-sh/setup-uv@"))
+    assert (
+        setup["with"]["enable-cache"] == "${{ runner.environment == 'self-hosted' && 'false' || inputs.enable-cache }}"
+    )
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+    browsers = [s for job in jobs.values() for s in job.get("steps", []) if "ms-playwright" in str(s.get("with"))]
+    assert browsers
+    assert all(step["with"]["lookup-only"] == "${{ runner.environment == 'self-hosted' }}" for step in browsers)
