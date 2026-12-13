@@ -14,6 +14,12 @@ ACCEPTANCE_EVENT = "web.auto_update.acceptance"
 
 CHECK_EVERY = timedelta(minutes=30)
 """How often the server asks for newer releases."""
+EDGE_CHECK_EVERY = timedelta(minutes=5)
+"""How often a server on the edge channel asks, so an attested first-party plugin installs within minutes (ADR 0137,
+amended 13 Dec). On edge hz itself isn't asked, and PyPI is asked per plugin; GitHub only for tagged plugins (through
+`gh api --cache 10m`) and for a release new enough to need its attestation: well within GitHub's request budget."""
+EDGE_JITTER = timedelta(minutes=1)
+"""At most this much is added to each check on edge at random."""
 RECHECK_GAP = timedelta(seconds=60)
 """The least time between two looks that people ask for: a press of Check now never hammers GitHub or PyPI."""
 JITTER = timedelta(minutes=5)

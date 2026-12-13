@@ -34,6 +34,7 @@ from heinzel.modules.system.updater import _schedule_plan as auto_plan
 from heinzel.modules.system.updater import _schedule_policy
 from heinzel.modules.system.updater._schedule import Plan
 from heinzel.modules.system.updater._schedule_plugins import ScheduledPlugins
+from heinzel.services.install._receipt_pins import RELEASE_WHEEL_PREFIX
 from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
@@ -363,7 +364,7 @@ def test_a_postpone_from_any_window_holds_for_every_window_and_a_reload(make_ker
 def test_nothing_happens_while_off_or_on_another_channel_or_pinned(make_kernel, tmp_path):
     for options, words in [
         ({"on": False}, "off"),
-        ({"channel": "edge"}, "stable channel only"),
+        ({"channel": "main"}, "stable and edge channels only"),
         ({"restart": False}, "can't restart"),
         ({"pin": "commit"}, "pinned"),
     ]:
@@ -373,6 +374,49 @@ def test_nothing_happens_while_off_or_on_another_channel_or_pinned(make_kernel, 
         assert status.phase == "off"
         assert words in (status.reason or "")
         assert calls["update"] == 0
+
+
+class EdgePlugins(Plugins):
+    """A first-party plugin release minutes old; the gate decides whether it moves."""
+
+    def __init__(self):
+        super().__init__(uploaded=START - timedelta(minutes=3))
+        self.gates = []
+
+    def announceable(self, timeout, old_enough):
+        self.gates.append(old_enough)
+        release = PluginRelease("2.0.0", self.uploaded)
+        at_once = getattr(old_enough, "edge", False)
+        return PluginNews({"heinzel-example": release} if at_once or old_enough(release) else {})
+
+
+@pytest.mark.parametrize("pin", ["release", "edge"])
+def test_on_edge_plugins_update_by_themselves_every_few_minutes_and_hz_is_not_asked(make_kernel, tmp_path, pin):
+    made, clock, calls, kernel = updater(make_kernel, tmp_path, channel="edge")
+    if pin == "edge":
+        wheel = f"{RELEASE_WHEEL_PREFIX}0.9.90rc1/heinzel-0.9.90rc1-py3-none-any.whl"
+        kernel.bind(Installation, Receipt(CorePin("url", f"heinzel @ {wheel}", ref=wheel), tmp_path))
+    plugins = EdgePlugins()
+    kernel.bind(PluginReleases, plugins)
+    advance(made, clock, 5 * 60)
+    assert made.status().phase != "off"
+    checked = clock.now
+    advance(made, clock, 30)
+    assert calls["update"] == 1
+    assert made.applied[0]["core"] is None  # the newer hz the release source has stays for `hz system update`
+    assert made.applied[0]["plugins"] == {"heinzel-example": "2.0.0"}
+    assert [gate.edge for gate in plugins.gates] == [True]
+    assert made._next_check - checked <= auto_plan.EDGE_CHECK_EVERY + auto_plan.EDGE_JITTER
+
+
+def test_on_stable_the_gate_never_asks_for_attestations_and_checks_stay_half_hourly(make_kernel, tmp_path):
+    made, clock, _, kernel = updater(make_kernel, tmp_path)
+    plugins = EdgePlugins()
+    kernel.bind(PluginReleases, plugins)
+    advance(made, clock, 5 * 60)
+    checked = clock.now
+    assert [gate.edge for gate in plugins.gates] == [False]
+    assert made._next_check - checked >= auto_plan.CHECK_EVERY
 
 
 def test_a_daemon_job_or_a_running_request_holds_off_the_countdown(make_kernel, tmp_path):
@@ -1018,7 +1062,7 @@ def _skips(caplog):
     [
         ({"on": False}, "Automatic updates are off."),
         ({"checks": False}, "check"),
-        ({"channel": "edge"}, "stable channel only"),
+        ({"channel": "main"}, "stable and edge channels only"),
         ({"restart": False}, "can't restart"),
         ({"pin": "commit"}, "pinned"),
     ],

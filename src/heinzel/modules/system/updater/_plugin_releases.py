@@ -13,6 +13,7 @@ one line, when one of them can't move. That never holds hz or an unrelated plugi
 __lazy_modules__ = [
     "heinzel.modules.system.plugin._sources",
     "heinzel.modules.system.updater._announced",
+    "heinzel.modules.system.updater._plugin_attestation",
 ]
 
 import re
@@ -32,6 +33,7 @@ from heinzel.kernel import CorePin, Installation, Kernel, PluginNews, PluginRele
 from heinzel.modules.system._pypi import PYPI
 from heinzel.modules.system._pypi import fetch as _fetch
 from heinzel.modules.system.plugin._sources import JsonGetter, PluginSource, github_getter, github_project_at
+from heinzel.modules.system.updater import _plugin_attestation
 from heinzel.modules.system.updater._announced import plugin_requires
 
 MAX_TAGS = 1000
@@ -442,11 +444,16 @@ class PyPIPluginReleases(PluginReleases):
         """
         found = self.newer_releases(timeout)
         followed = list(self._followed)
-        moving = {name: release for name, release in found.items() if old_enough(release)}
+        at_once = self._at_once(found, old_enough, timeout)
+        moving = {name: release for name, release in found.items() if name in at_once or old_enough(release)}
         held: list[str] = [*self._pinned_out, *self._unread]  # a pin never moves by itself: say which update moves it
         too_new: Callable[[str, PluginRelease], str | None] | None = getattr(old_enough, "waiting", None)
         if too_new is not None:
-            held += [line for name, release in found.items() if (line := too_new(name, release)) is not None]
+            held += [
+                line
+                for name, release in found.items()
+                if name not in at_once and (line := too_new(name, release)) is not None
+            ]
         for name, release in found.items():
             if release.commit is not None and release.uploaded_at is None:
                 held.append(f"{name} {release.version} waits: {UNRELEASED}.")
@@ -472,6 +479,38 @@ class PyPIPluginReleases(PluginReleases):
             {name: release.version for name, release in found.items()},
         )
         return PluginNews({name: moving[name] for name in order}, [*held, *waiting], followed)
+
+    def _at_once(
+        self, found: dict[str, PluginRelease], old_enough: Callable[[PluginRelease], bool], timeout: float
+    ) -> set[str]:
+        """The releases too new for the gate that install at once: on edge, first-party ones whose files are attested.
+
+        Only a gate that says `edge` asks; a release from PyPI only (a tagged one installs from its commit, which no
+        attestation covers); and only when `attested` proves it. Everything else keeps the minimum age.
+        """
+        if not getattr(old_enough, "edge", False):
+            return set()
+        return {
+            name
+            for name, release in found.items()
+            if release.commit is None and not old_enough(release) and self.attested(name, release.version, timeout)
+        }
+
+    def attested(self, name: str, version: str, timeout: float) -> bool:
+        """Whether every file of release `version` of `name` on PyPI was built by the first-party release workflow.
+
+        The release must be a published GitHub Release (no draft, no pre-release) of the first-party plugin repository
+        on the tag `<name>/v<version>`, PyPI's files must be exactly files of it (the same SHA-256, none yanked), and
+        each one must carry the release workflow's build provenance (`_plugin_attestation`). Fail closed: anything
+        that can't be read or doesn't match is False.
+        """
+        try:
+            files = self._index_digests(name, version, timeout)
+            released = self._release_digests(_plugin_attestation.BASE, name, version)
+        except (OSError, ValueError, LookupError):
+            return False
+        github = self._get()
+        return bool(files) and files <= released and all(_plugin_attestation.attested(github, d) for d in files)
 
     def release_requires(self, name: str, release: PluginRelease, timeout: float) -> list[str] | None:
         """What a new release needs, from its metadata (PyPI, or its tag's commit); None when it says another version.

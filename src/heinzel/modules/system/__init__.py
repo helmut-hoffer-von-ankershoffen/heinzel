@@ -506,6 +506,10 @@ def apply_announced(  # noqa: PLR0913, PLR0917 - the services and each part of t
         plugin_commits=dict(item.split("@", 1) for item in plugin_commits),
         exclude_newer=now - timedelta(hours=settings.auto_update_plugin_min_age_hours),
         exclude_newer_core=now - timedelta(hours=settings.auto_update_min_age_hours),
+        # On edge an attested first-party release may be minutes old; each announced plugin is held at its version.
+        exclude_newer_plugins={name.split("==", 1)[0]: now for name in plugins}
+        if settings.update_channel == "edge"
+        else {},
     )
     return service.apply_announced(announcement, folder=kernel.settings.state_dir / "auto-update", trial=trial_start)
 

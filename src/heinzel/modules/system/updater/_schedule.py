@@ -55,6 +55,8 @@ from heinzel.modules.system.updater._schedule_plan import (
     ACCEPTANCE_EVENT,
     CHECK_EVERY,
     COUNTDOWN,
+    EDGE_CHECK_EVERY,
+    EDGE_JITTER,
     FILENAME,
     FIRST_CHECK,
     JITTER,
@@ -246,14 +248,19 @@ class Schedule(SchedulePluginNews, ScheduleBusy):
                 "Automatic updates are off. Turn them on in the Updates pane, in Settings or with "
                 "hz system config set hz.auto_update true."
             )
-        if settings.update_channel != "stable":
-            return "Automatic updates follow the stable channel only; this installation follows another."
-        return self._installation_reason()
+        if settings.update_channel == "main":
+            return "Automatic updates follow the stable and edge channels only; this installation follows main."
+        return self._installation_reason(edge=settings.update_channel == "edge")
 
-    def _installation_reason(self) -> str | None:
-        """Why this installation can't update itself; None when it can."""
+    def _installation_reason(self, *, edge: bool = False) -> str | None:
+        """Why this installation can't update itself; None when it can.
+
+        On edge, hz installed from edge's release wheel updates its plugins too: hz itself stays (`_check_core`).
+        """
         if self._restart is None:
             return "This server can't restart itself, so it can't update itself."
+        if edge and (pin := self._kernel.resolve(Installation).core_pin()) is not None and pin.is_edge:
+            return None
         return None if self._follows_releases() else PINNED
 
     def _follows_releases(self) -> bool:
@@ -315,7 +322,12 @@ class Schedule(SchedulePluginNews, ScheduleBusy):
             self._next_check = now
         checking = now >= self._next_check
         if checking:
-            self._next_check = now + CHECK_EVERY + self._between(timedelta(0), JITTER)
+            every, jitter = (
+                (EDGE_CHECK_EVERY, EDGE_JITTER)
+                if self._read_settings().update_channel == "edge"
+                else (CHECK_EVERY, JITTER)
+            )
+            self._next_check = now + every + self._between(timedelta(0), jitter)
             checking = self.check(now)  # False once this process restarts into an hz installed under it
         waiting = self.waiting_for()
         if waiting != self._waited:  # what holds the countdown off, in the log once per change
@@ -388,6 +400,8 @@ class Schedule(SchedulePluginNews, ScheduleBusy):
         `auto_update_plugin_min_age_hours` (plugins), and never as a pre-release, a draft or a yanked one. For hz from
         a release tag, the commit its tag names now is recorded, so a tag moved later is refused at apply time and
         once installed. hz and the plugins are asked apart: GitHub or PyPI failing for one keeps the other's news.
+        On edge, hz isn't asked, and a first-party plugin release with a verified attestation is old enough at once
+        (ADR 0137, amended 13 Dec).
 
         Returns:
             False, asking nothing, when another update installed a different hz under this process: it restarts into
@@ -449,6 +463,8 @@ class Schedule(SchedulePluginNews, ScheduleBusy):
         While the newest release is too new or not accepted, the newest older one between the running hz and it that
         is both counts: releases a few hours apart would otherwise keep every installation on its version for good.
         """
+        if settings.update_channel == "edge":
+            return None, None, None  # hz on edge moves with `hz system update` until ADR 0114 step 8; plugins do here
         source = self._kernel.resolve(ReleaseSource)
         latest = source.latest_version(TIMEOUT)
         ReleaseCache(self._kernel.settings.cache_dir).remember(latest, now)
@@ -491,7 +507,7 @@ class Schedule(SchedulePluginNews, ScheduleBusy):
         """Newer plugin releases old enough to install that can move with what they need, dependencies first."""
         if not self._kernel.provides(PluginReleases):
             return PluginNews({})
-        gate = AgeGate(settings.auto_update_plugin_min_age_hours, now)
+        gate = AgeGate(settings.auto_update_plugin_min_age_hours, now, edge=settings.update_channel == "edge")
         return self._kernel.resolve(PluginReleases).announceable(TIMEOUT, gate)
 
     def _from_tag(self) -> bool:

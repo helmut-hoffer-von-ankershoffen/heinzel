@@ -100,3 +100,26 @@ out of the news together with every announced plugin whose release needs it (the
 with one line each in `plugins_held`; hz and the other plugins apply. Only a moved tag of hz itself fails the plan,
 and so does a plugin tag when nothing else is left to apply. This replaces "nothing is installed and one message says
 so" under Apply for plugins.
+
+**Amendment, 13 Dec (owner decision 12-13): on edge, our own attested plugin releases install at once.** Plugins
+should not wait a day on the maintainers' edge installations. On the `edge` channel, a release of a plugin from the
+package index counts as old enough at once (minimum age 0) when all of these hold: the first-party plugin repository
+`heinzel-plugins` has a published GitHub Release (no draft, no pre-release) on its tag `<distribution>/v<version>`;
+every file PyPI has of that version is one of that Release's files (the same SHA-256, none yanked); and every such
+file carries a build provenance attestation in that repository's attestation store whose SLSA v1 statement names
+exactly that SHA-256, the repository, `.github/workflows/release.yml` at `refs/heads/main`, a GitHub-hosted runner and
+that workflow as builder. Anything else fails closed to `auto_update_plugin_min_age_hours`: a third-party plugin, a
+plugin pinned to a git commit (no attestation covers a commit), a missing, unreadable or mismatched attestation, and
+every plugin on `stable`. A release that is already old enough is never asked about its attestation. Applying holds
+each announced plugin at its exact version and lets only those plugins resolve newer than the minimum age
+(`--exclude-newer-package`); what they need still resolves within it. Automatic updates now run on `edge` for plugins:
+hz itself on edge still moves with `hz system update` until ADR 0114 step 8, and an installation on edge's release
+wheel stays that wheel. On edge the server looks every 5 minutes (plus up to 1 minute at random) instead of every 30;
+it asks PyPI per plugin, GitHub only for tagged plugins (cached 10 minutes by `gh api`) and for a release new enough to
+need its attestation, so the GitHub request budget is not at risk. A release is noticed within about 6 minutes of its
+PyPI upload and installs after the 30-second countdown once nothing is busy.
+
+Built: the statement check against GitHub's attestation API, the edge gate, the edge cadence and the apply options.
+Planned: verifying the Sigstore signature and certificate chain on the machine (today GitHub's API, over TLS, is
+trusted to hold only attestations a workflow of that repository wrote), and automatic updates of hz itself on edge
+(ADR 0114 step 8). The `stable` channel is unchanged.
