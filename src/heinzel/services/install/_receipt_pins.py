@@ -460,7 +460,10 @@ def core_by_tag(raw: bytes, commit: str, tag: str) -> bytes:
 
 
 EDGE_WHEEL_PREFIX = "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download/edge-v"
-"""Where edge wheels live; a pin elsewhere is someone's own choice and stays theirs."""
+"""Where the earlier `.dev` edge wheels live; a pin elsewhere is someone's own choice and stays theirs."""
+
+RELEASE_WHEEL_PREFIX = "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download/v"
+"""Where the wheel of each release lives, a release candidate's too: the edge channel installs it from there."""
 
 type PinKind = Literal["release", "ref", "commit", "default", "local", "url", "index"]
 """What the core requirement installs from: a release tag `vX.Y.Z`, another git ref (a branch or a tag that is no
@@ -498,8 +501,13 @@ class CorePin:
 
     @property
     def is_edge(self) -> bool:
-        """Whether this is an edge release's wheel, the only pin the edge channel makes (ADR 0114)."""
-        return self.kind == "url" and (self.ref or "").startswith(EDGE_WHEEL_PREFIX)
+        """Whether this is a release's own wheel, the only pin the edge channel makes (ADR 0114).
+
+        The edge channel installs the newest release, a release candidate or stable, from its GitHub release; the
+        earlier `.dev` edge wheels count too, so an installation on one can still leave it.
+        """
+        ref = self.ref or ""
+        return self.kind == "url" and ref.startswith((EDGE_WHEEL_PREFIX, RELEASE_WHEEL_PREFIX))
 
     @property
     def version(self) -> str | None:

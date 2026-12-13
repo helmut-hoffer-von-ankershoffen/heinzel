@@ -153,14 +153,15 @@ class Settings(ModuleSettings):
     update_channel: Annotated[Literal["stable", "edge", "main"], BeforeValidator(_update_channel)] = Field(
         default="stable",
         title="Update channel",
-        description="What updating moves to. Stable has passed acceptance. Edge is every green change, sooner and less "
-        "tested. Choosing a channel installs nothing until you update. Going back to stable never downgrades: edge "
-        "stays installed until stable is as new, and your data stays as it is.",
+        description="What updating moves to. Stable has passed the full tests. Edge is the newest release candidate, "
+        "sooner and less tested, or stable when that is newer. Choosing a channel installs nothing until you update. "
+        "Going back to stable never downgrades: edge stays installed until stable is as new, and your data stays as "
+        "it is.",
         json_schema_extra={
             "x-live": True,  # the web app's server reads it again with every update status and release list
             "x-labels": {
                 "stable": "Stable (recommended)",
-                "edge": "Edge (every green change)",
+                "edge": "Edge (newest release candidate)",
                 "main": "The main branch (newest commit)",
             },
         },
