@@ -1,5 +1,7 @@
 """The on-demand candidate base (ADR 0114): a merged main commit whose tree is tested, never one on a red main."""
 
+import base64
+import hashlib
 import importlib.util
 import io
 import json
@@ -22,7 +24,6 @@ base = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = base
 SPEC.loader.exec_module(base)
 Run, Commit = base.Run, base.Commit
-PINS = {base.WORKFLOW: "e" * 64, base.RECORDER: "f" * 64}
 
 
 def passed(run_id=1, attempt=1):
@@ -117,14 +118,75 @@ def test_a_requested_commit_outside_the_window_is_refused():
         base.choose([commit(1, push=[passed()])], contains="9" * 40)
 
 
+def running(run_id, attempt=1):
+    return Run(run_id, attempt, "in_progress", None)
+
+
+def cancelled(run_id):
+    return Run(run_id, 1, "completed", "cancelled")
+
+
+@pytest.mark.parametrize(
+    ("runs", "expected"),
+    [
+        ([failed(5), running(9)], "retry"),  # a newer run still going never clears a failed retry: wait
+        ([failed(5), Run(9, 1, "queued", None)], "retry"),
+        ([failed(5), cancelled(9)], "fail"),  # a cancelled newer run says nothing
+        ([failed(5), cancelled(9), running(10)], "retry"),
+        ([passed(5), running(9)], "pass"),
+        ([running(9)], "running"),  # only runs still going: never green
+        ([passed(5), Run(9, 1, "completed", "success", gate=False)], "pass"),  # delegated says nothing
+        ([failed(5), Run(9, 1, "completed", "success", gate=False)], "fail"),
+    ],
+)
+def test_the_newest_completed_not_cancelled_run_decides(runs, expected):
+    assert base.verdict(runs) == expected
+
+
+@pytest.mark.parametrize("newer", [running(9), Run(9, 1, "queued", None), cancelled(9)])
+@pytest.mark.parametrize("on_ancestor", [False, True])
+def test_dispatching_the_lane_again_never_turns_a_red_main_into_a_base(newer, on_ancestor):
+    commits = [commit(1, push=[passed()], macos=[passed(2)]), commit(2, receipt=True), commit(3, receipt=True)]
+    commits[1].macos = [failed(5), newer]
+    if not on_ancestor:
+        commits.pop()
+    with pytest.raises((base.BaseError, base.Wait)):
+        base.choose(commits)
+
+
+HEAD, BASE, MERGE, TREE, MERGED = (c * 40 for c in "abcde")
+PULL = {
+    "number": 7,
+    "merge_commit_sha": MERGED,
+    "merged_at": "2026-12-13T10:00:00Z",
+    "base": {"ref": "main"},
+    "head": {"sha": HEAD},
+}
+RUN = {
+    "id": 11,
+    "event": "pull_request",
+    "head_sha": HEAD,
+    "run_attempt": 1,
+    "status": "completed",
+    "conclusion": "success",
+    "path": base.WORKFLOW,
+    "head_repository": {"full_name": base.REPOSITORY},
+    "pull_requests": [{"number": 7}],
+}
+FILES = {base.WORKFLOW: b"workflow", base.RECORDER: b"recorder"}
+PINS = {path: hashlib.sha256(data).hexdigest() for path, data in FILES.items()}
+
+
 def receipt(**change):
     value = {
         "schema": 1,
         "repository": base.REPOSITORY,
         "pr": 7,
-        "head": "a" * 40,
-        "commit": "b" * 40,
-        "tree": "c" * 40,
+        "head": HEAD,
+        "base": BASE,
+        "base_ref": "main",
+        "commit": MERGE,
+        "tree": TREE,
         "run_id": 11,
         "run_attempt": 1,
         "sources": PINS,
@@ -132,115 +194,182 @@ def receipt(**change):
     return value | change
 
 
-RUN = {"id": 11, "head_sha": "a" * 40}
-
-
-def test_a_receipt_admits_only_its_own_first_attempt_on_exactly_the_merged_tree():
-    base.check_receipt(receipt(), RUN, "c" * 40, PINS)
-    for change, message in [
-        ({"tree": "d" * 40}, "tree differs"),
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"tree": "f" * 40}, "tree differs"),
         ({"run_attempt": 2}, "another attempt"),
+        ({"run_attempt": True}, "another attempt"),
         ({"run_id": 12}, "another attempt"),
-        ({"head": "d" * 40}, "another head"),
-        ({"sources": {**PINS, base.RECORDER: "0" * 64}}, "differs from main"),
+        ({"head": "f" * 40}, "another head"),
+        ({"pr": 8}, "another pull request"),
+        ({"base_ref": "stack"}, "another branch"),
+        ({"commit": "not-a-sha"}, "malformed receipt identities"),
         ({"repository": "someone/else"}, "another repository"),
         ({"schema": 2}, "malformed"),
-    ]:
-        with pytest.raises(base.BaseError, match=message):
-            base.check_receipt(receipt(**change), RUN, "c" * 40, PINS)
+    ],
+)
+def test_a_receipt_binds_pull_request_head_base_attempt_and_tree(change, message):
+    base.check_receipt(receipt(), RUN, PULL, TREE)
+    with pytest.raises(base.BaseError, match=message):
+        base.check_receipt(receipt(**change), RUN, PULL, TREE)
 
 
-def zipped(payload):
+def zipped(payload, name=None, extra=False):
     data = io.BytesIO()
     with zipfile.ZipFile(data, "w") as archive:
-        archive.writestr(base.RECEIPT_FILE, json.dumps(payload))
+        archive.writestr(name or base.RECEIPT_FILE, payload if isinstance(payload, str) else json.dumps(payload))
+        if extra:
+            archive.writestr("other", "x")
     return data.getvalue()
 
 
-class Api:
-    """A fake GitHub: one merged PR for commit B with one green first-attempt run and its receipt."""
+JOBS = [
+    {"id": 1, "name": "CI OK", "conclusion": "success"},
+    {
+        "id": 2,
+        "name": base.RECEIPT_JOB,
+        "conclusion": "success",
+        "started_at": "2026-12-13T09:00:00Z",
+        "completed_at": "2026-12-13T09:02:00Z",
+    },
+]
+ARTIFACT = {
+    "id": 5,
+    "name": base.ARTIFACT,
+    "expired": False,
+    "created_at": "2026-12-13T09:01:00Z",
+}
 
-    def __init__(self, run, artifact=b""):
-        self.run, self.artifact = run, artifact
+
+class Api:
+    """A fake GitHub around merged commit MERGED of pull request 7, tested as merge commit MERGE."""
+
+    def __init__(self, **change):
+        self.pulls = change.get("pulls", [PULL])
+        self.runs = change.get("runs", [RUN])
+        self.jobs = change.get("jobs", JOBS)
+        self.artifacts = change.get("artifacts", [ARTIFACT])
+        self.archive = change.get("archive", zipped(receipt()))
+        tested = {"sha": MERGE, "commit": {"tree": {"sha": TREE}}, "parents": [{"sha": BASE}, {"sha": HEAD}]}
+        self.tested = change.get("tested", tested)
+        self.files = change.get("files", FILES)
 
     def read(self, path):
-        if path.startswith("commits/") and path.endswith("/pulls"):
-            return [{"merge_commit_sha": "b" * 40, "merged_at": "x", "head": {"sha": "a" * 40}}]
+        if path == f"commits/{MERGED}/pulls":
+            return self.pulls
         if path.startswith("actions/workflows/ci.yml/runs?event=pull_request"):
-            return {"workflow_runs": [self.run]}
+            return {"total_count": len(self.runs), "workflow_runs": self.runs}
         if path.startswith("actions/runs/11/attempts/1/jobs"):
-            jobs = [
-                {"id": 1, "name": "CI OK", "conclusion": "success"},
-                {"id": 2, "name": "x", "conclusion": "skipped"},
-            ]
-            return {"total_count": 2, "jobs": jobs}
+            return {"total_count": len(self.jobs), "jobs": self.jobs}
         if path.startswith("actions/runs/11/artifacts"):
-            return {"artifacts": [{"id": 5, "name": base.ARTIFACT, "expired": False}]}
+            return {"total_count": len(self.artifacts), "artifacts": self.artifacts}
+        if path == f"commits/{MERGE}":
+            return self.tested
+        if path.startswith("contents/"):
+            name = path.removeprefix("contents/").split("?")[0]
+            return {"encoding": "base64", "type": "file", "content": base64.b64encode(self.files[name]).decode()}
         raise AssertionError(path)
 
     def download(self, artifact):
         assert artifact == 5
-        return self.artifact
+        return self.archive
 
 
-GREEN = {
-    "id": 11,
-    "head_sha": "a" * 40,
-    "run_attempt": 1,
-    "status": "completed",
-    "conclusion": "success",
-    "path": base.WORKFLOW,
-    "head_repository": {"full_name": base.REPOSITORY},
-}
+def found(api, tree=TREE):
+    return base.has_receipt(api.read, api.download, Commit(MERGED, tree), PINS)
+
+
+def test_has_receipt_accepts_the_merged_pull_requests_own_green_first_attempt():
+    assert found(Api())
 
 
 @pytest.mark.parametrize(
-    ("run", "tree", "found"),
+    "api",
     [
-        (GREEN, "c" * 40, True),
-        (GREEN, "d" * 40, False),  # main moved between the run and the merge: another tree
-        (GREEN | {"run_attempt": 2}, "c" * 40, False),  # only the first attempt counts
-        (GREEN | {"conclusion": "failure"}, "c" * 40, False),
-        (GREEN | {"head_repository": {"full_name": "fork/heinzel"}}, "c" * 40, False),
+        Api(runs=[RUN | {"run_attempt": 2}]),  # only the first attempt counts
+        Api(runs=[RUN | {"conclusion": "failure"}]),
+        Api(runs=[RUN | {"head_repository": {"full_name": "fork/heinzel"}}]),
+        Api(runs=[RUN | {"event": "workflow_dispatch"}]),
+        Api(runs=[RUN | {"pull_requests": [{"number": 8}]}]),  # a stacked pull request with the same head
+        Api(runs=[RUN, RUN | {"id": 12, "conclusion": "failure"}]),  # the newest run of that head decides
+        Api(pulls=[PULL, PULL | {"number": 9}]),  # two merged pull requests: ambiguous
+        Api(pulls=[PULL | {"base": {"ref": "stack"}}]),
+        Api(pulls=[]),
+        Api(jobs=[{"id": 1, "name": "CI OK", "conclusion": "success"}, JOBS[1] | {"conclusion": "failure"}]),
+        Api(jobs=JOBS[1:]),  # no CI OK
+        Api(artifacts=[]),
+        Api(artifacts=[ARTIFACT, ARTIFACT | {"id": 6}]),
+        Api(artifacts=[ARTIFACT | {"expired": True}]),
+        Api(artifacts=[ARTIFACT | {"created_at": "2026-12-13T08:00:00Z"}]),  # not from the receipt job's attempt
+        Api(archive=zipped(receipt(), extra=True)),
+        Api(archive=zipped("x" * (base.MAX_RECEIPT + 1))),
+        Api(archive=b"not a zip"),
+        Api(archive=b"x" * (base.MAX_ARCHIVE + 1)),
+        Api(archive=zipped("{not json")),
+        Api(archive=zipped('{"schema": 1, "schema": 1}')),  # duplicate keys
+        Api(archive=zipped(receipt(pr=8))),
+        Api(archive=zipped(receipt(sources={**PINS, base.RECORDER: "0" * 64}))),
+        Api(tested={"sha": MERGE, "commit": {"tree": {"sha": "f" * 40}}, "parents": [{"sha": BASE}, {"sha": HEAD}]}),
+        Api(tested={"sha": MERGE, "commit": {"tree": {"sha": TREE}}, "parents": [{"sha": "f" * 40}, {"sha": HEAD}]}),
+        Api(tested=[]),
+        Api(files={**FILES, base.RECORDER: b"changed"}),  # the merged recorder is not main's
     ],
 )
-def test_has_receipt_reads_the_merged_pull_requests_green_first_attempt(run, tree, found):
-    api = Api(run, zipped(receipt()))
-    merged = Commit("b" * 40, tree)
-    assert base.has_receipt(api.read, api.download, merged, PINS) is found
+def test_has_receipt_fails_closed(api):
+    assert not found(api)
 
 
-def test_record_binds_the_checkout_tree_of_a_same_repository_pull_request_run(tmp_path, monkeypatch):
+def test_has_receipt_needs_the_merged_tree():
+    assert not found(Api(), tree="f" * 40)  # main moved between the run and the merge
+
+
+def test_a_cut_off_listing_is_a_tool_error():
+    with pytest.raises(base.ToolError, match="incomplete"):
+        base.listing({"total_count": 2, "workflow_runs": [{}]}, "workflow_runs")
+    with pytest.raises(base.ToolError):
+        base.listing(None, "artifacts")
+
+
+def event_file(tmp_path, *, repo=base.REPOSITORY, base_ref="main"):
+    event = tmp_path / "event.json"
+    pull = {
+        "number": 7,
+        "head": {"sha": HEAD, "repo": {"full_name": repo}},
+        "base": {"sha": BASE, "ref": base_ref},
+    }
+    event.write_text(json.dumps({"pull_request": pull}))
+    return event
+
+
+def test_record_binds_the_checkout_tree_of_a_same_repository_pull_request_into_main(tmp_path, monkeypatch):
     for path in (base.WORKFLOW, base.RECORDER):
         (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / path).write_text(path)
-    event = tmp_path / "event.json"
-    pull = {"number": 7, "head": {"sha": "a" * 40, "repo": {"full_name": base.REPOSITORY}}}
-    event.write_text(json.dumps({"pull_request": pull}))
-    answers = {("rev-parse", "HEAD"): "b" * 40, ("rev-parse", "HEAD^{tree}"): "c" * 40}
+    answers = {("rev-parse", "HEAD"): MERGE, ("rev-parse", "HEAD^{tree}"): TREE}
     monkeypatch.setattr(base, "git", lambda *args: answers[args])
     env = {
         "GITHUB_EVENT_NAME": "pull_request",
         "GITHUB_REPOSITORY": base.REPOSITORY,
-        "GITHUB_EVENT_PATH": str(event),
-        "GITHUB_SHA": "b" * 40,
+        "GITHUB_EVENT_PATH": str(event_file(tmp_path)),
+        "GITHUB_SHA": MERGE,
         "GITHUB_RUN_ID": "11",
         "GITHUB_RUN_ATTEMPT": "1",
     }
     proof = base.record(tmp_path, env)
-    assert proof["tree"] == "c" * 40
-    assert proof["commit"] == "b" * 40
-    assert proof["head"] == "a" * 40
+    assert (proof["tree"], proof["commit"], proof["head"], proof["base"], proof["pr"]) == (TREE, MERGE, HEAD, BASE, 7)
     assert proof["sources"] == base.sources(tmp_path)
-    base.check_receipt(proof, RUN, "c" * 40, base.sources(tmp_path))
+    base.check_receipt(proof, RUN, PULL, TREE)
     with pytest.raises(base.BaseError, match="pull requests only"):
         base.record(tmp_path, env | {"GITHUB_EVENT_NAME": "push"})
+    with pytest.raises(base.BaseError, match="canonical"):
+        base.record(tmp_path, env | {"GITHUB_REPOSITORY": "fork/heinzel"})
     with pytest.raises(base.BaseError, match="differs from the run"):
-        base.record(tmp_path, env | {"GITHUB_SHA": "d" * 40})
-    pull["head"]["repo"]["full_name"] = "fork/heinzel"
-    event.write_text(json.dumps({"pull_request": pull}))
+        base.record(tmp_path, env | {"GITHUB_SHA": "f" * 40})
     with pytest.raises(base.BaseError, match="fork"):
-        base.record(tmp_path, env)
+        base.record(tmp_path, env | {"GITHUB_EVENT_PATH": str(event_file(tmp_path, repo="fork/heinzel"))})
+    with pytest.raises(base.BaseError, match="into main"):
+        base.record(tmp_path, env | {"GITHUB_EVENT_PATH": str(event_file(tmp_path, base_ref="stack"))})
 
 
 def test_git_reads_the_checkout_it_runs_in(tmp_path, monkeypatch):
@@ -256,18 +385,30 @@ def test_git_reads_the_checkout_it_runs_in(tmp_path, monkeypatch):
     assert base.SHA.fullmatch(base.git("rev-parse", "HEAD^{tree}"))
 
 
-def test_ci_records_and_uploads_the_receipt_on_same_repository_pull_requests_only():
+def test_ci_records_and_uploads_the_receipt_on_canonical_same_repository_pull_requests_only():
     workflow = yaml.safe_load((ROOT / base.WORKFLOW).read_text())
-    steps = workflow["jobs"]["changes"]["steps"]
-    assert workflow["jobs"]["changes"]["name"] == base.RECEIPT_JOB
-    record_step = next(step for step in steps if "release_base.py record" in step.get("run", ""))
-    upload = next(step for step in steps if step.get("with", {}).get("name") == base.ARTIFACT)
-    for step in (record_step, upload):
+    job = workflow["jobs"]["changes"]
+    steps = job["steps"]
+    assert job["name"] == base.RECEIPT_JOB
+    assert job["permissions"] == {"contents": "read", "pull-requests": "read"}
+    checkout = next(i for i, step in enumerate(steps) if "actions/checkout" in step.get("uses", ""))
+    record_at = next(i for i, step in enumerate(steps) if "release_base.py record" in step.get("run", ""))
+    upload_at = next(i for i, step in enumerate(steps) if step.get("with", {}).get("name") == base.ARTIFACT)
+    assert checkout < record_at < upload_at
+    for step in (steps[record_at], steps[upload_at]):
         assert "github.event_name == 'pull_request'" in step["if"]
+        assert f"github.repository == '{base.REPOSITORY}'" in step["if"]
         assert "github.event.pull_request.head.repo.full_name == github.repository" in step["if"]
-    assert record_step["run"].startswith("python3 -I ")
-    assert upload["with"]["path"] == f"reports/{base.RECEIPT_FILE}"
-    assert upload["with"]["if-no-files-found"] == "error"
+        assert "continue-on-error" not in step  # a required job: a broken recorder fails the run, never hides
+    assert steps[record_at]["run"].startswith("python3 -I ")
+    assert steps[upload_at]["with"]["path"] == f"reports/{base.RECEIPT_FILE}"
+    uploads = [
+        step
+        for each in workflow["jobs"].values()
+        for step in each.get("steps", [])
+        if step.get("with", {}).get("name") == base.ARTIFACT
+    ]
+    assert len(uploads) == 1
 
 
 def main_row(run_id, sha, event="push", **change):
@@ -288,61 +429,111 @@ def main_row(run_id, sha, event="push", **change):
 
 
 class Main:
-    """A fake main: three first-parent commits, 1 with passed lanes, 2 and 3 merged with receipts."""
+    """A fake main of first-parent commits 1..n; `rows` holds each commit's CI runs."""
 
-    def __init__(self, rows):
-        self.shas = [f"{n:040x}" for n in (1, 2, 3)]
+    def __init__(self, rows, n=3, head=None):
+        self.shas = [f"{i:040x}" for i in range(1, n + 1)]
         self.rows = rows
+        self.head = head or self.shas[-1]
         self.seen = []
 
     def read(self, path):
         self.seen.append(path)
+        if path == "branches/main":
+            return {"commit": {"sha": self.head}}
         for index, sha in enumerate(self.shas):
             if path == f"commits/{sha}":
                 parents = [{"sha": self.shas[index - 1]}] if index else []
                 return {"sha": sha, "commit": {"tree": {"sha": f"{index + 1000:040x}"}}, "parents": parents}
             if path.startswith(f"actions/workflows/ci.yml/runs?head_sha={sha}"):
-                return {"workflow_runs": self.rows.get(sha, [])}
+                rows = self.rows.get(sha, [])
+                return {"total_count": len(rows), "workflow_runs": rows}
         if "/attempts/" in path:
             return {"total_count": 1, "jobs": [{"id": 1, "name": "CI OK", "conclusion": "success"}]}
         if path.endswith("/pulls"):
             return []
+        if path.startswith("contents/"):
+            return {"encoding": "base64", "type": "file", "content": base64.b64encode(b"x").decode()}
         raise AssertionError(path)
 
 
-def test_collect_reads_runs_and_only_the_receipts_after_the_newest_passed_push_run():
-    sha = f"{1:040x}"
-    fake = Main({sha: [main_row(1, sha), main_row(2, sha, "workflow_dispatch"), main_row(3, sha, "pull_request")]})
-    commits = base.collect(fake.read, lambda _: b"", f"{3:040x}", PINS)
-    assert [c.sha for c in commits] == fake.shas
-    assert [len(c.push) for c in commits] == [1, 0, 0]
-    assert [len(c.macos) for c in commits] == [1, 0, 0]
-    assert commits[0].push[0].gate is True
-    assert not any(path.startswith(f"commits/{sha}/pulls") for path in fake.seen)
-    assert base.choose(commits) is commits[0]  # 2 and 3 have no receipt
+def test_collect_stops_at_the_newest_passes_and_reads_receipts_only_after_the_anchor():
+    first, second = f"{1:040x}", f"{2:040x}"
+    rows = {
+        first: [main_row(1, first), main_row(2, first, "workflow_dispatch")],
+        second: [main_row(3, second), main_row(4, second, "workflow_dispatch"), main_row(5, second, "pull_request")],
+    }
+    fake = Main(rows)
+    commits = base.collect(fake.read, lambda _: b"", fake.shas[-1], PINS)
+    assert [c.sha for c in commits] == fake.shas[1:]  # commit 1 is never read: 2 already decides both kinds
+    assert not any(path.startswith(f"commits/{first}") for path in fake.seen)
+    assert [len(c.push) for c in commits] == [1, 0]
+    assert not any(path.startswith(f"commits/{second}/pulls") for path in fake.seen)
+    assert base.choose(commits) is commits[0]  # 3 has no receipt
 
 
-def test_main_runs_skip_foreign_rows_and_refuse_a_malformed_one():
+def test_collect_stops_at_the_window(monkeypatch):
+    monkeypatch.setattr(base, "WINDOW", 2)
+    fake = Main({}, n=5)
+    assert len(base.collect(fake.read, lambda _: b"", fake.shas[-1], PINS)) == 2
+
+
+def test_collect_refuses_a_commit_github_answers_for_another_sha():
+    with pytest.raises(base.ToolError, match="cannot read commit"):
+        base.collect(lambda _: {"sha": "f" * 40}, lambda _: b"", "a" * 40, PINS)
+
+
+def test_main_runs_read_ci_ok_only_for_the_deciding_run():
     sha = f"{1:040x}"
     rows = [
         main_row(1, sha, head_branch="other"),
         main_row(2, sha, path="x.yml"),
         main_row(3, sha, "workflow_dispatch", display_title="CI macOS main other"),
         main_row(4, sha, status="in_progress", conclusion=None),
+        main_row(6, sha),
+        main_row(7, sha),
     ]
-    push, macos = base.main_runs(Main({sha: rows}).read, sha)
-    assert push == [Run(4, 1, "in_progress", None, None)]
+    fake = Main({sha: rows})
+    push, macos = base.main_runs(fake.read, sha)
+    assert [run.id for run in push] == [7, 6, 4]
+    assert [run.gate for run in push] == [True, None, None]
     assert macos == []
-    with pytest.raises(base.BaseError, match="malformed run"):
+    assert [path for path in fake.seen if "/attempts/" in path] == [
+        "actions/runs/7/attempts/1/jobs?per_page=100&page=1"
+    ]
+    with pytest.raises(base.ToolError, match="malformed run"):
         base.main_runs(Main({sha: [main_row(5, sha, run_attempt=0)]}).read, sha)
-    with pytest.raises(base.BaseError, match="cannot read"):
+    with pytest.raises(base.ToolError, match="incomplete"):
         base.main_runs(lambda _: None, sha)
 
 
-def test_the_cli_prints_the_base_waits_or_refuses(monkeypatch, capsys):
-    head = f"{3:040x}"
+def test_decide_waits_when_head_is_not_mains_head_or_moves():
+    fake = Main({f"{1:040x}": [main_row(1, f"{1:040x}")]}, n=1)
+    head = fake.shas[0]
+    assert base.decide(fake.read, lambda _: b"", head, None).sha == head
+    with pytest.raises(base.Wait, match="no longer at"):
+        base.decide(Main({}, n=1, head="f" * 40).read, lambda _: b"", head, None)
+
+    class Moving(Main):
+        def read(self, path):
+            if path == "branches/main" and self.seen.count("branches/main") >= 1:
+                self.seen.append(path)
+                return {"commit": {"sha": "f" * 40}}
+            return super().read(path)
+
+    moving = Moving({head: [main_row(1, head)]}, n=1)
+    with pytest.raises(base.Wait, match="moved past"):
+        base.decide(moving.read, lambda _: b"", head, None)
+    with pytest.raises(base.BaseError, match="full SHAs"):
+        base.decide(fake.read, lambda _: b"", "short", None)
+    with pytest.raises(base.ToolError, match="main's head"):
+        base.main_head(lambda _: {})
+
+
+def test_the_cli_prints_the_base_waits_refuses_or_reports_a_tool_error(monkeypatch, capsys):
+    head = "a" * 40
     commits = [commit(1, push=[passed()]), commit(2, receipt=True)]
-    monkeypatch.setattr(base, "collect", lambda *_: commits)
+    monkeypatch.setattr(base, "decide", lambda *_: base.choose(commits))
     monkeypatch.setattr(sys, "argv", ["release_base.py", "base", "--head", head])
     assert base.main() == 0
     assert json.loads(capsys.readouterr().out)["base"] == commits[1].sha
@@ -352,10 +543,18 @@ def test_the_cli_prints_the_base_waits_or_refuses(monkeypatch, capsys):
     assert base.main() == 1
     assert "refused: main is red" in capsys.readouterr().err
 
+    def broken(*_):
+        message = "cut off"
+        raise base.ToolError(message)
+
+    monkeypatch.setattr(base, "decide", broken)
+    assert base.main() == base.TOOL_ERROR
+    assert "tool error: cut off" in capsys.readouterr().err
+
 
 def test_the_cli_records_a_receipt(monkeypatch, tmp_path):
-    monkeypatch.setattr(base, "record", lambda root, env: {"tree": "c" * 40})
+    monkeypatch.setattr(base, "record", lambda root, env: {"tree": TREE})
     output = tmp_path / "reports" / base.RECEIPT_FILE
     monkeypatch.setattr(sys, "argv", ["release_base.py", "record", "--output", str(output)])
     assert base.main() == 0
-    assert json.loads(output.read_text()) == {"tree": "c" * 40}
+    assert json.loads(output.read_text()) == {"tree": TREE}

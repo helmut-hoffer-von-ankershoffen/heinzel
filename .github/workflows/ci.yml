@@ -338,11 +338,12 @@ jobs:
       # focused PR: end
       # ADR 0114: the tree this run tested (HEAD^{tree} of the merge checkout). It proves nothing alone; a candidate's
       # base takes it only from a green first attempt whose tree equals the merged commit's (scripts/release_base.py).
+      # Like every step here, a failure fails this job and so CI OK (no continue-on-error in a required job).
       - name: Record the tested tree of this pull request run
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        if: github.event_name == 'pull_request' && github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && github.event.pull_request.head.repo.full_name == github.repository
         run: python3 -I scripts/release_base.py record --output reports/tested-tree.json
       - name: Upload the tested-tree receipt
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        if: github.event_name == 'pull_request' && github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tested-tree
