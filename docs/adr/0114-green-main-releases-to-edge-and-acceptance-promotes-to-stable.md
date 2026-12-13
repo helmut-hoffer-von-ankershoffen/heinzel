@@ -10,7 +10,7 @@ amends-0110: discovery stays stable, and edge is opt-in
 related: 0008, 0031, 0085, 0094, 0096, 0172
 ---
 
-# 0114: Green main releases a candidate for edge every hour, and a daily full suite promotes one to stable
+# 0114: Green main releases a candidate for edge on demand, and a daily full suite promotes one to stable
 
 ## Context and Problem Statement
 
@@ -61,8 +61,8 @@ rate limit is published on those pages; it is unknown.
 ## Decision Drivers
 
 - Edge never falls behind stable, and stable never installs a release candidate.
-- The bar does not drop. Each release candidate is a commit whose full suite already passed on `main`, and stable
-  runs the full suite again on Linux and macOS.
+- The bar does not drop. Each release candidate is a tree that already passed the CI that admitted it to `main`, and
+  stable runs the full suite again on Linux and macOS.
 - Releases use one trust chain: the same tag namespace, signing, notarization, provenance and trusted publishing.
 - Releases have no schedule. Something that happened starts each one: a green `main` or a maintainer's dispatch.
 - PyPI storage lasts. Every release candidate costs storage, and a file name can never be reused.
@@ -94,7 +94,9 @@ GitHub, PyPI and TestFlight, never holds a merge on `main`, and keeps the full s
 **Release branch: one stamp commit on a green `main` commit.** Every release, candidate or stable, is cut the same
 way, and `main` keeps merging while it runs:
 
-1. The base `B` is a `main` commit whose `CI OK` and macOS main lane passed. `B` need not be `main`'s head.
+1. The base `B` is a merged `main` commit with a tested tree. For a candidate, that is a passed `CI OK` of the pull
+   request or merge-queue batch run that merged it, on a tree identical to `B`'s, or `B`'s own push run (see
+   **Candidate base** below). For stable, it is `B`'s own `CI OK` and macOS main lane. `B` need not be `main`'s head.
 2. The release identity creates `release/vX.Y.ZrcN` or `release/vX.Y.Z` at `B` and pushes one commit `S` on it. `S`
    is titled `chore(release): vVERSION`. It changes only the version lines and the new `CHANGELOG.md` section, the
    release scope that `release_chain.py` `verify_scope` already enforces for release pull requests.
@@ -110,7 +112,8 @@ producer check. A release commit is admitted when either of these holds:
 - it has exactly one parent `B`, `B` is an ancestor of `main`, the diff from `B` stays inside the release scope as
   content (only the version values and one added changelog section), and the release ref matches the tag.
 
-`CI OK` and the macOS lane on `B` are required by the cut and again by Publish before a secret is read. The stamp
+The base rule (the tested-tree receipt for a candidate; `CI OK` and the macOS lane on `B` for stable) is required by
+the cut and again by Publish before a secret is read. The stamp
 changes no code, so its tree is tested by `B`'s runs plus the release's own published-build acceptance.
 
 **Release trust change, chosen by the maintainer.** Signing moves from "`main` only" to "`main` or a protected `v*`
@@ -124,17 +127,32 @@ Installed clients already accept the producer ref `refs/tags/vVERSION` with Publ
 require the release commit on `main`. Clients from before this amendment therefore refuse a release-branch build. One
 transition release, cut the old way, ships the release source rule to the clients first.
 
-**Trigger, without a schedule.** The candidate workflow runs on each completed CI run on `main`, both the push run
-and the macOS main lane. It takes the newest `main` commit whose push run and macOS lane both passed as `B`, wherever
-`main`'s head is by then. A commit that `main` has moved past is still a valid base, so the trigger does not starve.
-The workflow also requires all of these:
+**Candidate base: the merged commit whose tree was tested.** A candidate does not wait for `main`'s own push run or
+macOS main lane. Its base `B` is a merged commit for which one of these holds:
+
+- the pull request run or merge-queue batch run that admitted it passed `CI OK`, and the tree it tested has the same
+  git tree hash as `B` (the change was tested on top of the `main` it merged onto, or the batch was the merge), or
+- `B`'s own push run passed `CI OK` (the fallback when the trees differ).
+
+**Trust argument.** The tested tree equals the released tree: the cut compares tree hashes and refuses on any
+difference, and the stamp `S` adds only version values and one changelog section, checked by content. The published
+files are the same bytes everywhere: the wheel built at the tag has one sha256, and the GitHub release asset, the PyPI
+upload, the attestation and the signed app's payload must all carry it. Signing is unchanged: the same Publish jobs,
+the same `macos-developer-id` admission, Developer ID signing and notarization for the desktop app, and the same iOS
+signing for TestFlight, for every candidate, never skipped, reused or deferred. `main`'s push run and macOS lane still
+run on every commit. If either fails on `B` after its candidate is out, that candidate is turned back into a draft, as
+a failed acceptance is, and is never promotable. Stable keeps everything: `B`'s own `CI OK` and macOS lane, the full
+suite on the stamp and full acceptance.
+
+**Trigger, on demand and without a schedule.** A candidate is cut when it is asked for: a maintainer's or the release
+driver's dispatch, or a completed `CI OK` that admitted a merge. It takes the newest merged commit with a tested tree
+as `B`, wherever `main`'s head is by then. The workflow also requires all of these:
 
 - A shipping path changed since the newest candidate. The "releasable" rule stays as it was.
-- No candidate was tagged in the last 60 minutes.
 - No promotion window is open (see below). Merges continue during the window; only new candidates wait.
 
-A commit held back by these limits goes out with the next completed run on `main`. There is no catch-up timer. A
-maintainer can dispatch the workflow on `main` at any time, within the same limits.
+There is no minimum spacing between candidates; the former rule "no candidate was tagged in the last 60 minutes" is
+dropped for candidates. Stable keeps its once-a-day dispatch. There is no catch-up timer.
 
 **Version and changelog.** `X.Y.Z` is the next stable version, calculated from conventional commits since the newest
 stable tag's base. `N` counts the candidates of `X.Y.Z`. Versions come from tags (`git tag --list 'v*'`), never from
@@ -151,23 +169,29 @@ release depends on it. Candidates are not written back. Their notes live in thei
 candidate. It composes the candidate's core with the plugin versions that pass its checks, the same way as for
 stable, and is never Latest. Stable app releases stay as they are.
 
-**Focused tests per candidate.** A candidate runs only what its published bytes add to `main`'s full run:
+**Publish fans out at the tag.** A candidate runs only what its published bytes add to the tested tree. When the tag
+is pushed, these start together, and none waits for another:
 
-- Build, sign, notarize and attest it with the Publish steps used for stable.
+- Build, sign, notarize and attest it with the Publish steps used for stable, and create the GitHub pre-release.
 - Upload the wheel only to PyPI.
-- Run published-build acceptance with the `public` (install) and `update` shards on macOS and Linux.
-- Upload the iOS build to TestFlight as marketing version `X.Y.Z` with a new build number, for **internal testers
-  only**. App Store versions take only numbers. External testing is never enabled for a candidate.
+- Sign and notarize the desktop app (Developer ID) and compose the `app-vX.Y.ZrcN` pre-release.
+- Build the iOS app and upload it to TestFlight as marketing version `X.Y.Z` with a new build number, for **internal
+  testers only**. App Store versions take only numbers. External testing is never enabled for a candidate.
+
+Each step that needs the wheel takes it from the one build at the tag and checks its sha256. **A candidate counts as
+published when all four are done**: the GitHub pre-release, the PyPI wheel, the signed and notarized desktop app, and
+the TestFlight upload accepted by App Store Connect (Apple's processing after that is outside the count). If one
+fails, the candidate is not published. Published-build acceptance with the `public` (install) and `update` shards on
+macOS and Linux runs once the GitHub release and PyPI are done; it gates the acceptance marker, not publication.
 
 The GitHub release is a pre-release, never Latest. A candidate that passes gets the `acceptance.json` marker, as stable
 does today. A candidate that fails gets its GitHub release turned back into a draft by the same workflow. A draft is
 invisible to every channel, and uv never picks a pre-release from PyPI unless asked. Yanking it on PyPI is optional
 and stays a maintainer's step. A failed candidate's `app-v` pre-release goes back to draft with it.
 
-Expected time from green `main` to a judged candidate, from the 0.9.87 measurements: about 1 minute to plan, 7 for
-Publish, 2 for PyPI and 7 for focused acceptance, plus about 2 for queueing. That is **about 20 minutes**. TestFlight
-is not measured because it has never run. Its upload runs after the verdict, outside this time, and is bounded by
-the workflow's 120-minute ceiling.
+Expected time from the tag to a published candidate, from the 0.9.89 measurements: about 8 minutes for Publish with
+signing and notarization (5.5 of them signing), with PyPI (about 2) and the iOS build running beside it instead of
+after it. TestFlight upload time is not yet measured.
 
 **Channels. GitHub releases are the one source**, the same releases that hold the PyPI files:
 
@@ -243,16 +267,18 @@ installation ids and private addresses, lives in the maintainers' private config
   reachable. No quorum applies; only the maintainer's recorded word can waive a missing receipt.
 
 **PyPI budget.** A candidate costs 5.7 MB, and a stable release 23.5 MB. About 10 releasable green hours a day, as
-measured, plus one stable release use about 80 MB a day. That leaves about 105 days of the 8.4 GB still free under a
-10 GB limit. The ceiling of 24 candidates a day, about 160 MB a day, leaves about 53 days. Candidates stop, and stable
-continues, once the project passes 80% of its limit. Ways to extend the runway, in order:
+measured, plus one stable release use about 80 MB a day. That leaves about 105 days of the 8.4 GB still free under a 10
+GB limit. With no spacing rule there is no daily ceiling; 24 candidates a day, about 160 MB a day, would leave about 53
+days. Candidates stop, and stable continues, once the project passes 80% of its limit. Ways to extend the runway, in
+order:
 
 1. Ask PyPI for a larger limit.
 2. Make the wheel and sdist smaller; the wheel has grown from 2.5 MB to 5.7 MB since 0.9.9.
 3. Delete old candidates on PyPI. This frees space, but the file names can never be reused, and it needs the
    maintainer's PyPI sign-in.
 
-**Unchanged from before:** `CI OK` on the exact `main` commit, the release's base, gates every release; a failed `main`
+**Unchanged from before:** `CI OK` on the release's base gates every release (for a candidate, on the identical
+tree that the admitting run tested); a failed `main`
 run is retried once, failed jobs only. Plugins release on merge through **Release one plugin**. Feature flags, the trust
 guarantees of [0079](0079-core-pypi-trusted-publishing-is-isolated-from-builds.md) apart from the candidate upload, and
 default discovery from [0110](0110-one-versionless-launcher-installs-and-opens-the-standard-app.md) stay. The repository
@@ -283,14 +309,31 @@ stable release before the first release-branch release.
 8. **Automatic updates follow edge**: they require the acceptance marker, apply the age gate and hold the version
    during a soak.
 9. **Focused acceptance**: `acceptance.yml` takes a shard selection, and a candidate runs `public` and `update`.
-10. **The candidate workflow** replaces `edge.yml`. It picks the newest green base, applies the limits, cuts the
-    release branch, waits for the verdict, writes the marker or the draft, composes the `app-v` pre-release and
+10. **The candidate workflow** replaces `edge.yml`. It picks the newest base with a tested tree, applies the limits,
+    cuts the release branch, waits for the verdict, writes the marker or the draft, composes the `app-v` pre-release and
     dispatches TestFlight. It runs dark until `RELEASE_CHANNELS=edge`.
 11. **Update receipt and soak**: hz records the receipt, holds automatic updates during the soak and serves the
     receipts through a read-only operation.
 12. **Promotion window and fleet gate** in `sm release`: the window stops candidates only, has a 3-hour deadline and
     uses the private fleet list.
 13. **PyPI budget guard** at 80%, then retire the `edge.json` pointer and the `edge-v` tags.
+
+**Files the on-demand amendment touches** (named here, changed by the build steps above, none by this ADR):
+
+- Candidate base and trigger: `.github/workflows/edge.yml` (the candidate workflow), `.github/workflows/ci.yml` (the
+  `CI OK` result and tested tree a candidate reads), `scripts/release_candidate.py`, `scripts/release_channel.py`,
+  `scripts/release_chain.py`, `scripts/release_policy.py` and `scripts/release_policy.json`, and the `sm release`
+  driver.
+- No spacing rule: no file holds the 60-minute rule yet; `.github/workflows/edge.yml` and
+  `scripts/release_candidate.py` must not add it.
+- Fan-out at the tag: `.github/workflows/publish.yml`, `.github/workflows/pypi.yml`,
+  `.github/workflows/release-ios.yml`, `.github/workflows/release-tail.yml`, `scripts/pypi_release.py`,
+  `scripts/release_apps.py`, `scripts/release_testflight.py`, and the app composer `next_app.py` (outside this
+  repository).
+- Signing admission (unchanged in substance, admitted from the tag): `scripts/release_signing_policy.py`,
+  `.github/workflows/release-tag.yml`, the `macos-developer-id` environment.
+- Release branches, no merge pause: `.github/workflows/release-chain.yml`, `.github/workflows/release-freeze.yml`,
+  `scripts/release_chain.py`, `scripts/merge_gate.py`, the `release/*` and `v*` rulesets.
 
 ### Consequences
 
@@ -310,6 +353,9 @@ stable release before the first release-branch release.
 - Bad: candidates use PyPI storage that can never be reused for the same names. The runway is weeks to months unless
   the limit grows.
 - Bad: no candidate is published during the promotion window, at most 3 hours a day.
+- Bad: a candidate can be published before `main`'s own push run and macOS lane finish on its base, so edge can get
+  a tree that only a focused pull request selection tested. A later failure there drafts the candidate; stable never
+  promotes it.
 - Bad: the candidate path cannot be tested without publishing. The first real candidate must be a deliberate
   dispatch.
 
@@ -343,3 +389,10 @@ Amended again on the same day: the maintainer declined any merge pause for relea
 branch. Every release, candidate or stable, is one stamp commit on a
 `release/vVERSION` branch from a green `main` commit, tagged there and signed from the protected tag. Version and
 changelog return to `main` by an ordinary pull request. This replaces the frozen-head stable cut.
+
+Amended a third time on the same day: release candidates are cut on demand. A candidate's base is a merged commit
+whose pull request or batch run passed `CI OK` on the identical tree, without waiting for `main`'s push run and macOS
+lane; a later failure there drafts it. The 60-minute spacing rule is dropped for candidates. At the tag, the GitHub
+release, PyPI, desktop signing and notarization, and the iOS build with its TestFlight upload start together, and a
+candidate counts as published when all are done. Merges never pause for a release. Stable keeps its full suite,
+acceptance and fleet gate.
