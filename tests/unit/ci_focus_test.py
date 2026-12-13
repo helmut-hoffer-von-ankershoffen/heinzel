@@ -93,7 +93,7 @@ def test_an_error_is_the_full_run(monkeypatch, tmp_path):
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
     monkeypatch.setattr(ci_focus, "selection", lambda *_: 1 / 0)
     assert ci_focus.select("HEAD^1") == 0
-    assert output.read_text() == "affected=false\naffected_tests=\naffected_lanes=\n"
+    assert output.read_text() == ("affected=false\naffected_tests=\naffected_lanes=\nmac_affected=false\nmac_tests=\n")
 
 
 def test_a_deletion_is_read_from_git(tmp_path):
@@ -138,3 +138,111 @@ def test_only_a_pull_request_can_be_focused_and_the_full_run_is_the_default():
         [suite] = [s for s in jobs[job]["steps"] if s.get("run") == run]
         assert suite["if"] == "needs.changes.outputs.affected != 'true'"
     assert jobs["e2e"]["env"]["SELECTED"].startswith("${{ needs.changes.outputs.affected != 'true' || ")
+
+
+def mac_select(monkeypatch, changed):
+    monkeypatch.setattr(ci_focus, "changed_paths", lambda _root, _base: changed)
+    return ci_focus.selection(ROOT, "HEAD^1", mac=True)[0]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "apple/App/IntegratedBrowser.swift",
+        "desktop/src/main.js",
+        "desktop/package-lock.json",
+        "uv.lock",
+        "scripts/focused_gate.py.lock",
+        "pyproject.toml",
+        "Makefile",
+        ".github/workflows/ci.yml",
+        ".github/actions/setup-uv/action.yml",
+        "src/_heinzel_launcher.py",
+        "src/heinzel/_lifecycle_control.py",
+        "src/heinzel/services/install/_release.py",
+        "src/heinzel/modules/system/updater/_schedule.py",
+        "src/heinzel/modules/system/daemon/_handover_files.py",
+        "src/heinzel/heads/daemon/__init__.py",
+        "src/heinzel/heads/_desktop_release.py",
+        "tests/unit/runtime/updater/system_update_test.py",
+        "tests/conftest.py",
+        "something/nobody/knows.bin",
+        "src/heinzel/does_not_exist_yet.py",
+        "tests/unit/ci_focus_test.py",  # names subprocess, branches on no platform
+    ],
+)
+def test_installer_updater_daemon_apps_build_lock_and_unknown_paths_are_mac_relevant(path):
+    assert ci_focus.mac_relevant(ROOT, [path]) == [path]
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["docs/guide/start.md", "web/src/App.tsx", "web/e2e/mobile-responsive.mjs", "src/heinzel/modules/ai/__init__.py"],
+)
+def test_clearly_platform_neutral_paths_are_not_mac_relevant(path):
+    assert ci_focus.mac_relevant(ROOT, [path]) == []
+
+
+def test_a_change_of_only_neutral_paths_runs_no_mac_python_test(monkeypatch):
+    assert mac_select(monkeypatch, ["web/src/layout/SearchPalette.tsx", "docs/guide/start.md"]) == []
+
+
+def test_the_mac_runs_the_tests_of_only_its_relevant_paths_and_no_repository_guard(monkeypatch):
+    neutral, mac = "web/src/layout/SearchPalette.tsx", "src/heinzel/modules/system/notify/_store.py"
+    linux, _, _ = select(monkeypatch, [neutral, mac])
+    tests = mac_select(monkeypatch, [neutral, mac])
+    assert "tests/unit/modules/notify_service_test.py" in tests
+    assert set(tests) < set(linux)
+    assert not set(ci_focus.GUARDS) & set(tests)
+
+
+@pytest.mark.parametrize(
+    "path", [".github/workflows/ci.yml", "uv.lock", "pyproject.toml", "something/nobody/knows.bin"]
+)
+def test_shared_build_lock_and_unknown_paths_run_the_full_mac_suite(monkeypatch, path):
+    with pytest.raises(LookupError):
+        mac_select(monkeypatch, ["web/src/App.tsx", path])
+
+
+@pytest.mark.parametrize("changed", [None, [], [f"docs/{i}.md" for i in range(ci_focus.MAX_FILES)]])
+def test_deletions_renames_empty_and_large_changes_run_the_full_mac_suite(monkeypatch, changed):
+    with pytest.raises(LookupError):
+        mac_select(monkeypatch, changed)
+
+
+def test_the_mac_selection_is_published_next_to_the_linux_one(monkeypatch, tmp_path):
+    output = tmp_path / "output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    picks = {False: (["tests/unit/a_test.py"], ["cli"], "1"), True: ([], [], "none")}
+    monkeypatch.setattr(ci_focus, "selection", lambda _root, _base, *, mac=False: picks[mac])
+    assert ci_focus.select("HEAD^1") == 0
+    assert output.read_text() == (
+        'affected=true\naffected_tests=tests/unit/a_test.py\naffected_lanes=["cli"]\nmac_affected=true\nmac_tests=\n'
+    )
+
+
+def test_the_mac_suite_is_narrowed_only_on_the_literal_true():
+    """Main, the nightly, candidates and integration PRs never run the selector: no output is the full Mac suite."""
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
+    assert jobs["changes"]["outputs"]["mac_affected"] == "${{ steps.affected.outputs.mac_affected }}"
+    steps = {s.get("name"): s for s in jobs["macos-tests"]["steps"]}
+    for name in (
+        "Unit tests (4 workers, stop at the first failure)",
+        "Integration tests, sessions 1 to 4 (4 workers, stop at the first failure)",
+    ):
+        assert steps[name]["if"].endswith("needs.changes.outputs.mac_affected != 'true' }}"), name
+    focused = steps["Selected unit and integration tests (focused pull request run)"]
+    assert focused["if"].endswith("needs.changes.outputs.mac_affected == 'true' }}")
+    assert focused["env"]["AFFECTED_TESTS"] == "${{ needs.changes.outputs.mac_tests }}"
+
+
+def test_a_changed_repository_guard_still_runs_on_the_mac(monkeypatch):
+    guard = "tests/unit/real_system_test.py"
+    monkeypatch.setattr(ci_focus, "mac_relevant", lambda _root, changed: changed)
+    assert guard in mac_select(monkeypatch, [guard])
+
+
+def test_mac_relevant_paths_that_select_no_test_run_the_full_mac_suite():
+    with pytest.raises(LookupError):
+        ci_focus.verify(ROOT, set(), ["src/heinzel/heads/_desktop_archive.py"], mac=True)
+    ci_focus.verify(ROOT, set(), ["web/src/App.tsx"], mac=False)  # Linux: an empty selection is judged elsewhere
