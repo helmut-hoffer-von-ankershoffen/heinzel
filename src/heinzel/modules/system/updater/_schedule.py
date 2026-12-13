@@ -429,6 +429,11 @@ class Schedule(SchedulePluginNews, ScheduleBusy):
             if news is not None:
                 commits = {n: r.commit for n, r in news.releases.items() if r.commit is not None}
                 plan.plugin_commits = {n: c for n, c in commits.items() if n in plan.plugins}
+                plan.plugin_cutoffs = {
+                    n: r.attested_until.isoformat()
+                    for n, r in news.releases.items()
+                    if r.attested_until is not None and n in plan.plugins
+                }
                 plan.followed = list(news.followed)
                 if news.held != plan.held_plugins:
                     for line in news.held:
@@ -496,6 +501,15 @@ class Schedule(SchedulePluginNews, ScheduleBusy):
         pin = self._kernel.resolve(Installation).core_pin()
         return pin is not None and pin.kind == "release" and pin.git is not None
 
+    def _news(self) -> dict[str, Any]:
+        """What the plan announces: hz, the plugins, and for plugins their commits and at-once cutoffs."""
+        plan = self.plan
+        news: dict[str, Any] = {"core": plan.core, "plugins": dict(plan.plugins), "commit": plan.commit}
+        for key, held in (("plugin_commits", plan.plugin_commits), ("plugin_cutoffs", plan.plugin_cutoffs)):
+            if kept := {n: v for n, v in held.items() if n in plan.plugins}:
+                news[key] = kept
+        return news
+
     def apply(self) -> None:
         """Install exactly the announced versions (`system.apply_announced`), then restart in place.
 
@@ -506,9 +520,7 @@ class Schedule(SchedulePluginNews, ScheduleBusy):
         """
         if not (self._takes_apply() and self._left_to_apply()):
             return
-        news: dict[str, Any] = {"core": self.plan.core, "plugins": dict(self.plan.plugins), "commit": self.plan.commit}
-        if commits := {n: c for n, c in self.plan.plugin_commits.items() if n in self.plan.plugins}:
-            news["plugin_commits"] = commits
+        news = self._news()
         # A moved tag of hz fails the plan; one of a plugin holds only that plugin and what needs it.
         if (moved := self._tag_moved(news) or self._hold_moved_plugins(news)) is not None:
             self._fail(moved)

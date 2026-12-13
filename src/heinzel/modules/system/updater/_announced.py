@@ -24,7 +24,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import cast
 
@@ -537,3 +537,26 @@ def _answers(line: str, version: str) -> bool:
     except (OSError, ValueError):
         return False
     return isinstance(answer, dict) and cast("dict[str, object]", answer).get("version") == version
+
+
+def cutoffs(items: list[str], plugins: list[str]) -> dict[str, datetime]:
+    """The upload cutoffs of `name@time` items (RFC 3339), for the announced `plugins` (`name==version`) only.
+
+    Each time is rounded up to the next full second: uv compares upload times by the second, and a cutoff rounded
+    down would exclude the genuine file. An item that isn't a time or names no announced plugin is dropped: that
+    plugin then has the minimum age's cutoff, and a release younger than it fails to resolve (closed).
+    """
+    announced = {item.split("==", 1)[0] for item in plugins}
+    found: dict[str, datetime] = {}
+    for item in items:
+        name, _, text = item.partition("@")
+        if name not in announced:
+            continue
+        try:
+            moment = datetime.fromisoformat(text)
+        except ValueError:
+            continue
+        if moment.tzinfo is None:
+            continue
+        found[name] = moment.replace(microsecond=0) + (timedelta(seconds=1) if moment.microsecond else timedelta())
+    return found

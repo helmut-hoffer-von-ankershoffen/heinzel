@@ -19,7 +19,7 @@ __lazy_modules__ = [
 import re
 import urllib.parse
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any, cast
 
@@ -239,19 +239,27 @@ class PyPIPluginReleases(PluginReleases):
 
     def _index_digests(self, name: str, version: str, timeout: float) -> set[str]:
         """The SHA-256 of each file of release `version` on PyPI; empty when one is yanked or has no digest."""
+        return self._index_files(name, version, timeout)[0]
+
+    def _index_files(self, name: str, version: str, timeout: float) -> tuple[set[str], datetime | None]:
+        """The SHA-256 of each file of release `version` on PyPI, and when the last one was uploaded.
+
+        Empty digests when a file is yanked or has no digest; no time when a file has none (it can't be bounded).
+        """
         url = f"{PYPI}/pypi/{urllib.parse.quote(name)}/{urllib.parse.quote(version)}/json"
         data: object = self._fetch(url, timeout)
         files = cast("dict[str, object]", data).get("urls") if isinstance(data, dict) else None
         if not isinstance(files, list):
-            return set()
+            return set(), None
         digests: set[str] = set()
+        uploads = _uploads(files)
         for entry in cast("list[object]", files):
             item = cast("dict[str, Any]", entry) if isinstance(entry, dict) else {}
             digest = cast("dict[str, Any]", item.get("digests") or {}).get("sha256")
             if item.get("yanked") or not isinstance(digest, str) or not SHA256.fullmatch(digest):
-                return set()
+                return set(), None
             digests.add(digest)
-        return digests
+        return digests, (max(uploads) if uploads and len(uploads) == len(files) else None)
 
     def _release_digests(self, base: str, name: str, version: str) -> set[str]:
         """The SHA-256 of each file of the published GitHub Release `<name>/v<version>`; empty for a draft.
@@ -446,7 +454,11 @@ class PyPIPluginReleases(PluginReleases):
         found = self.newer_releases(timeout)
         followed = list(self._followed)
         at_once = self._at_once(found, old_enough, timeout)
-        moving = {name: release for name, release in found.items() if name in at_once or old_enough(release)}
+        moving = {
+            name: replace(release, attested_until=at_once[name]) if name in at_once else release
+            for name, release in found.items()
+            if name in at_once or old_enough(release)
+        }
         held: list[str] = [*self._pinned_out, *self._unread]  # a pin never moves by itself: say which update moves it
         too_new: Callable[[str, PluginRelease], str | None] | None = getattr(old_enough, "waiting", None)
         if too_new is not None:
@@ -483,35 +495,49 @@ class PyPIPluginReleases(PluginReleases):
 
     def _at_once(
         self, found: dict[str, PluginRelease], old_enough: Callable[[PluginRelease], bool], timeout: float
-    ) -> set[str]:
-        """The releases too new for the gate that install at once: on edge, first-party ones whose files are attested.
+    ) -> dict[str, datetime]:
+        """The releases too new for the gate that install at once, each with its cutoff.
+
+        On edge, first-party ones whose files are attested; the cutoff is the upload time of the last file verified.
 
         Only a gate that says `edge` asks; a release from PyPI only (a tagged one installs from its commit, which no
-        attestation covers); and only when `attested` proves it. Everything else keeps the minimum age.
+        attestation covers); and only when `attested_until` proves it. Everything else keeps the minimum age.
         """
         if not getattr(old_enough, "edge", False):
-            return set()
-        return {
-            name
-            for name, release in found.items()
-            if release.commit is None and not old_enough(release) and self.attested(name, release.version, timeout)
-        }
+            return {}
+        cutoffs: dict[str, datetime] = {}
+        for name, release in found.items():
+            if release.commit is None and not old_enough(release):
+                until = self.attested_until(name, release.version, timeout)
+                if until is not None:
+                    cutoffs[name] = until
+        return cutoffs
 
     def attested(self, name: str, version: str, timeout: float) -> bool:
-        """Whether every file of release `version` of `name` on PyPI was built by the first-party release workflow.
+        """Whether every file of release `version` of `name` on PyPI passes `attested_until`."""
+        return self.attested_until(name, version, timeout) is not None
+
+    def attested_until(self, name: str, version: str, timeout: float) -> datetime | None:
+        """The upload time of the last file of release `version` of `name`, when every file passes the gate; else None.
 
         The release must be a published GitHub Release (no draft, no pre-release) of the first-party plugin repository
         on the tag `<name>/v<version>`, PyPI's files must be exactly files of it (the same SHA-256, none yanked), and
-        each one must carry the release workflow's build provenance (`_plugin_attestation`). Fail closed: anything
-        that can't be read or doesn't match is False.
+        each one must carry a statement of the release workflow's build provenance (`_plugin_attestation`: the
+        signature is not verified, so this is what the statement's writer says, not proof the workflow built it).
+        Fail closed: anything that can't be read or doesn't match is None. The install must resolve nothing uploaded
+        after this time: files added to the version later are never installed.
         """
         try:
-            files = self._index_digests(name, version, timeout)
+            files, last = self._index_files(name, version, timeout)
             released = self._release_digests(PLUGINS_REPOSITORY, name, version)
         except (OSError, ValueError, LookupError):
-            return False
+            return None
         github = self._get()
-        return bool(files) and files <= released and all(_attested(github, d) for d in files)
+        return (
+            last
+            if last is not None and files and files <= released and all(_attested(github, d) for d in files)
+            else None
+        )
 
     def release_requires(self, name: str, release: PluginRelease, timeout: float) -> list[str] | None:
         """What a new release needs, from its metadata (PyPI, or its tag's commit); None when it says another version.

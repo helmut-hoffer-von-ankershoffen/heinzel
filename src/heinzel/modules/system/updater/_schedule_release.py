@@ -114,6 +114,10 @@ def hold_moved_plugins(
         news["plugin_commits"] = kept
     else:
         news.pop("plugin_commits", None)
+    if kept_cutoffs := {name: at for name, at in (news.get("plugin_cutoffs") or {}).items() if name in news["plugins"]}:
+        news["plugin_cutoffs"] = kept_cutoffs
+    else:
+        news.pop("plugin_cutoffs", None)
     with editing() as plan:
         plan.held_plugins = [*plan.held_plugins, *(line for line in lines if line not in plan.held_plugins)]
     return None
@@ -163,11 +167,17 @@ def run_update(kernel: UpdateKernel, news: dict[str, Any]) -> object:
     plugins = [f"{name}=={version}" for name, version in news["plugins"].items()]
     tagged: dict[str, str] = news.get("plugin_commits") or {}
     commits = [f"{name}@{commit}" for name, commit in tagged.items()]
+    cutoffs = [f"{name}@{at}" for name, at in (news.get("plugin_cutoffs") or {}).items()]
     for record, operation in kernel.lets(OperationLet):
         if record.qualname == UPDATE_MODULE and operation.name == UPDATE_OPERATION:
             with kernel.resolve(CurrentUser).local("daemon"):
                 return kernel.invoke(
-                    operation, core=news["core"], plugins=plugins, commit=news["commit"], plugin_commits=commits
+                    operation,
+                    core=news["core"],
+                    plugins=plugins,
+                    commit=news["commit"],
+                    plugin_commits=commits,
+                    plugin_cutoffs=cutoffs,
                 )
     msg = "The system module is off, so hz can't update itself."
     raise RuntimeError(msg)

@@ -385,8 +385,8 @@ class EdgePlugins(Plugins):
 
     def announceable(self, timeout, old_enough):
         self.gates.append(old_enough)
-        release = PluginRelease("2.0.0", self.uploaded)
         at_once = getattr(old_enough, "edge", False)
+        release = PluginRelease("2.0.0", self.uploaded, attested_until=self.uploaded if at_once else None)
         return PluginNews({"heinzel-example": release} if at_once or old_enough(release) else {})
 
 
@@ -405,6 +405,9 @@ def test_on_edge_plugins_update_by_themselves_every_few_minutes_and_hz_is_not_as
     assert calls["update"] == 1
     assert made.applied[0]["core"] is None  # the newer hz the release source has stays for `hz system update`
     assert made.applied[0]["plugins"] == {"heinzel-example": "2.0.0"}
+    assert made.applied[0]["plugin_cutoffs"] == {
+        "heinzel-example": plugins.uploaded.isoformat()
+    }  # the checked upload, not the apply time
     assert [gate.edge for gate in plugins.gates] == [True]
     assert made._next_check - checked <= auto_plan.EDGE_CHECK_EVERY + auto_plan.EDGE_JITTER
 
@@ -1571,10 +1574,17 @@ def test_announced_update_forwards_exact_versions_and_recovery_handles_failure(c
         "plugins": {"heinzel-example": "3.0"},
         "commit": "abc",
         "plugin_commits": {"heinzel-example": "def"},
+        "plugin_cutoffs": {"heinzel-example": "2026-12-13T09:00:00+00:00"},
     }
     assert made._update(news) == "installed"
     assert kernel.calls == [
-        {"core": "2.0", "plugins": ["heinzel-example==3.0"], "commit": "abc", "plugin_commits": ["heinzel-example@def"]}
+        {
+            "core": "2.0",
+            "plugins": ["heinzel-example==3.0"],
+            "commit": "abc",
+            "plugin_commits": ["heinzel-example@def"],
+            "plugin_cutoffs": ["heinzel-example@2026-12-13T09:00:00+00:00"],
+        }
     ]
     operation.name = auto.RECOVER_OPERATION
     kernel.broken = True
@@ -1862,3 +1872,9 @@ def test_an_update_met_by_changes_for_longer_than_the_limit_is_a_failure(make_ke
     assert made.plan.failed_at is not None
     assert calls["update"] > 2  # minutes apart, not six hours apart, until the limit
     assert made.plan.retry_at == made.plan.failed_at + timedelta(hours=6)
+
+
+def test_the_plan_keeps_the_cutoff_of_an_at_once_plugin_across_a_restart():
+    plan = Plan(plugins={"heinzel-maps": "0.3.0"}, plugin_cutoffs={"heinzel-maps": "2026-12-13T09:00:00+00:00"})
+    again = Plan.from_json(json.loads(json.dumps(plan.to_json())), fresh=True)
+    assert again.plugin_cutoffs == plan.plugin_cutoffs

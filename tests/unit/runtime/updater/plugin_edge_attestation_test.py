@@ -55,10 +55,20 @@ def statement(digest, **changes):
             "buildDefinition": {
                 "buildType": "https://actions.github.io/buildtypes/workflow/v1",
                 "externalParameters": {"workflow": workflow},
-                "internalParameters": {"github": {"runner_environment": changes.pop("runner", "github-hosted")}},
+                "internalParameters": {
+                    "github": {
+                        "runner_environment": changes.pop("runner", "github-hosted"),
+                        "repository_id": changes.pop("repository_id", "1438605731"),
+                        "repository_owner_id": changes.pop("owner_id", "1826050"),
+                    }
+                },
+                "resolvedDependencies": [{"uri": changes.pop("source", f"git+{REPOSITORY}@refs/heads/main")}],
             },
             "runDetails": {
-                "builder": {"id": changes.pop("builder", f"{REPOSITORY}/.github/workflows/release.yml@refs/heads/main")}
+                "builder": {
+                    "id": changes.pop("builder", f"{REPOSITORY}/.github/workflows/release.yml@refs/heads/main")
+                },
+                "metadata": {"invocationId": changes.pop("invocation", f"{REPOSITORY}/actions/runs/1/attempts/1")},
             },
         },
     }
@@ -91,9 +101,10 @@ class GitHub:
 
     def __call__(self, path):
         self.asked.append(path)
-        if path not in self.answers:
+        key = path.split("?")[0]
+        if key not in self.answers:
             raise LookupError(path)
-        return self.answers[path]
+        return self.answers[key]
 
 
 def news(github, *, edge=True, fetch=None):
@@ -103,7 +114,7 @@ def news(github, *, edge=True, fetch=None):
 
 def test_on_edge_an_attested_first_party_release_is_announced_at_once():
     found = news(GitHub(WHEEL, SDIST))
-    assert found.releases == {NAME: PluginRelease("0.5.0", UPLOADED)}
+    assert found.releases == {NAME: PluginRelease("0.5.0", UPLOADED, attested_until=UPLOADED)}
     assert found.held == []  # no "not accepted yet" line for a release that moves now
 
 
@@ -152,6 +163,16 @@ def test_on_edge_a_release_already_old_enough_is_not_asked_about_its_attestation
             id="other-repository",
         ),
         pytest.param({d: [bundle(statement(d, runner="self-hosted"))] for d in (WHEEL, SDIST)}, id="self-hosted"),
+        pytest.param({d: [bundle(statement(d, repository_id="1"))] for d in (WHEEL, SDIST)}, id="other-repository-id"),
+        pytest.param({d: [bundle(statement(d, owner_id="1"))] for d in (WHEEL, SDIST)}, id="other-owner-id"),
+        pytest.param(
+            {d: [bundle(statement(d, source="git+https://github.com/x/y@refs/heads/main"))] for d in (WHEEL, SDIST)},
+            id="other-source",
+        ),
+        pytest.param(
+            {d: [bundle(statement(d, invocation="https://github.com/x/y/actions/runs/1"))] for d in (WHEEL, SDIST)},
+            id="other-run",
+        ),
         pytest.param(
             {
                 d: [bundle(statement(d, builder=f"{REPOSITORY}/.github/workflows/x.yml@refs/heads/main"))]
@@ -204,3 +225,44 @@ def test_an_unreadable_attestation_store_counts_as_no_proof():
     assert attestation.attested(broken, WHEEL) is False
     assert attestation.attested(lambda path: ["not", "a", "dict"], WHEEL) is False
     assert attestation.attested(lambda path: {"attestations": [bundle(statement(WHEEL))]}, WHEEL) is True
+
+
+def test_the_attestation_query_asks_for_one_full_page_of_provenance_only():
+    github = GitHub(WHEEL)
+    attestation.attested(github, WHEEL)
+    assert github.asked == [
+        f"{API}/attestations/sha256:{WHEEL}?per_page=100&predicate_type=https%3A%2F%2Fslsa.dev%2Fprovenance%2Fv1"
+    ]
+
+
+def test_the_cutoff_is_the_last_checked_upload_and_a_release_without_upload_times_waits():
+    later = UPLOADED + timedelta(seconds=7)
+    files = [
+        {"upload_time_iso_8601": t.isoformat(), "yanked": False, "digests": {"sha256": d}}
+        for t, d in ((UPLOADED, WHEEL), (later, SDIST))
+    ]
+    releases = PyPIPluginReleases(
+        Receipt(), lambda url, timeout: {"urls": files}, github=GitHub(WHEEL, SDIST), requires=lambda n: []
+    )
+    assert releases.attested_until(NAME, "0.5.0", 5.0) == later
+    files[0] = {**files[0], "upload_time_iso_8601": "garbage"}
+    assert releases.attested_until(NAME, "0.5.0", 5.0) is None
+
+
+def test_a_plan_carries_the_cutoff_of_an_at_once_plugin_only(tmp_path):
+    from heinzel.modules.system.updater._announced import cutoffs
+
+    stamped = [
+        "heinzel-weather@2026-12-13T09:00:00.400+00:00",
+        "heinzel-maps@2026-12-13T09:00:00+00:00",
+        "bad@x",
+        "other@2026-12-13T09:00:00+00:00",
+    ]
+    found = cutoffs(stamped, ["heinzel-weather==0.5.0", "heinzel-maps==1.0.0", "bad==1"])
+    assert found == {
+        "heinzel-weather": datetime(2026, 12, 13, 9, 0, 1, tzinfo=UTC),
+        "heinzel-maps": datetime(2026, 12, 13, 9, 0, tzinfo=UTC),
+    }
+    assert (
+        cutoffs(["heinzel-weather@2026-12-13T09:00:00"], ["heinzel-weather==0.5.0"]) == {}
+    )  # no zone: dropped, closed
