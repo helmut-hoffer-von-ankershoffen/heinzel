@@ -48,6 +48,19 @@ describe("the Heinzel's page", () => {
     await expectAccessible(container);
   });
 
+  it("leaves the focus in a menu opened while the page loaded, so the menu stays open", async () => {
+    mockApi({ "/api/heinzel/session": snapshot, "/api/heinzel/sessions": sessions });
+    const menu = document.body.appendChild(document.createElement("div"));
+    menu.setAttribute("role", "dialog");
+    const item = menu.appendChild(document.createElement("button"));
+    item.focus();
+    renderPage(<HeinzelPage />);
+    await screen.findByRole("heading", { name: "Helmi, your Heinzel", level: 1 });
+    expect(await screen.findByText("Done and proud", { selector: "h1 + p" })).toBeInTheDocument();
+    expect(item).toHaveFocus();
+    menu.remove();
+  });
+
   it("reads the lifecycle word while the list has not answered", async () => {
     mockApi({ "/api/heinzel/session": { ...snapshot, state: "paused" } });
     renderPage(<HeinzelPage />);

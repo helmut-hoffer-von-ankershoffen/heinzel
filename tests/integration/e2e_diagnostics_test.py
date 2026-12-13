@@ -66,3 +66,32 @@ def test_controller_emits_sanitized_failure_before_teardown(tmp_path):
         assert "E2E driver frame web/e2e/layers.mjs:168" in output
     finally:
         guard.stop()
+
+
+def test_a_ci_run_names_a_failure_while_the_session_still_runs(tmp_path):
+    # A unit cell killed at its limit had 13 failures and named none (run 49052537710).
+    root = Path(__file__).resolve().parents[2]
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    for name in ("conftest.py", "_e2e_schedule.py"):
+        shutil.copyfile(root / "tests" / name, tests / name)
+    (tmp_path / "pytest.ini").write_text("[pytest]\n")
+    (tests / "test_probe.py").write_text(
+        "import time\ndef test_fails():\n    raise ValueError('ERROR_SECRET')\ndef test_stalls():\n    time.sleep(30)\n"
+    )
+    env = {"HOME": str(tmp_path), "PATH": os.defpath, "LANG": "C", "PYTHONDONTWRITEBYTECODE": "1", "CI": "true"}
+    command = [str(Path(sys.executable).parent / "pytest"), "-n", "2", "-q", "tests/test_probe.py"]
+    guard = GuardedCommand(command, env=env, cwd=tmp_path)
+    try:
+        output = ""
+        while guard.returncode is None and guard.alive():
+            guard.capture.pump(0.05)
+            guard.poll_command()
+            output = guard.capture.text("stdout") + guard.capture.text("stderr")
+            if "TEST failure tests/test_probe.py::test_fails phase=call" in output:
+                break
+        assert guard.returncode is None
+        assert "TEST failure tests/test_probe.py::test_fails phase=call" in output
+        assert "ERROR_SECRET" not in output
+    finally:
+        guard.stop()
