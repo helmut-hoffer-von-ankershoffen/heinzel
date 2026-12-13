@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { browserBounds, browserOwner, browserUrl, hasExactKeys, nativeSurfaceDiagnostics } from "../src/mini-browser-policy.js";
+import { browserBounds, browserOwner, browserUrl, hasExactKeys, nativeSurfaceDiagnostics, PDF_VIEWER, pdfViewerFrame, requestUrl } from "../src/mini-browser-policy.js";
 
 const origin = "http://127.0.0.1:8737";
 test("native diagnostic reasons preserve focus, availability and surface distinctions", () => {
@@ -63,4 +63,27 @@ test("exact key sets ignore order and refuse missing, extra and inherited keys",
   assert.equal(hasExactKeys({ y: 1, x: 2 }, ["x", "y"]), true);
   for (const value of [{ x: 1 }, { x: 1, y: 2, z: 3 }, { x: 1, z: 2 }, Object.assign(Object.create({ y: 1 }), { x: 1 })])
     assert.equal(hasExactKeys(value, ["x", "y"]), false);
+});
+
+test("a page's requests may use wss: and long query strings, under every other address rule", () => {
+  const long = `https://cdn.example.com/pixel?${"a=1&".repeat(2000)}`;
+  assert(long.length > 4096);
+  assert.throws(() => browserUrl(long, origin));
+  assert.equal(requestUrl(long, origin), long);
+  assert.equal(requestUrl("wss://realtime.example.com/socket?x=1", origin), "wss://realtime.example.com/socket?x=1");
+  for (const url of ["ws://realtime.example.com/", "wss://127.0.0.1/", "wss://10.0.0.5/", "wss://localhost/", "wss://mini.tail1234.ts.net/",
+    "wss://realtime.example.com:8443/", "wss://user:pw@realtime.example.com/", "http://example.com/", "file:///etc/hosts",
+    "data:text/html,a", "blob:https://example.com/id", `https://example.com/${"a".repeat(40000)}`, "chrome-extension://other/index.html",
+    "javascript:alert(1)"])
+    assert.throws(() => requestUrl(url, origin), undefined, url);
+  assert.throws(() => browserUrl("wss://realtime.example.com/", origin), "typed addresses stay HTTPS only");
+});
+
+test("only Chromium's PDF viewer frame is admitted of the extension scheme", () => {
+  const frame = `${PDF_VIEWER}index.html?https%3A%2F%2Fassets.example.com%2Ffile.pdf`;
+  assert.equal(pdfViewerFrame(frame), true);
+  assert.equal(requestUrl(frame, origin), frame);
+  for (const url of ["chrome-extension://abcdefghijklmnopabcdefghijklmnop/index.html", "chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai",
+    `${PDF_VIEWER}a b`, "chrome://settings/", 42, null]) assert.equal(pdfViewerFrame(url), false, String(url));
+  assert.throws(() => browserUrl(frame, origin), "a typed address never reaches the extension");
 });

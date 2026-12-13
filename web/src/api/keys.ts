@@ -3,6 +3,11 @@
 type Part = string | number | null | undefined;
 
 export const keys = {
+  /** What only the desktop or phone app knows; never the server's API. */
+  app: {
+    machines: ["app", "machines"],
+    machine: (id: string, kind: string) => ["app", "machine", id, kind] as const,
+  },
   _web: { mcp: ["_web", "mcp"], mcpHarness: ["_web", "mcp", "harness"], mcpOwned: ["_web", "mcp", "owned"] },
   ai: {
     access: {

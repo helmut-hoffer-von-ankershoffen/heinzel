@@ -72,6 +72,7 @@ class ActionEntry(Entry):
 
     label: str = Field(description="Its accessible name and tooltip.")
     icon: Icon = Field(description="The icon the app shows.")
+    icon_src: str | None = Field(default=None, description="The plugin's own icon, drawn instead of `icon`.")
     effect: Effect | None = Field(default=None, description="What a click does; none when it can't work (`problem`).")
     badge: Badge | None = Field(default=None, description="A count (0 shows none) or up to four characters.")
 
@@ -125,6 +126,7 @@ class NavEntry(BaseModel):
     plugin: str | None = Field(description="Its distribution, or none for a built-in provider.")
     title: str = Field(description="The provider's checked display title.")
     icon: Icon = Field(description="The provider's checked semantic icon.")
+    icon_src: str | None = Field(default=None, description="The plugin's own icon, drawn instead of `icon`.")
     order: int = Field(description="Display order; ties are sorted by stable id.")
     settings: NavSettings | None = Field(default=None, description="Owned Settings prefixes and their group.")
     sidebar: Effect | None = Field(
@@ -140,6 +142,7 @@ class ViewEntry(BaseModel):
     module: str = Field(description="Qualified name of the declaring module.")
     plugin: str | None = Field(description="Owning distribution, or none for a built-in module.")
     title: str = Field(description="Accessible display title supplied by the module.")
+    icon_src: str | None = Field(default=None, description="The plugin's own icon for the view's tab.")
     fallback: str = Field(description="Useful text shown when the view is unavailable.")
     slot: ViewSlot = Field(description="The host surface requested by this declaration.")
     order: int = Field(description="Lower order precedes higher order; identity breaks ties.")

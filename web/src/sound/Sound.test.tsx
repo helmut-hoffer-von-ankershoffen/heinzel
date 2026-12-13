@@ -340,8 +340,9 @@ describe("Sound", () => {
     expect(screen.getByText("Plays from YouTube")).toBeInTheDocument();
     const activeDialog = await screen.findByRole("dialog", { name: "Sound" });
     expect(within(activeDialog).getByRole("button", { name: "Pause Fixture radio" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Stop and close the player" }));
-    expect(document.querySelector("iframe")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Hide the player (sound keeps playing)" }));
+    expect(document.querySelector("iframe")).toBe(frame); // hidden, not removed: the sound goes on
+    expect(frame).not.toBeVisible();
   });
 
   it("does not load YouTube before Play even when this browser remembers account playback", async () => {

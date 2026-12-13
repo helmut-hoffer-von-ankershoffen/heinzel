@@ -341,6 +341,20 @@ describe("Onboarding focus and answers", { timeout: 20_000 }, () => {
     await waitFor(() => expect(within(dialog).getByRole("button", { name: "Next" })).toBeEnabled());
   });
 
+  it("saves UTC when the browser reports its zone as a bare zero offset", async () => {
+    const real = Intl.DateTimeFormat().resolvedOptions();
+    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({ ...real, timeZone: "+00:00" });
+    const mocked = mockApi({ ...answers, "/api/org/show": newcomer });
+    const user = userEvent.setup();
+    renderAt("/doctor");
+    const dialog = await screen.findByRole("dialog", { name: "Set up hz" });
+    await user.click(await within(dialog).findByRole("button", { name: "Use this browser's: UTC" }));
+    await waitFor(() => expect(mocked.calls.some((call) => call.url.includes("/system/config/set"))).toBe(true));
+    const sent = mocked.calls.find((call) => call.url.includes("/system/config/set"));
+    const params = new URL(sent?.url ?? "").searchParams;
+    expect([params.get("key"), params.get("value")]).toEqual(["org.timezone", "UTC"]);
+  });
+
   it("checks the persisted profile again on Finish and returns to the required step if it changed", async () => {
     let stored = profile;
     mockApi({ ...answers, "/api/org/show": () => stored });

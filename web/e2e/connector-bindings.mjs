@@ -1,7 +1,7 @@
 // Settings → Connectors: bind every connector capability to one plugin's adapters, then switch mail, calendar,
 // documents and tracker to another plugin's and back; after each round a reload shows exactly what was saved.
 // Documents takes several connectors at once (ADR 0161): a switch per adapter, saved as a list.
-// The server refuses restarts (as `make web-dev` does), so each "Restart and apply" saves and says to restart.
+// The server refuses restarts (as `make web-dev` does), so each "Restart now" saves and says to restart.
 import assert from "node:assert/strict";
 import { chromium, webkit } from "playwright-core";
 
@@ -71,16 +71,15 @@ async function bind(capability, adapter) {
   }
   assert.equal(await row.count(), 1, title);
   // Settings collects changes that wait for a restart in one bar; it saves them all and restarts once.
-  const bar = page.getByRole("region", { name: /needs? a restart$/ });
-  await bar.getByRole("button", { name: "Restart and apply", exact: true }).click();
+  const bar = page.getByRole("region", { name: /Restart to finish\.$/ });
   // This server can't restart itself: the bar saves every waiting change in one write and says when they apply.
   const saved = page.waitForResponse(
     (response) => new URL(response.url()).pathname === "/api/system/config/set-many" && response.ok(),
     { timeout: 15000 },
   );
-  await bar.getByRole("alertdialog").getByRole("button", { name: "Restart and apply hz ui" }).click();
+  await bar.getByRole("button", { name: "Restart now", exact: true }).click();
   await saved;
-  await page.getByText("Saved. They take effect the next time this server starts.").first().waitFor({ timeout: 15000 });
+  await page.getByText("Saved. It applies the next time Heinzel starts.").first().waitFor({ timeout: 15000 });
 }
 
 async function expectBound(expected) {

@@ -11,7 +11,6 @@ export function WebServerSettings({ options }: { options?: ApplyOptions }) {
       <h3 className="text-ui font-medium">{t("webServer.title")}</h3>
       <p className="text-muted-foreground">{t("webServer.description")}</p>
       <RestartAndApply
-        target={t("webServer.title")}
         changes={[t("webServer.disconnect")]}
         actionLabel={t("webServer.restart")}
         confirmation={t("webServer.confirmation")}

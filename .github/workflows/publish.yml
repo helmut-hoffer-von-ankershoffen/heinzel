@@ -621,7 +621,17 @@ jobs:
         env:
           SOURCE_COMMIT: ${{ steps.source.outputs.commit }}
         run: make desktop-bind-signed-release-assets
+      # Sigstore's public transparency log answers a server error now and then (0.9.83: "error creating tlog entry -
+      # (500) unexpected result from transparency log", 20 minutes until a manual rerun). One more attempt; the
+      # release still needs an attestation: the second attempt fails the job, and the release step reads the
+      # bundle of whichever attempt made it.
+      - id: attest-first
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
       - id: attest
+        if: steps.attest-first.outcome == 'failure'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/*
@@ -634,7 +644,7 @@ jobs:
       - name: Create the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          BUNDLE: ${{ steps.attest-first.outputs.bundle-path || steps.attest.outputs.bundle-path }}
           DEFER_LATEST: ${{ steps.latest.outputs.defer_latest }}
         run: |
           cp "$BUNDLE" "dist/provenance.sigstore.json"

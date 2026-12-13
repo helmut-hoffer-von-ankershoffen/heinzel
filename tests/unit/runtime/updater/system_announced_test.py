@@ -194,6 +194,9 @@ class Lifecycle:
     def capture(self):
         return DaemonHandoverPlan(active=True, platform="darwin", unit_signature="unit")
 
+    def record_added(self, constraints, options):
+        self.added = (constraints, options)
+
     def verified_complete(self, expected):
         self.verified = expected
 
@@ -462,6 +465,9 @@ def test_everything_is_held_but_the_announced_versions_and_nothing_installed_run
     command, constraints = runs[0]
     assert command[3:5] == ["heinzel", "heinzel-clock"]  # the receipt's requirements, no versions in them
     assert set(constraints) == {"heinzel==9.9.9", "heinzel-clock==1.0.0", "urllib3==2.0.0"}  # dependencies too
+    recorded, options = lifecycle.added  # noted before uv ran, so a killed update's guards can be released
+    assert {json.loads(entry)["name"] for entry in recorded} == {"heinzel", "heinzel-clock", "urllib3"}
+    assert set(options) == {"exclude-newer", "exclude-newer-package"}
     assert "--refresh" not in command
     assert "--reinstall" not in command
     assert command[5:] == [

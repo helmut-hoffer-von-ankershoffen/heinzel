@@ -1,5 +1,7 @@
 """The supervised server keeps its compiled modules in the cache folder, never in the installed tool (qqnoi)."""
 
+import os
+import runpy
 import subprocess
 import sys
 from pathlib import Path
@@ -51,6 +53,33 @@ def test_a_module_first_imported_afterwards_leaves_the_tool_folder_untouched(tmp
     assert run.stdout.strip() == str(cache / "pycache")
     assert not (tool / "__pycache__").exists()
     assert list((cache / "pycache").rglob("lazy_module.*.pyc"))
+
+
+def test_hz_started_by_the_server_keeps_its_bytecode_out_of_the_tool(monkeypatch, tmp_path):
+    # The server's own `hz` children (`ui install` after an update) pass the launcher, whose -I start would drop the
+    # folder the server put in their environment; their first imports then raced `uv tool install --force`.
+    tool, cache, started = tmp_path / "tools/heinzel/lib", tmp_path / "cache/pycache", []
+    tool.mkdir(parents=True)
+    (tool / "lazy_module.py").write_text("VALUE = 1\n")
+    monkeypatch.setattr(os, "execve", lambda executable, command, environment: started.append((command, environment)))
+    monkeypatch.setattr(sys, "pycache_prefix", str(cache))
+    monkeypatch.setattr(sys, "dont_write_bytecode", False)
+    monkeypatch.setenv("PYTHONPYCACHEPREFIX", str(cache))
+    runpy.run_path(str(ROOT / "src/_heinzel_launcher.py"))["cli"]()  # this checkout's, not the installed copy
+    [(command, environment)] = started
+    isolated = command[: command.index("-m")]
+    script = "import sys; sys.path.insert(0, sys.argv[1]); import lazy_module"
+    run = subprocess.run(
+        [*isolated, "-c", script, str(tool)],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=scaled(30),
+        env=environment,
+    )
+    assert run.returncode == 0, run.stderr
+    assert not (tool / "__pycache__").exists()
+    assert list(cache.rglob("lazy_module.*.pyc"))
 
 
 @pytest.mark.parametrize("supervised", [None, "0" * 32])

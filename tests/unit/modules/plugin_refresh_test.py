@@ -159,6 +159,7 @@ def service(make_kernel, tool_env, monkeypatch):
         yield types.SimpleNamespace(
             checkpoint_matched=checkpoint(),
             capture=object,
+            record_added=lambda *_: None,
             verified_complete=lambda _g: None,
             request=lambda _p: None,
             abort_unchanged=lambda: None,

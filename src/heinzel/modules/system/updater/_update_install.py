@@ -83,7 +83,11 @@ class UpdateInstall(UpdateSkip):
         with self._mutation() as scope:
             self._note_change()  # first: a kill from here on leaves a mutation that only this note can explain
             if scope is not None:
-                scope.capture()
+                try:
+                    scope.capture()
+                except (HeinzelError, OSError):
+                    self._forget_change()  # a refusal changed nothing, so it leaves nothing behind
+                    raise
             with self._installation.tool_transaction():
                 try:
                     before = self._fingerprints(include_content=True)
@@ -544,6 +548,9 @@ class UpdateInstall(UpdateSkip):
             yield Held({})
             return
         policy = self._installation.capture_tool_constraint_policy()
+        if scope is not None:  # every guard an attempt may add: hz, and each plugin at its new version
+            added = guards(exact, dict.fromkeys(exact, "new"))
+            scope.record_added(self._installation.added_constraint_entries(policy, added), {})
         snapshot = before = None
         if self._state is not None:
             before = self._fingerprints(include_content=True)
@@ -557,7 +564,6 @@ class UpdateInstall(UpdateSkip):
         finally:
             if held.snapshot is not None:
                 held.snapshot.discard()
-            del scope  # the mutation is the caller's: `_install_constraints` aborts it on any failure
 
     def _settle(
         self,

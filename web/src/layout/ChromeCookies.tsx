@@ -33,7 +33,17 @@ export function ChromeCookies() {
     queryKey: keys.ui.browserCookies.imported,
     queryFn: () => unwrap(api.GET("/ui/browser/cookie/imported")),
   });
+  // A failed read of Chrome's profiles is told, never a section that is simply missing.
+  if (profiles.isError)
+    return (
+      <section aria-label={t("cookies.title")} className="flex flex-col items-start gap-2 text-sm">
+        <h3 className="font-medium">{t("cookies.title")}</h3>
+        <p role="alert">{t("cookies.readFailed", { reason: reason(profiles.error) })}</p>
+      </section>
+    );
   if (!profiles.data) return null;
+  // Without a connected desktop app with the built-in browser nothing can take the cookies: say so before any pick.
+  const desktop = profiles.data.desktop !== false;
   const sites = imported.data?.sites ?? [];
   const remove = async (site: string) => {
     setStatus(null);
@@ -57,9 +67,10 @@ export function ChromeCookies() {
                 ? t("cookies.some", { count: sites.length })
                 : t("cookies.none")}
           </p>
-          <Button type="button" variant="outline" onClick={() => setOpen(true)}>
+          <Button type="button" variant="outline" disabled={!desktop} onClick={() => setOpen(true)}>
             {t("cookies.import")}
           </Button>
+          {!desktop && <p className="text-muted-foreground">{t("cookies.needsDesktop")}</p>}
         </>
       ) : (
         <p className="text-muted-foreground" title={profiles.data.reason ?? undefined}>

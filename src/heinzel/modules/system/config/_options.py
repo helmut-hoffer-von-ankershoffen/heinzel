@@ -8,12 +8,13 @@ never blocks or breaks the report.
 """
 
 import contextvars
+import inspect
 import logging
 import threading
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any, cast
 
-from heinzel import Kernel, OptionsLet
+from heinzel import Kernel, OptionsLet, Settings
 from heinzel.kernel._logging import log_event
 
 logger = logging.getLogger(__name__)
@@ -34,9 +35,16 @@ def _normalized(found: Iterable[str] | Mapping[str, str]) -> Options:
     return list(dict.fromkeys(str(value) for value in found)), {}
 
 
+def _needs_service(provider: Callable[..., object]) -> bool:
+    """Whether a lookup takes anything but the kernel and its settings."""
+    parameters = inspect.signature(provider, eval_str=True).parameters.values()
+    return any(parameter.annotation not in (Kernel, Settings) for parameter in parameters)
+
+
 def lookup(kernel: Kernel, budget: float = BUDGET_SECONDS) -> dict[str, Options]:
     """The values every `OptionsLet` offers, by setting, from the lookups done within `budget` seconds."""
-    lets = [let for _, let in kernel.lets(OptionsLet)]
+    # Lookups that need no service go first: a slow service must not use up the budget of what is already in memory.
+    lets = sorted((let for _, let in kernel.lets(OptionsLet)), key=lambda let: _needs_service(let.provider))
     if not lets:
         return {}
     found: dict[str, Options] = {}

@@ -212,15 +212,42 @@ def _svg_element_problem(element: ET.Element) -> str | None:
     return _svg_css_problem(tag, element)
 
 
+_CSS_ATTRIBUTES = frozenset(
+    [
+        "style",
+        "fill",
+        "stroke",
+        "filter",
+        "mask",
+        "clip-path",
+        "marker",
+        "marker-start",
+        "marker-mid",
+        "marker-end",
+        "cursor",
+        "color-profile",
+        "from",
+        "to",
+        "by",
+        "values",
+    ]
+)
+"""Attributes a browser reads as CSS, or animates into one: an escape there could spell a `url(...)`."""
+
+
 def _svg_css_problem(tag: str, element: ET.Element) -> str | None:
     """Why the decoded text and style of one element could load something, or None."""
-    styles = [value for name, value in element.attrib.items() if _local(name) == "style"]
+    if any("\\" in value for name, value in element.attrib.items() if _local(name) in _CSS_ATTRIBUTES):
+        return "escapes characters in a style or presentation attribute (\\), which could hide a url(...)"
+    sheets: list[str] = []
     if tag == "style":
-        styles.append(element.text or "")
-    if any("\\" in style for style in styles):
-        return f"escapes characters in a {'<style>' if tag == 'style' else 'style'} (\\), which could hide a url(...)"
+        # A child element splits the sheet's text: the browser joins the style's own text nodes, `u<g/>rl(` to `url(`.
+        own = (element.text or "") + "".join(child.tail or "" for child in element)
+        sheets = [own, "".join(element.itertext())]
+    if any("\\" in sheet for sheet in sheets):
+        return "escapes characters in a <style> (\\), which could hide a url(...)"
     # Character references are decoded by now: `&#117;rl(` is `url(` here, so the text checks run again.
-    decoded = [element.text, element.tail, *element.attrib.values()]
+    decoded = [*sheets, element.text, element.tail, *element.attrib.values()]
     return next((problem for text in decoded if text and (problem := _svg_text_problem(text))), None)
 
 
@@ -242,6 +269,8 @@ def svg_problem_with_limit(content: bytes, limit: int) -> str | None:
         text = content.decode("utf-8")
     except UnicodeDecodeError:
         return "isn't UTF-8 text"
+    if "\0" in text:  # UTF-16 decodes as UTF-8 text full of NULs, which hides every marker the checks look for
+        return "holds a NUL byte; save it as UTF-8"
     return _svg_text_problem(text) or _svg_tree_problem(content)
 
 
@@ -249,7 +278,7 @@ def _svg_tree_problem(content: bytes) -> str | None:
     """Why the parsed elements of an SVG file aren't a safe logo, or None; its text passed `_svg_text_problem`."""
     try:
         root = ET.fromstring(content)  # noqa: S314 - DOCTYPE and entities are refused before: nothing expands
-    except ET.ParseError as exc:
+    except (ET.ParseError, LookupError, ValueError) as exc:  # the last two: an encoding the parser doesn't have
         return f"isn't well-formed XML: {exc}"
     if root.tag not in {"svg", f"{_SVG}svg"}:
         return "isn't an SVG image: its root element isn't <svg>"

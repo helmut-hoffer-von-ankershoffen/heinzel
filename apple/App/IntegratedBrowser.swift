@@ -146,7 +146,7 @@ final class BrowserGuestView: WKWebView {
 private typealias BrowserGuestView = WKWebView
 #endif
 
-/// Owns a separate, in-memory WebKit session for the shared workspace's Browser panel.
+/// Owns the Browser panel's own WebKit session: kept across restarts, never the workspace's (ADR 0140).
 @MainActor
 final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
     struct ExternalTarget: Equatable {
@@ -163,11 +163,21 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         var historyAttempt: Int?
         var navigationIdentity = NavigationIdentity<WKNavigation>()
         var status = "empty"
+        /// The public address of a page that could not open here, for "Open in default browser".
+        var failedURL: URL?
         /// The page's own icon as a small PNG `data:` address, read once the page loaded.
         var favicon: String?
     }
 
     private static let maxTabs = 8
+    /// Names the guest's persistent website data store inside this app's container. It is one store for every
+    /// window and workspace; only "Clear browsing data" ends its sign-ins. Tests replace it with a random one.
+    static var storeID = UUID(uuidString: "6F0C3B52-9D0A-4C7E-9A57-2B8E4D1F7A10")!
+    /// The open panes share that store, so a wipe covers all of them and its proxy must stay a live one.
+    private static let panes = NSHashTable<IntegratedBrowser>.weakObjects()
+    private static let guestClear = GuestDataClear<([WKWebView], WKWebsiteDataStore)>()
+    private static var clearFailed = false
+    static func guestStore() -> WKWebsiteDataStore { WKWebsiteDataStore(forIdentifier: storeID) }
     private var tabs: [Tab] = []
     private var selected: Tab?
     private var surface: WKWebView? { selected?.view }
@@ -175,6 +185,7 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
     private var frame: CGRect?
     private var playerCutout: CGRect?
     private var network: BrowserNetwork?
+    private var proxy: ProxyConfiguration?
     private var opening = false
     private var generation = 0
     private var pageRevision = 0
@@ -182,15 +193,18 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
     private weak var workspace: WKWebView?
     private var emptyStatus = "empty"
     private var status: String { selected?.status ?? emptyStatus }
-    private var clearFailed = false
-    private let guestClear = GuestDataClear<([WKWebView], WKWebsiteDataStore)>()
+
+    override init() {
+        super.init()
+        Self.panes.add(self)
+    }
 
     func handle(_ request: [String: Any], in workspace: WKWebView, excluding endpoint: Endpoint) async -> [String: Any] {
         self.endpoint = endpoint
         self.workspace = workspace
         switch request["action"] as? String {
         case "new-tab":
-            guard !guestClear.clearing, !clearFailed, tabs.count < Self.maxTabs else { break }
+            guard !Self.guestClear.clearing, !Self.clearFailed, tabs.count < Self.maxTabs else { break }
             addTab()
             // A link or bookmark opens a tab on its page (the web app sends the address with the command, as the
             // desktop app's browser takes it); the new tab is the selected one, so this is a navigation of it.
@@ -208,7 +222,7 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
                 select(tabs.isEmpty ? nil : tabs[min(index, tabs.count - 1)])
             }
         case "navigate":
-            guard !opening, !guestClear.clearing, !clearFailed else { break }
+            guard !opening, !Self.guestClear.clearing, !Self.clearFailed else { break }
             guard let value = request["url"] as? String, value.utf8.count <= 4096,
                   let url = URL(string: value), permits(url) else {
                 surface?.stopLoading()
@@ -229,13 +243,13 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
                     tab.navigationIdentity.attach(navigation, to: attempt)
                     if navigation == nil {
                         tab.navigationIdentity.cancel(attempt)
-                        markUnavailable(tab)
+                        markUnavailable(tab, at: url)
                     }
                 }
             } catch {
                 if revision == generation {
                     tab.navigationIdentity.cancel(attempt)
-                    markUnavailable(tab)
+                    markUnavailable(tab, at: url)
                     updateVisibility()
                 }
             }
@@ -264,16 +278,18 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         case "close": reset()
         case "clear":
             let workspaceStore = workspace.configuration.websiteDataStore
-            let cleared = await guestClear.run {
-                let guests = tabs.compactMap(\.view)
-                let store = configuration?.websiteDataStore
-                // Stop every guest and revoke the proxy before touching their store.
-                reset()
-                return store.map { (guests, $0) }
+            let cleared = await Self.guestClear.run {
+                // Stop every guest and revoke its proxy before touching the store.
+                let used = Self.panes.allObjects.filter { $0 !== self && ($0.configuration != nil || $0.opening) }
+                let guests = ([self] + used).flatMap { $0.tabs.compactMap(\.view) }
+                for pane in [self] + used { pane.reset() }
+                // A retry finishes the wipe that failed. Otherwise the store is wiped even when no page was opened
+                // since the app started: it holds the sign-ins of earlier runs.
+                return Self.clearFailed ? nil : (guests, Self.guestStore())
             } erase: { pair in
                 await Self.eraseGuests(pair, excluding: workspaceStore)
             }
-            clearFailed = !cleared
+            Self.clearFailed = !cleared
         case "back":
             guard let tab = selected, let surface, surface.canGoBack else { break }
             pageRevision &+= 1
@@ -291,6 +307,10 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
             let navigation = surface.goForward()
             tab.navigationIdentity.attach(navigation, to: attempt)
         case "reload":
+            // A failed page shows its own address, so Reload tries that address, not the page before it.
+            if let tab = selected, tab.status == "unavailable", let url = tab.failedURL {
+                return await handle(["action": "navigate", "url": url.absoluteString], in: workspace, excluding: endpoint)
+            }
             pageRevision &+= 1
             guard let tab = selected, let surface else { break }
             tab.status = "loading"
@@ -300,7 +320,7 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
             // Keep the returned navigation identity so a delayed callback from the replaced page cannot win.
             guard let navigation = surface.reload() else {
                 tab.navigationIdentity.cancel(attempt)
-                markUnavailable(tab)
+                markUnavailable(tab, at: surface.url)
                 break
             }
             tab.navigationIdentity.attach(navigation, to: attempt)
@@ -324,8 +344,8 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
     private static func eraseGuests(_ pair: ([WKWebView], WKWebsiteDataStore),
                                     excluding workspaceStore: WKWebsiteDataStore) async -> Bool {
         let (guests, store) = pair
-        // Never clear a persistent store or the workspace's own session.
-        guard !store.isPersistent, store !== workspaceStore else { return false }
+        // Only the guest's own store is ever cleared, never the workspace's session or the app's default store.
+        guard store.identifier == storeID, store !== workspaceStore else { return false }
         let blanks = guests.map { guest in Task { await GuestBlank().run(guest) } }
         var blanked = true
         for blank in blanks {
@@ -346,16 +366,16 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         result["tabs"] = tabs.map { tab in
             var entry = [
                 "id": tab.id, "owner": "person", "selected": tab === selected, "status": tab.status,
-                "url": tab.status == "unavailable" ? "" : tab.view?.url?.absoluteString ?? "",
+                "url": address(of: tab)?.absoluteString ?? "",
                 "title": tab.status == "unavailable" ? "" : String((tab.view?.title ?? "").prefix(200)),
             ] as [String: Any]
             if tab.status != "unavailable", let favicon = tab.favicon { entry["favicon"] = favicon }
             return entry
         }
         if let selected { result["selected"] = selected.id }
-        if status != "unavailable", let url = surface?.url { result["url"] = url.absoluteString }
+        if let selected, let url = address(of: selected) { result["url"] = url.absoluteString }
         if let browser = DefaultBrowser.current() { result["externalBrowser"] = browser }
-        if clearFailed { result["notice"] = "clear-failed" }
+        if Self.clearFailed { result["notice"] = "clear-failed" }
         return result
     }
 
@@ -370,6 +390,12 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         network?.close()
         network = nil
         configuration = nil
+        if proxy != nil {
+            proxy = nil
+            // Another window's guests must not be left on this pane's closed proxy. With none left the closed one
+            // stays: a request without a new pane fails instead of going out directly.
+            if let other = Self.panes.allObjects.compactMap(\.proxy).first { Self.guestStore().proxyConfigurations = [other] }
+        }
         emptyStatus = "empty"
     }
 
@@ -480,6 +506,7 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
             do {
                 let proxy = try await broker.start()
                 guard revision == generation else { throw URLError(.cancelled) }
+                self.proxy = proxy
                 configuration = Self.guestConfiguration(proxy: proxy, rules: rules)
             } catch {
                 broker.close()
@@ -539,7 +566,7 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         // WebRTC can open direct UDP sockets outside WebKit's HTTPS proxy.
         configuration.defaultWebpagePreferences.isLockdownModeEnabled = true
         configuration.preferences.isElementFullscreenEnabled = true
-        configuration.websiteDataStore = .nonPersistent()
+        configuration.websiteDataStore = guestStore()
         configuration.websiteDataStore.proxyConfigurations = [proxy]
         configuration.userContentController.add(rules)
         #if os(iOS)
@@ -568,10 +595,20 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func externalTarget() -> ExternalTarget? {
-        guard let surface, let endpoint else { return nil }
+        guard let endpoint, let selected, !Self.guestClear.clearing, !Self.clearFailed else { return nil }
+        // A failed page hides its guest; the pane itself must still be on screen.
+        if selected.status == "unavailable" {
+            return Self.externalTarget(url: selected.failedURL, revision: pageRevision,
+                                       ready: frame != nil, endpoint: endpoint)
+        }
+        guard let surface else { return nil }
         return Self.externalTarget(url: surface.url, revision: pageRevision,
-                                   ready: status == "ready" && !guestClear.clearing && !clearFailed
-                                       && !surface.isHidden && !surface.isLoading, endpoint: endpoint)
+                                   ready: status == "ready" && !surface.isHidden && !surface.isLoading,
+                                   endpoint: endpoint)
+    }
+
+    private func address(of tab: Tab) -> URL? {
+        tab.status == "unavailable" ? tab.failedURL : tab.view?.url
     }
 
     func isCurrent(_ target: ExternalTarget) -> Bool { externalTarget() == target }
@@ -580,9 +617,10 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         tabs.first { $0.view === view }
     }
 
-    private func markUnavailable(_ tab: Tab? = nil) {
+    private func markUnavailable(_ tab: Tab? = nil, at url: URL? = nil) {
         if let target = tab ?? selected {
             target.status = "unavailable"
+            target.failedURL = url.flatMap { permits($0) ? $0 : nil }
             target.view?.isHidden = true
             if target === selected { pageRevision &+= 1 }
         } else {
@@ -655,7 +693,7 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         tab.navigationIdentity.attach(navigation, to: attempt)
         if navigation == nil {
             tab.navigationIdentity.cancel(attempt)
-            markUnavailable(tab)
+            markUnavailable(tab, at: url)
         }
         return nil
     }
@@ -663,7 +701,7 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
         guard let tab = tab(for: webView) else { return .cancel }
         guard response.response.url.map(permits) == true, response.canShowMIMEType else {
-            if response.isForMainFrame { markUnavailable(tab) }
+            if response.isForMainFrame { markUnavailable(tab, at: response.response.url) }
             return .cancel
         }
         return .allow
@@ -730,12 +768,14 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         guard let tab = tab(for: webView) else { return }
-        markUnavailable(tab)
+        markUnavailable(tab, at: webView.url)
         detach(tab)
         if tab === selected { pageRevision &+= 1 }
     }
 
     private func navigationFailed(_ view: WKWebView, navigation: WKNavigation!, error: Error) {
+        // A failed load leaves the view on the previous page, so take the address that failed from the error.
+        let failed = (error as NSError).userInfo[NSURLErrorFailingURLErrorKey] as? URL
         guard let tab = tab(for: view),
               tab.navigationIdentity.finish(navigation, url: view.url) else { return }
         tab.historyAttempt = nil
@@ -744,7 +784,7 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
             if tab === selected { pageRevision &+= 1 }
             return
         }
-        markUnavailable(tab)
+        markUnavailable(tab, at: failed ?? tab.navigationIdentity.expectedURL ?? view.url)
     }
 
     func webView(

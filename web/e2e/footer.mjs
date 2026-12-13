@@ -334,7 +334,7 @@ export async function verifyFooter(page, shots, proofItems = false) {
       assert.deepEqual(placement.actual, placement.expected);
       if (proofItems && width === 240) {
         for (const [id, label, action] of [
-          ["@plugins-pending", "Plugins changed, warning", "Restart and apply"],
+          ["@plugins-pending", "Plugins changed, warning", "Restart now"],
           ["@updates", "Updates available, warning", "Update now"],
         ]) {
           assert.ok(placement.actual.includes(id), `${id} must move into More at ${width}px`);

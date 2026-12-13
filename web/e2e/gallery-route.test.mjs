@@ -67,6 +67,17 @@ test("a fetched response may be disposed before it is fulfilled only during deli
   await assert.rejects(disposed(false), /Fetch response has been disposed/);
 });
 
+test("a fetch cut off by the closing context is ignored only during deliberate teardown", async () => {
+  const closed = (isClosing) => {
+    const { route } = request(`${origin}/api/state`, async () => {
+      throw new Error("route.fetch: Target page, context or browser has been closed");
+    });
+    return guardGalleryRequest(route, origin, [], () => isClosing);
+  };
+  await closed(true);
+  await assert.rejects(closed(false), /has been closed/);
+});
+
 test("external requests and local redirects remain recorded and blocked", async () => {
   const unexpected = [];
   const external = request("https://example.invalid/", () => assert.fail("must not fetch"));

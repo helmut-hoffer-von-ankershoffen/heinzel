@@ -49,6 +49,7 @@ from heinzel.kernel import (
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.kernel._logging import step as log_step
 from heinzel.modules.system.updater import _schedule_kernel, _schedule_release
+from heinzel.modules.system.updater._schedule_busy import ScheduleBusy
 from heinzel.modules.system.updater._schedule_held import SchedulePluginNews
 from heinzel.modules.system.updater._schedule_plan import (
     ACCEPTANCE_EVENT,
@@ -155,7 +156,7 @@ log = logging.getLogger("heinzel.heads.web._auto_update")
 events = get_logger("web.auto_update")
 
 
-class Schedule(SchedulePluginNews):
+class Schedule(SchedulePluginNews, ScheduleBusy):
     """Run the web server update plan, retaining its countdown, deferral and restart outcome."""
 
     files: ClassVar[StateFiles]
@@ -269,7 +270,7 @@ class Schedule(SchedulePluginNews):
 
     def waiting_for(self) -> list[str]:
         """What holds off the countdown now, by name: requests that change state, or a daemon job."""
-        running = self._activity.running()
+        running = self._activity.running() + self._busy_waits()
         if self._kernel.provides(DaemonAttestation):
             try:
                 if self._kernel.resolve(DaemonAttestation).job_running():
@@ -516,7 +517,8 @@ class Schedule(SchedulePluginNews):
             self._fail(moved)
             return
         try:
-            result = self._run_update(news)
+            if (result := self._attempt(news)) is None:  # another change held the tool: it tries again in minutes
+                return
         except Exception as exc:  # noqa: BLE001 - every failure leaves the old version running and is reported once
             log_event(log, "update.auto.apply_failed", level=logging.WARNING, outcome="error", error=str(exc))
             self._error = error_reason(exc)

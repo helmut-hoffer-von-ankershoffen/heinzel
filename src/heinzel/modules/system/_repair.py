@@ -53,6 +53,22 @@ def reinstall_commands(platform: str, web_port: int | None) -> list[str]:
     return commands
 
 
+def _guided(commands: list[str]) -> PersonAction:
+    steps = "; ".join(f"{index}. `{command}`" for index, command in enumerate(commands, 1))
+    return PersonAction(f"In another terminal, run in this order: {steps}.")
+
+
+def _replace_finding(web_port: int | None, platform: str = sys.platform) -> RepairFinding:
+    """A dead change's marker beside a tool hz never verified: only the standard installer can retire it."""
+    return RepairFinding(
+        check=GATES,
+        problem="mutation-pending.json remained from an installation change that ended without finishing, and the "
+        "installed tool differs from the state hz last verified, so every daemon change refuses.",
+        action="Reinstall the standard app; it verifies the new tool and archives the marker with a receipt",
+        person=_guided(reinstall_commands(platform, web_port)),
+    )
+
+
 class Continuity:
     """The installation continuity check: which of five causes keeps the tool from matching its verified record."""
 
@@ -96,14 +112,12 @@ class Continuity:
                 "such as Homebrew, can cause this.",
                 action=f"Nothing hz may do automatically. Install the standard app again: `{REINSTALL}`",
             )
-        commands = reinstall_commands(self.platform, self.web_port())
-        steps = "; ".join(f"{index}. `{command}`" for index, command in enumerate(commands, 1))
         return RepairFinding(
             check=CONTINUITY,
             problem=f"The installed tool in {prefix} differs from the state hz last verified (it was changed outside "
             "hz, for example by `uv tool` by hand), so hz refuses to change its services.",
             action="Reinstall the standard app; your plugins, settings and data are kept",
-            person=PersonAction(f"In another terminal, run in this order: {steps}."),
+            person=_guided(reinstall_commands(self.platform, self.web_port())),
         )
 
     def _pending(self, prefix: Path) -> RepairFinding:
@@ -147,7 +161,10 @@ def lifecycle_repair(kernel: Kernel) -> LifecycleRepair:
     """The repairable parts of this installation, in the order the doctor walks them, with what each needs."""
 
     def gates() -> RepairFinding | None:
-        return kernel.resolve(DaemonService).gate_finding()
+        daemon = kernel.resolve(DaemonService)
+        if daemon.replaceable_mutation():
+            return _replace_finding(web_port())
+        return daemon.gate_finding()
 
     def load() -> RepairFinding | None:
         return kernel.resolve(DaemonService).load_finding()

@@ -351,3 +351,13 @@ def test_a_stray_failure_on_main_is_rerun_once(rerun, names, attempt, expected):
     run = _run(head_branch="main", run_attempt=attempt)
     decision = rerun.decide(run, jobs, [], lambda _job: "")
     assert decision.rerun is expected, decision.reason
+
+
+def test_a_failed_named_mac_upload_is_infrastructure(rerun):
+    """The Mac job names its artifact uploads; a failed one judged nothing of the code, like any other upload."""
+    workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    names = ("Upload Heinzel Notifier", "Upload the release candidate's desktop apps")
+    for name in names:
+        assert f"- name: {name}\n" in workflow
+        job = {"id": 1, "steps": [{"name": name, "conclusion": "failure"}]}
+        assert rerun.infrastructure(job, lambda _id: []) == "a fetch step failed"

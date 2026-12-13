@@ -2,9 +2,10 @@ import { siblingStack } from "./sibling-stack.js";
 import { fileURLToPath } from "node:url";
 import { applyChromeIdentity, BRANDS_PRELOAD, chromeBrandsArgument } from "./chrome-identity.js";
 import { randomBytes } from "node:crypto";
+import { createDownloads } from "./browser-downloads.js";
 import { createGuestNetwork } from "./mini-browser-network.js";
 import { builtInBrowserLink, classifyUiLink, createUserActivation, grantOnNativeInput } from "./ui-navigation.js";
-import { browserBounds, browserOwner, browserUrl, hasExactKeys, nativeSurfaceDiagnostics } from "./mini-browser-policy.js";
+import { browserBounds, browserOwner, browserUrl, hasExactKeys, nativeSurfaceDiagnostics, pdfViewerFrame, requestUrl } from "./mini-browser-policy.js";
 
 /** The one persistent partition for websites: never the product's session, so no hz cookie or token is in it. */
 export const BROWSER_PARTITION = "persist:hz-browser";
@@ -18,6 +19,10 @@ export const MAX_AGENT_TABS = 4;
 export const MAX_WINDOW_TABS = 16;
 /** An agent tab closes after this long without a call from its agent. */
 export const AGENT_IDLE_MS = 30 * 60 * 1000;
+// A file needs the person's own input in that tab, this recently (a server may take a while to build it); one input
+// saves one file, and never two within the interval (a click is several input events).
+const DOWNLOAD_GESTURE_MS = 30_000;
+const DOWNLOAD_INTERVAL_MS = 1000;
 const AGENT_ID = /^[A-Za-z0-9_.:-]{1,80}$/;
 const AGENT_KINDS = new Set(["heinzel", "external"]);
 // Until the panel was laid out once, an agent tab still needs a size to render and to be captured.
@@ -37,6 +42,7 @@ const FIELDS = { navigate: ["action", "url"], layout: ["action", "bounds"], hide
   state: ["action"], diagnostics: ["action"], back: ["action"], forward: ["action"], reload: ["action"], external: ["action"], clear: ["action"],
   tabs: ["action"], "new-tab": ["action"], "select-tab": ["action", "tab"], "close-tab": ["action", "tab"],
   "link-external": ["action"], "link-dismiss": ["action"],
+  "download-cancel": ["action", "download"], "download-show": ["action", "download"], "download-dismiss": ["action", "download"],
   "take-over": ["action", "tab"], "hand-back": ["action", "tab"], "stop-agent": ["action", "tab"],
   // An answer names the card the person read (`commit`): it never reaches another card on the same tab.
   "commit-approve": ["action", "tab", "commit"], "commit-refuse": ["action", "tab", "commit"] };
@@ -170,7 +176,7 @@ export function deviceDialog({ host, devices }) {
 export function createMiniBrowser({ windows, fromWebContents, connection, createSession, createView,
   createNetwork = createGuestNetwork, chooseDevice = async () => null, openExternal = async () => false,
   faviconImage = smallPng, faviconTimeout = FAVICON_TIMEOUT_MS, now = () => Date.now(), platform = process.platform,
-  externalBrowser = async () => null }) {
+  externalBrowser = async () => null, downloadsDirectory = () => null, revealFile = () => {} }) {
   // A website session fetches nothing on its own (ADR 0140). Chromium's own spell checker downloads its dictionaries
   // from a server; the macOS one is the system's and downloads nothing. So websites get spell check on macOS only.
   const spellcheck = platform === "darwin";
@@ -254,6 +260,24 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
   const everyGuest = () => [...surfaces].flatMap(([window, surface]) =>
     [...surface.tabs.values()].map((guest) => [window, guest, surface]));
   const tabCount = () => everyGuest().length;
+  /**
+   * The window whose panel shows a download, or null to refuse it. Only a tab of this table saves a file: never an
+   * agent's tab the person has not taken over (ADR 0162), never one of an unknown page, and (ADR 0140) only after the
+   * person's own input, while the panel is shown.
+   */
+  const downloadWindow = (contents) => {
+    const [window, guest, surface] = everyGuest().find(([, tab]) => tab.view.webContents === contents) ?? [];
+    if (!guest || (guest.agent && !guest.paused) || !surface.shown) return null;
+    if (now() - guest.lastDownload < DOWNLOAD_INTERVAL_MS || !guest.downloadGesture.consume()) return null;
+    guest.lastDownload = now();
+    return window;
+  };
+  const downloads = createDownloads({
+    directory: () => downloadsDirectory() ?? (() => { throw new Error("No downloads folder."); })(),
+    reveal: (file) => revealFile(file),
+    ownerOf: downloadWindow,
+    changed: (window) => { const surface = surfaces.get(window); if (surface) surface.revision += 1; },
+  });
   const loadGuest = (window, guest, url) => {
     const surface = surfaces.get(window);
     if (!surface || surface.tabs.get(guest.id) !== guest) return;
@@ -340,9 +364,10 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
     partition.on("select-hid-device", chooser("hid", ([details]) => ({ list: details?.deviceList, frame: details?.frame })));
     partition.on("select-usb-device", chooser("usb", ([details]) => ({ list: details?.deviceList, frame: details?.frame })));
     partition.on("select-serial-port", chooser("serial", ([portList, contents]) => ({ list: portList, contents }), ""));
-    partition.on("will-download", (event) => event.preventDefault());
+    // A download is saved to the person's Downloads folder and shown as a row in the panel; nothing is ever opened.
+    partition.on("will-download", downloads.onDownload);
     partition.webRequest.onBeforeRequest((details, callback) => {
-      try { browserUrl(details.url, connection()?.origin); callback({ cancel: false }); }
+      try { requestUrl(details.url, connection()?.origin); callback({ cancel: false }); }
       catch { callback({ cancel: true }); }
     });
     return partition;
@@ -418,7 +443,7 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
     const ids = [...surface.tabs.keys()];
     surface.tabs.delete(id);
     if (surface.selected === id) {
-      const next = ids[ids.indexOf(id) + 1] ?? ids[ids.indexOf(id) - 1] ?? null;
+      const next = (guest.opener && surface.tabs.has(guest.opener) ? guest.opener : null) ?? ids[ids.indexOf(id) + 1] ?? ids[ids.indexOf(id) - 1] ?? null;
       surface.selected = next;
     }
     dispose(window, guest);
@@ -430,6 +455,7 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
     const surface = surfaces.get(window);
     if (!surface) return;
     surfaces.delete(window);
+    downloads.cancelAll(window);
     surface.detach();
     // The window may be destroyed already (it closes before the app quits): each tab is still let go, and one that
     // cannot be does not keep the others or the network open.
@@ -474,10 +500,20 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
     if (failed) throw new Error("Browsing data could not be cleared.");
   };
   const open = async (window, agent = null) => {
+    let network;
+    try { network = await networkFor(partitionFor()); }
+    catch { throw new Error("Browser network is unavailable."); }
+    return assemble(window, agent, network, null);
+  };
+  /**
+   * One guest tab, built synchronously on the shared partition and broker. `popup` ({ opener, url }) marks a tab that
+   * a page opened with window.open: Electron hands its webContents to the page, so window.opener, window.name and
+   * postMessage work, and it still belongs to this table, partition, broker and policy.
+   */
+  function assemble(window, agent, network, popup) {
     const partition = partitionFor();
-    let view, network;
+    let view;
     try {
-      network = await networkFor(partition);
       if (stopped || window.isDestroyed()) throw new Error("Browser surface is closed.");
       view = createView({ webPreferences: {
         session: partition, sandbox: true, contextIsolation: true, nodeIntegration: false,
@@ -485,8 +521,12 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
         safeDialogs: true, disableDialogs: true, spellcheck, additionalArguments: [chromeBrandsArgument()],
       } });
       const guest = { id: newTabId(window), owner: agent ? agentOwner(agent.id) : "person", agent, paused: false, shown: false, expected: [],
-        blank: true, view, session: partition, network, status: "empty", notice: null, navigationURL: null };
+        blank: true, view, session: partition, network, status: "empty", notice: null, navigationURL: null,
+        downloadGesture: createUserActivation({ now, windowMs: DOWNLOAD_GESTURE_MS }), lastDownload: Number.NEGATIVE_INFINITY };
+      if (popup) Object.assign(guest, { blank: false, status: "loading", navigationURL: popup.url, opener: popup.opener });
       const contents = view.webContents;
+      // A page's window.close() on a tab it opened ends that tab, and the opener's tab is shown again.
+      contents.on("close", () => { setImmediate(() => closeTab(window, guest.id)); });
       contents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
       const refuseCredentials = (event, ...args) => {
         event.preventDefault();
@@ -569,10 +609,24 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
         if (guest.agent) { guest.status = "unsupported"; return { action: "deny" }; }
         if (!target || !activation.consume() || time - lastPopup < 500) { guest.status = "unsupported"; return { action: "deny" }; }
         lastPopup = time;
+        const surface = surfaces.get(window);
+        let url;
+        try { url = browserUrl(target, connection()?.origin); } catch { url = null; }
+        const mine = [...(surface?.tabs.values() ?? [])].filter((tab) => tab.owner === "person").length;
+        // Sign-in popups need their opener: the child is a tab of this table, in this partition, behind the same broker.
+        if (url && surface && !stopped && !window.isDestroyed() && mine + surface.pending < MAX_PERSON_TABS && surface.tabs.has(guest.id))
+          return { action: "allow", createWindow: () => {
+            const child = assemble(window, null, network, { opener: guest.id, url });
+            // The click that opened the tab is the one its download needs; it moves along, it is not doubled.
+            if (guest.downloadGesture.consume()) child.downloadGesture.grant();
+            return child.view.webContents;
+          } };
         void openLink(window, target).catch(() => {});
         return { action: "deny" };
       });
       const guard = (event) => {
+        // The PDF viewer is a frame of Chromium's built-in extension, never a page of its own.
+        if (event.isMainFrame === false && pdfViewerFrame(event.url)) return;
         try { browserUrl(event.url, connection()?.origin); }
         catch { event.preventDefault(); guest.status = "unsupported"; }
       };
@@ -598,6 +652,8 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
         };
         for (const name of INPUT_CHANNELS) contents.on(name, own(name));
       }
+      // After the take-over listeners, so the input that takes a tab over counts; an agent's own input never does.
+      grantOnNativeInput(contents, { grant: () => { if (!guest.agent || guest.paused) guest.downloadGesture.grant(); } });
       contents.on("did-start-loading", () => { guest.status = "loading"; surfaceOf(window).revision += 1; });
       contents.on("did-stop-loading", () => { if (guest.status === "loading") { guest.status = "ready"; surfaceOf(window).revision += 1; } });
       contents.on("did-fail-load", (_event, code, _description, url, mainFrame) => {
@@ -626,7 +682,7 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
       else if (view && !view.webContents.isDestroyed()) view.webContents.close({ waitForBeforeUnload: false });
       throw new Error("Browser network is unavailable.");
     }
-  };
+  }
   const tabInfo = (guest, selected) => {
     const url = guest.view.webContents.getURL();
     return { id: guest.id, owner: guest.owner, selected, status: guest.status, url,
@@ -650,7 +706,7 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
     const tabs = [...(surface?.tabs.values() ?? [])].map((guest) => tabInfo(guest, guest.id === surface.selected));
     const guest = target ?? surface?.tabs.get(surface.selected);
     const link = surface?.link ?? null;
-    if (!guest) return { status: "empty", url: "", canGoBack: false, canGoForward: false, notice: null, tabs, selected: null, link, revision: surface?.revision ?? 0, ...named };
+    if (!guest) return { status: "empty", url: "", canGoBack: false, canGoForward: false, notice: null, tabs, selected: null, link, downloads: downloads.list(window), revision: surface?.revision ?? 0, ...named };
     return {
       ...named,
       revision: surface?.revision ?? 0,
@@ -662,6 +718,7 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
       tabs,
       selected: surface?.selected ?? null,
       link,
+      downloads: downloads.list(window),
     };
   };
   /** A new guest for this window, or the one already opening when a first page is asked twice. */
@@ -724,6 +781,8 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
     const guest = await create({ sender: window.webContents }, window);
     surfaceOf(window).link = null;
     guest.blank = false;
+    // Every caller of openLink has checked the person's click.
+    guest.downloadGesture.grant();
     loadGuest(window, guest, url);
     return state(window);
   }
@@ -837,6 +896,9 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
         const selected = surface?.tabs.get(surface.selected);
         return nativeSurfaceDiagnostics(window, selected, { browser: true, shown: surface?.shown });
       }
+      if (action === "download-cancel") { downloads.cancel(window, request.download); return state(window); }
+      if (action === "download-show") { downloads.show(window, request.download); return state(window); }
+      if (action === "download-dismiss") { downloads.dismiss(window, request.download); return state(window); }
       if (action === "link-dismiss") { if (surface) surface.link = null; return state(window); }
       if (action === "link-external") {
         const link = surface?.link;
@@ -893,6 +955,8 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
         surface = surfaces.get(window);
         if (url) {
           guest.blank = false;
+          // The person typed or picked this address: it may be a file.
+          guest.downloadGesture.grant();
           loadGuest(window, guest, url);
         }
         if (action === "new-tab") return state(window);

@@ -35,8 +35,8 @@ and authenticated host operations.
 
 - Keep the Electron title-bar layout and workspace commands on Mac. Give the mobile workspace the available display
   area with safe areas and compact controls. Use the same paper-style artwork for native startup on all three platforms.
-- Reuse the Browser panel's isolation policy. Swift uses a separate nonpersistent WebKit guest behind an authenticated
-  loopback proxy that resolves public HTTPS destinations. The workspace keeps its own authenticated WebKit session.
+- Reuse the Browser panel's isolation policy. Swift uses a separate WebKit guest, with its own persistent website data
+  store, behind an authenticated loopback proxy that resolves public HTTPS destinations. The workspace keeps its own authenticated WebKit session.
 - A shared HTTPS link names the workspace origin in its fragment. The public domain publishes the signed app's
   association file for the launch route. An explicit confirmation gates switching workspaces, and a new device pairs
   through a separate private sign-in link. The HTTPS launch page can hand the address to the registered `heinzel:`

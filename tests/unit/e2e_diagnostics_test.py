@@ -34,5 +34,10 @@ def test_external_frames_and_non_e2e_registration_are_excluded(monkeypatch, requ
         pluginmanager=SimpleNamespace(register=lambda *args: registered.append(args)),
     )
     monkeypatch.delenv("PYTEST_XDIST_WORKER", raising=False)
+    monkeypatch.delenv("CI", raising=False)
     reporter.pytest_configure(config)
     assert registered == []
+    # A CI run of another lane names its failures, and still gets no E2E diagnostics.
+    monkeypatch.setenv("CI", "true")
+    reporter.pytest_configure(config)
+    assert [name for _, name in registered] == ["heinzel-immediate-failure-names"]

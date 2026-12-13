@@ -10,9 +10,10 @@ import pytest
 
 from heinzel import HeinzelError, Progress
 from heinzel.kernel import CorePin, EdgeRelease, Installation, ReleaseCache, ReleaseSource, Settings
+from heinzel.modules.system import _github
 from heinzel.modules.system._github import RateLimitedError, asset_host
 from heinzel.modules.system._models import UpdateResult
-from heinzel.modules.system._service import _edge_release, _published_version
+from heinzel.modules.system._service import GitHubReleases, _edge_release, _published_version
 from heinzel.modules.system.updater import _update_install
 from heinzel.modules.system.updater._update import UpdateService
 from heinzel.modules.system.updater._update_rules import blocking_plugins
@@ -990,6 +991,9 @@ class FakeMutationLifecycle:
         self.events.append("capture")
         return DaemonHandoverPlan(self.active, "darwin", "unit" if self.active else None)
 
+    def record_added(self, constraints, options):
+        self.added = (constraints, options)
+
     def verified_complete(self, expected):
         assert expected == "a" * 64
         self.events.append("verified")
@@ -1685,6 +1689,10 @@ def test_conflicting_direct_source_is_refused_before_uv(tmp_path):
 
 EDGE_WHEEL = (
     "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download/"
+    "v0.5.0rc1/heinzel-0.5.0rc1-py3-none-any.whl"
+)
+OLD_EDGE_WHEEL = (
+    "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download/"
     "edge-v0.5.0.dev7/heinzel-0.5.0.dev7-py3-none-any.whl"
 )
 
@@ -1692,7 +1700,7 @@ EDGE_WHEEL = (
 class FakeChannels(FakeReleases):
     """Stable and edge as separate answers, recording whether edge was ever asked."""
 
-    def __init__(self, highest="0.4.0", edge="0.5.0.dev7"):
+    def __init__(self, highest="0.4.0", edge="0.5.0rc1"):
         super().__init__(highest)
         self.edge = edge
         self.edge_asked = 0
@@ -1752,8 +1760,8 @@ def test_stable_to_edge_installs_the_digest_bound_wheel():
 
 
 def test_edge_never_moves_back_to_an_older_edge():
-    service = _channels(_edge_pin(), FakeChannels(edge="0.5.0.dev7"))
-    result = service.update(current="0.5.0.dev9", channel="edge")
+    service = _channels(_edge_pin(), FakeChannels(edge="0.5.0rc1"))
+    result = service.update(current="0.5.0rc2", channel="edge")
     assert service.installs == []
     assert result.updated is False
 
@@ -1761,18 +1769,25 @@ def test_edge_never_moves_back_to_an_older_edge():
 def test_edge_to_stable_stays_until_stable_catches_up():
     releases = FakeChannels(highest="0.4.0")
     service = _channels(_edge_pin(), releases)
-    result = service.update(current="0.5.0.dev7", channel="stable")
+    result = service.update(current="0.5.0rc1", channel="stable")
     assert service.installs == []
-    assert result.after == "0.5.0.dev7"
+    assert result.after == "0.5.0rc1"
     assert "stays until stable catches up" in result.message
     assert "Nothing is downgraded" in result.message
     assert releases.asked == [False]
 
 
 @pytest.mark.parametrize("stable", ["0.5.0", "0.5.1"])
-def test_edge_to_stable_moves_once_stable_is_as_new(stable):
-    service = _channels(_edge_pin(), FakeChannels(highest=stable))
-    assert service.update(current="0.5.0.dev7", channel="stable").message == "installed"
+@pytest.mark.parametrize(
+    "pin",
+    [
+        CorePin("url", f"heinzel @ {EDGE_WHEEL}", EDGE_WHEEL),
+        CorePin("url", f"heinzel @ {OLD_EDGE_WHEEL}", OLD_EDGE_WHEEL),
+    ],
+)
+def test_edge_to_stable_moves_once_stable_is_as_new(stable, pin):
+    service = _channels(pin, FakeChannels(highest=stable))
+    assert service.update(current="0.5.0rc1", channel="stable").message == "installed"
     assert service.installs == [(f"heinzel>={stable}", "stable")]
 
 
@@ -1790,8 +1805,8 @@ def test_someone_elses_wheel_stays_pinned_on_edge():
 @pytest.mark.parametrize(
     ("selected", "target", "current", "says"),
     [
-        ("stable", "edge", "0.4.0", "moves hz 0.4.0 to edge 0.5.0.dev7"),
-        ("edge", "stable", "0.5.0.dev7", "stays until stable catches up"),
+        ("stable", "edge", "0.4.0", "moves hz 0.4.0 to edge 0.5.0rc1"),
+        ("edge", "stable", "0.5.0rc1", "stays until stable catches up"),
         ("edge", "stable", "0.4.0", "moves hz 0.4.0 to stable 0.4.0"),
         ("stable", "stable", "0.4.0", "Nothing changes"),
         ("release", "stable", "0.4.0", "Nothing changes"),
@@ -1815,11 +1830,12 @@ def test_the_summary_says_where_the_next_update_goes():
     )
 
 
-@pytest.mark.parametrize(("channel", "expected"), [("stable", None), ("edge", "0.5.0.dev7")])
-def test_a_cached_edge_version_is_only_news_on_edge(tmp_path, channel, expected):
+@pytest.mark.parametrize("cached", ["0.5.0rc1", "0.5.0.dev7", "0.5.0a1"])
+@pytest.mark.parametrize("channel", ["stable", "edge"])
+def test_a_cached_pre_release_is_only_news_on_edge(tmp_path, channel, cached):
     cache = ReleaseCache(tmp_path)
-    cache.remember("0.5.0.dev7")
-    assert cache.newer_than("0.4.0", channel) == expected
+    cache.remember(cached)
+    assert cache.newer_than("0.4.0", channel) == (cached if channel == "edge" else None)
 
 
 def test_the_old_release_setting_still_means_stable():
@@ -1840,26 +1856,84 @@ def test_edge_and_held_releases_are_never_a_stable_version(release, prereleases)
     assert _published_version({"draft": False, **release}, prereleases=prereleases) is None
 
 
+def _release(tag, *, prerelease=False, draft=False, wheel=True, digest=None):
+    version = tag.removeprefix("v")
+    name = f"heinzel-{version}-py3-none-any.whl"
+    url = f"https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download/{tag}/{name}"
+    assets = [{"name": name, "browser_download_url": url, "digest": digest or "sha256:" + "b" * 64}] if wheel else []
+    return {"tag_name": tag, "draft": draft, "prerelease": prerelease, "assets": assets}
+
+
+def test_edge_follows_the_newest_release_candidate():
+    edge = _edge_release(
+        [_release("v0.5.0"), _release("v0.5.1rc2", prerelease=True), _release("v0.5.1rc1", prerelease=True)]
+    )
+    assert edge == EdgeRelease(
+        "0.5.1rc2",
+        "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download/v0.5.1rc2/heinzel-0.5.1rc2-py3-none-any.whl",
+        "b" * 64,
+    )
+
+
+def test_edge_never_falls_behind_a_newer_stable():
+    assert _edge_release([_release("v0.5.1rc3", prerelease=True), _release("v0.5.1")]).version == "0.5.1"
+
+
 @pytest.mark.parametrize(
-    "pointer",
+    "skipped",
     [
-        [],
-        {"version": "0.5.0", "wheel": EDGE_WHEEL, "sha256": "a" * 64},
-        {
-            "version": "0.5.0.dev7",
-            "wheel": "https://example.org/heinzel-0.5.0.dev7-py3-none-any.whl",
-            "sha256": "a" * 64,
-        },
-        {"version": "0.5.0.dev7", "wheel": EDGE_WHEEL, "sha256": "short"},
+        _release("v0.6.0", prerelease=True),  # a final version still held for acceptance
+        _release("v0.6.0rc1", draft=True),
+        _release("edge-v0.6.0.dev7", prerelease=True),
+        _release("edge-channel", prerelease=True),
     ],
 )
-def test_a_wrong_edge_pointer_is_refused(pointer):
-    with pytest.raises((TypeError, ValueError), match="edge pointer"):
-        _edge_release(pointer)
+def test_edge_skips_drafts_held_and_old_edge_releases(skipped):
+    assert _edge_release([skipped, _release("v0.5.0")]).version == "0.5.0"
 
 
-def test_a_valid_edge_pointer_is_read():
-    assert _edge_release({"version": "0.5.0.dev7", "wheel": EDGE_WHEEL, "sha256": "a" * 64}).wheel == EDGE_WHEEL
+@pytest.mark.parametrize(
+    "broken",
+    [
+        _release("v0.6.0rc1", prerelease=True, wheel=False),
+        _release("v0.6.0rc1", prerelease=True, digest="sha256:short"),
+        _release("v0.6.0rc1", prerelease=True, digest="b" * 64),
+        {
+            **_release("v0.6.0rc1", prerelease=True),
+            "assets": [
+                {
+                    "name": "heinzel-0.6.0rc1-py3-none-any.whl",
+                    "browser_download_url": "https://example.org/heinzel-0.6.0rc1-py3-none-any.whl",
+                    "digest": "sha256:" + "b" * 64,
+                }
+            ],
+        },
+    ],
+)
+def test_edge_refuses_a_release_without_its_own_wheel_and_digest(broken):
+    with pytest.raises(ValueError, match="no wheel with a digest"):
+        _edge_release([broken, _release("v0.5.0")])
+
+
+@pytest.mark.parametrize(
+    ("wheel", "edge"),
+    [(EDGE_WHEEL, True), (OLD_EDGE_WHEEL, True), ("https://example.org/heinzel-0.5.0rc1-py3-none-any.whl", False)],
+)
+def test_only_a_release_wheel_is_an_edge_pin(wheel, edge):
+    assert CorePin("url", f"heinzel @ {wheel}", wheel).is_edge is edge
+
+
+def test_the_release_check_on_edge_reports_the_newest_candidate(monkeypatch):
+    asked = []
+    monkeypatch.setattr(_github, "latest_release_url", lambda *_a: asked.append("stable") or "")
+    monkeypatch.setattr(_github, "get_json", lambda *_a: [_release("v0.5.0"), _release("v0.5.1rc1", prerelease=True)])
+    assert GitHubReleases("helmut-hoffer-von-ankershoffen/heinzel", "edge").latest(1) == ("0.5.1rc1", None)
+    assert asked == []
+
+
+def test_edge_with_nothing_published_says_so():
+    with pytest.raises(ValueError, match="no published release"):
+        _edge_release([_release("edge-v0.6.0.dev7", prerelease=True)])
 
 
 @pytest.mark.parametrize(

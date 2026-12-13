@@ -73,7 +73,8 @@ Only the latest release receives security fixes while the project is on 0.x; upd
   ([ADR 0058](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/blob/main/docs/adr/0058-soundscapes-are-data-a-plugin-ships-chosen-like-a-theme.md)).
   A soundscape's tracks play in the page from a media host named in code, which a repository's `hz.toml` can't change:
   `media.heinzel.team`, which the project plans to run on Cloudflare and which doesn't serve audio yet. The album
-  "Dreaming of Electric Snow" comes from `latent-heinzels.heinzel.team`. Nothing of either loads before Play. From then
+  "Dreaming of Electric Snow" comes from `latent-heinzels.heinzel.team`, which may redirect to `latent-heinzels.com` or
+  `hard-felt.com`. Nothing of either loads before Play. From then
   on the host sees your IP address, your browser and system (the desktop app adds its
   name and version), your language, which tracks and byte ranges load and when, and any cookie that host or
   `heinzel.team` had set. It gets no referrer and not the app's address. The page's CSP admits that one origin only

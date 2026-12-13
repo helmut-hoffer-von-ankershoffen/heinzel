@@ -558,7 +558,7 @@ def test_desktop_release_assets_share_the_official_core_attestation():
     assert "desktop" in publish["needs"]
     assert "needs.desktop.result == 'success'" in publish["if"]
     steps = publish["steps"]
-    index = next(i for i, step in enumerate(steps) if step.get("id") == "attest")
+    index = next(i for i, step in enumerate(steps) if step.get("id") == "attest-first")  # the first of two attempts
     download, signed_download, bind, attest = steps[index - 3 : index + 1]
     # ADR 0172: Publish binds the notarized Electron archive, signed from the promoted or the tag's built bytes.
     electron = jobs["electron-developer-id"]

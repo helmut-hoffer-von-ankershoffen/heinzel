@@ -52,6 +52,19 @@ describe("Shell", () => {
     expect(visualizer).toHaveClass("self-stretch", "min-h-0");
   });
 
+  it("holds the visualizer's column while the setting loads, so the layout does not jump", async () => {
+    let answer: (value: typeof config) => void = () => undefined;
+    const held = new Promise<typeof config>((resolve) => {
+      answer = resolve;
+    });
+    mockApi({ ...answers, "/api/system/config/show": () => held });
+    const { container } = renderAt("/doctor");
+    expect(container.querySelector("[data-audio-rail]")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Audio visualizer" })).not.toBeInTheDocument();
+    answer(config);
+    await waitFor(() => expect(container.querySelector("[data-audio-rail]")).not.toBeInTheDocument());
+  });
+
   it("puts the visualizer into the top bar on a narrow screen instead of giving it a column", async () => {
     const setting = {
       section: "system.ui",
@@ -94,6 +107,17 @@ describe("Shell", () => {
     } finally {
       Object.defineProperty(window, "innerWidth", { configurable: true, value: initialWidth });
     }
+  });
+
+  it("opens another page at its top, not at the scroll position of the one before", async () => {
+    mockApi({ ...answers, "/api/system/config/show": config });
+    const user = userEvent.setup();
+    renderAt("/doctor");
+    const main = await screen.findByRole("main");
+    const scroller = main.closest<HTMLElement>(".workspace-scroll") as HTMLElement;
+    for (const box of [main, scroller]) Object.defineProperty(box, "scrollTop", { value: 430, writable: true });
+    await user.click(screen.getByRole("link", { name: "Today" }));
+    await waitFor(() => expect([scroller.scrollTop, main.scrollTop]).toEqual([0, 0]));
   });
 
   it("opens the Chat tab on a phone when the link names a conversation", async () => {

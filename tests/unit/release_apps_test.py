@@ -220,14 +220,17 @@ def test_publish_builds_on_macos_only_when_promotion_did_not_prove_the_bytes():
 
 
 def test_candidate_ci_builds_the_release_apps_before_any_smoke_test_runs_them():
-    electron = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]["electron"]
-    names = [step.get("name", step.get("uses", "")) for step in electron["steps"]]
+    mac = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]["macos-apps"]
+    names = [step.get("name", step.get("uses", "")) for step in mac["steps"]]
     archive = names.index("Archive the release candidate's desktop apps and bind their manifests")
     assert names[archive - 1] == "Build and verify unsigned native package"
     assert archive < names.index("macOS Electron native window smoke test")
-    step = electron["steps"][archive]
-    assert step["if"] == "runner.os == 'macOS' && needs.changes.outputs.full_matrix == 'true'"
+    step = mac["steps"][archive]
+    assert step["if"] == (
+        "${{ !cancelled() && steps.electron-package.outcome == 'success' && "
+        "needs.changes.outputs.full_matrix == 'true' }}"
+    )
     assert "make desktop-swift-package" in step["run"]
-    upload = electron["steps"][archive + 1]
+    upload = mac["steps"][archive + 1]
     assert upload["with"]["name"] == apps.DESKTOP
-    assert upload["if"] == step["if"]
+    assert upload["if"] == "${{ !cancelled() && steps.archive.outcome == 'success' }}"

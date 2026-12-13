@@ -126,3 +126,33 @@ it("says it is not available where the computer cannot import", async () => {
   expect(await screen.findByText("Not available on this computer")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Import from Chrome…" })).toBeNull();
 });
+
+it("disables Import and says why when no desktop app can take the cookies", async () => {
+  mockApi({
+    "/api/ui/browser/cookie/profiles": { ...PROFILES, desktop: false },
+    "/api/ui/browser/cookie/imported": { sites: [] },
+  });
+  mount();
+  const button = await screen.findByRole("button", { name: "Import from Chrome…" });
+  expect(button).toBeDisabled();
+  expect(screen.getByText(/needs the Heinzel desktop app with its built-in browser/)).toBeVisible();
+});
+
+it("keeps Import on when the desktop app is connected", async () => {
+  mockApi({
+    "/api/ui/browser/cookie/profiles": { ...PROFILES, desktop: true },
+    "/api/ui/browser/cookie/imported": { sites: [] },
+  });
+  mount();
+  expect(await screen.findByRole("button", { name: "Import from Chrome…" })).toBeEnabled();
+  expect(screen.queryByText(/needs the Heinzel desktop app/)).toBeNull();
+});
+
+it("tells the person when Chrome's profiles cannot be read instead of hiding the section", async () => {
+  mockApi({
+    "/api/ui/browser/cookie/profiles": { status: 403, body: { error: "Only you can start importing" } },
+    "/api/ui/browser/cookie/imported": { sites: [] },
+  });
+  mount();
+  expect(await screen.findByRole("alert")).toHaveTextContent("Chrome's sign-ins could not be read");
+});

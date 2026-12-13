@@ -260,6 +260,7 @@ class LookRegistrations:
         source: str | None = None,
         badge: View | None = None,
         refresh: str | timedelta = "60s",
+        plugin_icon: str | None = None,
     ) -> ActionLet:
         """Add a button to the web app's header (ADR 0056): a label, an icon and one effect, with an optional badge.
 
@@ -272,6 +273,7 @@ class LookRegistrations:
             name: Lowercase and dashed, e.g. `team-clock`.
             label: Its accessible name and tooltip.
             icon: One of `Icon`.
+            plugin_icon: An icon of your own, `icons/<name>.svg` in your package, drawn instead of `icon`.
             effect: What a click does: `Navigate`, `OpenUrl`, `RunOperation` (an operation of this module; one that
                 writes runs only after the person confirms the exact call) or `RunCommand`.
             order: Where it sits, 0 to 1000, lower first.
@@ -293,6 +295,7 @@ class LookRegistrations:
             badge=badge,
             refresh=_published("parse_duration", parse_duration)(refresh),
             slots={"header": True},
+            plugin_icon=plugin_icon,
         )
         self._contribute("action", let)
         return let
@@ -312,6 +315,7 @@ class LookRegistrations:
         section: str | None = None,
         route: str | None = None,
         actions: Mapping[str, Navigate | OpenUrl | RunOperation | RunCommand] | None = None,
+        plugin_icon: str | None = None,
     ) -> ViewLet:
         """Declare a checked local factory bundle using the shared view SDK (ADR 0094).
 
@@ -331,6 +335,7 @@ class LookRegistrations:
             section=section,
             route=route,
             actions=dict(actions or {}),
+            plugin_icon=plugin_icon,
         )
         self.add(let)
         return let
@@ -344,6 +349,7 @@ class LookRegistrations:
         order: int = ORDER_DEFAULT,
         settings: NavSettings | None = None,
         sidebar: Navigate | OpenUrl | RunOperation | RunCommand | None = None,
+        plugin_icon: str | None = None,
     ) -> NavLet:
         """Declare checked Settings/sidebar metadata; no new page or plugin renderer is registered (ADR 0072).
 
@@ -354,7 +360,15 @@ class LookRegistrations:
         Raises:
             ValueError: If a value or target is invalid, the name is duplicated, or four entries already exist.
         """
-        let = NavLet(name=name, title=title, icon=icon, order=order, settings=settings, sidebar=sidebar)
+        let = NavLet(
+            name=name,
+            title=title,
+            icon=icon,
+            order=order,
+            settings=settings,
+            sidebar=sidebar,
+            plugin_icon=plugin_icon,
+        )
         self._contribute("nav", let)
         return let
 

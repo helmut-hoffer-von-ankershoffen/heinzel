@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { readDeadline } from "@/api/deadline";
 import { token } from "@/api/token";
 
 type Observation = {
@@ -13,7 +14,7 @@ export function RecentClients() {
     queryKey: ["web", "recent-clients"],
     queryFn: async ({ signal }): Promise<Observation[]> => {
       const response = await fetch("/api/recent-clients", {
-        signal,
+        signal: readDeadline(signal),
         cache: "no-store",
         headers: { Authorization: `Bearer ${token() ?? ""}` },
       });
@@ -126,7 +127,7 @@ function DesktopObservations() {
     queryKey: ["web", "client-observations"],
     queryFn: async ({ signal }): Promise<DesktopObservation[] | null> => {
       const response = await fetch("/api/client-observations", {
-        signal,
+        signal: readDeadline(signal),
         cache: "no-store",
         headers: { Authorization: `Bearer ${token() ?? ""}` },
       });

@@ -28,7 +28,7 @@ export default defineConfig({
     ? {
         proxy: {
           ...Object.fromEntries(
-            ["/plugin-assets", "/plugin-sdk"].map((path) => [
+            ["/plugin-assets", "/plugin-icons", "/plugin-sdk"].map((path) => [
               path,
               {
                 target: `http://127.0.0.1:${api}`,

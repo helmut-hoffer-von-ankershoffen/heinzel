@@ -9,7 +9,15 @@ import pytest
 import uvicorn
 
 from heinzel.heads.web import _shutdown
-from heinzel.heads.web._shutdown import OVERDUE, STOP_SECONDS, QuietCancellation, Stopping, stop_deadline
+from heinzel.heads.web._shutdown import (
+    OVERDUE,
+    RESTART_SECONDS,
+    STOP_SECONDS,
+    QuietCancellation,
+    Stopping,
+    restart_deadline,
+    stop_deadline,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -77,3 +85,49 @@ def test_the_first_ctrl_c_alone_sets_the_stop_deadline(monkeypatch):
     assert armed == [True]
     assert stopping.interrupted
     assert server.force_exit
+
+
+class _Timer:
+    """A `threading.Timer` the test fires itself."""
+
+    def __init__(self, seconds, run):
+        self.seconds, self.run, self.daemon, self.started = seconds, run, False, False
+
+    def start(self):
+        self.started = True
+
+
+def _deadline(*, pending=lambda: False, stopping=None):
+    timers: list[_Timer] = []
+    taken: list[int] = []
+
+    def timer(seconds, run):
+        timers.append(_Timer(seconds, run))
+        return timers[-1]
+
+    restart_deadline(lambda: taken.append(1), pending, stopping or Stopping(), timer=timer)
+    return timers, taken
+
+
+def test_a_restart_that_is_overdue_takes_over():
+    timers, taken = _deadline()
+    assert (timers[0].seconds, timers[0].daemon, timers[0].started, taken) == (RESTART_SECONDS, True, True, [])
+    timers[0].run()
+    assert taken == [1]
+
+
+def test_an_overdue_restart_waits_while_an_installation_changes():
+    changing = [True, False]
+    timers, taken = _deadline(pending=lambda: changing.pop(0))
+    timers[0].run()
+    assert (len(timers), timers[1].started, taken) == (2, True, [])
+    timers[1].run()
+    assert taken == [1]
+
+
+def test_an_overdue_restart_after_ctrl_c_stops_instead():
+    stopping = Stopping()
+    stopping.interrupted = True
+    timers, taken = _deadline(stopping=stopping)
+    timers[0].run()
+    assert taken == []

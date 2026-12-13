@@ -47,7 +47,7 @@ test("startup is idle and queued requests recheck renderer provenance", async ()
     assert.equal(albumIntent(action), action);
 });
 
-function transportFixture() {
+function transportFixture(fetchObject = async () => { throw new Error("offline fixture"); }) {
   const calls = [], changes = [];
   let privateRequest, filterRequests;
   let windows = 0;
@@ -80,7 +80,7 @@ function transportFixture() {
   }
   const transport = createAlbumTransport({ BrowserWindow: AudioWindow,
     app: { getPath: () => "/missing-album-fixture" }, publish: state => changes.push(state),
-    fetchObject: async () => { throw new Error("offline fixture"); },
+    fetchObject,
   });
   return {
     transport, calls, changes, media, windows: () => windows,
@@ -224,22 +224,48 @@ test("workspace film registration accepts only media for its current owned main 
   assert.equal((await handle(new Request(filmURL))).status, 403);
 });
 
-test("the audio document admits only the band site's address", async () => {
+test("the audio document admits only the band site's addresses", async () => {
   const html = await readFile(new URL("../src/album-audio.html", import.meta.url), "utf8");
   const media = /media-src ([^;"]*)/.exec(html)[1].split(" ");
   assert.deepEqual(media.filter(source => source.startsWith("https:")), [
     "https://latent-heinzels.heinzel.team/media/sha256/",
+    "https://latent-heinzels.com/media/sha256/",
+    "https://hard-felt.com/media/sha256/",
   ]);
 });
 
-test("the audio document may load a track from the band site's address only", async () => {
+test("the audio document may load a track from the band site's addresses only", async () => {
   const fixture = transportFixture();
   await fixture.transport.handle("play");
   const media = album.tracks[0].media;
-  fixture.filterRequests({ webContentsId: 7, frame: fixture.frame, resourceType: "media", url: "https://latent-heinzels.heinzel.team" + media.key },
-    decision => assert.equal(decision.cancel, false));
-  for (const origin of ["https://latentheinzels.heinzel.team", "https://evil.example"])
+  for (const origin of ["https://latent-heinzels.heinzel.team", "https://latent-heinzels.com", "https://hard-felt.com"])
+    fixture.filterRequests({ webContentsId: 7, frame: fixture.frame, resourceType: "media", url: origin + media.key },
+      decision => assert.equal(decision.cancel, false));
+  for (const origin of ["https://latentheinzels.heinzel.team", "https://www.latent-heinzels.com", "https://evil.example"])
     fixture.filterRequests({ webContentsId: 7, frame: fixture.frame, resourceType: "media", url: origin + media.key },
       decision => assert.equal(decision.cancel, true));
   await fixture.transport.handle("pause");
+});
+
+test("a download follows one redirect, only to the same object on a listed band host", async () => {
+  const { key } = album.tracks[0].media;
+  const origin = "https://latent-heinzels.heinzel.team" + key;
+  async function fetched(location) {
+    const requests = [];
+    const fixture = transportFixture(async (url, { redirect }) => {
+      requests.push([url, redirect]);
+      if (url === origin) return { status: 301, ok: false, url, headers: new Headers({ location }) };
+      return { status: 404, ok: false, url };
+    });
+    await fixture.transport.handle("download");
+    while (fixture.transport.snapshot().phase === "downloading") await new Promise(setImmediate);
+    assert.equal(fixture.transport.snapshot().phase, "failed");
+    return requests;
+  }
+  for (const host of ["latent-heinzels.com", "hard-felt.com"])
+    assert.deepEqual(await fetched(`https://${host}${key}`),
+      [[origin, "manual"], [`https://${host}${key}`, "error"]]);
+  for (const location of ["https://evil.example" + key, "https://www.latent-heinzels.com" + key,
+    "http://latent-heinzels.com" + key, "https://latent-heinzels.com/media/other.mp4", key])
+    assert.deepEqual(await fetched(location), [[origin, "manual"]]);
 });

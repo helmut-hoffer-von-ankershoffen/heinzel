@@ -216,3 +216,12 @@ data.
   Mac. `today=False` makes a widget made for the menu bar start hidden on Today (`slots={"today": False}`). A `ListEntry`
   may carry a `live` value, so a world clock ticks. The wire `WidgetEntry` grows `menu_bar` and `title` (the widget's
   own title, else its name in words) and `hz system ui widgets` shows a "Menu bar" column. All additions are optional.
+
+- Amendment, 2026-12-12: a plugin may ship its own icons as `<package>/icons/<name>.svg` and name one as `plugin_icon`
+  on a `StatusItem`, a header action, a navigation entry or a view. The closed `Icon` list stays, as the fallback and
+  as what the field `icon` carries; `plugin_icon` is a second field, so no existing value changes type. The server alone
+  says where an icon loads from (`icon_src`), after the same SVG policy theme logos pass (ADR 0044) with a 64 KB limit,
+  and only for a file that is no link. The web head serves it outside `/api` at a URL that names the content's digest,
+  under a sandboxing policy that loads and runs nothing; the app draws it as an image, never as markup. Refused: inline
+  SVG (markup from a plugin in the page), recolouring through a CSS mask (it would lose the colours asked for), and a
+  union in `icon` (every reader of `icon` would have to handle a new shape).
