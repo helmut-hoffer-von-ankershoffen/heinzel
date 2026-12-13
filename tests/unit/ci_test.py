@@ -88,6 +88,7 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         ),
         'version="$(sed -n': "archives a release candidate's desktop apps under its version for Publish to promote",
         "python3 -I scripts/release_candidate.py": "records release source",
+        'test "$PARTS" = success': "fails Coverage when a measuring job of its own run did not pass",
         "python3 -I scripts/coverage_floor.py": "judges this run's coverage floor, standard library only",
         "python3 -I scripts/sonar_ratings.py": "judges Sonar's overall-code ratings, standard library only",
         "echo 'selected=true'": "selects complete CI directly without an external plan",
@@ -2276,11 +2277,13 @@ def test_everything_else_runs_the_app_jobs(tmp_path, ci_paths, event, changed):
 def test_site_only_skips_exactly_the_app_test_jobs_and_ci_ok_waits_for_site_tests():
     jobs = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))["jobs"]
     for name, lane in (("test", "macos"), ("coverage", "macos"), ("perf", "macos"), ("e2e", "macos")):
-        assert jobs[name]["if"] == (
+        selected = (
             "needs.changes.outputs.full_ci == 'true' && "
             "(needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true')"
             + (f" && needs.changes.outputs.lane != '{lane}'" if lane else "")
         )
+        # Coverage also judges after a failed measuring job: a skipped Coverage would read as "nothing to cover".
+        assert jobs[name]["if"] == (f"${{{{ !cancelled() && {selected} }}}}" if name == "coverage" else selected)
     for name in ("lint", "build"):
         assert "needs.changes.outputs.site_only" not in jobs[name]["if"]
     assert jobs["site-tests"]["if"] == (
@@ -3238,6 +3241,7 @@ DIRECT_REQUIRED = [
     "setup",
     "audit",
     "test",
+    "coverage-tests",
     "coverage",
     "perf",
     "e2e",
@@ -3410,7 +3414,8 @@ def test_the_macos_lane_refuses_any_ref_but_main(tmp_path):
 def test_main_lanes_gate_every_platform_job():
     jobs = _ci_jobs()
     for name in LINUX_ONLY_JOBS:
-        assert jobs[name]["if"].split(" # ")[0].endswith(" && needs.changes.outputs.lane != 'macos'"), name
+        condition = jobs[name]["if"].split(" # ")[0].removesuffix(" }}")
+        assert condition.endswith(" && needs.changes.outputs.lane != 'macos'"), name
     for name in MACOS_JOBS:
         assert jobs[name]["if"].split(" # ")[0].endswith(" && needs.changes.outputs.lane != 'linux'"), name
     for name in ("setup", "test", "e2e", "electron", "quarantine"):

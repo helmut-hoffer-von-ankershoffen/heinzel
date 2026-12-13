@@ -602,6 +602,7 @@ SKIPPED_TEMPLATES = {
         "${{ matrix.levels && format(', {0}', matrix.levels) || '' }})"
     ),
     "e2e": "End-to-end ${{ matrix.suite }} (${{ matrix.os }})",
+    "coverage": "Coverage tests (${{ matrix.part }})",
     "electron": "Electron (${{ matrix.os }})",
     "consumer": "Consumer (${{ matrix.name }})",
 }
@@ -687,6 +688,7 @@ def selected_pr_inventory(selected: dict[str, bool]) -> dict[str, str]:
 
     rule("make setup", full and core, SKIPPED_TEMPLATES["setup"])
     rule("Test (", tested, SKIPPED_TEMPLATES["test"])
+    rule("Coverage tests (", tested, SKIPPED_TEMPLATES["coverage"])
     rule("End-to-end ", tested, SKIPPED_TEMPLATES["e2e"])
     rule("Electron (", full and selected["electron"], SKIPPED_TEMPLATES["electron"])
     rule("Consumer (heinzel-", full and selected["contracts"], SKIPPED_TEMPLATES["consumer"])
