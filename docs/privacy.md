@@ -165,7 +165,8 @@ to; the music player contacts the band host after you press Play (see "Music tra
   before you press Play. After Play, the app loads the album's catalog from
   `https://latent-heinzels.heinzel.team/media/catalog.json` and the tracks from
   `https://latent-heinzels.heinzel.team/media/sha256/<hash>.mp4`, where `<hash>` is the file's SHA-256. The host is on
-  Cloudflare. A soundscape from a plugin may also name tracks on `media.heinzel.team`, only after Play; that host does
+  Cloudflare. That host may redirect to the same file on `latent-heinzels.com` or `hard-felt.com`; the app accepts no
+  other target. A soundscape from a plugin may also name tracks on `media.heinzel.team`, only after Play; that host does
   not serve audio yet, and the app refuses the redirect it gives today.
   - *What it receives:* your IP address, browser and system details (the desktop app adds its name and version),
     language, which catalog and track files and parts of them load and when, and any cookie that host or
