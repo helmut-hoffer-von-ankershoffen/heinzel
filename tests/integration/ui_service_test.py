@@ -885,9 +885,10 @@ def test_the_user_factory_passes_only_keywords_an_updating_process_accepts(servi
         passed.update(keywords)
         return SimpleNamespace()
 
-    _user_web.user_web_service(published, kernel)
+    created = _user_web.user_web_service(published, kernel)
     assert set(passed) <= PUBLISHED_WEB_SERVICE_KEYWORDS
     assert callable(passed["verify"])
+    assert callable(created.inspector)  # set after construction: a published class never sees the keyword
 
 
 def test_owned_service_home_below_root_sticky_tmp_is_supported_without_adopting_foreign_entries(service):
