@@ -108,10 +108,11 @@ def test_a_refactor_sized_change_stays_complete(tmp_path):
 
 def test_the_apple_job_runs_for_an_apple_only_change_and_ci_ok_asks_for_it():
     jobs = WORKFLOW["jobs"]
-    assert "surface_only == 'true'" in jobs["macos-specific"]["if"]
+    assert "surface_only == 'true'" in jobs["macos-apps"]["if"]
+    assert "surface_only == 'true'" in jobs["macos-apps"]["env"]["MAC_APPLE"]
     assert "surface_only" in OUTPUTS
     [complete] = [s for s in jobs["ci-ok"]["steps"] if s["name"].startswith("Require the complete direct CI workload")]
-    assert "macos-specific" in complete["run"].split("SURFACE_ONLY")[-1]
+    assert "macos-apps" in complete["run"].split("SURFACE_ONLY")[-1]
     assert complete["env"]["SURFACE_ONLY"] == "${{ needs.changes.outputs.surface_only }}"
 
 
