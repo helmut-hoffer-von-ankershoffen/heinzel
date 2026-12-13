@@ -96,14 +96,14 @@ def test_native_sample_exposes_only_bounded_static_thread_and_symbol_labels():
 
 def test_python_startup_snapshots_expose_only_bounded_fixed_source_labels():
     snapshot = (
-        "Timeout (0:00:02)!\nThread 0x1234:\n"
+        "Stack (most recent call first):\nThread 0x1234:\n"
         '  File "/private/example/heinzel/heads/cli/__init__.py", line 42 in private_function_name\n'
         '  File "/private/example/private-file.py", line 7 in private_function_name\n'
         "private-error-body-must-not-be-logged\n"
     )
     frames = RunningService.startup_frames(snapshot * 5)
     assert frames == [[("heinzel/heads/cli/__init__.py", 42), ("other", 7)]] * 3
-    many_frames = "Timeout (0:00:02)!\n" + (snapshot.splitlines()[2] + "\n") * 64
+    many_frames = "Stack (most recent call first):\n" + (snapshot.splitlines()[2] + "\n") * 64
     assert len(RunningService.startup_frames(many_frames)[0]) == 32
 
 
@@ -123,7 +123,7 @@ def test_python_startup_snapshots_expose_only_bounded_fixed_source_labels():
 )
 def test_startup_snapshot_identifies_public_import_work_without_returning_path(identifier):
     report = (
-        "Timeout (0:00:04)!\nThread 0x1234:\n"
+        "Stack (most recent call first):\nThread 0x1234:\n"
         f'  File "/private/secret-owner/site-packages/{identifier}", line 63 in secret_function\n'
     )
     frames = RunningService.startup_frames(report)
@@ -142,7 +142,7 @@ def test_startup_snapshot_identifies_public_import_work_without_returning_path(i
     ],
 )
 def test_startup_snapshot_keeps_unknown_plugin_and_similar_source_names_private(filename):
-    report = f'Timeout (0:00:04)!\n  File "/private/secret-owner/{filename}", line 19 in secret_function\n'
+    report = f'Stack (most recent call first):\n  File "/private/secret-owner/{filename}", line 19 in secret_function\n'
     assert RunningService.startup_frames(report) == [[("other", 19)]]
 
 
@@ -527,3 +527,34 @@ def test_startup_diagnostics_send_a_real_fatal_signal_to_the_private_file(tmp_pa
     (trace,) = tmp_path.glob("startup-crash-*.txt")
     assert trace.stat().st_mode & 0o777 == 0o600
     assert b"Fatal Python error: Segmentation fault" in trace.read_bytes()
+
+
+def test_startup_stacks_are_dumped_only_on_request_from_the_owned_live_child(tmp_path):
+    # faulthandler's timed watchdog walks running threads' frames with every signal blocked: a freed frame chunk
+    # killed the owned child with a silent SIGSEGV (bead 682qg). The hook must arm no watchdog at all.
+    prefix = tmp_path / "prefix"
+    site = prefix / "lib" / f"python{sys.version_info.major}.{sys.version_info.minor}" / "site-packages"
+    site.mkdir(parents=True)
+    _ui_service.startup_diagnostics(prefix, tmp_path)
+    assert "dump_traceback_later" not in (site / "_heinzel_fixture_startup_diagnostics.py").read_text()
+    code = (
+        f"import site, sys, time; site.addsitedir({str(site)!r})\n"
+        "def waiting():\n    print('armed', flush=True)\n    time.sleep(60)\nwaiting()\n"
+    )
+    child = subprocess.Popen([sys.executable, "-I", "-c", code], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        assert child.stdout.readline() == b"armed\n"
+        fixture = running(child)
+        fixture.service.directory = tmp_path
+        (tmp_path / "startup-stacks.txt").write_bytes(b'Stack (most recent call first):\n  File "x", line 1 in y\n')
+        frames = fixture.startup_metadata()
+        assert child.poll() is None
+        # One snapshot of only the signalled thread, taken inside `waiting` (print or sleep line) called from line 5;
+        # never the seeded bytes before the request.
+        assert len(frames) == 1
+        assert frames[0][-1] == ("other", 5)
+        assert frames[0][:-1] in ([("other", 3)], [("other", 4)])
+    finally:
+        child.kill()
+        child.communicate(timeout=scaled(5))
+    assert fixture.startup_metadata() == []
