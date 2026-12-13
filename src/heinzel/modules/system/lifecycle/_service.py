@@ -138,8 +138,7 @@ class WebService(WebRegistration):
         """Keep the stable shim path unresolved, because uv replaces its destination during updates.
 
         `repair` removes a continuity marker an unfinished change left once the tool matches its record again
-        (`Installation.clear_stale_startup_pending`), so a restart isn't refused for it. `inspector` runs only the
-        status read of the loaded job (`launchctl print gui/UID/LABEL`); it defaults to `runner`.
+        (`Installation.clear_stale_startup_pending`), so a restart isn't refused for it. `inspector`: status reads only.
         """
         self._spawn = spawn or support.spawn_detached
         self.repair = repair
@@ -258,8 +257,7 @@ class WebService(WebRegistration):
 
     def _manager_darwin(self, record: dict[str, JsonValue] | None, *, status: bool = False) -> tuple[bool, int | None]:
         # Only status reads through the inspector (from SSH too); a change's own reads keep the desktop session.
-        read = self.inspector if status and self.inspector is not None else self.runner
-        result = read(self._commands().inspect())
+        result = (self.inspector if status and self.inspector else self.runner)(self._commands().inspect())
         if result.returncode != 0:
             # A failed label-specific request is not evidence of absence: require the complete listing.
             listing = self.runner(cast("LaunchdWebCommands", self._commands()).listing())
@@ -314,14 +312,9 @@ class WebService(WebRegistration):
         except (OSError, HeinzelError, subprocess.SubprocessError) as error:
             # Half way through a launcher change the manager's definition and the record differ by design.
             pending = os.path.lexists(transition.path)
-            return WebStatus(
-                installed=record is not None,
-                loaded=False,
-                ready=False,
-                problem=support.transition_problem(transition)
-                if pending
-                else f"Service ownership is unknown ({support.cause(error)}); no process was changed.",
-            )
+            unknown = f"Service ownership is unknown ({support.cause(error)}); no process was changed."
+            problem = support.transition_problem(transition) if pending else unknown
+            return WebStatus(installed=record is not None, loaded=False, ready=False, problem=problem)
         result = WebStatus(installed=record is not None, loaded=loaded, ready=False, pid=pid)
         if record is not None:
             result.port = int(str(record["port"]))
