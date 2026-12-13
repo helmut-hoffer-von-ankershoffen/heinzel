@@ -130,6 +130,36 @@ the newest candidate whose focused acceptance passed, then runs everything as to
 This takes about 58 minutes, measured on 0.9.87. The full suite judges the final bytes. These differ from the
 candidate's bytes only in the version and changelog. No `AUTO_CUT`, and no schedule.
 
+**Fleet receipt: a candidate is promotable only after the maintainers' own installations ran it.** Besides the full
+suite, every installation in the maintainers' edge fleet must have installed the candidate through hz's own
+automatic update, with no manual step, and run it healthy. Today the fleet is three Macs. The fleet list (opaque
+installation ids and private addresses) lives in the maintainers' private configuration, never in this repository.
+
+- **hz writes the receipt itself.** After every update, hz records an update receipt in its state directory. The
+  receipt holds these fields:
+  - the version before and after;
+  - the trigger (`automatic` or `manual`);
+  - whether hz's own background service owns the running daemon and web server;
+  - the installation id;
+  - a health soak.
+
+  For the soak, hz runs its doctor checks shortly after the restart and then every 10 minutes for 60 minutes. The soak
+  passes only when the service stayed up under hz's ownership, the version did not change and no check failed. hz
+  knows its service ownership and its doctor results. A shell over ssh sees neither reliably, so the receipt comes
+  from hz and not from a remote command.
+- **hz publishes it in a readable way.** A read-only operation, `hz system receipt`, returns the newest receipts. Like
+  every operation, it is also a REST endpoint, readable with a read-only token over the maintainers' private network.
+  Nothing is pushed anywhere, and an installation outside the fleet publishes nothing new.
+- **The stable gate reads it.** Before `sm release` cuts stable from a candidate, it reads every fleet installation's
+  receipts. It requires, for each installation, a passed soak of that exact candidate, with trigger `automatic` and
+  hz's service as the owner. It keeps every receipt it has read, so a single successful read is enough. No ssh
+  update or remote shell takes part.
+- **When a Mac is off or asleep**, its automatic update and soak run once it wakes: hz's scheduler catches up on wake,
+  and the soak starts then. The receipt stays on disk, so a Mac that sleeps after its soak is read when it is next
+  reachable. While an installation's receipt is missing, the gate refuses that candidate and names the installation
+  and the last state it reported. The coordinator then promotes an older candidate that has all receipts, or waits.
+  No quorum applies; only the maintainer's recorded word can waive a missing receipt.
+
 **Channels.**
 
 - `stable`: `uvx heinzel@latest`, the curl installer, `hz system update` and every check without a channel resolve
@@ -174,7 +204,10 @@ discovery from [0110](0110-one-versionless-launcher-installs-and-opens-the-stand
    focused acceptance and the TestFlight dispatch. It runs dark until `RELEASE_CHANNELS=edge`.
 6. **Stable from a candidate**: `sm release` cuts at the newest accepted candidate's commit, and the next candidate
    moves to the next version. Plugin CI refuses a core floor that has no final release.
-7. **PyPI budget guard** at 80%, then retire the `edge.json` pointer and the `edge-v` tags.
+7. **Update receipt and soak**: hz records the receipt and serves `hz system receipt` (read-only).
+8. **Fleet gate**: `sm release` refuses a candidate that lacks a passed fleet receipt from every installation in the
+   private fleet list.
+9. **PyPI budget guard** at 80%, then retire the `edge.json` pointer and the `edge-v` tags.
 
 ### Consequences
 
@@ -186,6 +219,8 @@ discovery from [0110](0110-one-versionless-launcher-installs-and-opens-the-stand
   acceptance of the final bytes cover that.
 - Bad: candidates use PyPI storage that can never be reused for the same names. The runway is weeks to months unless
   the limit grows.
+- Bad: stable waits for the slowest fleet installation. A Mac that stays off holds back every new candidate until
+  it wakes, or until the maintainer waives it.
 - Bad: a commit held back by the hourly limit waits for the next green `main`. In a quiet hour, that can be the next
   day.
 - Bad: the candidate path cannot be tested without publishing. The first real candidate must be a deliberate

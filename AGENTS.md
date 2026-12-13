@@ -70,8 +70,10 @@ upgrade lane and macOS selection); until they merge, the current workflows apply
 - 2026-12-13, owner: two channels, `stable` (default) and `edge`, which follows the newest release candidate. A release
   candidate `vX.Y.ZrcN` is a real release (GitHub pre-release never Latest, PyPI wheel, TestFlight, same signing),
   at most one an hour, started by a green `main`. It runs focused tests only, always including install and update on
-  macOS. Once a day, a dispatched stable release runs the full suite on Linux and macOS on one of those candidates. No
-  scheduled releases (`AUTO_CUT` stays off). Design: [ADR 0114](docs/adr/0114-green-main-releases-to-edge-and-acceptance-promotes-to-stable.md).
+  macOS. Once a day, a dispatched stable release runs the full suite on Linux and macOS on one of those candidates,
+  after the maintainers' edge installations installed it by hz's own automatic update and ran it healthy (fleet
+  receipt). No scheduled releases (`AUTO_CUT` stays off). Design:
+  [ADR 0114](docs/adr/0114-green-main-releases-to-edge-and-acceptance-promotes-to-stable.md).
   This supersedes "release candidates run everything on both OSes" above for hourly candidates; stable still does.
 
 - Repeat a hosted-only failure in one focused job on the failing runner. This Linux example uses stress to reproduce
