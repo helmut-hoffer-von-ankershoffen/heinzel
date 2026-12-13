@@ -3,6 +3,7 @@
 __lazy_modules__ = [
     "heinzel.modules.system._recovery_boot",
     "heinzel.modules.system.updater._announced",
+    "heinzel.modules.system.updater._busy",
 ]
 
 import json
@@ -23,6 +24,7 @@ from heinzel.kernel._private_control import private_directory, private_write
 from heinzel.kernel.install._installation_continuity import tool_python
 from heinzel.modules.system._recovery_boot import NAME, file_digest, owned_path, path_absent, seal_tree
 from heinzel.modules.system.updater._announced import sync_directory, sync_tree
+from heinzel.modules.system.updater._busy import InstallationBusyError
 
 
 def _requires_recovery(state: Path, launcher_ready: Callable[[Path], bool] | None) -> bool:
@@ -133,4 +135,4 @@ def supervised_recovery(
 def _require_clear(installation: Installation, state: Path) -> None:
     if any(not path_absent(path) for path in installation_mutation_paths(installation.prefix, state)):
         msg = "Another installation change requires recovery before an automatic update."
-        raise HeinzelError(msg)
+        raise InstallationBusyError(msg)

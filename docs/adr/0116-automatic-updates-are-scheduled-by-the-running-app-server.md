@@ -72,7 +72,7 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
   check with its outcome. A verdict that can't be read counts as a failed check. Plugins still move. `hz system
   update` never asks, so a person can always install the release by hand.
 - When something is newer and nothing is busy (no request that changes state is in flight, no daemon job holds the
-  tick lock), it opens a 30-second countdown. A request is in flight until its response body has been sent or
+  tick lock, no other installation change has its gate there), it opens a 30-second countdown. A request is in flight until its response body has been sent or
   dropped, so a streamed chat turn holds it off while it streams, and a streamed operation holds it in its own thread
   while it runs on after the browser left. `GET /api/auto-update` tells every window the plan and the seconds
   left; `POST /api/auto-update/postpone` moves the apply time 1 hour later, as often as wanted. Work that starts
@@ -119,7 +119,9 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
   installation's continuity fingerprint (which binds the folder and the content in it) is the recorded one again,
   the standard app starts, and the daemon mutation completes with a handover to the same code, none left pending.
   One plain message says what happened. An update whose trial failed is never tried again; a newer one is. Other
-  failures try again no sooner than 6 hours later. **A copy left on disk is the truth:** if the process died after
+  failures try again no sooner than 6 hours later. Meeting another installation change (its gate, or the update lock
+  held past its wait) is not a failure: nothing was changed, no message is shown, and the update tries again 5
+  minutes later. Only a change that has held the tool for 2 hours is reported as a failure, so a stale gate is named. **A copy left on disk is the truth:** if the process died after
   taking it, during the install, or half way through putting it back, the next `hz ui` start puts it back
   (`system.recover-announced`, only while no other server holds the apply lock), as does the next apply. If a crash
   leaves hz unable to start at all, `uv tool install --reinstall heinzel` repairs it.
