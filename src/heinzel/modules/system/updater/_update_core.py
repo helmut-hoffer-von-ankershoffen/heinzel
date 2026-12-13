@@ -41,6 +41,7 @@ from heinzel.kernel.install._tool_python import PythonNeed, newer_python
 from heinzel.modules.system._models import UpdateResult
 from heinzel.modules.system._service import RELEASE_TIMEOUT
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
+from heinzel.modules.system.updater._busy import InstallationBusyError
 from heinzel.modules.system.updater._plugin_releases import PinnedPlugins
 from heinzel.modules.system.updater._update_rules import (
     DAEMON_RESTART_SECONDS,
@@ -147,7 +148,7 @@ class UpdateCore:
         gives up.
 
         Raises:
-            HeinzelError: If another update still holds the installation after `UPDATE_LOCK_SECONDS`.
+            InstallationBusyError: If another update still holds the installation after `UPDATE_LOCK_SECONDS`.
         """
         if self._state is None:
             yield
@@ -170,7 +171,7 @@ class UpdateCore:
                         f"This update couldn't start within {minutes} minutes because another update was running."
                         f"{detail} Wait for it to finish, then try again."
                     )
-                    raise HeinzelError(msg) from None
+                    raise InstallationBusyError(msg) from None
             if isinstance(self._state, FileInstallationState):
                 stack.enter_context(self._state.record_update_owner(kind))
             yield

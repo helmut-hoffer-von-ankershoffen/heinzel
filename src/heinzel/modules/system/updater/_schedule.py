@@ -49,6 +49,7 @@ from heinzel.kernel import (
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.kernel._logging import step as log_step
 from heinzel.modules.system.updater import _schedule_kernel, _schedule_release
+from heinzel.modules.system.updater._busy import BUSY, BUSY_LIMIT, BUSY_RETRY, InstallationBusyError, gate_present
 from heinzel.modules.system.updater._schedule_held import SchedulePluginNews
 from heinzel.modules.system.updater._schedule_plan import (
     ACCEPTANCE_EVENT,
@@ -210,6 +211,10 @@ class Schedule(SchedulePluginNews):
         """Held from the start of an apply until this process ends, so no other `hz ui serve` applies meanwhile."""
         self._reloading: str | None = None
         """The installed hz this process asked to restart into; asked once, the restart replaces the process."""
+        self._gate_since: datetime | None = None
+        """Since when a gate of another installation change has been there without a break; this process only."""
+        self._busy_since: datetime | None = None
+        """Since when every update attempt met another installation change; this process only."""
         self.plan = self._read(fresh=True) or Plan()
         now = self._clock()
         self._next_check = now + self._between(*FIRST_CHECK)
@@ -270,6 +275,8 @@ class Schedule(SchedulePluginNews):
     def waiting_for(self) -> list[str]:
         """What holds off the countdown now, by name: requests that change state, or a daemon job."""
         running = self._activity.running()
+        if self._installation_busy():
+            running.append(BUSY)
         if self._kernel.provides(DaemonAttestation):
             try:
                 if self._kernel.resolve(DaemonAttestation).job_running():
@@ -277,6 +284,44 @@ class Schedule(SchedulePluginNews):
             except Exception:
                 log.debug("the daemon's tick lock couldn't be read", exc_info=True)
         return running
+
+    def _installation_busy(self) -> bool:
+        """Whether another installation change holds the tool now, and has for less than `BUSY_LIMIT`.
+
+        Reading the gates changes nothing. A gate older than the limit no longer holds the countdown: the update then
+        meets it and reports it the ordinary way, so the pane names it.
+        """
+        try:
+            held = gate_present(self._kernel.resolve(Installation).prefix, self._kernel.settings.state_dir)
+        except Exception:
+            log.debug("the installation change gates couldn't be read", exc_info=True)
+            held = False
+        if not held:
+            self._gate_since = None
+            return False
+        now = self._clock()
+        self._gate_since = self._gate_since or now
+        return now - self._gate_since < BUSY_LIMIT
+
+    def _wait_for_change(self, exc: InstallationBusyError) -> None:
+        """Another change met the update before it changed anything: try again in minutes, not after a failure.
+
+        Once the change has held the tool for `BUSY_LIMIT`, the refusal is an ordinary failure, named in the pane.
+        """
+        now = self._clock()
+        self._busy_since = min(since for since in (self._busy_since, self._gate_since, now) if since is not None)
+        if now - self._busy_since >= BUSY_LIMIT:
+            self._busy_since = None
+            self._error = error_reason(exc)
+            self._fail(failure_message(self._version), reason=self._error)
+            return
+        log_event(log, "update.auto.busy", reason=str(exc), retry_in_minutes=round(BUSY_RETRY.total_seconds() / 60))
+        with self._editing() as plan:
+            plan.applying = False
+            plan.apply_at = None
+            plan.window_at = now + BUSY_RETRY
+        _unlock(self._applying)
+        self._applying = None
 
     # The loop --------------------------------------------------------------------------------------------------------
 
@@ -517,11 +562,16 @@ class Schedule(SchedulePluginNews):
             return
         try:
             result = self._run_update(news)
+        except InstallationBusyError as exc:  # nothing was changed: another change holds the tool now
+            self._wait_for_change(exc)
+            return
         except Exception as exc:  # noqa: BLE001 - every failure leaves the old version running and is reported once
+            self._busy_since = None
             log_event(log, "update.auto.apply_failed", level=logging.WARNING, outcome="error", error=str(exc))
             self._error = error_reason(exc)
             self._fail(failure_message(self._version), reason=self._error)  # 0.9.21's words: recovery reads them
             return
+        self._busy_since = None
         after = getattr(result, "after", None)
         message = getattr(result, "message", None) or failure_message(self._version)
         if getattr(result, "blocked", False):
