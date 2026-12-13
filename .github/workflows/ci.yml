@@ -127,6 +127,9 @@ jobs:
       affected: ${{ steps.affected.outputs.affected }}
       affected_tests: ${{ steps.affected.outputs.affected_tests }}
       affected_lanes: ${{ steps.affected.outputs.affected_lanes }}
+      # The Mac unit and integration cells: the tests of only the Mac-relevant paths; anything but `true` is the full suite.
+      mac_affected: ${{ steps.affected.outputs.mac_affected }}
+      mac_tests: ${{ steps.affected.outputs.mac_tests }}
       # focused PR: end
     steps:
       - id: lane # main lanes
@@ -893,14 +896,14 @@ jobs:
           APPLE_DEBUG_BUILD: ${{ runner.temp }}/heinzel-apple-debug
         run: make apple-integration-prepare APPLE_DEBUG_BUILD="$APPLE_DEBUG_BUILD"
       - name: Unit tests (4 workers, stop at the first failure)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' && env.MAC_PYTHON == 'true' && needs.changes.outputs.affected != 'true' }}
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' && env.MAC_PYTHON == 'true' && needs.changes.outputs.mac_affected != 'true' }}
         env:
           UV_NO_SYNC: "1"
           TEST_LEVELS: unit
           VERBOSE: "1" # a worker's INTERNALERROR trace comes first, above what the step wrapper's tail keeps
         run: make test-parallel
       - name: Integration tests, sessions 1 to 4 (4 workers, stop at the first failure)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' && env.MAC_PYTHON == 'true' && needs.changes.outputs.affected != 'true' }}
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' && env.MAC_PYTHON == 'true' && needs.changes.outputs.mac_affected != 'true' }}
         env:
           # The fixture reuses the prepared Debug app only after verifying it.
           HZ_TEST_APPLE_DEBUG_BUILD: ${{ runner.temp }}/heinzel-apple-debug
@@ -910,15 +913,18 @@ jobs:
           INTEGRATION_SHARDS: "4"
           VERBOSE: "1"
         run: make test-parallel
+      # A pull request runs the tests of only its Mac-relevant paths (scripts/ci_focus.py mac_relevant), even when Linux
+      # runs everything; none of them is a pass here, Linux still runs every selected test.
       - name: Selected unit and integration tests (focused pull request run)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' && env.MAC_PYTHON == 'true' && needs.changes.outputs.affected == 'true' }}
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' && env.MAC_PYTHON == 'true' && needs.changes.outputs.mac_affected == 'true' }}
         env:
-          AFFECTED_TESTS: ${{ needs.changes.outputs.affected_tests }}
+          AFFECTED_TESTS: ${{ needs.changes.outputs.mac_tests }}
           HZ_TEST_APPLE_DEBUG_BUILD: ${{ runner.temp }}/heinzel-apple-debug
           UV_NO_SYNC: "1"
           VERBOSE: "1"
         run: |
           read -ra tests <<< "$AFFECTED_TESTS"
+          if [ "${#tests[@]}" -eq 0 ]; then echo 'No changed path can behave differently on a Mac.' >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
           uv run pytest -m '(unit or integration) and not perf' -n 4 --maxfail=25 -q --session-timeout=900 --durations=20 "${tests[@]}"
       # After the unit and integration tests: a built app would change which of them skip.
       - name: Build Heinzel Notifier for the real-launch tests
