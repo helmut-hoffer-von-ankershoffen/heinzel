@@ -24,8 +24,8 @@ Installed with `hz`: the runtime dependencies of the core and of every first-par
 | [cffi](#cffi-211) | 2.1.1 | MIT-0 |
 | [click](#click-850) | 8.5.0 | BSD-3-Clause |
 | [croniter](#croniter-700) | 7.0.0 | MIT |
-| [cryptography](#cryptography-5002) | 50.0.2 | Apache-2.0 OR BSD-3-Clause |
-| [fastapi](#fastapi-01650) | 0.165.0 | MIT |
+| [cryptography](#cryptography-5101) | 51.0.1 | Apache-2.0 OR BSD-3-Clause |
+| [fastapi](#fastapi-01652) | 0.165.2 | MIT |
 | [genai-prices](#genai-prices-0113) | 0.1.13 | MIT |
 | [griffelib](#griffelib-241) | 2.4.1 | ISC |
 | [h11](#h11-0160) | 0.16.0 | MIT |
@@ -55,7 +55,7 @@ Installed with `hz`: the runtime dependencies of the core and of every first-par
 | [pydantic-ai-slim](#pydantic-ai-slim-2610) | 2.61.0 | MIT |
 | [pydantic-core](#pydantic-core-2505) | 2.50.5 | MIT |
 | [pydantic-graph](#pydantic-graph-2610) | 2.61.0 | MIT |
-| [pydantic-settings](#pydantic-settings-2163) | 2.16.3 | MIT |
+| [pydantic-settings](#pydantic-settings-2164) | 2.16.4 | MIT |
 | [pygments](#pygments-2210) | 2.21.0 | BSD-2-Clause |
 | [pyjwt](#pyjwt-2151) | 2.15.1 | MIT |
 | [python-dateutil](#python-dateutil-300) | 3.0.0 | Apache-2.0 OR BSD |
@@ -310,7 +310,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 </details>
 
-### cryptography 50.0.2
+### cryptography 51.0.1
 
 - License: Apache-2.0 OR BSD-3-Clause
 - Homepage: <https://github.com/pyca/cryptography/>
@@ -566,7 +566,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 </details>
 
-### fastapi 0.165.0
+### fastapi 0.165.2
 
 - License: MIT
 - Homepage: <https://github.com/fastapi/fastapi>
@@ -1985,7 +1985,7 @@ SOFTWARE.
 
 </details>
 
-### pydantic-settings 2.16.3
+### pydantic-settings 2.16.4
 
 - License: MIT
 - Homepage: <https://github.com/pydantic/pydantic-settings>
