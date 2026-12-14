@@ -158,7 +158,24 @@ function titleOf(run: Exclude<OperationRun, { stage: "idle" }>): string {
   if (run.driven && run.stage !== "confirm") return run.driven.runningTitle;
   const plain = PLAIN[run.call.path];
   if (plain) return t(`op.daemon.${plain}.title`);
-  return PERSISTENT.has(run.call.path) ? t(`op.daemon.${copyOf(run.call.path)}.title` as MessageKey) : run.call.summary;
+  if (PERSISTENT.has(run.call.path)) return t(`op.daemon.${copyOf(run.call.path)}.title` as MessageKey);
+  // A plugin's own question for its write ("Save your verdicts?"), else what the operation does.
+  return run.call.confirm ?? run.call.summary;
+}
+
+/** The exact command, folded behind "Show command" when the action asks in words (`show_command: false`). */
+function Command({ run }: Readonly<{ run: Exclude<OperationRun, { stage: "idle" }> }>) {
+  const code = (
+    <code className="mt-2 block rounded bg-muted px-2 py-1 font-mono text-xs break-all">{run.call.command}</code>
+  );
+  if (run.call.show_command !== false) return code;
+  return (
+    <details className="mt-2">
+      <summary className="cursor-pointer text-xs text-muted-foreground">{t("op.showCommand")}</summary>
+      {code}
+      <ShowAll values={shortenedValues(run)} />
+    </details>
+  );
 }
 
 /** "Step 4 of 6: Waiting for hz to come back": what the live region says when a step starts. */
@@ -271,6 +288,8 @@ export function OperationDialog() {
     );
   }
   const plainAction = PLAIN[run.call.path];
+  // The action asks in words: its question as the title, what it does below, the exact command folded away.
+  const worded = run.call.show_command === false;
   const persistent = PERSISTENT.has(run.call.path);
   const copy = copyOf(run.call.path);
   const plain = (kind: "running" | "failed") => t(`op.daemon.restart.${kind}` as MessageKey);
@@ -355,19 +374,19 @@ export function OperationDialog() {
       )}
       {run.stage === "confirm" && !run.driven && (
         <>
-          <p className="mt-1 text-muted-foreground">
-            {persistent
-              ? t(`op.daemon.${copy}.consent` as MessageKey)
-              : plainAction
-                ? t(`op.daemon.${plainAction}.consent` as MessageKey)
-                : t("contrib.confirm")}
-          </p>
-          {run.call.command && (expert || !run.call.path.startsWith(DAEMON)) && (
-            <code className="mt-2 block rounded bg-muted px-2 py-1 font-mono text-xs break-all">
-              {run.call.command}
-            </code>
+          {worded ? (
+            run.call.confirm && <p className="mt-1 text-muted-foreground">{run.call.summary}</p>
+          ) : (
+            <p className="mt-1 text-muted-foreground">
+              {persistent
+                ? t(`op.daemon.${copy}.consent` as MessageKey)
+                : plainAction
+                  ? t(`op.daemon.${plainAction}.consent` as MessageKey)
+                  : t("contrib.confirm")}
+            </p>
           )}
-          <ShowAll values={shortenedValues(run)} />
+          {run.call.command && (expert || !run.call.path.startsWith(DAEMON)) && <Command run={run} />}
+          {!worded && <ShowAll values={shortenedValues(run)} />}
           <PaneActions align="end" words="all">
             <PaneAction key="cancel" ref={preferredFocus} icon={X} autoFocus onClick={close}>
               {t("contrib.cancel")}

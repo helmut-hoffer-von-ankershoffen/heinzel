@@ -598,3 +598,59 @@ describe("Show all for a shortened value", () => {
     dismissOperation();
   });
 });
+
+describe("A plugin's write asked in words", () => {
+  const verdicts = {
+    path: "/hm/approve-save",
+    method: "POST",
+    query: {},
+    body: { batch: '[{"id":"a","verdict":"approve"}]' },
+    command: `hz hm approve-save --batch '[{"id":"a","verdict":"approve"}]'`,
+    summary: "Save the verdicts of the Approve view.",
+    read_only: false,
+    show_command: false,
+    confirm: "Save your verdicts?",
+  } as const;
+
+  it("asks its own question, says what it does and folds the command behind Show command", async () => {
+    const { fetchMock } = liveStream();
+    const { container } = mount();
+    act(() => void requestOperation(verdicts));
+    const dialog = await screen.findByRole("dialog", { name: "Save your verdicts?" });
+    expect(dialog).toHaveTextContent("Save the verdicts of the Approve view.");
+    expect(dialog).not.toHaveTextContent("This changes something");
+    expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus();
+    const reveal = within(dialog).getByText("Show command");
+    const details = reveal.closest("details");
+    expect(details).not.toHaveAttribute("open");
+    // Folded: in the page for a power user to open, but not shown.
+    expect(within(dialog).getByText(verdicts.command)).not.toBeVisible();
+    await userEvent.click(reveal);
+    expect(details).toHaveAttribute("open");
+    expect(within(dialog).getByText(verdicts.command)).toBeVisible();
+    expect(fetchMock).not.toHaveBeenCalled();
+    await expectAccessible(container);
+    act(() => dismissOperation());
+  });
+
+  it("keeps today's dialog for an action that declares nothing", async () => {
+    liveStream();
+    mount();
+    const { confirm: _confirm, ...plain } = { ...verdicts, show_command: true };
+    act(() => void requestOperation(plain));
+    const dialog = await screen.findByRole("dialog", { name: "Save the verdicts of the Approve view." });
+    expect(dialog).toHaveTextContent("This changes something. It runs exactly this:");
+    expect(within(dialog).getByText(verdicts.command)).toBeVisible();
+    expect(within(dialog).queryByText("Show command")).not.toBeInTheDocument();
+    act(() => dismissOperation());
+  });
+
+  it("titles a shown command with the declared question", async () => {
+    liveStream();
+    mount();
+    act(() => void requestOperation({ ...verdicts, show_command: true }));
+    const dialog = await screen.findByRole("dialog", { name: "Save your verdicts?" });
+    expect(within(dialog).getByText(verdicts.command)).toBeVisible();
+    act(() => dismissOperation());
+  });
+});
