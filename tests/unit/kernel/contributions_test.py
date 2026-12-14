@@ -218,6 +218,8 @@ def test_an_operation_may_ask_in_words_and_fold_its_command_away():
         RunOperation(operation="save", inputs=("batch",), confirm_detail="{count} cards")
     with pytest.raises(ValidationError, match="placeholder"):
         RunOperation(operation="save", inputs=("count",), confirm="Save {Count} verdicts")
+    with pytest.raises(ValidationError, match="placeholder"):
+        RunOperation(operation="save", inputs=("count",), confirm_detail="Save count} verdicts")
 
 
 def test_status_items_and_widgets_are_views_with_defaults():

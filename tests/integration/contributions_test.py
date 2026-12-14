@@ -113,7 +113,17 @@ def acme() -> Module:
     def reviews(count: int) -> StatusItem:
         return StatusItem(
             text=f"Synced {count} times",
-            actions=[WidgetAction(label="Sync", effect=RunOperation(operation="sync", arguments={"dry_run": True}))],
+            actions=[
+                WidgetAction(
+                    label="Sync",
+                    effect=RunOperation(
+                        operation="sync",
+                        arguments={"dry_run": True},
+                        confirm="Sync the reviews now",
+                        show_command=False,
+                    ),
+                )
+            ],
         )
 
     return module
@@ -134,6 +144,9 @@ def test_a_confirmed_call_reaches_the_operation_the_server_named(make_kernel):
         "command": "hz acme sync --dry-run true",
         "summary": "Sync the reviews.",
         "read_only": False,
+        "confirm": "Sync the reviews now",
+        "confirm_detail": None,
+        "show_command": False,
     }
     assert client.post(f"/api{call['path']}", params=call["query"], headers=AUTH).json() == 1
     (entry,) = client.get("/api/system/ui/status", params={"item": "acme:reviews"}, headers=AUTH).json()

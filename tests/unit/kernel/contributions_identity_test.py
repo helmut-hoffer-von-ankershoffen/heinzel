@@ -13,12 +13,13 @@ from pydantic import ValidationError
 from heinzel.kernel.look import _contributions as facade
 from heinzel.spec import _contribution_items as items
 from heinzel.spec import _contributions as shapes
+from heinzel.spec import _effects as effects
 from heinzel.spec import _look_lets as lets
 
 pytestmark = pytest.mark.unit
 
 MANIFEST = Path(__file__).resolve().parents[2] / "fixtures/published_resident/0.9.66.txt.gz"
-LEAVES = (shapes, items, lets)
+LEAVES = (shapes, items, effects, lets)
 
 
 def _published_classes() -> list[str]:
