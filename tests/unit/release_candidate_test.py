@@ -885,3 +885,14 @@ def test_any_other_inventory_difference_refuses(earlier):
     names = {"Build", "Consumer (heinzel-clock)", "Consumer (heinzel-zoom)"}
     with pytest.raises(candidate.CandidateError, match="different job inventory"):
         candidate.attempt_inventory(earlier, names)
+
+
+@pytest.mark.parametrize("stamp", ["2026-12-14T01:02:03Z", "2026-12-14T01:02:03+00:00"])
+def test_a_github_utc_timestamp_is_read_on_every_python_a_runner_may_have(stamp):
+    """Python before 3.11 reads no "Z" suffix; the signing policy loads this module with the runner's python3."""
+    moment = candidate.moment(stamp)
+    assert moment.isoformat() == "2026-12-14T01:02:03+00:00"
+    assert moment.utcoffset().total_seconds() == 0
+    assert candidate.moment("2026-12-14T01:02:03Z") < candidate.moment("2026-12-14T01:02:04Z")
+    with pytest.raises(candidate.CandidateError, match="timestamp missing"):
+        candidate.moment(None)

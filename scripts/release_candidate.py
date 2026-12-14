@@ -479,7 +479,8 @@ def attempt_inventory(earlier: dict[str, dict[str, Any]], names: set[str]) -> di
 def moment(value: object) -> datetime:
     """Parse one GitHub timestamp, refusing a missing one."""
     require(isinstance(value, str), "candidate timestamp missing")
-    return datetime.fromisoformat(str(value))
+    text = str(value)  # Python before 3.11 reads no "Z": GitHub's UTC suffix as the offset it means
+    return datetime.fromisoformat(text[:-1] + "+00:00" if text.endswith("Z") else text)
 
 
 def same_execution(earlier: dict[str, Any], later: dict[str, Any]) -> bool:

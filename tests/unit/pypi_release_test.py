@@ -214,9 +214,11 @@ def test_only_final_exact_version_tags_are_allowed(tag):
 def test_the_checkout_command_takes_the_tag_and_an_optional_root(monkeypatch, capsys, tmp_path):
     seen = []
     monkeypatch.setattr(release, "verify_checkout", lambda root, tag: seen.append((root, tag)) or "a" * 40)
+    (tmp_path / "release").mkdir()
+    monkeypatch.chdir(tmp_path)
     assert release.main(["checkout", "v1.2.3"]) == 0
-    assert release.main(["checkout", "v1.2.3", str(tmp_path)]) == 0
-    assert seen == [(release.ROOT, "v1.2.3"), (tmp_path.resolve(), "v1.2.3")]
+    assert release.main(["checkout", "v1.2.3", "release"]) == 0
+    assert seen == [(release.ROOT, "v1.2.3"), (tmp_path.resolve() / "release", "v1.2.3")]
     assert capsys.readouterr().out == f"commit={'a' * 40}\n" * 2
     unknown = (["checkout", "--on-main"], ["checkout", "v1.2.3", "--on-main", "a"])
     for arguments in ([], ["checkout"], ["checkout", "v1.2.3", "a", "b"], ["promote", "v1.2.3"], *unknown):
@@ -258,6 +260,47 @@ def test_without_a_toml_parser_the_project_identity_is_read_from_its_one_exact_l
     else:
         with pytest.raises(release.ReleaseError, match="name/version disagree"):
             release.project_identity(text)
+
+
+@pytest.mark.parametrize("path", ["..", "../release", "/", "release/../..", "link"])
+@pytest.mark.parametrize("command", ["checkout", "promote", "source", "producer", "artifacts"])
+def test_a_path_argument_outside_the_working_directory_is_refused(monkeypatch, tmp_path, command, path):
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "link").symlink_to(tmp_path)  # a link out of the working directory is judged by where it leads
+    monkeypatch.chdir(work)
+    for name in ("verify_checkout", "promote", "verify_source", "producer_manifest", "verify_artifacts"):
+        monkeypatch.setattr(release, name, lambda *_: pytest.fail("reached with a path outside"))
+    arguments = {"checkout": [path], "promote": [path], "source": [path]}.get(
+        command, ["a" * 40, path, "manifest.json"]
+    )
+    with pytest.raises(release.ReleaseError, match="must lie in the working directory"):
+        release.main([command, "v1.2.3", *arguments])
+
+
+@pytest.mark.parametrize("command", ["checkout", "promote", "source", "producer", "artifacts"])
+@pytest.mark.parametrize("tag", ["main", "v1.2.3rc1", "v01.2.3", "--repo=x", "v1.2.3 --jq"])
+def test_every_command_refuses_a_tag_that_is_not_exact_before_anything_runs(monkeypatch, tmp_path, command, tag):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "release.json").write_text("{}")
+    for name in ("verify_checkout", "promote", "verify_source", "producer_manifest", "verify_artifacts"):
+        monkeypatch.setattr(release, name, lambda *_: pytest.fail("reached with an inexact tag"))
+    arguments = {"checkout": [], "promote": ["."], "source": ["release.json"]}.get(command, ["a" * 40, ".", "m.json"])
+    with pytest.raises(release.ReleaseError, match="genuine final release tag"):
+        release.main([command, tag, *arguments])
+
+
+def test_the_manifest_commands_write_inside_the_working_directory(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "dist").mkdir()
+    seen = []
+    monkeypatch.setattr(release, "producer_manifest", lambda *arguments: seen.append(arguments) or {"producer": 1})
+    monkeypatch.setattr(release, "verify_artifacts", lambda *arguments: seen.append(arguments) or {"schema": 1})
+    assert release.main(["producer", "v1.2.3", "a" * 40, "dist", "dist/manifest.json"]) == 0
+    assert json.loads((tmp_path / "dist/manifest.json").read_text()) == {"producer": 1}
+    assert release.main(["artifacts", "v1.2.3", "a" * 40, "dist", "artifacts.json"]) == 0
+    assert json.loads((tmp_path / "artifacts.json").read_text()) == {"schema": 1}
+    assert seen == [((tmp_path / "dist").resolve(), "v1.2.3", "a" * 40)] * 2
 
 
 def workflow():

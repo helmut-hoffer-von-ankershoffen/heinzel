@@ -625,6 +625,58 @@ def promote(directory: Path, tag: str, root: Path = ROOT) -> None:
         raise ReleaseError(msg)
 
 
+def exact_tag(argument: str) -> str:
+    """The release tag an argument names, written again from its three numbers.
+
+    Raises:
+        ReleaseError: The argument is not a final version tag.
+    """
+    major, minor, patch = (int(part) for part in version_for(argument).split("."))
+    return f"v{major}.{minor}.{patch}"
+
+
+def inside(argument: str) -> Path:
+    """The real path an argument names, which must lie in the working directory (the workflows pass such paths).
+
+    Raises:
+        ReleaseError: The path leaves the working directory.
+    """
+    base = os.path.realpath(os.getcwd())  # noqa: PTH109 - one string form for the prefix check
+    real = os.path.realpath(argument)
+    if real != base and not real.startswith(base + os.sep):
+        msg = "Paths must lie in the working directory."
+        raise ReleaseError(msg)
+    return Path(real)
+
+
+def _checkout(rest: list[str], *, on_main: bool) -> None:
+    tag = exact_tag(rest[0])
+    root = inside(rest[1]) if len(rest) > 1 else ROOT
+    commit = verify_checkout(root, tag)
+    if on_main and verify_source_rule(root, tag, commit):
+        msg = "This job takes only a release commit on origin/main; a release-branch stamp is refused."
+        raise ReleaseError(msg)
+    print(f"commit={commit}")
+
+
+def _source(rest: list[str]) -> None:
+    release = json.loads(inside(rest[1]).read_text(encoding="utf-8"))
+    if not isinstance(release, dict):
+        msg = "Expected GitHub release metadata."
+        raise ReleaseError(msg)
+    print(f"commit={verify_source(ROOT, exact_tag(rest[0]), release)}")
+
+
+def _manifest(command: str, rest: list[str]) -> None:
+    build = producer_manifest if command == "producer" else verify_artifacts
+    result = build(inside(rest[2]), exact_tag(rest[0]), rest[1])
+    inside(rest[3]).write_text(json.dumps(result, sort_keys=True) + "\n", encoding="utf-8")
+
+
+ARGUMENTS = {"checkout": (1, 2), "source": (2,), "promote": (2,), "producer": (4,), "artifacts": (4,)}
+"""Each command and how many arguments it takes."""
+
+
 def main(arguments: list[str]) -> int:
     """Verify source or artifacts; output is a job result or the artifact manifest.
 
@@ -634,34 +686,21 @@ def main(arguments: list[str]) -> int:
     command, rest = (arguments[0], arguments[1:]) if arguments else ("", [])
     on_main = command == "checkout" and rest[-1:] == ["--on-main"]
     rest = rest[:-1] if on_main else rest
-    if command == "checkout" and len(rest) in {1, 2}:
-        root = Path(rest[1]).resolve() if len(rest) > 1 else ROOT
-        commit = verify_checkout(root, rest[0])
-        if on_main and verify_source_rule(root, rest[0], commit):
-            msg = "This job takes only a release commit on origin/main; a release-branch stamp is refused."
-            raise ReleaseError(msg)
-        print(f"commit={commit}")
-    elif command == "promote" and len(rest) == 2:  # noqa: PLR2004 - TAG DIRECTORY
-        promote(Path(rest[1]), rest[0])
-    elif command in {"producer", "artifacts"} and len(rest) == 4:  # noqa: PLR2004 - TAG COMMIT DIST MANIFEST
-        tag, commit, directory, manifest = rest
-        build = producer_manifest if command == "producer" else verify_artifacts
-        Path(manifest).write_text(
-            json.dumps(build(Path(directory), tag, commit), sort_keys=True) + "\n", encoding="utf-8"
-        )
-    elif command == "source" and len(rest) == 2:  # noqa: PLR2004 - TAG RELEASE.json
-        release = json.loads(Path(rest[1]).read_text(encoding="utf-8"))
-        if not isinstance(release, dict):
-            msg = "Expected GitHub release metadata."
-            raise ReleaseError(msg)
-        print(f"commit={verify_source(ROOT, rest[0], release)}")
-    else:
+    if len(rest) not in ARGUMENTS.get(command, ()):
         print(
             "Usage: pypi_release.py checkout TAG [ROOT] [--on-main] | source TAG RELEASE.json | "
             "promote TAG DIRECTORY | {artifacts,producer} TAG COMMIT DIST MANIFEST.json",
             file=sys.stderr,
         )
         return 2
+    if command == "checkout":
+        _checkout(rest, on_main=on_main)
+    elif command == "promote":
+        promote(inside(rest[1]), exact_tag(rest[0]))
+    elif command == "source":
+        _source(rest)
+    else:
+        _manifest(command, rest)
     return 0
 
 

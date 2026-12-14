@@ -49,8 +49,10 @@ MAIN = "refs/heads/main"
 CALLERS = {"publish": "release-tag.yml", "testflight": "release-ios.yml"}
 TAG_WORKFLOW = "publish.yml"
 """The workflow of a release tag's own run; only Publish signs there."""
-TAG_REF = re.compile(r"refs/tags/(v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))")
-"""A final release tag, the same shape as `TAG` in scripts/pypi_release.py (a unit test keeps them equal)."""
+TAG_REF = re.compile(r"refs/tags/(v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))", re.ASCII)
+"""A final release tag, the same shape as `TAG` in scripts/pypi_release.py (a unit test keeps them equal).
+
+ASCII: `\\d` is the digits 0 to 9 only, never another script's digits."""
 EVENTS = frozenset({"push", "workflow_dispatch"})
 MAX_ATTEMPTS = 3  # as scripts/release_candidate.py: the first attempt and two reruns of failed jobs
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -74,7 +76,7 @@ class PolicyError(Exception):
     """The run may not use the signing environment."""
 
 
-def script(name: str) -> Any:  # noqa: ANN401 - a reviewed sibling script, loaded by path under Python -I
+def script(name: str) -> Any:  # noqa: ANN401 - a reviewed sibling script loaded by path
     """A sibling release script of this checkout as a module.
 
     Raises:
@@ -165,7 +167,7 @@ def tested_base(parent: str) -> None:
         rules = script("release_base")
         command = rules.candidate_module().command
 
-        def read(path: str) -> Any:  # noqa: ANN401 - GitHub JSON, validated by each reader
+        def read(path: str) -> Any:  # noqa: ANN401 - GitHub JSON that each reader validates
             return json.loads(command(["gh", "api", f"repos/{REPOSITORY}/{path}"]))
 
         def download(artifact: int) -> bytes:

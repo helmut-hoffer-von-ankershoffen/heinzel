@@ -1,6 +1,7 @@
 """The signing environments are admitted by policy, not by a click (ADR 0172)."""
 
 import ast
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -196,8 +197,9 @@ def test_a_tag_run_that_breaks_any_rule_is_refused_before_a_condition_is_read(
     policy, surface, changes, reviewed, reason
 ):
     conditions = Conditions()
+    env = _tag_env(**changes)
     with pytest.raises(policy.PolicyError, match=reason):
-        policy.admit(_tag_env(**changes), surface, reviewed, source=conditions.source, base=conditions.base)
+        policy.admit(env, surface, reviewed, source=conditions.source, base=conditions.base)
     assert conditions.calls == []
 
 
@@ -239,12 +241,13 @@ def test_every_other_ref_shape_is_refused(policy, ref, surface):
 
 def test_a_tag_run_needs_the_release_source_rule_and_then_the_base_rule(policy):
     refused = Conditions(source_error=policy.PolicyError("not a release-branch stamp"))
+    env = _tag_env()
     with pytest.raises(policy.PolicyError, match="not a release-branch stamp"):
-        policy.admit(_tag_env(), "publish", SHA, source=refused.source, base=refused.base)
+        policy.admit(env, "publish", SHA, source=refused.source, base=refused.base)
     assert refused.calls == [("source", TAG, SHA)]  # no base is judged for a source that failed
     red = Conditions(base_error=policy.PolicyError("main is red"))
     with pytest.raises(policy.PolicyError, match="main is red"):
-        policy.admit(_tag_env(), "publish", SHA, source=red.source, base=red.base)
+        policy.admit(env, "publish", SHA, source=red.source, base=red.base)
 
 
 def test_main_runs_never_read_the_tag_conditions(policy):
@@ -257,7 +260,10 @@ def test_main_runs_never_read_the_tag_conditions(policy):
 
 
 def test_the_tag_shape_is_the_one_of_the_release_source_check(policy):
-    assert policy.TAG_REF.pattern == "refs/tags/(" + policy.script("pypi_release").TAG.pattern.replace("(", "(?:") + ")"
+    source = policy.script("pypi_release").TAG.pattern.replace("(", "(?:").replace("[0-9]", r"\d")
+    assert policy.TAG_REF.pattern == f"refs/tags/({source})"
+    assert policy.TAG_REF.flags & re.ASCII  # so that \d is 0 to 9 only, as [0-9] in the source check
+    assert not policy.TAG_REF.fullmatch("refs/tags/v1.2.\u0663")  # an Arabic-Indic digit is no version number
 
 
 # ---------------------------------------------------------------- the default conditions: the checkout and GitHub
@@ -328,8 +334,9 @@ def test_a_stamp_that_changes_code_is_refused(policy, stamp):
     _git(root, "commit", "-qam", f"chore(release): {TAG}")
     _git(root, "tag", "-am", TAG, TAG)
     _git(root, "update-ref", f"refs/remotes/origin/release/{TAG}", "HEAD")
+    head = _git(root, "rev-parse", "HEAD")
     with pytest.raises(policy.PolicyError, match="not a release file"):
-        policy.release_source(TAG, _git(root, "rev-parse", "HEAD"), root)
+        policy.release_source(TAG, head, root)
 
 
 class Main:
@@ -394,17 +401,21 @@ def test_the_base_condition_admits_a_parent_with_its_own_passed_runs_while_main_
 
 
 def test_the_base_condition_refuses_an_untested_parent(policy, rules):
+    no_run = Main(rules, 3, push={1}, macos={1})  # 2 has no run and no receipt
     with pytest.raises(policy.PolicyError, match="is not tested"):
-        _check(policy, rules, Main(rules, 3, push={1}, macos={1}), 2)  # 2 has no run and no receipt
+        _check(policy, rules, no_run, 2)
+    later_pass = Main(rules, 3, push={3}, macos={3})  # a pass on a descendant tests another tree
     with pytest.raises(policy.PolicyError, match="is not tested"):
-        _check(policy, rules, Main(rules, 3, push={3}, macos={3}), 2)  # a pass on a descendant tests another tree
+        _check(policy, rules, later_pass, 2)
 
 
 def test_the_base_condition_refuses_a_parent_main_is_known_red_at(policy, rules):
+    covering = Main(rules, 3, push={2}, red={3})  # the lane on the first descendant covers it
     with pytest.raises(rules.BaseError, match="main is red"):
-        _check(policy, rules, Main(rules, 3, push={2}, red={3}), 2)  # the lane on the first descendant covers it
+        _check(policy, rules, covering, 2)
+    ancestor = Main(rules, 3, push={2}, red={1})  # red on an ancestor, never passed since
     with pytest.raises(rules.BaseError, match="main is red"):
-        _check(policy, rules, Main(rules, 3, push={2}, red={1}), 2)  # red on an ancestor, never passed since
+        _check(policy, rules, ancestor, 2)
 
 
 def test_a_wait_a_red_main_and_a_tool_error_of_the_base_rule_all_refuse(policy, rules, monkeypatch):
@@ -495,6 +506,8 @@ try:
     policy.tested_base("c" * 40)
 except policy.PolicyError as error:
     print("unreadable:", error)
+moment = rules.candidate_module().moment
+print("utc:", moment("2026-12-14T01:02:03Z") == moment("2026-12-14T01:02:03+00:00"))
 print("python", sys.version_info[:2])
 """
 
@@ -530,6 +543,7 @@ def test_the_base_condition_runs_under_an_old_runner_python():
     assert run.returncode == 0, run.stderr
     assert "untested: the tree of the base" in run.stdout
     assert "unreadable: the base rule does not admit ccccccccc" in run.stdout
+    assert "utc: True" in run.stdout  # GitHub's "Z" timestamps, which the receipt reader compares
 
 
 def test_a_checkout_that_cannot_be_read_refuses_instead_of_crashing(policy, tmp_path):

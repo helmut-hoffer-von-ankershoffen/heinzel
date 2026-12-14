@@ -183,9 +183,10 @@ def test_a_lightweight_tag_never_names_a_stamp(stamped):
         release.verify_source(root, "v1.2.4", published)
 
 
-def test_the_checkout_command_judges_another_checkout_with_this_scripts_rule(stamped, capsys):
+def test_the_checkout_command_judges_another_checkout_with_this_scripts_rule(stamped, capsys, monkeypatch):
     """Release iOS runs main's script on the release checkout: the rule is never taken from the judged tree."""
     root, git, _ = stamped
+    monkeypatch.chdir(root.parent)  # the release checkout lies in the job's working directory
     assert not (root / "src").exists()
     assert release.main(["checkout", "v1.2.4", str(root)]) == 0
     assert capsys.readouterr().out == f"commit={git('rev-parse', 'HEAD')}\n"
@@ -193,12 +194,13 @@ def test_the_checkout_command_judges_another_checkout_with_this_scripts_rule(sta
         release.main(["checkout", "v1.2.3", str(root)])
 
 
-def test_release_ios_refuses_a_stamp_and_takes_a_release_commit_on_main(stamped, capsys):
+def test_release_ios_refuses_a_stamp_and_takes_a_release_commit_on_main(stamped, capsys, monkeypatch):
     """The Release iOS source step, as its workflow runs it: no base rule there, so no release-branch stamp."""
     steps = yaml.safe_load((ROOT / ".github/workflows/release-ios.yml").read_text())["jobs"]["testflight"]["steps"]
     command = next(step["run"] for step in steps if step.get("id") == "source").splitlines()[0]
     arguments = shlex.split(command.split(" > ")[0].replace("$VERSION", "1.2.4"))
     root, git, _ = stamped
+    monkeypatch.chdir(root.parent)
     assert arguments[:4] == ["python3", "-I", "scripts/pypi_release.py", "checkout"]
     arguments = [str(root) if argument == "release" else argument for argument in arguments[3:]]
     with pytest.raises(release.ReleaseError, match="a release-branch stamp is refused"):
