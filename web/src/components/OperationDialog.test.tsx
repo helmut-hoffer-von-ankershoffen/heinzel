@@ -385,6 +385,7 @@ describe("OperationDialog", () => {
       command: "hz system update",
       summary: "Updating",
       read_only: false,
+      show_command: true,
     };
     let report!: (phases: { id: string; label: string; state: "running" | "warn" | "done" }[]) => void;
     let fail!: (error: Error) => void;
@@ -428,6 +429,7 @@ describe("OperationDialog", () => {
       command: "hz system plugin add heinzel-crm --confirm",
       summary: "Install heinzel-crm",
       read_only: false,
+      show_command: true,
     };
     const drive = (run: (report: (phases: Phase[]) => void) => Promise<unknown>) => ({
       consent: ["Runs as code on this computer with your permissions.", "hz restarts and this page reloads itself."],

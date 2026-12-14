@@ -135,6 +135,8 @@ def test_an_operation_effect_carries_the_call_the_server_built(service):
         "command": "hz acme sync",
         "summary": "Sync the reviews.",
         "read_only": False,
+        "confirm": None,
+        "show_command": True,
     }
 
 
@@ -273,7 +275,7 @@ def test_a_view_form_types_only_a_private_mutation_s_declared_inputs(make_kernel
         module.action("second", label="x", icon="zap", effect=second)
         return module
 
-    ok = RunOperation(operation="send", inputs=("text",))
+    ok = RunOperation(operation="send", inputs=("text",), confirm="Send it?", show_command=False)
     query = RunOperation(operation="public", inputs=("text",))
     twice = RunOperation(operation="send", arguments={"text": "a"}, inputs=("text",))
     unknown = RunOperation(operation="send", inputs=("text", "other"))
@@ -285,6 +287,8 @@ def test_a_view_form_types_only_a_private_mutation_s_declared_inputs(make_kernel
     assert good.effect.inputs == ("text",)
     assert good.effect.call is not None
     assert (good.effect.call.method, good.effect.call.body, good.effect.call.command) == ("POST", {}, "hz epsilon send")
+    # The plugin's words for the confirmation reach the call the app runs; the command stays, folded away.
+    assert (good.effect.call.confirm, good.effect.call.show_command) == ("Send it?", False)
     assert entries["epsilon:second"].problem == (
         "`public` takes what a person types only as a private mutation with a JSON body"
     )

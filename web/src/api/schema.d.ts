@@ -12752,6 +12752,11 @@ export interface components {
              */
             command: string;
             /**
+             * Confirm
+             * @description The question the confirmation asks, from the effect's `confirm`; else `summary`.
+             */
+            confirm?: string | null;
+            /**
              * Method
              * @description `GET` for a read-only operation, `POST` for one that writes.
              * @enum {string}
@@ -12774,6 +12779,12 @@ export interface components {
              * @description Whether it only reads; the app asks before running one that doesn't.
              */
             read_only: boolean;
+            /**
+             * Show Command
+             * @description From the effect: false folds the exact command behind *Show command*.
+             * @default true
+             */
+            show_command: boolean;
             /**
              * Summary
              * @description What the operation does: the first line of its docstring.
@@ -15421,6 +15432,11 @@ export interface components {
             /** @description Filled in by `system.ui`; whatever a plugin sets here is replaced. */
             call?: components["schemas"]["OperationCall"] | null;
             /**
+             * Confirm
+             * @description The question the confirmation asks in the person's words, e.g. `Save your verdicts?`; default: the first line of the operation's docstring.
+             */
+            confirm?: string | null;
+            /**
              * Inputs
              * @description Parameters the person fills in, in a view's form, e.g. `text`; only for a private mutation, and still confirmed before it runs.
              * @default []
@@ -15436,6 +15452,12 @@ export interface components {
              * @description The operation's name in its module, e.g. `sync`.
              */
             operation: string;
+            /**
+             * Show Command
+             * @description Whether the confirmation shows the exact `hz` command; false folds it behind *Show command*, so the dialog asks in words and the inputs stay out of sight.
+             * @default true
+             */
+            show_command: boolean;
         };
         /**
          * SamplerState

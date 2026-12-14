@@ -21,6 +21,7 @@ function call(operation: string): SchemaOperationCall {
     body: {},
     query: {},
     read_only: false,
+    show_command: true,
     command: `hz example ${operation}`,
     summary: `${operation} this service`,
   };

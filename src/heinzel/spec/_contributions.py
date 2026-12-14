@@ -729,6 +729,12 @@ class OperationCall(_Data):
     command: str = Field(description="The same call as a person reads it, e.g. `hz clock`.")
     summary: str = Field(description="What the operation does: the first line of its docstring.")
     read_only: bool = Field(description="Whether it only reads; the app asks before running one that doesn't.")
+    confirm: str | None = Field(
+        default=None, description="The question the confirmation asks, from the effect's `confirm`; else `summary`."
+    )
+    show_command: bool = Field(
+        default=True, description="From the effect: false folds the exact command behind *Show command*."
+    )
 
 
 @_published_data
@@ -747,6 +753,16 @@ class RunOperation(_Data):
         max_length=8,
         description="Parameters the person fills in, in a view's form, e.g. `text`; only for a private mutation, "
         "and still confirmed before it runs.",
+    )
+    confirm: Text | None = Field(
+        default=None,
+        description="The question the confirmation asks in the person's words, e.g. `Save your verdicts?`; "
+        "default: the first line of the operation's docstring.",
+    )
+    show_command: bool = Field(
+        default=True,
+        description="Whether the confirmation shows the exact `hz` command; false folds it behind *Show command*, "
+        "so the dialog asks in words and the inputs stay out of sight.",
     )
     call: OperationCall | None = Field(
         default=None, description="Filled in by `system.ui`; whatever a plugin sets here is replaced."

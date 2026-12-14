@@ -606,6 +606,8 @@ class UiService:
             command=" ".join(words),
             summary=summary,
             read_only=operation.read_only,
+            confirm=effect.confirm,
+            show_command=effect.show_command,
         )
 
     def _operation(self, record: ModuleRecord, name: str) -> OperationLet:

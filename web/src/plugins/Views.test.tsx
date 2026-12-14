@@ -85,6 +85,7 @@ const report = {
   operation: "submit",
   arguments: {},
   inputs: ["text"],
+  show_command: true,
   call: {
     method: "POST" as const,
     path: "/issues/submit",
@@ -93,6 +94,7 @@ const report = {
     command: "hz issues submit",
     summary: "Report a problem or request something.",
     read_only: false,
+    show_command: true,
   },
 };
 

@@ -13455,6 +13455,18 @@
             "title": "Command",
             "type": "string"
           },
+          "confirm": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The question the confirmation asks, from the effect's `confirm`; else `summary`.",
+            "title": "Confirm"
+          },
           "method": {
             "description": "`GET` for a read-only operation, `POST` for one that writes.",
             "enum": [
@@ -13494,6 +13506,12 @@
           "read_only": {
             "description": "Whether it only reads; the app asks before running one that doesn't.",
             "title": "Read Only",
+            "type": "boolean"
+          },
+          "show_command": {
+            "default": true,
+            "description": "From the effect: false folds the exact command behind *Show command*.",
+            "title": "Show Command",
             "type": "boolean"
           },
           "summary": {
@@ -17952,6 +17970,20 @@
             ],
             "description": "Filled in by `system.ui`; whatever a plugin sets here is replaced."
           },
+          "confirm": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The question the confirmation asks in the person's words, e.g. `Save your verdicts?`; default: the first line of the operation's docstring.",
+            "title": "Confirm"
+          },
           "inputs": {
             "default": [],
             "description": "Parameters the person fills in, in a view's form, e.g. `text`; only for a private mutation, and still confirmed before it runs.",
@@ -17975,6 +18007,12 @@
             "pattern": "^[a-z][a-z0-9-]*$",
             "title": "Operation",
             "type": "string"
+          },
+          "show_command": {
+            "default": true,
+            "description": "Whether the confirmation shows the exact `hz` command; false folds it behind *Show command*, so the dialog asks in words and the inputs stay out of sight.",
+            "title": "Show Command",
+            "type": "boolean"
           }
         },
         "required": [
