@@ -92,6 +92,41 @@ A plugin's `direct` write is still proposed until the person allowed your plugin
 `hz system write allow <plugin>`; `hz system write plugins` and `hz system doctor` show what waits. The yes names
 the operations of the installed version, so a later version that marks another operation `direct` waits again.
 
+## Ask the person in words before a write
+
+The app asks before it runs a write from a button, a widget or a view's form. By default the dialog shows what the
+operation does and the exact `hz` command, with every argument. For a form whose inputs are long, such as a batch
+of JSON, give the dialog a question in the person's words and fold the command away:
+
+```python
+module.view(
+    directory,
+    name="approve",
+    source="cards",
+    title="Approve",
+    fallback="Approve needs a newer Heinzelmännchen.",
+    abi=1,
+    actions={
+        "save": RunOperation(
+            operation="approve-save",
+            inputs=("batch",),
+            confirm="Save your verdicts?",
+            show_command=False,
+        )
+    },
+)
+```
+
+- `confirm`: the dialog's title, one line of at most 80 characters. Without it the title is the first line of the
+  operation's docstring.
+- `show_command=False`: the dialog shows the question and, below it, what the operation does. The exact command
+  and every long value fold behind *Show command*, so a person who wants to check it still can.
+- Nothing declared: the dialog stays as it was, with the command in sight.
+
+The write still runs only after the person confirms it, whatever the dialog says. Say the result in words in your
+view once the write is done. A plugin that sets `confirm` or `show_command` needs the Heinzelmännchen release that
+added them, so require at least that version of `heinzel`.
+
 ## Show the useful feature
 
 Use the [screenshot playbook](SCREENSHOT_PLAYBOOK.md) to plan real UI and CLI scenes with fictional data, review
