@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
-import { bookmarkCalls, useBookmarkCall, useBookmarks } from "./queries";
+import { bookmarkCalls, useBookmarkCall, useBookmarks, useIconCall } from "./queries";
 import { bookmarkOf, entries, folders, originOf } from "./tree";
 
 type Tab = { url: string; favicon?: string | null };
@@ -45,7 +45,7 @@ export function BookmarkBar({ slot, url, title, tabs }: Props) {
     else setName(foundTitle ?? "");
   }, [foundId, foundTitle]);
   // hz keeps the icon a bookmarked site itself showed, per origin; nothing asks a favicon service.
-  const keepIcon = useBookmarkCall(bookmarkCalls.favicon);
+  const keepIcon = useIconCall(bookmarkCalls.favicon);
   const handed = useRef(new Map<string, string>());
   const known = bookmarks.data;
   useEffect(() => {

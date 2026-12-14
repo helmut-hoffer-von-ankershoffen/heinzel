@@ -51,7 +51,7 @@ const FETCH_PER_CALL = 6;
  * request from this browser); the navigation shows a globe meanwhile and for sites without one.
  */
 export function useFetchMissingFavicons(list: SchemaBookmarkList | undefined) {
-  const fetchIcons = useBookmarkCall(bookmarkCalls.fetchFavicons);
+  const fetchIcons = useIconCall(bookmarkCalls.fetchFavicons);
   const { mutate } = fetchIcons;
   const missing = (list?.bookmarks ?? [])
     .map((entry) => entry.origin)
@@ -76,6 +76,21 @@ export function forgetAskedFavicons() {
 export function useBookmarkCall<Input>(call: (input: Input) => Promise<SchemaBookmarkList>) {
   const client = useQueryClient();
   return useMutation({ mutationFn: call, onSuccess: (list) => client.setQueryData(keys.system.bookmark.list, list) });
+}
+
+/**
+ * Run one icon call: only its icons are taken. hz reads the tree for the answer after fetching the sites, so a move or
+ * an add answered meanwhile can arrive first; taking the answer's whole tree would undo it on screen.
+ */
+export function useIconCall<Input>(call: (input: Input) => Promise<SchemaBookmarkList>) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: call,
+    onSuccess: (answer) =>
+      client.setQueryData<SchemaBookmarkList>(keys.system.bookmark.list, (shown) =>
+        shown ? { ...shown, favicons: { ...shown.favicons, ...answer.favicons } } : answer,
+      ),
+  });
 }
 
 /**
