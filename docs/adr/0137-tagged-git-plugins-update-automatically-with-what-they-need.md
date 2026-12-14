@@ -100,3 +100,53 @@ out of the news together with every announced plugin whose release needs it (the
 with one line each in `plugins_held`; hz and the other plugins apply. Only a moved tag of hz itself fails the plan,
 and so does a plugin tag when nothing else is left to apply. This replaces "nothing is installed and one message says
 so" under Apply for plugins.
+
+**Amendment, 13 Dec (owner decision 12-13): on edge, our own attested plugin releases install at once.** Plugins
+should not wait a day on the maintainers' edge installations. On the `edge` channel, a release of a plugin from the
+package index counts as old enough at once (minimum age 0) when all of these hold: the first-party plugin repository
+`heinzel-plugins` has a published GitHub Release (no draft, no pre-release) on its tag `<distribution>/v<version>`;
+every file PyPI has of that version is one of that Release's files (the same SHA-256, none yanked); and every such
+file has, in that repository's attestation store (one full page of provenance statements per file), a SLSA v1
+statement that names exactly that SHA-256, the repository (by name and by GitHub's numeric repository and owner ids),
+`.github/workflows/release.yml` at `refs/heads/main`, a GitHub-hosted runner, that workflow as builder, a run of that
+repository as invocation and its `main` as source.
+
+Anything else fails closed to `auto_update_plugin_min_age_hours`: a third-party plugin, a
+plugin pinned to a git commit (no attestation covers a commit), a missing, unreadable or mismatched attestation, and
+every plugin on `stable`. A release that is already old enough is never asked about its attestation.
+
+Applying holds
+each announced plugin at its exact version. Only a plugin that took this path gets its own resolver cutoff
+(`--exclude-newer-package`): the upload time of the last file the check verified, carried in the plan and rounded up
+to the second, so a file added to that version after the check (PyPI allows it) is never installed; every other plugin
+keeps the minimum age's cutoff, as on stable. What they need still resolves within it. The residual window is files
+uploaded in the same second as the last verified one; pinning the attested SHA-256 values into the install, or
+verifying the downloaded file, closes it and is planned with the Sigstore step.
+
+Automatic updates now run on `edge` for plugins:
+hz itself on edge still moves with `hz system update` until ADR 0114 step 8, and an installation on edge's release
+wheel stays that wheel.
+
+On edge the server looks every 5 minutes (plus up to 1 minute at random) instead of every 30;
+it asks PyPI per plugin, GitHub only for tagged plugins (cached 10 minutes by `gh api`) and for a release new enough to
+need its attestation, so the GitHub request budget is not at risk. A release is noticed within about 6 minutes of its
+PyPI upload and installs after the 30-second countdown once nothing is busy.
+
+Built: the statement check against GitHub's attestation API, the edge gate, the edge cadence and the apply options.
+**What the check proves, plainly:** the statement's fields (workflow, ref, runner, repository, builder) are read from
+the statement body, which whoever stores it chooses; GitHub's API does not vouch for them, because anyone with write
+access to the repository can store an attestation, and an unsigned hand-written statement passes today's check. The
+gate therefore means "PyPI has these files AND someone with write access to `heinzel-plugins` published a Release with
+them and stored a statement for them" instead of "PyPI upload AND 24 hours": a real second factor against an attacker
+who has only a PyPI account, not against one who also has write access to the plugin repository.
+
+Only the Sigstore
+signature and certificate check (`gh attestation verify` with the repository, signer workflow, `main` and
+hosted-runner requirements) makes the fields authenticated. It is planned and must come before the path is offered on
+`stable` or to any installation that is not the owner's own, and before a second repository is trusted. Until then
+the path stays on `edge` on the owner's Macs. GitHub's answers are cached 10 minutes (`gh api`), so a withdrawn
+Release may be trusted that long.
+
+Also planned, an owner setting that is not applied here: immutable releases for
+`heinzel-plugins`, because a Release's assets can be changed today, which would let a changed asset pass the
+"PyPI's files are the Release's files" check. Planned besides: automatic updates of hz itself on edge (ADR 0114 step 8). The `stable` channel is unchanged.

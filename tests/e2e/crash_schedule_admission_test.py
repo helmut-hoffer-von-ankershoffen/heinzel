@@ -70,33 +70,42 @@ def test_approved_schedule_survives_process_exit_and_revocation(make_kernel, tmp
     }
 
     def worker(at):
-        return subprocess.Popen(
-            [
-                sys.executable,
-                str(ROOT / "tests/e2e/crash_schedule_worker.py"),
-                str(tmp_path),
-                session,
-                at.isoformat(),
-            ],
-            env=env,
-            cwd=ROOT,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
-        )
+        # The worker's stderr goes to a file, so a worker that dies before its marker names its own traceback.
+        with (tmp_path / f"worker-{at:%H%M}.err").open("wb") as errors:
+            return subprocess.Popen(
+                [
+                    sys.executable,
+                    str(ROOT / "tests/e2e/crash_schedule_worker.py"),
+                    str(tmp_path),
+                    session,
+                    at.isoformat(),
+                ],
+                env=env,
+                cwd=ROOT,
+                stdout=subprocess.DEVNULL,
+                stderr=errors,
+                start_new_session=True,
+            )
 
-    def wait_for(path):
+    def wait_for(path, process=None):
+        # A fresh worker imports the whole application before its first tick: on a loaded CI runner that takes
+        # longer than on a laptop, so the readiness limit is scaled like every other worker wait here. A worker
+        # that exits without writing the marker fails at once with its exit code and stderr instead of timing out.
         import time
 
-        deadline = time.monotonic() + 20
+        deadline = time.monotonic() + scaled(30)
         while not path.exists() and time.monotonic() < deadline:
+            if process is not None and process.poll() is not None and not path.exists():
+                errors = sorted(tmp_path.glob("worker-*.err"))
+                detail = "\n".join(e.read_text(errors="replace")[-4000:] for e in errors)
+                pytest.fail(f"worker exited {process.returncode} without {path.name}:\n{detail}")
             time.sleep(scaled(0.02))
-        assert path.exists(), f"missing {path.name}"
+        assert path.exists(), f"missing {path.name} after {scaled(30):.0f} s"
 
     original = worker(now)
     owned = [original]
     try:
-        wait_for(tmp_path / "notice-blocked")
+        wait_for(tmp_path / "notice-blocked", original)
         from heinzel.modules.heinzel._session_crud import SessionCrud
         from heinzel.modules.heinzel._user_chat import UserChatService
 
