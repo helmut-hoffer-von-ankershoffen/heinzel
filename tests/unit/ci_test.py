@@ -195,7 +195,9 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         ),
     },
     "release-ios.yml": {
-        '[[ "$VERSION" =~': "binds the release tag's commit to main before any tooling",
+        "python3 -I scripts/pypi_release.py checkout": (
+            "binds the release tag's commit by the one release source check before any tooling (ADR 0114)"
+        ),
         "python3 -I scripts/release_signing_policy.py": "admits the App Store Connect environment by policy",
         "python3 -I scripts/release_control.py": "the release hold gate and the release/ios status",
         'gh release view "v$VERSION"': "reads the release notes for What to Test",
@@ -227,7 +229,9 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
             "promotes the release candidate's macOS apps by sha256 and tree instead of building them again"
         ),
         'test "v$(uv version --short)" = "$TAG"': "refuses a tag that doesn't match the project version",
-        '[[ "$TAG" =~': "binds the exact core tag, checkout, caller source and main ancestry before tooling",
+        'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"': (
+            "binds the checkout to the run's commit, then the one release source check before tooling (ADR 0114)"
+        ),
         "uv run --no-project --frozen --no-build --python 3.15 python scripts/pypi_release.py checkout": (
             "verifies the reviewed release source before producing its signed artifact manifest"
         ),
@@ -265,7 +269,9 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         "gh release view edge-channel": "moves the pointer the opt-in path reads",
     },
     "pypi.yml": {
-        '[[ "$TAG" =~': "binds publishing to the exact tag and main ancestry before verification tooling",
+        'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"': (
+            "binds the checkout to the run's commit, then the one release source check before tooling (ADR 0114)"
+        ),
         "uv run --no-project --frozen --no-build --python 3.15 python scripts/check_confidentiality.py --require": (
             "requires the configured release term list"
         ),
