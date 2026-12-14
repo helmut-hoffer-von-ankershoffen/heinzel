@@ -211,12 +211,11 @@ def installed_app() -> Path | None:
     if not directory.exists():
         return None
     executable = directory / "bin/hz"
-    data = Config.load().settings(Settings, "hz").data_dir
-    receipt = data / "standard-app.json"
+    settings = Config.load().settings(Settings, "hz")
+    receipt = settings.data_dir / "standard-app.json"
     if not receipt.exists():
         return None  # An independently installed SDK can be converted without losing its extra requirements.
     reason = "The installed app could not be verified; an older composition will not be reapplied automatically"
-    settings = Config.load().settings(Settings, "hz")
     try:
         profile = install.read_profile(str(receipt))
         installation = Installation(Progress(), prefix=directory, uv=uv)
@@ -689,8 +688,7 @@ def _finish_orphaned_change() -> Path | None:
         raise HeinzelError(msg)
     try:
         uv = install.uv_executable()
-        prefix = resolve_target(uv).prefix
-        installation = Installation(Progress(), prefix=prefix, uv=uv)
+        installation = Installation(Progress(), prefix=(prefix := resolve_target(uv).prefix), uv=uv)
         current = Version(installation.installed_core_version())
         latest = install.latest_profile()
         retained = install.retained_plugin_conflicts(latest, installation, install.existing_requirements(prefix))
