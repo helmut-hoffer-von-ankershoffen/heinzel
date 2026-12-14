@@ -83,7 +83,38 @@ def test_ios_starts_on_the_published_release_beside_the_tail_with_no_edge_to_or_
     publish_guard = next(str(s["run"]) for s in tail["publish"]["steps"] if s.get("name") == ios["steps"][0]["name"])
     assert guard == publish_guard  # the published release, checked before the dispatch
     assert "artifact-manifest.json" in guard
+    assert "select(.isDraft == false) | .assets[].name" in guard  # a draft is not a published release
     assert dispatch == 'gh workflow run release-ios.yml -R "$GITHUB_REPOSITORY" --ref main -f version="$VERSION"'
+
+
+@pytest.mark.parametrize(
+    ("attributes", "found"),
+    [
+        ({"name": "Heinzel Internal Auto", "isInternalGroup": True}, "g1"),
+        ({"name": "Heinzel Internal Auto", "isInternalGroup": False}, "is not an internal TestFlight group"),
+        ({"name": "Heinzel Internal Auto"}, "is not an internal TestFlight group"),
+        ({"name": "Friends", "isInternalGroup": True}, "not found"),
+    ],
+)
+def test_the_testflight_tool_takes_its_group_only_by_the_internal_flag(monkeypatch, attributes, found):
+    """The build lands before acceptance: the name alone must never select a group that reaches outside testers."""
+    import importlib.machinery
+    import importlib.util
+    import sys
+    import types
+
+    monkeypatch.setitem(sys.modules, "jwt", types.ModuleType("jwt"))  # the tool's only third-party import; unused here
+    loader = importlib.machinery.SourceFileLoader("testflight_tool", str(ROOT / "apple/scripts/testflight"))
+    tool = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
+    loader.exec_module(tool)
+    assert attributes["name"] == tool.GROUP_NAME or found == "not found"
+    monkeypatch.setattr(tool, "call", lambda env, method, path: {"data": [{"id": "g1", "attributes": attributes}]})
+    if found == "g1":
+        assert tool.group_id({}) == "g1"
+    else:
+        with pytest.raises(SystemExit, match=found):
+            tool.group_id({})
 
 
 def test_release_ios_reaches_the_internal_group_only():

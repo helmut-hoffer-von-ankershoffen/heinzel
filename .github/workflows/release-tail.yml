@@ -68,7 +68,7 @@ jobs:
         run: |
           [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "error: $VERSION is no X.Y.Z" >&2; exit 1; }
           test "$REF" = refs/heads/main || { echo "error: the tail runs only from main (this run is on $REF)" >&2; exit 1; }
-          gh release view "v$VERSION" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -qx artifact-manifest.json \
+          gh release view "v$VERSION" -R "$GITHUB_REPOSITORY" --json isDraft,assets --jq 'select(.isDraft == false) | .assets[].name' | grep -qx artifact-manifest.json \
             || { echo "error: v$VERSION has no published release with its producer manifest" >&2; exit 1; }
       - name: Hold gate (pypi)
         env:
@@ -212,7 +212,7 @@ jobs:
         run: |
           [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "error: $VERSION is no X.Y.Z" >&2; exit 1; }
           test "$REF" = refs/heads/main || { echo "error: the tail runs only from main (this run is on $REF)" >&2; exit 1; }
-          gh release view "v$VERSION" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -qx artifact-manifest.json \
+          gh release view "v$VERSION" -R "$GITHUB_REPOSITORY" --json isDraft,assets --jq 'select(.isDraft == false) | .assets[].name' | grep -qx artifact-manifest.json \
             || { echo "error: v$VERSION has no published release with its producer manifest" >&2; exit 1; }
       - name: Dispatch release-ios.yml for this version
         run: gh workflow run release-ios.yml -R "$GITHUB_REPOSITORY" --ref main -f version="$VERSION"
