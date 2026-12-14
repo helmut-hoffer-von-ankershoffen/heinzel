@@ -95,6 +95,14 @@ def _release_rule() -> ModuleType:
     return rule
 
 
+def _exact_ref(root: Path, ref: str) -> str:
+    """The object a full ref name points at, or "" when that exact ref is absent (no tag or branch stands in)."""
+    try:
+        return _git(root, "show-ref", "--verify", "--hash", ref)
+    except ReleaseError:
+        return ""
+
+
 def verify_source_rule(root: Path, tag: str, commit: str) -> None:
     """The release source rule (ADR 0114): the tagged commit is on origin/main, or one release-branch stamp.
 
@@ -104,23 +112,24 @@ def verify_source_rule(root: Path, tag: str, commit: str) -> None:
     Raises:
         ReleaseError: Neither case holds.
     """
+    main = _exact_ref(root, "refs/remotes/origin/main")
+    if not main:
+        msg = "The exact tag, checked-out commit and origin/main ancestry could not be verified: no origin/main."
+        raise ReleaseError(msg)
     try:
-        _git(root, "merge-base", "--is-ancestor", commit, "refs/remotes/origin/main")
+        _git(root, "merge-base", "--is-ancestor", commit, main)
     except ReleaseError:
         pass
     else:
         return
     rule = _release_rule()
     try:
-        try:
-            branch = _git(root, "rev-parse", "--verify", f"refs/remotes/origin/release/{tag}^{{commit}}")
-        except ReleaseError:
-            branch = ""
+        branch = _exact_ref(root, f"refs/remotes/origin/release/{tag}")
         rule.check_release_ref({"name": f"release/{tag}", "commit": {"sha": branch}}, tag, commit)
         parent = rule.sole_parent(
             {"parents": [{"sha": sha} for sha in _git(root, "rev-list", "--parents", "-n", "1", commit).split()[1:]]}
         )
-        _git(root, "merge-base", "--is-ancestor", parent, "refs/remotes/origin/main")
+        _git(root, "merge-base", "--is-ancestor", parent, main)
         records = _git(
             root,
             "diff-tree",

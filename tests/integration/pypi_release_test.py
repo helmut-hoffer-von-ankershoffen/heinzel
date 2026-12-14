@@ -242,3 +242,20 @@ def test_a_tag_named_origin_main_cannot_stand_in_for_main(stamped):
     git("tag", "origin/main", "v1.2.4^{commit}")
     with pytest.raises(release.ReleaseError, match=r"src\.py, which is not a release file"):
         release.verify_source(root, "v1.2.4", published)
+
+
+def test_a_tag_named_like_the_release_branch_cannot_stand_in_for_it(stamped):
+    root, git, published = stamped
+    git("update-ref", "-d", "refs/remotes/origin/release/v1.2.4")
+    git("tag", "refs/remotes/origin/release/v1.2.4", "v1.2.4^{commit}")
+    with pytest.raises(release.ReleaseError, match="does not point at the tagged commit"):
+        release.verify_source(root, "v1.2.4", published)
+
+
+def test_a_tag_named_like_origin_main_cannot_stand_in_for_a_missing_main(stamped):
+    root, git, published = stamped
+    _restamp(root, git, "origin/release/v1.2.4", _code)
+    git("update-ref", "-d", "refs/remotes/origin/main")
+    git("tag", "refs/remotes/origin/main", "v1.2.4^{commit}")
+    with pytest.raises(release.ReleaseError, match="no origin/main"):
+        release.verify_source(root, "v1.2.4", published)
