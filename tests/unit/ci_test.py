@@ -192,7 +192,7 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
             "one tail step of the release chain, reading GitHub first"
         ),
         "python3 -I scripts/release_control.py": "the release hold gate, before the stage writes anything (ADR 0172)",
-        "gh workflow run release-ios.yml": "starts the iOS TestFlight run once acceptance passed, apart from Latest",
+        "gh workflow run release-ios.yml": "starts the iOS TestFlight run on the published release, apart from Latest",
         "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_status.py": (
             "writes the audit record release-record.json and attaches it to the release"
         ),
