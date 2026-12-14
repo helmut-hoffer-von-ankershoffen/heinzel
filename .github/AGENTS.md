@@ -31,9 +31,10 @@ macOS e2e and Electron run on push to main, schedule and dispatch, and on a rele
 non-blocking Browser journey, but records no candidate source (`full_matrix`), so a green integration PR predicts a
 green candidate. An ordinary PR runs the Linux in-place upgrade and both macOS unit and integration cells only when the
 upgrade selector picks update, lifecycle, kernel/spec or upgrade paths. Main and release commits retain them.
-**Three Mac jobs.** A run uses at most three jobs on the Mac runners: `macOS tests` (unit, integration and
-`macos_specific`), `macOS web end-to-end` (`web-1` to `web-4`) and `macOS apps and CLI end-to-end` (`cli`,
-`supervised`, Notifier, Apple build, Electron). A step runs one part; a failed part does not stop the next. The
+**Four Mac jobs.** A run uses at most four jobs on the Mac runners: `macOS tests` (unit, integration and
+`macos_specific`), `macOS web end-to-end` (`web-1`, `web-3`), `macOS supervised and web end-to-end` (`supervised`,
+`web-2`, `web-4`) and `macOS apps and CLI end-to-end` (`cli`, Notifier, Apple build, Electron). The three end-to-end
+jobs take about the same time and run side by side, so the longest Mac job no longer sets a release candidate's tail. A step runs one part; a failed part does not stop the next. The
 matrices `setup`, `test`, `e2e` and `electron` are Linux only; `make setup` no longer runs on the Mac, whose golden
 image is already set up.
 

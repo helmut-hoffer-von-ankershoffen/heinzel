@@ -1751,7 +1751,7 @@ def test_plugin_ci_has_no_core_only_jobs_and_every_need_exists():
     assert '"os":"macos-latest","python":"3.15"' in jobs["test"]["strategy"]["matrix"]["include"]
 
 
-MAC_JOBS = ("macos-tests", "macos-web", "macos-apps")
+MAC_JOBS = ("macos-tests", "macos-web", "macos-supervised", "macos-apps")
 
 
 def _mac_flag(name: str, flag: str, event: str, outputs: dict[str, str]) -> bool:
@@ -1768,7 +1768,7 @@ def _mac_runs(name: str, event: str, outputs: dict[str, str]) -> bool:
     return _evaluate_job_if(_ci_jobs()[name]["if"], event, {"changes": base | outputs}, None)
 
 
-def test_no_matrix_is_throttled_the_mac_work_is_three_jobs():
+def test_no_matrix_is_throttled_the_mac_work_is_four_jobs():
     jobs = _ci_jobs()
     assert not any("max-parallel" in job.get("strategy", {}) for job in jobs.values())
     assert [name for name in jobs if name.startswith("macos-") and name not in ("macos-main", "macos-smoke")] == list(
@@ -2362,6 +2362,7 @@ def test_macos_e2e_and_electron_run_on_main_schedule_dispatch_and_release_prs_on
     native = event != "pull_request" or release
     outputs = {"full_matrix": str(release).lower()}
     assert _mac_runs("macos-web", event, outputs) is native
+    assert _mac_runs("macos-supervised", event, outputs) is native
     assert _mac_flag("macos-apps", "MAC_E2E", event, outputs) is native
     assert _mac_flag("macos-apps", "MAC_ELECTRON", event, outputs) is native
     for name in ("setup", "e2e", "electron"):
@@ -3197,7 +3198,7 @@ def test_the_macos_jobs_wait_for_a_native_path_on_ordinary_pull_requests():
     assert _mac_runs("macos-tests", "pull_request", {**quiet, "macos_full": "true"})
     assert _mac_runs("macos-tests", "pull_request", {**quiet, "macos_full": "false", "full_matrix": "true"})
     assert _mac_runs("macos-tests", "workflow_dispatch", {**quiet, "macos_full": "false", "lane": "macos"})
-    for name in ("macos-web", "macos-apps"):
+    for name in ("macos-web", "macos-supervised", "macos-apps"):
         assert not _mac_runs(name, "pull_request", {**quiet, "macos_full": "true"}), name
 
 

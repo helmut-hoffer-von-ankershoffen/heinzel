@@ -62,10 +62,11 @@ def test_supervised_stays_required_in_the_full_ci_matrix():
     )
     assert "continue-on-error" not in run
     assert "e2e" in jobs["ci-ok"]["needs"]
-    [mac] = [s for s in jobs["macos-apps"]["steps"] if s.get("run") == "make test-e2e SUITE=supervised"]
+    [mac] = [s for s in jobs["macos-supervised"]["steps"] if s.get("run") == "make test-e2e SUITE=supervised"]
     assert "env.MAC_E2E == 'true'" in mac["if"]
     assert "continue-on-error" not in mac
-    assert "macos-apps" in jobs["ci-ok"]["needs"]
+    assert "continue-on-error" not in jobs["macos-supervised"]
+    assert "macos-supervised" in jobs["ci-ok"]["needs"]
     gate = jobs["ci-ok"]["steps"][0]
     assert gate["env"]["RESULTS"] == "${{ join(needs.*.result, ' ') }}"
     assert '*) echo "A required job ended with: $result"; exit 1 ;;' in gate["run"]
