@@ -81,7 +81,7 @@ def test_testflight_admits_the_tag_commit_from_release_ios_on_main(policy):
         ("publish", {**VM, "GITHUB_REF": "refs/heads/feature"}, SHA, "only from main"),
         ("publish", {**VM, "GITHUB_REF_PROTECTED": "false"}, SHA, "not protected"),
         ("publish", {"GITHUB_REF": "refs/heads/feature"}, SHA, "only from main"),
-        ("publish", {"GITHUB_REF": "refs/tags/v1.2.3"}, SHA, "only from main"),
+        ("publish", {"GITHUB_REF": "refs/tags/v1.2.3"}, SHA, "not a tag"),  # a tag ref under main's workflow
         ("publish", {"GITHUB_REF_PROTECTED": "false"}, SHA, "not protected"),
         ("publish", {"GITHUB_EVENT_NAME": "pull_request"}, SHA, "push or a dispatch"),
         ("publish", {"GITHUB_WORKFLOW_REF": f"{REPO}/.github/workflows/publish.yml@refs/heads/main"}, SHA, "called"),
@@ -97,6 +97,350 @@ def test_testflight_admits_the_tag_commit_from_release_ios_on_main(policy):
 def test_anything_else_is_refused(policy, surface, changes, reviewed, reason):
     with pytest.raises(policy.PolicyError, match=reason):
         policy.admit(_env(**changes), surface, reviewed)
+
+
+TAG = "v1.2.3"
+PUBLISH = ".github/workflows/publish.yml"
+PARENT = "c" * 40
+
+
+def _tag_env(**changes):
+    """The run GitHub starts for the push of release tag v1.2.3: Publish at that tag (ADR 0114)."""
+    ref = f"refs/tags/{TAG}"
+    run = {"GITHUB_REF": ref, "GITHUB_REF_TYPE": "tag", "GITHUB_WORKFLOW_REF": f"{REPO}/{PUBLISH}@{ref}"}
+    return _env(**{**run, **changes})
+
+
+class Conditions:
+    """The release source rule and the base rule of a tag run, recorded."""
+
+    def __init__(self, source_error=None, base_error=None):
+        self.source_error, self.base_error = source_error, base_error
+        self.calls = []
+
+    def source(self, tag, sha):
+        self.calls.append(("source", tag, sha))
+        if self.source_error:
+            raise self.source_error
+        return PARENT
+
+    def base(self, parent):
+        self.calls.append(("base", parent))
+        if self.base_error:
+            raise self.base_error
+
+
+@pytest.mark.parametrize("runner", [{}, VM])
+@pytest.mark.parametrize("attempt", ["1", "3"])
+def test_publish_on_the_push_of_a_protected_release_tag_is_admitted_with_both_rules(policy, runner, attempt):
+    conditions = Conditions()
+    env = _tag_env(GITHUB_RUN_ATTEMPT=attempt, **runner)
+    assert policy.admit(env, "publish", SHA, source=conditions.source, base=conditions.base) == SHA
+    assert conditions.calls == [("source", TAG, SHA), ("base", PARENT)]  # the base rule judges the stamp's parent
+
+
+@pytest.mark.parametrize(
+    ("surface", "changes", "reviewed", "reason"),
+    [
+        ("publish", {"GITHUB_REF_PROTECTED": "false"}, SHA, "tag is not protected"),
+        ("publish", {"GITHUB_REF_PROTECTED": ""}, SHA, "tag is not protected"),
+        ("publish", {"GITHUB_REF_TYPE": "branch"}, SHA, "not a tag"),
+        ("publish", {"GITHUB_REF_TYPE": ""}, SHA, "not a tag"),
+        ("publish", {"GITHUB_EVENT_NAME": "workflow_dispatch"}, SHA, "only on the push"),  # nobody dispatches a tag
+        ("publish", {"GITHUB_EVENT_NAME": "pull_request_target"}, SHA, "only on the push"),
+        ("publish", {"GITHUB_EVENT_NAME": "workflow_run"}, SHA, "only on the push"),
+        ("publish", {"GITHUB_REPOSITORY": "someone/fork"}, SHA, "core repository"),
+        ("publish", {"RUNNER_ENVIRONMENT": "self-hosted"}, SHA, "GitHub-hosted"),
+        ("publish", {"GITHUB_RUN_ATTEMPT": "4"}, SHA, "past the limit"),
+        ("publish", {}, TAG_COMMIT, "differs"),
+        ("publish", {"GITHUB_SHA": "short"}, "short", "no exact commit"),
+        # the workflow of the run: only Publish, only at this very tag
+        (
+            "publish",
+            {"GITHUB_WORKFLOW_REF": f"{REPO}/.github/workflows/publish.yml@refs/heads/main"},
+            SHA,
+            "at that tag",
+        ),
+        (
+            "publish",
+            {"GITHUB_WORKFLOW_REF": f"{REPO}/.github/workflows/publish.yml@refs/tags/v1.2.4"},
+            SHA,
+            "at that tag",
+        ),
+        ("publish", {"GITHUB_WORKFLOW_REF": f"{REPO}/.github/workflows/pypi.yml@refs/tags/v1.2.3"}, SHA, "at that tag"),
+        (
+            "publish",
+            {"GITHUB_WORKFLOW_REF": f"{REPO}/.github/workflows/release-tag.yml@refs/tags/v1.2.3"},
+            SHA,
+            "at that tag",
+        ),
+        (
+            "publish",
+            {"GITHUB_WORKFLOW_REF": "someone/fork/.github/workflows/publish.yml@refs/tags/v1.2.3"},
+            SHA,
+            "at that tag",
+        ),
+        # TestFlight has no tag run
+        ("testflight", {}, SHA, "only from main"),
+        (
+            "testflight",
+            {"GITHUB_WORKFLOW_REF": f"{REPO}/.github/workflows/release-ios.yml@refs/tags/v1.2.3"},
+            SHA,
+            "only from main",
+        ),
+    ],
+)
+def test_a_tag_run_that_breaks_any_rule_is_refused_before_a_condition_is_read(
+    policy, surface, changes, reviewed, reason
+):
+    conditions = Conditions()
+    with pytest.raises(policy.PolicyError, match=reason):
+        policy.admit(_tag_env(**changes), surface, reviewed, source=conditions.source, base=conditions.base)
+    assert conditions.calls == []
+
+
+@pytest.mark.parametrize(
+    "ref",
+    [
+        "refs/tags/v1.2.3rc1",  # candidates come with the release tooling for them (ADR 0114 step 4)
+        "refs/tags/v1.2",
+        "refs/tags/v01.2.3",
+        "refs/tags/v1.2.3-hotfix",
+        "refs/tags/v1.2.3/x",
+        "refs/tags/v1.2.3\n",
+        "refs/tags/edge-v1.2.3",
+        "refs/tags/1.2.3",
+        "refs/heads/v1.2.3",
+        "refs/heads/release/v1.2.3",  # the release branch itself never signs
+        "refs/heads/refs/tags/v1.2.3",
+        "refs/pull/7/merge",
+        "refs/remotes/origin/main",
+        "refs/heads/main2",
+        "main",
+        "v1.2.3",
+        "",
+    ],
+)
+@pytest.mark.parametrize("surface", ["publish", "testflight"])
+def test_every_other_ref_shape_is_refused(policy, ref, surface):
+    """Even with every other fact of a genuine run for that ref, and both conditions willing."""
+    conditions = Conditions()
+    for caller in ("publish.yml", "release-tag.yml", "release-ios.yml"):
+        env = _tag_env(GITHUB_REF=ref, GITHUB_WORKFLOW_REF=f"{REPO}/.github/workflows/{caller}@{ref}")
+        for ref_type in ("tag", "branch"):
+            with pytest.raises(policy.PolicyError, match="only from main"):
+                policy.admit(
+                    {**env, "GITHUB_REF_TYPE": ref_type}, surface, SHA, source=conditions.source, base=conditions.base
+                )
+    assert conditions.calls == []
+
+
+def test_a_tag_run_needs_the_release_source_rule_and_then_the_base_rule(policy):
+    refused = Conditions(source_error=policy.PolicyError("not a release-branch stamp"))
+    with pytest.raises(policy.PolicyError, match="not a release-branch stamp"):
+        policy.admit(_tag_env(), "publish", SHA, source=refused.source, base=refused.base)
+    assert refused.calls == [("source", TAG, SHA)]  # no base is judged for a source that failed
+    red = Conditions(base_error=policy.PolicyError("main is red"))
+    with pytest.raises(policy.PolicyError, match="main is red"):
+        policy.admit(_tag_env(), "publish", SHA, source=red.source, base=red.base)
+
+
+def test_main_runs_never_read_the_tag_conditions(policy):
+    """Today's releases: the policy on main is what it was, and touches neither the checkout nor GitHub."""
+    conditions = Conditions()
+    assert policy.admit(_env(), "publish", SHA, source=conditions.source, base=conditions.base) == SHA
+    env = _env("release-ios.yml", GITHUB_EVENT_NAME="workflow_dispatch")
+    assert policy.admit(env, "testflight", TAG_COMMIT, source=conditions.source, base=conditions.base) == TAG_COMMIT
+    assert conditions.calls == []
+
+
+def test_the_tag_shape_is_the_one_of_the_release_source_check(policy):
+    assert policy.TAG_REF.pattern == "refs/tags/(" + policy.script("pypi_release").TAG.pattern.replace("(", "(?:") + ")"
+
+
+# ---------------------------------------------------------------- the default conditions: the checkout and GitHub
+
+
+def _git(root, *args):
+    return subprocess.run(
+        ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", *args],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=scaled(15),
+    ).stdout.strip()
+
+
+PROJECT = '[project]\nname = "heinzel"\nversion = "{}"\n'
+
+
+@pytest.fixture
+def stamp(tmp_path, policy, monkeypatch):
+    """A checkout at tag v1.2.3: one stamp commit on release/v1.2.3 whose parent is main's head."""
+    _git(tmp_path, "init", "-q", "--initial-branch=main")
+    (tmp_path / "pyproject.toml").write_text(PROJECT.format("1.2.2"))
+    (tmp_path / "code.py").write_text("code = 1\n")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-qm", "feat: reviewed code (#11)")
+    _git(tmp_path, "update-ref", "refs/remotes/origin/main", "HEAD")
+    parent = _git(tmp_path, "rev-parse", "HEAD")
+    monkeypatch.setattr(policy.script("pypi_release"), "FLOOR", parent)  # this main's oldest admissible base
+    (tmp_path / "pyproject.toml").write_text(PROJECT.format("1.2.3"))
+    _git(tmp_path, "commit", "-qam", f"chore(release): {TAG}")
+    _git(tmp_path, "tag", "-am", TAG, TAG)
+    _git(tmp_path, "update-ref", f"refs/remotes/origin/release/{TAG}", "HEAD")
+    _git(tmp_path, "switch", "-q", "--detach", TAG)
+    return tmp_path, parent, _git(tmp_path, "rev-parse", "HEAD")
+
+
+def test_the_release_source_condition_returns_the_stamps_parent(policy, stamp):
+    root, parent, head = stamp
+    assert policy.release_source(TAG, head, root) == parent
+
+
+def test_the_release_source_condition_refuses_another_commit_a_release_on_main_and_a_changed_stamp(policy, stamp):
+    root, parent, head = stamp
+    with pytest.raises(policy.PolicyError, match="differs from this run's commit"):
+        policy.release_source(TAG, parent, root)
+    _git(root, "update-ref", "refs/remotes/origin/main", head)  # the release commit is on main: Release tag signs it
+    with pytest.raises(policy.PolicyError, match="only a release-branch stamp"):
+        policy.release_source(TAG, head, root)
+    _git(root, "update-ref", "refs/remotes/origin/main", parent)
+    _git(root, "update-ref", "-d", f"refs/remotes/origin/release/{TAG}")
+    with pytest.raises(policy.PolicyError, match="does not point at the tagged commit"):
+        policy.release_source(TAG, head, root)
+    _git(root, "update-ref", f"refs/remotes/origin/release/{TAG}", head)
+    _git(root, "tag", "-d", TAG)
+    _git(root, "tag", TAG)  # a lightweight tag never names a stamp
+    with pytest.raises(policy.PolicyError, match="annotated"):
+        policy.release_source(TAG, head, root)
+
+
+def test_a_stamp_that_changes_code_is_refused(policy, stamp):
+    root, parent, _ = stamp
+    _git(root, "tag", "-d", TAG)
+    _git(root, "switch", "-q", "--detach", parent)
+    (root / "pyproject.toml").write_text(PROJECT.format("1.2.3"))
+    (root / "code.py").write_text("code = 2\n")
+    _git(root, "commit", "-qam", f"chore(release): {TAG}")
+    _git(root, "tag", "-am", TAG, TAG)
+    _git(root, "update-ref", f"refs/remotes/origin/release/{TAG}", "HEAD")
+    with pytest.raises(policy.PolicyError, match="not a release file"):
+        policy.release_source(TAG, _git(root, "rev-parse", "HEAD"), root)
+
+
+class Main:
+    """A fake main of first-parent commits 1..n with their CI runs, as GitHub's API answers."""
+
+    def __init__(self, rules, n, push=(), macos=(), red=()):
+        self.rules, self.shas = rules, [f"{i:040x}" for i in range(1, n + 1)]
+        self.push, self.macos, self.red = set(push), set(macos), set(red)  # red: a macOS lane that failed its retry
+        self.head, self.moved = self.shas[-1], None
+
+    def rows(self, index):
+        sha, rows = self.shas[index - 1], []
+        common = {
+            "head_sha": sha,
+            "head_branch": "main",
+            "path": self.rules.WORKFLOW,
+            "head_repository": {"full_name": REPO},
+            "status": "completed",
+        }
+        if index in self.push:
+            run = {"id": index * 10, "event": "push", "display_title": "CI", "run_attempt": 1, "conclusion": "success"}
+            rows.append(common | run)
+        if index in self.macos | self.red:
+            red = index in self.red
+            run = {"id": index * 10 + 1, "event": "workflow_dispatch", "run_attempt": 2 if red else 1}
+            run |= {"display_title": f"{self.rules.MACOS_TITLE}{sha}", "conclusion": "failure" if red else "success"}
+            rows.append(common | run)
+        return rows
+
+    def read(self, path):
+        if path == "branches/main":
+            head, self.head = self.head, self.moved or self.head
+            return {"commit": {"sha": head}}
+        for index, sha in enumerate(self.shas, 1):
+            if path == f"commits/{sha}":
+                parents = [{"sha": self.shas[index - 2]}] if index > 1 else []
+                return {"sha": sha, "commit": {"tree": {"sha": f"{index + 1000:040x}"}}, "parents": parents}
+            if path.startswith(f"actions/workflows/ci.yml/runs?head_sha={sha}"):
+                rows = self.rows(index)
+                return {"total_count": len(rows), "workflow_runs": rows}
+        if "/attempts/" in path:
+            return {"total_count": 1, "jobs": [{"id": 1, "name": "CI OK", "conclusion": "success"}]}
+        if path.endswith("/pulls"):
+            return []  # no merged pull request is found: no commit has a receipt
+        if path.startswith("contents/"):
+            return {"message": "Not Found"}
+        raise AssertionError(path)
+
+
+@pytest.fixture
+def rules(policy):
+    return policy.script("release_base")
+
+
+def _check(policy, rules, main, index):
+    policy.check_base(rules, main.read, lambda _: b"", main.shas[index - 1])
+
+
+def test_the_base_condition_admits_a_parent_with_its_own_passed_runs_while_main_moves_on(policy, rules):
+    _check(policy, rules, Main(rules, 4, push={2}, macos={2}), 2)  # commits 3 and 4 merged since the cut
+    _check(policy, rules, Main(rules, 2, push={2}, macos={2}), 2)  # the parent is main's head
+
+
+def test_the_base_condition_refuses_an_untested_parent(policy, rules):
+    with pytest.raises(policy.PolicyError, match="is not tested"):
+        _check(policy, rules, Main(rules, 3, push={1}, macos={1}), 2)  # 2 has no run and no receipt
+    with pytest.raises(policy.PolicyError, match="is not tested"):
+        _check(policy, rules, Main(rules, 3, push={3}, macos={3}), 2)  # a pass on a descendant tests another tree
+
+
+def test_the_base_condition_refuses_a_parent_main_is_known_red_at(policy, rules):
+    with pytest.raises(rules.BaseError, match="main is red"):
+        _check(policy, rules, Main(rules, 3, push={2}, red={3}), 2)  # the lane on the first descendant covers it
+    with pytest.raises(rules.BaseError, match="main is red"):
+        _check(policy, rules, Main(rules, 3, push={2}, red={1}), 2)  # red on an ancestor, never passed since
+
+
+def test_a_wait_a_red_main_and_a_tool_error_of_the_base_rule_all_refuse(policy, rules, monkeypatch):
+    monkeypatch.setattr(rules, "candidate_module", lambda: type("Reader", (), {"command": None}))
+    monkeypatch.setattr(policy, "script", lambda _: rules)
+    for error in (rules.Wait("retry due"), rules.BaseError("main is red"), rules.ToolError("cut off"), KeyError("x")):
+
+        def refuse(*_, error=error):
+            raise error
+
+        monkeypatch.setattr(policy, "check_base", refuse)
+        with pytest.raises(policy.PolicyError, match="does not admit ccccccccc"):
+            policy.tested_base(PARENT)
+    monkeypatch.setattr(policy, "check_base", lambda *_: None)
+    policy.tested_base(PARENT)
+
+
+def test_the_base_condition_refuses_a_parent_outside_main_and_a_main_that_moved(policy, rules):
+    main = Main(rules, 3, push={2}, macos={2})
+    with pytest.raises(policy.PolicyError, match="not among main's last"):
+        policy.check_base(rules, main.read, lambda _: b"", "f" * 40)
+    moving = Main(rules, 3, push={2}, macos={2})
+    moving.moved = "e" * 40
+    with pytest.raises(policy.PolicyError, match="main moved"):
+        _check(policy, rules, moving, 2)
+
+
+def test_the_base_condition_fails_closed_when_github_cannot_be_read(policy, monkeypatch):
+    monkeypatch.setenv("PATH", "")  # no gh: the evidence cannot be read
+    with pytest.raises(policy.PolicyError, match="does not admit ccccccccc"):
+        policy.tested_base(PARENT)
+
+
+def test_the_cli_refuses_a_tag_run_whose_checkout_is_not_the_tag(policy, monkeypatch, capsys):
+    for key, value in _tag_env().items():
+        monkeypatch.setenv(key, value)
+    assert policy.main(["publish", "--reviewed", SHA]) == 1  # this checkout is no release tag v1.2.3
+    assert "error: signing policy:" in capsys.readouterr().err
 
 
 def test_attempt_limit_matches_the_candidate_publisher(policy):

@@ -1,5 +1,6 @@
 """Only complete core distributions cross the isolated PyPI publishing boundary."""
 
+import ast
 import hashlib
 import importlib.util
 import io
@@ -208,6 +209,54 @@ def test_unpublished_plugin_or_extra_file_cannot_enter_the_upload(artifacts):
 def test_only_final_exact_version_tags_are_allowed(tag):
     with pytest.raises(release.ReleaseError, match="genuine final release tag"):
         release.version_for(tag)
+
+
+def test_the_checkout_command_takes_the_tag_and_an_optional_root(monkeypatch, capsys, tmp_path):
+    seen = []
+    monkeypatch.setattr(release, "verify_checkout", lambda root, tag: seen.append((root, tag)) or "a" * 40)
+    assert release.main(["checkout", "v1.2.3"]) == 0
+    assert release.main(["checkout", "v1.2.3", str(tmp_path)]) == 0
+    assert seen == [(release.ROOT, "v1.2.3"), (tmp_path.resolve(), "v1.2.3")]
+    assert capsys.readouterr().out == f"commit={'a' * 40}\n" * 2
+    for arguments in ([], ["checkout"], ["checkout", "v1.2.3", "a", "b"], ["promote", "v1.2.3"], ["bind", "v1.2.3"]):
+        assert release.main(arguments) == 2
+    assert "Usage: pypi_release.py checkout TAG [ROOT]" in capsys.readouterr().err
+
+
+def test_the_source_check_loads_on_the_oldest_python_a_runner_may_have():
+    """The workflows run it with the runner's own python3 before any tooling: macOS ships Python 3.9."""
+    for script in ("scripts/pypi_release.py", "src/heinzel/heads/_release_source.py"):
+        source = (ROOT / script).read_text(encoding="utf-8")
+        ast.parse(source, feature_version=(3, 9))
+
+
+def test_the_source_check_loads_without_a_toml_parser(monkeypatch):
+    monkeypatch.setitem(sys.modules, "tomllib", None)  # as on Python before 3.11: the import fails
+    spec = importlib.util.spec_from_file_location("pypi_release_old_python", ROOT / "scripts/pypi_release.py")
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.tomllib is None
+    assert module.project_identity('name = "heinzel"\nversion = "1.2.3"\n') == ("heinzel", "1.2.3")
+
+
+@pytest.mark.parametrize(
+    ("text", "identity"),
+    [
+        ('[project]\nname = "heinzel"\nversion = "1.2.3"\n', ("heinzel", "1.2.3")),
+        ('[project]\nname = "other"\nversion = "1.2.3"\n', None),
+        ('[project]\nversion = "1.2.3"\nname = "heinzel"\n', None),
+        ('[project]\nname = "heinzel"\nversion = "1.2.3"\n[x]\nname = "heinzel"\nversion = "9.9.9"\n', None),
+    ],
+)
+def test_without_a_toml_parser_the_project_identity_is_read_from_its_one_exact_line_pair(monkeypatch, text, identity):
+    monkeypatch.setattr(release, "tomllib", None)
+    if identity:
+        assert release.project_identity(text) == identity
+    else:
+        with pytest.raises(release.ReleaseError, match="name/version disagree"):
+            release.project_identity(text)
 
 
 def workflow():
@@ -525,9 +574,9 @@ def test_producer_build_guards_precede_any_tooling_or_attestation():
         checkout = steps[0]
         assert checkout["with"]["ref"] == "refs/tags/${{ inputs.tag || github.ref_name }}"
         assert checkout["with"]["fetch-depth"] == 0
-        guard = steps[1]["run"]
-        assert 'test "$GITHUB_SHA" = "$tagged"' in guard
-        assert 'git merge-base --is-ancestor "$tagged" origin/main' in guard
+        guard = steps[1]["run"].splitlines()
+        assert guard[0].startswith('test "$(git rev-parse HEAD)" = "$GITHUB_SHA"')
+        assert guard[1].startswith('python3 -I scripts/pypi_release.py checkout "$TAG" > /dev/null')
         assert steps[2]["uses"] == "./.github/actions/setup-uv"
 
 
@@ -544,9 +593,9 @@ def test_desktop_release_assets_share_the_official_core_attestation():
         "fetch-depth": 0,
         "persist-credentials": False,
     }
-    guard = desktop["steps"][1]["run"]
-    assert 'test "$GITHUB_SHA" = "$tagged"' in guard
-    assert 'git merge-base --is-ancestor "$tagged" origin/main' in guard
+    guard = desktop["steps"][1]["run"].splitlines()
+    assert guard[0].startswith('test "$(git rev-parse HEAD)" = "$GITHUB_SHA"')
+    assert guard[1].startswith('python3 -I scripts/pypi_release.py checkout "$TAG" > /dev/null')
     assert desktop["steps"][2]["run"] == "make ci-macos-arm"
     assert desktop["steps"][3]["with"] == {"node-version": "24.19.0", "package-manager-cache": False}
     assert desktop["steps"][4]["with"] == {"version": "12.15.0", "run_install": False}
@@ -597,7 +646,12 @@ def test_developer_id_signer_waits_for_reviewed_source_and_authorized_artifacts(
     assert jobs["promote"]["outputs"]["reviewed"] == "${{ steps.signing-source.outputs.commit }}"
     assert swift["environment"] == "macos-developer-id"
     assert swift["runs-on"] == RELEASE_HOSTED_OR_SELF_HOSTED
-    assert swift["permissions"] == {"contents": "read", "statuses": "write"}  # the release/<stage> ledger (ADR 0172)
+    assert swift["permissions"] == {
+        "contents": "read",
+        "actions": "read",  # read-only: the signing policy's base rule of a tag run (ADR 0114)
+        "pull-requests": "read",
+        "statuses": "write",  # the release/<stage> ledger (ADR 0172)
+    }
     assert swift["steps"][0]["with"] == desktop["steps"][0]["with"]
     assert swift["steps"][1]["run"] == guard
     sign = next(step for step in swift["steps"] if step.get("id") == "sign")

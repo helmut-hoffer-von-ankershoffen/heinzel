@@ -112,7 +112,9 @@ producer check. A release commit is admitted when either of these holds:
 
 - it is an ancestor of `main` (every release before this amendment), or
 - it has exactly one parent `B`, `B` is an ancestor of `main`, the diff from `B` stays inside the release scope as
-  content (only the version values and one added changelog section), and the release ref matches the tag.
+  content (only the version values and one added changelog section), and the release ref matches the tag. In the
+  one script (`scripts/pypi_release.py checkout`), the tag is annotated and `B` descends from a pinned floor, the
+  `main` commit that gave the clients this rule, so old code never gets a new version number.
 
 The base rule (the candidate base rule for a candidate; the stable base rule for stable) is required by the cut and
 again by Publish before a secret is read. The stamp changes no code, so its tree is tested by the base rule plus the
@@ -354,7 +356,11 @@ the final upload (dispatched by the commit job), and default discovery from
 automatic update waits for another installation change (#1230). Publish creates the GitHub release only after all
 Developer ID jobs. `release-tail.yml` uploads to PyPI after the public release, composes only after PyPI serves the
 tag's exact Core wheel, and dispatches TestFlight only after acceptance and only when `HEINZEL_IOS_TESTFLIGHT` is `true`
-(unset; TestFlight has never run). `pypi.yml` accepts only `vX.Y.Z` on an ancestor of `main`. `ci.yml` records a tested
+(unset; TestFlight has never run). Publish, `pypi.yml` and Release iOS hold no source rule of their own: each runs
+`scripts/pypi_release.py checkout`, which accepts `vX.Y.Z` by the release source rule (steps 2 and 3 are built;
+`vX.Y.ZrcN` is step 4). `release_signing_policy.py` admits Publish at a protected `refs/tags/vX.Y.Z` only on the
+tag's push, for a release-branch stamp, with the base rule on its parent; no tag reaches an environment and
+`admit-macos-release` still refuses a tag run until steps 5 and 6. `ci.yml` records a tested
 tree (`release-candidate-source`) only for release branches, not for ordinary pull requests. **Planned, not applied
 (steps 1 to 17 below):** release branches (no merge pause) and the `release/*` and `v*` rulesets, tag `v*` on
 `macos-developer-id` and `app-store-connect` and `vX.Y.ZrcN` in the `pypi` environment's tag pattern need the owner's
