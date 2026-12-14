@@ -26,12 +26,11 @@ from heinzel.spec._contributions import (
     Icon,
     Navigate,
     OpenUrl,
-    RunCommand,
-    RunOperation,
     Size,
     Slot,
 )
 from heinzel.spec._duration import parse_duration
+from heinzel.spec._effects import RunCommand, RunOperation
 from heinzel.spec._look_lets import ActionLet, ContributionLet, NavLet, SignalLet, StatusLet, WidgetLet
 from heinzel.spec._themes import Theme
 

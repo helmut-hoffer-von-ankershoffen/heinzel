@@ -21,7 +21,6 @@ from heinzel.spec._contributions import (
     ORDER_MIN,
     Body,
     ChartWidget,
-    Effect,
     GraphicWidget,
     Icon,
     JsonArgument,
@@ -30,7 +29,6 @@ from heinzel.spec._contributions import (
     Navigate,
     PaneLine,
     ProgressWidget,
-    RunOperation,
     Size,
     StatusMeter,
     Text,
@@ -40,6 +38,7 @@ from heinzel.spec._contributions import (
     _published_data,
     _zone,
 )
+from heinzel.spec._effects import Effect, RunOperation
 from heinzel.spec._lets import NAME_PATTERN
 
 MAX_ICON_NAME = 64

@@ -94,7 +94,6 @@ from heinzel.spec._contributions import (
     ChartRange,
     ChartStrip,
     ChartWidget,
-    Effect,
     GraphicRow,
     GraphicWidget,
     Icon,
@@ -103,11 +102,8 @@ from heinzel.spec._contributions import (
     MetricWidget,
     Navigate,
     OpenUrl,
-    OperationCall,
     PaneLine,
     ProgressWidget,
-    RunCommand,
-    RunOperation,
     Scalar,
     ShareBar,
     ShareSegment,
@@ -127,6 +123,7 @@ from heinzel.spec._contributions import (
     _plain_words,
     link_problem,
 )
+from heinzel.spec._effects import Effect, OperationCall, RunCommand, RunOperation
 from heinzel.spec._look_lets import ActionLet, ContributionLet, NavLet, StatusLet, WidgetLet, refresh_problem
 from heinzel.spec._published import PatchPoints, keep_patch_points
 
