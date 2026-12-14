@@ -1,11 +1,13 @@
 """The release verifier binds actual Git tags, main ancestry and published release identity."""
 
 import importlib.util
+import shlex
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
 from heinzel.testing import scaled
 
@@ -99,9 +101,10 @@ PROJECT = '[project]\nname = "heinzel"\nversion = "{}"\n'
 
 
 @pytest.fixture
-def stamped(candidate):
+def stamped(candidate, monkeypatch):
     """A release-branch stamp (ADR 0114): `release/v1.2.4` holds one commit on main that only sets the version."""
     root, git, published = candidate
+    monkeypatch.setattr(release, "FLOOR", git("rev-parse", "HEAD"))  # this main's commit that knows the rule
     (root / "pyproject.toml").write_text(PROJECT.format("1.2.3"))
     (root / "src.py").write_text("code = 1\n")
     git("add", ".")
@@ -136,7 +139,76 @@ def test_a_stamp_on_its_release_branch_passes_the_release_source_rule(stamped):
 
 def test_a_tag_on_main_never_needs_a_release_branch(candidate):
     root, git, _ = candidate
-    release.verify_source_rule(root, "v1.2.3", git("rev-parse", "HEAD"))
+    assert release.verify_source_rule(root, "v1.2.3", git("rev-parse", "HEAD")) == ""  # no base beside main itself
+
+
+def test_the_release_source_rule_names_the_stamps_parent_as_the_base(stamped):
+    root, git, _ = stamped
+    assert release.verify_source_rule(root, "v1.2.4", git("rev-parse", "HEAD")) == git("rev-parse", "origin/main")
+
+
+def test_a_stamp_on_a_base_older_than_the_floor_is_refused(stamped, monkeypatch):
+    """Old code never gets a new version number: the base descends from the commit that taught clients the rule."""
+    root, git, published = stamped
+    git("switch", "--detach", "origin/main")
+    git("commit", "--allow-empty", "-m", "feat: the floor (#12)")
+    monkeypatch.setattr(release, "FLOOR", git("rev-parse", "HEAD"))
+    git("update-ref", "refs/remotes/origin/main", "HEAD")  # the stamp's base is on main, one commit before the floor
+    git("switch", "--detach", "v1.2.4")
+    with pytest.raises(release.ReleaseError, match="the stamp's base is older than"):
+        release.verify_source(root, "v1.2.4", published)
+    monkeypatch.setattr(release, "FLOOR", "f" * 40)  # a floor this checkout does not hold refuses too
+    with pytest.raises(release.ReleaseError, match="the stamp's base is older than"):
+        release.verify_source(root, "v1.2.4", published)
+
+
+def test_the_floor_is_one_exact_commit():
+    assert release.COMMIT.fullmatch(release.FLOOR)
+
+
+def test_a_longer_ref_name_never_stands_in_for_the_tag(candidate):
+    root, git, published = candidate
+    head = git("rev-parse", "HEAD")
+    git("tag", "-d", "v1.2.3")
+    git("update-ref", "refs/tags/refs/tags/v1.2.3", head)
+    with pytest.raises(release.ReleaseError, match="not the exact peeled"):
+        release.verify_source(root, "v1.2.3", published)
+
+
+def test_a_lightweight_tag_never_names_a_stamp(stamped):
+    root, git, published = stamped
+    git("tag", "-d", "v1.2.4")
+    git("tag", "v1.2.4")
+    with pytest.raises(release.ReleaseError, match="only an annotated tag names a stamp"):
+        release.verify_source(root, "v1.2.4", published)
+
+
+def test_the_checkout_command_judges_another_checkout_with_this_scripts_rule(stamped, capsys, monkeypatch):
+    """Release iOS runs main's script on the release checkout: the rule is never taken from the judged tree."""
+    root, git, _ = stamped
+    monkeypatch.chdir(root.parent)  # the release checkout lies in the job's working directory
+    assert not (root / "src").exists()
+    assert release.main(["checkout", "v1.2.4", str(root)]) == 0
+    assert capsys.readouterr().out == f"commit={git('rev-parse', 'HEAD')}\n"
+    with pytest.raises(release.ReleaseError, match="not the exact peeled"):
+        release.main(["checkout", "v1.2.3", str(root)])
+
+
+def test_release_ios_refuses_a_stamp_and_takes_a_release_commit_on_main(stamped, capsys, monkeypatch):
+    """The Release iOS source step, as its workflow runs it: no base rule there, so no release-branch stamp."""
+    steps = yaml.safe_load((ROOT / ".github/workflows/release-ios.yml").read_text())["jobs"]["testflight"]["steps"]
+    command = next(step["run"] for step in steps if step.get("id") == "source").splitlines()[0]
+    arguments = shlex.split(command.split(" > ")[0].replace("$VERSION", "1.2.4"))
+    root, git, _ = stamped
+    monkeypatch.chdir(root.parent)
+    assert arguments[:4] == ["python3", "-I", "scripts/pypi_release.py", "checkout"]
+    arguments = [str(root) if argument == "release" else argument for argument in arguments[3:]]
+    with pytest.raises(release.ReleaseError, match="a release-branch stamp is refused"):
+        release.main(arguments)
+    assert capsys.readouterr().out == ""  # no commit reaches the signing policy
+    git("update-ref", "refs/remotes/origin/main", "HEAD")  # the same commit once it is on main
+    assert release.main(arguments) == 0
+    assert capsys.readouterr().out == f"commit={git('rev-parse', 'HEAD')}\n"
 
 
 @pytest.mark.parametrize(

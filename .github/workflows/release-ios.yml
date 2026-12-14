@@ -46,14 +46,13 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - id: source
-        name: Bind the release tag's commit to main before tooling
+        name: Bind the release tag's commit by the release source rule before tooling
+        # main's own script judges the release checkout: the one release source check (ADR 0114), then an annotated tag.
+        # --on-main: this job runs no base rule, so it takes no release-branch stamp, only a release commit on main.
         run: |
-          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          python3 -I scripts/pypi_release.py checkout "v$VERSION" release --on-main > "$RUNNER_TEMP/release-source"
           test "$(git -C release cat-file -t "refs/tags/v$VERSION")" = tag
-          commit="$(git -C release rev-parse --verify "refs/tags/v$VERSION^{commit}")"
-          test "$(git -C release rev-parse HEAD)" = "$commit"
-          git -C release merge-base --is-ancestor "$commit" origin/main
-          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          cat "$RUNNER_TEMP/release-source" >> "$GITHUB_OUTPUT"
       - name: Admit the App Store Connect environment by policy
         env:
           REVIEWED: ${{ steps.source.outputs.commit }}

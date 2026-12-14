@@ -2,7 +2,16 @@
 # requires-python = ">=3.15"
 # dependencies = []
 # ///
-"""Verify a genuine core release and its complete distributions before an isolated PyPI upload."""
+"""Verify a genuine core release and its complete distributions before an isolated PyPI upload.
+
+`checkout TAG [ROOT]` is the one release source check of every workflow that builds, signs or publishes a Core
+release (ADR 0114): the tag's shape, the checkout at the exact tag, the release source rule, the release title and
+the project version. `--on-main` admits only a commit on `main`: Release iOS, which runs on `main` without the base
+rule, takes no release-branch stamp. The workflows run it with the runner's own `python3` before any other tooling,
+so this command must load on Python 3.9 (no `match`, no `tomllib` at import time).
+"""
+
+from __future__ import annotations
 
 import hashlib
 import importlib.util
@@ -14,13 +23,20 @@ import stat
 import subprocess
 import sys
 import tarfile
-import tomllib
 import zipfile
 from configparser import ConfigParser
 from configparser import Error as ConfigError
 from email.parser import BytesParser
 from pathlib import Path
-from types import ModuleType
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from types import ModuleType
+
+try:
+    import tomllib
+except ImportError:  # a runner's Python before 3.11: `checkout` reads the version by its exact line pair
+    tomllib = None  # type: ignore[assignment]
 
 ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = "helmut-hoffer-von-ankershoffen/heinzel"
@@ -30,6 +46,13 @@ MAX_MANIFEST_BYTES = 64 * 1024
 COMMIT = re.compile(r"[0-9a-f]{40}")
 RELEASE_RULE = ROOT / "src/heinzel/heads/_release_source.py"
 """The release source rule of the installed clients (ADR 0114); standard library only, so it loads by path here."""
+PROJECT_LINES = re.compile(r'^name = "heinzel"\nversion = "([^"\n]*)"$', re.MULTILINE)
+"""The project name and version as the release stamp writes them (`PROJECT_VERSION` of the release source rule)."""
+FLOOR = "e2126fe51404c6862856308af6663a5c452c48d0"
+"""The oldest base of a release-branch stamp: the `main` commit that taught the clients the release source rule.
+
+Without a floor a stamp on any old `main` commit would give old code a new version number (review F3 of that change).
+"""
 DIFF_RECORD = re.compile(r":(100644|100755) \1 ([0-9a-f]{40}) ([0-9a-f]{40}) ([A-Z])[0-9]*")
 NOTIFIER = "heinzel/modules/system/notify/macos/HeinzelNotifier.app/Contents/MacOS/notifier"
 REQUIRED = (
@@ -103,11 +126,13 @@ def _exact_ref(root: Path, ref: str) -> str:
         return ""
 
 
-def verify_source_rule(root: Path, tag: str, commit: str) -> None:
+def verify_source_rule(root: Path, tag: str, commit: str) -> str:
     """The release source rule (ADR 0114): the tagged commit is on origin/main, or one release-branch stamp.
 
-    A stamp has exactly one parent, that parent is on origin/main, `origin/release/TAG` points at the stamp, and the
-    stamp modifies only the release files with exactly the bytes the release stamp writes from the parent's.
+    A stamp has exactly one parent, that parent is on origin/main at or after FLOOR, `origin/release/TAG` points at
+    the stamp, the tag is annotated, and the stamp modifies only the release files with exactly the bytes the release
+    stamp writes from the parent's. Returns the stamp's parent (the base the base rule judges), or "" for a commit on
+    origin/main.
 
     Raises:
         ReleaseError: Neither case holds.
@@ -121,7 +146,10 @@ def verify_source_rule(root: Path, tag: str, commit: str) -> None:
     except ReleaseError:
         pass
     else:
-        return
+        return ""
+    if _git(root, "cat-file", "-t", _exact_ref(root, f"refs/tags/{tag}") or "-") != "tag":
+        msg = "The tag fails the release source rule: off origin/main, only an annotated tag names a stamp."
+        raise ReleaseError(msg)
     rule = _release_rule()
     try:
         branch = _exact_ref(root, f"refs/remotes/origin/release/{tag}")
@@ -130,6 +158,11 @@ def verify_source_rule(root: Path, tag: str, commit: str) -> None:
             {"parents": [{"sha": sha} for sha in _git(root, "rev-list", "--parents", "-n", "1", commit).split()[1:]]}
         )
         _git(root, "merge-base", "--is-ancestor", parent, main)
+        try:
+            _git(root, "merge-base", "--is-ancestor", FLOOR, parent)
+        except ReleaseError as error:
+            msg = f"The tag fails the release source rule: the stamp's base is older than {FLOOR[:9]}."
+            raise ReleaseError(msg) from error
         records = _git(
             root,
             "diff-tree",
@@ -159,6 +192,23 @@ def verify_source_rule(root: Path, tag: str, commit: str) -> None:
     except rule.ReleaseSourceError as error:
         msg = f"The tag fails the release source rule (origin/main ancestry, or a release-branch stamp): {error}"
         raise ReleaseError(msg) from error
+    return str(parent)
+
+
+def project_identity(text: str) -> tuple[object, object]:
+    """The project name and version of a `pyproject.toml`; without a TOML parser, only from their one exact line pair.
+
+    Raises:
+        ReleaseError: Python has no TOML parser and the file does not hold exactly one such pair.
+    """
+    if tomllib is not None:
+        project = tomllib.loads(text).get("project", {})
+        return project.get("name"), project.get("version")
+    found = PROJECT_LINES.findall(text)
+    if len(found) != 1:
+        msg = "The tag and core project name/version disagree."
+        raise ReleaseError(msg)
+    return "heinzel", found[0]
 
 
 def verify_checkout(root: Path, tag: str) -> str:
@@ -168,7 +218,8 @@ def verify_checkout(root: Path, tag: str) -> str:
         ReleaseError: If any source identity disagrees.
     """
     version = version_for(tag)
-    commit = _git(root, "rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}")
+    named = _exact_ref(root, f"refs/tags/{tag}")  # the exact ref: no branch or longer ref name stands in for the tag
+    commit = _git(root, "rev-parse", "--verify", f"{named}^{{commit}}") if COMMIT.fullmatch(named) else ""
     if not COMMIT.fullmatch(commit) or _git(root, "rev-parse", "HEAD") != commit:
         msg = "HEAD is not the exact peeled version tag; check out refs/tags/vX.Y.Z."
         raise ReleaseError(msg)
@@ -177,8 +228,7 @@ def verify_checkout(root: Path, tag: str) -> str:
     if not re.fullmatch(rf"chore\(release\): {re.escape(tag)}(?: \(#[0-9]+\))?", title):
         msg = "The tag is not a reviewed release commit."
         raise ReleaseError(msg)
-    project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-    if project.get("name") != "heinzel" or project.get("version") != version:
+    if project_identity((root / "pyproject.toml").read_text(encoding="utf-8")) != ("heinzel", version):
         msg = "The tag and core project name/version disagree."
         raise ReleaseError(msg)
     return commit
@@ -281,11 +331,9 @@ def _sdist(path: Path, version: str) -> None:
                 raise ReleaseError(msg)
             if name.endswith("/PKG-INFO"):
                 _metadata(data, version)
-            elif name.endswith("/pyproject.toml"):
-                project = tomllib.loads(data.decode())["project"]
-                if project.get("name") != "heinzel" or project.get("version") != version:
-                    msg = "The source distribution project identity disagrees with the release."
-                    raise ReleaseError(msg)
+            elif name.endswith("/pyproject.toml") and project_identity(data.decode()) != ("heinzel", version):
+                msg = "The source distribution project identity disagrees with the release."
+                raise ReleaseError(msg)
 
 
 def verify_artifacts(directory: Path, tag: str, commit: str) -> dict[str, object]:
@@ -577,36 +625,82 @@ def promote(directory: Path, tag: str, root: Path = ROOT) -> None:
         raise ReleaseError(msg)
 
 
+def exact_tag(argument: str) -> str:
+    """The release tag an argument names, written again from its three numbers.
+
+    Raises:
+        ReleaseError: The argument is not a final version tag.
+    """
+    major, minor, patch = (int(part) for part in version_for(argument).split("."))
+    return f"v{major}.{minor}.{patch}"
+
+
+def inside(argument: str) -> Path:
+    """The real path an argument names, which must lie in the working directory (the workflows pass such paths).
+
+    Raises:
+        ReleaseError: The path leaves the working directory.
+    """
+    base = os.path.realpath(os.getcwd())  # noqa: PTH109 - one string form for the prefix check
+    real = os.path.realpath(argument)
+    if real != base and not real.startswith(base + os.sep):
+        msg = "Paths must lie in the working directory."
+        raise ReleaseError(msg)
+    return Path(real)
+
+
+def _checkout(rest: list[str], *, on_main: bool) -> None:
+    tag = exact_tag(rest[0])
+    root = inside(rest[1]) if len(rest) > 1 else ROOT
+    commit = verify_checkout(root, tag)
+    if on_main and verify_source_rule(root, tag, commit):
+        msg = "This job takes only a release commit on origin/main; a release-branch stamp is refused."
+        raise ReleaseError(msg)
+    print(f"commit={commit}")
+
+
+def _source(rest: list[str]) -> None:
+    release = json.loads(inside(rest[1]).read_text(encoding="utf-8"))
+    if not isinstance(release, dict):
+        msg = "Expected GitHub release metadata."
+        raise ReleaseError(msg)
+    print(f"commit={verify_source(ROOT, exact_tag(rest[0]), release)}")
+
+
+def _manifest(command: str, rest: list[str]) -> None:
+    build = producer_manifest if command == "producer" else verify_artifacts
+    result = build(inside(rest[2]), exact_tag(rest[0]), rest[1])
+    inside(rest[3]).write_text(json.dumps(result, sort_keys=True) + "\n", encoding="utf-8")
+
+
+ARGUMENTS = {"checkout": (1, 2), "source": (2,), "promote": (2,), "producer": (4,), "artifacts": (4,)}
+"""Each command and how many arguments it takes."""
+
+
 def main(arguments: list[str]) -> int:
     """Verify source or artifacts; output is a job result or the artifact manifest.
 
     Raises:
         ReleaseError: If the release does not meet the publishing boundary.
     """
-    match arguments:
-        case ["checkout", tag]:
-            print(f"commit={verify_checkout(ROOT, tag)}")
-        case ["promote", tag, directory]:
-            promote(Path(directory), tag)
-        case ["producer", tag, commit, directory, manifest]:
-            result = producer_manifest(Path(directory), tag, commit)
-            Path(manifest).write_text(json.dumps(result, sort_keys=True) + "\n", encoding="utf-8")
-        case ["source", tag, release_file]:
-            release = json.loads(Path(release_file).read_text(encoding="utf-8"))
-            if not isinstance(release, dict):
-                msg = "Expected GitHub release metadata."
-                raise ReleaseError(msg)
-            print(f"commit={verify_source(ROOT, tag, release)}")
-        case ["artifacts", tag, commit, directory, manifest]:
-            result = verify_artifacts(Path(directory), tag, commit)
-            Path(manifest).write_text(json.dumps(result, sort_keys=True) + "\n", encoding="utf-8")
-        case _:
-            print(
-                "Usage: pypi_release.py checkout TAG | source TAG RELEASE.json | promote TAG DIRECTORY | "
-                "{artifacts,producer} TAG COMMIT DIST MANIFEST.json",
-                file=sys.stderr,
-            )
-            return 2
+    command, rest = (arguments[0], arguments[1:]) if arguments else ("", [])
+    on_main = command == "checkout" and rest[-1:] == ["--on-main"]
+    rest = rest[:-1] if on_main else rest
+    if len(rest) not in ARGUMENTS.get(command, ()):
+        print(
+            "Usage: pypi_release.py checkout TAG [ROOT] [--on-main] | source TAG RELEASE.json | "
+            "promote TAG DIRECTORY | {artifacts,producer} TAG COMMIT DIST MANIFEST.json",
+            file=sys.stderr,
+        )
+        return 2
+    if command == "checkout":
+        _checkout(rest, on_main=on_main)
+    elif command == "promote":
+        promote(inside(rest[1]), exact_tag(rest[0]))
+    elif command == "source":
+        _source(rest)
+    else:
+        _manifest(command, rest)
     return 0
 
 

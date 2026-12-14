@@ -147,3 +147,88 @@ def test_plugins_hear_of_an_accepted_release_without_risking_it():
     assert step["continue-on-error"] is True
     assert "steps.verdict.outcome == 'success'" in step["if"]
     assert "secrets.RELEASE_TOKEN" in step["env"]["RELEASE_TOKEN"]
+
+
+# ------------------------------------------------------------------ one release source rule (ADR 0114 step 2)
+
+SOURCE_CHECK = "python3 -I scripts/pypi_release.py checkout "
+RUN_COMMIT = 'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"'
+# Every job that checks out a release tag to build, sign or publish it.
+RELEASE_JOBS = [
+    ("publish.yml", "promote"),
+    ("publish.yml", "notifier"),
+    ("publish.yml", "desktop"),
+    ("publish.yml", "swift-developer-id"),
+    ("publish.yml", "swift-notary-resume"),
+    ("publish.yml", "electron-developer-id"),
+    ("publish.yml", "electron-notary-resume"),
+    ("publish.yml", "publish"),
+    ("pypi.yml", "verify"),
+    ("release-ios.yml", "testflight"),
+]
+
+
+def _tag_checkouts():
+    for workflow, name, job in _jobs():
+        if any("refs/tags/" in str(step.get("with", {}).get("ref", "")) for step in job.get("steps", [])):
+            yield workflow, name
+
+
+def test_the_release_jobs_are_exactly_the_jobs_that_check_out_a_release_tag():
+    assert sorted(_tag_checkouts()) == sorted(RELEASE_JOBS)
+
+
+@pytest.mark.parametrize(("workflow", "job"), RELEASE_JOBS)
+def test_every_release_job_runs_the_one_source_check_before_any_other_tooling(workflow, job):
+    steps = yaml.safe_load((WORKFLOWS / workflow).read_text(encoding="utf-8"))["jobs"][job]["steps"]
+    first = next(index for index, step in enumerate(steps) if "run" in step or str(step.get("uses")).startswith("./"))
+    assert all(str(step["uses"]).startswith("actions/checkout@") for step in steps[:first])
+    lines = [line.strip() for line in steps[first]["run"].splitlines()]
+    if workflow == "release-ios.yml":  # main's own script judges the release checkout beside it
+        # --on-main: the job has no base rule, so a release-branch stamp never reaches TestFlight from it
+        assert lines[0] == SOURCE_CHECK + '"v$VERSION" release --on-main > "$RUNNER_TEMP/release-source"'
+        assert [step.get("with", {}).get("path") for step in steps[:first]] == [None, "release"]
+        assert "ref" not in steps[0].get("with", {})
+    else:  # the script is the checkout's: first it must be this run's own commit
+        assert lines[0].startswith(RUN_COMMIT)
+        assert lines[1].startswith(SOURCE_CHECK + '"$TAG" > /dev/null')
+        assert len(lines) == 2
+    # the core repository always runs it; a plugin repository that shares the workflow has no Core release to bind
+    assert steps[first].get("if") in {None, "github.repository == 'helmut-hoffer-von-ankershoffen/heinzel'"}
+    assert "continue-on-error" not in steps[first]
+
+
+@pytest.mark.parametrize("workflow", sorted({workflow for workflow, _ in RELEASE_JOBS}))
+def test_no_release_workflow_holds_a_source_rule_of_its_own(workflow):
+    """No ancestry test and no version pattern in YAML: scripts/pypi_release.py is the one place."""
+    text = (WORKFLOWS / workflow).read_text(encoding="utf-8")
+    assert "merge-base" not in text
+    assert "is-ancestor" not in text
+    assert "[1-9][0-9]*" not in text
+    assert "=~" not in text
+
+
+def test_every_job_in_a_publishing_environment_is_behind_the_source_check():
+    """The signing jobs run it themselves; the PyPI upload job has no checkout and needs the job that ran it."""
+    release = set(RELEASE_JOBS)
+    for workflow, name, job in _jobs():
+        if _environment(job) in {*ALLOWED, "pypi"}:
+            needs = job.get("needs", [])
+            needs = [needs] if isinstance(needs, str) else needs
+            assert (workflow, name) in release or any((workflow, need) in release for need in needs), (workflow, name)
+
+
+@pytest.mark.parametrize("job", sorted(name for workflow, name in ALLOWED["macos-developer-id"]))
+def test_the_signing_policy_step_can_read_the_base_rule_and_nothing_else(job):
+    spec = yaml.safe_load((WORKFLOWS / "publish.yml").read_text(encoding="utf-8"))["jobs"][job]
+    step = next(step for step in spec["steps"] if "release_signing_policy.py publish" in str(step.get("run", "")))
+    assert step["env"] == {"GH_TOKEN": "${{ github.token }}", "REVIEWED": "${{ needs.promote.outputs.reviewed }}"}
+    assert spec["permissions"] == {
+        "contents": "read",
+        "actions": "read",
+        "pull-requests": "read",
+        "statuses": "write",
+    }
+    assert spec["needs"]
+    assert "promote" in spec["needs"]
+    assert "needs.promote.outputs.reviewed == github.sha" in spec["if"]

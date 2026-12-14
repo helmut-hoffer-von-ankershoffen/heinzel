@@ -21,7 +21,6 @@ import shutil
 import subprocess
 import sys
 import time
-import tomllib
 import zipfile
 from dataclasses import dataclass
 from datetime import datetime
@@ -82,7 +81,7 @@ def require(condition: object, message: str) -> None:
         raise CandidateError(message)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class ExpectedCandidate:
     """The coordinator's exact run, open PR and reviewed source head to verify."""
 
@@ -246,6 +245,8 @@ def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 def record(root: Path) -> dict[str, Any]:
     """Record the checked-out tree and independently queried PR head tree before the full candidate is consumed."""
+    import tomllib  # noqa: PLC0415 - only here: the signing policy loads this module with a runner's older python3
+
     event, repository, ref, payload = context()
     version = release_version(event, repository, ref, payload)
     require(version, "not an owner-repository canonical release candidate")
@@ -478,7 +479,8 @@ def attempt_inventory(earlier: dict[str, dict[str, Any]], names: set[str]) -> di
 def moment(value: object) -> datetime:
     """Parse one GitHub timestamp, refusing a missing one."""
     require(isinstance(value, str), "candidate timestamp missing")
-    return datetime.fromisoformat(str(value))
+    text = str(value)  # Python before 3.11 reads no "Z": GitHub's UTC suffix as the offset it means
+    return datetime.fromisoformat(text[:-1] + "+00:00" if text.endswith("Z") else text)
 
 
 def same_execution(earlier: dict[str, Any], later: dict[str, Any]) -> bool:
