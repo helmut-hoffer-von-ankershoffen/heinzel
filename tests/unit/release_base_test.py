@@ -317,6 +317,18 @@ def test_has_receipt_accepts_the_merged_pull_requests_own_green_first_attempt():
         Api(tested={"sha": MERGE, "commit": {"tree": {"sha": "f" * 40}}, "parents": [{"sha": BASE}, {"sha": HEAD}]}),
         Api(tested={"sha": MERGE, "commit": {"tree": {"sha": TREE}}, "parents": [{"sha": "f" * 40}, {"sha": HEAD}]}),
         Api(tested=[]),
+        # R6: the receipt's recorded parent is not the tested merge's first parent, or the merge is not [base, head]
+        Api(archive=zipped(receipt(base="f" * 40))),
+        Api(tested={"sha": MERGE, "commit": {"tree": {"sha": TREE}}, "parents": [{"sha": HEAD}, {"sha": BASE}]}),
+        Api(tested={"sha": MERGE, "commit": {"tree": {"sha": TREE}}, "parents": [{"sha": BASE}]}),  # merge queue
+        Api(tested={"sha": MERGE, "commit": {"tree": {"sha": TREE}}, "parents": []}),
+        Api(
+            tested={
+                "sha": MERGE,
+                "commit": {"tree": {"sha": TREE}},
+                "parents": [{"sha": BASE}, {"sha": HEAD}, {"sha": "f" * 40}],
+            }
+        ),
         Api(files={**FILES, base.RECORDER: b"changed"}),  # the merged recorder is not main's
     ],
 )
@@ -327,6 +339,8 @@ def test_has_receipt_fails_closed(api):
 def test_has_receipt_needs_the_merged_tree_and_a_main_base():
     assert not found(Api(), tree="f" * 40)  # main moved between the run and the merge
     assert not found(Api(), walked=frozenset({"f" * 40}))  # the tested base is no main commit before this one
+    # a recorded parent that is a walked main commit but not the tested merge's first parent is still refused
+    assert not found(Api(archive=zipped(receipt(base="f" * 40))), walked=frozenset({BASE, "f" * 40}))
 
 
 @pytest.mark.parametrize("error", [NotImplementedError, RuntimeError, __import__("zlib").error, EOFError])
@@ -346,12 +360,12 @@ def test_a_cut_off_listing_is_a_tool_error():
         base.listing(None, "artifacts")
 
 
-def event_file(tmp_path, *, repo=base.REPOSITORY, base_ref="main"):
-    event = tmp_path / "event.json"
+def event_file(tmp_path, *, repo=base.REPOSITORY, base_ref="main", base_sha=BASE, head=HEAD):
+    event = tmp_path / f"event-{len(list(tmp_path.glob('event-*.json')))}.json"  # each call its own payload
     pull = {
         "number": 7,
-        "head": {"sha": HEAD, "repo": {"full_name": repo}},
-        "base": {"sha": BASE, "ref": base_ref},
+        "head": {"sha": head, "repo": {"full_name": repo}},
+        "base": {"sha": base_sha, "ref": base_ref},
     }
     event.write_text(json.dumps({"pull_request": pull}))
     return event
@@ -361,17 +375,24 @@ def test_record_binds_the_checkout_tree_of_a_same_repository_pull_request_into_m
     for path in (base.WORKFLOW, base.RECORDER):
         (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / path).write_text(path)
-    answers = {("rev-parse", "HEAD"): MERGE, ("rev-parse", "HEAD^{tree}"): TREE}
+    stale = "f" * 40  # the payload's base.sha: main moved since the branch was cut
+    answers = {
+        ("rev-parse", "HEAD"): MERGE,
+        ("rev-parse", "HEAD^{tree}"): TREE,
+        ("rev-list", "--parents", "-n", "1", MERGE): f"{MERGE} {BASE} {HEAD}",
+        ("cat-file", "-t", BASE): "commit",
+        ("cat-file", "-t", HEAD): "commit",
+    }
     monkeypatch.setattr(base, "git", lambda *args: answers[args])
     env = {
         "GITHUB_EVENT_NAME": "pull_request",
         "GITHUB_REPOSITORY": base.REPOSITORY,
-        "GITHUB_EVENT_PATH": str(event_file(tmp_path)),
+        "GITHUB_EVENT_PATH": str(event_file(tmp_path, base_sha=stale)),
         "GITHUB_SHA": MERGE,
         "GITHUB_RUN_ID": "11",
         "GITHUB_RUN_ATTEMPT": "1",
     }
-    proof = base.record(tmp_path, env)
+    proof = base.record(tmp_path, env)  # the base is the tested merge's first parent, not the stale payload base
     assert (proof["tree"], proof["commit"], proof["head"], proof["base"], proof["pr"]) == (TREE, MERGE, HEAD, BASE, 7)
     assert proof["sources"] == base.sources(tmp_path)
     base.check_receipt(proof, RUN, PULL, TREE)
@@ -385,6 +406,121 @@ def test_record_binds_the_checkout_tree_of_a_same_repository_pull_request_into_m
         base.record(tmp_path, env | {"GITHUB_EVENT_PATH": str(event_file(tmp_path, repo="fork/heinzel"))})
     with pytest.raises(base.BaseError, match="into main"):
         base.record(tmp_path, env | {"GITHUB_EVENT_PATH": str(event_file(tmp_path, base_ref="stack"))})
+
+
+def run_git(repo, *args):
+    identity = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
+    return subprocess.run(
+        ["git", "-C", str(repo), *identity, *args], check=True, capture_output=True, text=True, timeout=scaled(30)
+    ).stdout.strip()
+
+
+def commit_file(repo, name, text):
+    (repo / name).write_text(text)
+    run_git(repo, "add", name)
+    run_git(repo, "commit", "-qm", name)
+    return run_git(repo, "rev-parse", "HEAD")
+
+
+@pytest.fixture
+def checkout(tmp_path):
+    """A pull request run's checkout: main moved after the branch was cut, HEAD is the test merge onto main's head."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    run_git(repo, "init", "-q", "-b", "main")
+    for path in (base.WORKFLOW, base.RECORDER):
+        (repo / path).parent.mkdir(parents=True, exist_ok=True)
+        (repo / path).write_text(path)
+    run_git(repo, "add", ".")
+    run_git(repo, "commit", "-qm", "root")
+    cut = run_git(repo, "rev-parse", "HEAD")
+    run_git(repo, "checkout", "-qb", "feat/x")
+    head = commit_file(repo, "feature", "x")
+    run_git(repo, "checkout", "-q", "main")
+    moved = commit_file(repo, "other", "y")
+    run_git(repo, "merge", "-q", "--no-ff", "-m", "test merge", "feat/x")
+    merge = run_git(repo, "rev-parse", "HEAD")
+    env = {
+        "GITHUB_EVENT_NAME": "pull_request",
+        "GITHUB_REPOSITORY": base.REPOSITORY,
+        "GITHUB_EVENT_PATH": str(event_file(tmp_path, base_sha=cut, head=head)),
+        "GITHUB_SHA": merge,
+        "GITHUB_RUN_ID": "11",
+        "GITHUB_RUN_ATTEMPT": "1",
+    }
+    return repo, env, {"cut": cut, "head": head, "moved": moved, "merge": merge}
+
+
+def test_record_names_the_tested_merges_first_parent_not_the_stale_payload_base(checkout, monkeypatch):
+    repo, env, sha = checkout
+    monkeypatch.chdir(repo)
+    proof = base.record(repo, env)
+    assert proof["base"] == sha["moved"] != sha["cut"]  # HEAD^1 of the test merge, the main it was tested on
+    assert (proof["commit"], proof["head"]) == (sha["merge"], sha["head"])
+    assert proof["tree"] == run_git(repo, "rev-parse", "HEAD^{tree}")
+    # the reader's binding holds for exactly this receipt: GitHub shows the merge as [receipt.base, head]
+    assert [proof["base"], proof["head"]] == run_git(repo, "rev-list", "--parents", "-n", "1", "HEAD").split()[1:]
+
+
+def test_record_fails_closed_on_a_merge_queue_commit(checkout, monkeypatch, tmp_path):
+    repo, env, sha = checkout
+    monkeypatch.chdir(repo)
+    with pytest.raises(base.BaseError, match="pull requests only"):
+        base.record(repo, env | {"GITHUB_EVENT_NAME": "merge_group"})
+    run_git(repo, "reset", "-q", "--hard", sha["moved"])  # a queue's squash: one parent, the head's tree
+    run_git(repo, "merge", "-q", "--squash", "feat/x")
+    run_git(repo, "commit", "-qm", "queue")
+    squash = run_git(repo, "rev-parse", "HEAD")
+    with pytest.raises(base.BaseError, match="two parents"):
+        base.record(repo, env | {"GITHUB_SHA": squash})
+
+
+def test_record_fails_closed_when_the_second_parent_is_not_the_pull_requests_head(checkout, monkeypatch, tmp_path):
+    repo, env, sha = checkout
+    monkeypatch.chdir(repo)
+    other = event_file(tmp_path, base_sha=sha["cut"], head=sha["moved"])
+    with pytest.raises(base.BaseError, match="second parent"):
+        base.record(repo, env | {"GITHUB_EVENT_PATH": str(other)})
+    reversed_merge = run_git(repo, "commit-tree", "HEAD^{tree}", "-p", sha["head"], "-p", sha["moved"], "-m", "r")
+    run_git(repo, "reset", "-q", "--hard", reversed_merge)
+    with pytest.raises(base.BaseError, match="second parent"):
+        base.record(repo, env | {"GITHUB_SHA": reversed_merge})
+
+
+def test_record_fails_closed_on_a_pull_request_into_another_branch(checkout, monkeypatch, tmp_path):
+    repo, env, sha = checkout
+    monkeypatch.chdir(repo)
+    stacked = event_file(tmp_path, base_ref="stack", base_sha=sha["cut"], head=sha["head"])
+    with pytest.raises(base.BaseError, match="into main"):
+        base.record(repo, env | {"GITHUB_EVENT_PATH": str(stacked)})
+
+
+def test_record_fails_closed_on_a_missing_parent(checkout, monkeypatch, tmp_path):
+    repo, env, sha = checkout
+    shallow = tmp_path / "shallow"
+    subprocess.run(
+        ["git", "clone", "-q", "--depth", "1", f"file://{repo}", str(shallow)],
+        check=True,
+        capture_output=True,
+        timeout=scaled(30),
+    )
+    monkeypatch.chdir(shallow)
+    with pytest.raises(base.BaseError, match="two parents"):  # a shallow checkout shows the merge without parents
+        base.record(shallow, env)
+    monkeypatch.chdir(repo)
+    answers = {
+        ("rev-parse", "HEAD"): sha["merge"],
+        ("rev-list", "--parents", "-n", "1", sha["merge"]): f"{sha['merge']} {sha['moved']} {sha['head']}",
+    }
+
+    def missing(*args):
+        if args[0] == "cat-file":
+            raise subprocess.CalledProcessError(128, ["git", *args])
+        return answers[args]
+
+    monkeypatch.setattr(base, "git", missing)
+    with pytest.raises(base.BaseError, match="cannot read the tested merge"):
+        base.record(repo, env)
 
 
 def test_git_reads_the_checkout_it_runs_in(tmp_path, monkeypatch):
