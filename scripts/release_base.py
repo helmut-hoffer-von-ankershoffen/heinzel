@@ -12,7 +12,9 @@ break. A merged change to `ci.yml` or this recorder breaks the chain the same wa
 when the workflow and the recorder that wrote it are byte-identical to the ones at `main`'s head.
 
 `record` runs inside every pull request CI run and writes the tested-tree receipt: `HEAD^{tree}` of the run's own
-checkout (the merge commit it tested, never the API's `head_sha`). `base` reads the receipts and `main`'s runs and
+checkout (the merge commit it tested, never the API's `head_sha`) and that merge's first parent `HEAD^1` as its base
+(never the payload's `base.sha`, stale once `main` moved); a checkout that is not a two-parent merge onto the pull
+request's head records nothing and fails the run. `base` reads the receipts and `main`'s runs and
 prints the base, or waits (exit 75), or refuses (exit 1) while `main` is known red at the base: the newest completed
 push run or macOS main lane that covers the base (on it, or on the first descendant that kind ran on), or one on an
 ancestor after the last commit that kind passed on, failed its one retry. A failed first attempt waits for its retry,
@@ -121,6 +123,25 @@ def sources(root: Path) -> dict[str, str]:
     return {path: hashlib.sha256((root / path).read_bytes()).hexdigest() for path in (WORKFLOW, RECORDER)}
 
 
+def tested_parents(commit: str) -> tuple[str, str]:
+    """The two parents of the test merge `commit`: the `main` commit it merged onto (`HEAD^1`), and the head.
+
+    The payload's `base.sha` is not that parent once `main` moved after the branch was cut, so it is never recorded.
+
+    Raises:
+        BaseError: The checkout is not a merge of exactly two parents present in it (a squash or merge-queue commit,
+            an octopus, a shallow checkout).
+    """
+    itself, *parents = git("rev-list", "--parents", "-n", "1", commit).split()
+    require(
+        itself == commit and len(parents) == len(("base", "head")) and all(SHA.fullmatch(sha) for sha in parents),
+        "the checkout is not a test merge of two parents",
+    )
+    for parent in parents:
+        require(git("cat-file", "-t", parent) == "commit", f"parent {parent[:9]} is missing from the checkout")
+    return parents[0], parents[1]
+
+
 def record(root: Path, env: dict[str, str]) -> dict[str, Any]:
     """The tested-tree receipt of one pull request run: the tree of the checkout it tested.
 
@@ -133,17 +154,24 @@ def record(root: Path, env: dict[str, str]) -> dict[str, Any]:
     pull = payload["pull_request"]
     require(pull["head"]["repo"]["full_name"] == REPOSITORY, "a fork's pull request records no receipt")
     require(pull["base"]["ref"] == "main", "only a pull request into main records a receipt")
-    commit = git("rev-parse", "HEAD")
-    require(commit == env.get("GITHUB_SHA"), "checkout differs from the run's commit")
+    try:
+        commit = git("rev-parse", "HEAD")
+        require(commit == env.get("GITHUB_SHA"), "checkout differs from the run's commit")
+        first, second = tested_parents(commit)
+        tree = git("rev-parse", "HEAD^{tree}")
+    except (subprocess.SubprocessError, OSError) as exc:
+        msg = f"cannot read the tested merge: {exc}"
+        raise BaseError(msg) from exc
+    require(second == pull["head"]["sha"], "the tested merge's second parent is not the pull request's head")
     return {
         "schema": 1,
         "repository": REPOSITORY,
         "pr": pull["number"],
         "head": pull["head"]["sha"],
-        "base": pull["base"]["sha"],
+        "base": first,
         "base_ref": pull["base"]["ref"],
         "commit": commit,
-        "tree": git("rev-parse", "HEAD^{tree}"),
+        "tree": tree,
         "run_id": int(env["GITHUB_RUN_ID"]),
         "run_attempt": int(env["GITHUB_RUN_ATTEMPT"]),
         "sources": sources(root),
