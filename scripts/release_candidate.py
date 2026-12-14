@@ -49,8 +49,10 @@ SOURCE_JOB = "Release candidate source"
 # The macOS apps Publish promotes, each bound to the job attempt that uploaded it (scripts/release_apps.py).
 MAC_APPS = "macOS apps and CLI end-to-end"
 APP_ARTIFACTS = {"notifier": MAC_APPS, "release-desktop-macos-arm64": MAC_APPS}
-MAC_JOBS = ("macOS tests", "macOS web end-to-end", MAC_APPS)
-"""The three self-hosted Mac jobs: unit, integration and macOS-only tests; web E2E; CLI E2E and the app builds."""
+MAC_SUPERVISED = "macOS supervised and web end-to-end"
+MAC_JOBS = ("macOS tests", "macOS web end-to-end", MAC_SUPERVISED, MAC_APPS)
+"""The four self-hosted Mac jobs: unit, integration and macOS-only tests; web E2E 1 and 3; supervised and web E2E 2
+and 4; CLI E2E and the app builds. The three end-to-end jobs run side by side, one VM each."""
 CONSUMERS = (
     "atlassian",
     "clock",
@@ -285,7 +287,7 @@ COVERAGE_PARTS = ("unit", "integration-1", "integration-2")
 
 
 def expected_jobs(event: str) -> dict[str, str]:
-    """Name the complete reviewed full-candidate workload: two test cells, six E2E cells and three Mac jobs."""
+    """Name the complete reviewed full-candidate workload: two test cells, six E2E cells and four Mac jobs."""
     require(event in ("pull_request", "workflow_dispatch"), "unsupported candidate event")
     success = {
         "Main batch admission",

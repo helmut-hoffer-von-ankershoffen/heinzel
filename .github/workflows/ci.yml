@@ -960,7 +960,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true')) && needs.changes.outputs.lane != 'linux' # Core candidate-only
     runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","heinzel-mac-ci"]') || 'macos-latest' }} # heinzel-mac: trusted events only, fork PRs stay hosted
-    timeout-minutes: 50 # setup, browsers and four web sessions, each with its own prepare, one after another
+    timeout-minutes: 50 # setup, browsers and two web sessions (web-1, web-3), each with its own prepare, one after another
     env:
       HZ_TEST_TIMEOUT_SCALE: "3"
       MAC_E2E: ${{ needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true') }}
@@ -995,16 +995,70 @@ jobs:
           VERBOSE: "1"
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # read-only, as in the e2e job (ADR 0031)
           HZ_SCREENSHOTS: ${{ runner.temp }}/e2e-screenshots
-      - name: Run make test-e2e SUITE=web-2
+      - name: Run make test-e2e SUITE=web-3
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' && env.MAC_E2E == 'true' }}
-        run: make test-e2e SUITE=web-2
+        run: make test-e2e SUITE=web-3
         env:
           VERBOSE: "1"
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # read-only, as in the e2e job (ADR 0031)
           HZ_SCREENSHOTS: ${{ runner.temp }}/e2e-screenshots
-      - name: Run make test-e2e SUITE=web-3
+      - name: Keep the browser screenshots of a failed run
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-screenshots-web-macos-latest
+          path: ${{ runner.temp }}/e2e-screenshots
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # The Mac end-to-end sessions run as three jobs side by side, each on its own VM: web-1 and web-3 above, the supervised
+  # session with web-2 and web-4 here, and cli with the app builds in macos-apps. One after another on two VMs they were
+  # the tail of every release candidate. CI OK and the release chain require each session in the job that runs it.
+  macos-supervised:
+    permissions:
+      contents: read
+    name: macOS supervised and web end-to-end
+    needs: changes
+    if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true')) && needs.changes.outputs.lane != 'linux' # Core candidate-only
+    runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","heinzel-mac-ci"]') || 'macos-latest' }} # heinzel-mac: trusted events only, fork PRs stay hosted
+    timeout-minutes: 40 # setup, browsers, the supervised session and two web sessions, each with its own prepare, one after another
+    env:
+      HZ_TEST_TIMEOUT_SCALE: "3"
+      MAC_E2E: ${{ needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the install-from-git tests clone this repository
+          persist-credentials: false
+      - uses: ./.github/actions/setup-uv
+        id: uv
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+          save-cache: ${{ github.ref == 'refs/heads/main' }} # pull requests reuse main's cache
+      - name: Reuse the browsers this lockfile's Playwright installs
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('web/pnpm-lock.yaml') }}
+          lookup-only: ${{ runner.environment == 'self-hosted' }} # our VM image has them: ask, never download
+      - name: Fetch the pinned pnpm for the browser installer
+        run: make web-pnpm
+        env:
+          GH_TOKEN: ${{ github.token }} # read-only, for the gh release-asset fallback only
+      - name: Install browser runtimes and host dependencies
+        id: browsers
+        run: make test-browser-deps
+      - name: Run make test-e2e SUITE=supervised
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' && env.MAC_E2E == 'true' }}
-        run: make test-e2e SUITE=web-3
+        run: make test-e2e SUITE=supervised
+        env:
+          VERBOSE: "1"
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # read-only, as in the e2e job (ADR 0031)
+          HZ_SCREENSHOTS: ${{ runner.temp }}/e2e-screenshots
+      - name: Run make test-e2e SUITE=web-2
+        if: ${{ !cancelled() && steps.browsers.outcome == 'success' && env.MAC_E2E == 'true' }}
+        run: make test-e2e SUITE=web-2
         env:
           VERBOSE: "1"
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # read-only, as in the e2e job (ADR 0031)
@@ -1020,7 +1074,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-screenshots-web-macos-latest
+          name: e2e-screenshots-supervised-macos-latest
           path: ${{ runner.temp }}/e2e-screenshots
           if-no-files-found: ignore
           retention-days: 7
@@ -1032,7 +1086,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true') || (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true' || needs.changes.outputs.apple_build == 'true' || needs.changes.outputs.surface_only == 'true') && (needs.changes.outputs.core == 'true' || needs.changes.outputs.surface_only == 'true') && needs.changes.outputs.site_only != 'true' || needs.changes.outputs.notifier == 'true' || needs.changes.outputs.electron == 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true')) && needs.changes.outputs.lane != 'linux' # Core candidate-only
     runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","heinzel-mac-ci"]') || 'macos-latest' }} # heinzel-mac: trusted events only, fork PRs stay hosted
-    timeout-minutes: 40 # cli and supervised end-to-end first, in the untouched environment, then the Notifier, Apple and Electron builds
+    timeout-minutes: 40 # cli end-to-end first, in the untouched environment, then the Notifier, Apple and Electron builds
     outputs:
       notifier: ${{ steps.notifier-upload.outcome }}
     env:
@@ -1058,29 +1112,6 @@ jobs:
       - name: Run make test-e2e SUITE=cli
         if: ${{ !cancelled() && steps.uv.outcome == 'success' && env.MAC_E2E == 'true' }}
         run: make test-e2e SUITE=cli
-        env:
-          VERBOSE: "1"
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # read-only, as in the e2e job (ADR 0031)
-          HZ_SCREENSHOTS: ${{ runner.temp }}/e2e-screenshots
-      - name: Reuse the browsers this lockfile's Playwright installs
-        if: ${{ !cancelled() && steps.uv.outcome == 'success' && env.MAC_E2E == 'true' }}
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/Library/Caches/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('web/pnpm-lock.yaml') }}
-          lookup-only: ${{ runner.environment == 'self-hosted' }} # our VM image has them: ask, never download
-      - name: Fetch the pinned pnpm for the browser installer
-        if: ${{ !cancelled() && steps.uv.outcome == 'success' && env.MAC_E2E == 'true' }}
-        run: make web-pnpm
-        env:
-          GH_TOKEN: ${{ github.token }} # read-only, for the gh release-asset fallback only
-      - name: Install browser runtimes and host dependencies
-        id: browsers
-        if: ${{ !cancelled() && steps.uv.outcome == 'success' && env.MAC_E2E == 'true' }}
-        run: make test-browser-deps
-      - name: Run make test-e2e SUITE=supervised
-        if: ${{ !cancelled() && steps.browsers.outcome == 'success' && env.MAC_E2E == 'true' }}
-        run: make test-e2e SUITE=supervised
         env:
           VERBOSE: "1"
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # read-only, as in the e2e job (ADR 0031)
@@ -1885,7 +1916,7 @@ jobs:
       contents: read
     name: CI OK
     if: always() && (github.event_name != 'push' || needs.admission.outputs.full != 'false')
-    needs: [admission, batch-full, dependency-review, commits, changes, lint, secrets, setup, audit, test, coverage-tests, coverage, perf, site-tests, e2e, template, macos-tests, macos-web, macos-apps, macos-smoke, electron, build, core-wheel, upgrade, local-plugin-plan, local-plugin-check, consumer-plan, consumer-check, release-candidate-source, quarantine-registry, focused-tests, coverage-floor, sonar-ratings, macos-main]
+    needs: [admission, batch-full, dependency-review, commits, changes, lint, secrets, setup, audit, test, coverage-tests, coverage, perf, site-tests, e2e, template, macos-tests, macos-web, macos-supervised, macos-apps, macos-smoke, electron, build, core-wheel, upgrade, local-plugin-plan, local-plugin-check, consumer-plan, consumer-check, release-candidate-source, quarantine-registry, focused-tests, coverage-floor, sonar-ratings, macos-main]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -1966,10 +1997,10 @@ jobs:
           PLUGIN_PATHS: ${{ needs.changes.outputs.plugins }}
           LANE: ${{ needs.changes.outputs.lane }} # main lanes
         run: |
-          required=(admission changes lint secrets setup audit test coverage-tests coverage perf e2e template macos-tests macos-web macos-apps electron build core-wheel local-plugin-plan consumer-plan consumer-check quarantine-registry)
+          required=(admission changes lint secrets setup audit test coverage-tests coverage perf e2e template macos-tests macos-web macos-supervised macos-apps electron build core-wheel local-plugin-plan consumer-plan consumer-check quarantine-registry)
           case "${LANE:-all}" in # main lanes
             linux) required=(admission changes lint secrets setup audit test coverage-tests coverage perf e2e template electron build core-wheel local-plugin-plan consumer-plan consumer-check quarantine-registry macos-main) ;; # main lanes
-            macos) required=(admission changes secrets macos-tests macos-web macos-apps build quarantine-registry) ;; # main lanes
+            macos) required=(admission changes secrets macos-tests macos-web macos-supervised macos-apps build quarantine-registry) ;; # main lanes
           esac # main lanes
           if [ "$EVENT" = pull_request ]; then required+=(commits dependency-review); fi
           if [ "${PLUGINS:-False}" = True ]; then required+=(local-plugin-check); fi
@@ -1994,7 +2025,7 @@ jobs:
             # An ordinary pull request (not a release candidate or integration PR) requires what its paths select.
             if [ "${SITE_ONLY:-false}" = true ]; then drop test coverage-tests coverage perf e2e template; required+=(site-tests); fi
             [ "${ELECTRON:-true}" = true ] || drop electron
-            drop macos-web # an ordinary pull request runs no Mac end-to-end suite
+            drop macos-web macos-supervised # an ordinary pull request runs no Mac end-to-end suite
             # The Mac unit and integration cells follow the upgrade lane, the macOS-only tests their own selection.
             # A site-only change starts neither part, whatever the Mac selectors answer: each job's `if` excludes it.
             { [ "${SITE_ONLY:-false}" != true ] && { [ "${MACOS_FULL:-true}" = true ] || [ "${UPGRADE:-true}" = true ]; }; } || drop macos-tests

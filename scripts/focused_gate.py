@@ -703,6 +703,7 @@ def selected_pr_inventory(selected: dict[str, bool]) -> dict[str, str]:
         "Plugin template": full and not site and not apple,
         "macOS tests": full and ((tested and upgrade) or mac_specific),
         "macOS web end-to-end": False,  # main, the nightly and candidates only
+        "macOS supervised and web end-to-end": False,  # the same
         "macOS apps and CLI end-to-end": full and (mac_apple or selected["notifier"]),
         "Build": full and core,
         "Upgrade in place (published to candidate, Linux)": full and upgrade,
@@ -808,11 +809,15 @@ _RECOVERY_STEPS = {
         "Tests that only exercise macOS behaviour (marker macos_specific)",
     },
     "macOS web end-to-end": {"Install browser runtimes and host dependencies"}
-    | {f"Run make test-e2e SUITE=web-{n}" for n in range(1, 5)},
+    | {f"Run make test-e2e SUITE=web-{n}" for n in (1, 3)},
+    "macOS supervised and web end-to-end": {
+        "Install browser runtimes and host dependencies",
+        "Run make test-e2e SUITE=supervised",
+        "Run make test-e2e SUITE=web-2",
+        "Run make test-e2e SUITE=web-4",
+    },
     "macOS apps and CLI end-to-end": {
         "Run make test-e2e SUITE=cli",
-        "Run make test-e2e SUITE=supervised",
-        "Install browser runtimes and host dependencies",
         "Build Heinzel Notifier",
         "Real launches leave no process behind (ADR 0043)",
         "Pack the app, keeping its executable bit and signature",

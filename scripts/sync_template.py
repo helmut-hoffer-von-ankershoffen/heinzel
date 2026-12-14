@@ -508,7 +508,7 @@ def ci_workflow() -> str:
     text = text.replace("      - run: uv build --all-packages\n", "      - run: uv build\n").replace(
         "e2e-screenshots-${{ matrix.suite }}-${{ matrix.os }}", "e2e-screenshots-${{ matrix.os }}"
     )
-    # The three Mac jobs (the Notifier of ADR 0043 among them) are the core's.
+    # The four Mac jobs (the Notifier of ADR 0043 among them) are the core's.
     text = re.sub(r"\n  macos-tests:\n.*?(?=\n  build:)", "\n", text, flags=re.DOTALL)
     # The Electron window and its native runtime are core-only; plugins carry no desktop app.
     text = re.sub(r"\n  electron:\n.*?(?=\n  build:)", "\n", text, flags=re.DOTALL)
@@ -544,7 +544,9 @@ def ci_workflow() -> str:
     )
     text = re.sub(r"\n      - name: Unpack Heinzel Notifier into the package\n[^\n]*\n[^\n]*", "", text)
     text = re.sub(r"\n      - name: Check the wheel ships Heinzel Notifier\n[^\n]*\n[^\n]*", "", text)
-    text = text.replace(", macos-tests, macos-web, macos-apps, macos-smoke, electron, build]", ", build]")
+    text = text.replace(
+        ", macos-tests, macos-web, macos-supervised, macos-apps, macos-smoke, electron, build]", ", build]"
+    )
     # Consumer compatibility belongs to core's public-contract release, never a plugin's own edit loop.
     text = re.sub(r"\n  consumer-(?:plan|check):\n.*?(?=\n  [a-z-]+:)", "\n", text, flags=re.DOTALL)
     text = re.sub(r"\n  local-plugin-(?:plan|check):\n.*?(?=\n  [a-z-]+:)", "\n", text, flags=re.DOTALL)
@@ -558,6 +560,7 @@ def ci_workflow() -> str:
         "template",
         "macos-tests",
         "macos-web",
+        "macos-supervised",
         "macos-apps",
         "macos-smoke",
         "electron",
