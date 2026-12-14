@@ -1923,3 +1923,66 @@ def test_a_published_core_without_detail_pages_is_not_held_to_the_rule() -> None
     old[0]["detail"] = None
     with pytest.raises(harness.StepFailed, match="its module has a page, but the card has no Open button"):
         harness.verify_widget_details(Session())
+
+
+@pytest.mark.parametrize(
+    ("probe", "expected"),
+    [
+        ((ENOUGH, 5000), "second_host=false\nremaining=12\nreset_in=4000\n"),
+        ((ENOUGH - 1, 5000), "second_host=true\nremaining=11\nreset_in=4000\n"),
+        ((0, 1000 + 241), "second_host=true\nremaining=0\nreset_in=241\n"),
+        ((0, 1000 + 240), "second_host=false\nremaining=0\nreset_in=240\n"),
+        ((0, 900), "second_host=false\nremaining=0\nreset_in=0\n"),
+        (harness.Refused("unavailable"), "second_host=false\n"),
+    ],
+)
+def test_update_shard_hands_over_only_on_a_long_quota_shortage(monkeypatch, capsys, tmp_path, probe, expected):
+    """Run 49198549131 slept 1507 s on a drained shared address; a second host is cheaper than a long reset."""
+    calls = []
+    monkeypatch.chdir(tmp_path)
+
+    def quota(timeout, version):
+        calls.append((timeout, version))
+        if isinstance(probe, Exception):
+            raise probe
+        return probe
+
+    monkeypatch.setattr(harness, "_release_quota", quota)
+    monkeypatch.setattr(harness, "require_isolated_python", lambda: None)
+    monkeypatch.setattr(harness, "time", SimpleNamespace(time=lambda: 1000, sleep=lambda _s: pytest.fail("no wait")))
+    assert harness.SECOND_HOST_AFTER_SECONDS == 240
+    assert harness.release_quota_host() == 0
+    assert capsys.readouterr().out == expected
+    marker = tmp_path / "reports/second-host/quota.json"
+    assert marker.is_file() == expected.startswith("second_host=true")  # the artifact the second host looks for
+    assert calls == [(harness.RELEASE_PROBE_TIMEOUT, "0.9.66")]  # one probe, never a wait
+
+
+def test_second_host_runs_the_unchanged_update_shard_once():
+    import yaml
+
+    workflow = yaml.safe_load((Path(__file__).resolve().parents[2] / ".github/workflows/acceptance.yml").read_text())
+    shard, second = workflow["jobs"]["shard"], workflow["jobs"]["second-host"]
+    steps = {step.get("name"): step for step in shard["steps"]}
+    host = next(step for step in shard["steps"] if step.get("id") == "host")
+    assert "matrix.shard == 'update'" in host["if"]
+    assert "runner.os == 'Linux'" in host["if"]
+    assert "--release-quota-host" in host["run"]
+    for name in ("Run the acceptance harness", "Summarize the shard", "Upload the shard receipt"):
+        assert "steps.host.outputs.second_host != 'true'" in steps[name]["if"]  # the first host runs nothing then
+    marker = steps["Upload the hand-over marker"]["with"]["name"]
+    assert marker == "acceptance-second-host-${{ runner.os }}-${{ matrix.shard }}"
+    assert not marker.startswith("acceptance-shard-")  # never read by the reducer as a receipt
+    assert second["needs"] == ["pins", "shard"]
+    assert second["runs-on"] == "ubuntu-24.04"
+    assert second["env"]["SHARD"] == "update"
+    assert second["env"]["NO_SANDBOX"] == "true"
+    assert "acceptance-second-host-Linux-update" in second["steps"][0]["run"]
+    first = next(s["run"] for s in shard["steps"] if s.get("name") == "Run the acceptance harness")
+    again = next(s["run"] for s in second["steps"] if s.get("name") == "Run the acceptance harness")
+    assert again == first  # same flags, same shard, same 3900 s fallback wait; no second hand-over
+    for step in second["steps"][1:]:
+        assert "steps.handed.outputs.run == 'true'" in step["if"]
+    upload = second["steps"][-1]
+    assert upload["with"]["name"] == "acceptance-shard-Linux-update"
+    assert workflow["jobs"]["acceptance"]["needs"] == ["pins", "shard", "second-host"]
