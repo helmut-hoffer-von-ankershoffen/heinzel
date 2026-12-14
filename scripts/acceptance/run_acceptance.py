@@ -401,15 +401,16 @@ def release_quota_host(version="0.9.66"):
     require_isolated_python()
     try:
         remaining, reset = _release_quota(RELEASE_PROBE_TIMEOUT, version)
-    except Refused:
+    except (Refused, OSError, http.client.HTTPException, ValueError):
         print("second_host=false")
         return 0
     reset_in = max(0, round(reset - time.time()))
     second = remaining < RELEASE_QUOTA_REQUIRED and reset_in > SECOND_HOST_AFTER_SECONDS
     if second:
+        attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "")  # the workflow also names the marker by attempt
         marker = Path("reports/second-host")
         marker.mkdir(parents=True, exist_ok=True)
-        (marker / "quota.json").write_text(json.dumps({"remaining": remaining, "reset_in_seconds": reset_in}) + "\n")
+        (marker / "quota.json").write_text(json.dumps({"remaining": remaining, "reset_in_seconds": reset_in, "run_attempt": attempt}) + "\n")
         print(f"::notice title=Update shard moves to a second host::{remaining} left, reset in {reset_in}s", file=sys.stderr)
     print(f"second_host={'true' if second else 'false'}")
     print(f"remaining={remaining}")

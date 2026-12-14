@@ -154,8 +154,8 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         '"$(uv python find 3.15)" -I scripts/acceptance/': (
             "installs the published core with the public commands on a hosted runner and writes the receipt"
         ),
-        'gh api "repos/$REPOSITORY/actions/runs/$RUN_ID/artifacts': (
-            "asks whether the first host handed the update shard to the second host"
+        "if [ -f reports/second-host/quota.json ]": (
+            "asks whether the first host handed the update shard to the second host in this attempt"
         ),
     },
     "docs.yml": {
