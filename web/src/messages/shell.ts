@@ -76,7 +76,7 @@ export const shell = {
   "op.working": "Working…",
   "op.close": "Close",
   "op.showAll": "Show all",
-  "op.showCommand": "Show command",
+  "op.showDetails": "Show details",
   "op.showAllNote": "Shortened above; this is the whole value that will be sent.",
   "op.retry": "Try again",
   "op.noStop": "This can't be stopped halfway. It takes a few seconds.",

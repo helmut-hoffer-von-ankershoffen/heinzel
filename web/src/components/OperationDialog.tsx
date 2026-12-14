@@ -163,7 +163,12 @@ function titleOf(run: Exclude<OperationRun, { stage: "idle" }>): string {
   return run.call.confirm ?? run.call.summary;
 }
 
-/** The exact command, folded behind "Show command" when the action asks in words (`show_command: false`). */
+/** The line under the headline: the page's summary or the action's detail, else what a worded action does. */
+function detailOf(run: Exclude<OperationRun, { stage: "idle" }>): string | null {
+  return run.call.confirm_detail ?? (run.call.confirm ? run.call.summary : null);
+}
+
+/** The exact command, folded behind "Show details" when the action asks in words (`show_command: false`). */
 function Command({ run }: Readonly<{ run: Exclude<OperationRun, { stage: "idle" }> }>) {
   const code = (
     <code className="mt-2 block rounded bg-muted px-2 py-1 font-mono text-xs break-all">{run.call.command}</code>
@@ -171,7 +176,7 @@ function Command({ run }: Readonly<{ run: Exclude<OperationRun, { stage: "idle" 
   if (run.call.show_command !== false) return code;
   return (
     <details className="mt-2">
-      <summary className="cursor-pointer text-xs text-muted-foreground">{t("op.showCommand")}</summary>
+      <summary className="cursor-pointer text-xs text-muted-foreground">{t("op.showDetails")}</summary>
       {code}
       <ShowAll values={shortenedValues(run)} />
     </details>
@@ -374,9 +379,8 @@ export function OperationDialog() {
       )}
       {run.stage === "confirm" && !run.driven && (
         <>
-          {worded ? (
-            run.call.confirm && <p className="mt-1 text-muted-foreground">{run.call.summary}</p>
-          ) : (
+          {detailOf(run) && <p className="mt-1 text-muted-foreground">{detailOf(run)}</p>}
+          {!worded && (
             <p className="mt-1 text-muted-foreground">
               {persistent
                 ? t(`op.daemon.${copy}.consent` as MessageKey)
@@ -398,7 +402,9 @@ export function OperationDialog() {
               destructive={DESTRUCTIVE.has(run.call.path)}
               onClick={go}
             >
-              {persistent ? t(`op.daemon.${copy}.button` as MessageKey) : t(ACTION[run.call.path] ?? "contrib.run")}
+              {persistent
+                ? t(`op.daemon.${copy}.button` as MessageKey)
+                : (run.call.confirm ?? t(ACTION[run.call.path] ?? "contrib.run"))}
             </PaneAction>
           </PaneActions>
         </>

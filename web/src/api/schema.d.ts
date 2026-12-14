@@ -12753,9 +12753,14 @@ export interface components {
             command: string;
             /**
              * Confirm
-             * @description The question the confirmation asks, from the effect's `confirm`; else `summary`.
+             * @description From the effect: the confirmation's headline and button; else `summary`.
              */
             confirm?: string | null;
+            /**
+             * Confirm Detail
+             * @description From the effect: one line under the headline.
+             */
+            confirm_detail?: string | null;
             /**
              * Method
              * @description `GET` for a read-only operation, `POST` for one that writes.
@@ -12781,7 +12786,7 @@ export interface components {
             read_only: boolean;
             /**
              * Show Command
-             * @description From the effect: false folds the exact command behind *Show command*.
+             * @description From the effect: false folds the exact command behind *Show details*.
              * @default true
              */
             show_command: boolean;
@@ -15433,9 +15438,14 @@ export interface components {
             call?: components["schemas"]["OperationCall"] | null;
             /**
              * Confirm
-             * @description The question the confirmation asks in the person's words, e.g. `Save your verdicts?`; default: the first line of the operation's docstring.
+             * @description The confirmation's headline and its button in the person's words, e.g. `Save {count} verdicts`; `{name}` stands for what the person typed into the input `name`. Default: the first line of the operation's docstring as the headline, *Run it* as the button.
              */
             confirm?: string | null;
+            /**
+             * Confirm Detail
+             * @description One line under the headline, e.g. `Your verdicts go to the shared sheet.`; may use `{name}` like `confirm`. Default: the first line of the operation's docstring, when `confirm` is set.
+             */
+            confirm_detail?: string | null;
             /**
              * Inputs
              * @description Parameters the person fills in, in a view's form, e.g. `text`; only for a private mutation, and still confirmed before it runs.
@@ -15454,7 +15464,7 @@ export interface components {
             operation: string;
             /**
              * Show Command
-             * @description Whether the confirmation shows the exact `hz` command; false folds it behind *Show command*, so the dialog asks in words and the inputs stay out of sight.
+             * @description Whether the confirmation shows the exact `hz` command; false folds it and every long value behind *Show details*, so the dialog asks in words and the inputs stay out of sight.
              * @default true
              */
             show_command: boolean;

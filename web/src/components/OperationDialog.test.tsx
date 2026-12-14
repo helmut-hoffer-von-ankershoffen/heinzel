@@ -609,18 +609,21 @@ describe("A plugin's write asked in words", () => {
     summary: "Save the verdicts of the Approve view.",
     read_only: false,
     show_command: false,
-    confirm: "Save your verdicts?",
+    confirm: "Save your verdicts",
   } as const;
 
-  it("asks its own question, says what it does and folds the command behind Show command", async () => {
+  it("asks its own question, says what it does and folds the command behind Show details", async () => {
     const { fetchMock } = liveStream();
     const { container } = mount();
     act(() => void requestOperation(verdicts));
-    const dialog = await screen.findByRole("dialog", { name: "Save your verdicts?" });
+    const dialog = await screen.findByRole("dialog", { name: "Save your verdicts" });
     expect(dialog).toHaveTextContent("Save the verdicts of the Approve view.");
     expect(dialog).not.toHaveTextContent("This changes something");
     expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus();
-    const reveal = within(dialog).getByText("Show command");
+    // The declared words name the committing button too.
+    expect(within(dialog).getByRole("button", { name: "Save your verdicts" })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Run it" })).not.toBeInTheDocument();
+    const reveal = within(dialog).getByText("Show details");
     const details = reveal.closest("details");
     expect(details).not.toHaveAttribute("open");
     // Folded: in the page for a power user to open, but not shown.
@@ -641,7 +644,7 @@ describe("A plugin's write asked in words", () => {
     const dialog = await screen.findByRole("dialog", { name: "Save the verdicts of the Approve view." });
     expect(dialog).toHaveTextContent("This changes something. It runs exactly this:");
     expect(within(dialog).getByText(verdicts.command)).toBeVisible();
-    expect(within(dialog).queryByText("Show command")).not.toBeInTheDocument();
+    expect(within(dialog).queryByText("Show details")).not.toBeInTheDocument();
     act(() => dismissOperation());
   });
 
@@ -649,8 +652,33 @@ describe("A plugin's write asked in words", () => {
     liveStream();
     mount();
     act(() => void requestOperation({ ...verdicts, show_command: true }));
-    const dialog = await screen.findByRole("dialog", { name: "Save your verdicts?" });
+    const dialog = await screen.findByRole("dialog", { name: "Save your verdicts" });
     expect(within(dialog).getByText(verdicts.command)).toBeVisible();
+    act(() => dismissOperation());
+  });
+});
+
+describe("A page's summary for a write", () => {
+  it("is shown as plain text under the headline, never as markup", async () => {
+    liveStream();
+    mount();
+    const call = {
+      path: "/hm/verdicts-save",
+      method: "POST",
+      query: {},
+      body: { batch: "[]" },
+      command: "hz hm verdicts-save --batch '[]'",
+      summary: "Save the verdicts.",
+      read_only: false,
+      show_command: false,
+      confirm: "Save 10 verdicts",
+      confirm_detail: '<img src=x onerror="alert(1)"><b>7 approved</b>, 2 rejected',
+    } as const;
+    act(() => void requestOperation(call));
+    const dialog = await screen.findByRole("dialog", { name: "Save 10 verdicts" });
+    expect(within(dialog).getByText(call.confirm_detail)).toBeInTheDocument();
+    expect(dialog.querySelector("img")).toBeNull();
+    expect(dialog.querySelector("b")).toBeNull();
     act(() => dismissOperation());
   });
 });

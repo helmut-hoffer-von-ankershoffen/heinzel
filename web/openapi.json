@@ -13464,8 +13464,20 @@
                 "type": "null"
               }
             ],
-            "description": "The question the confirmation asks, from the effect's `confirm`; else `summary`.",
+            "description": "From the effect: the confirmation's headline and button; else `summary`.",
             "title": "Confirm"
+          },
+          "confirm_detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "From the effect: one line under the headline.",
+            "title": "Confirm Detail"
           },
           "method": {
             "description": "`GET` for a read-only operation, `POST` for one that writes.",
@@ -13510,7 +13522,7 @@
           },
           "show_command": {
             "default": true,
-            "description": "From the effect: false folds the exact command behind *Show command*.",
+            "description": "From the effect: false folds the exact command behind *Show details*.",
             "title": "Show Command",
             "type": "boolean"
           },
@@ -17981,8 +17993,22 @@
                 "type": "null"
               }
             ],
-            "description": "The question the confirmation asks in the person's words, e.g. `Save your verdicts?`; default: the first line of the operation's docstring.",
+            "description": "The confirmation's headline and its button in the person's words, e.g. `Save {count} verdicts`; `{name}` stands for what the person typed into the input `name`. Default: the first line of the operation's docstring as the headline, *Run it* as the button.",
             "title": "Confirm"
+          },
+          "confirm_detail": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "One line under the headline, e.g. `Your verdicts go to the shared sheet.`; may use `{name}` like `confirm`. Default: the first line of the operation's docstring, when `confirm` is set.",
+            "title": "Confirm Detail"
           },
           "inputs": {
             "default": [],
@@ -18010,7 +18036,7 @@
           },
           "show_command": {
             "default": true,
-            "description": "Whether the confirmation shows the exact `hz` command; false folds it behind *Show command*, so the dialog asks in words and the inputs stay out of sight.",
+            "description": "Whether the confirmation shows the exact `hz` command; false folds it and every long value behind *Show details*, so the dialog asks in words and the inputs stay out of sight.",
             "title": "Show Command",
             "type": "boolean"
           }

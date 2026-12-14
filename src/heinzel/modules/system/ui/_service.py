@@ -607,6 +607,7 @@ class UiService:
             summary=summary,
             read_only=operation.read_only,
             confirm=effect.confirm,
+            confirm_detail=effect.confirm_detail,
             show_command=effect.show_command,
         )
 

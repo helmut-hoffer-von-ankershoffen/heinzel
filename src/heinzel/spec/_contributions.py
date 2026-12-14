@@ -730,11 +730,16 @@ class OperationCall(_Data):
     summary: str = Field(description="What the operation does: the first line of its docstring.")
     read_only: bool = Field(description="Whether it only reads; the app asks before running one that doesn't.")
     confirm: str | None = Field(
-        default=None, description="The question the confirmation asks, from the effect's `confirm`; else `summary`."
+        default=None, description="From the effect: the confirmation's headline and button; else `summary`."
     )
+    confirm_detail: str | None = Field(default=None, description="From the effect: one line under the headline.")
     show_command: bool = Field(
-        default=True, description="From the effect: false folds the exact command behind *Show command*."
+        default=True, description="From the effect: false folds the exact command behind *Show details*."
     )
+
+
+PLACEHOLDER = re.compile(r"\{([a-z_][a-z0-9_]*)\}")
+"""`{name}` in a confirmation's words: what the person typed into the input `name`."""
 
 
 @_published_data
@@ -756,17 +761,41 @@ class RunOperation(_Data):
     )
     confirm: Text | None = Field(
         default=None,
-        description="The question the confirmation asks in the person's words, e.g. `Save your verdicts?`; "
-        "default: the first line of the operation's docstring.",
+        description="The confirmation's headline and its button in the person's words, e.g. `Save {count} verdicts`; "
+        "`{name}` stands for what the person typed into the input `name`. Default: the first line of the "
+        "operation's docstring as the headline, *Run it* as the button.",
+    )
+    confirm_detail: Text | None = Field(
+        default=None,
+        description="One line under the headline, e.g. `Your verdicts go to the shared sheet.`; may use `{name}` "
+        "like `confirm`. Default: the first line of the operation's docstring, when `confirm` is set.",
     )
     show_command: bool = Field(
         default=True,
-        description="Whether the confirmation shows the exact `hz` command; false folds it behind *Show command*, "
-        "so the dialog asks in words and the inputs stay out of sight.",
+        description="Whether the confirmation shows the exact `hz` command; false folds it and every long value "
+        "behind *Show details*, so the dialog asks in words and the inputs stay out of sight.",
     )
     call: OperationCall | None = Field(
         default=None, description="Filled in by `system.ui`; whatever a plugin sets here is replaced."
     )
+
+    @model_validator(mode="after")
+    def _placeholders_name_inputs(self) -> Self:
+        """`{name}` in the confirmation's words names one of the action's inputs; any other brace is refused.
+
+        Raises:
+            ValueError: If a brace is no placeholder, or a placeholder names no input of the action.
+        """
+        for field in ("confirm", "confirm_detail"):
+            words = getattr(self, field) or ""
+            names = PLACEHOLDER.findall(words)
+            if "{" in PLACEHOLDER.sub("", words) or "}" in PLACEHOLDER.sub("", words):
+                msg = f"{field}: write a placeholder as {{name}} of an input, e.g. {{count}}"
+                raise ValueError(msg)
+            if unknown := sorted(set(names) - set(self.inputs)):
+                msg = f"{field}: {{{unknown[0]}}} names no input of this action"
+                raise ValueError(msg)
+        return self
 
 
 @_published_data
@@ -793,6 +822,7 @@ __all__ += [
     "COMMAND",
     "IN_APP_PATH",
     "MAX_COMMAND",
+    "PLACEHOLDER",
     "_QUERY",
     "_SEGMENT",
     "_UNSAFE",
