@@ -14,7 +14,7 @@ from pydantic import TypeAdapter
 
 from heinzel.services.look._views import _bundle, _parts
 from heinzel.spec._basic_lets import Let
-from heinzel.spec._contributions import Effect
+from heinzel.spec._effects import Effect
 from heinzel.spec._lets import NAME_PATTERN
 from heinzel.spec._look_lets import published_at
 

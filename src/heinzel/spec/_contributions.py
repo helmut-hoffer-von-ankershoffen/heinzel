@@ -1,4 +1,4 @@
-"""Pure contribution text, fixed argument values, links and effects (ADR 0056).
+"""Pure contribution text, fixed argument values and links (ADR 0056); the effects are in `_effects`.
 
 `heinzel.kernel.look._contributions` stays the published path: every class and function here keeps it as its
 `__module__`, and a process that holds a class there keeps its own after a wheel swap.
@@ -27,7 +27,7 @@ from pydantic import (
     model_validator,
 )
 
-from heinzel.spec._lets import NAME_PATTERN, host_of
+from heinzel.spec._lets import host_of
 from heinzel.spec._text import clean_text
 
 MAX_ARGUMENT_DEPTH = 8
@@ -716,105 +716,6 @@ class OpenUrl(_Data):
     url: Annotated[str, AfterValidator(_url)] = Field(description="An https link without user information.")
 
 
-@_published_data
-class OperationCall(_Data):
-    """How the app runs an `operation` effect, built by `system.ui` from the operation itself, never by a plugin."""
-
-    method: Literal["GET", "POST"] = Field(description="`GET` for a read-only operation, `POST` for one that writes.")
-    path: str = Field(description="The operation's path under `/api`, e.g. `/clock`.")
-    query: dict[str, Scalar] = Field(description="Validated query arguments; empty for private mutations.")
-    body: dict[str, JsonArgument] | None = Field(
-        default=None, description="Validated flat JSON arguments for a private mutation; never a query fallback."
-    )
-    command: str = Field(description="The same call as a person reads it, e.g. `hz clock`.")
-    summary: str = Field(description="What the operation does: the first line of its docstring.")
-    read_only: bool = Field(description="Whether it only reads; the app asks before running one that doesn't.")
-    confirm: str | None = Field(
-        default=None, description="From the effect: the confirmation's headline and button; else `summary`."
-    )
-    confirm_detail: str | None = Field(default=None, description="From the effect: one line under the headline.")
-    show_command: bool = Field(
-        default=True, description="From the effect: false folds the exact command behind *Show details*."
-    )
-
-
-PLACEHOLDER = re.compile(r"\{([a-z_][a-z0-9_]*)\}")
-"""`{name}` in a confirmation's words: what the person typed into the input `name`."""
-
-
-@_published_data
-class RunOperation(_Data):
-    """Run an operation of the contributing module with fixed arguments; one that writes only after confirmation."""
-
-    kind: Literal["operation"] = Field(default="operation", description="Run an operation of the module.")
-    operation: str = Field(pattern=NAME_PATTERN.pattern, description="The operation's name in its module, e.g. `sync`.")
-    arguments: dict[Annotated[str, Field(pattern=r"^[a-z_][a-z0-9_]*$")], JsonArgument] = Field(
-        default_factory=dict[str, JsonArgument],
-        max_length=32,
-        description="Fixed JSON arguments by parameter name; structured values require a private mutation.",
-    )
-    inputs: tuple[Annotated[str, Field(pattern=r"^[a-z_][a-z0-9_]*$")], ...] = Field(
-        default=(),
-        max_length=8,
-        description="Parameters the person fills in, in a view's form, e.g. `text`; only for a private mutation, "
-        "and still confirmed before it runs.",
-    )
-    confirm: Text | None = Field(
-        default=None,
-        description="The confirmation's headline and its button in the person's words, e.g. `Save {count} verdicts`; "
-        "`{name}` stands for what the person typed into the input `name`. Default: the first line of the "
-        "operation's docstring as the headline, *Run it* as the button.",
-    )
-    confirm_detail: Text | None = Field(
-        default=None,
-        description="One line under the headline, e.g. `Your verdicts go to the shared sheet.`; may use `{name}` "
-        "like `confirm`. Default: the first line of the operation's docstring, when `confirm` is set.",
-    )
-    show_command: bool = Field(
-        default=True,
-        description="Whether the confirmation shows the exact `hz` command; false folds it and every long value "
-        "behind *Show details*, so the dialog asks in words and the inputs stay out of sight.",
-    )
-    call: OperationCall | None = Field(
-        default=None, description="Filled in by `system.ui`; whatever a plugin sets here is replaced."
-    )
-
-    @model_validator(mode="after")
-    def _placeholders_name_inputs(self) -> Self:
-        """`{name}` in the confirmation's words names one of the action's inputs; any other brace is refused.
-
-        Raises:
-            ValueError: If a brace is no placeholder, or a placeholder names no input of the action.
-        """
-        for field in ("confirm", "confirm_detail"):
-            words = getattr(self, field) or ""
-            names = PLACEHOLDER.findall(words)
-            if "{" in PLACEHOLDER.sub("", words) or "}" in PLACEHOLDER.sub("", words):
-                msg = f"{field}: write a placeholder as {{name}} of an input, e.g. {{count}}"
-                raise ValueError(msg)
-            if unknown := sorted(set(names) - set(self.inputs)):
-                msg = f"{field}: {{{unknown[0]}}} names no input of this action"
-                raise ValueError(msg)
-        return self
-
-
-@_published_data
-class RunCommand(_Data):
-    """Open the terminal with an `hz` command."""
-
-    kind: Literal["command"] = Field(default="command", description="Open the terminal with an `hz` command.")
-    command: Annotated[str, AfterValidator(_command)] = Field(description="e.g. `hz clock`.")
-    runs: bool = Field(
-        default=False,
-        description="Filled in by `system.ui`: whether it names a read-only operation, so the terminal may press "
-        "Enter; otherwise the person does.",
-    )
-
-
-Effect = Annotated[Navigate | OpenUrl | RunOperation | RunCommand, Field(discriminator="kind")]
-"""What a click does: exactly one of navigate, open, operation and command."""
-
-
 for _function in (link_problem, _https_problem, _link, _url, _path, _zone, _command):
     _function.__module__ = "heinzel.kernel.look._contributions"
 
@@ -822,17 +723,12 @@ __all__ += [
     "COMMAND",
     "IN_APP_PATH",
     "MAX_COMMAND",
-    "PLACEHOLDER",
     "_QUERY",
     "_SEGMENT",
     "_UNSAFE",
-    "Effect",
     "Link",
     "Navigate",
     "OpenUrl",
-    "OperationCall",
-    "RunCommand",
-    "RunOperation",
     "Scalar",
     "_command",
     "_https_problem",
