@@ -5,6 +5,7 @@
 """Verify a genuine core release and its complete distributions before an isolated PyPI upload."""
 
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -19,6 +20,7 @@ from configparser import ConfigParser
 from configparser import Error as ConfigError
 from email.parser import BytesParser
 from pathlib import Path
+from types import ModuleType
 
 ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = "helmut-hoffer-von-ankershoffen/heinzel"
@@ -26,6 +28,9 @@ TAG = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 ARTIFACT_COUNT = 2
 MAX_MANIFEST_BYTES = 64 * 1024
 COMMIT = re.compile(r"[0-9a-f]{40}")
+RELEASE_RULE = ROOT / "src/heinzel/heads/_release_source.py"
+"""The release source rule of the installed clients (ADR 0114); standard library only, so it loads by path here."""
+DIFF_RECORD = re.compile(r":(100644|100755) \1 ([0-9a-f]{40}) ([0-9a-f]{40}) ([A-Z])[0-9]*")
 NOTIFIER = "heinzel/modules/system/notify/macos/HeinzelNotifier.app/Contents/MacOS/notifier"
 REQUIRED = (
     "_heinzel_launcher.py",
@@ -62,22 +67,102 @@ def version_for(tag: str) -> str:
     return tag[1:]
 
 
-def _git(root: Path, *arguments: str) -> str:
+def _git_bytes(root: Path, *arguments: str) -> bytes:
     executable = shutil.which("git")
     if executable is None:
         msg = "git is required to verify the release source."
         raise ReleaseError(msg)
     try:
         return subprocess.run(  # noqa: S603 - fixed git commands; tag is strictly validated
-            [executable, *arguments], cwd=root, check=True, capture_output=True, text=True, timeout=15
-        ).stdout.strip()
+            [executable, *arguments], cwd=root, check=True, capture_output=True, timeout=15
+        ).stdout
     except subprocess.CalledProcessError as error:
         msg = "The exact tag, checked-out commit and origin/main ancestry could not be verified."
         raise ReleaseError(msg) from error
 
 
+def _git(root: Path, *arguments: str) -> str:
+    return _git_bytes(root, *arguments).decode().strip()
+
+
+def _release_rule() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("_heinzel_release_source", RELEASE_RULE)
+    if spec is None or spec.loader is None:  # pragma: no cover - a file path always has a source loader
+        msg = "The release source rule cannot be loaded."
+        raise ReleaseError(msg)
+    rule = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rule)
+    return rule
+
+
+def _exact_ref(root: Path, ref: str) -> str:
+    """The object a full ref name points at, or "" when that exact ref is absent (no tag or branch stands in)."""
+    try:
+        return _git(root, "show-ref", "--verify", "--hash", ref)
+    except ReleaseError:
+        return ""
+
+
+def verify_source_rule(root: Path, tag: str, commit: str) -> None:
+    """The release source rule (ADR 0114): the tagged commit is on origin/main, or one release-branch stamp.
+
+    A stamp has exactly one parent, that parent is on origin/main, `origin/release/TAG` points at the stamp, and the
+    stamp modifies only the release files with exactly the bytes the release stamp writes from the parent's.
+
+    Raises:
+        ReleaseError: Neither case holds.
+    """
+    main = _exact_ref(root, "refs/remotes/origin/main")
+    if not main:
+        msg = "The exact tag, checked-out commit and origin/main ancestry could not be verified: no origin/main."
+        raise ReleaseError(msg)
+    try:
+        _git(root, "merge-base", "--is-ancestor", commit, main)
+    except ReleaseError:
+        pass
+    else:
+        return
+    rule = _release_rule()
+    try:
+        branch = _exact_ref(root, f"refs/remotes/origin/release/{tag}")
+        rule.check_release_ref({"name": f"release/{tag}", "commit": {"sha": branch}}, tag, commit)
+        parent = rule.sole_parent(
+            {"parents": [{"sha": sha} for sha in _git(root, "rev-list", "--parents", "-n", "1", commit).split()[1:]]}
+        )
+        _git(root, "merge-base", "--is-ancestor", parent, main)
+        records = _git(
+            root,
+            "diff-tree",
+            "-r",
+            "--raw",
+            "-z",
+            "--no-abbrev",
+            "--no-renames",
+            "--ignore-submodules=none",
+            parent,
+            commit,
+        ).split("\0")
+        if records[-1] or len(records) % 2 != 1:
+            msg = "The stamp's change cannot be read in full."
+            raise ReleaseError(msg)
+        pairs = [(records[index], records[index + 1]) for index in range(0, len(records) - 1, 2)]
+        changes = [(name, DIFF_RECORD.fullmatch(record)) for record, name in pairs]
+        rule.check_scope([(name, bool(match and match[4] == "M")) for name, match in changes], version_for(tag))
+        rule.check_files(
+            {
+                name: (_git_bytes(root, "cat-file", "blob", match[2]), _git_bytes(root, "cat-file", "blob", match[3]))
+                for name, match in changes
+                if match
+            },
+            version_for(tag),
+        )
+    except rule.ReleaseSourceError as error:
+        msg = f"The tag fails the release source rule (origin/main ancestry, or a release-branch stamp): {error}"
+        raise ReleaseError(msg) from error
+
+
 def verify_checkout(root: Path, tag: str) -> str:
-    """Bind the exact tag, main ancestry, reviewed release title and project identity.
+    """Bind the exact tag, the release source rule, reviewed release title and project identity.
 
     Raises:
         ReleaseError: If any source identity disagrees.
@@ -87,7 +172,7 @@ def verify_checkout(root: Path, tag: str) -> str:
     if not COMMIT.fullmatch(commit) or _git(root, "rev-parse", "HEAD") != commit:
         msg = "HEAD is not the exact peeled version tag; check out refs/tags/vX.Y.Z."
         raise ReleaseError(msg)
-    _git(root, "merge-base", "--is-ancestor", commit, "origin/main")
+    verify_source_rule(root, tag, commit)
     title = _git(root, "log", "-1", "--format=%s")
     if not re.fullmatch(rf"chore\(release\): {re.escape(tag)}(?: \(#[0-9]+\))?", title):
         msg = "The tag is not a reviewed release commit."

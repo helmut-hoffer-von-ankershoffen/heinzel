@@ -308,3 +308,38 @@ def test_a_malformed_commit_record_is_refused(change):
         del commit["files"][0]["sha"]
     with pytest.raises(source.ReleaseSourceError, match="cannot be read"):
         source.check_stamp(commit, "0.9.88", pytest.fail)
+
+
+STAMP = "c" * 40
+
+
+def test_the_release_ref_matches_the_tag_when_its_branch_is_at_the_stamp():
+    source.check_release_ref({"name": "release/v0.9.88", "commit": {"sha": STAMP}}, "v0.9.88", STAMP)
+
+
+@pytest.mark.parametrize(
+    ("branch", "tag"),
+    [
+        ({}, "v0.9.88"),
+        ({"name": "release/v0.9.88-hotfix", "commit": {"sha": STAMP}}, "v0.9.88"),
+        ({"name": "release/v0.9.89", "commit": {"sha": STAMP}}, "v0.9.88"),
+        ({"name": "release/v0.9.88", "commit": {"sha": PARENT}}, "v0.9.88"),
+        ({"name": "release/v0.9.88", "commit": None}, "v0.9.88"),
+        ({"name": "release/0.9.88", "commit": {"sha": STAMP}}, "0.9.88"),
+        ({"name": "release/vmain", "commit": {"sha": STAMP}}, "vmain"),
+    ],
+)
+def test_a_missing_lookalike_or_moved_release_branch_is_refused(branch, tag):
+    with pytest.raises(source.ReleaseSourceError, match="does not point at the tagged commit"):
+        source.check_release_ref(branch, tag, STAMP)
+
+
+def test_the_rule_needs_only_the_standard_library_so_pypi_release_can_load_it_by_path():
+    tree = ast.parse((ROOT / "src/heinzel/heads/_release_source.py").read_text(encoding="utf-8"))
+    imported = {
+        name.split(".")[0]
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.Import, ast.ImportFrom))
+        for name in ([alias.name for alias in node.names] if isinstance(node, ast.Import) else [node.module or ""])
+    }
+    assert imported <= set(__import__("sys").stdlib_module_names)
