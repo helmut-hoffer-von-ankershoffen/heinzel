@@ -185,7 +185,8 @@ def test_every_release_job_runs_the_one_source_check_before_any_other_tooling(wo
     assert all(str(step["uses"]).startswith("actions/checkout@") for step in steps[:first])
     lines = [line.strip() for line in steps[first]["run"].splitlines()]
     if workflow == "release-ios.yml":  # main's own script judges the release checkout beside it
-        assert lines[0] == SOURCE_CHECK + '"v$VERSION" release > "$RUNNER_TEMP/release-source"'
+        # --on-main: the job has no base rule, so a release-branch stamp never reaches TestFlight from it
+        assert lines[0] == SOURCE_CHECK + '"v$VERSION" release --on-main > "$RUNNER_TEMP/release-source"'
         assert [step.get("with", {}).get("path") for step in steps[:first]] == [None, "release"]
         assert "ref" not in steps[0].get("with", {})
     else:  # the script is the checkout's: first it must be this run's own commit

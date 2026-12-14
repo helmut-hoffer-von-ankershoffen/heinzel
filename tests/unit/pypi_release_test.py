@@ -218,9 +218,10 @@ def test_the_checkout_command_takes_the_tag_and_an_optional_root(monkeypatch, ca
     assert release.main(["checkout", "v1.2.3", str(tmp_path)]) == 0
     assert seen == [(release.ROOT, "v1.2.3"), (tmp_path.resolve(), "v1.2.3")]
     assert capsys.readouterr().out == f"commit={'a' * 40}\n" * 2
-    for arguments in ([], ["checkout"], ["checkout", "v1.2.3", "a", "b"], ["promote", "v1.2.3"], ["bind", "v1.2.3"]):
+    unknown = (["checkout", "--on-main"], ["checkout", "v1.2.3", "--on-main", "a"])
+    for arguments in ([], ["checkout"], ["checkout", "v1.2.3", "a", "b"], ["promote", "v1.2.3"], *unknown):
         assert release.main(arguments) == 2
-    assert "Usage: pypi_release.py checkout TAG [ROOT]" in capsys.readouterr().err
+    assert "Usage: pypi_release.py checkout TAG [ROOT] [--on-main]" in capsys.readouterr().err
 
 
 def test_the_source_check_loads_on_the_oldest_python_a_runner_may_have():

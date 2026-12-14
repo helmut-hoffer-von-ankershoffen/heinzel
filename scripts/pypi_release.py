@@ -6,8 +6,9 @@
 
 `checkout TAG [ROOT]` is the one release source check of every workflow that builds, signs or publishes a Core
 release (ADR 0114): the tag's shape, the checkout at the exact tag, the release source rule, the release title and
-the project version. The workflows run it with the runner's own `python3` before any other tooling, so this command
-must load on Python 3.9 (no `match`, no `tomllib` at import time).
+the project version. `--on-main` admits only a commit on `main`: Release iOS, which runs on `main` without the base
+rule, takes no release-branch stamp. The workflows run it with the runner's own `python3` before any other tooling,
+so this command must load on Python 3.9 (no `match`, no `tomllib` at import time).
 """
 
 from __future__ import annotations
@@ -631,8 +632,15 @@ def main(arguments: list[str]) -> int:
         ReleaseError: If the release does not meet the publishing boundary.
     """
     command, rest = (arguments[0], arguments[1:]) if arguments else ("", [])
+    on_main = command == "checkout" and rest[-1:] == ["--on-main"]
+    rest = rest[:-1] if on_main else rest
     if command == "checkout" and len(rest) in {1, 2}:
-        print(f"commit={verify_checkout(Path(rest[1]).resolve() if len(rest) > 1 else ROOT, rest[0])}")
+        root = Path(rest[1]).resolve() if len(rest) > 1 else ROOT
+        commit = verify_checkout(root, rest[0])
+        if on_main and verify_source_rule(root, rest[0], commit):
+            msg = "This job takes only a release commit on origin/main; a release-branch stamp is refused."
+            raise ReleaseError(msg)
+        print(f"commit={commit}")
     elif command == "promote" and len(rest) == 2:  # noqa: PLR2004 - TAG DIRECTORY
         promote(Path(rest[1]), rest[0])
     elif command in {"producer", "artifacts"} and len(rest) == 4:  # noqa: PLR2004 - TAG COMMIT DIST MANIFEST
@@ -649,8 +657,8 @@ def main(arguments: list[str]) -> int:
         print(f"commit={verify_source(ROOT, rest[0], release)}")
     else:
         print(
-            "Usage: pypi_release.py checkout TAG [ROOT] | source TAG RELEASE.json | promote TAG DIRECTORY | "
-            "{artifacts,producer} TAG COMMIT DIST MANIFEST.json",
+            "Usage: pypi_release.py checkout TAG [ROOT] [--on-main] | source TAG RELEASE.json | "
+            "promote TAG DIRECTORY | {artifacts,producer} TAG COMMIT DIST MANIFEST.json",
             file=sys.stderr,
         )
         return 2

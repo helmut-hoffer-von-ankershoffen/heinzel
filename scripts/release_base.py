@@ -184,7 +184,7 @@ def check_receipt(receipt: object, run: dict[str, Any], pull: dict[str, Any], tr
 # ------------------------------------------------------------------------------------------------ the rule
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class Run:
     """One CI run on a `main` commit: a push run or the macOS main lane."""
 
@@ -196,7 +196,7 @@ class Run:
     """`CI OK` passed in the latest attempt; None until read (a delegated batch commit has it skipped: False)."""
 
 
-@dataclass(slots=True)
+@dataclass
 class Commit:
     """One first-parent `main` commit and what is known about it."""
 

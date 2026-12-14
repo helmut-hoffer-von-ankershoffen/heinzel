@@ -99,12 +99,14 @@ def release_source(tag: str, sha: str, root: Path = ROOT) -> str:
     Raises:
         PolicyError: The checkout is not the tag at `sha`, the rule refuses it, or the tag is on `main` itself.
     """
-    rule = script("pypi_release")
     try:
+        rule = script("pypi_release")
         commit = rule.verify_checkout(root, tag)
         parent = rule.verify_source_rule(root, tag, commit)
-    except rule.ReleaseError as exc:
-        raise PolicyError(str(exc)) from exc
+    except PolicyError:
+        raise
+    except Exception as exc:
+        raise PolicyError(str(exc) or type(exc).__name__) from exc
     if commit != sha:
         msg = "the tag's commit differs from this run's commit"
         raise PolicyError(msg)
@@ -159,8 +161,8 @@ def tested_base(parent: str) -> None:
     Raises:
         PolicyError: The base rule refuses, waits or cannot be read.
     """
-    rules = script("release_base")
     try:
+        rules = script("release_base")
         command = rules.candidate_module().command
 
         def read(path: str) -> Any:  # noqa: ANN401 - GitHub JSON, validated by each reader

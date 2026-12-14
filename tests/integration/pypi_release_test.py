@@ -1,11 +1,13 @@
 """The release verifier binds actual Git tags, main ancestry and published release identity."""
 
 import importlib.util
+import shlex
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
 from heinzel.testing import scaled
 
@@ -189,6 +191,22 @@ def test_the_checkout_command_judges_another_checkout_with_this_scripts_rule(sta
     assert capsys.readouterr().out == f"commit={git('rev-parse', 'HEAD')}\n"
     with pytest.raises(release.ReleaseError, match="not the exact peeled"):
         release.main(["checkout", "v1.2.3", str(root)])
+
+
+def test_release_ios_refuses_a_stamp_and_takes_a_release_commit_on_main(stamped, capsys):
+    """The Release iOS source step, as its workflow runs it: no base rule there, so no release-branch stamp."""
+    steps = yaml.safe_load((ROOT / ".github/workflows/release-ios.yml").read_text())["jobs"]["testflight"]["steps"]
+    command = next(step["run"] for step in steps if step.get("id") == "source").splitlines()[0]
+    arguments = shlex.split(command.split(" > ")[0].replace("$VERSION", "1.2.4"))
+    root, git, _ = stamped
+    assert arguments[:4] == ["python3", "-I", "scripts/pypi_release.py", "checkout"]
+    arguments = [str(root) if argument == "release" else argument for argument in arguments[3:]]
+    with pytest.raises(release.ReleaseError, match="a release-branch stamp is refused"):
+        release.main(arguments)
+    assert capsys.readouterr().out == ""  # no commit reaches the signing policy
+    git("update-ref", "refs/remotes/origin/main", "HEAD")  # the same commit once it is on main
+    assert release.main(arguments) == 0
+    assert capsys.readouterr().out == f"commit={git('rev-parse', 'HEAD')}\n"
 
 
 @pytest.mark.parametrize(

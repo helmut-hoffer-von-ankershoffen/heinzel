@@ -1,5 +1,7 @@
 """The signing environments are admitted by policy, not by a click (ADR 0172)."""
 
+import ast
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -441,6 +443,98 @@ def test_the_cli_refuses_a_tag_run_whose_checkout_is_not_the_tag(policy, monkeyp
         monkeypatch.setenv(key, value)
     assert policy.main(["publish", "--reviewed", SHA]) == 1  # this checkout is no release tag v1.2.3
     assert "error: signing policy:" in capsys.readouterr().err
+
+
+# The signing jobs run the policy with the runner's own python3 before any tooling: macOS ships Python 3.9.
+RUNNER_PYTHON = (3, 9)
+TAG_PATH_SCRIPTS = ("release_signing_policy", "pypi_release", "release_base", "release_candidate")
+
+
+@pytest.mark.parametrize("name", TAG_PATH_SCRIPTS)
+def test_every_script_of_the_tag_path_loads_on_the_runners_oldest_python(name):
+    tree = ast.parse((ROOT / "scripts" / f"{name}.py").read_text(encoding="utf-8"), feature_version=RUNNER_PYTHON)
+    for node in tree.body:  # Python 3.9 has no tomllib: no import of it at load time, outside a try
+        names = [alias.name for alias in node.names] if isinstance(node, (ast.Import, ast.ImportFrom)) else []
+        assert "tomllib" not in [*names, getattr(node, "module", None)], name
+    for node in ast.walk(tree):  # dataclass(slots=..., kw_only=...) is Python 3.10
+        if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "dataclass":
+            assert not {keyword.arg for keyword in node.keywords} & {"slots", "kw_only"}, (name, node.lineno)
+
+
+OLD_PYTHON_PROBE = """
+import json, os, sys
+sys.path.insert(0, sys.argv[1])
+import release_signing_policy as policy
+rules = policy.script("release_base")
+shas = ["%040x" % index for index in (1, 2)]
+def read(path):
+    if path == "branches/main":
+        return {"commit": {"sha": shas[1]}}
+    for index, sha in enumerate(shas):
+        if path == "commits/" + sha:
+            parents = [{"sha": parent} for parent in shas[:index]]
+            return {"sha": sha, "commit": {"tree": {"sha": "%040x" % (index + 9)}}, "parents": parents}
+        if path.startswith("actions/workflows/ci.yml/runs?head_sha=" + sha):
+            run = {"head_sha": sha, "head_branch": "main", "path": rules.WORKFLOW, "status": "completed",
+                   "head_repository": {"full_name": policy.REPOSITORY}, "run_attempt": 1, "conclusion": "success"}
+            rows = [dict(run, id=1, event="push", display_title="CI"),
+                    dict(run, id=2, event="workflow_dispatch", display_title=rules.MACOS_TITLE + sha)] if index else []
+            return {"total_count": len(rows), "workflow_runs": rows}
+    if "/attempts/" in path:
+        return {"total_count": 1, "jobs": [{"id": 1, "name": "CI OK", "conclusion": "success"}]}
+    if path.endswith("/pulls"):
+        return []
+    return {"message": "Not Found"}
+policy.check_base(rules, read, lambda _: b"", shas[1])
+try:
+    policy.check_base(rules, read, lambda _: b"", shas[0])
+except policy.PolicyError as error:
+    print("untested:", error)
+os.environ["PATH"] = ""
+try:
+    policy.tested_base("c" * 40)
+except policy.PolicyError as error:
+    print("unreadable:", error)
+print("python", sys.version_info[:2])
+"""
+
+
+def _old_python():
+    """A python3 older than 3.11 on this machine (macOS: /usr/bin/python3), or None."""
+    for candidate in ("/usr/bin/python3", "python3.9", "python3.10"):
+        path = shutil.which(candidate)
+        if path:
+            probe = subprocess.run(
+                [path, "-I", "-c", "import sys; print(sys.version_info < (3, 11))"],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=scaled(30),
+            )
+            if probe.stdout.strip() == "True":
+                return path
+    return None
+
+
+def test_the_base_condition_runs_under_an_old_runner_python():
+    python = _old_python()
+    if python is None:
+        pytest.skip("no python3 older than 3.11 here; the static test above covers the load")
+    run = subprocess.run(
+        [python, "-I", "-c", OLD_PYTHON_PROBE, str(ROOT / "scripts")],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=scaled(60),
+    )
+    assert run.returncode == 0, run.stderr
+    assert "untested: the tree of the base" in run.stdout
+    assert "unreadable: the base rule does not admit ccccccccc" in run.stdout
+
+
+def test_a_checkout_that_cannot_be_read_refuses_instead_of_crashing(policy, tmp_path):
+    with pytest.raises(policy.PolicyError):
+        policy.release_source(TAG, SHA, tmp_path)  # no git repository at all
 
 
 def test_attempt_limit_matches_the_candidate_publisher(policy):

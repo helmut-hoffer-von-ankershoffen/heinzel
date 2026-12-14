@@ -359,7 +359,8 @@ tag's exact Core wheel, and dispatches TestFlight only after acceptance and only
 (unset; TestFlight has never run). Publish, `pypi.yml` and Release iOS hold no source rule of their own: each runs
 `scripts/pypi_release.py checkout`, which accepts `vX.Y.Z` by the release source rule (steps 2 and 3 are built;
 `vX.Y.ZrcN` is step 4). `release_signing_policy.py` admits Publish at a protected `refs/tags/vX.Y.Z` only on the
-tag's push, for a release-branch stamp, with the base rule on its parent; no tag reaches an environment and
+tag's push, for a release-branch stamp, with the base rule on its parent; Release iOS, which runs on `main`
+without the base rule, takes only a release commit on `main` (`--on-main`); no tag reaches an environment and
 `admit-macos-release` still refuses a tag run until steps 5 and 6. `ci.yml` records a tested
 tree (`release-candidate-source`) only for release branches, not for ordinary pull requests. **Planned, not applied
 (steps 1 to 17 below):** release branches (no merge pause) and the `release/*` and `v*` rulesets, tag `v*` on
