@@ -619,6 +619,33 @@ describe("the bookmark manager", () => {
     expect(writes).toHaveLength(before);
   });
 
+  it("keeps a move when an icon answer hz read before it arrives after it", async () => {
+    const NEWS = "data:image/png;base64,TkVXUw==";
+    let answerIcons: (list: SchemaBookmarkList) => void = () => undefined;
+    bookmarkApi(tree(), {
+      "/api/system/bookmark/fetch-favicons": () =>
+        new Promise<SchemaBookmarkList>((resolve) => {
+          answerIcons = resolve;
+        }),
+      "/api/system/bookmark/move": () => movedList(tree(), "b-1", { parent: "b-2", before: null }),
+    });
+    const user = userEvent.setup();
+    const { rows } = await open();
+    const fetches = () =>
+      vi
+        .mocked(fetch)
+        .mock.calls.filter(([request]) => new URL((request as Request).url).pathname.endsWith("/fetch-favicons"));
+    await waitFor(() => expect(fetches()).toHaveLength(1));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Folder of Docs" }), "Work");
+    const moved = ["b-2", "b-3", "b-1", "b-4"];
+    await waitFor(() => expect(rows().map((row) => row.dataset.entry)).toEqual(moved));
+    // The icons hz fetched meanwhile come with the tree as it was before the move: only the icons are taken.
+    act(() => answerIcons({ ...tree(), favicons: { ...tree().favicons, "https://news.example": NEWS } }));
+    await waitFor(() => expect(rows()[3]?.querySelector('img[data-favicon="image"]')).toHaveAttribute("src", NEWS));
+    expect(rows().map((row) => row.dataset.entry)).toEqual(moved);
+    expect(rows()[2]?.style.paddingLeft).toBe("1.75rem");
+  });
+
   it("removes with an undo that restores the entry", async () => {
     const { writes } = bookmarkApi();
     const user = userEvent.setup();
