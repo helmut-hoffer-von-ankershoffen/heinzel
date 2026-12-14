@@ -609,6 +609,7 @@ function requestClientInstall(option: SchemaAccessOption, client: QueryClient): 
     command: `hz system plugin add-extra ${extra}`,
     summary: t("aiAccess.setUpOne", { title: option.title }),
     read_only: false,
+    show_command: true,
   };
   let restart: RestartObservation | undefined;
   let phases: Phase[] = [];

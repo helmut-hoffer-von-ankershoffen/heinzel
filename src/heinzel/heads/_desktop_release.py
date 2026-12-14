@@ -23,7 +23,7 @@ from heinzel.heads import _desktop_messages as copy
 from heinzel.heads._desktop_archive import MAX_ARCHIVE_BYTES
 from heinzel.heads._desktop_log import step
 from heinzel.heads._desktop_report import SILENT, Advance, Reporter
-from heinzel.heads._release_source import check_stamp
+from heinzel.heads._release_source import ReleaseSourceError, check_release_ref, check_stamp
 
 
 class DesktopFlavor(StrEnum):
@@ -242,7 +242,7 @@ def _check_producer(core: _CoreManifest, tag: str, reporter: Reporter = SILENT) 
     ancestry = _api(f"compare/{core.commit}...main?per_page=1", reporter)
     if not main and tagged.get("sha") == core.commit and ancestry.get("status") not in {"ahead", "identical"}:
         # A release built from a release branch (ADR 0114): one stamp commit whose parent is on main.
-        parent = check_stamp(tagged, tag.removeprefix("v"), lambda resource: _api(resource, reporter))
+        parent = _check_release_branch(tagged, tag, core.commit, reporter)
         ancestry = _api(f"compare/{parent}...main?per_page=1", reporter)
     if (
         branch.get("protected") is not True
@@ -260,6 +260,24 @@ def _check_producer(core: _CoreManifest, tag: str, reporter: Reporter = SILENT) 
     ):
         msg = "The desktop release does not match a successful protected Core release."
         raise HeinzelError(msg)
+
+
+def _check_release_branch(tagged: dict[str, Any], tag: str, commit: str, reporter: Reporter) -> str:
+    """The parent of a release-branch stamp (ADR 0114), after the release source rule held for it.
+
+    Raises:
+        HeinzelError: The tagged commit is not one stamp on `release/TAG`; its parent's ancestry is the caller's.
+    """
+    try:
+        parent = check_stamp(tagged, tag.removeprefix("v"), lambda resource: _api(resource, reporter))
+        try:
+            branch = _api(f"branches/release/{tag}", reporter)
+        except _NotFoundError:
+            branch = {}
+        check_release_ref(branch, tag, commit)
+    except ReleaseSourceError as exc:
+        raise HeinzelError(str(exc)) from exc
+    return parent
 
 
 class _ReleaseRedirects(HTTPRedirectHandler):

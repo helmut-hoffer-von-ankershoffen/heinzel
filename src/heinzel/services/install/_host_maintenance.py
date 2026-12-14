@@ -63,6 +63,10 @@ class HostServiceManager(ServiceContract):
         """Execute a bounded request through the registered trusted system manager implementation."""
         raise NotImplementedError
 
+    def inspect(self, arguments: list[str]) -> subprocess.CompletedProcess[str]:
+        """A read-only status request; an implementation may allow it outside the desktop session (SSH)."""
+        return self.command(arguments)
+
 
 class MaintenanceLocks:
     """A live, deterministic union of physical private locks; a caller cannot request an unchecked bypass."""

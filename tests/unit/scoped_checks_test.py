@@ -350,6 +350,7 @@ def test_docs_tooling_and_its_tests_run_the_documentation_checks_not_the_full_ga
     assert steps[6] == scoped.DOCS_STEPS[-1]
     expected = [
         "tests/unit/ci_test.py",
+        "tests/unit/ci_selection_test.py",
         *sorted(str(path.relative_to(REPO)) for path in (REPO / "tests/unit").glob("site_*_test.py")),
     ]
     assert [step.split()[3] for step in steps[7:]] == expected
@@ -549,7 +550,7 @@ def test_the_pre_push_hook_keeps_the_confidentiality_and_commit_checks():
         ("src/heinzel/modules/system/__init__.py", {"standards", "guides"}),
         (
             ".github/workflows/ci.yml",
-            {"browser_runtime_setup", "ci_supervised", "ci", "web_build", "e2e_lane_partition"},
+            {"browser_runtime_setup", "ci_supervised", "ci", "ci_selection", "web_build", "e2e_lane_partition"},
         ),
         (
             "tests/e2e/offline_uninstall_test.py",
@@ -559,11 +560,15 @@ def test_the_pre_push_hook_keeps_the_confidentiality_and_commit_checks():
                 "browser_runtime_setup",
                 "ci_supervised",
                 "ci",
+                "ci_selection",
                 "web_build",
                 "e2e_lane_partition",
             },
         ),
-        ("Makefile", {"browser_runtime_setup", "ci_supervised", "ci", "web_build", "e2e_lane_partition"}),
+        (
+            "Makefile",
+            {"browser_runtime_setup", "ci_supervised", "ci", "ci_selection", "web_build", "e2e_lane_partition"},
+        ),
         (
             "tests/e2e/new_test.py",
             {
@@ -572,6 +577,7 @@ def test_the_pre_push_hook_keeps_the_confidentiality_and_commit_checks():
                 "browser_runtime_setup",
                 "ci_supervised",
                 "ci",
+                "ci_selection",
                 "web_build",
                 "e2e_lane_partition",
             },
@@ -584,6 +590,7 @@ def test_the_pre_push_hook_keeps_the_confidentiality_and_commit_checks():
                 "browser_runtime_setup",
                 "ci_supervised",
                 "ci",
+                "ci_selection",
                 "web_build",
                 "e2e_lane_partition",
             },
@@ -676,6 +683,7 @@ def test_early_ci_guards_use_whole_owning_files_so_test_renames_do_not_break_pre
     assert generated[4:5] == ["scripts/steps.py"]
     assert [command[3:-5] for command in commands] == [
         ["tests/unit/ci_test.py"],
+        ["tests/unit/ci_selection_test.py"],
         ["tests/unit/standards_test.py::test_tests_and_template_use_only_variables_something_reads"],
         ["tests/integration/guides_test.py"],
         [
@@ -688,7 +696,7 @@ def test_early_ci_guards_use_whole_owning_files_so_test_renames_do_not_break_pre
     assert all(command[-5:] == ["-n", "auto", "-x", "-q", "--session-timeout=120"] for command in commands)
 
 
-@pytest.mark.parametrize("failed_group", [0, 1, 2])
+@pytest.mark.parametrize("failed_group", [0, 1, 2, 3])
 def test_early_ci_guard_propagates_failure_from_any_group(monkeypatch, failed_group):
     changed = [".github/workflows/ci.yml"]
     commands = scoped.early_guard_commands(changed)

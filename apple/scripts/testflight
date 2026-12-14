@@ -72,6 +72,10 @@ def group_id(env) -> str:
     data = call(env, "GET", f"/v1/apps/{APP_ID}/betaGroups?limit=200")["data"]
     for group in data:
         if group["attributes"]["name"] == GROUP_NAME:
+            # A release build lands here before acceptance: only App Store Connect's own internal flag admits the
+            # group, never its name alone (another group of that name could reach outside testers).
+            if group["attributes"].get("isInternalGroup") is not True:
+                sys.exit(f"group {GROUP_NAME!r} is not an internal TestFlight group; nothing assigned")
             return group["id"]
     sys.exit(f"group {GROUP_NAME!r} not found")
 

@@ -222,8 +222,12 @@ def test_main_refuses_incomplete_or_nonexecuting_jobs(damage):
     [
         (9, "macOS apps and CLI end-to-end", "Real launches leave no process behind (ADR 0043)"),
         (9, "Build", "Check the wheel ships Heinzel Notifier"),
-        *[(9, "macOS web end-to-end", f"Run make test-e2e SUITE=web-{n}") for n in (1, 2, 3, 4)],
-        *[(9, "macOS apps and CLI end-to-end", f"Run make test-e2e SUITE={s}") for s in ("cli", "supervised")],
+        *[(9, "macOS web end-to-end", f"Run make test-e2e SUITE=web-{n}") for n in (1, 3)],
+        *[
+            (9, "macOS supervised and web end-to-end", f"Run make test-e2e SUITE={s}")
+            for s in ("supervised", "web-2", "web-4")
+        ],
+        (9, "macOS apps and CLI end-to-end", "Run make test-e2e SUITE=cli"),
         (9, "macOS apps and CLI end-to-end", "macOS Electron native window smoke test"),
         (9, "macOS tests", "Unit tests (4 workers, stop at the first failure)"),
         (9, "macOS tests", "Integration tests, sessions 1 to 4 (4 workers, stop at the first failure)"),

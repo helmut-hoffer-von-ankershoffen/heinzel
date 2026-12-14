@@ -3,7 +3,8 @@ status: proposed
 date: 2026-11-28
 implementation: partial
 decision-makers: owner
-related: 0008, 0013, 0114, 0134
+amended-by: 0114
+related: 0008, 0013, 0134
 ---
 
 # 0172: Releases run end to end in CI
@@ -75,12 +76,20 @@ Chosen option: **CI chain with bounded self-healing and policy-approved signing*
    release, then PyPI. (A Linux poller of the Notary API and signing after notarization are later steps.)
 4. **Tail** (`release-tail.yml`). PyPI, Standard compose (dispatched with the exact version and Core wheel; a
    missing `RELEASE_TOKEN` or a failed dispatch fails the tail instead of waiting for the plugins' schedule), official
-   acceptance on both OSes, verdict, marker, Latest. Once acceptance passed it dispatches **Release iOS**
+   acceptance on both OSes, verdict, marker, Latest. As soon as it finds the published release, beside PyPI, compose
+   and acceptance, it dispatches **Release iOS**
    (`release-ios.yml`, `apple/scripts/testflight-release`, `scripts/release_testflight.py`) on a macOS runner: one
    build per version, archive with the tag's `ExportOptions-testflight.plist` signing, `widget_configuration.py
    archive` check, upload, processing wait (30 minutes), internal-group assignment, What to Test from the release
    notes; an existing build of the version is confirmed, never uploaded twice, so a dispatch again resumes. No `needs`
-   edge leads from it to the verdict: Apple never delays or withholds an accepted release.
+   edge leads to it or from it: Apple never delays or withholds an accepted release, and a failed TestFlight run is
+   an alarm, never an un-publish.
+   **TestFlight's internal group at publish, anything wider only after ACCEPTED** (owner, 14 Dec 2026; before, the
+   dispatch waited for acceptance). The internal group is the owner's own testers, and a signed release candidate
+   must be on the Mac and on TestFlight within 30 minutes of its request; on 0.9.90 the wait for acceptance alone
+   cost 38.5 of 68 minutes. A build of a release that is then not accepted stays in the internal group until the
+   next release supersedes it. An external group, beta review or an App Store submission is not built; when it is,
+   it starts only from an accepted release.
    A failed tail dispatches a fresh run of itself, up to 3 runs per version; a rerun of failed jobs cannot count.
 5. **Signing approval by policy.** `macos-developer-id` and `app-store-connect` have no required reviewer; their
    deployment policy admits only the protected `main` branch. Before secrets are used, each signing job runs

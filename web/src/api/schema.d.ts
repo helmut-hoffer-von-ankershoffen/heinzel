@@ -12752,6 +12752,16 @@ export interface components {
              */
             command: string;
             /**
+             * Confirm
+             * @description From the effect: the confirmation's headline and button; else `summary`.
+             */
+            confirm?: string | null;
+            /**
+             * Confirm Detail
+             * @description From the effect: one line under the headline.
+             */
+            confirm_detail?: string | null;
+            /**
              * Method
              * @description `GET` for a read-only operation, `POST` for one that writes.
              * @enum {string}
@@ -12774,6 +12784,12 @@ export interface components {
              * @description Whether it only reads; the app asks before running one that doesn't.
              */
             read_only: boolean;
+            /**
+             * Show Command
+             * @description From the effect: false folds the exact command behind *Show details*.
+             * @default true
+             */
+            show_command: boolean;
             /**
              * Summary
              * @description What the operation does: the first line of its docstring.
@@ -15421,6 +15437,16 @@ export interface components {
             /** @description Filled in by `system.ui`; whatever a plugin sets here is replaced. */
             call?: components["schemas"]["OperationCall"] | null;
             /**
+             * Confirm
+             * @description The confirmation's headline and its button in the person's words, e.g. `Save {count} verdicts`; `{name}` stands for what the person typed into the input `name`. Default: the first line of the operation's docstring as the headline, *Run it* as the button.
+             */
+            confirm?: string | null;
+            /**
+             * Confirm Detail
+             * @description One line under the headline, e.g. `Your verdicts go to the shared sheet.`; may use `{name}` like `confirm`. Default: the first line of the operation's docstring, when `confirm` is set.
+             */
+            confirm_detail?: string | null;
+            /**
              * Inputs
              * @description Parameters the person fills in, in a view's form, e.g. `text`; only for a private mutation, and still confirmed before it runs.
              * @default []
@@ -15436,6 +15462,12 @@ export interface components {
              * @description The operation's name in its module, e.g. `sync`.
              */
             operation: string;
+            /**
+             * Show Command
+             * @description Whether the confirmation shows the exact `hz` command; false folds it and every long value behind *Show details*, so the dialog asks in words and the inputs stay out of sight.
+             * @default true
+             */
+            show_command: boolean;
         };
         /**
          * SamplerState

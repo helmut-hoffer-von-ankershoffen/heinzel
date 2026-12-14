@@ -128,7 +128,7 @@ def test_complete_genuine_full_candidate_preserves_event_source_and_wall_clock(e
     assert result["workflow_wall_seconds"] == 900
     assert result["event"] == event
     assert value == original
-    assert len(value["jobs"]) == 61
+    assert len(value["jobs"]) == 62
     assert next(job for job in value["jobs"] if job["name"].startswith("Focused tests ("))["conclusion"] == "skipped"
     assert len([j for j in value["jobs"] if j["name"].startswith("Test (")]) == 2
     assert len([j for j in value["jobs"] if j["name"].startswith("End-to-end ")]) == 6
@@ -391,7 +391,7 @@ def test_verification_uses_unique_same_run_artifact_reviewed_sources_and_termina
             candidate.verify(get, lambda _: archive.getvalue(), candidate.ExpectedCandidate(RUN, PR, HEAD, TREE), pins)
         return
     result = candidate.verify(get, lambda _: archive.getvalue(), candidate.ExpectedCandidate(RUN, PR, HEAD, TREE), pins)
-    assert result["job_count"] == 61
+    assert result["job_count"] == 62
     assert calls.count(f"actions/runs/{RUN}") == 2
 
 
@@ -706,7 +706,7 @@ def test_a_green_rerun_attempt_of_the_same_run_is_accepted_with_its_provenance()
         {"job": "CI OK", "attempt": 2, "first_conclusion": "failure"},
         {"job": FLAKY, "attempt": 2, "first_conclusion": "failure"},
     ]
-    assert result["job_count"] == 61
+    assert result["job_count"] == 62
     assert validate(evidence())["reruns"] == []
 
 
@@ -885,3 +885,14 @@ def test_any_other_inventory_difference_refuses(earlier):
     names = {"Build", "Consumer (heinzel-clock)", "Consumer (heinzel-zoom)"}
     with pytest.raises(candidate.CandidateError, match="different job inventory"):
         candidate.attempt_inventory(earlier, names)
+
+
+@pytest.mark.parametrize("stamp", ["2026-12-14T01:02:03Z", "2026-12-14T01:02:03+00:00"])
+def test_a_github_utc_timestamp_is_read_on_every_python_a_runner_may_have(stamp):
+    """Python before 3.11 reads no "Z" suffix; the signing policy loads this module with the runner's python3."""
+    moment = candidate.moment(stamp)
+    assert moment.isoformat() == "2026-12-14T01:02:03+00:00"
+    assert moment.utcoffset().total_seconds() == 0
+    assert candidate.moment("2026-12-14T01:02:03Z") < candidate.moment("2026-12-14T01:02:04Z")
+    with pytest.raises(candidate.CandidateError, match="timestamp missing"):
+        candidate.moment(None)

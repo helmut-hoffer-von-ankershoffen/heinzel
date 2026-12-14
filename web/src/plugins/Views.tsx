@@ -41,11 +41,45 @@ export type ViewProps = {
   onClose: () => void;
   flowing: boolean;
   compact: boolean;
-  run: (action: string) => void;
+  /** Run a declared action; a write asks first, with `summary` as its line under the headline when given. */
+  run: (action: string, options?: RunOptions) => void;
   /** Send what the person typed to a declared action's inputs; the app asks first and settles with the result. */
-  submit: (action: string, values: Record<string, FormValue>) => Promise<unknown>;
+  submit: (action: string, values: Record<string, FormValue>, options?: RunOptions) => Promise<unknown>;
 };
 export type FormValue = string | number | boolean;
+/**
+ * What the page knows at the click, e.g. `{ summary: "Save 10 verdicts: 7 approved, 2 rejected, 1 amended" }`:
+ * shown as plain text (never markup), on one line of at most `SUMMARY_LENGTH` characters.
+ */
+export type RunOptions = { summary?: string };
+
+/** The longest page summary the confirmation shows; a longer one ends in an ellipsis. */
+export const SUMMARY_LENGTH = 160;
+const PLACEHOLDER_LENGTH = 60;
+
+/** One line of plain text: control and invisible characters gone, spaces collapsed, at most `limit` characters. */
+function oneLine(value: unknown, limit: number): string {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: removing them is the point
+  const text = String(value).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, " ");
+  const line = text.split(/\s+/).filter(Boolean).join(" ");
+  return line.length > limit ? `${line.slice(0, limit - 1)}…` : line;
+}
+
+/** `words` with each `{name}` replaced by what the person typed into the input `name`. */
+function filled(words: string | null | undefined, values: Record<string, FormValue>): string | null | undefined {
+  return words?.replace(/\{([a-z_][a-z0-9_]*)\}/g, (whole, name: string) =>
+    name in values ? oneLine(values[name], PLACEHOLDER_LENGTH) : whole,
+  );
+}
+
+/** The call with the page's own summary as the line under the headline; plain text, one line, capped. */
+export function withSummary<T extends { summary: string; confirm_detail?: string | null }>(
+  call: T,
+  options?: RunOptions,
+): T & { confirm_detail?: string | null } {
+  const summary = options?.summary === undefined ? "" : oneLine(options.summary, SUMMARY_LENGTH);
+  return summary ? { ...call, confirm_detail: summary } : call;
+}
 
 const quoted = (value: FormValue) =>
   typeof value === "string" ? `'${value.replaceAll("'", `'"'"'`)}'` : JSON.stringify(value);
@@ -60,7 +94,7 @@ const shown = (value: FormValue) =>
     : quoted(value);
 
 /** The call a view's form makes: only a private mutation's declared inputs, shown in the dialog as they will run. */
-export function formCall(effect: Effect | undefined, values: Record<string, FormValue>) {
+export function formCall(effect: Effect | undefined, values: Record<string, FormValue>, options?: RunOptions) {
   if (effect?.kind !== "operation" || !effect.call?.body) throw new Error("This view has no form for that");
   const inputs = new Set(effect.inputs ?? []);
   const typed = Object.entries(values);
@@ -70,11 +104,16 @@ export function formCall(effect: Effect | undefined, values: Record<string, Form
     if (!plain) throw new Error(`${name} must be text, a number or yes/no`);
   }
   const words = typed.map(([name, value]) => `--${name.replaceAll("_", "-")} ${shown(value)}`);
-  return {
-    ...effect.call,
-    body: { ...effect.call.body, ...values },
-    command: [effect.call.command, ...words].join(" "),
-  };
+  return withSummary(
+    {
+      ...effect.call,
+      body: { ...effect.call.body, ...values },
+      command: [effect.call.command, ...words].join(" "),
+      confirm: filled(effect.call.confirm, values),
+      confirm_detail: filled(effect.call.confirm_detail, values),
+    },
+    options,
+  );
 }
 // Plugins draw actions with the same components as the app (design/README.md, "Actions").
 export const viewSDK = {
@@ -83,7 +122,8 @@ export const viewSDK = {
   // `form-long-values`: the confirmation shortens a long typed value, so a form may send a file as text.
   // `settings-diagnostics`: a connector's Diagnostics mounts the plugin's `settings` views only while it is open.
   // `open-link`: `openLink(url)` opens an http(s) link in the app's built-in browser, else a new browser tab.
-  features: ["form-long-values", "settings-diagnostics", "open-link"] as readonly string[],
+  // `confirm-summary`: `run` and `submit` take `{ summary }`, the confirmation's line under its headline.
+  features: ["form-long-values", "settings-diagnostics", "open-link", "confirm-summary"] as readonly string[],
   React,
   ReactDOM,
   router,
@@ -203,12 +243,14 @@ export function InstalledView({
         onClose={onClose}
         flowing={flowing}
         compact={compact}
-        run={(name) => {
+        run={(name, options) => {
           const effect = entry.actions?.[name];
-          if (effect) effects.run(effect);
+          if (effect?.kind === "operation" && effect.call)
+            effects.run({ ...effect, call: withSummary(effect.call, options) });
+          else if (effect) effects.run(effect);
         }}
-        submit={async (name, values) => {
-          const result = await confirmOperation(formCall(entry.actions?.[name], values));
+        submit={async (name, values, options) => {
+          const result = await confirmOperation(formCall(entry.actions?.[name], values, options));
           void queries.invalidateQueries({ queryKey: ["view-data", entry.id] });
           return result;
         }}

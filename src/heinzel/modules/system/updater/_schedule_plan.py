@@ -14,6 +14,14 @@ ACCEPTANCE_EVENT = "web.auto_update.acceptance"
 
 CHECK_EVERY = timedelta(minutes=30)
 """How often the server asks for newer releases."""
+EDGE_CHECK_EVERY = timedelta(minutes=5)
+"""How often a server on the edge channel asks, so an attested first-party plugin installs within minutes (ADR 0137,
+amended 13 Dec). On edge hz itself isn't asked, and PyPI is asked per plugin; GitHub only for tagged plugins (through
+`gh api --cache 10m`) and for a release new enough to need its attestation: well within GitHub's request budget."""
+EDGE_JITTER = timedelta(minutes=1)
+"""At most this much is added to each check on edge at random."""
+
+
 RECHECK_GAP = timedelta(seconds=60)
 """The least time between two looks that people ask for: a press of Check now never hammers GitHub or PyPI."""
 JITTER = timedelta(minutes=5)
@@ -70,6 +78,9 @@ class Plan:
     """The hz version that was running when `message` reported a failure; another version makes it history."""
     plugin_commits: dict[str, str] = field(default_factory=dict[str, str])
     """For announced plugins pinned to a GitHub commit: the commit their release tag named when announced."""
+    plugin_cutoffs: dict[str, str] = field(default_factory=dict[str, str])
+    """For plugins that install at once on edge: the upload time (RFC 3339) of the last file the check verified;
+    the install resolves nothing newer (ADR 0137, amended 13 Dec)."""
     followed: list[str] = field(default_factory=list[str])
     """Plugins pinned to a GitHub commit whose release tags the last check could read: not updated by hand."""
     held_plugins: list[str] = field(default_factory=list[str])
@@ -107,6 +118,7 @@ class Plan:
             "commit": self.commit,
             "failed_on": self.failed_on,
             "plugin_commits": self.plugin_commits,
+            "plugin_cutoffs": self.plugin_cutoffs,
             "followed": self.followed,
             "held_plugins": self.held_plugins,
             "core_held": self.core_held,
@@ -151,6 +163,12 @@ class Plan:
             if isinstance(found_commits, dict)
             else {}
         )
+        found_cutoffs: object = values.get("plugin_cutoffs")
+        cutoffs = (
+            {str(k): str(v) for k, v in cast("dict[object, object]", found_cutoffs).items()}
+            if isinstance(found_cutoffs, dict)
+            else {}
+        )
         count = values.get("postponements")
         return cls(
             core=text("core"),
@@ -166,6 +184,7 @@ class Plan:
             commit=text("commit"),
             failed_on=text("failed_on"),
             plugin_commits=commits,
+            plugin_cutoffs=cutoffs,
             followed=texts("followed"),
             held_plugins=texts("held_plugins"),
             failed_at=when("failed_at"),

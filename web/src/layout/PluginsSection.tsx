@@ -105,6 +105,7 @@ function callOf(pending: Pending) {
     command,
     summary: t(`plugins.dialog.${pending.action}` as MessageKey, { name }),
     read_only: false,
+    show_command: true,
   };
 }
 

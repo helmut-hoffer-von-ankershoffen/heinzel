@@ -15,8 +15,6 @@ import unicodedata
 from collections.abc import Callable
 from typing import Any, cast
 
-from heinzel import HeinzelError
-
 Read = Callable[[str], dict[str, Any]]
 """Read one GitHub API resource of the Core repository (relative to `repos/OWNER/REPO/`) as a JSON object."""
 
@@ -39,7 +37,7 @@ VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:rc[0-9]+)?")
 SHA = re.compile(r"[0-9a-f]{40}")
 CHANGELOG_URL = "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/tag/v"
 BIDI = frozenset(map(chr, (0x061C, 0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A))))
-REFUSED = "The desktop release is not a release-branch stamp of a commit on main."
+REFUSED = "The release is not a release-branch stamp of a commit on main."
 
 VERSION_KEYS: dict[str, tuple[str, ...]] = {
     PROJECT: ('\nname = "heinzel"\nversion = "{}"\n', '\ncurrent_version = "{}"\n'),
@@ -50,7 +48,7 @@ VERSION_KEYS: dict[str, tuple[str, ...]] = {
 """Each release file's version keys, exactly as `bump-my-version` rewrites them; the first key must be present."""
 
 
-class ReleaseSourceError(HeinzelError):
+class ReleaseSourceError(ValueError):
     """The commit is not an admissible release-branch stamp."""
 
     def __init__(self, detail: str) -> None:
@@ -92,25 +90,67 @@ def check_stamp(commit: dict[str, Any], version: str, read: Read) -> str:
         ReleaseSourceError: The stamp has another shape, touches another file or changes anything but versions.
     """
     parent = sole_parent(commit)
+    changes = _changes(commit)
+    check_scope([(name, status == "modified") for name, status, _ in changes], version)
+    check_files({name: (_parent_bytes(read, name, parent), _blob(read, blob)) for name, _, blob in changes}, version)
+    return parent
+
+
+def check_scope(changes: list[tuple[str, bool]], version: str) -> None:
+    """Check that a stamp for `version` modifies only release files, each once, pyproject.toml among them.
+
+    Each change is a file name and whether the file was modified in place (not added, deleted, renamed or re-moded).
+
+    Raises:
+        ReleaseSourceError: The version is not exact, or a change is outside the release scope.
+    """
     if not VERSION.fullmatch(version):
         msg = "The release version is not an exact version."
         raise ReleaseSourceError(msg)
-    changes = _changes(commit)
-    names = [name for name, _, _ in changes]
+    names = [name for name, _ in changes]
     if len(set(names)) != len(names) or PROJECT not in names:
         msg = "It must change pyproject.toml, each file once."
         raise ReleaseSourceError(msg)
-    for name, status, _ in changes:
-        if name not in RELEASE_SCOPE or status != "modified":
+    for name, modified in changes:
+        if name not in RELEASE_SCOPE or not modified:
             msg = f"It changes {name}, which is not a release file."
             raise ReleaseSourceError(msg)
-    contents = {name: (_parent_bytes(read, name, parent), _blob(read, blob)) for name, _, blob in changes}
+
+
+def check_files(contents: dict[str, tuple[bytes, bytes]], version: str) -> None:
+    """Check that each changed release file's new bytes are exactly the stamp of its parent bytes for `version`.
+
+    `contents` maps every changed file (already checked by `check_scope`) to its bytes at the parent and at the stamp.
+
+    Raises:
+        ReleaseSourceError: A file changes anything but what the release stamp writes.
+    """
+    check_scope([(name, True) for name in contents], version)
     before = project_version(contents[PROJECT][0])
     for name, (old, new) in contents.items():
         if new != stamp(name, old, before, version, new):
             msg = f"It changes more than the version in {name}."
             raise ReleaseSourceError(msg)
-    return parent
+
+
+def check_release_ref(branch: dict[str, Any], tag: str, commit: str) -> None:
+    """Check that the release ref matches the tag: branch `release/TAG`, under exactly that name, is at the stamp.
+
+    `branch` is GitHub's `branches/release/TAG` record (an empty one when there is no such branch).
+
+    Raises:
+        ReleaseSourceError: There is no such branch, or it is another branch or at another commit.
+    """
+    head: object = branch.get("commit")
+    if (
+        not tag.startswith("v")
+        or not VERSION.fullmatch(tag[1:])
+        or branch.get("name") != f"release/{tag}"
+        or not isinstance(head, dict)
+        or cast("dict[str, object]", head).get("sha") != commit
+    ):
+        msg = f"Its branch release/{tag} does not point at the tagged commit."
+        raise ReleaseSourceError(msg)
 
 
 def project_version(pyproject: bytes) -> str:

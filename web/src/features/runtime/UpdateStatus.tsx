@@ -48,6 +48,7 @@ const updateCall = () => ({
   command: "hz system update --yes",
   summary: t("updates.dialogTitle"),
   read_only: false,
+  show_command: true,
 });
 
 type ManualUpdate = {

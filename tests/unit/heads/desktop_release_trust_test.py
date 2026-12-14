@@ -164,6 +164,7 @@ def _branch_records():
     records[f"commits/{TAG}"].update(parents=[{"sha": PARENT}], files=files, stats={"total": 2})
     records[f"compare/{COMMIT}...main?per_page=1"]["status"] = "diverged"
     records[f"compare/{PARENT}...main?per_page=1"] = {"status": "ahead"}
+    records[f"branches/release/{TAG}"] = {"name": f"release/{TAG}", "commit": {"sha": COMMIT}}
     return records
 
 
@@ -203,6 +204,34 @@ def test_producer_refuses_a_stamp_that_hides_code_in_a_release_file(monkeypatch)
     records[f"git/blobs/{sha}"] = blob
     monkeypatch.setattr(release, "_api", lambda path, *_: records[path])
     with pytest.raises(release.HeinzelError, match="more than the version"):
+        release._check_producer(_tag_core(), TAG)
+
+
+def _api_or_missing(records):
+    def read(path, *_):
+        if path not in records:
+            raise release._NotFoundError(path)
+        return records[path]
+
+    return read
+
+
+@pytest.mark.parametrize(
+    "branch",
+    [
+        None,
+        {"name": f"release/{TAG}", "commit": {"sha": PARENT}},
+        {"name": f"release/{TAG}-x", "commit": {"sha": COMMIT}},
+    ],
+)
+def test_producer_refuses_a_stamp_without_its_release_branch_at_the_tag(monkeypatch, branch):
+    records = _branch_records()
+    if branch is None:
+        del records[f"branches/release/{TAG}"]
+    else:
+        records[f"branches/release/{TAG}"] = branch
+    monkeypatch.setattr(release, "_api", _api_or_missing(records))
+    with pytest.raises(release.HeinzelError, match=f"release/{TAG} does not point at the tagged commit"):
         release._check_producer(_tag_core(), TAG)
 
 

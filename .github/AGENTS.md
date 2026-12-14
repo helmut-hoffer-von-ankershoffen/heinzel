@@ -31,9 +31,10 @@ macOS e2e and Electron run on push to main, schedule and dispatch, and on a rele
 non-blocking Browser journey, but records no candidate source (`full_matrix`), so a green integration PR predicts a
 green candidate. An ordinary PR runs the Linux in-place upgrade and both macOS unit and integration cells only when the
 upgrade selector picks update, lifecycle, kernel/spec or upgrade paths. Main and release commits retain them.
-**Three Mac jobs.** A run uses at most three jobs on the Mac runners: `macOS tests` (unit, integration and
-`macos_specific`), `macOS web end-to-end` (`web-1` to `web-4`) and `macOS apps and CLI end-to-end` (`cli`,
-`supervised`, Notifier, Apple build, Electron). A step runs one part; a failed part does not stop the next. The
+**Four Mac jobs.** A run uses at most four jobs on the Mac runners: `macOS tests` (unit, integration and
+`macos_specific`), `macOS web end-to-end` (`web-1`, `web-3`), `macOS supervised and web end-to-end` (`supervised`,
+`web-2`, `web-4`) and `macOS apps and CLI end-to-end` (`cli`, Notifier, Apple build, Electron). The three end-to-end
+jobs take about the same time and run side by side, so the longest Mac job no longer sets a release candidate's tail. A step runs one part; a failed part does not stop the next. The
 matrices `setup`, `test`, `e2e` and `electron` are Linux only; `make setup` no longer runs on the Mac, whose golden
 image is already set up.
 
@@ -66,7 +67,14 @@ paths, for a deleted or renamed file, for 200 or more files and when the selecto
   whole-project floor, which only main and the full runs judge;
 - every E2E lane keeps its job and name; a lane the change cannot affect runs no step, so a green lane job of a pull
   request does not mean its suite ran (the job summary says so);
-- macOS unit and integration, when the upgrade selector picks them, run the selected tests.
+- macOS unit and integration, when the upgrade selector picks them, run only the tests of the changed paths that can
+  behave differently on a Mac (owner decision 2026-12-13): installer, updater, daemon and launchd, lifecycle, launcher,
+  the Apple and desktop apps, build, CI and lock files, and Python that names subprocess, signals, sockets, `os.kill`,
+  home or temp paths (`mac_relevant` in `scripts/ci_focus.py`, `[select] mac_python` in `contexts.toml`). This holds
+  even when Linux runs everything; the same doubts (CI, build, lock, unknown paths, a failed selector) run the full Mac
+  suite, and so do Mac-relevant paths that select no test; only a change without a Mac-relevant path runs none. Every
+  Mac-relevant path of `[select] mac_python_paths` also starts the macOS-specific tests; head-kit and system-core
+  files start them by what they name, not by their context.
 
 A test the selection misses fails on main, not on the pull request: fix the selection with that fix
 (`tests/unit/ci_focus_test.py`).

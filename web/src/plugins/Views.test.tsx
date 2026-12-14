@@ -4,7 +4,17 @@ import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it } from "vitest";
 import { Providers, queryClient } from "@/app/providers";
 import { confirmOperation, dismissOperation, getRun, resetOperationRun } from "@/lib/operationRun";
-import { formCall, InstalledView, LONG_FORM_VALUE, loadView, type ViewEntry, viewComponent, viewSDK } from "./Views";
+import {
+  formCall,
+  InstalledView,
+  LONG_FORM_VALUE,
+  loadView,
+  SUMMARY_LENGTH,
+  type ViewEntry,
+  viewComponent,
+  viewSDK,
+  withSummary,
+} from "./Views";
 
 const props = {
   data: 42,
@@ -85,6 +95,7 @@ const report = {
   operation: "submit",
   arguments: {},
   inputs: ["text"],
+  show_command: true,
   call: {
     method: "POST" as const,
     path: "/issues/submit",
@@ -93,6 +104,7 @@ const report = {
     command: "hz issues submit",
     summary: "Report a problem or request something.",
     read_only: false,
+    show_command: true,
   },
 };
 
@@ -120,6 +132,24 @@ describe("a view's form", () => {
     expect(viewSDK.features).toContain("settings-diagnostics");
     expect(viewSDK.features).toContain("open-link");
     expect(viewSDK.openLink).toBeTypeOf("function");
+  });
+  it("fills the declared words with what was typed and takes the page's summary as one plain line", () => {
+    const worded = {
+      ...report,
+      show_command: false,
+      call: { ...report.call, show_command: false, confirm: "Report {text}", confirm_detail: "Sends {text} now" },
+    };
+    const call = formCall(worded, { text: "a\nbroken\u0007 printer" });
+    expect(call.confirm).toBe("Report a broken printer");
+    expect(call.confirm_detail).toBe("Sends a broken printer now");
+    expect(call.body).toEqual({ text: "a\nbroken\u0007 printer" });
+    const counted = formCall(worded, { text: "x" }, { summary: "Save 10 verdicts:\n7 approved, <b>2</b> rejected" });
+    expect(counted.confirm_detail).toBe("Save 10 verdicts: 7 approved, <b>2</b> rejected");
+    const long = withSummary(report.call, { summary: "y".repeat(SUMMARY_LENGTH + 50) });
+    expect(long.confirm_detail).toHaveLength(SUMMARY_LENGTH);
+    expect(long.confirm_detail?.endsWith("…")).toBe(true);
+    expect(withSummary(report.call, { summary: "  " })).toBe(report.call);
+    expect(viewSDK.features).toContain("confirm-summary");
   });
   it("asks first and fails when the person cancels", async () => {
     const pending = confirmOperation(formCall(report, { text: "x" }));

@@ -234,6 +234,7 @@ def schedule_context(jobs: dict[str, Any]) -> dict[str, Any]:
         "github.repository": REPOSITORY,
         "github.ref": "refs/heads/main",
         "github.head_ref": "",
+        "github.base_ref": "",
         "github.event.pull_request.head.repo.fork": False,
         "github.event.pull_request.head.repo.full_name": REPOSITORY,
         "inputs.lane": "",
@@ -261,6 +262,8 @@ def schedule_context(jobs: dict[str, Any]) -> dict[str, Any]:
         "affected": "",  # a schedule is never focused
         "affected_tests": "",
         "affected_lanes": "",
+        "mac_affected": "",  # nor is its Mac suite
+        "mac_tests": "",
         "scheduled_maintenance": "true",
         "core": "true",
         "site_only": "false",

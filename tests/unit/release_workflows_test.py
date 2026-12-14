@@ -67,11 +67,69 @@ def test_every_writing_job_holds_before_its_first_write(workflow, job, stage):
     assert gate < first_write
 
 
-def test_ios_has_no_edge_to_the_verdict_and_starts_only_after_acceptance():
+def test_ios_starts_on_the_published_release_beside_the_tail_with_no_edge_to_or_from_it():
+    """ADR 0172: the internal TestFlight build starts at publish; it waits for no tail job and no tail job for it."""
     tail = yaml.safe_load((WORKFLOWS / "release-tail.yml").read_text(encoding="utf-8"))["jobs"]
-    assert "ios" not in tail["verdict"]["needs"]
-    assert "acceptance" in tail["ios"]["needs"]
-    assert "needs.acceptance.result == 'success'" in tail["ios"]["if"]
+    ios = tail["ios"]
+    assert "needs" not in ios  # not PyPI, compose or acceptance: v0.9.90 waited 38.5 minutes for them
+    assert "acceptance" not in ios["if"]
+    assert "needs." not in ios["if"]
+    assert all("ios" not in job.get("needs", []) for job in tail.values())  # a failed TestFlight run withholds nothing
+    # The switch and the tail's own guard stay: only when the owner turned TestFlight on, only a dispatch on main.
+    main_dispatch = "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'"
+    assert main_dispatch in tail["publish"]["if"]
+    assert ios["if"] == f"{main_dispatch} && vars.HEINZEL_IOS_TESTFLIGHT == 'true'"
+    guard, dispatch = (str(step["run"]) for step in ios["steps"])
+    publish_guard = next(str(s["run"]) for s in tail["publish"]["steps"] if s.get("name") == ios["steps"][0]["name"])
+    assert guard == publish_guard  # the published release, checked before the dispatch
+    assert "artifact-manifest.json" in guard
+    assert "select(.isDraft == false) | .assets[].name" in guard  # a draft is not a published release
+    assert dispatch == 'gh workflow run release-ios.yml -R "$GITHUB_REPOSITORY" --ref main -f version="$VERSION"'
+
+
+@pytest.mark.parametrize(
+    ("attributes", "found"),
+    [
+        ({"name": "Heinzel Internal Auto", "isInternalGroup": True}, "g1"),
+        ({"name": "Heinzel Internal Auto", "isInternalGroup": False}, "is not an internal TestFlight group"),
+        ({"name": "Heinzel Internal Auto"}, "is not an internal TestFlight group"),
+        ({"name": "Friends", "isInternalGroup": True}, "not found"),
+    ],
+)
+def test_the_testflight_tool_takes_its_group_only_by_the_internal_flag(monkeypatch, attributes, found):
+    """The build lands before acceptance: the name alone must never select a group that reaches outside testers."""
+    import importlib.machinery
+    import importlib.util
+    import sys
+    import types
+
+    monkeypatch.setitem(sys.modules, "jwt", types.ModuleType("jwt"))  # the tool's only third-party import; unused here
+    loader = importlib.machinery.SourceFileLoader("testflight_tool", str(ROOT / "apple/scripts/testflight"))
+    tool = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
+    loader.exec_module(tool)
+    assert attributes["name"] == tool.GROUP_NAME or found == "not found"
+    monkeypatch.setattr(tool, "call", lambda env, method, path: {"data": [{"id": "g1", "attributes": attributes}]})
+    if found == "g1":
+        assert tool.group_id({}) == "g1"
+    else:
+        with pytest.raises(SystemExit, match=found):
+            tool.group_id({})
+
+
+def test_release_ios_reaches_the_internal_group_only():
+    """Wider distribution (an external group, beta review, the App Store) stays behind ACCEPTED: this path has none."""
+    text = "".join(
+        (ROOT / path).read_text(encoding="utf-8")
+        for path in (
+            ".github/workflows/release-ios.yml",
+            "apple/scripts/testflight-release",
+            "apple/scripts/testflight",
+            "scripts/release_testflight.py",
+        )
+    )
+    for wider in ("betaAppReviewSubmissions", "appStoreVersions", "reviewSubmissions", "publicLink", "external"):
+        assert wider.lower() not in text.lower(), wider
 
 
 def test_the_tail_is_reachable_and_compose_never_falls_back_silently():
@@ -147,3 +205,88 @@ def test_plugins_hear_of_an_accepted_release_without_risking_it():
     assert step["continue-on-error"] is True
     assert "steps.verdict.outcome == 'success'" in step["if"]
     assert "secrets.RELEASE_TOKEN" in step["env"]["RELEASE_TOKEN"]
+
+
+# ------------------------------------------------------------------ one release source rule (ADR 0114 step 2)
+
+SOURCE_CHECK = "python3 -I scripts/pypi_release.py checkout "
+RUN_COMMIT = 'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"'
+# Every job that checks out a release tag to build, sign or publish it.
+RELEASE_JOBS = [
+    ("publish.yml", "promote"),
+    ("publish.yml", "notifier"),
+    ("publish.yml", "desktop"),
+    ("publish.yml", "swift-developer-id"),
+    ("publish.yml", "swift-notary-resume"),
+    ("publish.yml", "electron-developer-id"),
+    ("publish.yml", "electron-notary-resume"),
+    ("publish.yml", "publish"),
+    ("pypi.yml", "verify"),
+    ("release-ios.yml", "testflight"),
+]
+
+
+def _tag_checkouts():
+    for workflow, name, job in _jobs():
+        if any("refs/tags/" in str(step.get("with", {}).get("ref", "")) for step in job.get("steps", [])):
+            yield workflow, name
+
+
+def test_the_release_jobs_are_exactly_the_jobs_that_check_out_a_release_tag():
+    assert sorted(_tag_checkouts()) == sorted(RELEASE_JOBS)
+
+
+@pytest.mark.parametrize(("workflow", "job"), RELEASE_JOBS)
+def test_every_release_job_runs_the_one_source_check_before_any_other_tooling(workflow, job):
+    steps = yaml.safe_load((WORKFLOWS / workflow).read_text(encoding="utf-8"))["jobs"][job]["steps"]
+    first = next(index for index, step in enumerate(steps) if "run" in step or str(step.get("uses")).startswith("./"))
+    assert all(str(step["uses"]).startswith("actions/checkout@") for step in steps[:first])
+    lines = [line.strip() for line in steps[first]["run"].splitlines()]
+    if workflow == "release-ios.yml":  # main's own script judges the release checkout beside it
+        # --on-main: the job has no base rule, so a release-branch stamp never reaches TestFlight from it
+        assert lines[0] == SOURCE_CHECK + '"v$VERSION" release --on-main > "$RUNNER_TEMP/release-source"'
+        assert [step.get("with", {}).get("path") for step in steps[:first]] == [None, "release"]
+        assert "ref" not in steps[0].get("with", {})
+    else:  # the script is the checkout's: first it must be this run's own commit
+        assert lines[0].startswith(RUN_COMMIT)
+        assert lines[1].startswith(SOURCE_CHECK + '"$TAG" > /dev/null')
+        assert len(lines) == 2
+    # the core repository always runs it; a plugin repository that shares the workflow has no Core release to bind
+    assert steps[first].get("if") in {None, "github.repository == 'helmut-hoffer-von-ankershoffen/heinzel'"}
+    assert "continue-on-error" not in steps[first]
+
+
+@pytest.mark.parametrize("workflow", sorted({workflow for workflow, _ in RELEASE_JOBS}))
+def test_no_release_workflow_holds_a_source_rule_of_its_own(workflow):
+    """No ancestry test and no version pattern in YAML: scripts/pypi_release.py is the one place."""
+    text = (WORKFLOWS / workflow).read_text(encoding="utf-8")
+    assert "merge-base" not in text
+    assert "is-ancestor" not in text
+    assert "[1-9][0-9]*" not in text
+    assert "=~" not in text
+
+
+def test_every_job_in_a_publishing_environment_is_behind_the_source_check():
+    """The signing jobs run it themselves; the PyPI upload job has no checkout and needs the job that ran it."""
+    release = set(RELEASE_JOBS)
+    for workflow, name, job in _jobs():
+        if _environment(job) in {*ALLOWED, "pypi"}:
+            needs = job.get("needs", [])
+            needs = [needs] if isinstance(needs, str) else needs
+            assert (workflow, name) in release or any((workflow, need) in release for need in needs), (workflow, name)
+
+
+@pytest.mark.parametrize("job", sorted(name for workflow, name in ALLOWED["macos-developer-id"]))
+def test_the_signing_policy_step_can_read_the_base_rule_and_nothing_else(job):
+    spec = yaml.safe_load((WORKFLOWS / "publish.yml").read_text(encoding="utf-8"))["jobs"][job]
+    step = next(step for step in spec["steps"] if "release_signing_policy.py publish" in str(step.get("run", "")))
+    assert step["env"] == {"GH_TOKEN": "${{ github.token }}", "REVIEWED": "${{ needs.promote.outputs.reviewed }}"}
+    assert spec["permissions"] == {
+        "contents": "read",
+        "actions": "read",
+        "pull-requests": "read",
+        "statuses": "write",
+    }
+    assert spec["needs"]
+    assert "promote" in spec["needs"]
+    assert "needs.promote.outputs.reviewed == github.sha" in spec["if"]

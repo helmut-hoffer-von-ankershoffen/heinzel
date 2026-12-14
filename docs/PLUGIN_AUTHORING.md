@@ -92,6 +92,57 @@ A plugin's `direct` write is still proposed until the person allowed your plugin
 `hz system write allow <plugin>`; `hz system write plugins` and `hz system doctor` show what waits. The yes names
 the operations of the installed version, so a later version that marks another operation `direct` waits again.
 
+## Ask the person in words before a write
+
+The app asks before it runs a write from a button, a widget or a view's form. By default the dialog shows what the
+operation does and the exact `hz` command, with every argument. For a form whose inputs are long, such as a batch
+of JSON, let the dialog ask in the person's words and fold the command away:
+
+```python
+module.view(
+    directory,
+    name="approve",
+    source="cards",
+    title="Approve",
+    fallback="Approve needs a newer Heinzelmännchen.",
+    abi=1,
+    actions={
+        "save": RunOperation(
+            operation="verdicts-save",
+            inputs=("batch",),
+            confirm="Save your verdicts",
+            confirm_detail="They go to the shared sheet.",
+            show_command=False,
+        )
+    },
+)
+```
+
+- `confirm`: the dialog's headline and its button, one line of at most 80 characters. Without it the headline is
+  the first line of the operation's docstring and the button says *Run it*.
+- `confirm_detail`: one line under the headline. Without it, and with `confirm` set, the line is the first line of
+  the operation's docstring.
+- `{name}` in either stands for what the person typed into the input `name`, on one line and shortened to 60
+  characters. A placeholder that names no input of the action is refused when the plugin loads.
+- `show_command=False`: no command and no JSON in sight. The exact command and every long value fold behind a closed
+  *Show details*, so a person who wants to check it still can.
+- Nothing declared: the dialog stays as it was, with the command in sight.
+
+A view knows its counts at the click, which a fixed text cannot. Pass them as the line under the headline:
+
+```javascript
+submit("save", { batch: JSON.stringify(cards) }, { summary: "Save 10 verdicts: 7 approved, 2 rejected, 1 amended" });
+run("undo", { summary: "Undo the verdict on Blue Hour" });
+```
+
+The app shows `summary` as plain text, never as markup, on one line of at most 160 characters; a longer one ends in
+an ellipsis. It replaces `confirm_detail` for that click. Check `sdk.features.includes("confirm-summary")` before you
+pass it.
+
+The write still runs only after the person confirms it, whatever the dialog says. Say the result in words in your
+view once the write is done. A plugin that sets `confirm`, `confirm_detail` or `show_command` needs the
+Heinzelmännchen release that added them, so require at least that version of `heinzel`.
+
 ## Show the useful feature
 
 Use the [screenshot playbook](SCREENSHOT_PLAYBOOK.md) to plan real UI and CLI scenes with fictional data, review

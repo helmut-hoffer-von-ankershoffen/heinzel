@@ -330,3 +330,23 @@ export async function reportJourneyFailure(page, token, error) {
   process.stderr.write(`${`${message}\n${visible}`.replaceAll(decodeURIComponent(token), "<redacted-session>")}\n`);
   process.exitCode = 1;
 }
+
+// A controlled checkbox can be re-rendered right after the press (a refetch or an authority change after a reload
+// recomputes the state it is derived from), so Playwright's check() reports "did not change its state" although the
+// press landed (bead lswla; WebKit presses beads bph, njfnz). Press until the box stays checked and whatever it
+// unlocks (`unlocks`, a locator that must become enabled) agrees; a press that did not stick is simply repeated.
+export async function checkUntilKept(checkbox, unlocks, { timeout = 15000 } = {}) {
+  const deadline = Date.now() + timeout;
+  let last = "no attempt";
+  while (Date.now() < deadline) {
+    try {
+      if (!(await checkbox.isChecked())) await checkbox.check({ timeout: 3000 });
+      await unlocks.waitFor({ state: "visible", timeout: 1000 });
+      if ((await checkbox.isChecked()) && (await unlocks.isEnabled())) return;
+      last = "the box or what it unlocks did not stay";
+    } catch (error) {
+      last = String(error?.message ?? error).split("\n")[0];
+    }
+  }
+  throw new Error(`the checkbox did not stay checked: ${last}`);
+}

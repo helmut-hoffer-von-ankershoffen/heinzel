@@ -96,6 +96,9 @@ FOREGROUND_UI = {
     "0.9.87": ("ui", "serve"),
     "0.9.88": ("ui", "serve"),
     "0.9.89": ("ui", "serve"),
+    "0.9.90": ("ui", "serve"),
+    "0.9.91": ("ui", "serve"),
+    "0.9.92": ("ui", "serve"),
 }
 PROFILE_FIXTURE = {
     "HZ_ORG__NAME": "Mira Example",
@@ -381,6 +384,40 @@ def verify_release_lookup_readiness(version, wait_seconds=RELEASE_QUOTA_WAIT, *,
         raise Refused("Release lookup infrastructure: insufficient anonymous GitHub quota within the readiness deadline")
     finally:
         evidence.update(elapsed_seconds=round(time.monotonic() - started, 3), sleep_seconds=round(slept, 3))
+
+
+# Hosted Linux runners on shared egress addresses (the AWS-hosted ones) sometimes start with that address's anonymous
+# quota drained by other tenants: run 49198549131 slept 1507 s before case 6's updater could ask, while its eight other
+# shards took 2.5-5.5 minutes. A fresh hosted VM, about four minutes away, usually has another address. So the update
+# shard asks once before it starts and, when the reset is further away than that, hands the unchanged shard to one
+# second host, which runs it exactly once and waits for the reset itself if it must.
+SECOND_HOST_AFTER_SECONDS = 240
+
+
+def release_quota_host(version="0.9.66"):
+    """`--release-quota-host`: GITHUB_OUTPUT lines saying whether this VM should hand the update shard on.
+
+    One anonymous probe, no wait. Anything that is not a clear shortage keeps the shard here, where case 6 decides as
+    before (wait for the reset, or refuse).
+    """
+    require_isolated_python()
+    try:
+        remaining, reset = _release_quota(RELEASE_PROBE_TIMEOUT, version)
+    except (Refused, OSError, http.client.HTTPException, ValueError):
+        print("second_host=false")
+        return 0
+    reset_in = max(0, round(reset - time.time()))
+    second = remaining < RELEASE_QUOTA_REQUIRED and reset_in > SECOND_HOST_AFTER_SECONDS
+    if second:
+        attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "")  # the workflow also names the marker by attempt
+        marker = Path("reports/second-host")
+        marker.mkdir(parents=True, exist_ok=True)
+        (marker / "quota.json").write_text(json.dumps({"remaining": remaining, "reset_in_seconds": reset_in, "run_attempt": attempt}) + "\n")
+        print(f"::notice title=Update shard moves to a second host::{remaining} left, reset in {reset_in}s", file=sys.stderr)
+    print(f"second_host={'true' if second else 'false'}")
+    print(f"remaining={remaining}")
+    print(f"reset_in={reset_in}")
+    return 0
 
 
 def wait_for_release_lookup(case, version):
@@ -3359,6 +3396,8 @@ def main():
 if __name__ == "__main__":
     if sys.argv[1:] == ["--resolve-pins"]:
         sys.exit(print_pins())
+    if sys.argv[1:] == ["--release-quota-host"]:
+        sys.exit(release_quota_host())
     if sys.argv[1:2] == ["--check-foreground-ui"]:
         sys.exit(check_release_ui(sys.argv[2:]))
     sys.exit(main())

@@ -110,6 +110,7 @@ function Panel({ onClose }: { onClose: () => void }) {
       query: {},
       body: null,
       read_only: false,
+      show_command: true,
       command: "",
       summary: t(service === "paused" ? "calendar.resumeSummary" : "calendar.installSummary"),
     });
@@ -120,6 +121,7 @@ function Panel({ onClose }: { onClose: () => void }) {
       query: { confirm: true },
       body: null,
       read_only: false,
+      show_command: true,
       command: "",
       summary: t("calendar.removeSummary"),
     });
