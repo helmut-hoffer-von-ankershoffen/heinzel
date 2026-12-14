@@ -33,8 +33,16 @@ workflow_job = "macos-web"
 before = 163
 sessions = [
     { name = "web-1", target = "test-e2e", p95 = 572 },
-    { name = "web-2", target = "test-e2e", p95 = 576 },
     { name = "web-3", target = "test-e2e", p95 = 597 },
+]
+
+# Split from the two jobs around it so the three end-to-end jobs end together; `before` is the web job's.
+[job."macOS supervised and web end-to-end"]
+workflow_job = "macos-supervised"
+before = 163
+sessions = [
+    { name = "supervised", target = "test-e2e", p95 = 424 },
+    { name = "web-2", target = "test-e2e", p95 = 576 },
     { name = "web-4", target = "test-e2e", p95 = 576 },
 ]
 
@@ -45,5 +53,4 @@ before = 140
 sessions = [
     { name = "cli-readme", target = "test-e2e", p95 = 94, shared = true },
     { name = "cli", target = "test-e2e", p95 = 476 },
-    { name = "supervised", target = "test-e2e", p95 = 424 },
 ]
