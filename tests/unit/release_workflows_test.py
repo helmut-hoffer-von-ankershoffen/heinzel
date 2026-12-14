@@ -67,11 +67,38 @@ def test_every_writing_job_holds_before_its_first_write(workflow, job, stage):
     assert gate < first_write
 
 
-def test_ios_has_no_edge_to_the_verdict_and_starts_only_after_acceptance():
+def test_ios_starts_on_the_published_release_beside_the_tail_with_no_edge_to_or_from_it():
+    """ADR 0172: the internal TestFlight build starts at publish; it waits for no tail job and no tail job for it."""
     tail = yaml.safe_load((WORKFLOWS / "release-tail.yml").read_text(encoding="utf-8"))["jobs"]
-    assert "ios" not in tail["verdict"]["needs"]
-    assert "acceptance" in tail["ios"]["needs"]
-    assert "needs.acceptance.result == 'success'" in tail["ios"]["if"]
+    ios = tail["ios"]
+    assert "needs" not in ios  # not PyPI, compose or acceptance: v0.9.90 waited 38.5 minutes for them
+    assert "acceptance" not in ios["if"]
+    assert "needs." not in ios["if"]
+    assert all("ios" not in job.get("needs", []) for job in tail.values())  # a failed TestFlight run withholds nothing
+    # The switch and the tail's own guard stay: only when the owner turned TestFlight on, only a dispatch on main.
+    main_dispatch = "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'"
+    assert main_dispatch in tail["publish"]["if"]
+    assert ios["if"] == f"{main_dispatch} && vars.HEINZEL_IOS_TESTFLIGHT == 'true'"
+    guard, dispatch = (str(step["run"]) for step in ios["steps"])
+    publish_guard = next(str(s["run"]) for s in tail["publish"]["steps"] if s.get("name") == ios["steps"][0]["name"])
+    assert guard == publish_guard  # the published release, checked before the dispatch
+    assert "artifact-manifest.json" in guard
+    assert dispatch == 'gh workflow run release-ios.yml -R "$GITHUB_REPOSITORY" --ref main -f version="$VERSION"'
+
+
+def test_release_ios_reaches_the_internal_group_only():
+    """Wider distribution (an external group, beta review, the App Store) stays behind ACCEPTED: this path has none."""
+    text = "".join(
+        (ROOT / path).read_text(encoding="utf-8")
+        for path in (
+            ".github/workflows/release-ios.yml",
+            "apple/scripts/testflight-release",
+            "apple/scripts/testflight",
+            "scripts/release_testflight.py",
+        )
+    )
+    for wider in ("betaAppReviewSubmissions", "appStoreVersions", "reviewSubmissions", "publicLink", "external"):
+        assert wider.lower() not in text.lower(), wider
 
 
 def test_the_tail_is_reachable_and_compose_never_falls_back_silently():
