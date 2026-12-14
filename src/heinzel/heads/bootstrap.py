@@ -678,8 +678,8 @@ def _finish_orphaned_change() -> Path | None:
     """Reinstall the standard app over a change that died half way, never an older one; the verified app after.
 
     Raises:
-        HeinzelError: If an explicit profile is selected, the latest one would be older than the installed Core,
-            or the reinstall leaves no verified app.
+        HeinzelError: If an explicit profile is selected, the latest one would be older than the installed Core or
+            would replace a newer or explicitly selected plugin, or the reinstall leaves no verified app.
     """
     if os.environ.get("HZ_APP_PROFILE"):
         msg = (
@@ -689,8 +689,11 @@ def _finish_orphaned_change() -> Path | None:
         raise HeinzelError(msg)
     try:
         uv = install.uv_executable()
-        current = Version(Installation(Progress(), prefix=resolve_target(uv).prefix, uv=uv).installed_core_version())
+        prefix = resolve_target(uv).prefix
+        installation = Installation(Progress(), prefix=prefix, uv=uv)
+        current = Version(installation.installed_core_version())
         latest = install.latest_profile()
+        retained = install.retained_plugin_conflicts(latest, installation, install.existing_requirements(prefix))
     except (OSError, ValueError) as exc:
         msg = "The interrupted installation could not be inspected; check your connection and retry."
         raise HeinzelError(msg) from exc
@@ -698,6 +701,13 @@ def _finish_orphaned_change() -> Path | None:
         msg = (
             f"An installation change ended without finishing, and the latest standard app ({latest.core_version}) is "
             f"older than the installed Core ({current}). Run `hz system doctor` and report this."
+        )
+        raise HeinzelError(msg)
+    if retained:  # the update that keeps them defers too (`report_retained_plugins`); replacing them is a choice
+        msg = (
+            "An installation change ended without finishing, and the latest standard app would replace newer or "
+            f"explicitly selected plugins ({', '.join(retained)}). Nothing was changed. To finish the change with "
+            "the standard plugins, run `uvx --from heinzel@latest hz-install`."
         )
         raise HeinzelError(msg)
     sys.stderr.write("Finishing an installation change that was interrupted: reinstalling Heinzel…\n")

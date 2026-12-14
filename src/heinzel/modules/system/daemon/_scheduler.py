@@ -61,7 +61,9 @@ WAKE_DRIFT = timedelta(seconds=60)
 SKIP_WINDOW = timedelta(seconds=90)
 """`catch_up=skip` runs a slot only this close to it; older ones were missed."""
 ADMIT_RETRY = timedelta(seconds=30)
-"""After a refused admission (a lifecycle gate, a busy `tick.lock`) that kind of start is asked for again this late."""
+"""While admission stays refused (a lifecycle gate) that kind of start is asked for again at most this late."""
+ADMIT_RETRY_FIRST = timedelta(seconds=1)
+"""The first retry after a refusal, doubled for each further one up to ADMIT_RETRY: a lock that was only busy."""
 EXIT_INACTIVE = 4
 """Exit code of a run that had nothing to do (its job returned `JobInactive`)."""
 STATE_VERSION = 1
@@ -246,6 +248,8 @@ class Scheduler:
     _admitted: bool = False
     _refused_until: dict[bool, datetime] = field(default_factory=dict[bool, datetime])
     """By resident or not: while admission is refused, queued starts of that kind wait until then, not 50 ms."""
+    _refusals: dict[bool, int] = field(default_factory=dict[bool, int])
+    """By resident or not: refusals in a row, which lengthen the wait; an admitted start clears them."""
 
     def __post_init__(self) -> None:
         """Load the durable state; a quarantine from another version is lifted."""
@@ -416,10 +420,12 @@ class Scheduler:
                 if not self.admit_resident():
                     self._refuse(now, resident=resident)
                     continue
+                self._refusals.pop(resident, None)
             elif not self._admitted:
                 if not self.admit():
                     self._refuse(now, resident=resident)
                     continue
+                self._refusals.pop(resident, None)
                 self._admitted = True
             slot = self.queue[task.id].popleft()
             if not self.queue[task.id]:
@@ -427,14 +433,18 @@ class Scheduler:
             self._spawn(task, None if task.trigger == "resident" else slot, now, mono)
 
     def _refuse(self, now: datetime, *, resident: bool) -> None:
-        """A lifecycle gate refused a start: ask again after ADMIT_RETRY, not on the next 50 ms loop.
+        """A lifecycle gate refused a start: ask again after 1, 2, 4 … ADMIT_RETRY seconds, not on the next 50 ms loop.
 
         Each admission takes the lifecycle lock and, while a pending marker stays, its recovery inspects the whole
-        installed tool; retrying at once spun the supervisor at full CPU for as long as the gate stayed.
+        installed tool; retrying at once spun the supervisor at full CPU for as long as the gate stayed. A lock that
+        was only busy for a moment costs one second.
         """
-        if now >= self._refused_until.get(resident, now):
-            log_event(logger, "daemon.schedule.refused", resident=resident, retry_seconds=ADMIT_RETRY.total_seconds())
-        self._refused_until[resident] = now + ADMIT_RETRY
+        refusals = self._refusals.get(resident, 0)
+        retry = min(ADMIT_RETRY, ADMIT_RETRY_FIRST * 2 ** min(refusals, 16))
+        if not refusals:
+            log_event(logger, "daemon.schedule.refused", resident=resident, retry_seconds=retry.total_seconds())
+        self._refusals[resident] = refusals + 1
+        self._refused_until[resident] = now + retry
 
     def _spawn(self, task: Task, slot: datetime | None, now: datetime, mono: float) -> None:
         state = self.states[task.id]
@@ -522,6 +532,7 @@ class Scheduler:
             drift = (now - self._last_wall) - timedelta(seconds=mono - self._last_monotonic)
             if abs(drift) > WAKE_DRIFT:
                 self.wakes += 1
+                self._refused_until.clear()  # a wall-clock deadline means nothing after the clock moved
                 log_event(logger, "daemon.clock.wake", drift_seconds=drift.total_seconds())
         self._last_wall, self._last_monotonic = now, mono
 
