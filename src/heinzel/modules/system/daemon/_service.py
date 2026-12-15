@@ -398,6 +398,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
         if not self.await_lifecycle():
             raise HeinzelError(self._lifecycle_refusal(busy=True))
         self._recover_abandoned_mutation()
+        self._recover_abandoned_handover()
         if self._handover_pending():
             msg = "The daemon lifecycle requires recovery; inspect it before installing."
             raise HeinzelError(msg)
@@ -696,6 +697,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
         if not self.await_lifecycle():
             raise HeinzelError(self._lifecycle_refusal(busy=True))
         self._recover_abandoned_mutation()
+        self._recover_abandoned_handover()
         if self._handover_pending():
             msg = "The daemon lifecycle requires recovery; inspect it before restarting."
             raise HeinzelError(msg)
@@ -940,8 +942,9 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
         )
 
     def _clear_after_recovery_locked(self) -> bool:
-        """Whether no lifecycle gate remains once an abandoned mutation, if any, was recovered under the held lock."""
+        """Whether no lifecycle gate remains once an abandoned mutation or handover was recovered under the lock."""
         self._recover_abandoned_mutation_locked()
+        self._recover_abandoned_handover_locked()
         return not self._handover_pending()
 
     def _recover_abandoned_mutation(self) -> Path | None:
