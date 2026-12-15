@@ -307,6 +307,6 @@ def test_an_unverified_installation_names_the_way_to_uninstall(removable, change
         (removable.prefix / ".heinzel-startup-pending").touch(mode=0o600)
     with pytest.raises(HeinzelError, match="nothing was removed") as refused:
         _uninstall.uninstall_installation(removable)
-    assert "`uvx --from heinzel@latest hz-install`" in str(refused.value)
-    assert str(refused.value).endswith("then `hz system uninstall`.")
+    assert "Run `hz system doctor fix`" in str(refused.value)
+    assert str(refused.value).endswith("Then run `hz system uninstall`.")
     assert removable.prefix.exists()
