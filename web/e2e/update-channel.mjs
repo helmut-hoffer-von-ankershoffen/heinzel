@@ -41,11 +41,12 @@ const server = await journeyServer("update-channel");
 await server.listen();
 const address = server.httpServer.address();
 assert(address && typeof address !== "string");
-const base = `http://127.0.0.1:${address.port}/e2e`;
+const origin = `http://127.0.0.1:${address.port}`;
 const browser = await chromium.launch();
 const seen = [];
 
-async function open(url, viewport, mobile, mode) {
+/** A fixture harness page (never the app: it has no setup dialog), `channel` for Settings, `panel` for the pane. */
+async function open(harness, query, viewport, mobile, mode) {
   const page = await browser.newPage({
     viewport,
     isMobile: mobile,
@@ -62,7 +63,8 @@ async function open(url, viewport, mobile, mode) {
     },
     [themes, mode],
   );
-  await page.goto(url);
+  if (harness === "panel") await page.goto(`${origin}/e2e/update-panel.html?${query}`);
+  else await page.goto(`${origin}/e2e/update-channel.html?${query}`);
   // The app's shell applies the mode; a fixture has no shell, so the page gets it as the shell would set it.
   await page.evaluate((chosen) => {
     document.documentElement.classList.toggle("dark", chosen === "dark");
@@ -91,7 +93,7 @@ try {
       // Settings: the main tree keeps the channel under Configuration files, this one under Updates.
       const section = shotsOnly ? "files" : "updates";
       {
-        const { page, errors } = await open(`${base}/update-channel.html?section=${section}`, viewport, mobile, mode);
+        const { page, errors } = await open("channel", `section=${section}`, viewport, mobile, mode);
         const title = page.getByText("Update channel", { exact: true }).first();
         await title.waitFor({ timeout: 15000 });
         await title.scrollIntoViewIfNeeded();
@@ -152,7 +154,7 @@ try {
       }
       if (!shotsOnly) {
         // A failed save says so in plain words and leaves the channel as it was.
-        const { page } = await open(`${base}/update-channel.html?fail=1&edge=rc`, viewport, mobile, mode);
+        const { page } = await open("channel", "fail=1&edge=rc", viewport, mobile, mode);
         await page.getByText("Edge today: release candidate 0.9.95rc1.").waitFor();
         await radio(page, "Edge").click();
         await page.getByRole("alertdialog").getByRole("button", { name: "Switch to Edge" }).click();
@@ -168,12 +170,12 @@ try {
         await shot(page, `settings-failed-${tag}`);
         await page.close();
         // Set in the environment: shown, not changeable here.
-        const fixed = await open(`${base}/update-channel.html?env=1`, viewport, mobile, mode);
+        const fixed = await open("channel", "env=1", viewport, mobile, mode);
         await fixed.page.getByText("Set by HZ_UPDATE_CHANNEL on this computer; change it there.").waitFor();
         assert.equal(await radio(fixed.page, "Edge").isDisabled(), true, `${tag} env-set channel is not clickable`);
         await fixed.page.close();
         // Back on Stable with a release candidate installed: it stays, nothing is downgraded.
-        const back = await open(`${base}/update-channel.html?installed=rc`, viewport, mobile, mode);
+        const back = await open("channel", "installed=rc", viewport, mobile, mode);
         const line = back.page.getByText(STAYS);
         await line.waitFor();
         await line.scrollIntoViewIfNeeded();
@@ -186,7 +188,7 @@ try {
         ["pane-details", "state=C&details=1", "Stable"],
         ["pane-edge", "state=edge&edge=rc", "Edge"],
       ]) {
-        const { page, errors } = await open(`${base}/update-panel.html?${query}&open=1`, viewport, mobile, mode);
+        const { page, errors } = await open("panel", `${query}&open=1`, viewport, mobile, mode);
         const pane = page.locator("[data-footer-pane]");
         await pane.waitFor();
         if (!shotsOnly) {
