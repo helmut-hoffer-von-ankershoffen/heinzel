@@ -3,6 +3,7 @@ import shlex
 import subprocess
 import sys
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -1980,6 +1981,30 @@ def test_the_release_check_on_edge_reports_the_newest_candidate(monkeypatch):
 def test_edge_with_nothing_published_says_so():
     with pytest.raises(ValueError, match="no published release"):
         _edge_release([_release("edge-v0.6.0.dev7", prerelease=True)])
+
+
+def test_edge_knows_when_its_release_was_published_and_unknown_stays_unknown():
+    published = {**_release("v0.5.1rc1", prerelease=True), "published_at": "2026-12-15T10:00:00Z"}
+    assert _edge_release([published]).published_at == datetime(2026, 12, 15, 10, tzinfo=UTC)
+    for at in (None, "yesterday"):
+        assert _edge_release([{**published, "published_at": at}]).published_at is None
+
+
+def test_edge_asks_one_release_again_by_its_tag_with_the_same_checks(monkeypatch):
+    asked = []
+    answer = {**_release("v0.5.1rc1", prerelease=True), "published_at": "2026-12-15T10:00:00Z"}
+    monkeypatch.setattr(_github, "get_json", lambda url, *_a: asked.append(url) or answer)
+    releases = GitHubReleases("helmut-hoffer-von-ankershoffen/heinzel", "edge")
+    assert releases.edge_wheel("0.5.1rc1", 1).sha256 == "b" * 64
+    assert asked == [f"{_github.GITHUB_API}/repos/helmut-hoffer-von-ankershoffen/heinzel/releases/tags/v0.5.1rc1"]
+    with pytest.raises(ValueError, match=r"when asked for 0\.5\.1rc2"):
+        releases.edge_wheel("0.5.1rc2", 1)
+    answer = {**answer, "draft": True}  # withdrawn
+    with pytest.raises(ValueError, match="no published release"):
+        releases.edge_wheel("0.5.1rc1", 1)
+    answer = [answer]
+    with pytest.raises(TypeError):
+        releases.edge_wheel("0.5.1rc1", 1)
 
 
 @pytest.mark.parametrize(

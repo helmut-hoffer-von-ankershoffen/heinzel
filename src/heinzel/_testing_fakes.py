@@ -286,9 +286,27 @@ class FakeReleaseSource:
             raise OSError(msg)
         return self._edge
 
-    def set_edge(self, version: str, *, sha256: str = "0" * 64) -> None:
+    def set_edge(self, version: str, *, sha256: str = "0" * 64, published: datetime | None = None) -> None:
         """Publish an edge release."""
-        self._edge = EdgeRelease(version, f"https://example.invalid/heinzel-{version}.whl", sha256)
+        self._edge = EdgeRelease(version, f"https://example.invalid/heinzel-{version}.whl", sha256, published)
+
+    def accepted_wheel(self, version: str, timeout: float) -> str | None:
+        """The edge release's digest when `version` is accepted and is the edge release; else "" or None."""
+        if not self.accepted(version, timeout):
+            return None
+        return self._edge.sha256 if self._edge is not None and self._edge.version == version else ""
+
+    def edge_wheel(self, version: str, timeout: float) -> EdgeRelease:
+        """The edge release the test set, asked again by its version.
+
+        Raises:
+            OSError: If none was set or it is another version, like a withdrawn release.
+        """
+        del timeout
+        if self._edge is None or self._edge.version != version:
+            msg = f"no edge release {version}"
+            raise OSError(msg)
+        return self._edge
 
     def release_facts(self, version: str, timeout: float) -> ReleaseFacts:
         """The facts of a published release.

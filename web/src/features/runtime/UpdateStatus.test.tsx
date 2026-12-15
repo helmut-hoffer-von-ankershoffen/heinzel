@@ -930,14 +930,16 @@ it.each(["edge", "main"])(
     vi.mocked(readUpdatePlan).mockResolvedValue({ ...updatePlan, core, token: "channel-plan" });
     const user = userEvent.setup();
     renderAt("/");
-    const headline = "A newer build is available · install it here";
-    await user.click(await screen.findByRole("button", { name: `${headline}, warning` }));
+    // On edge automatic updates install release candidates themselves, so the pane says one waits; on main a person acts.
+    const headline =
+      channel === "edge" ? "You have 0.1.0 · 0.2.0 is waiting" : "A newer build is available · install it here";
+    await user.click(await screen.findByRole("button", { name: new RegExp(`^${headline}, `) }));
     const pane = await screen.findByRole("region", { name: headline });
     const button = await within(pane).findByRole("button", { name: `Get the newest ${channel} build` });
     // The click does not install the stable release the plan's `latest` names: no line of the pane says it would.
     expect(
       within(pane).getByText(
-        `Installs the newest ${channel} build of Heinzelmännchen and heinzel-weather 0.5.4, then restarts.`,
+        `${channel === "edge" ? "Skips its tests: installs" : "Installs"} the newest ${channel} build of Heinzelmännchen and heinzel-weather 0.5.4, then restarts.`,
       ),
     ).toBeVisible();
     expect(pane).not.toHaveTextContent(/(Heinzelmännchen|→|to|Install) 0\.2\.0/);
