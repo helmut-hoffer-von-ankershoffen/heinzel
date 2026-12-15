@@ -145,8 +145,13 @@ def test_a_stale_image_installs_twice_at_most_then_fails_with_the_reason():
     assert "&& exit 0" in first
     assert "sudo sed -i '$(KERNEL_MIRROR_SOURCE)' /etc/apt/sources.list.d/ubuntu.sources" in retry
     # sudo's apt-get outlives the first try's timeout and holds the locks: the retry stops it first.
-    assert retry.index("sudo fuser -k -KILL $(APT_LOCKS)") < retry.index("timeout 300")
-    assert "sudo dpkg --configure -a" in retry
+    assert (
+        retry.index("sudo pkill -KILL -x apt-get")
+        < retry.index("sudo dpkg --configure -a")
+        < retry.index("timeout 300")
+    )
+    # ... which is safe only in the job's throwaway container: the target refuses to run anywhere else.
+    assert _target("test-browser-image").split("\n")[1].startswith("\t@test -f /opt/heinzel/playwright-core || {")
     assert "::error title=Browser install failed::" in retry
     assert "exit 1" in retry
     makefile = (REPO / "Makefile").read_text(encoding="utf-8")

@@ -402,14 +402,15 @@ test-browser-deps: ## Install Chromium and WebKit; include Linux host libraries 
 		$(WEB) exec playwright-core install chromium webkit; \
 	fi
 
-# CI's browser image (bead 5bxj5, .github/browser-image.Dockerfile). Fresh (its marker is web/package.json's
-# playwright-core): Playwright must find every browser there and download none; it only records .links. Stale: install
-# as on the host, at most 5 minutes, then once more on the alternate mirror only, then fail with the reason. sudo runs
-# apt-get on its own terminal, out of timeout's reach: the retry first stops whatever still holds the APT locks.
-APT_LOCKS := /var/lib/apt/lists/lock /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/cache/apt/archives/lock
+# CI's browser image (bead 5bxj5, .github/browser-image.Dockerfile); it refuses to run anywhere else. Fresh (its marker
+# is web/package.json's playwright-core): Playwright must find every browser there and download none; it only records
+# .links. Stale: install as on the host, at most 5 minutes, then once more on the alternate mirror only, then fail with
+# the reason. Playwright's sudo apt-get outlives the first try's timeout and keeps the APT locks; the retry stops it
+# first. Only in the job's own throwaway container, so stopping every apt-get and dpkg there by name hits nothing else.
 KERNEL_MIRROR_SOURCE := s|^URIs: mirror+file:/etc/apt/heinzel-browser-mirrors.txt$$|URIs: https://mirrors.edge.kernel.org/ubuntu|
 test-browser-image: ## In CI's browser image: use its browsers when they are this lockfile's, else install them
-	@if [ "$$(python3 -I scripts/browser_image.py check)" = fresh=true ]; then \
+	@test -f /opt/heinzel/playwright-core || { echo "make test-browser-image runs only in CI's browser image"; exit 2; }; \
+	if [ "$$(python3 -I scripts/browser_image.py check)" = fresh=true ]; then \
 		stamp="$$(mktemp)"; browsers="$$PLAYWRIGHT_BROWSERS_PATH"; \
 		$(WEB) exec playwright-core install chromium webkit; \
 		if [ -n "$$(find "$$browsers" -newer "$$stamp" ! -path "$$browsers" ! -path "$$browsers/.links*" -print -quit)" ]; then \
@@ -420,8 +421,7 @@ test-browser-image: ## In CI's browser image: use its browsers when they are thi
 	else \
 		$(MAKE) -f scripts/ubuntu_browser_mirror.mk && timeout 300 $(MAKE) test-browser-deps && exit 0; \
 		echo "::warning title=Browser install retry::the install failed or took 5 minutes; retrying once on mirrors.edge.kernel.org"; \
-		sudo fuser -k -KILL $(APT_LOCKS) >/dev/null 2>&1 || true; \
-		sudo dpkg --configure -a; \
+		sudo pkill -KILL -x apt-get; sudo pkill -KILL -x dpkg; sleep 1; sudo dpkg --configure -a; \
 		$(MAKE) -f scripts/ubuntu_browser_mirror.mk && sudo sed -i '$(KERNEL_MIRROR_SOURCE)' /etc/apt/sources.list.d/ubuntu.sources; \
 		timeout 300 $(MAKE) test-browser-deps || { \
 			echo "::error title=Browser install failed::the browser image is stale and installing its browsers failed twice (Ubuntu archive, then mirrors.edge.kernel.org); rebuild the image (browser-image.yml) or rerun later"; \

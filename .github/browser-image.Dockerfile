@@ -25,10 +25,10 @@ SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 
 # What the e2e job runs besides the browsers: git (tests clone this repository) and make. For the job's fallback
 # install only: sudo (Playwright adds host libraries through it as the runner's user), python3 (the mirror check) and
-# psmisc (fuser stops an apt-get a timed-out first try left holding the APT locks).
+# procps (pkill stops an apt-get a timed-out first try left holding the APT locks).
 RUN test -n "$PLAYWRIGHT_CORE" && test -n "$PLAYWRIGHT_INTEGRITY" \
     && apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl git make psmisc python3 sudo xz-utils zstd \
+    && apt-get install -y --no-install-recommends ca-certificates curl git make procps python3 sudo xz-utils zstd \
     && case "$TARGETARCH" in \
          amd64) node_arch=x64; node_sha="$NODE_SHA256_AMD64" ;; \
          arm64) node_arch=arm64; node_sha="$NODE_SHA256_ARM64" ;; \
