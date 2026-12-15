@@ -4,19 +4,24 @@ A mixin of DaemonService: its state lives on the service.
 
 A lifecycle gate (`handover-pending.json`, `mutation-pending.json`, `standard-install-pending.json`, the host
 maintenance gate) says a change is in progress or its outcome is uncertain; every later change refuses while one is
-there. Only an abandoned mutation marker has a proven recovery (`_recover_abandoned_mutation`: its owner provably
+there. An abandoned mutation marker has a proven recovery (`_recover_abandoned_mutation`: its owner provably
 ended and the tool is a verified generation); the repair runs it. A dead owner's marker beside an unverified tool is
-retired by the standard reinstall (`replaceable_mutation`). The other gates are never removed automatically:
-the repair names each with its next step. The load step (a label launchd keeps disabled, a daemon not loaded) comes
-after the installation's continuity, because a restart refuses while the tool differs from its record.
+retired by the standard reinstall (`replaceable_mutation`). A handover token whose writer is provably gone
+(`_recover_abandoned_handover`: not loaded, no request, the install marker older than the token, the units as
+recorded) is archived the same way. The other gates are never removed automatically: the repair names each with its
+next step. The load step (a label launchd keeps disabled, a daemon not loaded) comes after the installation's
+continuity, because a restart refuses while the tool differs from its record.
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.system.daemon._abandoned_handover",
     "heinzel.modules.system.daemon._abandoned_mutation",
     "heinzel.modules.system.daemon._manager_commands",
+    "heinzel.modules.system.daemon._runtime",
     "heinzel.modules.system.daemon._units",
 ]
 
+import logging
 import os
 import time
 from datetime import datetime
@@ -26,6 +31,7 @@ from typing import TYPE_CHECKING
 from heinzel import HeinzelError, __version__
 from heinzel.kernel import host_maintenance_gate
 from heinzel.kernel._lifecycle_repair import RepairFinding
+from heinzel.modules.system.daemon._abandoned_handover import recover_abandoned_handover
 from heinzel.modules.system.daemon._abandoned_mutation import needs_reinstall
 from heinzel.modules.system.daemon._manager_commands import (
     LAUNCHCTL,
@@ -33,6 +39,7 @@ from heinzel.modules.system.daemon._manager_commands import (
     manager_words,
     require_manager_change,
 )
+from heinzel.modules.system.daemon._runtime import lock
 from heinzel.modules.system.daemon._units import LABEL
 
 if TYPE_CHECKING:
@@ -43,6 +50,8 @@ if TYPE_CHECKING:
     from heinzel.modules.system.daemon._abandoned_mutation import Orphan
     from heinzel.modules.system.daemon._models import Restarted
     from heinzel.modules.system.daemon._ownership import ManagerState
+
+logger = logging.getLogger(__name__)
 
 GATES_CHECK = "daemon gates"
 LOAD_CHECK = "daemon"
@@ -67,14 +76,18 @@ class LifecycleRepair:
 
     if TYPE_CHECKING:
         _platform: str
+        _clock: Callable[[], datetime]
         _uid: Callable[[], int]
         _quiescence_installation: Installation | None
         state_dir: Path
 
         def _shim(self, *, dry_run: bool) -> Path: ...
         def _unit_paths(self) -> list[Path]: ...
+        def _unit_files(self, executable: Path, minutes: int, mode: str | None = None) -> dict[Path, str]: ...
+        def _capture_install_files(self) -> dict[Path, bytes | None]: ...
         def _orphaned_mutation(self) -> Orphan | None: ...
         def _recover_abandoned_mutation(self) -> Path | None: ...
+        def _recover_abandoned_mutation_locked(self) -> Path | None: ...
         def _read_state(self, name: str) -> dict[str, str | int]: ...
         def owned_manager_command(self, command: list[str]) -> subprocess.CompletedProcess[str]: ...
         def owned_manager_state(self, binary: Path) -> ManagerState: ...
@@ -123,6 +136,16 @@ class LifecycleRepair:
         if not gates:
             return None
         gate = gates[0]
+        if gate.name == "handover-pending.json":
+            return RepairFinding(
+                check=GATES_CHECK,
+                problem="handover-pending.json remained from a daemon update handover that did not finish, so every "
+                "daemon change refuses.",
+                action="Archive it with a receipt once the daemon that wrote it is provably gone (not loaded, no "
+                "handover request, the install marker older than it); otherwise keep it",
+                apply=self._recover_handover,
+                automatic=True,
+            )
         key = gate.name if gate.name in NEXT_STEP else "host"
         return RepairFinding(
             check=GATES_CHECK,
@@ -223,6 +246,74 @@ class LifecycleRepair:
             )
             raise HeinzelError(msg)
         return "archived mutation-pending.json with its receipt"
+
+    def _recover_handover(self) -> str:
+        if self._recover_abandoned_handover() is None:
+            step = NEXT_STEP["handover-pending.json"]
+            msg = f"handover-pending.json was kept: nothing proves its daemon is gone. {step}"
+            raise HeinzelError(msg)
+        return "archived handover-pending.json with its receipt"
+
+    def _daemon_not_loaded(self) -> bool:
+        """Whether the service manager provably runs no daemon job; an inspection failure proves nothing."""
+        try:
+            state = self.owned_manager_state(self._shim(dry_run=False).parent)
+        except (HeinzelError, OSError):
+            return False
+        return not state.registered and not state.active
+
+    def _units_match_record(self) -> bool:
+        """Whether the unit files on disk are exactly the ones `install.json` records; any doubt is False."""
+        try:
+            recorded = self._read_state("install.json")
+            minutes, mode = recorded.get("interval_minutes"), recorded.get("mode")
+            executable = self._shim(dry_run=False)
+            if (
+                type(minutes) is not int
+                or mode not in {"tick", "resident"}
+                or recorded.get("executable") != str(executable)
+            ):
+                return False
+            wanted = self._unit_files(executable, minutes, str(mode))
+            current = self._capture_install_files()
+        except (HeinzelError, OSError, ValueError):
+            return False
+        return set(wanted) == set(self._unit_paths()) and all(
+            current.get(path) == text.encode() for path, text in wanted.items()
+        )
+
+    def _recover_abandoned_gates(self) -> None:
+        """Recover an abandoned mutation, then an abandoned handover, each taking the lifecycle lock without waiting."""
+        self._recover_abandoned_mutation()
+        self._recover_abandoned_handover()
+
+    def _recover_abandoned_gates_locked(self) -> None:
+        """Recover an abandoned mutation, then an abandoned handover, under the held lifecycle lock."""
+        self._recover_abandoned_mutation_locked()
+        self._recover_abandoned_handover_locked()
+
+    def _recover_abandoned_handover(self) -> Path | None:
+        """Take the lifecycle lock without waiting, then recover an abandoned handover as the locked variant does."""
+        if not os.path.lexists(self.state_dir / "handover-pending.json"):
+            return None
+        with lock(self.state_dir / "lifecycle.lock") as acquired:
+            return self._recover_abandoned_handover_locked() if acquired else None
+
+    def _recover_abandoned_handover_locked(self) -> Path | None:
+        """Archive a handover commit token whose daemon is provably gone, with a receipt; the lifecycle lock is held."""
+        installation = self._quiescence_installation
+        if installation is None or not os.path.lexists(self.state_dir / "handover-pending.json"):
+            return None
+        with lock(self.state_dir / "tick.lock") as acquired:
+            if not acquired:
+                return None
+            try:
+                return recover_abandoned_handover(
+                    self.state_dir.parent, installation, self._daemon_not_loaded, self._units_match_record, self._clock
+                )
+            except (OSError, HeinzelError):
+                logger.warning("An abandoned daemon handover could not be archived; it stays pending.")
+                return None
 
     def _open_gates(self) -> list[Path]:
         """The lifecycle gates that exist now, without those of a pending web launcher transition."""
