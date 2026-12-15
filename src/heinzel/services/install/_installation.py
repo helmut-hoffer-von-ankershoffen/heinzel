@@ -201,7 +201,9 @@ class Installation(_tool_commands.ToolCommands):
                 raise HeinzelError(OVERRIDE_ERROR) from exc
             return without_verified_overrides(receipt, overrides)
 
-        return _installation_continuity.replace_receipt(self.prefix, self._continuity_authority, expected, transform)
+        return _installation_continuity.replace_receipt(
+            self.prefix, self._continuity_authority, expected, transform, supersede=True
+        )
 
     def capture_tool_constraint_policy(self) -> ToolConstraintPolicy:
         """Capture validated receipt constraints before a trusted tool mutation.

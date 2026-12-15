@@ -399,9 +399,17 @@ def _pending_exists(directory: int) -> bool:
 
 
 def replace_receipt(
-    prefix: Path, authority: Callable[[], object], expected: str, transform: Callable[[], bytes]
+    prefix: Path,
+    authority: Callable[[], object],
+    expected: str,
+    transform: Callable[[], bytes],
+    *,
+    supersede: bool = False,
 ) -> str:
     """Replace only a projected receipt under the continuity lock; uncertainty retains the pending marker.
+
+    With `supersede`, the caller independently verified `expected` (the standard installer's fresh tool), so an
+    earlier writer's leftover marker goes, as in `record`; otherwise the marker stays and the replacement fails.
 
     Raises:
         HeinzelError: If authority or generation cannot be established.
@@ -413,7 +421,7 @@ def replace_receipt(
     committed = False
     try:
         fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        _require_generation(fingerprint(prefix, authority), expected)
+        _held_generation(prefix, authority, expected, directory, supersede=supersede)
         target = authority()
         replacement = transform()
         projected = fingerprint(prefix, authority, receipt=replacement)
@@ -558,6 +566,21 @@ def _verified_generation(prefix: Path, authority: Callable[[], object], expected
     _require_generation(value, expected)
     _remove_stale_marker(directory)
     return value
+
+
+def _held_generation(
+    prefix: Path, authority: Callable[[], object], expected: str, directory: int, *, supersede: bool
+) -> None:
+    """Under the writer lock: the installation is `expected`; with `supersede` a leftover marker goes too.
+
+    Raises:
+        HeinzelError: If the installation isn't that generation, or the marker is unsafe.
+        OSError: If the marker can't be removed durably.
+    """
+    if supersede:
+        _verified_generation(prefix, authority, expected, directory)
+    else:
+        _require_generation(fingerprint(prefix, authority), expected)
 
 
 def _remove_stale_marker(directory: int) -> None:
