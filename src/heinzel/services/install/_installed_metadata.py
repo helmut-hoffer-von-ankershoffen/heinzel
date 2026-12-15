@@ -23,10 +23,13 @@ from heinzel.spec._errors import HeinzelError
 __all__ = [
     "_MismatchError",
     "_StartupPathError",
+    "archive_hash_matches",
+    "git_source_matches",
     "inspect_core_version",
     "inspect_requirements",
     "inspect_versions",
     "preserved_wheel_constraints",
+    "startup_locations",
     "validate_constraint_policy",
 ]
 
@@ -512,6 +515,12 @@ def _read_pth(path: Path) -> list[str]:
         return [line.rstrip() for line in data.decode("utf-8").splitlines()]
     finally:
         os.close(descriptor)
+
+
+archive_hash_matches = _archive_hash_matches
+git_source_matches = _git_source_matches
+startup_locations = _locations
+"""The source and startup-path checks, for the proof that lets a startup record be recorded again (ADR 0108)."""
 
 
 def _selected_metadata(

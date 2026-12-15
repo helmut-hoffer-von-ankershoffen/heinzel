@@ -191,24 +191,53 @@ class GitHubReleases(ReleaseSource):
             OSError: If GitHub can't be reached.
             ValueError: If the marker is too large or not JSON.
         """
+        return self._marker(version, timeout) is not None
+
+    @override
+    def accepted_wheel(self, version: str, timeout: float) -> str | None:
+        """The sha256 of the wheel release `version`'s acceptance marker says was accepted; None if not accepted.
+
+        Edge installs only those bytes (ADR 0114): the marker the release chain writes (schema 1) binds the verdict to
+        the wheel's digest. An accepted marker without a valid one answers "", which matches no wheel.
+
+        Raises:
+            HTTPError: If GitHub answers with any error but not found (an `OSError`).
+            OSError: If GitHub can't be reached.
+            ValueError: If the marker is too large or not JSON.
+        """
+        fields = self._marker(version, timeout)
+        if fields is None:
+            return None
+        wheel = fields.get("wheel_sha256")
+        bound = fields.get("schema") == 1 and isinstance(wheel, str) and _SHA256.fullmatch(wheel) is not None
+        return cast("str", wheel) if bound else ""
+
+    def _marker(self, version: str, timeout: float) -> dict[str, object] | None:
+        """Release `version`'s acceptance marker when it names this project and version and says accepted.
+
+        Raises:
+            HTTPError: If GitHub answers with any error but not found (an `OSError`).
+            ValueError: If the marker is too large or not JSON.
+        """
         url = f"https://github.com/{self.repository}/releases/download/v{version}/{ACCEPTANCE_ASSET}"
         try:
             body = _github.read_asset(url, timeout)
         except urllib.error.HTTPError as exc:
             if exc.code == 404:  # noqa: PLR2004 - not found: no verdict published yet
                 exc.close()  # an HTTPError holds the open response
-                return False
+                return None
             raise
         if len(body) > MAX_POINTER:
             msg = "the acceptance marker is too large"
             raise ValueError(msg)
         marker: object = json.loads(body)
         if not isinstance(marker, dict):
-            return False
+            return None
         fields = cast("dict[str, object]", marker)
-        return (
+        accepted = (
             fields.get("project") == "heinzel" and fields.get("version") == version and fields.get("accepted") is True
         )
+        return fields if accepted else None
 
     @override
     def highest_version(self, timeout: float, *, prereleases: bool = False) -> str:
@@ -254,6 +283,30 @@ class GitHubReleases(ReleaseSource):
             msg = "the answer is no list of releases"
             raise TypeError(msg)
         return _edge_release(cast("list[object]", answer))
+
+    @override
+    def edge_wheel(self, version: str, timeout: float) -> EdgeRelease:
+        """Release `version` with its wheel and that wheel's digest, checked as `edge_release` checks them.
+
+        One unauthenticated GET of the release by its tag. A draft (withdrawn) release isn't found, so it raises.
+
+        Raises:
+            OSError: If GitHub can't be reached or answers with an error, e.g. a release that is gone.
+            TypeError: If the answer is no JSON object.
+            ValueError: If the answer is too large or not JSON, names another or no published release, or has no
+                wheel of the official repository with a digest.
+        """
+        tag = urllib.parse.quote(f"v{version}", safe="")
+        url = f"{_github.GITHUB_API}/repos/{self.repository}/releases/tags/{tag}"
+        answer: object = _github.get_json(url, None, timeout)
+        if not isinstance(answer, dict):
+            msg = "the answer is no release"
+            raise TypeError(msg)
+        release = _edge_release([answer])
+        if Version(release.version) != Version(version):
+            msg = f"GitHub answered release {release.version} when asked for {version}"
+            raise ValueError(msg)
+        return release
 
     def releases_url(self, page: int) -> str:
         """Where a page of releases, newest first, is asked for."""
@@ -320,7 +373,10 @@ def _edge_release(releases: list[object]) -> EdgeRelease:
             and digest.startswith("sha256:")
             and _SHA256.fullmatch(digest.removeprefix("sha256:"))
         ):
-            return EdgeRelease(str(version), expected, digest.removeprefix("sha256:"))
+            # absent, odd or without a time zone: unknown, too new for automatic updates that wait any hours
+            return EdgeRelease(
+                str(version), expected, digest.removeprefix("sha256:"), _moment(release.get("published_at"))
+            )
     msg = f"release {version} has no wheel with a digest to install on edge"
     raise ValueError(msg)
 
