@@ -3077,7 +3077,7 @@ struct ConnectionView: View {
             Link(destination: WorkspaceTailnetCard.appStore) {
                 Label("Open Tailscale", systemImage: "arrow.up.forward.app")
             }
-            .buttonStyle(.borderedProminent)
+            .prominentButtonStyle()
             #endif
         }
         .padding()
