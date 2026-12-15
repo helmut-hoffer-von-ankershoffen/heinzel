@@ -86,7 +86,7 @@ class QuiescenceChecks:
         _uid: Callable[[], int]
 
         def _recover_abandoned_mutation_locked(self) -> Path | None: ...
-        def _recover_abandoned_handover_locked(self) -> Path | None: ...
+        def _recover_abandoned_gates_locked(self) -> None: ...
 
         state_dir: Path
         unit_dir: Path
@@ -523,8 +523,7 @@ class QuiescenceChecks:
         with lock(self.state_dir / "lifecycle.lock") as lifecycle:
             orphan = None
             if lifecycle:
-                self._recover_abandoned_mutation_locked()
-                self._recover_abandoned_handover_locked()
+                self._recover_abandoned_gates_locked()
                 orphan = self._orphaned_mutation()
             if not lifecycle or (orphan is None and self._handover_pending()):
                 msg = "The daemon lifecycle is changing or requires recovery."

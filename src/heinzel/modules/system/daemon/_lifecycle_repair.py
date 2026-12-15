@@ -17,6 +17,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.daemon._abandoned_handover",
     "heinzel.modules.system.daemon._abandoned_mutation",
     "heinzel.modules.system.daemon._manager_commands",
+    "heinzel.modules.system.daemon._runtime",
     "heinzel.modules.system.daemon._units",
 ]
 
@@ -84,6 +85,7 @@ class LifecycleRepair:
         def _unit_paths(self) -> list[Path]: ...
         def _orphaned_mutation(self) -> Orphan | None: ...
         def _recover_abandoned_mutation(self) -> Path | None: ...
+        def _recover_abandoned_mutation_locked(self) -> Path | None: ...
         def _read_state(self, name: str) -> dict[str, str | int]: ...
         def owned_manager_command(self, command: list[str]) -> subprocess.CompletedProcess[str]: ...
         def owned_manager_state(self, binary: Path) -> ManagerState: ...
@@ -257,6 +259,16 @@ class LifecycleRepair:
         except (HeinzelError, OSError):
             return False
         return not state.registered and not state.active
+
+    def _recover_abandoned_gates(self) -> None:
+        """Recover an abandoned mutation, then an abandoned handover, each taking the lifecycle lock without waiting."""
+        self._recover_abandoned_mutation()
+        self._recover_abandoned_handover()
+
+    def _recover_abandoned_gates_locked(self) -> None:
+        """Recover an abandoned mutation, then an abandoned handover, under the held lifecycle lock."""
+        self._recover_abandoned_mutation_locked()
+        self._recover_abandoned_handover_locked()
 
     def _recover_abandoned_handover(self) -> Path | None:
         """Take the lifecycle lock without waiting, then recover an abandoned handover as the locked variant does."""

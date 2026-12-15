@@ -58,7 +58,9 @@ def parse_commit_token(content: bytes) -> dict[str, str] | None:
     if not isinstance(parsed, dict) or content != (json.dumps(parsed, indent=2) + "\n").encode():
         return None
     value = cast("dict[str, object]", parsed)
-    if set(value) != _KEYS or not all(isinstance(item, str) and 0 < len(item) <= _MAX_TEXT for item in value.values()):
+    if frozenset(value) != _KEYS or not all(
+        isinstance(item, str) and 0 < len(item) <= _MAX_TEXT for item in value.values()
+    ):
         return None
     if _REQUEST_ID.fullmatch(cast("str", value["request_id"])) is None:
         return None
