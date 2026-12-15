@@ -2,12 +2,10 @@
 // names what the button installs before the click, and never names a release a newer one replaced (bead c6dbr).
 // States A, B and C are the three an owner's Mac showed. Nothing is installed; the fixture answers every call.
 // Arguments: [directory for screenshots] [file prefix, default "new"] [--shots-only: no assertions, for another tree]
-// [--only=A,B,C: just these states] [--tall: a tall phone too] [--theme=FILE | --no-theme].
+// [--only=A,B,C: just these states] [--tall: a tall phone too] [--theme=FILE].
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { journeyServer } from "./vite-server.mjs";
 
@@ -20,30 +18,24 @@ const only = process.argv
   .split(",");
 if (shots) mkdirSync(shots, { recursive: true });
 
-// The Paper theme the app itself ships (serif on paper), so the screenshots show what a person sees. `--theme=FILE`
-// takes the answer of `hz system theme list --json` from a file; without it this repository's hz is asked.
+// The Paper theme the app itself ships (serif on paper), so the screenshots show what a person sees: `--theme=FILE`
+// takes the answer of `hz system theme list --json` from a file (`uv run hz system theme list --json > FILE`).
+// Without it the pane is drawn in the built-in fallback look, and the checks of the look are left out. This script
+// starts no other program.
 function paperTheme() {
   const file = process.argv.find((arg) => arg.startsWith("--theme="))?.slice(8);
-  try {
-    const text = file
-      ? readFileSync(file, "utf8")
-      : execFileSync("uv", ["run", "--no-sync", "hz", "system", "theme", "list", "--json"], {
-          cwd: fileURLToPath(new URL("../..", import.meta.url)),
-          encoding: "utf8",
-          timeout: 60_000,
-        });
-    const list = JSON.parse(text);
-    if (!list.themes.some((theme) => theme.name === "paper")) return null;
-    return {
-      selected: "paper",
-      themes: list.themes.map((theme) => ({ ...theme, selected: theme.name === "paper" })),
-    };
-  } catch (error) {
-    console.error(`update-panel: the Paper theme could not be read (${error.message}); using the fallback look`);
-    return null;
-  }
+  if (!file) return null;
+  const list = JSON.parse(readFileSync(file, "utf8"));
+  assert(
+    list.themes.some((theme) => theme.name === "paper"),
+    `${file} lists no Paper theme`,
+  );
+  return {
+    selected: "paper",
+    themes: list.themes.map((theme) => ({ ...theme, selected: theme.name === "paper" })),
+  };
 }
-const themes = process.argv.includes("--no-theme") ? null : paperTheme();
+const themes = paperTheme();
 
 const WAITING = "You have 0.9.92 · 0.9.94 is waiting";
 const HOLD = "Automatic updates don't install 0.9.94 yet";
@@ -333,7 +325,6 @@ try {
         // The headline is the pane's heading.
         await pane.getByRole("heading", { level: 2, name: headline, exact: true }).waitFor();
         for (const text of shown) await pane.getByText(text).first().waitFor();
-        const lead = pane.locator("[data-pane-actions] button").first();
         if (action) {
           const button = pane.getByRole("button", { name: action, exact: true });
           await button.waitFor();
@@ -347,8 +338,12 @@ try {
           assert.equal(await button.getAttribute("data-pane-action"), "text", `${name} (${size}) action has words`);
         } else {
           // Nothing to install here: no update button stands in the row, only the check.
-          const said = (await lead.getAttribute("aria-label")) ?? (await lead.textContent());
-          assert.equal(said, "Check for updates", `${name} (${size}) only the check`);
+          // The update button leaves once the plan answered; wait for that, then only the check may stand there.
+          await page.waitForFunction(() => {
+            const first = document.querySelector("[data-footer-pane] [data-pane-actions] button");
+            return (first?.getAttribute("aria-label") ?? first?.textContent) === "Check for updates";
+          });
+          assert.equal(await pane.locator("[data-pane-actions] button").count(), 1, `${name} (${size}) only the check`);
         }
         const words = (await pane.textContent()) ?? "";
         for (const text of hidden) assert(!words.includes(text), `${name} (${size}) must not say "${text}"`);
