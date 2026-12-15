@@ -1843,3 +1843,109 @@ def test_the_dry_tail_job_reads_the_newest_accepted_release_not_latest():
     assert "scripts/release_chain.py newest-accepted" in script
     assert "releases/latest" not in script
     assert jobs["dry-tail"]["permissions"] == {"contents": "read", "actions": "read"}
+
+
+def failed_tail(version, run_id, **change):
+    row = {
+        "id": run_id,
+        "display_title": f"Release tail v{version}",
+        "status": "completed",
+        "conclusion": "failure",
+        "run_attempt": 1,
+        "event": "workflow_dispatch",
+        "head_branch": "main",
+        "path": ".github/workflows/release-tail.yml",
+        "repository": {"full_name": chain.REPOSITORY},
+        "head_repository": {"full_name": chain.REPOSITORY},
+    }
+    return {**row, **change}
+
+
+STUCK = [release("0.9.94", marker=False), release("0.9.93", marker=False), release("0.9.92")]
+
+
+def stuck(tails, rels=STUCK):
+    return reader(routes(rels=rels, tails=tails))
+
+
+def test_a_newer_tail_absorbs_an_older_release_whose_tail_failed_out(capsys):
+    """0.9.93's tail failed three times before acceptance: 0.9.94 goes ahead; 0.9.93 is never accepted or Latest."""
+    tails = [failed_tail("0.9.93", n) for n in (1, 2, 3)] + [tail_run("0.9.94") | {"id": 4}]
+    chain.older_open(stuck(tails), "0.9.94")
+    assert "v0.9.93: 3+ failed tail runs and none running; absorbed by v0.9.94" in capsys.readouterr().out
+    # absorbing writes nothing: 0.9.93 has no marker, so it stays pending and is never the newest accepted release
+    assert chain.in_tail(stuck(tails)) == ["0.9.93", "0.9.94"]
+    with pytest.raises(chain.ChainError, match="no acceptance marker"):
+        chain.promote(stuck(tails), "0.9.93", SNAP)
+
+
+@pytest.mark.parametrize(
+    "tails",
+    [
+        pytest.param([failed_tail("0.9.93", n) for n in (1, 2)], id="only-two-runs"),
+        pytest.param([*(failed_tail("0.9.93", n) for n in (1, 2, 3)), tail_run("0.9.93") | {"id": 4}], id="running"),
+        pytest.param(
+            [*(failed_tail("0.9.93", n) for n in (1, 2, 3)), failed_tail("0.9.93", 4, status="queued")], id="queued"
+        ),
+        pytest.param([*(failed_tail("0.9.93", n) for n in (1, 2)), failed_tail("0.9.93", 3, conclusion="cancelled")]),
+        pytest.param([*(failed_tail("0.9.93", n) for n in (1, 2)), failed_tail("0.9.93", 3, conclusion="success")]),
+        pytest.param([*(failed_tail("0.9.93", n) for n in (1, 2)), failed_tail("0.9.93", 3, run_attempt=2)]),
+        pytest.param([*(failed_tail("0.9.93", n) for n in (1, 2)), failed_tail("0.9.93", 3, event="push")]),
+        pytest.param([*(failed_tail("0.9.93", n) for n in (1, 2)), failed_tail("0.9.93", 3, head_branch="x")]),
+        pytest.param([*(failed_tail("0.9.93", n) for n in (1, 2)), failed_tail("0.9.93", 3, path="x.yml")]),
+        pytest.param(
+            [*(failed_tail("0.9.93", n) for n in (1, 2)), failed_tail("0.9.93", 3, repository={"full_name": "a/b"})]
+        ),
+        pytest.param(
+            [
+                *(failed_tail("0.9.93", n) for n in (1, 2)),
+                failed_tail("0.9.93", 3, head_repository={"full_name": "f/k"}),
+            ]
+        ),
+        pytest.param([*(failed_tail("0.9.93", n) for n in (1, 2)), failed_tail("0.9.930", 3)], id="other-title"),
+        pytest.param([failed_tail("0.9.93", 1)] * 3, id="duplicate-ids"),
+    ],
+)
+def test_an_older_tail_is_absorbed_only_when_it_failed_out(tails):
+    with pytest.raises(chain.Wait, match=r"v0\.9\.93 is still in its tail"):
+        chain.older_open(stuck(tails), "0.9.94")
+
+
+def test_absorbing_refuses_on_any_doubt_about_the_reads():
+    tails = [failed_tail("0.9.93", n) for n in (1, 2, 3)]
+    gaps = routes(rels=STUCK, tails=tails)
+    gaps["actions/workflows/release-tail.yml/runs"] = {"workflow_runs": tails, "total_count": 4}  # a page is missing
+    unreadable = routes(rels=STUCK, tails=tails)
+    del unreadable["actions/workflows/release-tail.yml/runs"]
+    prerelease = routes(rels=[release("0.9.94", marker=False, prerelease=True), *STUCK[1:]], tails=tails)
+    unpublished = routes(rels=STUCK[1:], tails=tails)
+    for data in (gaps, unreadable, prerelease, unpublished):
+        with pytest.raises(chain.Wait, match=r"v0\.9\.93"):
+            chain.older_open(reader(data), "0.9.94")
+
+    def failing(path):
+        if path.startswith("actions/"):
+            msg = "GitHub read failed"
+            raise chain.ChainError(msg)
+        return reader(routes(rels=STUCK, tails=tails))(path)
+
+    with pytest.raises(chain.Wait):
+        chain.older_open(failing, "0.9.94")
+
+
+def test_only_a_newer_release_absorbs_and_never_itself():
+    tails = [failed_tail("0.9.93", n) for n in (1, 2, 3)]
+    assert chain.absorbed(stuck(tails), ["0.9.93"], "0.9.93") == set()
+    assert chain.absorbed(stuck(tails), ["0.9.93"], "0.9.92") == set()
+    assert chain.absorbed(stuck(tails), ["0.9.93"], "0.9.94") == {"0.9.93"}
+    # two stuck older releases: one failed out, one still pending, so the newer one waits for the pending one only
+    rels = [release("0.9.95", marker=False), *STUCK]
+    with pytest.raises(chain.Wait, match=r"the older v0\.9\.94 is still in its tail"):
+        chain.older_open(stuck(tails, rels), "0.9.95")
+
+
+def test_the_recovery_inventory_still_refuses_a_missing_origin():
+    with pytest.raises(chain.ChainError, match=r"inventory for v0\.9\.54"):
+        chain.recovery_tail_running(reader(routes(tails=[tail_run("0.9.54")])), "0.9.54", 99)
+    with pytest.raises(chain.ChainError, match=r"inventory for v0\.9\.54"):
+        chain.recovery_tail_running(reader({}), "0.9.54", 3)
