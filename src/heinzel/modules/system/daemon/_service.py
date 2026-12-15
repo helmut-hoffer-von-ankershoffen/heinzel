@@ -954,8 +954,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
     def _recover_abandoned_mutation_locked(self) -> Path | None:
         """Archive a mutation marker whose owner provably ended, with a receipt; the lifecycle lock must be held.
 
-        Holding the lock proves no live mutation scope owns the marker; the recorded boot or process proves its owner
-        ended, and the startup checkpoint proves the installed tool is a verified generation (ADR 0117).
+        The held lock proves no live scope owns it; boot, process or age that it ended; the tool is verified (ADR 0117).
         """
         if self._quiescence_installation is None or _safely_absent(self.state_dir / "mutation-pending.json"):
             return None
@@ -965,7 +964,8 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
         )
 
         def evidence() -> Evidence:
-            return Evidence(*self._host_boot_evidence())
+            held_at = round(self._clock().timestamp() * 1_000_000_000)  # under the held lifecycle lock (see above)
+            return Evidence(*self._host_boot_evidence(), lifecycle_held_at_ns=held_at)
 
         with lock(self.state_dir / "tick.lock") as acquired:
             if not acquired:

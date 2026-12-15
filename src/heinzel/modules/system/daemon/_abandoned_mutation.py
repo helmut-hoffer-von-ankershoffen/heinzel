@@ -11,7 +11,11 @@ only with all of this evidence:
   release that can still update writes (0.9.66 or later, ADR 0180);
 - its owner provably ended: it was written in an earlier boot (a different recorded boot identity, or, when no
   identity was recorded, a modification time before the current boot), or in this boot by a recorded process id that
-  no longer exists;
+  no longer exists; or its scope provably ended: in this boot, the caller holds the lifecycle lock every mutation
+  scope holds for its whole life (an exclusive `flock`, so the owner's own process can't hold it twice either), and
+  the marker is older than `SCOPE_RELEASED_AFTER`. That is a scope that raised and left its marker in a process that
+  still runs (the web server whose automatic update failed), which otherwise fences every later update for as long as
+  the server lives;
 - no other installation gate or rollback copy remains, and any new handover request belongs to the verified mutation;
 - the installed tool matches its durable startup checkpoint, which updates write only for a verified generation; or
   the mutation was a keep, skip or undo of a plugin on an installation that had no matching checkpoint to begin with,
@@ -43,7 +47,7 @@ import struct
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -69,6 +73,10 @@ _PROC_STAT = Path("/proc/stat")
 _LINUX_BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
 _TIMEVAL = struct.Struct("=qi")  # struct timeval on 64-bit Darwin: time_t seconds, suseconds_t microseconds
 _LIMIT = 4096
+SCOPE_RELEASED_AFTER = timedelta(minutes=30)
+"""A marker in this boot whose live owner no longer holds the lifecycle lock is abandoned only after this long, so a
+change that just failed has finished whatever it does after its scope (a rollback leaves its own gates) first."""
+_SCOPE_RELEASED_AFTER_NS = SCOPE_RELEASED_AFTER // timedelta(microseconds=1) * 1000
 
 
 @dataclass(frozen=True, slots=True)
@@ -176,6 +184,9 @@ class Evidence:
     current_boot: str | None
     boot_started_ns: int | None
     exists: Callable[[int], bool] = process_exists
+    lifecycle_held_at_ns: int | None = None
+    """Set only by a caller that holds the lifecycle lock: the wall clock then, in nanoseconds. No live mutation scope
+    exists while it is held, so an older marker of a still-running owner is one its scope left behind."""
 
 
 def owner_ended(owner: MutationOwner, marker: RecoveryFile, evidence: Evidence) -> str | None:
@@ -191,8 +202,13 @@ def owner_ended(owner: MutationOwner, marker: RecoveryFile, evidence: Evidence) 
     earlier = by_identity if by_identity is not None else by_time
     if earlier:
         return "previous-boot"
-    if earlier is False and owner.pid != os.getpid() and not evidence.exists(owner.pid):
+    if earlier is not False:
+        return None
+    if owner.pid != os.getpid() and not evidence.exists(owner.pid):
         return "owner-exited"
+    held_at = evidence.lifecycle_held_at_ns
+    if held_at is not None and held_at - marker.modified_ns >= _SCOPE_RELEASED_AFTER_NS:
+        return "scope-released"
     return None
 
 
