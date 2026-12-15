@@ -673,8 +673,7 @@ class Schedule(SchedulePluginNews, ScheduleBusy):
 
     def status(self) -> AutoUpdateStatus:
         """The plan as every window shows it."""
-        now = self._clock()
-        reason = self.reason()
+        now, reason = self._clock(), self.reason()
         if self.development is None and self.plan.expired(self._version, now):
             self._forget_history(now)
         with self._lock:
@@ -704,6 +703,7 @@ class Schedule(SchedulePluginNews, ScheduleBusy):
                 plugins_checked=self._looked[2] if self._looked else None,
                 plugins_held=[] if self.development is not None else list(plan.held_plugins),
                 core_held=None if self.development is not None else plan.core_held,
+                blocked=None if self.development is not None else plan.blocked,
             )
 
     def recheck(self) -> AutoUpdateStatus:

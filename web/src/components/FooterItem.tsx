@@ -47,6 +47,7 @@ export function FooterItem({
   popoverClassName,
   paneName,
   hideHeading = false,
+  heading = "p",
   steady = false,
   openRequest = 0,
   actions,
@@ -77,6 +78,8 @@ export function FooterItem({
   paneName?: string;
   /** No visible heading, when the trigger already shows the same words. */
   hideHeading?: boolean;
+  /** The element of the pane's title: a pane whose title is its state names it as a heading. */
+  heading?: "p" | "h2";
   /** `text` changes while shown (a clock): fixed-width digits and a width that never shrinks, so neighbours stay put. */
   steady?: boolean;
   /** Raised by the owner to pin the pane open (the desktop menu asks for the Updates pane this way). */
@@ -318,7 +321,7 @@ export function FooterItem({
                   popoverClassName,
                 )}
               >
-                {!hideHeading && <PaneTitle>{label}</PaneTitle>}
+                {!hideHeading && <PaneTitle as={heading}>{label}</PaneTitle>}
                 {typeof children === "function" ? children(close) : children}
                 <PaneActions frame {...actionRow}>
                   {actions}
