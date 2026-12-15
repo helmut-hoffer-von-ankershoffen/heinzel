@@ -62,7 +62,7 @@ class CoreCheck:
         if plan.core == self.core:
             plan.commit, plan.digest = self.commit, self.digest
         plan.core_held, plan.core_held_reason = self.held, self.reason
-        if self.seen is not None and plan.edge_seen != self.seen[0]:  # a new release: its first digest is kept
+        if self.seen is not None:  # `edge_core` keeps the first digest of the same release
             plan.edge_seen, plan.edge_seen_digest = self.seen
 
 
