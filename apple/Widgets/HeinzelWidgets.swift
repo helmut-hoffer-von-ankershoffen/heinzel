@@ -1004,19 +1004,22 @@ private struct SoundscapeWidgetView: View {
 
     private var bigDetails: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Dreaming of Electric Snow · Latent Heinzels")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+            // Large stacks the player over the chats, so only the track title fits there.
+            if family == .systemExtraLarge {
+                Text("Dreaming of Electric Snow · Latent Heinzels")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
             Link(destination: SoundscapeLink.picker) {
                 HStack(spacing: 4) {
                     Text(state?.selectedID == nil ? "Choose a track" : title)
                         .font(.headline)
-                        .lineLimit(2)
+                        .lineLimit(family == .systemExtraLarge ? 2 : 1)
                         .multilineTextAlignment(.leading)
                     Image(systemName: "chevron.down").font(.caption2)
                 }
-                .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: family == .systemExtraLarge ? 32 : 24, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .accessibilityLabel(state?.selectedID == nil ? "Choose track" : "Choose track: \(title)")
@@ -1395,7 +1398,7 @@ private struct MusicChatView: View {
             }
         } else {
             VStack(alignment: .leading, spacing: 10) {
-                player.frame(height: 118)
+                player.frame(height: 104)
                 Divider()
                 ChatColumn(entry: entry.chat, wide: false)
             }
@@ -1422,6 +1425,7 @@ private struct ChatColumn: View {
                 ViewThatFits(in: .vertical) {
                     content(limit: WidgetChatPanel.rowLimit(wide: wide))
                     content(limit: WidgetChatPanel.rowLimit(wide: wide) - 1)
+                    content(limit: WidgetChatPanel.rowLimit(wide: wide) - 2)
                     content(limit: 1)
                 }
             }
@@ -1438,7 +1442,7 @@ private struct ChatColumn: View {
             Link(destination: NativeRoute.writePrompt.url) {
                 Label("New", systemImage: "square.and.pencil")
                     .font(.subheadline.weight(.semibold))
-                    .frame(minWidth: 44, minHeight: 32)
+                    .frame(minWidth: 44, minHeight: 28)
                     .contentShape(Rectangle())
             }
             .accessibilityLabel("Write a prompt")

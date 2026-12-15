@@ -40,7 +40,7 @@ struct WidgetChatPanel: Equatable {
     let remaining: Int
 
     /// Rows that fit beside the player (extra large) or below it (large).
-    static func rowLimit(wide: Bool) -> Int { wide ? 6 : 3 }
+    static func rowLimit(wide: Bool) -> Int { wide ? 5 : 3 }
 
     /// Waiting Heinzels first; the server's order is kept within each priority so rows do not shuffle.
     static func prioritized(_ roster: [WidgetHeinzel]) -> [WidgetHeinzel] {
