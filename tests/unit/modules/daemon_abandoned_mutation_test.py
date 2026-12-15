@@ -584,3 +584,101 @@ def test_the_standard_install_first_recovers_a_marker_the_tool_vouches_for(servi
         assert not _marker(service).exists()
         _reinstall(tool)
     assert [receipt["evidence"] for receipt in _receipts(service)] == ["owner-exited"]
+
+
+UNCERTAIN = "The daemon manager request is uncertain; inspect its actual state before retrying."
+
+
+def _age(service: DaemonService, by: timedelta) -> None:
+    """Make the marker `by` older than the service's clock, as hours of a live server after a failed update do."""
+    stamp = round((service._clock() - by).timestamp() * 1_000_000_000)
+    os.utime(_marker(service), ns=(stamp, stamp))
+
+
+def _live_owner() -> subprocess.Popen[bytes]:
+    return subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+
+
+def _apply_failing_uncertain(service: DaemonService) -> None:
+    tool = service._quiescence_installation
+    with service.mutation_guard(tool.repaired_startup_state_matches, tool.rollback_identity) as scope:
+        scope.capture()
+        (tool.prefix / "bin/hz").write_text("the verified installed generation")
+        generation = tool.startup_fingerprint()
+        tool.record_startup_state(expected=generation)
+        scope.verified_complete(generation)
+        raise HeinzelError(UNCERTAIN)  # the handover's manager request failed after the tool was verified
+
+
+def test_an_update_that_failed_uncertain_in_a_live_server_no_longer_fences_the_next(service):
+    tool = service._quiescence_installation
+    with pytest.raises(HeinzelError, match="uncertain"):
+        _apply_failing_uncertain(service)
+    owner = parse_marker(_marker(service).read_bytes())
+    assert owner is not None
+    assert owner.pid == os.getpid()  # this process lives on, as the web server did
+    with pytest.raises(HeinzelError, match="requires recovery"), service.mutation_guard(lambda: True, lambda: "b" * 64):
+        pytest.fail("a scope that just failed may still be finishing")
+    _age(service, abandoned.SCOPE_RELEASED_AFTER)
+    with service.mutation_guard(tool.repaired_startup_state_matches, tool.rollback_identity) as scope:
+        scope.capture()
+        scope.abort_unchanged()
+    assert not _marker(service).exists()
+    (receipt,) = _receipts(service)
+    assert (receipt["evidence"], receipt["status"]) == ("scope-released", "archived")
+    assert receipt["recorded_pid"] == os.getpid()
+
+
+def test_a_live_owner_whose_scope_ended_long_ago_is_archived_by_another_process(service):
+    child = _live_owner()
+    try:
+        service._write_state("mutation-pending.json", {"token": TOKEN, "pid": child.pid, "boot": BOOT_BEFORE})
+        _age(service, abandoned.SCOPE_RELEASED_AFTER - timedelta(seconds=1))
+        assert service._recover_abandoned_mutation() is None  # younger than the bound: kept
+        assert _marker(service).exists()
+        _age(service, abandoned.SCOPE_RELEASED_AFTER + timedelta(hours=10))
+        receipt = service._recover_abandoned_mutation()  # the background repair's path
+        assert child.poll() is None
+    finally:
+        child.kill()
+        child.wait(timeout=scaled(10))
+    assert receipt is not None
+    assert json.loads(receipt.read_text())["evidence"] == "scope-released"
+    assert not _marker(service).exists()
+
+
+def test_a_live_owner_holding_the_lifecycle_lock_keeps_even_an_old_marker(service):
+    child = _live_owner()
+    try:
+        service._write_state("mutation-pending.json", {"token": TOKEN, "pid": child.pid, "boot": BOOT_BEFORE})
+        _age(service, timedelta(days=1))
+        with lock(service.state_dir / "lifecycle.lock") as acquired:
+            assert acquired  # a mutation scope holds this for its whole life
+            assert service._recover_abandoned_mutation() is None
+            assert service.tick().locked
+    finally:
+        child.kill()
+        child.wait(timeout=scaled(10))
+    assert _marker(service).exists()
+    assert not _receipts(service)
+
+
+@pytest.mark.parametrize(("boot", "started"), [(None, None), (BOOT_AFTER, 1)])
+def test_an_old_marker_with_unknown_or_contradictory_boot_evidence_stays(service, host, boot, started):
+    service._write_state("mutation-pending.json", {"token": TOKEN, "pid": os.getpid(), "boot": BOOT_BEFORE})
+    _age(service, timedelta(days=1))
+    host.boot, host.started = boot, started
+    assert service.tick().locked
+    assert _marker(service).exists()
+
+
+def test_scope_released_needs_the_lock_holders_clock():
+    marker = abandoned.RecoveryFile(path=Path("/nonexistent"), content=b"", identity=(0, 0))
+    owner = abandoned.MutationOwner(TOKEN, os.getpid(), BOOT_BEFORE)
+    later = abandoned.SCOPE_RELEASED_AFTER // timedelta(microseconds=1) * 1000
+    assert abandoned.owner_ended(owner, marker, abandoned.Evidence(BOOT_BEFORE, None)) is None
+    assert abandoned.owner_ended(owner, marker, abandoned.Evidence(BOOT_BEFORE, None, lifecycle_held_at_ns=later)) == (
+        "scope-released"
+    )
+    reboot = abandoned.Evidence(BOOT_AFTER, None, lifecycle_held_at_ns=later)
+    assert abandoned.owner_ended(owner, marker, reboot) == "previous-boot"
