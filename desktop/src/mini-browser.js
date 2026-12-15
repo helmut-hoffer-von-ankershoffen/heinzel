@@ -587,7 +587,7 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
       const passkeyPage = (_event, url) => {
         try { if (PASSKEY_PAGE.test(new URL(url).pathname)) guest.notice = "passkey"; } catch { /* not a URL */ }
       };
-      contents.on("did-navigate", passkeyPage);
+      contents.on("did-navigate", (event, url) => { guest.shareGesture.consume(); passkeyPage(event, url); });
       contents.on("did-navigate-in-page", (event, url, isMainFrame) => {
         passkeyPage(event, url);
         const pending = guest.historyNavigation;
@@ -598,7 +598,8 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
       });
       contents.on("did-start-navigation", (event, url, isSameDocument, isMainFrame) => {
         const details = navigationEvent(event, url, isSameDocument, isMainFrame);
-        if (isNewDocument(details)) guest.notice = null;
+        // A press belongs to the document it was made on: the next one never inherits it (Chromium's activation rule).
+        if (isNewDocument(details)) { guest.notice = null; guest.shareGesture.consume(); }
         if (details.isMainFrame && details.isSameDocument) {
           const pending = guest.historyNavigation;
           if (pending && pending.generation === guest.navigationGeneration && details.url === pending.url)
