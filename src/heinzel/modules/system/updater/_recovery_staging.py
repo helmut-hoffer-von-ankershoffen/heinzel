@@ -2,7 +2,6 @@
 
 __lazy_modules__ = [
     "heinzel.modules.system._recovery_boot",
-    "heinzel.modules.system._startup_adoption",
     "heinzel.modules.system.updater._announced",
     "heinzel.modules.system.updater._busy",
 ]
@@ -24,7 +23,6 @@ from heinzel.kernel import (
 from heinzel.kernel._private_control import private_directory, private_write
 from heinzel.kernel.install._installation_continuity import tool_python
 from heinzel.modules.system._recovery_boot import NAME, file_digest, owned_path, path_absent, seal_tree
-from heinzel.modules.system._startup_adoption import adopt
 from heinzel.modules.system.updater._announced import sync_directory, sync_tree
 from heinzel.modules.system.updater._busy import InstallationBusyError
 
@@ -94,6 +92,19 @@ def _prepare(installation: Installation, state: Path) -> None:
     sync_directory(state)
 
 
+def _adopt_proven(installation: Installation, state: Path, data: Path) -> None:
+    """Record a proven tool again (ADR 0108); a refusal changes nothing and `_prepare` then refuses as before.
+
+    A process of an older release that finishes its update on these files holds modules without the proof: it
+    adopts nothing, and the next process does.
+    """
+    try:
+        from heinzel.modules.system._startup_adoption import adopt  # noqa: PLC0415 - see above: may not load
+    except ImportError:
+        return
+    adopt(installation, state, data)
+
+
 def _size_for_snapshot(prefix: Path) -> int:
     return sum(info.st_size for path in prefix.rglob("*") if stat.S_ISREG((info := path.lstat()).st_mode))
 
@@ -134,7 +145,7 @@ def supervised_recovery(
         retire_staged_recovery(state)
         if not installation.startup_state_matches():
             # Only here: under the update's locks, with every gate absent, before anything is staged or changed.
-            adopt(installation, state, data or state)
+            _adopt_proven(installation, state, data or state)
         try:
             _prepare(installation, state)
             yield

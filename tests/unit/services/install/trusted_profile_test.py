@@ -2,13 +2,16 @@
 
 import io
 import json
+import sys
 from email.message import Message
+from types import SimpleNamespace
 from urllib.error import HTTPError, URLError
 from urllib.request import Request
 
 import pytest
 
 from heinzel.modules.system import _startup_adoption
+from heinzel.modules.system.updater import _recovery_staging
 from heinzel.services.install import _trusted_profile
 from heinzel.services.install._startup_adoption import AdoptionDeferredError
 
@@ -182,3 +185,21 @@ def test_the_plugin_history_names_the_requirement_of_each_plugin_added_and_not_r
     assert _startup_adoption.trust(tmp_path, lambda version: None).history == {
         "heinzel-a": "heinzel-a @ git+https://example.invalid/a@2"
     }
+
+
+def test_a_process_whose_modules_predate_the_proof_adopts_nothing(monkeypatch, tmp_path):
+    calls: list[str] = []
+    monkeypatch.setattr(_startup_adoption, "adopt", lambda *args, **kwargs: calls.append("adopt"))
+    _recovery_staging._adopt_proven(SimpleNamespace(), tmp_path, tmp_path)  # type: ignore[arg-type] - never read
+    assert calls == ["adopt"]
+    monkeypatch.setitem(sys.modules, "heinzel.modules.system._startup_adoption", None)  # the import then fails
+    _recovery_staging._adopt_proven(SimpleNamespace(), tmp_path, tmp_path)  # type: ignore[arg-type] - never read
+    assert calls == ["adopt"]
+
+
+def test_an_installation_object_without_the_proof_is_refused_before_anything_is_read(tmp_path):
+    old = SimpleNamespace(is_tool=True)
+    result = _startup_adoption.adopt(old, tmp_path, tmp_path)  # type: ignore[arg-type] - an older release's object
+    assert not result.adopted
+    assert "hz does not run from a uv tool of this release" in result.reason
+    assert list(tmp_path.iterdir()) == []

@@ -157,8 +157,8 @@ def _refused(reason: str) -> Adoption:
 
 def _blocked(installation: Installation, state: Path) -> Adoption | None:
     """Why no proof is attempted at all: no tool, a gate, or nothing to adopt; None when one may be."""
-    if not installation.is_tool:
-        return _refused("hz does not run from a uv tool")
+    if not installation.is_tool or not callable(getattr(installation, "prove_startup_state", None)):
+        return _refused("hz does not run from a uv tool of this release")
     gate = _present(gates(installation, state))
     if gate is not None:
         return _refused(f"an installation change is unfinished ({gate.name})")
