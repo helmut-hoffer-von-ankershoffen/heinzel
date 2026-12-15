@@ -395,8 +395,23 @@ test-quarantine: ## Run only the quarantined tests, retrying a failure up to 3 t
 web-pnpm: ## Fetch the pinned pnpm alone; with GH_TOKEN, gh covers a refused anonymous download (CI)
 	@$(TOOLS) install pnpm
 
+# A GitHub-hosted Linux runner (bead m160a): each try gets 5 minutes (median 1.4, p90 4.0 over 116 jobs); a hung or
+# failed one is retried once on the alternate mirror (scripts/ubuntu_browser_mirror.mk, then mirrors.edge.kernel.org
+# alone), then the step fails with the reason. Playwright's sudo apt-get outlives the try's timeout and keeps the APT
+# locks, so the retry stops it by name first: only on the job's own throwaway VM. macOS and local runs are unchanged.
 test-browser-deps: ## Install Chromium and WebKit; include Linux host libraries when needed
-	@if [ "$$(uname -s)" = Linux ]; then \
+	@if [ "$$(uname -s)" = Linux ] && [ "$${RUNNER_ENVIRONMENT:-}" = github-hosted ]; then \
+		timeout 300 $(WEB) exec playwright-core install --with-deps chromium webkit && exit 0; \
+		echo "::warning title=Browser install retry::the browser install failed or took 5 minutes; retrying once on mirrors.edge.kernel.org"; \
+		sudo pkill -KILL -x apt-get; sudo pkill -KILL -x dpkg; sleep 1; sudo dpkg --configure -a; \
+		$(MAKE) --no-print-directory -f scripts/ubuntu_browser_mirror.mk \
+			&& sudo sed -i 's|^URIs: mirror+file:/etc/apt/heinzel-browser-mirrors.txt$$|URIs: https://mirrors.edge.kernel.org/ubuntu|' /etc/apt/sources.list.d/ubuntu.sources \
+			|| echo "::warning title=Browser install retry::could not switch to the alternate mirror; retrying on the current sources"; \
+		timeout 300 $(WEB) exec playwright-core install --with-deps chromium webkit || { \
+			echo "::error title=Browser install failed::installing Chromium and WebKit with their Ubuntu libraries failed twice, 5 minutes at most each (the Ubuntu archive, then mirrors.edge.kernel.org); rerun the job later"; \
+			exit 1; \
+		}; \
+	elif [ "$$(uname -s)" = Linux ]; then \
 		$(WEB) exec playwright-core install --with-deps chromium webkit; \
 	else \
 		$(WEB) exec playwright-core install chromium webkit; \

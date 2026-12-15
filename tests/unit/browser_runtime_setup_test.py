@@ -50,6 +50,84 @@ def test_browser_setup_installs_both_engines_and_only_linux_system_packages(tmp_
     assert json.loads(output.read_text()) == [*expected, "chromium", "webkit"]
 
 
+def _hosted_linux_install(tmp_path, failures: int) -> tuple[subprocess.CompletedProcess, list[list[str]], list[str]]:
+    """Run `make test-browser-deps` as on a GitHub-hosted Linux runner whose first FAILURES installs fail."""
+    commands = tmp_path / "bin"
+    commands.mkdir()
+    log = tmp_path / "calls.jsonl"
+    record = f"import json, sys\nwith open({str(log)!r}, 'a') as f: f.write(json.dumps(sys.argv) + '\\n')\n"
+    for name in ("sudo", "timeout"):
+        script = commands / name
+        script.write_text(f"#!{sys.executable}\nimport os, sys\n{record}")
+        script.chmod(0o700)
+    # timeout runs its command (after recording the limit), as the real one does.
+    (commands / "timeout").write_text(
+        f"#!{sys.executable}\nimport os, sys\n{record}os.execvp(sys.argv[2], sys.argv[2:])\n"
+    )
+    uname = commands / "uname"
+    uname.write_text("#!/bin/sh\nprintf '%s\\n' Linux\n")
+    uname.chmod(0o700)
+    tries = tmp_path / "tries"
+    web = tmp_path / "web.py"
+    web.write_text(
+        "import pathlib, sys\n"
+        f"tries = pathlib.Path({str(tries)!r})\n"
+        "n = int(tries.read_text()) + 1 if tries.exists() else 1\n"
+        "tries.write_text(str(n))\n"
+        f"sys.exit(1 if n <= {failures} else 0)\n"
+    )
+    environment = {
+        **os.environ,
+        "PATH": str(commands) + os.pathsep + os.environ["PATH"],
+        "RUNNER_ENVIRONMENT": "github-hosted",
+    }
+    result = subprocess.run(
+        ["make", "--no-print-directory", "test-browser-deps", "WEB=" + shlex.join([sys.executable, str(web)])],
+        cwd=REPO,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=scaled(20),
+    )
+    calls = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+    installs = [call for call in calls if call[0].endswith("timeout")]
+    sudo = [shlex.join(call[1:]) for call in calls if call[0].endswith("sudo")]
+    return result, installs, sudo
+
+
+def test_a_hosted_linux_install_that_succeeds_runs_once_within_five_minutes(tmp_path):
+    result, installs, sudo = _hosted_linux_install(tmp_path, failures=0)
+    assert result.returncode == 0, result.stderr
+    assert len(installs) == 1
+    assert installs[0][1] == "300"
+    assert installs[0][-5:] == ["playwright-core", "install", "--with-deps", "chromium", "webkit"]
+    assert sudo == []
+    assert "::warning" not in result.stdout
+
+
+def test_a_hosted_linux_install_is_retried_once_on_the_alternate_mirror(tmp_path):
+    result, installs, sudo = _hosted_linux_install(tmp_path, failures=1)
+    assert result.returncode == 0, result.stderr
+    assert [call[1] for call in installs] == ["300", "300"]
+    assert "::warning title=Browser install retry::" in result.stdout
+    # The first try's orphaned apt-get is stopped, then the reviewed mirror selection runs and only the alternate
+    # mirror stays, before the second try.
+    assert sudo[:3] == ["pkill -KILL -x apt-get", "pkill -KILL -x dpkg", "dpkg --configure -a"]
+    assert sudo[3] == "python3 -I scripts/ubuntu_browser_mirror.py"
+    assert sudo[-1] == (
+        "sed -i 's|^URIs: mirror+file:/etc/apt/heinzel-browser-mirrors.txt$|"
+        "URIs: https://mirrors.edge.kernel.org/ubuntu|' /etc/apt/sources.list.d/ubuntu.sources"
+    )
+
+
+def test_a_hosted_linux_install_that_fails_twice_fails_with_the_reason(tmp_path):
+    result, installs, _ = _hosted_linux_install(tmp_path, failures=2)
+    assert result.returncode != 0
+    assert len(installs) == 2  # exactly one retry
+    assert "::error title=Browser install failed::" in result.stdout
+
+
 def test_every_e2e_matrix_host_installs_its_engines_before_tests():
     workflow = yaml.safe_load((REPO / ".github/workflows/ci.yml").read_text())
     steps = workflow["jobs"]["e2e"]["steps"]
