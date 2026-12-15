@@ -4,6 +4,7 @@ import json
 import sys
 from pathlib import Path
 
+
 RECEIPT = Path("reports/acceptance/result.json")
 
 

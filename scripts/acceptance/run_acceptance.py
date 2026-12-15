@@ -1103,8 +1103,7 @@ def widget_detail_problems(widgets, navigation, views):
 
 def names_details(widgets):
     """Whether the server's listing names detail pages: a Core before this rule (0.9.78 and older, which the public
-    install cases start from) has no `detail` field, and its widgets are not held to it.
-    """
+    install cases start from) has no `detail` field, and its widgets are not held to it."""
     return any("detail" in widget for widget in widgets)
 
 
