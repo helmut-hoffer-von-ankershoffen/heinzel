@@ -1,0 +1,164 @@
+import Foundation
+
+/// One entry per machine, and the reason a workspace is out of reach.
+@main struct WorkspaceDirectoryMergeTests {
+    static func row(_ name: String?, _ host: String, _ source: RecentWorkspace.Source?,
+                    used: TimeInterval = 0) -> RecentWorkspace {
+        RecentWorkspace(address: "https://\(host)", hostName: name, lastUsed: Date(timeIntervalSince1970: used),
+                        source: source)
+    }
+
+    /// The four rows of a fresh iPad: three iCloud items and an old address of the Air, named by its tailnet label.
+    static let fourRows = [
+        row("Helmut’s Mac Mini", "mac-mini.tail0.ts.net", .iCloud),
+        row("Helmut's Mac Mini Pro", "mac-mini-pro.tail0.ts.net", .iCloud),
+        row("Helmut’s MacBook Air", "macbook-air.tail0.ts.net", .iCloud),
+        row(nil, "helmuts-macbook-air.tail0.ts.net", .pasted, used: 10),
+    ]
+
+    static func verifyNameKey() {
+        let key = WorkspaceDirectoryMerge.nameKey
+        precondition(key("Helmut’s MacBook Air") == key("Helmuts MacBook Air"))
+        precondition(key("Helmut's MacBook Air") == key("helmut’s macbook-air"))
+        precondition(key("Helmut’s Mac Mini") != key("Helmut's Mac Mini Pro"))
+        precondition(fourRows[3].name == "Helmuts MacBook Air", fourRows[3].name)
+        print("PASS: the merge key ignores case, apostrophes, spaces and punctuation, never words")
+    }
+
+    static func verifyMerge() {
+        let merged = WorkspaceDirectoryMerge.merge(fourRows, reachable: [])
+        precondition(merged.rows.map(\.address) == fourRows.prefix(3).map(\.address), "\(merged.rows.map(\.address))")
+        precondition(merged.members[fourRows[2].address] == [fourRows[2].address, fourRows[3].address])
+
+        // The live one wins, whichever it is.
+        let live = WorkspaceDirectoryMerge.merge(fourRows, reachable: [fourRows[3].address])
+        precondition(live.rows.map(\.address).contains(fourRows[3].address))
+        precondition(!live.rows.map(\.address).contains(fourRows[2].address))
+
+        // Two iCloud items are two Macs, even with one name.
+        let twins = [row("Studio", "studio.tail0.ts.net", .iCloud), row("Studio", "studio-1.tail0.ts.net", .iCloud),
+                     row("Studio", "old-studio.tail0.ts.net", .pasted)]
+        precondition(WorkspaceDirectoryMerge.merge(twins, reachable: []).rows.count == 3)
+
+        // Two workspaces of one host (two ports) stay two.
+        let ports = [row("Studio", "studio.tail0.ts.net", .iCloud), row("Studio", "studio.tail0.ts.net:8443", .pasted)]
+        precondition(WorkspaceDirectoryMerge.merge(ports, reachable: []).rows.count == 2)
+
+        // Two rows that both answer are two live workspaces.
+        let both = [row("Lab", "lab.example", .pasted), row("Lab", "lab-2.example", .pasted)]
+        precondition(WorkspaceDirectoryMerge.merge(both, reachable: Set(both.map(\.address))).rows.count == 2)
+        precondition(WorkspaceDirectoryMerge.merge(both, reachable: [both[1].address]).rows.map(\.address)
+            == [both[1].address])
+
+        // The newest sighting wins among stale rows, and the shown row keeps the newest last-seen version.
+        let stale = [row("Lab", "lab.example", .pasted), row("Lab", "lab-old.example", .pasted)]
+        let seen = [stale[1].address: Date(timeIntervalSince1970: 50)]
+        precondition(WorkspaceDirectoryMerge.merge(stale, reachable: [], seen: seen).rows.map(\.address)
+            == [stale[1].address])
+        print("PASS: one entry per machine, the live one wins, iCloud twins and one host's ports stay apart")
+    }
+
+    static func verifyListCarriesLastSeen() {
+        let clock = Date(timeIntervalSince1970: 1_000_000)
+        let recorded = [fourRows[3].address: WorkspaceVersionObservation(version: "0.9.76",
+                                                                          observedAt: clock.addingTimeInterval(-6 * 86_400))]
+        let entries = WorkspaceDirectoryEntry.list(fourRows, ledger: WorkspaceReachabilityLedger(), network: true,
+                                                   recorded: recorded, now: clock, needsSignIn: { _, _ in false },
+                                                   session: { _ in nil })
+        precondition(entries.count == 3)
+        let air = entries.first { $0.id == fourRows[2].address }!
+        precondition(air.version == "0.9.76" && air.versionNote?.hasPrefix("last seen") == true, "\(air)")
+        print("PASS: the merged row shows the newest last-seen version of its machine")
+    }
+
+    static func verifyReasons() {
+        typealias Reason = WorkspaceUnreachableReason
+        let tailnet = "macbook-air.tail0.ts.net"
+        precondition(Reason.classify(host: tailnet, failure: .noAnswer, deviceOnTailnet: false) == .deviceOffTailnet)
+        precondition(Reason.classify(host: tailnet, failure: .nameNotFound, deviceOnTailnet: nil) == .deviceOffTailnet)
+        precondition(Reason.classify(host: tailnet, failure: .nameNotFound, deviceOnTailnet: true) == .hostNotOnTailnet)
+        precondition(Reason.classify(host: tailnet, failure: .noAnswer, deviceOnTailnet: true) == .hostAsleep)
+        precondition(Reason.classify(host: tailnet, failure: .refused, deviceOnTailnet: true) == .heinzelNotRunning)
+        precondition(Reason.classify(host: tailnet, failure: .badGateway, deviceOnTailnet: true) == .heinzelNotRunning)
+        precondition(Reason.classify(host: tailnet, failure: nil, deviceOnTailnet: true) == .unknown)
+        precondition(Reason.classify(host: "lab.example", failure: .nameNotFound, deviceOnTailnet: false) == .unknown)
+        precondition(Reason.classify(host: "lab.example", failure: .noAnswer, deviceOnTailnet: false) == .hostAsleep)
+        precondition(Reason.deviceOffTailnet.advice(device: "iPad")
+            == "This iPad is not connected to Tailscale. Open the Tailscale app and sign in.")
+        for reason in Reason.allCases where reason != .unknown {
+            precondition(reason.advice(device: "iPad") != nil && reason.rowState != .notReachable, "\(reason)")
+        }
+
+        // Errors as URLSession reports them.
+        precondition(WorkspaceProbeFailure(error: URLError(.cannotFindHost)) == .nameNotFound)
+        precondition(WorkspaceProbeFailure(error: URLError(.dnsLookupFailed)) == .nameNotFound)
+        precondition(WorkspaceProbeFailure(error: URLError(.timedOut)) == .noAnswer)
+        precondition(WorkspaceProbeFailure(error: URLError(.cannotConnectToHost)) == .noAnswer)
+        let refused = URLError(.cannotConnectToHost, userInfo: [
+            NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: Int(ECONNREFUSED))])
+        precondition(WorkspaceProbeFailure(error: refused) == .refused)
+        let stream = URLError(.cannotConnectToHost, userInfo: ["_kCFStreamErrorDomainKey": 1,
+                                                               "_kCFStreamErrorCodeKey": Int(ECONNREFUSED)])
+        precondition(WorkspaceProbeFailure(error: stream) == .refused)
+        precondition(WorkspaceProbeFailure(error: URLError(.badURL)) == nil)
+        precondition(WorkspaceProbeFailure(status: 502) == .badGateway && WorkspaceProbeFailure(status: 503) == nil)
+
+        // The row says the reason; without one it stays "Not reachable".
+        func state(_ error: URLError, onTailnet: Bool?) -> WorkspaceRowState {
+            WorkspaceRowStatus.state(network: true, fresh: WorkspaceHostProbe(error: error), needsSignIn: false,
+                                     host: tailnet, deviceOnTailnet: onTailnet)
+        }
+        precondition(state(URLError(.cannotFindHost), onTailnet: false) == .tailscaleOff)
+        precondition(state(URLError(.timedOut), onTailnet: true) == .asleep)
+        precondition(state(refused, onTailnet: true) == .heinzelNotRunning)
+        precondition(state(URLError(.cannotFindHost), onTailnet: true) == .notOnTailnet)
+        precondition(WorkspaceRowStatus.state(network: true, fresh: WorkspaceHostProbe(.offline, .unavailable),
+                                              needsSignIn: false) == .notReachable)
+        var gateway = WorkspaceHostProbe(.online, .serviceUnavailable)
+        gateway.failure = .badGateway
+        precondition(WorkspaceRowStatus.state(network: true, fresh: gateway, needsSignIn: false, host: tailnet,
+                                              deviceOnTailnet: true) == .heinzelNotRunning)
+        precondition(WorkspaceRowStatus.state(network: true, fresh: WorkspaceHostProbe(.online, .serviceUnavailable),
+                                              needsSignIn: false, host: tailnet,
+                                              deviceOnTailnet: true) == .serviceUnavailable)
+
+        // The banner says the same reason.
+        let origin = URL(string: "https://" + tailnet)!
+        let probe = WorkspaceHostProbe(error: URLError(.cannotFindHost))
+        precondition(WorkspaceProblem.unavailable.failureText(at: origin, probe: probe, deviceOnTailnet: false,
+                                                              device: "iPad")
+            == "Workspace out of reach. This iPad is not connected to Tailscale. Open the Tailscale app and sign in.")
+        precondition(WorkspaceProblem.unavailable.failureText(at: origin, probe: nil, deviceOnTailnet: true)
+            == WorkspaceProblem.unavailable.failureText(at: origin))
+        precondition(WorkspaceProblem.denied.failureText(at: origin, probe: probe, deviceOnTailnet: false)
+            == WorkspaceProblem.denied.failureText(at: origin))
+        print("PASS: an unreachable workspace says why: Tailscale off here, not on the tailnet, asleep, Heinzel not running")
+    }
+
+    static func verifyTailnetDevice() {
+        let on: ([(name: String, address: String)]) -> Bool = WorkspaceTailnet.deviceConnected
+        precondition(on([("utun4", "100.101.102.103")]))
+        precondition(on([("utun4", "fd7a:115c:a1e0::1234%utun4")]))
+        precondition(!on([("pdp_ip0", "100.70.1.2")]), "A carrier's shared address is not a tailnet")
+        precondition(!on([("utun4", "100.128.0.1"), ("en0", "192.168.1.5")]))
+        precondition(!on([]))
+        precondition(WorkspaceTailnet.isTailnetHost("Mac-Mini.tail0.TS.NET") && !WorkspaceTailnet.isTailnetHost("ts.net.example"))
+        print("PASS: this device counts as on the tailnet only with a Tailscale address")
+    }
+
+    static func verifyBrandSpacing() {
+        precondition(WorkspaceStartMetrics.brandTop(regularWidth: true, compactHeight: false) == 48)
+        precondition(WorkspaceStartMetrics.brandTop(regularWidth: false, compactHeight: false) == 24)
+        precondition(WorkspaceStartMetrics.brandTop(regularWidth: false, compactHeight: true) == 8)
+        print("PASS: the start screen's logo sits lower on phones and more on iPads, not in short windows")
+    }
+
+    static func main() {
+        verifyNameKey()
+        verifyMerge()
+        verifyListCarriesLastSeen()
+        verifyReasons()
+        verifyTailnetDevice()
+        verifyBrandSpacing()
+    }
+}

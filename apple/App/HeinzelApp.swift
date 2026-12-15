@@ -1281,6 +1281,8 @@ struct ConnectionView: View {
     @State private var siteDataRemoval: Task<Void, Never>?
     private var directoryResults: [URL: WorkspaceHostProbe] { directoryLedger.freshResults(now: directoryClock) }
     @State private var directoryHasNetwork: Bool?
+    /// Whether this device itself has a Tailscale address; read on every path change and directory pass.
+    @State private var deviceOnTailnet: Bool?
     @State private var directoryRevision = 0
     @State private var connecting = false
     @State private var deviceCheckInteracting = false
@@ -1558,6 +1560,7 @@ struct ConnectionView: View {
     private func checkDirectory(_ probe: DirectoryProbe, forceVersions: Bool = false) async {
         let session = Endpoint.probeSession()
         defer { session.invalidateAndCancel() }
+        deviceOnTailnet = WorkspaceTailnet.deviceConnected()
         directoryLedger.begin(probe.origins)
         await WorkspaceReachabilityLedger.probeAll(probe.origins, prober: { origin in
             await Endpoint.probeHost(at: origin, using: session)
@@ -2242,6 +2245,7 @@ struct ConnectionView: View {
                 let change = network.observe(available: available, interfaces: path.availableInterfaces.map(\.name))
                 if change.forgetResults { directoryLedger.reset() }
                 directoryHasNetwork = available
+                deviceOnTailnet = WorkspaceTailnet.deviceConnected()
                 if change.probeAgain { directoryRevision &+= 1 }
             }
         }
@@ -2740,7 +2744,8 @@ struct ConnectionView: View {
                     .font(.callout.weight(.semibold))
                     .foregroundStyle(ConnectionPalette.accent)
             } else {
-                Text(problem.detail(at: endpoint.origin))
+                Text(problem.detail(at: endpoint.origin, probe: directoryResults[endpoint.origin],
+                                    deviceOnTailnet: deviceOnTailnet))
                     .font(.callout)
                     .foregroundStyle(ConnectionPalette.muted)
             }
@@ -3032,6 +3037,12 @@ struct ConnectionView: View {
         } message: { item in
             Text(WorkspaceRemoval.message(name: item.name, iCloud: item.source == .iCloud))
         }
+        if rows.contains(where: { $0.state == .tailscaleOff }),
+           let advice = WorkspaceUnreachableReason.deviceOffTailnet.advice(device: WorkspaceTailnet.deviceWord) {
+            Label(advice, systemImage: "network.slash")
+                .font(.footnote).foregroundStyle(ConnectionPalette.warning)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
         if cloudDirectoryUnavailable {
             Label("iCloud sign-ins are temporarily unavailable.", systemImage: "icloud.slash")
                 .font(.footnote).foregroundStyle(ConnectionPalette.muted)
@@ -3150,7 +3161,7 @@ struct ConnectionView: View {
     private func directoryEntries(_ rows: [RecentWorkspace], taken: String? = nil,
                                   now: Date? = nil) -> [WorkspaceDirectoryEntry] {
         WorkspaceDirectoryEntry.list(rows, ledger: directoryLedger, network: directoryHasNetwork,
-            recorded: recordedVersions, taken: taken, now: now ?? directoryClock,
+            recorded: recordedVersions, taken: taken, now: now ?? directoryClock, deviceOnTailnet: deviceOnTailnet,
             needsSignIn: { item, url in needsSignIn.contains(url) && !hasFreshCloudSignIn(item) },
             session: { url in
                 if connectingOrigin == url { return .connecting }
@@ -3496,7 +3507,8 @@ struct ConnectionView: View {
             guard connectionAttempt == attempt, !Task.isCancelled else { return }
             directoryLedger.record(probe, for: target.origin, at: .now)
             directoryClock = .now
-            if let failure = probe.issue?.failureText(at: target.origin) {
+            deviceOnTailnet = WorkspaceTailnet.deviceConnected()
+            if let failure = probe.issue?.failureText(at: target.origin, probe: probe, deviceOnTailnet: deviceOnTailnet) {
                 error = failure
                 if workspaceEntry == nil && endpoint != nil && loadFailure != .signIn && !choosingWorkspace { showConnection = true }
                 return

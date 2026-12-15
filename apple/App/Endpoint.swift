@@ -218,7 +218,10 @@ struct Endpoint: Equatable {
             case 200..<300: break
             case 403: return WorkspaceHostProbe(.online, .denied, address: path.backend, clientAddress: path.client)
             case 404, 410: return WorkspaceHostProbe(.unknown, .wrongAddress, address: path.backend, clientAddress: path.client)
-            default: return WorkspaceHostProbe(.online, .serviceUnavailable, address: path.backend, clientAddress: path.client)
+            default:
+                var probe = WorkspaceHostProbe(.online, .serviceUnavailable, address: path.backend, clientAddress: path.client)
+                probe.failure = WorkspaceProbeFailure(status: response.statusCode)
+                return probe
             }
             guard response.mimeType == "application/manifest+json",
                   let manifest = try? JSONDecoder().decode(WorkspaceManifest.self, from: data),
@@ -387,6 +390,8 @@ struct WorkspaceHostProbe {
     let issue: WorkspaceProblem?
     let address: String?
     let clientAddress: String?
+    /// How the probe failed, for the row's reason; nil when it answered normally or failed in an unknown way.
+    var failure: WorkspaceProbeFailure?
 
     init(_ reachability: Reachability, _ issue: WorkspaceProblem?, address: String? = nil, clientAddress: String? = nil) {
         self.reachability = reachability
@@ -406,6 +411,7 @@ struct WorkspaceHostProbe {
             reachability = .unknown
         }
         issue = WorkspaceProblem(navigationError: error)
+        failure = WorkspaceProbeFailure(error: error)
     }
 
     /// Results are discarded when the network is lost. A response on this path is stronger
@@ -524,6 +530,28 @@ enum WorkspaceProblem {
     func failureText(at origin: URL) -> String {
         let advice = detail(at: origin)
         return advice == detail ? title : title + ". " + advice
+    }
+
+    /// `detail(at:)`, or the reason the probe found when it knows one: this device off Tailscale, the host asleep,
+    /// Heinzel not running there.
+    func detail(at origin: URL, probe: WorkspaceHostProbe?, deviceOnTailnet: Bool?,
+                device: String = WorkspaceTailnet.deviceWord) -> String {
+        reasonAdvice(at: origin, probe: probe, deviceOnTailnet: deviceOnTailnet, device: device) ?? detail(at: origin)
+    }
+
+    func failureText(at origin: URL, probe: WorkspaceHostProbe?, deviceOnTailnet: Bool?,
+                     device: String = WorkspaceTailnet.deviceWord) -> String {
+        guard let advice = reasonAdvice(at: origin, probe: probe, deviceOnTailnet: deviceOnTailnet, device: device)
+        else { return failureText(at: origin) }
+        return title + ". " + advice
+    }
+
+    private func reasonAdvice(at origin: URL, probe: WorkspaceHostProbe?, deviceOnTailnet: Bool?,
+                              device: String) -> String? {
+        guard canReconnectAutomatically, self != .offline else { return nil }
+        if self == .serviceUnavailable && probe?.failure != .badGateway { return nil }
+        return WorkspaceUnreachableReason.classify(host: origin.host(), failure: probe?.failure,
+                                                   deviceOnTailnet: deviceOnTailnet).advice(device: device)
     }
 
     var icon: String {
