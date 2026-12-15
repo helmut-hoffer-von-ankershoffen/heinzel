@@ -255,6 +255,30 @@ class GitHubReleases(ReleaseSource):
             raise TypeError(msg)
         return _edge_release(cast("list[object]", answer))
 
+    @override
+    def edge_wheel(self, version: str, timeout: float) -> EdgeRelease:
+        """Release `version` with its wheel and that wheel's digest, checked as `edge_release` checks them.
+
+        One unauthenticated GET of the release by its tag. A draft (withdrawn) release isn't found, so it raises.
+
+        Raises:
+            OSError: If GitHub can't be reached or answers with an error, e.g. a release that is gone.
+            TypeError: If the answer is no JSON object.
+            ValueError: If the answer is too large or not JSON, names another or no published release, or has no
+                wheel of the official repository with a digest.
+        """
+        tag = urllib.parse.quote(f"v{version}", safe="")
+        url = f"{_github.GITHUB_API}/repos/{self.repository}/releases/tags/{tag}"
+        answer: object = _github.get_json(url, None, timeout)
+        if not isinstance(answer, dict):
+            msg = "the answer is no release"
+            raise TypeError(msg)
+        release = _edge_release([answer])
+        if Version(release.version) != Version(version):
+            msg = f"GitHub answered release {release.version} when asked for {version}"
+            raise ValueError(msg)
+        return release
+
     def releases_url(self, page: int) -> str:
         """Where a page of releases, newest first, is asked for."""
         return f"{_github.GITHUB_API}/repos/{self.repository}/releases?per_page={PAGE_SIZE}&page={page}"
@@ -320,7 +344,12 @@ def _edge_release(releases: list[object]) -> EdgeRelease:
             and digest.startswith("sha256:")
             and _SHA256.fullmatch(digest.removeprefix("sha256:"))
         ):
-            return EdgeRelease(str(version), expected, digest.removeprefix("sha256:"))
+            published = release.get("published_at")
+            try:
+                at = datetime.fromisoformat(published) if isinstance(published, str) else None
+            except ValueError:
+                at = None  # unknown counts as too new
+            return EdgeRelease(str(version), expected, digest.removeprefix("sha256:"), at)
     msg = f"release {version} has no wheel with a digest to install on edge"
     raise ValueError(msg)
 

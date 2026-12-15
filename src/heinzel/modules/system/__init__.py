@@ -10,6 +10,7 @@ __lazy_modules__ = [
 ]
 
 import os
+import re
 from datetime import UTC, datetime, timedelta
 from subprocess import SubprocessError
 from typing import Annotated, Literal
@@ -491,6 +492,10 @@ def apply_announced(  # noqa: PLR0913, PLR0917 - the services and each part of t
         list[str],
         Field(description="Each at-once plugin on edge as `name@time` (RFC 3339): nothing uploaded later resolves."),
     ] = [],  # noqa: B006 - never changed
+    digest: Annotated[
+        str | None,
+        Field(description="On edge: the sha256 of the announced hz release's wheel, from its GitHub release."),
+    ] = None,
 ) -> AnnouncedUpdate:
     """Install exactly the announced versions for automatic updates, or put everything back.
 
@@ -503,10 +508,16 @@ def apply_announced(  # noqa: PLR0913, PLR0917 - the services and each part of t
     """
     now = datetime.now(UTC)
     settings = kernel.config.reread().settings(Settings, KERNEL_SECTION)
+    if digest is not None and (
+        settings.update_channel != "edge" or core is None or not re.fullmatch(r"[0-9a-f]{64}", digest)
+    ):
+        msg = "An edge release installs itself only on the edge channel, by its version and its wheel's digest."
+        raise HeinzelError(msg)
     announcement = Announcement(
         core=core,
         plugins=dict(item.split("==", 1) for item in plugins),
         commit=commit,
+        digest=digest,
         plugin_commits=dict(item.split("@", 1) for item in plugin_commits),
         exclude_newer=now - timedelta(hours=settings.auto_update_plugin_min_age_hours),
         exclude_newer_core=now - timedelta(hours=settings.auto_update_min_age_hours),

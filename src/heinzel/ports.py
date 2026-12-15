@@ -169,6 +169,8 @@ class _EdgeRelease(Protocol):
     def wheel(self) -> str: ...
     @property
     def sha256(self) -> str: ...
+    @property
+    def published_at(self) -> datetime | None: ...
 
 
 class _ReleaseFacts(Protocol):
@@ -196,6 +198,10 @@ class ReleaseSource(Protocol):
 
     def edge_release(self, timeout: float) -> _EdgeRelease:
         """The newest edge release; asked only after someone chose the edge channel."""
+        ...
+
+    def edge_wheel(self, version: str, timeout: float) -> _EdgeRelease:
+        """Release `version`'s wheel and digest as edge installs it, asked again before an automatic install."""
         ...
 
     def release_facts(self, version: str, timeout: float) -> _ReleaseFacts:

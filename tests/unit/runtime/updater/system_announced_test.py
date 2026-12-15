@@ -11,6 +11,7 @@ import os
 import stat
 import sys
 from contextlib import contextmanager, nullcontext
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -527,6 +528,33 @@ def test_an_edge_wheel_never_moves_hz_itself_by_an_automatic_update(tmp_path, mo
     assert runs == []
 
 
+@pytest.mark.parametrize("from_tag", [False, True])
+def test_an_edge_release_installs_its_own_wheel_bound_by_the_announced_digest(tmp_path, monkeypatch, from_tag):
+    core = f'{{ name = "heinzel", git = "{REPO}?rev=v1.0.0" }}' if from_tag else '{ name = "heinzel" }'
+    update, tool, _, runs = service(tmp_path, monkeypatch, core=core)
+    if not from_tag:
+        wheel = f"{RELEASE_WHEEL_PREFIX}0.9.90rc1/heinzel-0.9.90rc1-py3-none-any.whl"
+        monkeypatch.setattr(tool, "core_pin", lambda: CorePin("url", f"heinzel @ {wheel}", ref=wheel))
+    edge = replace(news("9.9.10rc1"), digest="d" * 64)
+    result = update.apply_announced(edge, current="1.0.0", folder=tmp_path / "state", trial=lambda v: True)
+    assert (result.updated, result.after) == (True, "9.9.10rc1")
+    command, constraints = runs[0]
+    assert command[3] == (
+        "heinzel @ https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download/v9.9.10rc1/"
+        f"heinzel-9.9.10rc1-py3-none-any.whl#sha256={'d' * 64}"
+    )  # uv refuses bytes that don't match
+    assert "heinzel==9.9.10rc1" in constraints
+    assert update.retagged == []  # no tag names this installation any more
+
+
+def test_an_edge_release_never_moves_an_installation_pinned_on_purpose(tmp_path, monkeypatch):
+    update, tool, _, runs = service(tmp_path, monkeypatch)
+    monkeypatch.setattr(tool, "core_pin", lambda: CorePin("commit", f"heinzel @ git+{REPO}@{TAG_COMMIT}", TAG_COMMIT))
+    edge = replace(news("9.9.10rc1"), digest="d" * 64)
+    result = update.apply_announced(edge, current="1.0.0", folder=tmp_path / "state", trial=lambda v: True)
+    assert (result.updated, result.refused, runs) == (False, True, [])
+
+
 def test_a_dependency_that_moves_is_put_back_and_continuity_holds(tmp_path, monkeypatch):
     update, tool, lifecycle, _ = service(tmp_path, monkeypatch, moves={"urllib3": "2.8.0"})
     result = update.apply_announced(news(), current="1.0.0", folder=tmp_path / "state", trial=lambda v: True)
@@ -775,3 +803,16 @@ def test_a_marker_over_an_uncertain_installation_stays(tmp_path, monkeypatch):
     update.apply_announced(news(), current="1.0.0", folder=tmp_path / "state", trial=lambda v: True)
     assert not lifecycle.checkpoint_matched
     assert marker.exists()
+
+
+@pytest.mark.parametrize(
+    ("channel", "core", "digest"),
+    [("stable", "9.9.10rc1", "d" * 64), ("edge", None, "d" * 64), ("edge", "9.9.10rc1", "D" * 64)],
+)
+def test_the_operation_installs_an_edge_wheel_only_on_edge_by_version_and_a_real_digest(channel, core, digest):
+    from heinzel.modules.system import apply_announced
+
+    settings = Settings(update_channel=channel)
+    kernel = SimpleNamespace(config=SimpleNamespace(reread=lambda: SimpleNamespace(settings=lambda *_: settings)))
+    with pytest.raises(HeinzelError, match="only on the edge channel"):
+        apply_announced(SimpleNamespace(), kernel, core=core, digest=digest)

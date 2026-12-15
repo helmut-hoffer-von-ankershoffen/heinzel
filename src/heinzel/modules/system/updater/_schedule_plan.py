@@ -16,8 +16,9 @@ CHECK_EVERY = timedelta(minutes=30)
 """How often the server asks for newer releases."""
 EDGE_CHECK_EVERY = timedelta(minutes=5)
 """How often a server on the edge channel asks, so an attested first-party plugin installs within minutes (ADR 0137,
-amended 13 Dec). On edge hz itself isn't asked, and PyPI is asked per plugin; GitHub only for tagged plugins (through
-`gh api --cache 10m`) and for a release new enough to need its attestation: well within GitHub's request budget."""
+amended 13 Dec). On edge hz itself costs one GET of GitHub's release list and one asset GET (its acceptance marker);
+PyPI is asked per plugin; GitHub only for tagged plugins (through `gh api --cache 10m`) and for a release new enough to
+need its attestation: within GitHub's anonymous budget of 60 requests an hour."""
 EDGE_JITTER = timedelta(minutes=1)
 """At most this much is added to each check on edge at random."""
 
@@ -87,6 +88,12 @@ class Plan:
     """One line per plugin release the last check held back: still too new, or another plugin can't move with it."""
     core_held: str | None = None
     """A newer hz release the last check held back, because its release is not accepted (yet)."""
+    core_held_reason: str | None = None
+    """Why `core_held` waits, in plain words, when the edge channel holds it; None for stable's acceptance wait."""
+    digest: str | None = None
+    """On edge: the sha256 of the announced hz release's wheel when it was announced; asked again before installing."""
+    soak_until: datetime | None = None
+    """On edge: until when the hz that automatic updates installed last is tried out before the next one installs."""
     failed_at: datetime | None = None
     """When the last automatic update failed; None once one worked (zeqvc)."""
     failed_reason: str | None = None
@@ -138,6 +145,9 @@ class Plan:
             "followed": self.followed,
             "held_plugins": self.held_plugins,
             "core_held": self.core_held,
+            "core_held_reason": self.core_held_reason,
+            "digest": self.digest,
+            "soak_until": stamp(self.soak_until),
             "failed_at": stamp(self.failed_at),
             "failed_reason": self.failed_reason,
             "blocked": self.blocked,
@@ -207,6 +217,9 @@ class Plan:
             failed_reason=text("failed_reason"),
             blocked=text("blocked"),
             core_held=text("core_held"),
+            core_held_reason=text("core_held_reason"),
+            digest=text("digest"),
+            soak_until=when("soak_until"),
         )
 
 
@@ -339,7 +352,7 @@ def settle(plan: Plan, running: str, now: datetime) -> None:
         plan.message = None
     done_news = plan.core is not None and not_newer(plan.core, running)
     if done_news:
-        plan.core, plan.commit = None, None
+        plan.core, plan.commit, plan.digest = None, None, None
         if not plan.plugins:
             plan.window_at = plan.apply_at = None
             plan.postponements = 0
@@ -446,6 +459,11 @@ class AutoUpdateStatus(BaseModel):
         description="A newer hz release automatic updates hold back because it is not accepted yet; installing it by "
         "hand (`hz system update`) still works.",
     )
+    core_held_reason: str | None = Field(
+        default=None,
+        description="On the edge channel: why automatic updates hold `core_held` back, in plain words (not accepted "
+        "yet, too new, or the installed one is still being tried out); None on stable, where it is acceptance.",
+    )
     blocked: str | None = Field(
         default=None,
         description="Why the news that waits is not installed until a person acts (a plugin that can't be read, say). "
@@ -531,7 +549,8 @@ def check_answer(plan: Plan, reason: str | None, *, waiting: bool, at: datetime)
     """The next check, why there is none, and what is held, for `hz system update` (`Schedule.check_schedule`)."""
     holds: list[JsonValue] = [*plan.held_plugins]
     if plan.core_held is not None:
-        holds.insert(0, f"hz {plan.core_held} is not accepted yet: its release has not passed acceptance.")
+        accepting = f"hz {plan.core_held} is not accepted yet: its release has not passed acceptance."
+        holds.insert(0, plan.core_held_reason or accepting)
     if reason is None and waiting:
         reason = "The web server has not scheduled its next check yet."
     return {

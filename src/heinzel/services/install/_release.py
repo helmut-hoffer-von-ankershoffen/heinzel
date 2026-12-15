@@ -28,6 +28,8 @@ class EdgeRelease:
     version: str
     wheel: str
     sha256: str
+    published_at: datetime | None = None
+    """When GitHub published the release; None when it can't tell, which counts as too new for automatic updates."""
 
 
 @dataclass(frozen=True)
@@ -87,6 +89,17 @@ class ReleaseSource:
 
         Raises:
             NotImplementedError: Always; subclasses ask their package source.
+        """
+        raise NotImplementedError
+
+    def edge_wheel(self, version: str, timeout: float) -> EdgeRelease:
+        """Release `version` as the edge channel installs it: its wheel bound by its digest, asked again now.
+
+        Automatic updates on edge ask this before they install the release they announced, so a wheel whose digest
+        changed, or a release withdrawn since, is never installed.
+
+        Raises:
+            NotImplementedError: Always; subclasses ask their package source and raise anything when it can't tell.
         """
         raise NotImplementedError
 

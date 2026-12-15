@@ -47,7 +47,7 @@ from heinzel.kernel import (
 )
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.kernel._logging import step as log_step
-from heinzel.modules.system.updater import _schedule_kernel, _schedule_release
+from heinzel.modules.system.updater import _schedule_edge, _schedule_kernel, _schedule_release
 from heinzel.modules.system.updater._schedule_busy import ScheduleBusy
 from heinzel.modules.system.updater._schedule_held import SchedulePluginNews
 from heinzel.modules.system.updater._schedule_plan import (
@@ -219,7 +219,11 @@ class Schedule(SchedulePluginNews, ScheduleBusy):
         if self.plan.restarting_to is not None:
             with self._editing() as plan:
                 if plan.restarting_to == version:
+                    # hz from edge's wheel is tried out before the next one installs itself (ADR 0114)
+                    soaks = plan.core == version and plan.digest is not None
                     done(plan, success_message(version))
+                    if soaks:
+                        plan.soak_until = now + _schedule_edge.SOAK
                 elif plan.restarting_to is not None:
                     failed(plan, failure_message(version), now, version)
         with self._editing() as plan:
@@ -251,7 +255,7 @@ class Schedule(SchedulePluginNews, ScheduleBusy):
         return self._installation_reason(edge=settings.update_channel == "edge")
 
     def _installation_reason(self, *, edge: bool = False) -> str | None:
-        """Why this installation can't update itself; None when it can; on edge's wheel too (only plugins move)."""
+        """Why this installation can't update itself; None when it can; on edge from its release wheel too."""
         if self._restart is None:
             return "This server can't restart itself, so it can't update itself."
         if edge and (pin := self._kernel.resolve(Installation).core_pin()) is not None and pin.is_edge:
@@ -405,10 +409,11 @@ class Schedule(SchedulePluginNews, ScheduleBusy):
         core_ok = plugins_ok = True
         errors: list[str] = []
         try:
-            core, commit, core_held = self._check_core(settings, now)
+            core = self._check_core(settings, now)
         except Exception as exc:  # noqa: BLE001 - offline or rate-limited: keep what hz's last check found
             log_event(log, "update.auto.check", outcome="error", target="hz", error=str(exc))
-            core, commit, core_held = self.plan.core, self.plan.commit, self.plan.core_held
+            last = self.plan
+            core = _schedule_edge.CoreCheck(last.core, last.commit, last.core_held, last.digest, last.core_held_reason)
             core_ok = False
             errors.append(f"hz: {error_reason(exc)}")
         try:
@@ -421,14 +426,15 @@ class Schedule(SchedulePluginNews, ScheduleBusy):
         self._looked = (now, core_ok, plugins_ok)
         self._error = "; ".join(errors) or None
         self._skip("check", self._error and f"automatic update check failed: {self._error}")
-        self._skip("held", core_held and f"automatic update holds hz {core_held} back: its release is not accepted yet")
+        held = core.reason or f"automatic update holds hz {core.held} back: its release is not accepted yet"
+        self._skip("held", core.held and held)
         plugins = dict(self.plan.plugins) if news is None else {n: r.version for n, r in news.releases.items()}
         with self._editing() as plan:
             before = (plan.core, dict(plan.plugins))
-            found(plan, core, plugins, now)
-            if plan.core == core:
-                plan.commit = commit
-            plan.core_held = core_held
+            found(plan, core.core, plugins, now)
+            if plan.core == core.core:
+                plan.commit, plan.digest = core.commit, core.digest
+            plan.core_held, plan.core_held_reason = core.held, core.reason
             if news is not None:
                 commits = {n: r.commit for n, r in news.releases.items() if r.commit is not None}
                 plan.plugin_commits = {n: c for n, c in commits.items() if n in plan.plugins}
@@ -443,7 +449,7 @@ class Schedule(SchedulePluginNews, ScheduleBusy):
         self._recheck_blocked(now)
         return True
 
-    def _check_core(self, settings: Settings, now: datetime) -> tuple[str | None, str | None, str | None]:
+    def _check_core(self, settings: Settings, now: datetime) -> _schedule_edge.CoreCheck:
         """A newer stable, accepted hz old enough to install, its tag's commit, and a newer one held back.
 
         The commit is the one its tag names, for an installation from a tag; the held one is a release that is
@@ -456,16 +462,16 @@ class Schedule(SchedulePluginNews, ScheduleBusy):
         is both counts: releases a few hours apart would otherwise keep every installation on its version for good.
         """
         if settings.update_channel == "edge":
-            return None, None, None  # hz on edge moves with `hz system update` until ADR 0114 step 8; plugins do here
+            return self._check_edge_core(settings, now)
         source = self._kernel.resolve(ReleaseSource)
         latest = source.latest_version(TIMEOUT)
         ReleaseCache(self._kernel.settings.cache_dir).remember(latest, now)
         version = Version(latest)
         if version.is_prerelease or version.is_devrelease or version <= Version(self._version):
-            return None, None, None
+            return _schedule_edge.CoreCheck()
         index = self._kernel.resolve(PluginReleases) if self._kernel.provides(PluginReleases) else None
         if index is None:
-            return None, None, None
+            return _schedule_edge.CoreCheck()
         held: str | None = None
         asked = 0
         for candidate in _core_candidates(index, version, Version(self._version)):
@@ -473,13 +479,40 @@ class Schedule(SchedulePluginNews, ScheduleBusy):
                 continue
             verdict, commit = self._core_verdict(source, candidate.version)
             if verdict == "accepted":
-                return candidate.version, commit, None
+                return _schedule_edge.CoreCheck(candidate.version, commit)
             if verdict == "held" and held is None:
                 held = candidate.version
             asked += 1
             if asked >= CORE_FALLBACKS:
                 break
-        return None, None, held
+        return _schedule_edge.CoreCheck(held=held)
+
+    def _check_edge_core(self, settings: Settings, now: datetime) -> _schedule_edge.CoreCheck:
+        """Edge's newest release, a release candidate or stable, once it may install itself; else the one held, and why.
+
+        Whatever the release source raises (no published release, no wheel with a digest, offline, an unreadable
+        acceptance marker) fails the look: nothing new is announced.
+        """
+        source = self._kernel.resolve(ReleaseSource)
+        release = source.edge_release(TIMEOUT)
+        ReleaseCache(self._kernel.settings.cache_dir).remember(release.version, now)
+
+        def accepted(version: str) -> bool:
+            with log_step(events, ACCEPTANCE_EVENT, operation="auto_update", step="acceptance", version=version) as s:
+                if source.accepted(version, TIMEOUT):
+                    return True
+                s.skip("not accepted")
+                return False
+
+        return _schedule_edge.edge_core(
+            release,
+            running=self._version,
+            hours=settings.auto_update_min_age_hours,
+            now=now,
+            soak_until=self.plan.soak_until,
+            announced=(self.plan.core, self.plan.digest),
+            accepted=accepted,
+        )
 
     def _core_verdict(self, source: ReleaseSource, version: str) -> tuple[str, str | None]:
         """Whether hz `version` may install itself ("accepted"), waits for acceptance ("held") or never ("pre-release").
@@ -622,7 +655,10 @@ class Schedule(SchedulePluginNews, ScheduleBusy):
         self._applying = None
 
     def _tag_moved(self, news: dict[str, Any]) -> str | None:
-        """Why hz's tag can't be trusted now: it names another commit than when announced, or can't be asked."""
+        """Why hz's tag or edge wheel can't be trusted now: it changed since it was announced, or can't be asked."""
+        if news.get("digest") is not None:
+            edge = self._read_settings().update_channel == "edge"
+            return _schedule_release.core_wheel_changed(self._kernel, news, self._version, edge=edge)
         return _schedule_release.core_tag_moved(self._kernel, news, self._version, self._from_tag)
 
     def _plugin_tag_moved(self, news: dict[str, Any]) -> dict[str, tuple[str, bool]]:
@@ -703,6 +739,7 @@ class Schedule(SchedulePluginNews, ScheduleBusy):
                 plugins_checked=self._looked[2] if self._looked else None,
                 plugins_held=[] if self.development is not None else list(plan.held_plugins),
                 core_held=None if self.development is not None else plan.core_held,
+                core_held_reason=None if self.development is not None else plan.core_held_reason,
                 blocked=None if self.development is not None else plan.blocked,
             )
 
