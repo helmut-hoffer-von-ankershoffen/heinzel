@@ -27,7 +27,7 @@ enum WorkspaceRowState: Equatable, CaseIterable {
         case .onlineSignIn: "Online · Sign in"
         case .notReachable: "Not reachable"
         case .tailscaleOff: "Waiting for Tailscale"
-        case .notOnTailnet: "Not on your tailnet"
+        case .notOnTailnet: "Name not found on your tailnet"
         case .asleep: "Asleep or offline"
         case .heinzelNotRunning: "Heinzel not running"
         case .serviceUnavailable: "Service unavailable"

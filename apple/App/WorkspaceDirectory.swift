@@ -664,13 +664,11 @@ struct WorkspaceDirectoryEntry: Identifiable, Equatable {
     /// sighting of any of them.
     static func list(_ rows: [RecentWorkspace], ledger: WorkspaceReachabilityLedger, network: Bool?,
                      recorded: [String: WorkspaceVersionObservation], taken: String? = nil, now: Date,
-                     deviceOnTailnet: Bool? = nil,
+                     deviceOnTailnet: Bool? = nil, pinned: Set<String> = [],
                      needsSignIn: (RecentWorkspace, URL) -> Bool,
                      session: (URL) -> WorkspaceRowState?) -> [Self] {
         let probes = ledger.freshResults(now: now)
-        let reachable = Set(rows.filter { Endpoint($0.address).map { ledger.isReachable($0.origin, now: now) } ?? false }
-            .map(\.address))
-        let merged = WorkspaceDirectoryMerge.merge(rows, reachable: reachable, seen: recorded.mapValues(\.observedAt))
+        let merged = WorkspaceDirectoryMerge.merge(rows, ledger: ledger, now: now, recorded: recorded, pinned: pinned)
         let rows = merged.rows
         let addresses = RecentWorkspace.disambiguatingAddresses(for: rows, probes: probes, taken: taken)
         return rows.compactMap { item in
@@ -1087,56 +1085,20 @@ enum MachineGallery {
     }
 }
 
-/// How a probe failed, read from the error alone. Which of these means what depends on whether this device is on the
-/// tailnet at all, so the row's words come from `WorkspaceUnreachableReason`.
-enum WorkspaceProbeFailure: Equatable {
-    /// The name did not resolve. Tailscale's MagicDNS answers for every device of the tailnet, asleep or not.
-    case nameNotFound
-    /// The name resolved but nothing answered in time: the host is asleep, offline or off the tailnet.
-    case noAnswer
-    /// The host answered and refused the connection: nothing listens there.
-    case refused
-    /// A proxy in front of the workspace (Tailscale Serve) answered that its backend is down.
-    case badGateway
-
-    init?(error: Error) {
-        guard let error = error as? URLError else { return nil }
-        switch error.code {
-        case .cannotFindHost, .dnsLookupFailed: self = .nameNotFound
-        case .timedOut, .networkConnectionLost: self = .noAnswer
-        case .cannotConnectToHost: self = Self.isRefusal(error as NSError) ? .refused : .noAnswer
-        default: return nil
-        }
-    }
-
-    init?(status: Int) {
-        guard status == 502 || status == 504 else { return nil }
-        self = .badGateway
-    }
-
-    /// ECONNREFUSED, as CFNetwork reports it in the error or the error beneath it.
-    static func isRefusal(_ error: NSError) -> Bool {
-        if error.domain == NSPOSIXErrorDomain && error.code == Int(ECONNREFUSED) { return true }
-        if error.userInfo["_kCFStreamErrorDomainKey"] as? Int == 1,
-           error.userInfo["_kCFStreamErrorCodeKey"] as? Int == Int(ECONNREFUSED) { return true }
-        return (error.userInfo[NSUnderlyingErrorKey] as? NSError).map(isRefusal) ?? false
-    }
-}
-
 /// Whether this device itself is on a Tailscale network, from its own interface addresses: Tailscale gives every
 /// device an address in fd7a:115c:a1e0::/48 and one in 100.64.0.0/10 on a tunnel interface. A carrier's 100.64/10
 /// address on a cellular interface does not count.
 enum WorkspaceTailnet {
-    static func isTailnetHost(_ host: String?) -> Bool {
-        host?.lowercased().hasSuffix(".ts.net") == true
-    }
+    static func isTailnetHost(_ host: String?) -> Bool { WorkspaceUnreachableReason.isTailnetHost(host) }
 
     static func deviceConnected(_ interfaces: [(name: String, address: String)]) -> Bool {
-        interfaces.contains { name, address in
-            let address = ThisMacIdentity.normalized(address)
-            if address.hasPrefix("fd7a:115c:a1e0:") { return true }
+        let addresses = interfaces.map { ($0.name, ThisMacIdentity.normalized($0.address)) }
+        if addresses.contains(where: { $0.1.hasPrefix("fd7a:115c:a1e0:") }) { return true }
+        // Without Tailscale's IPv6 address (on by default), a tunnel's 100.64/10 address counts, except 100.96/12,
+        // which other VPNs (Cloudflare WARP) use: an IPv4-only tailnet address there reads as off, never the reverse.
+        return addresses.contains { name, address in
             guard name.hasPrefix("utun"), let bytes = IPv4Address(address)?.rawValue, bytes.count == 4 else { return false }
-            return bytes[0] == 100 && (bytes[1] & 0xC0) == 64
+            return bytes[0] == 100 && (bytes[1] & 0xC0) == 64 && (bytes[1] & 0xF0) != 96
         }
     }
 
@@ -1172,30 +1134,7 @@ enum WorkspaceTailnet {
     }
 }
 
-/// Why a listed workspace cannot be reached, as far as this device can tell.
-enum WorkspaceUnreachableReason: Equatable, CaseIterable {
-    /// This device has no tailnet route: every tailnet workspace is out of reach until Tailscale is on here.
-    case deviceOffTailnet
-    /// This device is on a tailnet, but the workspace's name is not on it (renamed, removed, another tailnet).
-    case hostNotOnTailnet
-    /// The host did not answer: asleep or offline.
-    case hostAsleep
-    /// The host answered, but Heinzel does not run there.
-    case heinzelNotRunning
-    /// Anything else.
-    case unknown
-
-    static func classify(host: String?, failure: WorkspaceProbeFailure?, deviceOnTailnet: Bool?) -> Self {
-        let tailnet = WorkspaceTailnet.isTailnetHost(host)
-        if tailnet && deviceOnTailnet == false { return .deviceOffTailnet }
-        switch failure {
-        case .nameNotFound: return tailnet ? (deviceOnTailnet == true ? .hostNotOnTailnet : .deviceOffTailnet) : .unknown
-        case .noAnswer: return .hostAsleep
-        case .refused, .badGateway: return .heinzelNotRunning
-        case nil: return .unknown
-        }
-    }
-
+extension WorkspaceUnreachableReason {
     var rowState: WorkspaceRowState {
         switch self {
         case .deviceOffTailnet: .tailscaleOff
@@ -1203,17 +1142,6 @@ enum WorkspaceUnreachableReason: Equatable, CaseIterable {
         case .hostAsleep: .asleep
         case .heinzelNotRunning: .heinzelNotRunning
         case .unknown: .notReachable
-        }
-    }
-
-    /// The sentence for the banner and the connect sheet; nil leaves the problem's own advice.
-    func advice(device: String) -> String? {
-        switch self {
-        case .deviceOffTailnet: WorkspaceTailnetCard.title(device: device) + ". Open the Tailscale app and sign in."
-        case .hostNotOnTailnet: "That computer is not on your tailnet. Sign it in to Tailscale with the same account."
-        case .hostAsleep: "The host computer is asleep or offline. Wake it; Heinzel will try again."
-        case .heinzelNotRunning: "The host computer answers, but Heinzel is not running there. Start Heinzel on it."
-        case .unknown: nil
         }
     }
 }
@@ -1242,13 +1170,41 @@ enum WorkspaceDirectoryMerge {
         URL(string: row.address)?.host()?.lowercased() ?? row.address
     }
 
-    /// Whether two rows name one machine: the same host, or the same folded name.
+    /// The tailnet of a MagicDNS host ("tail0.ts.net" of "air.tail0.ts.net"); nil for any other host.
+    static func tailnet(_ row: RecentWorkspace) -> String? {
+        let host = hostKey(row)
+        guard WorkspaceTailnet.isTailnetHost(host), let dot = host.firstIndex(of: ".") else { return nil }
+        return String(host[host.index(after: dot)...])
+    }
+
+    /// Whether two rows name one machine. The host is the identity; a matching name counts only between two hosts of
+    /// one tailnet, where MagicDNS gives each device its own host name, so a name can only repeat for one Mac's old
+    /// and new address. Two Macs called "Mac mini" in different places stay two.
     static func sameMachine(_ a: RecentWorkspace, _ b: RecentWorkspace) -> Bool {
-        hostKey(a) == hostKey(b) || nameKey(a.name) == nameKey(b.name)
+        if hostKey(a) == hostKey(b) { return true }
+        guard let tailnet = tailnet(a), tailnet == self.tailnet(b) else { return false }
+        return nameKey(a.name) == nameKey(b.name)
+    }
+
+    /// The rows of the directory as the list draws them: probes decide which rows answer, and the workspace you are in
+    /// or connecting to (`pinned`) always keeps its own row.
+    static func merge(_ rows: [RecentWorkspace], ledger: WorkspaceReachabilityLedger, now: Date,
+                      recorded: [String: WorkspaceVersionObservation], pinned: Set<String> = []) -> Result {
+        let reachable = Set(rows.filter { Endpoint($0.address).map { ledger.isReachable($0.origin, now: now) } ?? false }
+            .map(\.address))
+        return merge(rows, reachable: reachable, seen: recorded.mapValues(\.observedAt), pinned: pinned)
+    }
+
+    /// What removing the shown row `address` removes: every address it stands for, iCloud ones included, so no
+    /// hidden twin comes back; a row that stands alone removes only itself.
+    static func removal(of address: String, in result: Result) -> [String] {
+        result.members[address] ?? [address]
     }
 
     /// `reachable`: rows whose fresh probe answered. `seen`: when this device last saw each row's version.
-    static func merge(_ rows: [RecentWorkspace], reachable: Set<String>, seen: [String: Date] = [:]) -> Result {
+    /// `pinned`: rows never merged into another.
+    static func merge(_ rows: [RecentWorkspace], reachable: Set<String>, seen: [String: Date] = [:],
+                      pinned: Set<String> = []) -> Result {
         var parent = Array(rows.indices)
         func root(_ i: Int) -> Int {
             var i = i
@@ -1256,7 +1212,8 @@ enum WorkspaceDirectoryMerge {
             return i
         }
         for i in rows.indices {
-            for j in rows.indices where j > i && sameMachine(rows[i], rows[j]) {
+            for j in rows.indices where j > i && !pinned.contains(rows[i].address) && !pinned.contains(rows[j].address)
+                && sameMachine(rows[i], rows[j]) {
                 let (a, b) = (root(i), root(j))
                 if a != b { parent[b] = a }
             }

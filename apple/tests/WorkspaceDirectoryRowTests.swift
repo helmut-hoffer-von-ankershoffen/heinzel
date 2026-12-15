@@ -71,7 +71,7 @@ private let ink = Color(red: 0.149, green: 0.231, blue: 0.196)
         (.certificateProblem, "exclamationmark.triangle.fill", "Certificate problem", .bad, .remove, nil),
         (.noNetwork, "wifi.slash", "No network", .muted, .remove, nil),
         (.tailscaleOff, "network.slash", "Waiting for Tailscale", .muted, .remove, nil),
-        (.notOnTailnet, "network.slash", "Not on your tailnet", .muted, .remove, nil),
+        (.notOnTailnet, "network.slash", "Name not found on your tailnet", .muted, .remove, nil),
         (.asleep, "circle", "Asleep or offline", .muted, .remove, nil),
         (.heinzelNotRunning, "exclamationmark.circle", "Heinzel not running", .warn, .remove, nil),
         (.connecting, "progress.indicator", "Connecting…", .muted, nil, nil),

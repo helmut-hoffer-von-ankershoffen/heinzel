@@ -9,7 +9,8 @@ import pytest
 
 from heinzel.testing import scaled
 
-pytestmark = pytest.mark.integration
+# Swift fixtures of the native apps: the macOS lane runs them (marker macos_specific); Linux has no Swift SDK.
+pytestmark = [pytest.mark.integration, pytest.mark.macos_specific]
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -303,6 +304,7 @@ def test_directory_merges_machines_and_says_why_unreachable(
     for line in (
         "PASS: the merge key ignores case, apostrophes, spaces and punctuation, never words",
         "PASS: one entry per machine, the live one wins, iCloud twins and one host's ports stay apart",
+        "PASS: removing a row removes exactly what it stands for",
         "PASS: the merged row shows the newest last-seen version of its machine",
         "PASS: an unreachable workspace says why: Tailscale off here, not on the tailnet, asleep, Heinzel not running",
         "PASS: this device counts as on the tailnet only with a Tailscale address",

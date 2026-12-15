@@ -692,3 +692,81 @@ enum CloudSharingPlan {
         }
     }
 }
+
+/// How a probe failed, read from the error alone. Which of these means what depends on whether this device is on the
+/// tailnet at all, so the row's words come from `WorkspaceUnreachableReason`.
+enum WorkspaceProbeFailure: Equatable {
+    /// The name did not resolve. Tailscale's MagicDNS answers for every device of the tailnet, asleep or not.
+    case nameNotFound
+    /// The name resolved but nothing answered in time: the host is asleep, offline or off the tailnet.
+    case noAnswer
+    /// The host answered and refused the connection: nothing listens there.
+    case refused
+    /// A proxy in front of the workspace (Tailscale Serve) answered that its backend is down.
+    case badGateway
+
+    init?(error: Error) {
+        guard let error = error as? URLError else { return nil }
+        switch error.code {
+        case .cannotFindHost, .dnsLookupFailed: self = .nameNotFound
+        case .timedOut, .networkConnectionLost: self = .noAnswer
+        case .cannotConnectToHost: self = Self.isRefusal(error as NSError) ? .refused : .noAnswer
+        default: return nil
+        }
+    }
+
+    init?(status: Int) {
+        guard status == 502 || status == 504 else { return nil }
+        self = .badGateway
+    }
+
+    /// ECONNREFUSED, as CFNetwork reports it in the error or the error beneath it.
+    static func isRefusal(_ error: NSError) -> Bool {
+        if error.domain == NSPOSIXErrorDomain && error.code == Int(ECONNREFUSED) { return true }
+        if error.userInfo["_kCFStreamErrorDomainKey"] as? Int == 1,
+           error.userInfo["_kCFStreamErrorCodeKey"] as? Int == Int(ECONNREFUSED) { return true }
+        return (error.userInfo[NSUnderlyingErrorKey] as? NSError).map(isRefusal) ?? false
+    }
+}
+
+/// Why a listed workspace cannot be reached, as far as this device can tell.
+enum WorkspaceUnreachableReason: Equatable, CaseIterable {
+    /// This device has no tailnet route: every tailnet workspace is out of reach until Tailscale is on here.
+    case deviceOffTailnet
+    /// This device is on a tailnet, but the workspace's name did not resolve: renamed, removed, another tailnet, or a
+    /// passing DNS failure. One lookup cannot tell these apart, so the words stay soft.
+    case hostNotOnTailnet
+    /// The host did not answer: asleep or offline.
+    case hostAsleep
+    /// The host answered, but Heinzel does not run there.
+    case heinzelNotRunning
+    /// Anything else.
+    case unknown
+
+    static func isTailnetHost(_ host: String?) -> Bool {
+        host?.lowercased().hasSuffix(".ts.net") == true
+    }
+
+    static func classify(host: String?, failure: WorkspaceProbeFailure?, deviceOnTailnet: Bool?) -> Self {
+        let tailnet = isTailnetHost(host)
+        if tailnet && deviceOnTailnet == false { return .deviceOffTailnet }
+        switch failure {
+        case .nameNotFound: return tailnet ? (deviceOnTailnet == true ? .hostNotOnTailnet : .deviceOffTailnet) : .unknown
+        case .noAnswer: return .hostAsleep
+        case .refused, .badGateway: return .heinzelNotRunning
+        case nil: return .unknown
+        }
+    }
+
+    /// The sentence for the banner and the connect sheet; nil leaves the problem's own advice.
+    func advice(device: String) -> String? {
+        switch self {
+        case .deviceOffTailnet: "This " + device + " is not connected to Tailscale. Open the Tailscale app and sign in."
+        case .hostNotOnTailnet: "Its name was not found on your tailnet. If it stays that way, check that the computer "
+            + "is signed in to Tailscale with the same account. Heinzel will try again."
+        case .hostAsleep: "The host computer is asleep or offline. Wake it; Heinzel will try again."
+        case .heinzelNotRunning: "The host computer answers, but Heinzel is not running there. Start Heinzel on it."
+        case .unknown: nil
+        }
+    }
+}

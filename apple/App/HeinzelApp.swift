@@ -1664,15 +1664,38 @@ struct ConnectionView: View {
 
     /// Removes any listed workspace, also the selected one (blocked or reconnecting): it is disconnected first. An
     /// iCloud entry also leaves iCloud Keychain, so every device drops it; if that fails the row stays.
+    /// A merged row stands for older addresses of the same Mac (WorkspaceDirectoryMerge): all of them go, iCloud ones
+    /// included, so no hidden twin comes back; a row that stands alone removes only itself.
     private func forgetWorkspace(_ item: RecentWorkspace) {
         guard !connecting, isRemovable(item) else { return }
+        let rows = recentWorkspaces
+        let members = WorkspaceDirectoryMerge.removal(of: item.address, in: directoryMerge(rows))
+        // The shown row first: if its iCloud item cannot be removed, nothing else is.
+        guard forgetSingle(item) else { return }
+        for address in members where address != item.address {
+            if let twin = rows.first(where: { $0.address == address }), isRemovable(twin) { _ = forgetSingle(twin) }
+        }
+    }
+
+    private func directoryMerge(_ rows: [RecentWorkspace]) -> WorkspaceDirectoryMerge.Result {
+        WorkspaceDirectoryMerge.merge(rows, ledger: directoryLedger, now: directoryClock, recorded: recordedVersions,
+                                      pinned: directoryPinned)
+    }
+
+    /// The workspace you are in or connecting to keeps its own row.
+    private var directoryPinned: Set<String> {
+        Set([endpoint?.origin.absoluteString, connectingOrigin?.absoluteString].compactMap { $0 })
+    }
+
+    @discardableResult
+    private func forgetSingle(_ item: RecentWorkspace) -> Bool {
         if item.source == .iCloud {
             switch WorkspaceRemoval.removeSynced(address: item.address,
                                                  token: { WorkspaceKeychain.published(address: $0)?.token },
                                                  delete: { WorkspaceKeychain.remove(address: $0) }) {
             case .keychainFailed:
                 error = WorkspaceRemoval.keychainFailure
-                return
+                return false
             case .removed(let revoke):
                 if let revoke { Task { await Self.revokeIssued(token: revoke, address: item.address) } }
             }
@@ -1711,10 +1734,7 @@ struct ConnectionView: View {
             }
         }
         if item.source == .iCloud { refreshSyncedWorkspaces() }
-        // The row stood for this Mac's older addresses on this device too: they go with it, or one would come back.
-        for older in recentWorkspaces where older.source != .iCloud && WorkspaceDirectoryMerge.sameMachine(older, item) {
-            forgetWorkspace(older)
-        }
+        return true
     }
 
     private static func revokeIssued(token: String, address: String) async {
@@ -3181,6 +3201,7 @@ struct ConnectionView: View {
                                   now: Date? = nil) -> [WorkspaceDirectoryEntry] {
         WorkspaceDirectoryEntry.list(rows, ledger: directoryLedger, network: directoryHasNetwork,
             recorded: recordedVersions, taken: taken, now: now ?? directoryClock, deviceOnTailnet: deviceOnTailnet,
+            pinned: directoryPinned,
             needsSignIn: { item, url in needsSignIn.contains(url) && !hasFreshCloudSignIn(item) },
             session: { url in
                 if connectingOrigin == url { return .connecting }

@@ -47,13 +47,13 @@ import Foundation
         precondition(WorkspaceDirectoryMerge.merge(ports, reachable: Set(ports.map(\.address))).rows.count == 2)
 
         // Two rows that both answer are two live workspaces.
-        let both = [row("Lab", "lab.example", .pasted), row("Lab", "lab-2.example", .pasted)]
+        let both = [row("Lab", "lab.tail0.ts.net", .pasted), row("Lab", "lab-2.tail0.ts.net", .pasted)]
         precondition(WorkspaceDirectoryMerge.merge(both, reachable: Set(both.map(\.address))).rows.count == 2)
         precondition(WorkspaceDirectoryMerge.merge(both, reachable: [both[1].address]).rows.map(\.address)
             == [both[1].address])
 
         // The newest sighting wins among stale rows, and the shown row keeps the newest last-seen version.
-        let stale = [row("Lab", "lab.example", .pasted), row("Lab", "lab-old.example", .pasted)]
+        let stale = [row("Lab", "lab.tail0.ts.net", .pasted), row("Lab", "lab-old.tail0.ts.net", .pasted)]
         let seen = [stale[1].address: Date(timeIntervalSince1970: 50)]
         precondition(WorkspaceDirectoryMerge.merge(stale, reachable: [], seen: seen).rows.map(\.address)
             == [stale[1].address])
@@ -64,7 +64,39 @@ import Foundation
         precondition(!WorkspaceDirectoryMerge.sameMachine(fourRows[0], fourRows[1]))
         precondition([fourRows[0].sourceLabel, fourRows[3].sourceLabel, row(nil, "x.example", nil).sourceLabel]
             == ["iCloud", "Added manually", "Last opened on this device"])
+        // Two Macs with one name in different places (outside one tailnet) stay two, whichever answers.
+        let minis = [row("Mac mini", "office-mini.example", .iCloud), row("Mac mini", "home-mini.example", .pasted)]
+        for reachable in [Set<String>(), [minis[1].address], [minis[0].address]] {
+            precondition(WorkspaceDirectoryMerge.merge(minis, reachable: reachable).rows.count == 2, "\(reachable)")
+        }
+        let tailnets = [row("Mac mini", "mac-mini.tail0.ts.net", .iCloud), row("Mac mini", "mac-mini.tail9.ts.net", nil)]
+        precondition(WorkspaceDirectoryMerge.merge(tailnets, reachable: []).rows.count == 2)
+        precondition(!WorkspaceDirectoryMerge.sameMachine(minis[0], minis[1]))
+
+        // The workspace you are in keeps its own row.
+        let pinned = WorkspaceDirectoryMerge.merge(fourRows, reachable: [], pinned: [fourRows[3].address])
+        precondition(pinned.rows.count == 4)
         print("PASS: one entry per machine, the live one wins, iCloud twins and one host's ports stay apart")
+    }
+
+    static func verifyRemoval() {
+        // Removing one of two rows kept apart removes only that row.
+        let both = [row("Lab", "lab.tail0.ts.net", .pasted), row("Lab", "lab-2.tail0.ts.net", .pasted)]
+        let apart = WorkspaceDirectoryMerge.merge(both, reachable: Set(both.map(\.address)))
+        precondition(WorkspaceDirectoryMerge.removal(of: both[0].address, in: apart) == [both[0].address])
+        let minis = [row("Mac mini", "office-mini.example", .iCloud), row("Mac mini", "home-mini.example", .pasted)]
+        let places = WorkspaceDirectoryMerge.merge(minis, reachable: [])
+        precondition(WorkspaceDirectoryMerge.removal(of: minis[1].address, in: places) == [minis[1].address])
+
+        // Removing a merged row removes its hidden twin too, an iCloud one included, so it does not come back.
+        let merged = WorkspaceDirectoryMerge.merge(fourRows, reachable: [fourRows[3].address])
+        precondition(Set(WorkspaceDirectoryMerge.removal(of: fourRows[3].address, in: merged))
+            == [fourRows[3].address, fourRows[2].address])
+        let stale = WorkspaceDirectoryMerge.merge(fourRows, reachable: [])
+        precondition(Set(WorkspaceDirectoryMerge.removal(of: fourRows[2].address, in: stale))
+            == [fourRows[2].address, fourRows[3].address])
+        precondition(WorkspaceDirectoryMerge.removal(of: fourRows[0].address, in: stale) == [fourRows[0].address])
+        print("PASS: removing a row removes exactly what it stands for")
     }
 
     static func verifyListCarriesLastSeen() {
@@ -94,6 +126,9 @@ import Foundation
         precondition(Reason.classify(host: "lab.example", failure: .noAnswer, deviceOnTailnet: false) == .hostAsleep)
         precondition(Reason.deviceOffTailnet.advice(device: "iPad")
             == "This iPad is not connected to Tailscale. Open the Tailscale app and sign in.")
+        precondition(Reason.hostNotOnTailnet.advice(device: "iPad")?.hasPrefix("Its name was not found") == true,
+                     "One failed lookup never says the computer is off the tailnet")
+        precondition(WorkspaceRowState.notOnTailnet.text == "Name not found on your tailnet")
         for reason in Reason.allCases where reason != .unknown {
             precondition(reason.advice(device: "iPad") != nil && reason.rowState != .notReachable, "\(reason)")
         }
@@ -149,10 +184,13 @@ import Foundation
 
     static func verifyTailnetDevice() {
         let on: ([(name: String, address: String)]) -> Bool = WorkspaceTailnet.deviceConnected
-        precondition(on([("utun4", "100.101.102.103")]))
+        precondition(on([("utun4", "100.91.102.103")]))
+        precondition(!on([("utun4", "100.101.102.103")]), "Without the IPv6 address, 100.96/12 is left to other VPNs")
         precondition(on([("utun4", "fd7a:115c:a1e0::1234%utun4")]))
         precondition(!on([("pdp_ip0", "100.70.1.2")]), "A carrier's shared address is not a tailnet")
         precondition(!on([("utun4", "100.128.0.1"), ("en0", "192.168.1.5")]))
+        precondition(!on([("utun3", "100.96.0.2")]), "Cloudflare WARP's tunnel is not a tailnet")
+        precondition(on([("utun3", "100.96.0.2"), ("utun5", "fd7a:115c:a1e0::9")]), "Tailscale's IPv6 address wins")
         precondition(!on([]))
         precondition(WorkspaceTailnet.isTailnetHost("Mac-Mini.tail0.TS.NET") && !WorkspaceTailnet.isTailnetHost("ts.net.example"))
         print("PASS: this device counts as on the tailnet only with a Tailscale address")
@@ -168,6 +206,7 @@ import Foundation
     static func main() {
         verifyNameKey()
         verifyMerge()
+        verifyRemoval()
         verifyListCarriesLastSeen()
         verifyReasons()
         verifyTailnetDevice()
