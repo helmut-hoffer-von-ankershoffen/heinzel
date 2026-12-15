@@ -7,9 +7,11 @@ Stdlib only. Run isolated (`python3 -I`). Downloaded or installed code is never 
 import argparse
 import base64
 import csv
+import datetime
 import hashlib
 import http.client
 import json
+import math
 import os
 import platform
 import pwd
@@ -303,17 +305,25 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 # the runner's egress address, which other jobs share: run 47844955408 saw 4 requests left, went ahead, and the
 # updater found none moments later. So reserve both lookups plus headroom for the address's other users *after* this
 # probe, and otherwise wait for the reset; the wait never supplies credentials or a response to the updater.
-RELEASES_API = "https://api.github.com/repos/helmut-hoffer-von-ankershoffen/heinzel/releases?per_page=30&page=1"
+# The updater's lookup stays anonymous on purpose (ADR 0031: the release check never sends a token), and the starting
+# app is a published release, so the harness cannot lend it the workflow's token; it only measures what that lookup
+# will meet. It asks /rate_limit, which reports the address's anonymous core quota and costs none of it (run
+# 49599009264 still sat 25+ minutes in this wait), so the probes no longer drain the quota they guard.
+RATE_LIMIT_API = "https://api.github.com/rate_limit"
 RELEASE_REQUESTS = 2
 RELEASE_QUOTA_HEADROOM = 10
 RELEASE_QUOTA_REQUIRED = RELEASE_REQUESTS + RELEASE_QUOTA_HEADROOM
 RELEASE_QUOTA_WAIT = 120
+# The anonymous window is one hour. A reset more than 15 minutes away means the shared address stays drained for most
+# of it; a fresh VM (the second host, or the release driver's next attempt) is cheaper than sitting in a hosted shard,
+# and a refusal that names the cause beats a 65-minute silent wait that delays LIVE-OK.
+RELEASE_QUOTA_WAIT_MAX = 900
 RELEASE_PROBE_TIMEOUT = 10
 
 
 def _release_quota(timeout: float, version: str) -> tuple[int, int]:
     request = urllib.request.Request(
-        RELEASES_API,
+        RATE_LIMIT_API,
         headers={
             "Accept": "application/vnd.github+json",
             "Cache-Control": "no-cache",
@@ -327,17 +337,19 @@ def _release_quota(timeout: float, version: str) -> tuple[int, int]:
             if response.status != 200 or response.headers.get_content_type() not in (
                 "application/json", "application/vnd.github+json"
             ):
-                raise Refused("Release lookup infrastructure: unexpected GitHub release response")
+                raise Refused("Release lookup infrastructure: unexpected GitHub rate limit response")
             return _release_quota_headers(response.headers)
     except urllib.error.HTTPError as error:
         try:
             if error.code in (403, 429) and error.headers.get("X-RateLimit-Remaining") == "0":
                 return _release_quota_headers(error.headers)
-            raise Refused("Release lookup infrastructure: GitHub release endpoint rejected the anonymous probe") from None
+            raise Refused(
+                "Release lookup infrastructure: GitHub rate limit endpoint rejected the anonymous probe"
+            ) from None
         finally:
             error.close()
     except OSError:
-        raise Refused("Release lookup infrastructure: GitHub release endpoint unavailable") from None
+        raise Refused("Release lookup infrastructure: GitHub rate limit endpoint unavailable") from None
 
 
 def _release_quota_headers(headers):
@@ -353,9 +365,13 @@ def _release_quota_headers(headers):
 
 
 def verify_release_lookup_readiness(version, wait_seconds=RELEASE_QUOTA_WAIT, *, evidence=None, credit_sleep=None):
-    """Wait for real anonymous quota; never supply credentials or a response to the updater."""
-    if type(wait_seconds) is not int or not 1 <= wait_seconds <= 3900:
-        raise ValueError("release quota wait must be between 1 and 3900 seconds")
+    """Wait for real anonymous quota; never supply credentials or a response to the updater.
+
+    Every wait is announced (`waiting for GitHub quota until T (N min)`) and capped at RELEASE_QUOTA_WAIT_MAX; a reset
+    beyond the budget refuses at once, naming the address's quota as the cause.
+    """
+    if type(wait_seconds) is not int or not 1 <= wait_seconds <= RELEASE_QUOTA_WAIT_MAX:
+        raise ValueError(f"release quota wait must be between 1 and {RELEASE_QUOTA_WAIT_MAX} seconds")
     evidence = evidence if evidence is not None else {}
     started = time.monotonic()
     deadline = started + wait_seconds
@@ -378,6 +394,13 @@ def verify_release_lookup_readiness(version, wait_seconds=RELEASE_QUOTA_WAIT, *,
             delay = reset - time.time() + 1
             if not 0 < delay < deadline - time.monotonic():
                 break
+            until = datetime.datetime.fromtimestamp(reset, datetime.UTC).strftime("%H:%M:%SZ")
+            print(
+                f"waiting for GitHub quota until {until} ({math.ceil(delay / 60)} min): {remaining} anonymous"
+                f" requests left on this runner's address, {RELEASE_QUOTA_REQUIRED} needed",
+                file=sys.stderr,
+                flush=True,
+            )
             sleep_started = time.monotonic()
             try:
                 time.sleep(delay)
@@ -386,7 +409,11 @@ def verify_release_lookup_readiness(version, wait_seconds=RELEASE_QUOTA_WAIT, *,
                 slept += measured
                 if credit_sleep is not None:
                     credit_sleep(measured)
-        raise Refused("Release lookup infrastructure: insufficient anonymous GitHub quota within the readiness deadline")
+        raise Refused(
+            "Release lookup infrastructure: insufficient anonymous GitHub quota within the readiness deadline"
+            f" ({evidence.get('remaining_after_probe')} left, {RELEASE_QUOTA_REQUIRED} needed; reset at epoch"
+            f" {evidence.get('reset_epoch')}, wait capped at {wait_seconds // 60} min)"
+        )
     finally:
         evidence.update(elapsed_seconds=round(time.monotonic() - started, 3), sleep_seconds=round(slept, 3))
 
@@ -1076,7 +1103,8 @@ def widget_detail_problems(widgets, navigation, views):
 
 def names_details(widgets):
     """Whether the server's listing names detail pages: a Core before this rule (0.9.78 and older, which the public
-    install cases start from) has no `detail` field, and its widgets are not held to it."""
+    install cases start from) has no `detail` field, and its widgets are not held to it.
+    """
     return any("detail" in widget for widget in widgets)
 
 
@@ -2674,6 +2702,12 @@ def case_stopped_unit_update(case):
     plist = case.root / "units" / f"{LABEL}.plist"
     case.step("trusted unit with intercepted registration", lambda: install_fixture(case))
     before = snapshot(case, retained_paths_no_config(case))
+    if target["mode"] == "published":
+        # The same anonymous release lookup as case 6: a drained address is named as the cause, not as a wrong update.
+        case.step(
+            "anonymous GitHub quota for the updater's release lookup",
+            lambda: wait_for_release_lookup(case, case.ctx["bootstrap"]["version"]),
+        )
 
     def update():
         return _summarize(run_update(case, "hz-system-update-with-unit"))
@@ -3117,7 +3151,7 @@ def parse_args(argv=None):
         type=int,
         default=RELEASE_QUOTA_WAIT,
         help="Wait budget in seconds for anonymous GitHub quota before the published updater's release lookup "
-        "(1-3900; default 120).",
+        f"(1-{RELEASE_QUOTA_WAIT_MAX}; default 120).",
     )
     parser.add_argument("--from-app-version", default="0.9.66", help="Published app the update starts from")
     parser.add_argument("--chrome", default=None, help="Chrome binary for the browser cases")
@@ -3135,8 +3169,8 @@ def parse_args(argv=None):
         "still exercise later checks. Forces the verdict NOT_ACCEPTANCE_DIAGNOSTIC.",
     )
     args = parser.parse_args(argv)
-    if not 1 <= args.release_quota_wait_seconds <= 3900:
-        parser.error("--release-quota-wait-seconds must be between 1 and 3900")
+    if not 1 <= args.release_quota_wait_seconds <= RELEASE_QUOTA_WAIT_MAX:
+        parser.error(f"--release-quota-wait-seconds must be between 1 and {RELEASE_QUOTA_WAIT_MAX}")
     given = [bool(args.candidate_wheel_url), bool(args.candidate_wheel_sha256), bool(args.candidate_profile_url)]
     if any(given) and not all(given):
         parser.error("--candidate-wheel-url, --candidate-wheel-sha256 and --candidate-profile-url go together")

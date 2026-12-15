@@ -7,14 +7,13 @@ verdict line; without it the result is the sharding study's, which is never rele
 import argparse
 import copy
 import datetime
-import math
 import importlib.util
 import json
+import math
 import os
 import sys
 from pathlib import Path
 from types import SimpleNamespace
-
 
 DIRECTORY = Path(__file__).resolve().parent
 SPEC = importlib.util.spec_from_file_location("acceptance_harness", DIRECTORY / "run_acceptance.py")

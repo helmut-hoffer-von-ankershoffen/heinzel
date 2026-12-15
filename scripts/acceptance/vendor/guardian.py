@@ -7,7 +7,7 @@ import subprocess
 import sys
 import time
 
-_GUARDIAN = '''import os, signal, struct, subprocess, sys
+_GUARDIAN = """import os, signal, struct, subprocess, sys
 fd = int(sys.argv[1])
 signal.signal(signal.SIGINT, lambda *_: None)
 try:
@@ -20,14 +20,14 @@ else:
     os.write(fd, b"D" + struct.pack("!i", status))
 while True:
     signal.pause()
-'''
+"""
 
 class Guarded:
     def __init__(self, command, *, cwd, env):
         self.readfd, writer = os.pipe()
         try:
             self.process = subprocess.Popen(
-                [sys.executable, '-I', '-c', _GUARDIAN, str(writer), *command], cwd=cwd, env=env,
+                [sys.executable, "-I", "-c", _GUARDIAN, str(writer), *command], cwd=cwd, env=env,
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True, pass_fds=(writer,),
             )
         except BaseException:
@@ -37,7 +37,7 @@ class Guarded:
             os.close(writer)
         os.set_blocking(self.readfd, False)
         self.selector = selectors.DefaultSelector()
-        self.selector.register(self.readfd, selectors.EVENT_READ, 'status')
+        self.selector.register(self.readfd, selectors.EVENT_READ, "status")
         self.out = {"stdout": bytearray(), "stderr": bytearray()}
         for name in self.out:
             self.selector.register(getattr(self.process, name), selectors.EVENT_READ, name)
@@ -50,26 +50,26 @@ class Guarded:
             for key, _ in self.selector.select(timeout if iteration == 0 else 0):
                 chunk = os.read(key.fd, 8192)
                 if not chunk:
-                    if key.data == 'status':
-                        raise RuntimeError('guardian exited before cleanup; group status uncertain')
+                    if key.data == "status":
+                        raise RuntimeError("guardian exited before cleanup; group status uncertain")
                     self.selector.unregister(key.fileobj)
-                elif key.data == 'status':
+                elif key.data == "status":
                     self.status_buffer.extend(chunk)
                     if len(self.status_buffer) > 6:
-                        raise RuntimeError('invalid guardian status')
+                        raise RuntimeError("invalid guardian status")
                 else:
                     tail = self.out[key.data]
                     tail.extend(chunk)
                     del tail[:-65536]
             if self.status_buffer and not self.ready:
-                if self.status_buffer[0] != ord('R'):
-                    raise RuntimeError('guardian could not start command')
+                if self.status_buffer[0] != ord("R"):
+                    raise RuntimeError("guardian could not start command")
                 del self.status_buffer[:1]
                 self.ready = True
             if len(self.status_buffer) >= 5:
-                if self.status_buffer[0] != ord('D'):
-                    raise RuntimeError('invalid guardian status')
-                self.status = struct.unpack('!i', self.status_buffer[1:5])[0]
+                if self.status_buffer[0] != ord("D"):
+                    raise RuntimeError("invalid guardian status")
+                self.status = struct.unpack("!i", self.status_buffer[1:5])[0]
                 del self.status_buffer[:5]
             if not self.selector.get_map():
                 break
@@ -81,7 +81,7 @@ class Guarded:
         deadline = time.monotonic() + timeout
         while self.status is None:
             if not self.alive():
-                raise RuntimeError('guardian exited before cleanup; group status uncertain')
+                raise RuntimeError("guardian exited before cleanup; group status uncertain")
             remain = deadline - time.monotonic()
             if remain <= 0:
                 raise subprocess.TimeoutExpired(self.process.args, timeout)
@@ -92,7 +92,7 @@ class Guarded:
         try:
             if not self.alive():
                 self.process.wait(timeout=1)
-                raise RuntimeError('guardian exited before cleanup; group status uncertain')
+                raise RuntimeError("guardian exited before cleanup; group status uncertain")
             status_error = None
             try:
                 self.pump(0)
@@ -106,7 +106,7 @@ class Guarded:
                     pass
             if not self.alive():
                 self.process.wait(timeout=1)
-                raise RuntimeError('guardian exited before cleanup; group status uncertain')
+                raise RuntimeError("guardian exited before cleanup; group status uncertain")
             os.killpg(self.process.pid, signal.SIGKILL)
             self.process.wait(timeout=5)
             self.selector.unregister(self.readfd)

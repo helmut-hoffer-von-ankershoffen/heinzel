@@ -1181,7 +1181,8 @@ def test_full_acceptance_quota_window_does_not_change_sharded_budget():
     workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/acceptance.yml").read_text()
     shard = (Path(__file__).resolve().parents[2] / ".github/workflows/acceptance-sharded.yml").read_text()
     assert "--bridge-quota-wait-seconds" not in workflow
-    assert "--release-quota-wait-seconds 3900" in workflow
+    assert "--release-quota-wait-seconds 900" in workflow
+    assert "--release-quota-wait-seconds 3900" not in workflow
     assert "timeout-minutes: 240" in workflow
     assert "--release-quota-wait-seconds" not in shard
     assert "timeout-minutes: 15" in shard
@@ -1254,7 +1255,7 @@ def test_release_quota_wait_is_bounded(monkeypatch, responses, delays, refusal):
         (200, "1", "application/json; charset=utf-8", None),
         (200, "0", "application/json", None),
         (200, "1", "application/vnd.github+json", None),
-        (200, "9", "text/html", "unexpected GitHub release response"),
+        (200, "9", "text/html", "unexpected GitHub rate limit response"),
         (200, "unknown", "application/json", "quota could not be verified"),
         (403, "0", "application/json", None),
         (429, "0", "application/json", None),
@@ -1263,7 +1264,7 @@ def test_release_quota_wait_is_bounded(monkeypatch, responses, delays, refusal):
         (None, "9", "application/json", "endpoint unavailable"),
     ],
 )
-def test_release_quota_probes_only_the_real_anonymous_release_endpoint(
+def test_release_quota_probes_only_the_free_anonymous_rate_limit_endpoint(
     monkeypatch, status, remaining, content_type, refusal
 ):
     headers = Message()
@@ -1273,9 +1274,7 @@ def test_release_quota_probes_only_the_real_anonymous_release_endpoint(
     headers["X-RateLimit-Resource"] = "core"
 
     def open_probe(request, *, timeout):
-        assert request.full_url == (
-            "https://api.github.com/repos/helmut-hoffer-von-ankershoffen/heinzel/releases?per_page=30&page=1"
-        )
+        assert request.full_url == "https://api.github.com/rate_limit"  # costs none of the quota it measures
         assert request.get_method() == "GET"
         assert dict(request.header_items()) == {
             "Accept": "application/vnd.github+json",
@@ -1304,7 +1303,87 @@ def test_release_quota_probes_only_the_real_anonymous_release_endpoint(
         assert harness._release_quota(5, "0.9.66") == (int(remaining), 1010)
 
 
-@pytest.mark.parametrize("value", ["0", "-1", "3901", "1.5", "nan"])
+def test_release_quota_wait_is_announced_with_its_reset_and_length(monkeypatch, capsys):
+    """A hung update shard names its cause: the wait says until when and how long, before it sleeps."""
+    elapsed = 0
+    results = iter([(3, 1299), (ENOUGH, 9999)])
+
+    def sleep(delay):
+        nonlocal elapsed
+        assert "waiting for GitHub quota until 00:21:39Z (5 min)" in capsys.readouterr().err
+        elapsed += delay
+
+    clock = SimpleNamespace(monotonic=lambda: elapsed, time=lambda: 1000 + elapsed, sleep=sleep)
+    monkeypatch.setattr(harness, "time", clock)
+    monkeypatch.setattr(harness, "_release_quota", lambda _timeout, _version: next(results))
+    assert harness.verify_release_lookup_readiness("0.9.66", 900)["sleep_seconds"] == 300
+
+
+def test_release_quota_reset_beyond_the_15_minute_cap_refuses_at_once_naming_the_cause(monkeypatch, capsys):
+    """Run 49599009264 sat 25+ minutes in this wait; a reset past the cap refuses now instead of sleeping."""
+    assert harness.RELEASE_QUOTA_WAIT_MAX == 900
+    monkeypatch.setattr(
+        harness, "time", SimpleNamespace(monotonic=lambda: 0, time=lambda: 1000, sleep=lambda _s: pytest.fail("slept"))
+    )
+    monkeypatch.setattr(harness, "_release_quota", lambda _timeout, _version: (4, 1000 + 901))
+    with pytest.raises(
+        harness.Refused, match=r"insufficient anonymous GitHub quota.*4 left, 12 needed.*capped at 15 min"
+    ):
+        harness.verify_release_lookup_readiness("0.9.66", harness.RELEASE_QUOTA_WAIT_MAX)
+    assert "waiting for GitHub quota" not in capsys.readouterr().err
+    with pytest.raises(ValueError, match="between 1 and 900"):
+        harness.verify_release_lookup_readiness("0.9.66", 901)
+
+
+def test_acceptance_shards_get_no_token_and_only_read_contents():
+    """The updater's lookup is anonymous by design, so no harness step is handed GITHUB_TOKEN or any secret."""
+    import yaml
+
+    text = (Path(__file__).resolve().parents[2] / ".github/workflows/acceptance.yml").read_text()
+    workflow = yaml.safe_load(text)
+    assert "secrets." not in text
+    assert "GITHUB_TOKEN" not in text
+    assert "github.token" not in text
+    for name in ("shard", "second-host"):
+        job = workflow["jobs"][name]
+        assert job["permissions"] == {"contents": "read"}
+        for step in job["steps"]:
+            assert "GH_TOKEN" not in json.dumps(step)
+
+
+@pytest.mark.parametrize(("mode", "waits"), [("published", True), ("candidate", False)])
+def test_stopped_unit_update_names_a_drained_quota_before_the_published_update(monkeypatch, mode, waits):
+    steps, quota = [], []
+
+    def step(name, action):
+        steps.append(name)
+        if name == "anonymous GitHub quota for the updater's release lookup":
+            return action()
+        if name == "the user's update with a stopped unit present":
+            message = "the update"
+            raise harness.StepFailed(message)
+        return {}
+
+    case = SimpleNamespace(
+        ctx={"update_target": {"mode": mode, "version": "0.9.70"}, "bootstrap": {"version": "0.9.69"}},
+        root=Path("/nonexistent"),
+        provide_uv=lambda: None,
+        step=step,
+    )
+    monkeypatch.setattr(harness.sys, "platform", "darwin")
+    monkeypatch.setattr(harness, "bootstrap", lambda *_args: None)
+    monkeypatch.setattr(harness, "snapshot", lambda *_args: {})
+    monkeypatch.setattr(harness, "wait_for_release_lookup", lambda _case, version: quota.append(version))
+    with pytest.raises(harness.StepFailed, match="the update"):
+        harness.case_stopped_unit_update(case)
+    assert quota == (["0.9.69"] if waits else [])
+    named = "anonymous GitHub quota for the updater's release lookup"
+    assert (named in steps) is waits
+    if waits:
+        assert steps.index(named) == steps.index("the user's update with a stopped unit present") - 1
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "901", "3900", "1.5", "nan"])
 def test_release_quota_cli_rejects_unbounded_wait(value):
     with pytest.raises(SystemExit):
         harness.parse_args(
@@ -1319,7 +1398,7 @@ def test_release_quota_cli_rejects_unbounded_wait(value):
         )
 
 
-@pytest.mark.parametrize("value", [None, "1", "3900"])
+@pytest.mark.parametrize("value", [None, "1", "900"])
 def test_release_quota_cli_budget(value):
     argv = ["--expect-version", "published", "--expect-app-version", "published"]
     if value is not None:
@@ -1334,33 +1413,33 @@ def test_release_quota_long_window_records_only_bounded_sleep_credit(monkeypatch
 
     def sleep(delay):
         nonlocal elapsed
-        assert delay == 3601
+        assert delay == 601
         elapsed += 5000 if oversleep else delay
 
     def probe(timeout, _version):
         nonlocal elapsed
         calls.append(timeout)
         elapsed += 2  # Network work must consume workload time, never sleep credit.
-        return (0, 4602) if len(calls) == 1 else (ENOUGH, 8202)
+        return (0, 1602) if len(calls) == 1 else (ENOUGH, 5202)
 
     monkeypatch.setattr(
         harness, "time", SimpleNamespace(monotonic=lambda: elapsed, time=lambda: 1000 + elapsed, sleep=sleep)
     )
     monkeypatch.setattr(harness, "_release_quota", probe)
     case = SimpleNamespace(
-        ctx={"args": SimpleNamespace(release_quota_wait_seconds=3900)}, notes={}, infrastructure_sleep=0.0
+        ctx={"args": SimpleNamespace(release_quota_wait_seconds=900)}, notes={}, infrastructure_sleep=0.0
     )
     if oversleep:
         with pytest.raises(harness.Refused):
             harness.wait_for_release_lookup(case, "0.9.66")
-        assert case.infrastructure_sleep == 3900
+        assert case.infrastructure_sleep == 900
         assert len(calls) == 1
     else:
         result = harness.wait_for_release_lookup(case, "0.9.66")
-        assert result["reset_epoch"] == 8202
+        assert result["reset_epoch"] == 5202
         assert result["remaining_after_probe"] == ENOUGH
-        assert result["elapsed_seconds"] == 3605
-        assert case.infrastructure_sleep == 3601
+        assert result["elapsed_seconds"] == 605
+        assert case.infrastructure_sleep == 601
         assert len(calls) == 2
     assert case.notes["release_lookup_quota"]["sleep_seconds"] == case.infrastructure_sleep
     assert elapsed - case.infrastructure_sleep >= 2
@@ -1989,7 +2068,7 @@ def test_second_host_runs_the_unchanged_update_shard_once():
     assert handed["id"] == "handed"  # a re-run never finds an earlier attempt's marker
     first = next(s["run"] for s in shard["steps"] if s.get("name") == "Run the acceptance harness")
     again = next(s["run"] for s in second["steps"] if s.get("name") == "Run the acceptance harness")
-    assert again == first  # same flags, same shard, same 3900 s fallback wait; no second hand-over
+    assert again == first  # same flags, same shard, same 900 s fallback wait; no second hand-over
     for step in second["steps"][2:]:
         assert "steps.handed.outputs.run == 'true'" in step["if"]
     upload = second["steps"][-1]
