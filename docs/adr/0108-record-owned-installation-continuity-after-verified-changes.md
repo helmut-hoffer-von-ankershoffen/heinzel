@@ -35,12 +35,38 @@ respect the person's current installation without inventing publisher trust or e
   a later stable observation, not an atomic snapshot or uninterrupted history; comparison with recorded or
   expected generations remains a separate requirement.
 - The record is bound to the verified prefix and written atomically as a private regular file. Reading or checking
-  it never creates or refreshes it. A missing or changed record is not silently adopted.
+  it never creates or refreshes it. A missing record is never adopted. A changed one is adopted only from the proof
+  below, never silently: with a receipt, and otherwise it stays as it is.
 - A caller may refresh the record only after its explicitly authorized installation, update or plugin mutation
   has passed source, version and post-install checks. Failed or uncertain changes cannot create a successful record.
   It captures the candidate fingerprint after mutation and before those independent checks, then supplies that exact
   digest to the required `expected` parameter; recording refuses a different observed generation.
   Rollback may restore old evidence only when the current installation actually matches it.
+- A tool that differs from its record would hold every automatic update until a person reinstalls it, although a
+  crash, a kill or a uv run by hand usually leaves a consistent tool. So the record of such a tool may be recorded
+  again from a proof read from the tool itself, without starting it (amended 2026-12-15). All of it must hold:
+  1. No lifecycle gate, rollback copy or unfinished marker exists, and the continuity writer lock is free.
+  2. The installed core version is a release whose wheel digest a verified profile names: the installed
+     standard-app profile, or the published profile of exactly that release. The core has no source of its own, or
+     the verified app wheel of that digest.
+  3. Every other distribution comes from the index, from a git source over HTTPS at exactly the full commit the
+     receipt or the plugin history records, or from a verified app wheel the installed profile names by digest.
+     An editable, folder or path install, a local git mirror and an unrecorded commit are refused.
+  4. Every file under the tool hashes to the sha256 and size exactly one `RECORD` lists for it, and no listed file is
+     missing. Unlisted may be only bytecode, the continuity files, the uv receipt, `pyvenv.cfg` (which must keep
+     the interpreter's own packages out) and the fixed set of files `uv venv` writes. Links may be only the
+     interpreter links in `bin` and `lib64`. Path files pass the startup-path policy above, every installed
+     distribution is required by the receipt's requirements, and the interpreter passes the external-Python check.
+  5. Two full reads of the fingerprint, before and after that walk and under the lock, equal the one named.
+  Then the record is written through the same `expected` path as any other, after a receipt beside the daemon's
+  state (`adopted-startup-state-<fingerprint>.json`: what was proven, the previous record, the time, and whether the
+  record landed). Anything else keeps the old record and names `hz system doctor fix`. One state of the tool is
+  walked once: a refused fingerprint leaves a note and is not walked again; a proof that could not be attempted
+  (a busy lock, no release server) is tried again. It runs in the automatic updater before recovery is staged and as
+  the automatic step of `hz system doctor fix` before the guided reinstall, never when the web service starts or
+  verifies a tool. The proof is as weak as the record: a `RECORD` vouches for the bytes beside it, not for their
+  publisher, and the core's wheel digest is named, not compared with the installed bytes. It keeps accidents from
+  being adopted, not an actor with the user's files.
 - A trusted installer may remove its exact verified transient wheel overrides from the owned uv receipt after its
   independent checks. The helper compares a projection of the entire prefix with only those receipt bytes changed;
   it preserves the remaining parsed receipt fields and does not create or refresh a continuity record. An uncertain
@@ -139,13 +165,17 @@ to drop it. A change without a pending marker records nothing.
 The kernel helper's temporary-file tests cover deterministic observations, receipt and entrypoint validation, unsafe
 paths and records, missing or changed evidence, bytecode exclusion, and inspection without starting installed code.
 External Python links are bound to their resolved executable bytes; this does not cover the external interpreter's
-standard library or shared libraries. Tool files and directories must be owned by the current user and not writable
-by other users; the selected external executable and its parent directories may also be root-owned, with root-owned
-sticky directories permitted. Successful recording rechecks the original authority and current evidence after the
-atomic write. A durable pending marker makes checks fail closed after an interrupted or uncertain write until explicit
-repair or a newly verified reinstall; it is never automatically adopted. Its successful removal is the commit point,
-not a permission grant. A client that loses the acknowledgement cannot infer whether the commit occurred. Cooperating
-writers are serialized. A concurrent change can still occur after any check, and same-user control is outside this
-guarantee. Ordinary receipt queries accept canonical filesystem aliases, while continuity requires a physical prefix.
-Mutation hooks, uncertain changes, independent updates and daemon off-state preservation still need their own tests
-before integration. Installed-artifact UI and daemon tests remain release gates.
+standard library or shared libraries. Tool files and directories must be owned by the current user and not writable by
+other users; the selected external executable and its parent directories may also be root-owned, with root-owned sticky
+directories permitted. Successful recording rechecks the original authority and current evidence after the atomic
+write. Adoption from proof has real-uv tests: a recorded tool changed by uv alone is adopted with its receipt and then
+updates by itself, and each refusal (a gate, an unnamed core release, a changed, missing or unlisted file, an
+unrecorded source, a path file outside the policy, a change during the walk, the budget, an unreadable file, a second
+look at a refused state) keeps the old record. A durable pending marker makes checks fail closed after an interrupted
+or uncertain write until explicit repair or a newly verified reinstall; it is never automatically adopted. Its
+successful removal is the commit point, not a permission grant. A client that loses the acknowledgement cannot infer
+whether the commit occurred. Cooperating writers are serialized. A concurrent change can still occur after any check,
+and same-user control is outside this guarantee. Ordinary receipt queries accept canonical filesystem aliases, while
+continuity requires a physical prefix. Mutation hooks, uncertain changes, independent updates and daemon off-state
+preservation still need their own tests before integration. Installed-artifact UI and daemon tests remain release
+gates.

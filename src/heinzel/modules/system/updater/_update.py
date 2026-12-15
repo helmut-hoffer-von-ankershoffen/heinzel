@@ -185,7 +185,9 @@ class UpdateService(UpdateChannels):
         pin, core_requirement, plugin_pins, names = selection.pin, selection.core, selection.plugins, selection.names
         prefix = self._installation.prefix.resolve(strict=True)
         with (
-            supervised_recovery(self._installation, folder, getattr(self._web, "recovery_ready", None)),
+            supervised_recovery(
+                self._installation, folder, getattr(self._web, "recovery_ready", None), data=self._data
+            ),
             self._interpreter_for(announced.core),
             self._mutation() as scope,
         ):

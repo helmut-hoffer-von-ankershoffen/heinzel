@@ -1,0 +1,540 @@
+"""The updater records a proven tool's startup state again by itself, against real uv, offline (ADR 0108).
+
+A stand-in `heinzel` with a plugin is installed by real uv into temporary folders and recorded, as the standard
+installer does. A plugin is then added by uv alone, so the tool is consistent but differs from its record: the state
+that held every automatic update of a real machine. The proof adopts exactly that state, with a receipt, and refuses
+every tool it cannot prove. Nothing reaches an index, a release server or the real tool folders.
+"""
+
+import base64
+import fcntl
+import hashlib
+import json
+import os
+import shutil
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from heinzel import HeinzelError, Progress
+from heinzel.kernel import Installation
+from heinzel.kernel.install import _installation_continuity
+from heinzel.kernel.install._installation import _run
+from heinzel.modules.system import _startup_adoption
+from heinzel.modules.system._repair import CONTINUITY, Continuity
+from heinzel.modules.system.updater import _recovery_staging
+from heinzel.modules.system.updater._announced import Announcement, environment_versions
+from heinzel.modules.system.updater._update import UpdateService
+from heinzel.services.install import _startup_adoption as proof
+from tests.integration.auto_update_real_uv_test import needs_uv, original_python, release, wheel  # noqa: F401 - fixtures
+
+pytestmark = [pytest.mark.integration, pytest.mark.real_system, pytest.mark.timeout(90)]
+
+
+def unreachable(version: str) -> str | None:
+    pytest.fail(f"the published profile of {version} was asked, though the installed one names the core")
+
+
+def digest_of(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+class Stale:
+    """A recorded tool that uv changed alone afterwards, with the folders an installation keeps beside it."""
+
+    def __init__(self, installation: Installation, root: Path, wheels: Path) -> None:
+        self.installation, self.root, self.wheels = installation, root, wheels
+        self.prefix = installation.prefix
+        self.state, self.data = root / "state", root / "data"
+        self.site = next(self.prefix.glob("lib/python*/site-packages"))
+        self.record = self.prefix / ".heinzel-startup-state"
+
+    def adopt(self, published=unreachable) -> _startup_adoption.Adoption:
+        return _startup_adoption.adopt(self.installation, self.state, self.data, published=published)
+
+    def receipts(self) -> list[dict]:
+        return [json.loads(path.read_text()) for path in sorted((self.state / "daemon").glob("adopted-*.json"))]
+
+    def attempts(self) -> list[dict]:
+        return [json.loads(path.read_text()) for path in sorted((self.state / "daemon").glob("startup-state-*.json"))]
+
+    def relist(self, dist: str, path: Path) -> None:
+        """List `path` in the RECORD of `dist` with its real hash and size, as an installer would have."""
+        record = next(self.site.glob(f"{dist}-*.dist-info")) / "RECORD"
+        name = path.relative_to(self.site).as_posix()
+        data = path.read_bytes()
+        listed = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode()
+        rows = [row for row in record.read_text().splitlines() if not row.startswith(name + ",")]
+        record.write_text("\n".join([*rows, f"{name},sha256={listed},{len(data)}"]) + "\n")
+
+    def direct_url(self, dist: str, value: dict) -> None:
+        """Give `dist` a `direct_url.json` its RECORD lists, so only its source can be what refuses it."""
+        path = next(self.site.glob(f"{dist}-*.dist-info")) / "direct_url.json"
+        path.write_text(json.dumps(value))
+        self.relist(dist, path)
+
+
+@pytest.fixture
+def stale(tmp_path, monkeypatch, original_python):  # noqa: F811 - the imported fixture
+    """hz 1.0.0 with heinzel-clock, recorded; then heinzel-extra added by uv alone, so the record is stale."""
+    root = tmp_path.resolve()
+    wheels = root / "wheels"
+    wheels.mkdir()
+    release(wheels, "1.0.0")
+    wheel(wheels, "heinzel-extra", "1.0.0", requires=("heinzel>=1",))
+    for variable, folder in [("UV_TOOL_DIR", "tools"), ("UV_TOOL_BIN_DIR", "bin"), ("UV_CACHE_DIR", "cache")]:
+        monkeypatch.setenv(variable, str(root / folder))
+    monkeypatch.setenv("UV_NO_CONFIG", "1")
+    monkeypatch.delenv("UV_EXCLUDE_NEWER", raising=False)
+    offline = ["--no-index", "--find-links", str(wheels)]
+    receipt = root / "tools" / "heinzel" / "uv-receipt.toml"
+
+    def runner(command, environment=None):
+        result = _run([*command, *offline] if command[1:3] == ["tool", "install"] else command, environment)
+        if receipt.is_file():
+            text = receipt.read_text()
+            for line in ("no-index = true\n", f'find-links = ["{wheels.as_uri()}"]\n'):
+                text = text.replace(line, "")
+            receipt.write_text(text)
+        return result
+
+    install = ["uv", "tool", "install", "--python", original_python, "heinzel", "--with", "heinzel-clock"]
+    first = runner(install)
+    assert first.returncode == 0, first.stderr
+    installation = Installation(Progress(), prefix=root / "tools" / "heinzel", uv=shutil.which("uv"), runner=runner)
+    installation.record_startup_state(expected=installation.startup_fingerprint())
+    assert installation.startup_state_matches()
+    second = runner([*install, "--with", "heinzel-extra"])  # by uv alone: nothing records it
+    assert second.returncode == 0, second.stderr
+    # Setup only: as an install from an index leaves it, with no `[tool.options]` table at all.
+    receipt.write_text(receipt.read_text().replace("\n[tool.options]\n", "\n").rstrip("\n") + "\n")
+    found = Stale(installation, root, wheels)
+    assert not installation.startup_state_matches()
+    assert environment_versions(found.prefix)["heinzel-extra"] == "1.0.0"
+    found.state.mkdir(mode=0o700)
+    found.data.mkdir(mode=0o700)
+    core = wheels / "heinzel-1.0.0-py3-none-any.whl"
+    profile = {
+        "format": 2,
+        "core_version": "1.0.0",
+        "sdk": 1,
+        "artifacts": [
+            {
+                "name": "heinzel",
+                "version": "1.0.0",
+                "filename": core.name,
+                "sha256": digest_of(core),
+                "url": f"https://example.invalid/{core.name}",
+            }
+        ],
+    }
+    (found.data / "standard-app.json").write_text(json.dumps(profile))
+    return found
+
+
+def refused(stale: Stale, reason: str, *, walked: bool = True) -> None:
+    """Adoption refuses with `reason`, keeps the old record byte for byte and names the repair command."""
+    before = stale.record.read_bytes()
+    result = stale.adopt()
+    assert not result.adopted
+    assert reason in result.reason
+    assert "hz system doctor fix" in result.reason
+    assert stale.record.read_bytes() == before
+    assert not stale.installation.startup_state_matches()
+    assert [item["status"] for item in stale.receipts()] == []
+    assert [item["status"] for item in stale.attempts()] == (["refused"] if walked else [])
+
+
+def test_a_consistent_tool_with_a_stale_record_is_recorded_again_with_a_receipt(stale):
+    old = stale.record.read_text().strip()
+    fingerprint = stale.installation.startup_fingerprint()
+    result = stale.adopt()
+    assert result.adopted, result.reason
+    assert stale.installation.startup_state_matches()
+    assert stale.record.read_text().strip() == fingerprint != old
+    assert result.receipt == stale.state / "daemon" / f"adopted-startup-state-{fingerprint}.json"
+    (receipt,) = stale.receipts()
+    assert receipt["status"] == "adopted"
+    assert (receipt["previous_record"], receipt["fingerprint"]) == (old, fingerprint)
+    assert datetime.fromisoformat(receipt["at"]) <= datetime.now(UTC)
+    proven = receipt["proven"]
+    assert proven["core"] == {
+        "version": "1.0.0",
+        "wheel_sha256": digest_of(stale.wheels / "heinzel-1.0.0-py3-none-any.whl"),
+    }
+    assert {item["name"]: item["source"] for item in proven["distributions"]} == {
+        "heinzel": "release",
+        "heinzel-clock": "index",
+        "heinzel-extra": "index",
+        "fakedep": "index",
+    }
+    assert proven["files"] > 0
+    assert stale.attempts() == []
+    assert result.receipt.stat().st_mode & 0o077 == 0
+
+
+def test_the_automatic_update_of_a_stale_but_proven_tool_goes_through_by_itself(stale, tmp_path):
+    release(stale.wheels, "2.0.0")
+    (stale.state / "ui").mkdir()
+    for name in ("service.json", "launch.sh"):  # an owned web launcher: the update stages its recovery first
+        (stale.state / "ui" / name).write_text("")
+    now = datetime.now(UTC)
+    announced = Announcement(
+        "2.0.0",
+        {"heinzel-clock": "2.0.0"},
+        exclude_newer=now + timedelta(days=1),
+        exclude_newer_core=now + timedelta(days=1),
+    )
+    service = UpdateService(
+        stale.installation,
+        None,  # type: ignore[arg-type] - no release source is asked
+        home=tmp_path / "home",
+        web=SimpleNamespace(recovery_ready=lambda state: True),  # type: ignore[arg-type] - only this is read here
+        data=stale.data,
+    )
+    result = service.apply_announced(
+        announced, current="1.0.0", folder=stale.state / "auto-update", trial=lambda version: True
+    )
+    assert result.updated, result.message
+    versions = environment_versions(stale.prefix)
+    assert (versions["heinzel"], versions["heinzel-clock"], versions["heinzel-extra"]) == ("2.0.0", "2.0.0", "1.0.0")
+    # This harness has no daemon lifecycle, which is what records the tool an update leaves; the adoption did happen.
+    assert [item["status"] for item in stale.receipts()] == ["adopted"]
+    assert stale.attempts() == []
+
+
+def test_an_unproven_tool_still_holds_the_automatic_update(stale):
+    (stale.site / "heinzel" / "__init__.py").write_text("VERSION = 'changed by hand'\n")
+    (stale.state / "ui").mkdir()
+    for name in ("service.json", "launch.sh"):
+        (stale.state / "ui" / name).write_text("")
+    with (
+        pytest.raises(HeinzelError, match="cannot be verified for automatic recovery"),
+        _recovery_staging.supervised_recovery(
+            stale.installation, stale.state / "auto-update", lambda state: True, data=stale.data
+        ),
+    ):
+        pytest.fail("an unproven tool was admitted to an automatic update")
+    assert [item["status"] for item in stale.attempts()] == ["refused"]
+    assert stale.receipts() == []
+
+
+GATES = [
+    "state/daemon/mutation-pending.json",
+    "state/daemon/handover-pending.json",
+    "state/daemon/standard-install-pending.json",
+    "state/auto-update/before-update",
+    "state/auto-update/before-update.partial",
+    "state/auto-update/after-update",
+    "tools/heinzel/.heinzel-startup-pending",
+]
+
+
+@pytest.mark.parametrize("gate", GATES)
+def test_a_lifecycle_gate_refuses_before_anything_is_walked_and_adoption_follows_once_it_is_gone(
+    stale, gate, monkeypatch
+):
+    path = stale.root / gate
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("{}")
+    walks: list[str] = []
+    real = proof.proven
+    monkeypatch.setattr(proof, "proven", lambda *args, **kwargs: walks.append("walk") or real(*args, **kwargs))
+    refused(stale, f"an installation change is unfinished ({path.name})", walked=False)
+    assert walks == []
+    path.unlink()
+    assert stale.adopt().adopted
+    assert walks == ["walk"]
+
+
+def test_the_host_maintenance_gate_refuses_too(stale):
+    from heinzel.kernel import installation_mutation_paths
+
+    gate = installation_mutation_paths(stale.prefix, stale.state)[0]
+    gate.parent.mkdir(parents=True, exist_ok=True)
+    gate.write_text("{}")
+    refused(stale, "an installation change is unfinished", walked=False)
+
+
+def test_a_core_version_no_verified_profile_names_is_refused(stale):
+    (stale.data / "standard-app.json").unlink()
+    asked: list[str] = []
+    before = stale.record.read_bytes()
+    result = stale.adopt(published=asked.append)
+    assert not result.adopted
+    assert "heinzel 1.0.0 is no release a verified profile names" in result.reason
+    assert asked == ["1.0.0"]
+    assert stale.record.read_bytes() == before
+    assert stale.receipts() == []
+
+
+def test_a_profile_of_another_core_version_vouches_for_nothing(stale):
+    profile = json.loads((stale.data / "standard-app.json").read_text())
+    profile["core_version"] = profile["artifacts"][0]["version"] = "0.9.0"
+    (stale.data / "standard-app.json").write_text(json.dumps(profile))
+    result = stale.adopt(published=lambda version: None)
+    assert not result.adopted
+    assert "is no release a verified profile names" in result.reason
+
+
+def test_the_published_profile_of_exactly_the_installed_release_vouches_for_the_core(stale):
+    (stale.data / "standard-app.json").unlink()
+    digest = "ab" * 32
+    result = stale.adopt(published=lambda version: digest if version == "1.0.0" else None)
+    assert result.adopted, result.reason
+    assert stale.receipts()[0]["proven"]["core"] == {"version": "1.0.0", "wheel_sha256": digest}
+
+
+def test_an_unreachable_release_server_defers_without_spending_the_attempt(stale):
+    (stale.data / "standard-app.json").unlink()
+
+    def away(version: str) -> str | None:
+        msg = "the release server could not be reached"
+        raise proof.AdoptionDeferredError(msg)
+
+    result = stale.adopt(published=away)
+    assert not result.adopted
+    assert "could not be checked now" in result.reason
+    assert stale.attempts() == []
+    assert stale.adopt(published=lambda version: "cd" * 32).adopted
+
+
+def test_a_file_that_differs_from_its_record_is_refused(stale):
+    module = stale.site / "heinzel_extra" / "__init__.py"
+    data = bytearray(module.read_bytes())
+    data[0] ^= 1  # one bit, the same size
+    module.write_bytes(data)
+    refused(stale, "lib/python")
+    assert "heinzel_extra/__init__.py differs from what its package lists" in stale.attempts()[0]["reason"]
+
+
+def test_a_distribution_without_a_record_is_refused(stale):
+    next(stale.site.glob("heinzel_extra-*.dist-info/RECORD")).unlink()
+    refused(stale, "has no RECORD")
+
+
+def test_a_listed_file_that_is_missing_is_refused(stale):
+    (stale.site / "fakedep" / "__init__.py").unlink()
+    refused(stale, "fakedep/__init__.py is listed by its package but missing")
+
+
+@pytest.mark.parametrize("place", ["lib/site/stray.py", "lib/site/heinzel/extra.py", "bin/stray", "stray.txt"])
+def test_a_file_no_record_lists_is_refused(stale, place):
+    path = stale.prefix / place.replace("lib/site", str(stale.site.relative_to(stale.prefix)))
+    path.write_text("print('unlisted')\n")
+    refused(stale, f"{path.name} is a file no package lists")
+
+
+def test_a_link_no_package_lists_is_refused(stale):
+    (stale.site / "linked.py").symlink_to(stale.site / "fakedep" / "__init__.py")
+    refused(stale, "linked.py is a link no package lists")
+
+
+SOURCES = {
+    "editable": ({"url": "file:///src/heinzel-extra", "dir_info": {"editable": True}}, "editable or folder install"),
+    "folder": ({"url": "file:///src/heinzel-extra", "dir_info": {}}, "editable or folder install"),
+    "wheel by path": (
+        {"url": "file:///src/heinzel_extra-1.0.0-py3-none-any.whl", "archive_info": {"hash": "sha256=" + "0" * 64}},
+        "installed from a file no verified profile names",
+    ),
+    "local mirror": (
+        {"url": "file:///src/mirror.git", "vcs_info": {"vcs": "git", "commit_id": "a" * 40}},
+        "git source neither the receipt nor the plugin history records",
+    ),
+    "unrecorded commit": (
+        {"url": "https://example.invalid/extra.git", "vcs_info": {"vcs": "git", "commit_id": "a" * 40}},
+        "git source neither the receipt nor the plugin history records",
+    ),
+}
+
+
+@pytest.mark.parametrize("kind", SOURCES)
+def test_a_source_nothing_recorded_vouches_for_is_refused(stale, kind):
+    direct, reason = SOURCES[kind]
+    stale.direct_url("heinzel_extra", direct)
+    refused(stale, reason)
+
+
+def test_a_git_source_is_proven_only_at_exactly_the_commit_the_history_records(stale):
+    commit = "b" * 40
+    stale.direct_url(
+        "heinzel_extra", {"url": "https://example.invalid/extra", "vcs_info": {"vcs": "git", "commit_id": commit}}
+    )
+    event = {"action": "add", "distribution": "heinzel-extra"}
+    history = stale.data / "plugins.jsonl"
+    history.write_text(
+        json.dumps(event | {"requirement": f"heinzel-extra @ git+https://example.invalid/extra@{commit[:12]}"}) + "\n"
+    )
+    refused(stale, "git source neither the receipt nor the plugin history records")
+    history.write_text(
+        json.dumps(event | {"requirement": f"heinzel-extra @ git+https://example.invalid/extra@{commit}"}) + "\n"
+    )
+    (stale.site / "fakedep" / "__init__.py").touch()  # a new state of the tool: the refused one is never walked again
+    assert not stale.adopt().adopted
+    for attempt in (stale.state / "daemon").glob("startup-state-*.json"):
+        attempt.unlink()
+    result = stale.adopt()
+    assert result.adopted, result.reason
+    sources = {item["name"]: item["source"] for item in stale.receipts()[0]["proven"]["distributions"]}
+    assert sources["heinzel-extra"] == "git"
+
+
+def test_a_core_installed_from_its_own_source_is_refused(stale):
+    stale.direct_url("heinzel", {"url": "file:///src/heinzel", "dir_info": {"editable": True}})
+    refused(stale, "heinzel 1.0.0 is not installed from its release wheel")
+
+
+@pytest.mark.parametrize("line", ["import os", "/usr/lib", "/nonexistent/site-packages", "../../../.."])
+def test_a_path_file_outside_the_policy_is_refused_even_when_a_record_lists_it(stale, line):
+    path = stale.site / "extra.pth"
+    path.write_text(line + "\n")
+    stale.relist("heinzel_extra", path)
+    refused(stale, "Python startup paths (.pth or a customizer) outside the policy")
+
+
+def test_an_environment_that_reads_the_interpreters_own_packages_is_refused(stale):
+    config = stale.prefix / "pyvenv.cfg"
+    config.write_text(config.read_text().replace("include-system-site-packages = false", "").rstrip() + "\n")
+    refused(stale, "pyvenv.cfg does not keep the interpreter's own packages out")
+
+
+def test_a_distribution_the_receipt_does_not_require_is_refused(stale):
+    receipt = stale.prefix / "uv-receipt.toml"
+    kept = [line for line in receipt.read_text().splitlines() if "heinzel-extra" not in line]
+    receipt.write_text("\n".join(kept) + "\n")
+    assert stale.installation.requirements() == ["heinzel", "heinzel-clock"]
+    refused(stale, "heinzel-extra is installed, but nothing in the receipt requires it")
+
+
+def test_a_tool_that_changes_while_it_is_walked_is_refused(stale, monkeypatch):
+    real = proof.prove
+
+    def changing(prefix, requirements, trust):
+        facts = real(prefix, requirements, trust)
+        (stale.site / "heinzel_clock" / "__init__.py").write_text("VERSION = 'written during the walk'\n")
+        return facts
+
+    monkeypatch.setattr(proof, "prove", changing)
+    before = stale.record.read_bytes()
+    result = stale.adopt()
+    assert not result.adopted
+    assert "the tool changed while it was checked" in result.reason
+    assert stale.record.read_bytes() == before
+    assert stale.receipts() == []
+    assert [item["status"] for item in stale.attempts()] == ["refused"]
+
+
+@pytest.mark.parametrize(("limit", "value"), [("_MAX_FILES", 5), ("_MAX_BYTES", 64)])
+def test_a_tool_over_the_inspection_budget_is_refused(stale, monkeypatch, limit, value):
+    real = proof.prove
+
+    def bounded(prefix, requirements, trust):
+        monkeypatch.setattr(_installation_continuity, limit, value)
+        try:
+            return real(prefix, requirements, trust)
+        finally:
+            monkeypatch.undo()
+            monkeypatch.setattr(proof, "prove", bounded)
+
+    monkeypatch.setattr(proof, "prove", bounded)
+    refused(stale, "too many files" if limit == "_MAX_FILES" else "oversized")
+
+
+def test_a_file_that_cannot_be_read_is_refused(stale, monkeypatch):
+    real = proof.prove
+
+    def unreadable(prefix, requirements, trust):
+        target = stale.site / "fakedep" / "__init__.py"
+        target.chmod(0o000)
+        try:
+            return real(prefix, requirements, trust)
+        finally:
+            target.chmod(0o644)
+
+    monkeypatch.setattr(proof, "prove", unreadable)
+    if os.getuid() == 0:
+        pytest.skip("root reads every file")
+    refused(stale, "the tool is not proven")
+    assert "Permission denied" in stale.attempts()[0]["reason"]
+
+
+def test_a_refused_state_is_walked_once_and_a_proven_state_is_adopted_after_it(stale, monkeypatch):
+    module = stale.site / "heinzel_extra" / "__init__.py"
+    original = module.read_bytes()
+    module.write_bytes(original.replace(b"1.0.0", b"9.9.9"))
+    walks: list[str] = []
+    real = proof.proven
+    monkeypatch.setattr(proof, "proven", lambda *args, **kwargs: walks.append("walk") or real(*args, **kwargs))
+    refused(stale, "the tool is not proven")
+    before = stale.record.read_bytes()
+    again = stale.adopt()
+    assert not again.adopted
+    assert "this state of the tool was checked before and is not proven" in again.reason
+    assert walks == ["walk"]
+    assert stale.record.read_bytes() == before
+    module.write_bytes(original)  # another state of the tool: this one was never refused
+    assert stale.adopt().adopted
+    assert walks == ["walk", "walk"]
+
+
+def test_a_writer_that_holds_the_tool_defers_without_spending_the_attempt(stale):
+    directory = os.open(stale.prefix, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        result = stale.adopt()
+        assert not result.adopted
+        assert "another installation change holds the tool" in result.reason
+        assert stale.attempts() == []
+    finally:
+        os.close(directory)
+    assert stale.adopt().adopted
+
+
+def test_a_tool_hz_never_recorded_is_not_enrolled(stale):
+    stale.record.unlink()
+    result = stale.adopt()
+    assert not result.adopted
+    assert "hz never recorded this tool" in result.reason
+    assert not stale.record.exists()
+    assert stale.attempts() == []
+
+
+def test_a_proven_tool_whose_record_cannot_be_written_keeps_a_receipt_that_says_so(stale, monkeypatch):
+    def failing(*, expected: str) -> None:
+        msg = "the disk is full"
+        raise OSError(msg)
+
+    monkeypatch.setattr(stale.installation, "record_startup_state", failing)
+    before = stale.record.read_bytes()
+    result = stale.adopt()
+    assert not result.adopted
+    assert "the proven tool could not be recorded (the disk is full)" in result.reason
+    assert stale.record.read_bytes() == before
+    assert [item["status"] for item in stale.receipts()] == ["not-recorded"]
+
+
+def test_doctor_fix_records_a_proven_tool_before_it_asks_for_a_reinstall(stale):
+    continuity = Continuity(stale.installation, adoption=stale.adopt)
+    finding = continuity.finding()
+    assert finding is not None
+    assert (finding.check, finding.automatic, finding.person) == (CONTINUITY, True, None)
+    assert finding.apply is not None
+    assert "recorded the proven tool again" in finding.apply()
+    assert continuity.finding() is None
+
+
+def test_doctor_fix_falls_back_to_the_guided_reinstall_with_the_reason_when_the_tool_is_not_proven(stale):
+    (stale.site / "stray.py").write_text("")
+    continuity = Continuity(stale.installation, adoption=stale.adopt)
+    first = continuity.finding()
+    assert first is not None
+    assert first.apply is not None
+    assert "kept the old record" in first.apply()
+    second = continuity.finding()
+    assert second is not None
+    assert (second.automatic, second.apply) == (False, None)
+    assert second.person is not None
+    assert "hz-install" in second.person.instructions
+    assert "stray.py is a file no package lists" in second.problem

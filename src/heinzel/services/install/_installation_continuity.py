@@ -370,6 +370,16 @@ def fingerprint(
         return value
 
 
+def read_fingerprint(prefix: Path, authority: Callable[[], object]) -> str:
+    """`fingerprint`, always from the bytes: a value kept for reuse in this process is dropped first.
+
+    Raises:
+        HeinzelError: If the installation cannot be inspected safely.
+    """
+    _settled.pop(prefix, None)
+    return fingerprint(prefix, authority)
+
+
 def content_fingerprint(prefix: Path, authority: Callable[[], object]) -> str:
     """Like `fingerprint`, but blind to which directory holds the tool: the same files in a recreated folder match.
 

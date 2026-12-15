@@ -22,6 +22,7 @@ from heinzel.kernel import (
 )
 from heinzel.kernel._private_control import private_directory, private_write
 from heinzel.kernel.install._installation_continuity import tool_python
+from heinzel.modules.system import _startup_adoption
 from heinzel.modules.system._recovery_boot import NAME, file_digest, owned_path, path_absent, seal_tree
 from heinzel.modules.system.updater._announced import sync_directory, sync_tree
 from heinzel.modules.system.updater._busy import InstallationBusyError
@@ -107,9 +108,18 @@ def retire_staged_recovery(state: Path) -> None:
 
 @contextmanager
 def supervised_recovery(
-    installation: Installation, folder: Path, launcher_ready: Callable[[Path], bool] | None
+    installation: Installation,
+    folder: Path,
+    launcher_ready: Callable[[Path], bool] | None,
+    *,
+    data: Path | None = None,
 ) -> Generator[None]:
-    """Prepare a durable worker before the first mutation marker, then retire it once all fences are absent."""
+    """Prepare a durable worker before the first mutation marker, then retire it once all fences are absent.
+
+    A tool that differs from its verified record is first recorded again if it is proven (`_startup_adoption`,
+    ADR 0108); `data` is the data folder that proof reads the installed profile and plugin history from, the state
+    folder when None. A tool that is not proven is refused as before.
+    """
     if folder.name != "auto-update":
         yield
         return
@@ -121,6 +131,9 @@ def supervised_recovery(
             return
         _require_clear(installation, state)
         retire_staged_recovery(state)
+        if not installation.startup_state_matches():
+            # Only here: under the update's locks, with every gate absent, before anything is staged or changed.
+            _startup_adoption.adopt(installation, state, data or state)
         try:
             _prepare(installation, state)
             yield

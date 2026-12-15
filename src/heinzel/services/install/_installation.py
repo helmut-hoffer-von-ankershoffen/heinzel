@@ -36,6 +36,7 @@ from heinzel.services.install import (
     _installation_continuity,
     _installed_metadata,
     _receipt_pins,
+    _startup_adoption,
     _tool_commands,
     _tool_links,
     _tool_python,
@@ -544,6 +545,21 @@ class Installation(_tool_commands.ToolCommands):
             OSError: If the private record cannot be written or synchronized.
         """
         _installation_continuity.record(self.prefix, self._continuity_authority, expected=expected)
+
+    def prove_startup_state(self, trust: _startup_adoption.StartupTrust, *, expected: str) -> dict[str, object]:
+        """Prove the tool of fingerprint `expected` from its own metadata, without starting or writing anything.
+
+        The proof of ADR 0108's adoption: only a caller that then records exactly `expected`, with a receipt, may
+        use it. See `_startup_adoption.proven` for what it refuses.
+
+        Raises:
+            HeinzelError: If the proof does not hold, can't be attempted now, or the tool can't be inspected.
+            OSError: If a file can't be read.
+            ValueError: If metadata can't be read safely.
+        """
+        return _startup_adoption.proven(
+            self.prefix, self._continuity_authority, self.requirements, trust, expected=expected
+        )
 
     def startup_state_matches(self) -> bool:
         """Check existing continuity evidence, without creating or refreshing it."""
