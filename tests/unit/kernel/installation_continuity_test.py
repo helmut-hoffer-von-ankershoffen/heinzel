@@ -900,11 +900,11 @@ def test_content_fingerprint_refuses_an_alias(tool, tmp_path):
         _installation_continuity.content_fingerprint(tmp_path / "missing", lambda: None)
 
 
-def _replace(tool, *, supersede: bool) -> str:
+def _replace(tool, *, fresh: bool) -> str:
     receipt = tool.prefix / "uv-receipt.toml"
     changed = receipt.read_bytes() + b"# replaced\n"
     return _installation_continuity.replace_receipt(
-        tool.prefix, tool._continuity_authority, tool.startup_fingerprint(), lambda: changed, supersede=supersede
+        tool.prefix, tool._continuity_authority, tool.startup_fingerprint(), lambda: changed, fresh=fresh
     )
 
 
@@ -914,7 +914,7 @@ def test_the_installer_replaces_the_receipt_over_a_killed_writers_marker(tool):
     marker = tool.prefix / ".heinzel-startup-pending"
     marker.touch(mode=0o600)
 
-    generation = _replace(tool, supersede=True)
+    generation = _replace(tool, fresh=True)
 
     assert not marker.exists()
     assert generation == tool.startup_fingerprint()
@@ -929,7 +929,7 @@ def test_any_other_receipt_change_keeps_a_leftover_marker(tool):
     marker.touch(mode=0o600)
     before = (tool.prefix / "uv-receipt.toml").read_bytes()
     with pytest.raises(FileExistsError):
-        _replace(tool, supersede=False)
+        _replace(tool, fresh=False)
     assert marker.exists()
     assert (tool.prefix / "uv-receipt.toml").read_bytes() == before
 
@@ -940,6 +940,6 @@ def test_the_installer_never_removes_an_unsafe_marker(tool):
     marker.symlink_to(tool.prefix / "bin/hz")
     before = (tool.prefix / "uv-receipt.toml").read_bytes()
     with pytest.raises(HeinzelError, match="pending marker is unsafe"):
-        _replace(tool, supersede=True)
+        _replace(tool, fresh=True)
     assert marker.is_symlink()
     assert (tool.prefix / "uv-receipt.toml").read_bytes() == before

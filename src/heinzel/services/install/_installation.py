@@ -202,7 +202,7 @@ class Installation(_tool_commands.ToolCommands):
             return without_verified_overrides(receipt, overrides)
 
         return _installation_continuity.replace_receipt(
-            self.prefix, self._continuity_authority, expected, transform, supersede=True
+            self.prefix, self._continuity_authority, expected, transform, fresh=True
         )
 
     def capture_tool_constraint_policy(self) -> ToolConstraintPolicy:

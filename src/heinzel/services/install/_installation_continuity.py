@@ -399,17 +399,9 @@ def _pending_exists(directory: int) -> bool:
 
 
 def replace_receipt(
-    prefix: Path,
-    authority: Callable[[], object],
-    expected: str,
-    transform: Callable[[], bytes],
-    *,
-    supersede: bool = False,
+    prefix: Path, authority: Callable[[], object], expected: str, transform: Callable[[], bytes], *, fresh: bool = False
 ) -> str:
-    """Replace only a projected receipt under the continuity lock; uncertainty retains the pending marker.
-
-    With `supersede`, the caller independently verified `expected` (the standard installer's fresh tool), so an
-    earlier writer's leftover marker goes, as in `record`; otherwise the marker stays and the replacement fails.
+    """Replace a projected receipt under the continuity lock; uncertainty keeps the pending marker, `fresh` ends one.
 
     Raises:
         HeinzelError: If authority or generation cannot be established.
@@ -421,7 +413,7 @@ def replace_receipt(
     committed = False
     try:
         fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        _held_generation(prefix, authority, expected, directory, supersede=supersede)
+        _verified_generation(prefix, authority, expected, directory, supersede=fresh)
         target = authority()
         replacement = transform()
         projected = fingerprint(prefix, authority, receipt=replacement)
@@ -555,8 +547,10 @@ def record(prefix: Path, authority: Callable[[], object], *, expected: str) -> N
         _close_fd(directory, committed=committed)
 
 
-def _verified_generation(prefix: Path, authority: Callable[[], object], expected: str, directory: int) -> str:
-    """The fingerprint `expected` names, read again; an earlier writer's leftover marker goes, as it supersedes it.
+def _verified_generation(
+    prefix: Path, authority: Callable[[], object], expected: str, directory: int, *, supersede: bool = True
+) -> str:
+    """The fingerprint `expected` names, read again; an earlier writer's leftover marker goes when this supersedes it.
 
     Raises:
         HeinzelError: If the installation isn't that generation, or the marker is unsafe.
@@ -564,23 +558,9 @@ def _verified_generation(prefix: Path, authority: Callable[[], object], expected
     """
     value = fingerprint(prefix, authority)
     _require_generation(value, expected)
-    _remove_stale_marker(directory)
-    return value
-
-
-def _held_generation(
-    prefix: Path, authority: Callable[[], object], expected: str, directory: int, *, supersede: bool
-) -> None:
-    """Under the writer lock: the installation is `expected`; with `supersede` a leftover marker goes too.
-
-    Raises:
-        HeinzelError: If the installation isn't that generation, or the marker is unsafe.
-        OSError: If the marker can't be removed durably.
-    """
     if supersede:
-        _verified_generation(prefix, authority, expected, directory)
-    else:
-        _require_generation(fingerprint(prefix, authority), expected)
+        _remove_stale_marker(directory)
+    return value
 
 
 def _remove_stale_marker(directory: int) -> None:
