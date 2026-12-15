@@ -39,6 +39,18 @@ struct WidgetChatPanel: Equatable {
     let rows: [WidgetHeinzel]
     let remaining: Int
 
+    /// The column's words, in one place so the render probe can hold them.
+    enum Copy {
+        static let title = "Chats"
+        static let newChat = "New"
+        static let openChats = "Open chats"
+        static let emptyTitle = "No chats yet"
+        static let emptyDetail = "Write a prompt to start one."
+        static let signedOutTitle = "Sign in to see your chats"
+        static let signedOutDetail = "Open Heinzel and connect your workspace."
+        static func more(_ count: Int) -> String { "+\(count) more" }
+    }
+
     /// What VoiceOver reads for one row: name, status and the open asks the badge shows.
     static func accessibilityLabel(_ item: WidgetHeinzel, fresh: Bool) -> String {
         var label = "\(item.name), \(fresh ? item.status : "last known: " + item.status)"

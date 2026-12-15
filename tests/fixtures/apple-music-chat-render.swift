@@ -3,12 +3,37 @@
 import AppKit
 import ImageIO
 
-/// ImageRenderer draws SwiftUI.Link as a placeholder; the probe renders the link's label instead.
-struct Link<Label: View>: View {
-    let label: Label
-    init(destination _: URL, @ViewBuilder label: () -> Label) { self.label = label() }
-    var body: some View { label }
+/// A link the probe saw laid out: where it goes and where it sits in the widget.
+struct ProbeLink: Equatable {
+    let url: String
+    let frame: CGRect
 }
+
+struct ProbeLinks: PreferenceKey {
+    static let defaultValue: [ProbeLink] = []
+    static func reduce(value: inout [ProbeLink], nextValue: () -> [ProbeLink]) { value += nextValue() }
+}
+
+/// ImageRenderer draws SwiftUI.Link as a placeholder; the probe renders the link's label instead and reports the
+/// link. ViewThatFits passes on only the preferences of the child it shows, so these are the visible links.
+struct Link<Label: View>: View {
+    let destination: URL
+    let label: Label
+    init(destination: URL, @ViewBuilder label: () -> Label) {
+        self.destination = destination
+        self.label = label()
+    }
+
+    var body: some View {
+        label.background(GeometryReader { geometry in
+            Color.clear.preference(key: ProbeLinks.self,
+                                   value: [ProbeLink(url: destination.absoluteString,
+                                                     frame: geometry.frame(in: .named("widget")))])
+        })
+    }
+}
+
+@MainActor final class ProbeCapture { var links: [ProbeLink] = [] }
 
 @main @MainActor private struct MusicChatRenderProbe {
     struct Case {
@@ -17,6 +42,7 @@ struct Link<Label: View>: View {
         let size: CGSize
         let entry: MusicChatEntry
         let dark: Bool
+        var typeSize: DynamicTypeSize = .large
     }
 
     // iPad mini (744 x 1133 pt) widget sizes; WidgetKit's default content margin is 16 pt.
@@ -68,13 +94,64 @@ struct Link<Label: View>: View {
         return result
     }
 
+    static func widget(_ item: Case, artwork: URL?) -> some View {
+        MusicChatView(entry: item.entry, family: item.family, artworkFile: artwork)
+            .padding(16)
+            .frame(width: item.size.width, height: item.size.height)
+            .coordinateSpace(name: "widget")
+            .environment(\.dynamicTypeSize, item.typeSize)
+    }
+
+    /// The links a laid-out widget shows. Fonts do not grow with Dynamic Type on macOS, but the layout's own
+    /// accessibility-size branches do run.
+    static func links(_ item: Case, artwork: URL?) -> [ProbeLink] {
+        let capture = ProbeCapture()
+        let host = NSHostingView(rootView: widget(item, artwork: artwork).onPreferenceChange(ProbeLinks.self) { links in
+            MainActor.assumeIsolated { capture.links = links }
+        })
+        host.frame = CGRect(origin: .zero, size: item.size)
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        return capture.links
+    }
+
+    /// Visible rows per size, the header and footer links, and nothing laid out outside the widget.
+    static func checkLinks(_ item: Case, artwork: URL?) -> [String] {
+        let links = links(item, artwork: artwork)
+        let chats = links.filter { $0.url.hasPrefix("heinzel://app/chat/") }.count
+        let count = { (url: URL) in links.filter { $0.url == url.absoluteString }.count }
+        var problems: [String] = []
+        let bounds = CGRect(origin: .zero, size: item.size).insetBy(dx: -0.5, dy: -0.5)
+        for link in links where !bounds.contains(link.frame) {
+            problems.append("\(link.url) at \(link.frame) is outside the widget")
+        }
+        let state = item.name.split(separator: "-")[1]
+        let expectedChats = state == "full" ? (item.family == .systemExtraLarge ? 5 : 2) : 0
+        if chats != expectedChats { problems.append("\(chats) chat rows, expected \(expectedChats)") }
+        let prompts = count(NativeRoute.writePrompt.url)
+        if prompts != (state == "empty" ? 2 : 1) { problems.append("\(prompts) New/prompt links") }
+        if state == "full", count(NativeRoute.chooseHeinzel.url) != 1 { problems.append("no '+N more' link") }
+        if state == "signedout", count(NativeRoute.workspace.url) != 1 { problems.append("no sign-in link") }
+        let art = links.filter { $0.url.contains("/sound/") }.count
+        let expectedArt = item.typeSize.isAccessibilitySize && item.family == .systemLarge ? 2 : 3
+        if art != expectedArt { problems.append("\(art) player links, expected \(expectedArt)") }
+        return problems.map { "\(item.name): \($0)" }
+    }
+
+    /// The full state at the largest accessibility size: large drops the artwork so the chats stay in the widget.
+    static func accessibility(now: Date) -> [Case] {
+        let full = cases(now: now)
+        return full.filter { $0.name == "large-full-light" || $0.name == "xl-full-light" }.map {
+            Case(name: $0.name + "-ax5", family: $0.family, size: $0.size, entry: $0.entry, dark: false,
+                 typeSize: .accessibility5)
+        }
+    }
+
     static func render(_ item: Case, artwork: URL?) -> CGImage {
         let paper = item.dark ? Color(red: 0.10, green: 0.15, blue: 0.13) : Color(red: 0.97, green: 0.95, blue: 0.90)
         let ink = item.dark ? Color(red: 0.96, green: 0.94, blue: 0.88) : Color(red: 0.15, green: 0.23, blue: 0.20)
-        let view = MusicChatView(entry: item.entry, family: item.family, artworkFile: artwork)
+        let view = widget(item, artwork: artwork)
             .foregroundStyle(ink)
-            .padding(16)
-            .frame(width: item.size.width, height: item.size.height)
             .clipped()
             .background(paper, in: RoundedRectangle(cornerRadius: 22))
             .environment(\.colorScheme, item.dark ? .dark : .light)
@@ -113,7 +190,14 @@ struct Link<Label: View>: View {
         precondition(NSImage(contentsOf: artwork) != nil, "FAIL the poster fixture does not decode")
         let now = Date.now
         var expected = (try? JSONDecoder().decode([String: Data].self, from: Data(contentsOf: goldens))) ?? [:]
+        _ = NSApplication.shared
         var failures: [String] = []
+        for item in cases(now: now) + accessibility(now: now) {
+            failures += checkLinks(item, artwork: artwork)
+        }
+        precondition(WidgetChatPanel.Copy.title == "Chats" && WidgetChatPanel.Copy.newChat == "New"
+            && WidgetChatPanel.Copy.more(6) == "+6 more" && WidgetChatPanel.Copy.openChats == "Open chats"
+            && WidgetChatPanel.Copy.emptyTitle == "No chats yet" && WidgetChatPanel.Copy.signedOutTitle == "Sign in to see your chats")
         for item in cases(now: now) {
             let image = render(item, artwork: artwork)
             precondition(image.width == Int(item.size.width * 2) && image.height == Int(item.size.height * 2))

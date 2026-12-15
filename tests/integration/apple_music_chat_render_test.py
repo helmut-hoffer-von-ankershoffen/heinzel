@@ -1,7 +1,9 @@
 """Render the Music and Chat widget at iPad large and extra large and compare its layout with recorded goldens.
 
-Full, empty and signed-out states in light and dark, with a real album poster. Accessibility text sizes are not
-covered: ImageRenderer on macOS ignores dynamicTypeSize. Record new goldens after an intended layout change:
+Full, empty and signed-out states in light and dark, with a real album poster. The probe also lays each case out
+and checks the visible links: chat rows per size (large 2, extra large 5), the header, footer and sign-in links, all
+inside the widget, and at accessibility5 that large drops the artwork. macOS does not grow fonts with Dynamic Type,
+so real accessibility text sizes still need the iOS Simulator. Record new goldens after an intended layout change:
 `probe ARTWORK GOLDENS --record --out DIRECTORY`, then look at every PNG in DIRECTORY.
 """
 

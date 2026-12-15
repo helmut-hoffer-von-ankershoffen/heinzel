@@ -911,6 +911,7 @@ private struct SoundscapeWidgetView: View {
     private var medium: Bool { family == .systemMedium }
     private var big: Bool { family == .systemLarge || family == .systemExtraLarge }
     @ScaledMetric(relativeTo: .headline) private var largeArtwork: CGFloat = 96
+    @Environment(\.dynamicTypeSize) private var typeSize
     private var repeatMode: String {
         guard let mode = state?.repeatMode, ["Off", "Album", "Track"].contains(mode) else { return "—" }
         return mode
@@ -997,7 +998,10 @@ private struct SoundscapeWidgetView: View {
                 }
             } else {
                 HStack(alignment: .center, spacing: 14) {
-                    artworkControl.frame(width: largeArtwork, height: largeArtwork)
+                    // Above 120 pt, or with accessibility text, the art would push the chats out of the widget.
+                    if !typeSize.isAccessibilitySize {
+                        artworkControl.frame(width: min(largeArtwork, 120), height: min(largeArtwork, 120))
+                    }
                     bigDetails
                 }
             }
@@ -1442,7 +1446,7 @@ private struct ChatColumn: View {
         VStack(alignment: .leading, spacing: 6) {
             header
             if entry.loading || !redaction.isEmpty {
-                WidgetPlaceholder(title: "Chats", loading: entry.loading)
+                WidgetPlaceholder(title: LocalizedStringKey(WidgetChatPanel.Copy.title), loading: entry.loading)
             } else {
                 ViewThatFits(in: .vertical) {
                     content(limit: WidgetChatPanel.rowLimit(wide: wide))
@@ -1450,7 +1454,7 @@ private struct ChatColumn: View {
                     content(limit: WidgetChatPanel.rowLimit(wide: wide) - 2)
                     content(limit: 1)
                     Link(destination: NativeRoute.chooseHeinzel.url) {
-                        Text("Open chats").font(.subheadline.weight(.semibold))
+                        Text(LocalizedStringKey(WidgetChatPanel.Copy.openChats)).font(.subheadline.weight(.semibold))
                     }
                 }
             }
@@ -1460,12 +1464,12 @@ private struct ChatColumn: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            Label("Chats", systemImage: "bubble.left.and.bubble.right")
+            Label(LocalizedStringKey(WidgetChatPanel.Copy.title), systemImage: "bubble.left.and.bubble.right")
                 .font(.headline)
                 .widgetAccentable()
             Spacer(minLength: 0)
             Link(destination: NativeRoute.writePrompt.url) {
-                Label("New", systemImage: "square.and.pencil")
+                Label(LocalizedStringKey(WidgetChatPanel.Copy.newChat), systemImage: "square.and.pencil")
                     .font(.subheadline.weight(.semibold))
                     .frame(minWidth: 44, minHeight: 28)
                     .contentShape(Rectangle())
@@ -1486,7 +1490,7 @@ private struct ChatColumn: View {
                 HStack(alignment: .bottom, spacing: 8) {
                     if panel.remaining > 0 {
                         Link(destination: NativeRoute.chooseHeinzel.url) {
-                            Text("+\(panel.remaining) more").font(.caption.weight(.semibold))
+                            Text(WidgetChatPanel.Copy.more(panel.remaining)).font(.caption.weight(.semibold))
                         }
                         .accessibilityLabel("View all Heinzels")
                     }
@@ -1496,9 +1500,10 @@ private struct ChatColumn: View {
                 }
                 .privacySensitive()
             case .empty:
-                notice("No chats yet", detail: "Write a prompt to start one.", destination: NativeRoute.writePrompt.url)
+                notice(WidgetChatPanel.Copy.emptyTitle, detail: WidgetChatPanel.Copy.emptyDetail,
+                       destination: NativeRoute.writePrompt.url)
             case .signedOut:
-                notice("Sign in to see your chats", detail: "Open Heinzel and connect your workspace.",
+                notice(WidgetChatPanel.Copy.signedOutTitle, detail: WidgetChatPanel.Copy.signedOutDetail,
                        destination: NativeRoute.workspace.url)
             case .refresh:
                 WidgetRefresh(updatedAt: entry.activity?.updatedAt)
@@ -1507,11 +1512,11 @@ private struct ChatColumn: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    private func notice(_ title: LocalizedStringKey, detail: LocalizedStringKey, destination: URL) -> some View {
+    private func notice(_ title: String, detail: String, destination: URL) -> some View {
         Link(destination: destination) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.subheadline.weight(.semibold))
-                Text(detail).font(.caption).foregroundStyle(.secondary)
+                Text(LocalizedStringKey(title)).font(.subheadline.weight(.semibold))
+                Text(LocalizedStringKey(detail)).font(.caption).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .contentShape(Rectangle())
