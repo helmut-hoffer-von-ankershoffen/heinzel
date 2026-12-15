@@ -30,7 +30,7 @@ const EDGE_SAYS =
 const NONE = "Edge today: the newest release, 0.9.94; no newer release candidate.";
 const STAYS = "You have release candidate 0.9.95rc1. It stays until Stable is as new; nothing is downgraded.";
 const EDGE_ASK =
-  "On Edge, Heinzelmännchen itself and its desktop app do not update by themselves yet: you update them in the Updates pane.";
+  "On Edge, Heinzelmännchen installs new release candidates by itself once they have passed their acceptance tests and are old enough, at most one an hour. The desktop app does not update by itself on Edge: you update it in the Updates pane.";
 const VIEWPORTS = [
   ["phone", { width: 375, height: 812 }, true],
   ["desktop", { width: 1280, height: 800 }, false],
@@ -140,6 +140,7 @@ try {
           // On Edge the row keeps saying it, outside the question.
           assert.equal(await page.getByRole("alertdialog").count(), 0, `${tag} the question closed`);
           await page.getByText(EDGE_ASK).waitFor();
+          await page.getByRole("radiogroup", { name: "Update channel" }).scrollIntoViewIfNeeded();
           await shot(page, `settings-saved-${tag}`);
           // Back to Stable is safe: no question, saved at once.
           await radio(page, "Stable").click();
