@@ -15,12 +15,13 @@ with all of this evidence:
 
 - it is exactly one of the two forms, byte for byte;
 - no `handover-request.json` exists, so no later tick can complete a handover;
-- `install.json` is older than the token; a clock that stepped back can fake that order, so it is never the only
-  proof, and the content must say the same:
-- for the commit form, `install.json` is a record whose `handover_id` is not the token's request: the commit never
-  wrote its marker, so the recorded installation is the one before;
-- for the writer form, the unit files on disk are exactly the ones `install.json` records (same executable, interval,
-  mode and profile): whatever the writer replaced was put back or never changed, and the record describes them;
+- for the commit form, `install.json` is older than the token and a record whose `handover_id` is not the token's
+  request (a clock that stepped back can fake the order, so the content must say the same): the commit never wrote
+  its marker, so the recorded installation is the one before;
+- for the writer form, `install.json` is a record and the unit files on disk are exactly the ones it records (same
+  executable, interval, mode and profile). Its age proves nothing: a refused install or restart puts the previous
+  `install.json` back after the token. Whatever the writer replaced was put back, never changed, or written whole
+  and consistent; an interrupted uninstall that stopped the job before removing anything is the same state;
 - no other installation gate or rollback copy exists;
 - the service manager says the daemon job is not loaded and the unit files belong to this profile (an inspection that
   fails proves nothing).
@@ -145,7 +146,8 @@ def find_abandoned_handover(
         if form is None or not path_absent(daemon / REQUEST) or not _other_gates_absent(state, installation):
             return None
         install = recovery_file(daemon / INSTALL)
-        if install.modified_ns >= token.modified_ns or not _record_proves(form, token, install):
+        older = install.modified_ns < token.modified_ns
+        if (form == COMMIT_FORM and not older) or not _record_proves(form, token, install):
             return None
         found = AbandonedHandover(token, install, form)
         if (

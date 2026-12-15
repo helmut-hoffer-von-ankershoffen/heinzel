@@ -307,12 +307,38 @@ def test_a_writer_token_beside_units_install_json_does_not_describe_is_kept(serv
     assert not _receipts(service)
 
 
-def test_a_writer_token_with_a_newer_install_marker_is_kept(service, runner):
+def test_a_writer_token_with_a_newer_install_marker_is_archived_too(service, runner):
+    """A refused install puts the previous install.json back after the token: its age proves nothing either way."""
     token = _abandon(service, runner, WRITER)
     later = token.stat().st_mtime_ns + 1_000_000
     os.utime(service.state_dir / "install.json", ns=(later, later))
-    _guard_refuses(service)
-    assert token.exists()
+    assert service._recover_abandoned_handover() is not None
+    assert not token.exists()
+
+
+def test_a_real_refused_restart_leaves_a_token_that_is_then_archived(service, runner):
+    """No back-dating: the restart writes the token, its load and its recovery are refused, the job stays unloaded."""
+    runner.codes["bootstrap"] = 5
+    with pytest.raises(HeinzelError):
+        service.restart()
+    token = _token(service)
+    assert json.loads(token.read_text()).keys() == {"token"}  # the writer form, retained as uncertain
+    assert (service.state_dir / "install.json").stat().st_mtime_ns >= token.stat().st_mtime_ns
+    assert service._daemon_not_loaded()
+    _update_proceeds(service)
+    assert not token.exists()
+    (receipt,) = _receipts(service)
+    assert (receipt["status"], receipt["token_form"]) == ("archived", "writer")
+    del runner.codes["bootstrap"]
+    assert service.restart().restarted  # `hz system doctor fix` then loads it the ordinary way
+
+
+def _update_proceeds(service: DaemonService) -> None:
+    tool = service._quiescence_installation
+    assert tool is not None
+    with service.mutation_guard(tool.repaired_startup_state_matches, tool.rollback_identity) as scope:
+        scope.capture()
+        scope.abort_unchanged()
 
 
 def test_a_writer_token_with_a_handover_request_is_kept(service, runner):
