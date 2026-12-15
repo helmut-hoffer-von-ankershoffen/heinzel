@@ -230,7 +230,10 @@ def test_a_request_that_appears_after_the_receipt_keeps_the_token(service, runne
 @pytest.mark.parametrize(
     "content",
     [
-        (json.dumps({"token": "a" * 64}, indent=2) + "\n").encode(),  # an install's or removal's token
+        json.dumps({"token": "a" * 64}).encode(),  # a writer's token, not the indented form
+        (json.dumps({"token": "A" * 64}, indent=2) + "\n").encode(),
+        (json.dumps({"token": "a" * 63}, indent=2) + "\n").encode(),
+        (json.dumps({"token": "a" * 64, "pid": 1}, indent=2) + "\n").encode(),
         json.dumps(COMMIT).encode(),  # not the indented form
         (json.dumps(COMMIT | {"extra": "x"}, indent=2) + "\n").encode(),
         (json.dumps(COMMIT | {"request_id": "not-hex"}, indent=2) + "\n").encode(),
@@ -246,6 +249,77 @@ def test_an_unrecognized_token_is_never_archived(service, runner, content):
     os.utime(token, ns=(later, later))
     _guard_refuses(service)
     assert token.read_bytes() == content
+
+
+WRITER = {"token": "c" * 64}
+
+
+def test_the_pros_writer_token_is_archived_and_the_daemon_restarts(service, runner):
+    """The Pro: an install, restart or uninstall wrote `{"token"}`, stopped, and left the job unloaded."""
+    token = _abandon(service, runner, WRITER)
+    original = token.read_bytes()
+    tool = service._quiescence_installation
+    assert tool is not None
+    with service.mutation_guard(tool.repaired_startup_state_matches, tool.rollback_identity) as scope:
+        scope.capture()
+        scope.abort_unchanged()
+    assert not token.exists()
+    (receipt,) = _receipts(service)
+    assert (receipt["status"], receipt["token_form"], receipt["unit_files"]) == (
+        "archived",
+        "writer",
+        "match-install-record",
+    )
+    assert Path(receipt["archive"]).read_bytes() == original
+    assert service.restart().restarted  # what `hz system doctor fix` then does for a daemon that is not loaded
+
+
+def test_a_writer_token_beside_a_loaded_daemon_is_kept(service, runner):
+    token = _abandon(service, runner, WRITER)
+    runner.registered = None
+    _guard_refuses(service)
+    assert token.exists()
+
+
+@pytest.mark.parametrize("change", ["unit-bytes", "unit-missing", "interval", "mode", "executable"])
+def test_a_writer_token_beside_units_install_json_does_not_describe_is_kept(service, runner, change):
+    if change == "interval":
+        service.install(timedelta(minutes=5), notifier=False, mode="tick")  # a resident unit has no interval
+    token = _abandon(service, runner, WRITER)
+    unit = service._unit_paths()[0]
+    install = service.state_dir / "install.json"
+    stamp = install.stat().st_mtime_ns
+    if change == "unit-bytes":
+        unit.write_text(unit.read_text().replace("<plist", "<plist "))  # a half-replaced definition
+    elif change == "unit-missing":
+        unit.unlink()
+    else:
+        recorded = json.loads(install.read_text())
+        recorded |= {
+            "interval": {"interval_minutes": 7},
+            "mode": {"mode": "other"},
+            "executable": {"executable": "/x/hz"},
+        }[change]
+        install.write_text(json.dumps(recorded, indent=2) + "\n")
+    os.utime(install, ns=(stamp, stamp))
+    _guard_refuses(service)
+    assert token.exists()
+    assert not _receipts(service)
+
+
+def test_a_writer_token_with_a_newer_install_marker_is_kept(service, runner):
+    token = _abandon(service, runner, WRITER)
+    later = token.stat().st_mtime_ns + 1_000_000
+    os.utime(service.state_dir / "install.json", ns=(later, later))
+    _guard_refuses(service)
+    assert token.exists()
+
+
+def test_a_writer_token_with_a_handover_request_is_kept(service, runner):
+    token = _abandon(service, runner, WRITER)
+    service._write_state("handover-request.json", {"request_id": "d" * 64})
+    _guard_refuses(service)
+    assert token.exists()
 
 
 def test_the_commit_form_is_exactly_what_a_tick_writes():
@@ -269,3 +343,110 @@ def test_the_manager_is_asked_only_once_the_files_prove_the_token_never_committe
     assert service._recover_abandoned_handover() is None
     assert not [command for command in runner.commands if "launchctl" in command[0]]
     assert token.exists()
+
+
+@pytest.mark.parametrize("change", [None, "unit-bytes", "unit-missing", "mode", "executable", "interval-type"])
+def test_units_match_the_record_only_byte_for_byte(service, change):
+    unit = service._unit_paths()[0]
+    install = service.state_dir / "install.json"
+    recorded = json.loads(install.read_text())
+    if change == "unit-bytes":
+        unit.write_text(unit.read_text() + " ")
+    elif change == "unit-missing":
+        unit.unlink()
+    elif change is not None:
+        recorded |= {"mode": {"mode": "tick"}, "executable": {"executable": "/x/hz"}, "interval-type": {}}[change]
+        if change == "interval-type":
+            recorded["interval_minutes"] = "5"
+        install.write_text(json.dumps(recorded, indent=2) + "\n")
+    assert service._units_match_record() is (change is None)
+
+
+def test_a_tick_record_without_a_known_mode_does_not_match(service):
+    service.install(timedelta(minutes=5), notifier=False, mode="tick")
+    assert service._units_match_record()
+    install = service.state_dir / "install.json"
+    recorded = json.loads(install.read_text())
+    del recorded["mode"]
+    install.write_text(json.dumps(recorded, indent=2) + "\n")
+    assert not service._units_match_record()
+
+
+@pytest.mark.parametrize("units_match", [False, True])
+def test_a_writer_token_needs_units_that_match_the_record(service, runner, units_match):
+    from heinzel.modules.system.daemon._abandoned_handover import recover_abandoned_handover
+
+    token = _abandon(service, runner, WRITER)
+    receipt = recover_abandoned_handover(
+        service.state_dir.parent,
+        service._quiescence_installation,
+        lambda: True,
+        lambda: units_match,
+        service._clock,
+    )
+    assert (receipt is not None, token.exists()) == (units_match, not units_match)
+
+
+def test_a_commit_token_does_not_ask_about_units(service, runner):
+    from heinzel.modules.system.daemon._abandoned_handover import recover_abandoned_handover
+
+    _abandon(service, runner)
+
+    def asked() -> bool:
+        pytest.fail("the commit form never changes unit files")
+
+    state = service.state_dir.parent
+    assert recover_abandoned_handover(state, service._quiescence_installation, lambda: True, asked, service._clock)
+
+
+def _rewrite_install(service: DaemonService, content: str) -> None:
+    """Change install.json's bytes but keep its older mtime, as a clock that stepped back would."""
+    install = service.state_dir / "install.json"
+    stamp = install.stat().st_mtime_ns
+    install.write_text(content)
+    os.utime(install, ns=(stamp, stamp))
+
+
+def test_a_commit_that_wrote_its_marker_keeps_the_token_whatever_the_clock_says(service, runner):
+    token = _abandon(service, runner)
+    recorded = json.loads((service.state_dir / "install.json").read_text())
+    _rewrite_install(service, json.dumps(recorded | {"handover_id": COMMIT["request_id"]}, indent=2) + "\n")
+    assert (service.state_dir / "install.json").stat().st_mtime_ns < token.stat().st_mtime_ns
+    _guard_refuses(service)
+    assert token.exists()
+    assert not _receipts(service)
+
+
+def test_a_marker_of_another_handover_does_not_keep_the_token(service, runner):
+    token = _abandon(service, runner)
+    recorded = json.loads((service.state_dir / "install.json").read_text())
+    _rewrite_install(service, json.dumps(recorded | {"handover_id": "e" * 64}, indent=2) + "\n")
+    assert service._recover_abandoned_handover() is not None
+    assert not token.exists()
+
+
+@pytest.mark.parametrize("record", [COMMIT, WRITER])
+@pytest.mark.parametrize("content", ["{not json", "[]\n"])
+def test_an_unreadable_install_marker_keeps_either_token(service, runner, record, content):
+    token = _abandon(service, runner, record)
+    _rewrite_install(service, content)
+    from heinzel.modules.system.daemon._abandoned_handover import recover_abandoned_handover
+
+    # The manager and the units say yes: only the record's content decides.
+    state, tool = service.state_dir.parent, service._quiescence_installation
+    assert recover_abandoned_handover(state, tool, lambda: True, lambda: True, service._clock) is None
+    assert token.exists()
+
+
+@pytest.mark.parametrize(
+    ("registered", "active", "not_loaded"),
+    [(False, False, True), (True, False, False), (False, True, False), (True, True, False)],
+)
+def test_not_loaded_needs_neither_a_registration_nor_an_active_job(
+    service, monkeypatch, registered, active, not_loaded
+):
+    from heinzel.modules.system.daemon._ownership import ManagerState
+
+    state = ManagerState(registered=registered, active=active, enabled=False)
+    monkeypatch.setattr(type(service), "owned_manager_state", lambda _self, _binary, **_kw: state)
+    assert service._daemon_not_loaded() is not_loaded

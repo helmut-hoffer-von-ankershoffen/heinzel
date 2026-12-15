@@ -1,20 +1,31 @@
-"""Verified recovery of a daemon handover commit whose daemon provably went away before it committed.
+"""Verified recovery of a daemon `handover-pending.json` whose writer provably went away before it finished.
 
-A daemon tick that completes a handover writes `handover-pending.json` (the commit form: request, old and new unit
-signature, version), then rewrites `install.json`, then removes the token. A check that fails in between (the request
-is gone, the unit changed, the daemon was paused) returns and leaves the token. It is a lifecycle gate: every daemon
-change and every automatic update then refuses as busy, and only a later tick of the same request could finish it.
+Two writers leave this token, both under the daemon lifecycle and tick locks:
 
-A token is archived only while the caller holds the daemon lifecycle and tick locks (so no tick can be writing it), and
-only with all of this evidence:
+- a daemon tick completing a handover writes the commit form (request, old and new unit signature, version), then
+  rewrites `install.json`, then removes the token; a check that fails in between returns and leaves it;
+- an install, restart or uninstall writes the writer form (`{"token"}`), replaces or removes the unit files and
+  `install.json` (that last), loads or stops the job, and removes the token; a recovery it cannot verify (for example
+  a load refused outside the desktop session) keeps it, and so does a writer that was killed.
 
-- it is the exact commit form `DaemonService._write_state` writes, nothing else (an install's or removal's `{"token"}`
-  form is never touched: its unit files may be half replaced);
-- no `handover-request.json` exists, so no later tick can complete it;
-- `install.json` is older than the token, so the commit never wrote the marker: the installation is still the one
-  before the handover, and the token describes a change that did not happen;
+Either is a lifecycle gate: every daemon change and every automatic update then refuses as busy, forever.
+
+A token is archived only while the caller holds the daemon lifecycle and tick locks (so no writer runs now), and only
+with all of this evidence:
+
+- it is exactly one of the two forms, byte for byte;
+- no `handover-request.json` exists, so no later tick can complete a handover;
+- `install.json` is older than the token; a clock that stepped back can fake that order, so it is never the only
+  proof, and the content must say the same:
+- for the commit form, `install.json` is a record whose `handover_id` is not the token's request: the commit never
+  wrote its marker, so the recorded installation is the one before;
+- for the writer form, the unit files on disk are exactly the ones `install.json` records (same executable, interval,
+  mode and profile): whatever the writer replaced was put back or never changed, and the record describes them;
 - no other installation gate or rollback copy exists;
-- the service manager says the daemon job is not loaded (an inspection that fails proves nothing).
+- the service manager says the daemon job is not loaded and the unit files belong to this profile (an inspection that
+  fails proves nothing).
+
+What remains is an installed daemon that is not loaded, which `hz system doctor fix` loads the ordinary way.
 
 The token is not deleted: it is moved, with its exact bytes, to an archive beside it, after a receipt names the
 evidence. Any doubt keeps it.
@@ -47,6 +58,8 @@ INSTALL = "install.json"
 _KEYS = frozenset({"request_id", "old_unit_signature", "new_unit_signature", "version"})
 _REQUEST_ID = re.compile(r"[a-f0-9]{64}")
 _MAX_TEXT = 512
+_WRITER = re.compile(rb'\{\n  "token": "[a-f0-9]{64}"\n\}\n')
+COMMIT_FORM, WRITER_FORM = "commit", "writer"
 
 
 def parse_commit_token(content: bytes) -> dict[str, str] | None:
@@ -67,12 +80,20 @@ def parse_commit_token(content: bytes) -> dict[str, str] | None:
     return cast("dict[str, str]", value)
 
 
+def token_form(content: bytes) -> str | None:
+    """Which writer's exact form `content` is: `commit`, `writer`, or None for anything else."""
+    if parse_commit_token(content) is not None:
+        return COMMIT_FORM
+    return WRITER_FORM if _WRITER.fullmatch(content) else None
+
+
 @dataclass(frozen=True, slots=True)
 class AbandonedHandover:
-    """A commit token that provably never committed, and the older install marker that proves it."""
+    """A token that provably never finished, its form, and the older install marker that proves it."""
 
     token: RecoveryFile
     install: RecoveryFile
+    form: str
 
 
 def _other_gates_absent(state: Path, installation: Installation) -> bool:
@@ -94,25 +115,44 @@ def _unchanged(state: Path, installation: Installation, found: AbandonedHandover
     )
 
 
-def find_abandoned_handover(
-    state: Path, installation: Installation, not_loaded: Callable[[], bool]
-) -> AbandonedHandover | None:
-    """The commit token whose daemon is provably gone, or None when anything is unproven.
+def _record_proves(form: str, token: RecoveryFile, install: RecoveryFile) -> bool:
+    """Whether `install.json`'s content says the writer of a `form` token never wrote it; any doubt is False."""
+    try:
+        recorded: object = json.loads(install.content)
+    except ValueError:
+        return False
+    if not isinstance(recorded, dict):
+        return False
+    if form == WRITER_FORM:
+        return True  # its content proof is the unit files that match this record (`units_match`)
+    commit = parse_commit_token(token.content)
+    handover_id = cast("dict[str, object]", recorded).get("handover_id")
+    return commit is not None and handover_id != commit["request_id"]
 
-    `not_loaded` is asked last, only when the files already prove the token never committed.
+
+def find_abandoned_handover(
+    state: Path, installation: Installation, not_loaded: Callable[[], bool], units_match: Callable[[], bool]
+) -> AbandonedHandover | None:
+    """The token whose writer is provably gone, or None when anything is unproven.
+
+    `units_match` (writer form only) and then `not_loaded` are asked last, only when the files already prove the
+    writer never finished.
     """
     daemon = state / "daemon"
     try:
         token = recovery_file(daemon / HANDOVER)
-        if parse_commit_token(token.content) is None or not path_absent(daemon / REQUEST):
-            return None
-        if not _other_gates_absent(state, installation):
+        form = token_form(token.content)
+        if form is None or not path_absent(daemon / REQUEST) or not _other_gates_absent(state, installation):
             return None
         install = recovery_file(daemon / INSTALL)
-        if install.modified_ns >= token.modified_ns:
+        if install.modified_ns >= token.modified_ns or not _record_proves(form, token, install):
             return None
-        found = AbandonedHandover(token, install)
-        if not not_loaded() or not _unchanged(state, installation, found):
+        found = AbandonedHandover(token, install, form)
+        if (
+            (form == WRITER_FORM and not units_match())
+            or not not_loaded()
+            or not _unchanged(state, installation, found)
+        ):
             return None
     except (OSError, HeinzelError):
         return None
@@ -132,9 +172,13 @@ def _write_receipt(receipt: Path, facts: "dict[str, JsonValue]", status: str) ->
 
 
 def recover_abandoned_handover(
-    state: Path, installation: Installation | None, not_loaded: Callable[[], bool], clock: Callable[[], datetime]
+    state: Path,
+    installation: Installation | None,
+    not_loaded: Callable[[], bool],
+    units_match: Callable[[], bool],
+    clock: Callable[[], datetime],
 ) -> Path | None:
-    """Archive a handover commit token whose daemon is provably gone; None when it stays (or there is none).
+    """Archive a handover token whose writer is provably gone; None when it stays (or there is none).
 
     The caller must hold the daemon lifecycle lock and the tick lock. Returns the receipt.
 
@@ -146,7 +190,7 @@ def recover_abandoned_handover(
     path = daemon / HANDOVER
     if installation is None or path_absent(path):
         return None
-    found = find_abandoned_handover(state, installation, not_loaded)
+    found = find_abandoned_handover(state, installation, not_loaded, units_match)
     if found is None:
         return None
     archive, receipt = _archive_paths(daemon, found.token)
@@ -157,7 +201,7 @@ def recover_abandoned_handover(
         "recovered_at": clock().astimezone(UTC).isoformat(),
         "evidence": "daemon-not-loaded",
         "token": found.token.facts(),
-        "token_form": "commit",
+        "token_form": found.form,
         "install_marker": found.install.facts(),
         "handover_request": "absent",
         "recovering_pid": os.getpid(),
@@ -166,6 +210,8 @@ def recover_abandoned_handover(
     }
     # The receipt exists before the move, so no archived token is ever without one; it says whether the move landed.
     _write_receipt(receipt, facts, "archiving")
+    if found.form == WRITER_FORM:
+        facts["unit_files"] = "match-install-record"
     if not _unchanged(state, installation, found):
         msg = "The daemon's handover files changed before recovering the pending handover."
         raise HeinzelError(msg)
