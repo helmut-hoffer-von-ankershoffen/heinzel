@@ -12,7 +12,8 @@ const CHANNEL = "hz-guest-share";
 /** Runs in the page's own world, before its scripts. `send({ url, title })` resolves to "shared" or "refused". */
 function installShare(send) {
   const nav = globalThis.navigator;
-  if (!nav || typeof nav.share === "function" || globalThis.top !== globalThis) return;
+  const { self, top } = globalThis;
+  if (!nav || typeof nav.share === "function" || !self || self !== top) return;
   const address = (data) => {
     if (!data || typeof data !== "object") return null;
     if (data.files !== undefined && data.files !== null && data.files.length !== 0) return null;
@@ -57,7 +58,9 @@ module.exports = { ARGUMENT, CHANNEL, installShare, outgoing };
 let electron = null;
 try { electron = require("electron"); } catch { /* not in a renderer */ }
 const argv = globalThis.process?.argv;
-if (Array.isArray(argv) && argv.includes(ARGUMENT) && globalThis.top === globalThis &&
+/** True in a top-level document (the page is its own top window), never in an embed. */
+const topLevel = () => Boolean(globalThis.self) && globalThis.self === globalThis.top;
+if (Array.isArray(argv) && argv.includes(ARGUMENT) && topLevel() &&
     typeof electron?.contextBridge?.executeInMainWorld === "function" && typeof electron?.ipcRenderer?.invoke === "function") {
   const { ipcRenderer } = electron;
   const send = (payload) => {

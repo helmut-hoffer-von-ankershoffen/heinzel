@@ -43,8 +43,9 @@ function page({ answer = "shared", active = true, top = true, share } = {}) {
   const sent = [];
   const nav = { userActivation: { isActive: active } };
   if (share) nav.share = share;
-  const saved = { navigator: globalThis.navigator, top: globalThis.top };
+  const saved = { navigator: globalThis.navigator, top: globalThis.top, self: globalThis.self };
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: nav });
+  globalThis.self = globalThis;
   globalThis.top = top ? globalThis : {};
   // The page's address stays: the shim reads it when the page calls.
   globalThis.location = { href: "https://shop.example/story/1" };
@@ -53,6 +54,7 @@ function page({ answer = "shared", active = true, top = true, share } = {}) {
   } finally {
     Object.defineProperty(globalThis, "navigator", { configurable: true, value: saved.navigator });
     if (saved.top === undefined) delete globalThis.top; else globalThis.top = saved.top;
+    if (saved.self === undefined) delete globalThis.self; else globalThis.self = saved.self;
   }
   return { nav, sent };
 }
