@@ -1,8 +1,10 @@
 """The core wheel digest a verified profile names: the installed profile and the published one (ADR 0108)."""
 
+import hashlib
 import io
 import json
 import sys
+import zipfile
 from email.message import Message
 from types import SimpleNamespace
 from urllib.error import HTTPError, URLError
@@ -91,28 +93,80 @@ def test_the_installed_profile_is_read_only_as_a_file_of_this_user_others_cannot
     assert _trusted_profile.local_profile(tmp_path) == {}
 
 
-def test_the_published_profile_of_exactly_that_release_names_the_core_digest(monkeypatch):
-    seen = serve(monkeypatch, lambda request, timeout: Response(profile(), ASSET))
-    assert _trusted_profile.published_core_digest("1.2.3") == DIGEST
-    assert seen == [f"{_trusted_profile.ROOT}/app-v1.2.3/standard.json"]
+def core_wheel(version: str = "1.2.3", *, record: str | None = None, points: str | None = None) -> bytes:
+    folder = f"heinzel-{version}.dist-info"
+    rows = f"heinzel/__init__.py,sha256={'A' * 43},10\n{folder}/METADATA,sha256={'B' * 43},20\n{folder}/RECORD,,\n"
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as archive:
+        archive.writestr("heinzel/__init__.py", "x" * 10)
+        archive.writestr(f"{folder}/RECORD", rows if record is None else record)
+        archive.writestr(
+            f"{folder}/entry_points.txt", "[console_scripts]\nhz = heinzel:main\nHz-Install = heinzel:install\n"
+        ) if points is None else archive.writestr(f"{folder}/entry_points.txt", points)
+    return data.getvalue()
+
+
+def published_profile(wheel: bytes, version: str = "1.2.3", **changes: object) -> bytes:
+    name = f"heinzel-{version}-py3-none-any.whl"
+    artifact = {
+        "name": "heinzel",
+        "version": version,
+        "filename": name,
+        "sha256": hashlib.sha256(wheel).hexdigest(),
+        "url": f"{_trusted_profile.ROOT}/app-v{version}/{name}",
+    } | changes
+    return json.dumps({"format": 2, "core_version": version, "sdk": 1, "artifacts": [artifact]}).encode()
+
+
+def release(monkeypatch, wheel: bytes, profile_data: bytes | None = None) -> list[str]:
+    served = profile_data if profile_data is not None else published_profile(wheel)
+    return serve(
+        monkeypatch,
+        lambda request, timeout: Response(served if request.full_url.endswith(".json") else wheel, ASSET),
+    )
+
+
+def test_the_published_release_of_exactly_that_version_gives_the_core_wheel_by_the_digest_its_profile_names(
+    monkeypatch,
+):
+    wheel = core_wheel()
+    seen = release(monkeypatch, wheel)
+    assert _trusted_profile.published_core("1.2.3") == (hashlib.sha256(wheel).hexdigest(), wheel)
+    root = f"{_trusted_profile.ROOT}/app-v1.2.3"
+    assert seen == [f"{root}/standard.json", f"{root}/heinzel-1.2.3-py3-none-any.whl"]
 
 
 @pytest.mark.parametrize("version", ["1.2.3rc1", "1.2.3.dev1", "1.2.3+local", "01.2.3", "main", "1.2.3/../x"])
-def test_no_profile_is_asked_for_a_version_that_is_no_canonical_stable_release(monkeypatch, version):
+def test_no_release_is_asked_for_a_version_that_is_no_canonical_stable_release(monkeypatch, version):
     seen = serve(monkeypatch, lambda request, timeout: pytest.fail("asked"))
-    assert _trusted_profile.published_core_digest(version) is None
+    assert _trusted_profile.published_core(version) is None
     assert seen == []
 
 
-def test_a_profile_of_another_core_version_or_from_another_host_names_nothing(monkeypatch):
-    serve(monkeypatch, lambda request, timeout: Response(profile("1.2.4"), ASSET))
-    assert _trusted_profile.published_core_digest("1.2.3") is None
-    serve(monkeypatch, lambda request, timeout: Response(profile(), "https://example.invalid/standard.json"))
-    assert _trusted_profile.published_core_digest("1.2.3") is None
-    serve(monkeypatch, lambda request, timeout: Response(profile(), ASSET.replace("https", "http")))
-    assert _trusted_profile.published_core_digest("1.2.3") is None
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"sha256": "0" * 64},
+        {"url": "https://example.invalid/heinzel-1.2.3-py3-none-any.whl"},
+        {"filename": "heinzel-1.2.3-cp315-none-any.whl"},
+        {"version": "1.2.4"},
+    ],
+)
+def test_a_wheel_that_is_not_the_releases_own_asset_of_the_named_digest_is_not_trusted(monkeypatch, changes):
+    wheel = core_wheel()
+    release(monkeypatch, wheel, published_profile(wheel, **changes))
+    assert _trusted_profile.published_core("1.2.3") is None
+
+
+def test_a_profile_of_another_core_version_from_another_host_or_too_large_names_nothing(monkeypatch):
+    wheel = core_wheel()
+    release(monkeypatch, wheel, published_profile(wheel, "1.2.4"))
+    assert _trusted_profile.published_core("1.2.3") is None
+    for url in ("https://example.invalid/standard.json", ASSET.replace("https", "http")):
+        serve(monkeypatch, lambda request, timeout, url=url: Response(published_profile(wheel), url))
+        assert _trusted_profile.published_core("1.2.3") is None
     serve(monkeypatch, lambda request, timeout: Response(b" " * (_trusted_profile.MAX_PROFILE + 1), ASSET))
-    assert _trusted_profile.published_core_digest("1.2.3") is None
+    assert _trusted_profile.published_core("1.2.3") is None
 
 
 def error(code: int) -> HTTPError:
@@ -130,11 +184,88 @@ def test_a_release_without_a_profile_names_nothing_and_an_unreachable_server_def
         raise URLError(OSError())
 
     serve(monkeypatch, missing)
-    assert _trusted_profile.published_core_digest("1.2.3") is None
+    assert _trusted_profile.published_core("1.2.3") is None
     for answer in (broken, away):
         serve(monkeypatch, answer)
         with pytest.raises(AdoptionDeferredError, match="release server"):
-            _trusted_profile.published_core_digest("1.2.3")
+            _trusted_profile.published_core("1.2.3")
+
+
+def test_both_downloads_together_end_at_one_deadline_however_slowly_the_server_answers(monkeypatch):
+    wheel = core_wheel()
+    clock = [0.0]
+    timeouts: list[float] = []
+    reads: list[float] = []
+
+    class Slow(Response):
+        def read(self, size: int | None = -1) -> bytes:
+            clock[0] += 40.0  # each read returns within the socket timeout, and still the body never ends in time
+            reads.append(clock[0])
+            return super().read(1)
+
+    def answer(request, timeout):
+        timeouts.append(timeout)
+        return Slow(published_profile(wheel), ASSET)
+
+    monkeypatch.setattr(_trusted_profile.time, "monotonic", lambda: clock[0])
+    serve(monkeypatch, answer)
+    with pytest.raises(AdoptionDeferredError, match="did not answer in time"):
+        _trusted_profile.published_core("1.2.3", seconds=100.0)
+    assert timeouts == [_trusted_profile.SOCKET_TIMEOUT]
+    assert reads == [40.0, 80.0, 120.0]  # it stops reading at the deadline, long before the body ends
+    clock[0] = 0.0
+    monkeypatch.setattr(_trusted_profile.time, "monotonic", lambda: clock.__setitem__(0, clock[0] + 60.0) or clock[0])
+    seen = release(monkeypatch, wheel)
+    with pytest.raises(AdoptionDeferredError, match="did not answer in time"):
+        _trusted_profile.published_core("1.2.3", seconds=100.0)
+    assert len(seen) <= 1  # the wheel is not even asked once the deadline has passed
+
+
+def test_a_core_wheel_gives_the_files_it_installs_and_the_scripts_an_installer_writes():
+    wheel = core_wheel()
+    found = _trusted_profile.core_release(wheel, "1.2.3", "ab" * 32, "release")
+    assert found is not None
+    assert found.rows == {
+        "heinzel/__init__.py": (f"sha256={'A' * 43}", 10),
+        "heinzel-1.2.3.dist-info/METADATA": (f"sha256={'B' * 43}", 20),
+    }
+    assert (found.version, found.wheel_sha256, found.origin) == ("1.2.3", "ab" * 32, "release")
+    assert found.scripts == {"hz", "Hz-Install"}
+    assert _trusted_profile.core_release(core_wheel(points="[other]\nx = y\n"), "1.2.3", DIGEST, "x").scripts == set()
+
+
+@pytest.mark.parametrize(
+    "wheel",
+    [
+        b"no archive",
+        core_wheel("1.2.4"),
+        core_wheel(record="heinzel/__init__.py,,10\n"),
+        core_wheel(record="heinzel/__init__.py,md5=abc,10\n"),
+        core_wheel(record=f"../outside.py,sha256={'A' * 43},10\n"),
+        core_wheel(record=f"a.py,sha256={'A' * 43},1\na.py,sha256={'A' * 43},1\n"),
+        core_wheel(record=f"a.py,sha256={'A' * 43}\n"),
+        core_wheel(record="heinzel-1.2.3.dist-info/RECORD,,\n"),
+        core_wheel(points="no section\n"),
+    ],
+)
+def test_bytes_that_are_no_wheel_of_that_release_give_nothing(wheel):
+    assert _trusted_profile.core_release(wheel, "1.2.3", DIGEST, "release") is None
+
+
+def test_the_verified_app_wheel_is_read_only_when_its_bytes_hash_to_the_folder_it_lies_in(tmp_path):
+    wheel = core_wheel()
+    digest = hashlib.sha256(wheel).hexdigest()
+    assert _trusted_profile.local_wheel(tmp_path, digest, "1.2.3") is None
+    for folder in (digest, "0" * 64):
+        (tmp_path / folder).mkdir()
+        (tmp_path / folder / "heinzel-1.2.3-py3-none-any.whl").write_bytes(wheel)
+    assert _trusted_profile.local_wheel(tmp_path, digest, "1.2.3") == wheel
+    assert _trusted_profile.local_wheel(tmp_path, "0" * 64, "1.2.3") is None
+    assert _trusted_profile.local_wheel(tmp_path, digest, "1.2.4") is None
+    link = tmp_path / "1"
+    link.mkdir()
+    (link / "heinzel-1.2.3-py3-none-any.whl").symlink_to(tmp_path / digest / "heinzel-1.2.3-py3-none-any.whl")
+    assert _trusted_profile.local_wheel(tmp_path, "1", "1.2.3") is None
 
 
 def test_a_redirect_is_followed_only_to_a_release_asset_host_and_carries_no_header():
@@ -152,21 +283,37 @@ def test_a_redirect_is_followed_only_to_a_release_asset_host_and_carries_no_head
         assert handler.redirect_request(request, io.BytesIO(), 302, "Found", Message(), elsewhere) is None
 
 
-def test_the_installed_profile_answers_for_its_own_core_and_the_published_one_for_any_other(tmp_path):
-    (tmp_path / "standard-app.json").write_bytes(profile())
+def test_the_wheel_at_hand_answers_for_the_installed_profiles_core_and_the_published_one_for_any_other(tmp_path):
+    wheel = core_wheel()
+    digest = hashlib.sha256(wheel).hexdigest()
+    (tmp_path / "standard-app.json").write_bytes(published_profile(wheel))
+    (tmp_path / "app-artifacts" / digest).mkdir(parents=True)
+    (tmp_path / "app-artifacts" / digest / "heinzel-1.2.3-py3-none-any.whl").write_bytes(wheel)
     asked: list[str] = []
+    newer = core_wheel("1.2.4")
 
-    def published(version: str) -> str | None:
+    def published(version: str) -> tuple[str, bytes] | None:
         asked.append(version)
-        return "ef" * 32
+        return (hashlib.sha256(newer).hexdigest(), newer) if version == "1.2.4" else None
 
-    trusted = _startup_adoption.trust(tmp_path, published)
-    assert trusted.core_digests("1.2.3") == {DIGEST}
-    assert asked == []
-    assert trusted.core_digests("1.2.4") == {"ef" * 32}
-    assert asked == ["1.2.4"]
+    trusted = _startup_adoption.trust(tmp_path, "1.2.3", published)
+    assert trusted.core is not None
+    assert (trusted.core.wheel_sha256, trusted.core.origin, asked) == (digest, "app-artifacts", [])
     assert trusted.artifacts == tmp_path / "app-artifacts"
-    assert _startup_adoption.trust(tmp_path, lambda version: None).core_digests("1.2.4") == set()
+    other = _startup_adoption.trust(tmp_path, "1.2.4", published)
+    assert other.core is not None
+    assert (other.core.version, other.core.origin, asked) == ("1.2.4", "release", ["1.2.4"])
+    assert _startup_adoption.trust(tmp_path, "1.2.5", published).core is None
+
+
+def test_a_published_wheel_must_carry_the_digest_the_installed_profile_names_for_that_version(tmp_path):
+    wheel, rebuilt = core_wheel(), core_wheel(points="[console_scripts]\nother = heinzel:main\n")
+    (tmp_path / "standard-app.json").write_bytes(published_profile(wheel))  # no wheel at hand
+    same = _startup_adoption.trust(tmp_path, "1.2.3", lambda version: (hashlib.sha256(wheel).hexdigest(), wheel))
+    assert same.core is not None
+    assert same.core.origin == "release"
+    other = _startup_adoption.trust(tmp_path, "1.2.3", lambda version: (hashlib.sha256(rebuilt).hexdigest(), rebuilt))
+    assert other.core is None
 
 
 def test_the_plugin_history_names_the_requirement_of_each_plugin_added_and_not_removed(tmp_path):
@@ -182,7 +329,7 @@ def test_the_plugin_history_names_the_requirement_of_each_plugin_added_and_not_r
     ]
     history = tmp_path / "plugins.jsonl"
     history.write_text("not json\n[]\n" + "".join(json.dumps(row) + "\n" for row in rows))
-    assert _startup_adoption.trust(tmp_path, lambda version: None).history == {
+    assert _startup_adoption.trust(tmp_path, "1.2.3", lambda version: None).history == {
         "heinzel-a": "heinzel-a @ git+https://example.invalid/a@2"
     }
 

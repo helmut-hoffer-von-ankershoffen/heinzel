@@ -45,28 +45,39 @@ respect the person's current installation without inventing publisher trust or e
 - A tool that differs from its record would hold every automatic update until a person reinstalls it, although a
   crash, a kill or a uv run by hand usually leaves a consistent tool. So the record of such a tool may be recorded
   again from a proof read from the tool itself, without starting it (amended 2026-12-15). All of it must hold:
-  1. No lifecycle gate, rollback copy or unfinished marker exists, and the continuity writer lock is free.
-  2. The installed core version is a release whose wheel digest a verified profile names: the installed
-     standard-app profile, or the published profile of exactly that release. The core has no source of its own, or
-     the verified app wheel of that digest.
-  3. Every other distribution comes from the index, from a git source over HTTPS at exactly the full commit the
-     receipt or the plugin history records, or from a verified app wheel the installed profile names by digest.
-     An editable, folder or path install, a local git mirror and an unrecorded commit are refused.
+  1. No lifecycle gate, rollback copy or unfinished marker exists, and the continuity writer lock is free. The gates
+     are looked at before the walk, after it under that lock, and again right before the record.
+  2. The installed core is a release whose wheel is at hand with the sha256 a verified profile names: the verified
+     app wheel of the installed standard-app profile, or the wheel the published release of exactly that version
+     carries, fetched before any lock within one deadline. The installed core's `RECORD` lists exactly that wheel's
+     files with the wheel's hashes and sizes, and beside them only what an installer writes itself (its notes in the
+     metadata folder, one script per entry point). With item 4 the installed core is that wheel's bytes. A core
+     whose release wheel cannot be had is not adopted: a version number alone names no bytes.
+  3. The receipt carries the resolver policy hz writes: no options (another index, a folder of wheels), no
+     overrides, and requirements only by name, version and git source. Every other distribution comes from the
+     index, from a git source over HTTPS at exactly the full commit the receipt or the plugin history records, or
+     from a verified app wheel the installed profile names by digest. An editable, folder or path install, a local
+     git mirror and an unrecorded commit are refused.
   4. Every file under the tool hashes to the sha256 and size exactly one `RECORD` lists for it, and no listed file is
      missing. Unlisted may be only bytecode, the continuity files, the uv receipt, `pyvenv.cfg` (which must keep
      the interpreter's own packages out) and the fixed set of files `uv venv` writes. Links may be only the
      interpreter links in `bin` and `lib64`. Path files pass the startup-path policy above, every installed
      distribution is required by the receipt's requirements, and the interpreter passes the external-Python check.
-  5. Two full reads of the fingerprint, before and after that walk and under the lock, equal the one named.
+  5. Before and after that walk, under the lock, the fingerprint equals the one named and the content fingerprint,
+     always read from the bytes, is unchanged.
   Then the record is written through the same `expected` path as any other, after a receipt beside the daemon's
-  state (`adopted-startup-state-<fingerprint>.json`: what was proven, the previous record, the time, and whether the
-  record landed). Anything else keeps the old record and names `hz system doctor fix`. One state of the tool is
-  walked once: a refused fingerprint leaves a note and is not walked again; a proof that could not be attempted
-  (a busy lock, no release server) is tried again. It runs in the automatic updater before recovery is staged and as
-  the automatic step of `hz system doctor fix` before the guided reinstall, never when the web service starts or
-  verifies a tool. The proof is as weak as the record: a `RECORD` vouches for the bytes beside it, not for their
-  publisher, and the core's wheel digest is named, not compared with the installed bytes. It keeps accidents from
-  being adopted, not an actor with the user's files.
+  state (`adopted-startup-state-<fingerprint>.json`: what was proven, which wheel the core was compared with, the
+  previous record, the time, and whether the record landed). Anything else keeps the old record and names
+  `hz system doctor fix`. Only a definite refusal is remembered for good: that state of the tool is not walked again.
+  A release without a published profile is asked again after a day; a walk that could not finish (an unreadable
+  file, a full disk, a kill) is tried again after an hour and, from the fifth time, after a day; a busy lock, a gate
+  or an unreachable release server leaves no note. It runs in the automatic updater before recovery is staged, in
+  `hz system doctor fix` before the guided reinstall, and in `hz system doctor heal`, which the web service's watcher
+  and the desktop app start on a timer when a background service is unhealthy; the doctor takes the host
+  maintenance and web lifecycle locks for it. No web request, MCP call or start of the web service runs it. For
+  every distribution but the core the proof is as weak as the record: a `RECORD` vouches for the bytes beside it,
+  not for their publisher, and no index identity is known. It keeps accidents from being adopted, not an actor with
+  the user's files.
 - A trusted installer may remove its exact verified transient wheel overrides from the owned uv receipt after its
   independent checks. The helper compares a projection of the entire prefix with only those receipt bytes changed;
   it preserves the remaining parsed receipt fields and does not create or refresh a continuity record. An uncertain
@@ -169,13 +180,13 @@ standard library or shared libraries. Tool files and directories must be owned b
 other users; the selected external executable and its parent directories may also be root-owned, with root-owned sticky
 directories permitted. Successful recording rechecks the original authority and current evidence after the atomic
 write. Adoption from proof has real-uv tests: a recorded tool changed by uv alone is adopted with its receipt and then
-updates by itself, and each refusal (a gate, an unnamed core release, a changed, missing or unlisted file, an
-unrecorded source, a path file outside the policy, a change during the walk, the budget, an unreadable file, a second
-look at a refused state) keeps the old record. A durable pending marker makes checks fail closed after an interrupted
-or uncertain write until explicit repair or a newly verified reinstall; it is never automatically adopted. Its
-successful removal is the commit point, not a permission grant. A client that loses the acknowledgement cannot infer
-whether the commit occurred. Cooperating writers are serialized. A concurrent change can still occur after any check,
-and same-user control is outside this guarantee. Ordinary receipt queries accept canonical filesystem aliases, while
-continuity requires a physical prefix. Mutation hooks, uncertain changes, independent updates and daemon off-state
-preservation still need their own tests before integration. Installed-artifact UI and daemon tests remain release
-gates.
+updates by itself, and each refusal keeps the old record: a gate before, during or after the walk, a core no release
+wheel vouches for or that differs from it, receipt options, a changed, missing or unlisted file, an unrecorded source,
+a path file outside the policy, a change during the walk, the budget, an unreadable file, a kill, and a second look at
+a refused state. A durable pending marker makes checks fail closed after an interrupted or uncertain write until
+explicit repair or a newly verified reinstall; it is never automatically adopted. Its successful removal is the commit
+point, not a permission grant. A client that loses the acknowledgement cannot infer whether the commit occurred.
+Cooperating writers are serialized. A concurrent change can still occur after any check, and same-user control is
+outside this guarantee. Ordinary receipt queries accept canonical filesystem aliases, while continuity requires a
+physical prefix. Mutation hooks, uncertain changes, independent updates and daemon off-state preservation still need
+their own tests before integration. Installed-artifact UI and daemon tests remain release gates.

@@ -27,7 +27,7 @@ from pathlib import Path
 from heinzel import HeinzelError, Kernel, __version__
 from heinzel.kernel import Installation
 from heinzel.kernel._lifecycle_repair import LifecycleRepair, PersonAction, RepairFinding
-from heinzel.modules.system._startup_adoption import Adoption, adopt
+from heinzel.modules.system._startup_adoption import Adoption, adopt_locked
 from heinzel.modules.system.daemon._service import DaemonService
 from heinzel.modules.system.lifecycle._service import WebService
 
@@ -222,7 +222,7 @@ def lifecycle_repair(kernel: Kernel) -> LifecycleRepair:
     continuity = Continuity(
         installation,
         web_port=web_port,
-        adoption=lambda: adopt(installation, kernel.settings.state_dir, kernel.settings.data_dir),
+        adoption=lambda: adopt_locked(installation, kernel.settings.state_dir, kernel.settings.data_dir),
     )
     return LifecycleRepair(
         checks=((GATES, gates), (CONTINUITY, continuity.finding), (DAEMON, load), (WEB, web)),

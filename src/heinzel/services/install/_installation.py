@@ -14,7 +14,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from collections.abc import Collection, Generator, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import field as _field
@@ -546,11 +546,13 @@ class Installation(_tool_commands.ToolCommands):
         """
         _installation_continuity.record(self.prefix, self._continuity_authority, expected=expected)
 
-    def prove_startup_state(self, trust: _startup_adoption.StartupTrust, *, expected: str) -> dict[str, object]:
+    def prove_startup_state(
+        self, trust: _startup_adoption.StartupTrust, *, expected: str, gate: Callable[[], str | None]
+    ) -> dict[str, object]:
         """Prove the tool of fingerprint `expected` from its own metadata, without starting or writing anything.
 
         The proof of ADR 0108's adoption: only a caller that then records exactly `expected`, with a receipt, may
-        use it. See `_startup_adoption.proven` for what it refuses.
+        use it. `gate` names a lifecycle gate that exists. See `_startup_adoption.proven` for what it refuses.
 
         Raises:
             HeinzelError: If the proof does not hold, can't be attempted now, or the tool can't be inspected.
@@ -558,7 +560,12 @@ class Installation(_tool_commands.ToolCommands):
             ValueError: If metadata can't be read safely.
         """
         return _startup_adoption.proven(
-            self.prefix, self._continuity_authority, self.requirements, trust, expected=expected
+            self.prefix,
+            self._continuity_authority,
+            lambda: _read_tool_receipt(self.prefix),
+            trust,
+            expected=expected,
+            gate=gate,
         )
 
     def startup_state_matches(self) -> bool:

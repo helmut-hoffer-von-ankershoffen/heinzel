@@ -1,14 +1,16 @@
 """Prove an installed uv tool from its own metadata, so its startup record may be recorded again (ADR 0108).
 
 A tool that differs from its continuity record blocks every automatic update. This proof decides, without starting
-anything installed, whether the tool is one a uv install of known sources leaves: the core is a release a verified
-profile names, every distribution's files hash to what its `RECORD` lists, every file under the tool is listed by
-exactly one `RECORD`, every source is an index, a recorded git commit or a verified app wheel, and the receipt's
-requirements account for everything installed. All of it holds, or nothing is recorded: the caller keeps the old
-record and a person repairs it.
+anything installed, whether the tool is one a uv install of known sources leaves: the receipt carries the resolver
+policy hz writes, the core's `RECORD` lists exactly the files of its release wheel (whose sha256 a verified profile
+names), every distribution's files hash to what its `RECORD` lists, every file under the tool is listed by exactly
+one `RECORD`, every source is an index, a recorded git commit or a verified app wheel, and the receipt's requirements
+account for everything installed. All of it holds, or nothing is recorded: the caller keeps the old record and a
+person repairs it.
 
-It is no publisher attestation: a `RECORD` vouches for the bytes beside it, not for who made them. It keeps crashes
-and installs by hand from being adopted, not an actor with this user's files (who can write the record itself).
+The core is so held to the bytes of a trusted wheel. For every other distribution it is no publisher attestation: a
+`RECORD` vouches for the bytes beside it, not for who made them. It keeps crashes and installs by hand from being
+adopted, not an actor with this user's files (who can write the record itself).
 """
 
 import csv
@@ -19,7 +21,7 @@ import os
 import re
 import stat
 from base64 import urlsafe_b64encode
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from email.parser import HeaderParser
 from pathlib import Path, PurePosixPath
@@ -42,6 +44,8 @@ from heinzel.services.install._installation_continuity import (
     tool_python,
 )
 from heinzel.services.install._installed_metadata import archive_hash_matches, git_source_matches, startup_locations
+from heinzel.services.install._receipt_pins import requirement_from_receipt
+from heinzel.services.install._receipt_policy import validate_receipt_policy
 from heinzel.spec._errors import HeinzelError
 
 CORE = "heinzel"
@@ -73,19 +77,33 @@ _COMMIT = re.compile(r"[a-f0-9]{40}")
 
 
 class AdoptionRefusedError(HeinzelError):
-    """The tool is not proven: the old record stays, and this exact state is not looked at again."""
+    """The tool is definitely not proven: the old record stays, and this exact state is not looked at again."""
 
 
 class AdoptionDeferredError(HeinzelError):
-    """The proof could not be attempted now (a writer holds the tool, or the release server is away): try later."""
+    """Nothing was learned about this state (a writer holds the tool, a gate, a change, no release server)."""
+
+
+@dataclass(frozen=True, slots=True)
+class CoreRelease:
+    """The wheel of one core release, read from bytes whose sha256 a verified profile names."""
+
+    version: str
+    wheel_sha256: str
+    rows: Mapping[str, tuple[str, int]]
+    """Every file the wheel's own `RECORD` lists, by its path beside the packages: its sha256 and size."""
+    scripts: frozenset[str]
+    """The entry points an installer writes a script for in `bin`."""
+    origin: str
+    """Where the wheel's bytes came from: `app-artifacts` or `release`."""
 
 
 @dataclass(frozen=True, slots=True)
 class StartupTrust:
-    """What hz already trusts, against which a tool is proven; all of it is read before the walk."""
+    """What hz already trusts, against which a tool is proven; all of it is read before the lock is taken."""
 
-    core_digests: Callable[[str], Collection[str]]
-    """The wheel sha256 of a core release, from a verified profile; empty for a version no profile names."""
+    core: CoreRelease | None
+    """The trusted wheel of the installed core's release; None when no verified profile names that version."""
     artifacts: Path | None = None
     """The folder of verified standard-app wheels, `<digest>/<wheel>` beneath it."""
     profile: Mapping[str, tuple[str, str]] = field(default_factory=dict[str, tuple[str, str]])
@@ -130,6 +148,10 @@ def _refuse(reason: str, cause: BaseException | None = None) -> NoReturn:
     raise AdoptionRefusedError(reason) from cause
 
 
+def _defer(reason: str, cause: BaseException | None = None) -> NoReturn:
+    raise AdoptionDeferredError(reason) from cause
+
+
 def _small(path: Path, budget: list[int]) -> bytes | None:
     """A bounded regular file, read without following a link; None when it is missing.
 
@@ -166,7 +188,10 @@ def _distribution(folder: Path, budget: list[int]) -> _Distribution:
     except (InvalidVersion, InvalidRequirement) as exc:
         _refuse(f"{folder.name} has metadata hz can't read", exc)
     direct_raw = _small(folder / "direct_url.json", budget)
-    direct: object = None if direct_raw is None else json.loads(direct_raw)
+    try:
+        direct: object = None if direct_raw is None else json.loads(direct_raw)
+    except RecursionError as exc:
+        _refuse(f"{folder.name} has a source record hz can't read", exc)
     if direct is not None and not isinstance(direct, dict):
         _refuse(f"{folder.name} has a source record hz can't read")
     return _Distribution(
@@ -174,10 +199,25 @@ def _distribution(folder: Path, budget: list[int]) -> _Distribution:
     )
 
 
+def record_rows(raw: bytes, owner: str) -> list[tuple[str, str, str]]:
+    """The rows of a `RECORD`: path, hash and size, as written.
+
+    Raises:
+        AdoptionRefusedError: If a line is no such row.
+    """
+    try:
+        rows = [tuple(row) for row in csv.reader(raw.decode("utf-8").splitlines())]
+    except csv.Error as exc:
+        _refuse(f"the RECORD of {owner} has a line hz can't read", exc)
+    if any(len(row) != 3 or not row[0] or PurePosixPath(row[0]).is_absolute() for row in rows):  # noqa: PLR2004
+        _refuse(f"the RECORD of {owner} has a line hz can't read")
+    return cast("list[tuple[str, str, str]]", rows)
+
+
 def _listed(
     site: Path, prefix: Path, folder: str, budget: list[int], listed: dict[str, tuple[str, int] | None]
-) -> None:
-    """Add what one distribution's `RECORD` lists: each path beneath the tool with its sha256 and size.
+) -> dict[str, tuple[str, int] | None]:
+    """Add what one distribution's `RECORD` lists, and return it: each path beneath the tool, its sha256 and size.
 
     Only the `RECORD` itself and bytecode may be listed without a hash; a path listed twice is refused.
 
@@ -188,23 +228,23 @@ def _listed(
     if raw is None:
         _refuse(f"{folder} has no RECORD")
     own = (site / folder / "RECORD").relative_to(prefix).as_posix()
-    for row in csv.reader(raw.decode("utf-8").splitlines()):
-        if len(row) != 3 or not row[0] or PurePosixPath(row[0]).is_absolute():  # noqa: PLR2004 - path, hash, size
-            _refuse(f"the RECORD of {folder} has a line hz can't read")
-        target = Path(os.path.normpath(site / row[0]))
+    mine: dict[str, tuple[str, int] | None] = {}
+    for path, digest, size in record_rows(raw, folder):
+        target = Path(os.path.normpath(site / path))
         if not target.is_relative_to(prefix) or target == prefix:
             _refuse(f"the RECORD of {folder} lists a file outside the tool")
         key = target.relative_to(prefix).as_posix()
         if key in listed:
             _refuse(f"{key} is listed by more than one RECORD")
-        if not row[1]:
+        if not digest:
             if key != own and not key.endswith((".pyc", ".pyo")):
                 _refuse(f"the RECORD of {folder} lists {key} without a hash")
-            listed[key] = None
-        elif not _HASH.fullmatch(row[1]) or not row[2].isdecimal():
+            listed[key] = mine[key] = None
+        elif not _HASH.fullmatch(digest) or not size.isdecimal():
             _refuse(f"the RECORD of {folder} lists {key} without a sha256 and size")
         else:
-            listed[key] = (row[1], int(row[2]))
+            listed[key] = mine[key] = (digest, int(size))
+    return mine
 
 
 class _Walk(Observation):
@@ -340,23 +380,46 @@ def _source(distribution: _Distribution, requirement: Requirement | None, trust:
     return "app-wheel"
 
 
-def _core(distribution: _Distribution, trust: StartupTrust) -> str:
-    """The trusted wheel digest of the installed core release.
+def _core(distribution: _Distribution, trust: StartupTrust) -> CoreRelease:
+    """The trusted release wheel of the installed core.
 
     Raises:
         AdoptionRefusedError: If no verified profile names this version, or it was installed from something else.
     """
-    digests = {item for item in trust.core_digests(distribution.version) if _DIGEST.fullmatch(item)}
-    if not digests:
-        _refuse(f"heinzel {distribution.version} is no release a verified profile names")
-    if distribution.direct is None:
-        if len(digests) != 1:
-            _refuse(f"heinzel {distribution.version} has more than one trusted wheel")
-        return next(iter(digests))
-    digest = _artifact_digest(distribution, trust.artifacts)
-    if digest is None or digest not in digests:
+    release = trust.core
+    if release is None or release.version != distribution.version or not _DIGEST.fullmatch(release.wheel_sha256):
+        _refuse(f"heinzel {distribution.version} is no release whose wheel a verified profile names")
+    if distribution.direct is not None and _artifact_digest(distribution, trust.artifacts) != release.wheel_sha256:
         _refuse(f"heinzel {distribution.version} is not installed from its release wheel")
-    return digest
+    return release
+
+
+_INSTALLER_FILES = frozenset({"RECORD", "INSTALLER", "REQUESTED", "direct_url.json", "uv_cache.json"})
+"""What an installer writes into a distribution's metadata folder beside the wheel's own files."""
+
+
+def _require_release_bytes(
+    release: CoreRelease, installed: Mapping[str, tuple[str, int] | None], site: Path, prefix: Path, folder: str
+) -> None:
+    """The installed core's `RECORD` must list exactly the release wheel's files, with the wheel's hashes and sizes.
+
+    The walk then holds every installed file to that `RECORD`, so the installed core is the wheel's bytes. Beside
+    them only what an installer writes itself may be listed: its notes in the metadata folder, and one script in
+    `bin` per entry point of the wheel.
+
+    Raises:
+        AdoptionRefusedError: If a file of the wheel is missing or differs, or the core lists a file of its own.
+    """
+    base = site.relative_to(prefix)
+    wheel = {(base / path).as_posix(): row for path, row in release.rows.items()}
+    for key, row in wheel.items():
+        if installed.get(key) != row:
+            _refuse(f"{key} is not the file the release wheel of heinzel {release.version} has")
+    own = {(base / folder / name).as_posix() for name in _INSTALLER_FILES}
+    own |= {f"bin/{name}" for name in release.scripts}
+    extra = sorted(set(installed) - set(wheel) - own)
+    if extra:
+        _refuse(f"{extra[0]} is listed by the installed heinzel but is not in its release wheel")
 
 
 def _reached(distributions: Mapping[str, _Distribution], roots: list[Requirement]) -> set[str]:
@@ -400,46 +463,35 @@ def _distributions(site: Path, budget: list[int]) -> dict[str, _Distribution]:
     return found
 
 
-def prove(prefix: Path, requirements: list[str], trust: StartupTrust) -> dict[str, object]:
-    """Prove the tool in `prefix` and say what was proven; nothing installed is started and nothing is written.
+_ENTRY_KEYS = frozenset({"name", "extras", "specifier", "git"})
+"""What a requirement in the receipt may say: an index requirement, or a git source the source rules then check."""
+
+
+def _requirements(receipt: Mapping[str, object]) -> list[Requirement]:
+    """The receipt's requirements, when its resolver policy is the one hz writes.
 
     Raises:
-        AdoptionRefusedError: If any part of the proof does not hold.
-        AdoptionDeferredError: If the trusted release can't be asked now.
-        HeinzelError: If the tool can't be inspected safely, or changed while it was read.
-        OSError: If a file can't be read.
-        ValueError: If metadata or a startup path can't be read safely.
+        AdoptionRefusedError: If the receipt has resolver options (another index, a folder of wheels), overrides, or
+            a requirement from a path, URL, folder or index of its own.
     """
-    sites = list(prefix.glob("lib/python*/site-packages"))
-    if len(sites) != 1 or not requirements:
-        _refuse("the tool has no single site-packages folder and receipt")
-    site, budget = sites[0], [0, 0]
     try:
-        startup_locations(prefix)  # the `.pth` and customizer policy of every other inspection
-    except (OSError, ValueError) as exc:
-        _refuse("the tool has Python startup paths (.pth or a customizer) outside the policy", exc)
-    _require_environment(prefix, budget)
-    python, python_digest, _ = tool_python(prefix)
-    distributions = _distributions(site, budget)
-    roots = [Requirement(item) for item in requirements]
-    by_name = {str(canonicalize_name(item.name)): item for item in roots}
-    core = distributions.get(CORE)
-    if core is None or CORE not in by_name or len(by_name) != len(roots):
-        _refuse("the receipt and the installed core do not name one heinzel")
-    if by_name[CORE].url is not None:
-        _refuse("the receipt names a source of its own for heinzel")
-    wheel = _core(core, trust)
-    proven = [{"name": CORE, "version": core.version, "source": "release", "wheel_sha256": wheel}]
-    for name, distribution in sorted(distributions.items()):
-        if name != CORE:
-            source = _source(distribution, by_name.get(name), trust)
-            proven.append({"name": name, "version": distribution.version, "source": source})
-    stray = sorted(set(distributions) - _reached(distributions, roots))
-    if stray:
-        _refuse(f"{', '.join(stray)} is installed, but nothing in the receipt requires it")
-    listed: dict[str, tuple[str, int] | None] = {}
-    for distribution in distributions.values():
-        _listed(site, prefix, distribution.folder, budget, listed)
+        tool = validate_receipt_policy(dict(receipt))
+        raw: object = tool["requirements"]
+        items = cast("list[object]", raw) if isinstance(raw, list) else [None]
+        entries = [cast("dict[str, object]", item) for item in items if isinstance(item, dict) and "name" in item]
+        if len(entries) == len(items) and not any(set(entry) - _ENTRY_KEYS for entry in entries):
+            return [Requirement(requirement_from_receipt(entry)) for entry in entries]
+    except (KeyError, TypeError, ValueError) as exc:
+        _refuse(f"the receipt's resolver policy is not the one hz writes ({exc})", exc)
+    _refuse("the receipt names a requirement from a path, URL, folder or index of its own")
+
+
+def _walked(prefix: Path, listed: Mapping[str, tuple[str, int] | None], budget: list[int]) -> int:
+    """Hold every file under the tool to what its `RECORD` lists; the number of files compared.
+
+    Raises:
+        AdoptionRefusedError: If a file is unlisted, differs or is missing.
+    """
     walk = _Walk(prefix, listed, budget)
     root = os.open(prefix, DIRECTORY)
     try:
@@ -449,33 +501,89 @@ def prove(prefix: Path, requirements: list[str], trust: StartupTrust) -> dict[st
     missing = sorted(key for key in listed if key not in walk.seen and not key.endswith((".pyc", ".pyo")))
     if missing:
         _refuse(f"{missing[0]} is listed by its package but missing")
+    return len(walk.seen)
+
+
+def prove(prefix: Path, receipt: Mapping[str, object], trust: StartupTrust) -> dict[str, object]:
+    """Prove the tool in `prefix` and say what was proven; nothing installed is started and nothing is written.
+
+    Raises:
+        AdoptionRefusedError: If any part of the proof does not hold.
+        HeinzelError: If the tool can't be inspected safely, or changed while it was read.
+        OSError: If a file can't be read.
+        ValueError: If metadata or a startup path can't be read safely.
+    """
+    sites = list(prefix.glob("lib/python*/site-packages"))
+    if len(sites) != 1:
+        _refuse("the tool has no single site-packages folder")
+    site, budget = sites[0], [0, 0]
+    roots = _requirements(receipt)
+    try:
+        startup_locations(prefix)  # the `.pth` and customizer policy of every other inspection
+    except (FileNotFoundError, ValueError) as exc:
+        _refuse("the tool has Python startup paths (.pth or a customizer) outside the policy", exc)
+    _require_environment(prefix, budget)
+    python, python_digest, _ = tool_python(prefix)
+    distributions = _distributions(site, budget)
+    by_name = {str(canonicalize_name(item.name)): item for item in roots}
+    core = distributions.get(CORE)
+    if core is None or CORE not in by_name or len(by_name) != len(roots):
+        _refuse("the receipt and the installed core do not name one heinzel")
+    if by_name[CORE].url is not None:
+        _refuse("the receipt names a source of its own for heinzel")
+    release = _core(core, trust)
+    proven = [
+        {
+            "name": name,
+            "version": found.version,
+            "source": "release" if name == CORE else _source(found, by_name.get(name), trust),
+        }
+        for name, found in sorted(distributions.items())
+    ]
+    stray = sorted(set(distributions) - _reached(distributions, roots))
+    if stray:
+        _refuse(f"{', '.join(stray)} is installed, but nothing in the receipt requires it")
+    listed: dict[str, tuple[str, int] | None] = {}
+    for distribution in distributions.values():
+        mine = _listed(site, prefix, distribution.folder, budget, listed)
+        if distribution is core:
+            _require_release_bytes(release, mine, site, prefix, distribution.folder)
+    files = _walked(prefix, listed, budget)
     return {
-        "core": {"version": core.version, "wheel_sha256": wheel},
+        "core": {
+            "version": core.version,
+            "wheel_sha256": release.wheel_sha256,
+            "wheel_from": release.origin,
+            "wheel_files_compared": len(release.rows),
+        },
         "distributions": proven,
-        "files": len(walk.seen),
+        "files": files,
         "bytes": budget[1],
         "python": {"path": python, "sha256": python_digest},
     }
 
 
-def proven(
+def proven(  # noqa: PLR0913 - the tool, its authority and receipt, the trust, the gate look, the generation
     prefix: Path,
     authority: Callable[[], object],
-    requirements: Callable[[], list[str] | None],
+    receipt: Callable[[], Mapping[str, object]],
     trust: StartupTrust,
     *,
     expected: str,
+    gate: Callable[[], str | None] = lambda: None,
 ) -> dict[str, object]:
     """`prove` under the continuity writer lock, between two reads of the tool's bytes that agree, as `expected`.
 
     Before and after the walk the fingerprint equals `expected` and the content fingerprint, which is always read
-    from the bytes (two of three reads agreeing), is the same.
+    from the bytes (two of three reads agreeing), is the same. `gate` names a lifecycle gate that exists; it is
+    asked again after the walk, still under the lock.
 
     The lock is not held on return: `record(expected=...)` takes it again and refuses any other generation.
 
     Raises:
-        AdoptionRefusedError: If the proof does not hold, or the tool is not, or no longer, the `expected` one.
-        AdoptionDeferredError: If another writer holds the tool, or the trusted release can't be asked now.
+        AdoptionRefusedError: If the proof does not hold.
+        AdoptionDeferredError: If another writer holds the tool, a gate appeared, or the tool is not, or no longer,
+            the `expected` one: nothing was learned about this state.
         HeinzelError: If the tool can't be inspected safely.
         OSError: If a file can't be read.
         ValueError: If metadata can't be read safely.
@@ -485,14 +593,15 @@ def proven(
         try:
             fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
-            msg = "another installation change holds the tool"
-            raise AdoptionDeferredError(msg) from exc
+            _defer("another installation change holds the tool", exc)
         if fingerprint(prefix, authority) != expected:
-            _refuse("the tool changed before it could be checked")
+            _defer("the tool changed before it could be checked")
         before = content_fingerprint(prefix, authority)  # always read from the bytes, never reused
-        facts = prove(prefix, requirements() or [], trust)
+        facts = prove(prefix, receipt(), trust)
         if content_fingerprint(prefix, authority) != before or fingerprint(prefix, authority) != expected:
-            _refuse("the tool changed while it was checked")
+            _defer("the tool changed while it was checked")
+        if (present := gate()) is not None:
+            _defer(f"an installation change started while the tool was checked ({present})")
         return facts
     finally:
         os.close(directory)

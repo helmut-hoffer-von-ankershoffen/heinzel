@@ -6,27 +6,40 @@ leaves (`heinzel.services.install._startup_adoption`). If so it records the tool
 beside the daemon's state (`daemon/adopted-startup-state-<fingerprint>.json`: what was proven, the old record, the
 time). Otherwise the old record stays and a person repairs it with `hz system doctor fix`.
 
-It never runs while a lifecycle gate exists, and it walks one tool state once: a refused state leaves
-`daemon/startup-state-attempt-<fingerprint>.json` with the reason, and is not walked again. A proof that could not
-be attempted (another writer, no release server) leaves nothing and is tried again next time.
+It runs in three places, none of them a web request: the automatic updater before it stages recovery, `hz system
+doctor fix`, and `hz system doctor heal`, which the web service's watcher and the desktop app start on a timer when a
+background service is unhealthy. The trusted release is read, and its wheel fetched when it is not at hand, before
+any lock is taken.
+
+It never runs while a lifecycle gate exists; the gates are looked at before the walk, after it under the writer lock,
+and again right before the record. One tool state that is definitely not proven is walked once: it leaves
+`daemon/startup-state-attempt-<fingerprint>.json` with the reason and is not walked again. Nothing else is
+remembered for good: a release without a published profile is asked again after a day, a walk that could not finish
+(an unreadable file, a full disk, a kill) is tried again after an hour, after a day from the fifth time, and a busy
+lock, a gate or an unreachable release server leaves no note at all.
 """
 
 import json
 import logging
-import os
 import stat
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
 
 from heinzel import HeinzelError
-from heinzel.kernel import Installation, installation_mutation_paths
+from heinzel.kernel import Installation, MaintenanceLocks, host_maintenance_lock, installation_mutation_paths
 from heinzel.kernel._logging import log_event
 from heinzel.kernel._private_control import private_write
-from heinzel.services.install._startup_adoption import AdoptionDeferredError, StartupTrust
-from heinzel.services.install._trusted_profile import local_profile, published_core_digest
+from heinzel.services.install._startup_adoption import (
+    CORE,
+    AdoptionDeferredError,
+    AdoptionRefusedError,
+    StartupTrust,
+)
+from heinzel.services.install._trusted_profile import core_release, local_profile, local_wheel, published_core
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +49,13 @@ PROFILE = "standard-app.json"
 HISTORY = "plugins.jsonl"
 ARTIFACTS = "app-artifacts"
 _MAX_HISTORY = 16 * 1024 * 1024
+UNKNOWN_RELEASE_HOLD = timedelta(hours=24)
+"""How long a core release without a published profile is not asked again."""
+RETRY_HOLD, LONG_HOLD, QUICK_RETRIES = timedelta(hours=1), timedelta(hours=24), 5
+"""A walk that could not finish is tried again after an hour; from the fifth time on, after a day."""
+KILLED_WALKS = 2
+"""Walks of one state that ended without a word (a kill) before it is held for a day."""
+Published = Callable[[str], tuple[str, bytes] | None]
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,20 +125,27 @@ def _history(path: Path) -> dict[str, str]:
     return recorded
 
 
-def trust(data: Path, published: Callable[[str], str | None] = published_core_digest) -> StartupTrust:
-    """What this installation already trusts: its standard-app profile, the published one, the plugin history."""
+def trust(data: Path, version: str, published: Published = published_core) -> StartupTrust:
+    """What this installation already trusts for a core of `version`: its profile, the release wheel, the history.
+
+    The wheel is the verified one in `app-artifacts` when the installed profile names this version and it is there;
+    otherwise the published one of exactly this release, which must carry the digest the installed profile names
+    when that names this version too.
+
+    Raises:
+        AdoptionDeferredError: If the release server can't be asked now.
+    """
     profile = local_profile(data / PROFILE)
-
-    def core_digests(version: str) -> set[str]:
-        local = profile.get("heinzel")
-        if local is not None and local[0] == version:
-            return {local[1]}
-        digest = published(version)
-        return {digest} if digest else set()
-
-    return StartupTrust(
-        core_digests=core_digests, artifacts=data / ARTIFACTS, profile=profile, history=_history(data / HISTORY)
-    )
+    local = profile.get(CORE)
+    digest = local[1] if local is not None and local[0] == version else None
+    wheel = None if digest is None else local_wheel(data / ARTIFACTS, digest, version)
+    origin = "app-artifacts"
+    if wheel is None:
+        found = published(version)
+        if found is not None and digest in {None, found[0]}:
+            digest, wheel, origin = found[0], found[1], "release"
+    core = None if wheel is None or digest is None else core_release(wheel, version, digest, origin)
+    return StartupTrust(core=core, artifacts=data / ARTIFACTS, profile=profile, history=_history(data / HISTORY))
 
 
 def _old_record(prefix: Path) -> str | None:
@@ -137,17 +164,31 @@ def adopt(
     state: Path,
     data: Path,
     *,
-    published: Callable[[str], str | None] = published_core_digest,
+    published: Published = published_core,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> Adoption:
-    """Record the tool's startup state again if, and only if, the whole proof holds; never raises for a refusal.
+    """Record the tool's startup state again if, and only if, the whole proof holds; never raises.
 
-    The caller holds the update or repair it runs in; this is never called from a web request.
+    The caller holds the update or repair it runs in (`adopt_locked` for one that holds nothing); this is never
+    called from a web request.
     """
     try:
         return _adopt(installation, state, data, published, now)
-    except (HeinzelError, OSError, ValueError) as exc:
-        return _refused(f"the tool could not be checked ({exc})")
+    except Exception as exc:  # noqa: BLE001 - whatever it is, nothing is adopted and the update goes on to refuse
+        return _refused(f"the tool could not be checked ({type(exc).__name__}: {exc})")
+
+
+def adopt_locked(installation: Installation, state: Path, data: Path) -> Adoption:
+    """`adopt` for a caller that holds no lock (the doctor): under the host maintenance and web lifecycle locks.
+
+    A cooperating change (an update, a plugin change, an install) that runs now holds one of them: nothing is
+    attempted then, and nothing is remembered.
+    """
+    try:
+        with MaintenanceLocks((host_maintenance_lock(installation.prefix), state / "ui/lifecycle.lock")):
+            return adopt(installation, state, data)
+    except (HeinzelError, OSError) as exc:
+        return _refused(f"another installation change holds the tool ({exc})")
 
 
 def _refused(reason: str) -> Adoption:
@@ -173,55 +214,142 @@ def _blocked(installation: Installation, state: Path) -> Adoption | None:
     return None
 
 
-def _record(installation: Installation, fingerprint: str) -> str | None:
-    """Record exactly `fingerprint`; why that did not land, or None when the tool matches its record now."""
+def _note(path: Path) -> dict[str, object]:
+    """The note of an earlier look at this state; empty when there is none, or it can't be read (it is then redone)."""
+    try:
+        found: object = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return cast("dict[str, object]", found) if isinstance(found, dict) else {}
+
+
+def _time(value: object) -> datetime | None:
+    try:
+        return datetime.fromisoformat(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
+
+
+def _held(note: dict[str, object], moment: datetime) -> str | None:
+    """Why a state with this note is not walked now; None when it may be."""
+    status, until, count = note.get("status"), _time(note.get("until")), note.get("count")
+    if status == "walking":  # a walk that ended without a word: the process was stopped
+        started = _time(note.get("at"))
+        killed = isinstance(count, int) and count >= KILLED_WALKS
+        until = started + LONG_HOLD if killed and started is not None else None
+        status = "deferred" if killed else None
+    if status == "refused" and until is None:
+        return "this state of the tool was checked before and is not proven"
+    if status in {"refused", "deferred"} and until is not None and until > moment:
+        return f"this state of the tool was checked before and is looked at again after {until.isoformat()}"
+    return None
+
+
+def _record(installation: Installation, state: Path, fingerprint: str) -> tuple[str, bool] | None:
+    """Record exactly `fingerprint` unless a gate exists now; else why not, and whether that may pass by itself."""
+    gate = _present(gates(installation, state))
+    if gate is not None:
+        return f"an installation change started while the tool was checked ({gate.name})", True
     try:
         installation.record_startup_state(expected=fingerprint)
         if installation.startup_state_matches():
             return None
+    except BlockingIOError:
+        return "another installation change holds the tool", True
     except (HeinzelError, OSError) as exc:
-        return str(exc)
-    return "the record did not match after it was written"
+        return str(exc), False
+    return "the record did not match after it was written", False
+
+
+def _trusted(installation: Installation, data: Path, published: Published) -> StartupTrust | str:
+    """What is trusted for the installed core, or why it can't be asked now."""
+    try:
+        return trust(data, installation.installed_core_version(), published)
+    except AdoptionDeferredError as exc:
+        return f"the tool could not be checked now ({exc})"
+
+
+def _facts(
+    installation: Installation, fingerprint: str, earlier: dict[str, object], moment: datetime
+) -> dict[str, object]:
+    count = earlier.get("count")
+    return {
+        "fingerprint": fingerprint,
+        "previous_record": _old_record(installation.prefix),
+        "prefix": str(installation.prefix),
+        "at": moment.isoformat(),
+        "count": (count if isinstance(count, int) else 0) + 1,
+    }
+
+
+def _later(attempt: Path, facts: dict[str, object], reason: str, hold: timedelta) -> Adoption:
+    """Note that nothing was learned about this state, and when it is looked at again."""
+    until = datetime.fromisoformat(cast("str", facts["at"])) + hold
+    _write(attempt, facts | {"reason": reason, "until": until.isoformat()}, "deferred")
+    return _refused(f"{reason}; hz looks again later")
 
 
 def _adopt(
     installation: Installation,
     state: Path,
     data: Path,
-    published: Callable[[str], str | None],
+    published: Published,
     now: Callable[[], datetime],
 ) -> Adoption:
     blocked = _blocked(installation, state)
     if blocked is not None:
         return blocked
     fingerprint = installation.startup_fingerprint()
+    attempt = attempt_path(state, fingerprint)
+    earlier, moment = _note(attempt), now()
+    held = _held(earlier, moment)
+    if held is not None:
+        return _refused(held)
+    facts = _facts(installation, fingerprint, earlier, moment)
+    trusted = _trusted(installation, data, published)  # before any lock: the release may have to be fetched
+    if isinstance(trusted, str):
+        return _refused(trusted)
+    if trusted.core is None:
+        _write(attempt, facts | {"until": (moment + UNKNOWN_RELEASE_HOLD).isoformat()}, "refused")
+        return _refused("the installed heinzel is no release whose wheel a verified profile names")
+    return _walk(installation, state, trusted, facts)
+
+
+def _walk(installation: Installation, state: Path, trusted: StartupTrust, facts: dict[str, object]) -> Adoption:
+    """Prove the state `facts` names and record it; every way out leaves the note and the receipt that say which."""
+    fingerprint = cast("str", facts["fingerprint"])
     attempt, receipt = attempt_path(state, fingerprint), receipt_path(state, fingerprint)
-    if os.path.lexists(attempt):
-        return _refused("this state of the tool was checked before and is not proven")
-    facts: dict[str, object] = {
-        "fingerprint": fingerprint,
-        "previous_record": _old_record(installation.prefix),
-        "prefix": str(installation.prefix),
-        "at": now().isoformat(),
-    }
     _write(attempt, facts, "walking")
     try:
-        proven = installation.prove_startup_state(trust(data, published), expected=fingerprint)
+        proven = installation.prove_startup_state(
+            trusted,
+            expected=fingerprint,
+            gate=lambda: found.name if (found := _present(gates(installation, state))) else None,
+        )
     except AdoptionDeferredError as exc:
         attempt.unlink()
         return _refused(f"the tool could not be checked now ({exc})")
-    except (HeinzelError, OSError, ValueError) as exc:
+    except (AdoptionRefusedError, ValueError) as exc:  # definite: these bytes are not a provable tool
         _write(attempt, facts | {"reason": str(exc)}, "refused")
         return _refused(f"the tool is not proven ({exc})")
-    facts |= {"proven": proven}
+    except Exception as exc:  # noqa: BLE001 - nothing was learned about this state: looked at again later
+        hold = RETRY_HOLD if cast("int", facts["count"]) < QUICK_RETRIES else LONG_HOLD
+        return _later(attempt, facts, f"the tool could not be checked ({type(exc).__name__}: {exc})", hold)
+    facts = facts | {"proven": proven}
     # The receipt exists before the record, so no adopted record is ever without one; it says whether it landed.
     _write(receipt, facts, "proven")
-    failure = _record(installation, fingerprint)
-    if failure is not None:
-        _write(receipt, facts | {"reason": failure}, "not-recorded")
-        _write(attempt, facts | {"reason": failure}, "refused")
-        return _refused(f"the proven tool could not be recorded ({failure})")
-    _write(receipt, facts, "adopted")
+    failure = _record(installation, state, fingerprint)
+    if failure is None:
+        _write(receipt, facts, "adopted")
+        with suppress(OSError):  # the tool is adopted and its receipt says so; a note that stays is only read again
+            attempt.unlink()
+        log_event(
+            logger, "install.startup.adopted", level=logging.WARNING, fingerprint=fingerprint, receipt=receipt.name
+        )
+        return Adoption(adopted=True, receipt=receipt)
+    reason, passing = failure
+    _write(receipt, facts | {"reason": reason}, "not-recorded")
+    if not passing:
+        return _later(attempt, facts, f"the proven tool could not be recorded ({reason})", RETRY_HOLD)
     attempt.unlink()
-    log_event(logger, "install.startup.adopted", level=logging.WARNING, fingerprint=fingerprint, receipt=receipt.name)
-    return Adoption(adopted=True, receipt=receipt)
+    return _refused(f"the proven tool could not be recorded now ({reason})")
