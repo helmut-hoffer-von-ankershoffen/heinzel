@@ -4,7 +4,7 @@ date: 2026-10-30
 implementation: built
 decision-makers: maintainer
 related: 0094, 0106
-implemented-by: 300
+implemented-by: 300, 1281
 ---
 
 # 0108: Record owned installation continuity after verified changes
