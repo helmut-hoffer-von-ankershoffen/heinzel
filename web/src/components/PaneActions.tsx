@@ -106,6 +106,8 @@ export function PaneActions({
       className={cn(
         "mt-2 flex min-w-0 items-center gap-1.5 border-t border-border px-1.5 pt-2 pb-1",
         "flex-nowrap",
+        // A footer pane's row stays in view while a long pane scrolls under it: the one action is never below the fold.
+        frame && "sticky bottom-0 z-10 bg-popover",
         align === "end" && "justify-end",
         className,
       )}

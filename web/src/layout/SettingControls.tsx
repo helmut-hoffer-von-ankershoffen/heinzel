@@ -30,7 +30,8 @@ export function Switch({ id, labelledBy, on, disabled, onToggle }: SwitchProps) 
       aria-labelledby={labelledBy}
       disabled={disabled}
       onClick={onToggle}
-      className="relative flex h-6 w-10 shrink-0 items-center justify-center disabled:opacity-50"
+      // On touch the hit area grows to 44 px around the same 40 x 24 switch; the row's layout stays.
+      className="relative flex h-6 w-10 shrink-0 items-center justify-center disabled:opacity-50 pointer-coarse:after:absolute pointer-coarse:after:-inset-x-0.5 pointer-coarse:after:-inset-y-2.5 pointer-coarse:after:content-['']"
     >
       <span
         aria-hidden

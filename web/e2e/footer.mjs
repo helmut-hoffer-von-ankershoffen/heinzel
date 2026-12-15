@@ -81,6 +81,19 @@ export async function addFooterProofItems(page) {
       json: { current: "0.1.0", latest: "0.2.0", installed_at: null, available: true, supported: true, reason: null },
     }),
   );
+  // The pane names what its button installs from the plan it reads when it opens (a preview installs nothing).
+  await page.route(
+    (address) => address.pathname === "/api/stream/system/update",
+    (route) => {
+      if (new URL(route.request().url()).searchParams.get("preview") !== "true") return route.fallback();
+      const plan = { current: "0.1.0", latest: "0.2.0", core: "", plugins: [], desktop: false, token: "footer-plan" };
+      const data = { before: "0.1.0", after: "0.1.0", latest: "0.2.0", updated: false, previewed: true, plan };
+      return route.fulfill({
+        contentType: "text/event-stream",
+        body: `event: result\ndata: ${JSON.stringify({ data })}\n\n`,
+      });
+    },
+  );
 }
 
 export async function verifyFooter(page, shots, proofItems = false) {
@@ -335,7 +348,7 @@ export async function verifyFooter(page, shots, proofItems = false) {
       if (proofItems && width === 240) {
         for (const [id, label, action] of [
           ["@plugins-pending", "Plugins changed, warning", "Restart now"],
-          ["@updates", "Updates available, warning", "Update now"],
+          ["@updates", "Heinzelmännchen 0.2.0 is available, warning", "Update to 0.2.0"],
         ]) {
           assert.ok(placement.actual.includes(id), `${id} must move into More at ${width}px`);
           const trigger = popup.getByRole("button", { name: label, exact: true });
