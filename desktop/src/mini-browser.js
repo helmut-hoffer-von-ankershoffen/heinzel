@@ -4,9 +4,12 @@ import { applyChromeIdentity, BRANDS_PRELOAD, chromeBrandsArgument } from "./chr
 import { randomBytes } from "node:crypto";
 import { createDownloads } from "./browser-downloads.js";
 import { createGuestNetwork } from "./mini-browser-network.js";
+import { SHARE_ARGUMENT, SHARE_CHANNEL, SHARE_GESTURE_MS, createShareHandler } from "./guest-share.js";
 import { builtInBrowserLink, classifyUiLink, createUserActivation, grantOnNativeInput } from "./ui-navigation.js";
 import { browserBounds, browserOwner, browserUrl, hasExactKeys, nativeSurfaceDiagnostics, pdfViewerFrame, requestUrl } from "./mini-browser-policy.js";
 
+/** The frame preload that gives a tab's page navigator.share (guest-share-preload.cjs). */
+const SHARE_PRELOAD = new URL("./guest-share-preload.cjs", import.meta.url);
 /** The one persistent partition for websites: never the product's session, so no hz cookie or token is in it. */
 export const BROWSER_PARTITION = "persist:hz-browser";
 // Device APIs a site may ask for; the person then picks the device in a chooser. Camera, microphone, screen stay refused.
@@ -176,7 +179,10 @@ export function deviceDialog({ host, devices }) {
 export function createMiniBrowser({ windows, fromWebContents, connection, createSession, createView,
   createNetwork = createGuestNetwork, chooseDevice = async () => null, openExternal = async () => false,
   faviconImage = smallPng, faviconTimeout = FAVICON_TIMEOUT_MS, now = () => Date.now(), platform = process.platform,
-  externalBrowser = async () => null, downloadsDirectory = () => null, revealFile = () => {} }) {
+  externalBrowser = async () => null, downloadsDirectory = () => null, revealFile = () => {}, showShare = null }) {
+  // The system share menu for a tab's navigator.share (guest-share.js): macOS only, where Electron has a share menu.
+  const sharing = typeof showShare === "function" && platform === "darwin";
+  const shareBusy = { active: false };
   // A website session fetches nothing on its own (ADR 0140). Chromium's own spell checker downloads its dictionaries
   // from a server; the macOS one is the system's and downloads nothing. So websites get spell check on macOS only.
   const spellcheck = platform === "darwin";
@@ -260,6 +266,24 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
   const everyGuest = () => [...surfaces].flatMap(([window, surface]) =>
     [...surface.tabs.values()].map((guest) => [window, guest, surface]));
   const tabCount = () => everyGuest().length;
+  /**
+   * A share menu only for the page the person is looking at: the selected tab of a shown panel in the focused window,
+   * the person's own (or an agent's tab the person took over), asked by its own top-level frame on a public HTTPS page.
+   */
+  const shareAllowed = (window, guest, event) => {
+    const surface = surfaces.get(window);
+    const contents = guest.view.webContents;
+    if (stopped || !surface || surface.tabs.get(guest.id) !== guest || !surface.shown || surface.selected !== guest.id ||
+        window.isDestroyed() || !window.isFocused() || (guest.agent && !guest.paused) || event?.sender !== contents ||
+        contents.isDestroyed()) return false;
+    const frame = event.senderFrame;
+    const main = contents.mainFrame;
+    if (!frame || !main || frame.detached || frame.isDestroyed?.() || frame.processId !== main.processId ||
+        frame.frameToken !== main.frameToken) return false;
+    const page = contents.getURL();
+    try { browserUrl(page, connection()?.origin); } catch { return false; }
+    return originOf(frame.url) === originOf(page);
+  };
   /**
    * The window whose panel shows a download, or null to refuse it. Only a tab of this table saves a file: never an
    * agent's tab the person has not taken over (ADR 0162), never one of an unknown page, and (ADR 0140) only after the
@@ -345,6 +369,8 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
     partition = createSession(BROWSER_PARTITION);
     // Websites see the matching desktop Chrome, never Electron or the app (some admit only Chrome).
     applyChromeIdentity(partition, { platform, preload: fileURLToPath(BRANDS_PRELOAD) });
+    // It installs navigator.share only in a tab's renderer that carries SHARE_ARGUMENT; elsewhere it does nothing.
+    if (sharing) partition.registerPreloadScript({ type: "frame", filePath: fileURLToPath(SHARE_PRELOAD) });
     // For every guest of the partition, the media player's included: no dictionary is asked for or fetched.
     if (!spellcheck) { partition.setSpellCheckerEnabled?.(false); partition.setSpellCheckerLanguages?.([]); }
     partition.setPermissionCheckHandler((_contents, permission) => DEVICE_PERMISSIONS.has(permission));
@@ -518,11 +544,13 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
       view = createView({ webPreferences: {
         session: partition, sandbox: true, contextIsolation: true, nodeIntegration: false,
         nodeIntegrationInSubFrames: false, webviewTag: false, navigateOnDragDrop: false,
-        safeDialogs: true, disableDialogs: true, spellcheck, additionalArguments: [chromeBrandsArgument()],
+        safeDialogs: true, disableDialogs: true, spellcheck,
+        additionalArguments: sharing ? [chromeBrandsArgument(), SHARE_ARGUMENT] : [chromeBrandsArgument()],
       } });
       const guest = { id: newTabId(window), owner: agent ? agentOwner(agent.id) : "person", agent, paused: false, shown: false, expected: [],
         blank: true, view, session: partition, network, status: "empty", notice: null, navigationURL: null,
-        downloadGesture: createUserActivation({ now, windowMs: DOWNLOAD_GESTURE_MS }), lastDownload: Number.NEGATIVE_INFINITY };
+        downloadGesture: createUserActivation({ now, windowMs: DOWNLOAD_GESTURE_MS }), lastDownload: Number.NEGATIVE_INFINITY,
+        shareGesture: createUserActivation({ now, windowMs: SHARE_GESTURE_MS }) };
       if (popup) Object.assign(guest, { blank: false, status: "loading", navigationURL: popup.url, opener: popup.opener });
       const contents = view.webContents;
       // A page's window.close() on a tab it opened ends that tab, and the opener's tab is shown again.
@@ -653,7 +681,15 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
         for (const name of INPUT_CHANNELS) contents.on(name, own(name));
       }
       // After the take-over listeners, so the input that takes a tab over counts; an agent's own input never does.
-      grantOnNativeInput(contents, { grant: () => { if (!guest.agent || guest.paused) guest.downloadGesture.grant(); } });
+      grantOnNativeInput(contents, { grant: () => {
+        if (guest.agent && !guest.paused) return;
+        guest.downloadGesture.grant();
+        guest.shareGesture.grant();
+      } });
+      if (sharing) contents.ipc?.handle(SHARE_CHANNEL, createShareHandler({
+        allowed: (event) => shareAllowed(window, guest, event), gesture: guest.shareGesture, busy: shareBusy, now,
+        productOrigin: () => connection()?.origin, show: ({ url }) => showShare({ window, url }),
+      }));
       contents.on("did-start-loading", () => { guest.status = "loading"; surfaceOf(window).revision += 1; });
       contents.on("did-stop-loading", () => { if (guest.status === "loading") { guest.status = "ready"; surfaceOf(window).revision += 1; } });
       contents.on("did-fail-load", (_event, code, _description, url, mainFrame) => {

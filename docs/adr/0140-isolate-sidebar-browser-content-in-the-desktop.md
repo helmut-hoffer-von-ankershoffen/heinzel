@@ -56,6 +56,16 @@ with its icon, "Open in Safari", as the system reports the app for https links (
 `getApplicationInfoForProtocol` on macOS and Windows); where nothing names it, as on iOS and Linux, it says "Open in
 default browser".
 
+Share (an owner decision): Electron has no Web Share, so a site's share button would fall back to its own panel. On
+macOS a tab's top-level page gets `navigator.share` and `navigator.canShare` for one address, installed by a second
+frame preload only in the person's tabs, never in an embed or the media player. The page's call reaches main over one
+channel registered on that tab's own contents. Main opens the system share menu at the pointer only for a public HTTPS
+address (the rules of a typed address, 2048 characters at most, an optional title of 300) asked by the tab's own main
+frame on a public HTTPS page, right after the person's own input in it, while the tab is selected, shown and in the
+focused window, never for an agent's tab the person has not taken over, one menu at a time and one a second. No file
+or text of the page goes to the menu; every other ask is refused and the page's call rejects with `NotAllowedError`.
+The menu reports only that it closed, so the call resolves whether or not a service was picked.
+
 In the desktop the media player's YouTube embed is a guest on the same partition, so a sign-in in the browser counts
 in the player and the other way round; the web app keeps its iframe and the browser's own cookies. The embed is a
 top-level page there, so a narrow bridge carries only open, play, pause, volume and the player state, as fixed

@@ -42,7 +42,8 @@ function fixture(configure = async () => {}, extra = {}) {
         loadURL: async (target) => { url = target; calls.push(["load", target]); }, reload: () => calls.push(["reload"]),
         navigationHistory,
         setWebRTCIPHandlingPolicy: (policy) => calls.push(["webrtc", policy]),
-        setWindowOpenHandler: (handler) => { contents.popup = handler; } });
+        setWindowOpenHandler: (handler) => { contents.popup = handler; },
+        ipc: { handle: (channel, handler) => { contents.handlers = { ...contents.handlers, [channel]: handler }; } } });
       let visible = false;
       const view = { webContents: contents, setBounds: (bounds) => calls.push(["bounds", bounds]), getVisible: () => visible,
         setVisible: (value) => { visible = value; calls.push(["visible", value]); } };
@@ -1190,4 +1191,133 @@ test("downloads: the click that opens a tab moves to that tab, and is not double
   await settle();
   assert.equal(refusesDownload(f, page), true);
   assert.equal(refusesDownload(f, child), false);
+});
+
+// The share menu of a tab (guest-share.js): asked by the page's own top-level frame, after the person's press, in the
+// tab the person sees; one menu at a time, one a second; every other ask is refused and opens nothing.
+const shareFixture = async ({ platform = "darwin", show } = {}) => {
+  let time = 1_000_000;
+  const shown = [];
+  const f = fixture(undefined, { platform, now: () => time,
+    showShare: show ?? (async (request) => { shown.push(request); }) });
+  await f.invoke({ action: "navigate", url: "https://shop.example/story/1" });
+  await f.invoke(PANEL);
+  const contents = f.views[0].webContents;
+  Object.assign(contents.mainFrame, { processId: 7, frameToken: "top", url: "https://shop.example/story/1", origin: "https://shop.example" });
+  const ask = (payload, { frame = contents.mainFrame, sender = contents, on = contents } = {}) =>
+    on.handlers["hz-guest-share"]({ sender, senderFrame: frame }, payload);
+  return { ...f, contents, shown, ask, later: (ms = 1500) => { time += ms; } };
+};
+
+test("share: the person's press in the shown tab opens the share menu with exactly the checked address", async () => {
+  const f = await shareFixture();
+  assert.deepEqual(f.options[0].webPreferences.additionalArguments.slice(1), ["--hz-guest-share"]);
+  assert.deepEqual(f.sessions[0].preloads.map((script) => script.filePath.split("/").pop()),
+    ["chrome-brands-preload.cjs", "guest-share-preload.cjs"]);
+  click(f.contents);
+  assert.equal(await f.ask({ url: "https://shop.example/story/1", title: "Story" }), "shared");
+  assert.equal(f.shown.length, 1);
+  assert.deepEqual(Object.keys(f.shown[0]).sort(), ["url", "window"]);
+  assert.equal(f.shown[0].url, "https://shop.example/story/1");
+  assert.equal(f.shown[0].window, f.owner);
+  // Another public HTTPS address of the page's choosing is still only an address.
+  f.later();
+  click(f.contents);
+  assert.equal(await f.ask({ url: "https://other.example/x" }), "shared");
+});
+
+test("share: hostile asks are refused and open no menu", async () => {
+  const f = await shareFixture();
+  const refused = async (payload, options) => {
+    f.later();
+    click(f.contents);
+    assert.equal(await f.ask(payload, options), "refused", JSON.stringify(payload));
+  };
+  for (const url of ["http://shop.example/", "javascript:alert(1)", "data:text/html,x", "file:///etc/passwd",
+    "https://user:pw@shop.example/", "https://127.0.0.1/", "https://printer.local/", "https://shop.example:8443/",
+    "http://127.0.0.1:8737/", "https://" + "a".repeat(3000) + ".example/", "not a url", ""])
+    await refused({ url });
+  for (const payload of [null, "https://shop.example/", ["https://shop.example/"], {}, { url: 1 },
+    { url: "https://shop.example/", title: "x".repeat(301) }, { url: "https://shop.example/", title: "a\nb" },
+    { url: "https://shop.example/", title: 3 }, { url: "https://shop.example/", files: [] },
+    { url: "https://shop.example/", text: "hi" }, Object.create({ url: "https://shop.example/" })])
+    await refused(payload);
+  // An embed, a frame of another origin, another contents, a detached frame.
+  await refused({ url: "https://shop.example/" }, { frame: { processId: 8, frameToken: "embed", url: "https://shop.example/" } });
+  await refused({ url: "https://shop.example/" }, { frame: { ...f.contents.mainFrame, url: "https://evil.example/" } });
+  await refused({ url: "https://shop.example/" }, { sender: {} });
+  await refused({ url: "https://shop.example/" }, { frame: { ...f.contents.mainFrame, detached: true } });
+  assert.deepEqual(f.shown, []);
+});
+
+test("share: no press, repeated asks, an open menu, a hidden or background tab: refused", async () => {
+  let close;
+  const f = await shareFixture({ show: (request) => new Promise((resolve) => { f.shown.push(request); close = resolve; }) });
+  const url = "https://shop.example/story/1";
+  assert.equal(await f.ask({ url }), "refused");
+  click(f.contents);
+  const open = f.ask({ url });
+  // One press is one menu; a second ask on it, or while a menu is open, is refused.
+  assert.equal(await f.ask({ url }), "refused");
+  f.later();
+  click(f.contents);
+  assert.equal(await f.ask({ url }), "refused");
+  close();
+  assert.equal(await open, "shared");
+  // A menu just shown: the next one waits a second, whatever the press.
+  f.later();
+  click(f.contents);
+  const again = f.ask({ url });
+  close();
+  assert.equal(await again, "shared");
+  click(f.contents);
+  assert.equal(await f.ask({ url }), "refused");
+  // A press long ago is no press.
+  click(f.contents);
+  f.later(6000);
+  assert.equal(await f.ask({ url }), "refused");
+  f.later();
+  for (const hide of [() => f.invoke({ action: "hide" }), () => { f.owner.isFocused = () => false; }]) {
+    await hide();
+    click(f.contents);
+    assert.equal(await f.ask({ url }), "refused");
+    f.later();
+  }
+  assert.equal(f.shown.length, 2);
+});
+
+test("share: a failed menu refuses and frees the next one; a page not on public HTTPS never asks", async () => {
+  let fail = true;
+  const f = await shareFixture({ show: async () => { if (fail) throw new Error("no menu"); } });
+  click(f.contents);
+  assert.equal(await f.ask({ url: "https://shop.example/" }), "refused");
+  fail = false;
+  f.later();
+  click(f.contents);
+  assert.equal(await f.ask({ url: "https://shop.example/" }), "shared");
+  f.contents.setURL("http://127.0.0.1:8737/");
+  f.later();
+  click(f.contents);
+  assert.equal(await f.ask({ url: "https://shop.example/" }), "refused");
+});
+
+test("share: an agent's tab is refused until the person takes it over; other platforms get no share at all", async () => {
+  const f = await shareFixture();
+  const guest = await f.controller.agents.open(f.owner, { id: "a1", kind: "heinzel", name: "Ada" });
+  const contents = guest.view.webContents;
+  Object.assign(contents.mainFrame, { processId: 9, frameToken: "agent", url: "https://shop.example/" });
+  contents.setURL("https://shop.example/");
+  await f.invoke({ action: "select-tab", tab: guest.id });
+  const ask = () => contents.handlers["hz-guest-share"]({ sender: contents, senderFrame: contents.mainFrame }, { url: "https://shop.example/" });
+  assert.equal(await ask(), "refused");
+  assert.deepEqual(f.shown, []);
+
+  const linux = fixture(undefined, { platform: "linux", showShare: async () => assert.fail("no share menu off macOS") });
+  await linux.invoke({ action: "navigate", url: "https://example.com" });
+  assert.equal(linux.views[0].webContents.handlers, undefined);
+  assert.equal(linux.options[0].webPreferences.additionalArguments.length, 1);
+  assert.equal(linux.sessions[0].preloads.length, 1);
+  const none = fixture(undefined, { platform: "darwin" });
+  await none.invoke({ action: "navigate", url: "https://example.com" });
+  assert.equal(none.views[0].webContents.handlers, undefined);
 });
