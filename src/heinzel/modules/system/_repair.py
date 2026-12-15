@@ -27,6 +27,7 @@ from pathlib import Path
 from heinzel import HeinzelError, Kernel, __version__
 from heinzel.kernel import Installation
 from heinzel.kernel._lifecycle_repair import LifecycleRepair, PersonAction, RepairFinding
+from heinzel.modules.system._startup_adoption import Adoption, adopt_locked
 from heinzel.modules.system.daemon._service import DaemonService
 from heinzel.modules.system.lifecycle._service import WebService
 
@@ -78,10 +79,18 @@ class Continuity:
         *,
         platform: str = sys.platform,
         web_port: Callable[[], int | None] = lambda: None,
+        adoption: Callable[[], Adoption] | None = None,
     ) -> None:
-        """Check `installation`; `web_port` is the port of an owned web launcher, which the reinstall restores."""
+        """Check `installation`; `web_port` is the port of an owned web launcher, which the reinstall restores.
+
+        `adoption` records a changed tool again when it is proven (ADR 0108); it is tried once, before the guided
+        reinstall. None: there is no such step.
+        """
         self.installation, self.platform, self.web_port = installation, platform, web_port
+        self.adoption = adoption
         self.cleared = False
+        self.unproven: str | None = None
+        """Why the tool could not be recorded again by proof, once that was tried."""
 
     def finding(self) -> RepairFinding | None:
         """What keeps the installation from matching its verified record now, with its fix; None when it matches.
@@ -112,13 +121,33 @@ class Continuity:
                 "such as Homebrew, can cause this.",
                 action=f"Nothing hz may do automatically. Install the standard app again: `{REINSTALL}`",
             )
+        problem = (
+            f"The installed tool in {prefix} differs from the state hz last verified (it was changed outside "
+            "hz, for example by `uv tool` by hand), so hz refuses to change its services."
+        )
+        if self.adoption is not None and self.unproven is None:
+            return RepairFinding(
+                check=CONTINUITY,
+                problem=problem,
+                action="Check every installed file against its package's own list and record the tool again if all "
+                "of it is proven; nothing is installed or changed",
+                apply=self._adopt,
+                automatic=True,
+            )
         return RepairFinding(
             check=CONTINUITY,
-            problem=f"The installed tool in {prefix} differs from the state hz last verified (it was changed outside "
-            "hz, for example by `uv tool` by hand), so hz refuses to change its services.",
+            problem=problem + (f" hz could not prove it itself: {self.unproven}" if self.unproven else ""),
             action="Reinstall the standard app; your plugins, settings and data are kept",
             person=_guided(reinstall_commands(self.platform, self.web_port())),
         )
+
+    def _adopt(self) -> str:
+        result = self.adoption() if self.adoption is not None else Adoption(adopted=False)
+        if result.adopted:
+            receipt = f" (receipt: {result.receipt})" if result.receipt else ""
+            return f"recorded the proven tool again{receipt}"
+        self.unproven = result.reason
+        return f"kept the old record: {result.reason}"
 
     def _pending(self, prefix: Path) -> RepairFinding:
         if self.cleared:
@@ -189,7 +218,12 @@ def lifecycle_repair(kernel: Kernel) -> LifecycleRepair:
         found.extend(journals(state))
         return found
 
-    continuity = Continuity(kernel.resolve(Installation), web_port=web_port)
+    installation = kernel.resolve(Installation)
+    continuity = Continuity(
+        installation,
+        web_port=web_port,
+        adoption=lambda: adopt_locked(installation, kernel.settings.state_dir, kernel.settings.data_dir),
+    )
     return LifecycleRepair(
         checks=((GATES, gates), (CONTINUITY, continuity.finding), (DAEMON, load), (WEB, web)),
         needs={CONTINUITY: (GATES,), DAEMON: (GATES, CONTINUITY), WEB: (CONTINUITY,)},

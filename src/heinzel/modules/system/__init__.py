@@ -124,6 +124,7 @@ def _update_service(installation: Installation, releases: ReleaseSource, kernel:
         daemon=daemon,
         state=FileInstallationState(kernel.settings.state_dir),
         probe=probe_github,
+        data=kernel.settings.data_dir,
     )
 
 

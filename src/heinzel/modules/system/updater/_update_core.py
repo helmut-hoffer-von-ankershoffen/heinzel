@@ -93,6 +93,7 @@ class UpdateCore:
         probe: Callable[[str], str | None] | None = None,
         found: Callable[[], DesktopApp | None] | None = None,
         daemon_restart: Callable[[], tuple[int, str]] | None = None,
+        data: Path | None = None,
     ) -> None:
         """Create the service with an optional trusted lifecycle boundary and the heads it refreshes afterwards.
 
@@ -106,6 +107,8 @@ class UpdateCore:
         `daemon_restart` runs the new hz's `hz system daemon restart`, which loads an installed daemon the service
         manager does not run, and returns its exit code and output.
         `need` keeps what the last update found about a release that needs a newer Python, for the doctor.
+        `data` is the data folder (the installed profile, the plugin history) the proof of an unrecorded tool reads
+        before an automatic update (ADR 0108); the state folder when None.
         The world comes in through ports (`heinzel.ports`): `clocks` for time (or the single `clock` and `sleep`
         callables, which win), `runner` for the programs it starts, `state` for the state folder.
         """
@@ -132,6 +135,7 @@ class UpdateCore:
         self._runner = runner
         self._state = state
         self._home = home
+        self._data = data
         self._handover: tuple[DaemonHandoverPlan, DaemonHandoverRequest] | None = None
         """What the daemon was before the last completed mutation and the handover it requested, for the heads."""
 
