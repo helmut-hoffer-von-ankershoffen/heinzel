@@ -1286,6 +1286,44 @@ def test_calendar_panel_on_phone_and_desktop_in_both_browsers(environment, tmp_p
 
 
 @pytest.mark.timeout(600)
+def test_calendar_expired_sign_in_pane_never_covers_the_panel_buttons(environment, tmp_path):
+    """An expired sign-in is said once, and the footer calendar pane never overlaps the panel's buttons."""
+    env, _recorded = environment
+    web_build.ensure_built()
+    run = [sys.executable, str(REPO / "scripts" / "web_build.py")]
+    for engine in ("chromium",):
+        subprocess.run([*run, "exec", "playwright-core", "install", engine], cwd=REPO, check=True, timeout=scaled(600))
+    ui = subprocess.Popen(
+        [sys.executable, "-m", "heinzel", "ui", "serve", "--port", "0"], cwd=REPO, env=env, stderr=subprocess.PIPE
+    )
+    capture = MobileServerOutput(ui)
+    try:
+        url = capture.wait_url()
+        result = subprocess.run(
+            [
+                *run,
+                "exec",
+                "node",
+                "e2e/calendar-signin.mjs",
+                url,
+                str(Path(os.environ.get("HZ_SCREENSHOTS", tmp_path)) / "calendar-signin"),
+            ],
+            cwd=REPO,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=scaled(300),
+        )
+        assert result.returncode == 0, redact(result.stderr, parse_qs(urlsplit(url).fragment).get("token", [""])[0])
+    finally:
+        ui.terminate()
+        ui.wait(scaled(30))
+        capture.close()
+        if ui.stderr is not None:
+            ui.stderr.close()
+
+
+@pytest.mark.timeout(600)
 def test_desktop_title_bar_row_in_mounted_chromium_and_unchanged_browser(environment, tmp_path):
     """The macOS desktop bridge makes one draggable 44 px row with clickable controls, its icons level with the traffic
     lights open, collapsed and in full screen; a browser keeps 48 px."""

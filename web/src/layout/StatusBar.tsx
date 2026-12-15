@@ -143,7 +143,7 @@ function ReleaseNotes({ version }: { version: string }) {
 }
 
 /** The current and upcoming meetings share one compact entry: the Ledger glyph and a read-only pane. */
-function MeetingItem({ now, onOpen }: { now: Date; onOpen: () => void }) {
+function MeetingItem({ now, onOpen, panelOpen }: { now: Date; onOpen: () => void; panelOpen: boolean }) {
   const ms = now.getTime();
   const pane = useCalendarPane(ms);
   const cards = useMeetings();
@@ -161,6 +161,7 @@ function MeetingItem({ now, onOpen }: { now: Date; onOpen: () => void }) {
       state={unavailable ? "bad" : "off"}
       content={<CalendarGlyph model={model} />}
       className="px-0"
+      quiet={panelOpen}
       paneName="Calendar summary"
       hideHeading
       actions={calendarActions({
@@ -178,7 +179,14 @@ function MeetingItem({ now, onOpen }: { now: Date; onOpen: () => void }) {
   );
 }
 
-export function StatusBar({ onOpenCalendar = () => {} }: { onOpenCalendar?: () => void }) {
+export function StatusBar({
+  onOpenCalendar = () => {},
+  calendarOpen = false,
+}: {
+  onOpenCalendar?: () => void;
+  /** The calendar panel is on screen: the footer pane would only float over it and repeat it. */
+  calendarOpen?: boolean;
+}) {
   const info = useInfo();
   const now = useNow();
   return (
@@ -213,7 +221,7 @@ export function StatusBar({ onOpenCalendar = () => {} }: { onOpenCalendar?: () =
         </FooterPart>
         {/* Even the generic error promotion keeps this contribution below the version priority. */}
         <FooterPart id="@meeting" priority={725}>
-          <MeetingItem now={now} onOpen={onOpenCalendar} />
+          <MeetingItem now={now} onOpen={onOpenCalendar} panelOpen={calendarOpen} />
         </FooterPart>
         <FooterMore />
         <StatusItems slot="footer" except={NATIVE_FOOTER} measured />
