@@ -49,7 +49,7 @@ it("waits while work is open and offers loading it by hand instead of a refused 
   expect(screen.getByText("It restarts by itself once nothing is open or running here.")).toBeInTheDocument();
   expect(loadInstalledCore).not.toHaveBeenCalled();
   expect(screen.queryByRole("button", { name: "Update now" })).not.toBeInTheDocument();
-  await userEvent.setup().click(screen.getByRole("button", { name: "Load Heinzelmännchen 0.2.0" }));
+  await userEvent.setup().click(screen.getByRole("button", { name: "Load 0.2.0 now" }));
   expect(loadInstalledCore).toHaveBeenCalledTimes(1);
   expect(startUpdate).not.toHaveBeenCalled();
 });
@@ -72,7 +72,7 @@ it("does not restart on its own while the server is busy, but loading by hand st
   await userEvent.setup().click(await screen.findByRole("button", { name: /0\.2\.0 is installed/ }));
   expect(await screen.findByText("It restarts by itself once nothing is open or running here.")).toBeInTheDocument();
   expect(loadInstalledCore).not.toHaveBeenCalled();
-  await userEvent.setup().click(screen.getByRole("button", { name: "Load Heinzelmännchen 0.2.0" }));
+  await userEvent.setup().click(screen.getByRole("button", { name: "Load 0.2.0 now" }));
   expect(loadInstalledCore).toHaveBeenCalledTimes(1);
 });
 

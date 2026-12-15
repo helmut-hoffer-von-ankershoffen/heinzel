@@ -46,8 +46,12 @@ export type Inputs = {
   problem: string | null;
   /** The check the person just asked for, until it is old news. */
   checked?: Checked | null;
-  /** hz follows the edge channel: automatic updates never move hz itself there, a person does. */
-  edge?: boolean;
+  /** The channel hz follows. On `edge` and `main` automatic updates never move hz itself: a person does. */
+  channel?: string | null;
+  /** How old a release must be before automatic updates install it, in hours (`hz.auto_update_min_age_hours`). */
+  minAgeHours?: number | null;
+  /** The click was refused because what would be installed changed since the pane showed it. */
+  changed?: boolean;
 };
 
 /** The overall state the headline names; exactly one holds. */
@@ -55,7 +59,9 @@ export type Kind =
   | "updating"
   | "failed"
   | "restart"
+  | "changed"
   | "auto-failed"
+  | "blocked"
   | "ready"
   | "manual"
   | "waiting"
@@ -72,6 +78,15 @@ export type View = {
   headline: string;
   /** When Heinzel and the plugins were last looked at, and what that time covers; null when nothing answered yet. */
   lastChecked: string | null;
+  /**
+   * Why automatic updates do not install the newest release yet, in one or two sentences; null when they do, or when
+   * nothing is known about it. The confirmation before a click says the same words.
+   */
+  waitingWhy: string | null;
+  /** The release automatic updates install by themselves, when one is waiting for its time. */
+  ready: string | null;
+  /** Automatic updates are in charge of what is newer: installing here is an option, never a need. */
+  automatic: boolean;
   /** The plain facts behind the headline, for the details: installed, newest release, each check's time. */
   facts: string[];
   /** The footer icon's state. */
@@ -128,6 +143,15 @@ function holdText(hold: PluginHold): string {
 /** The server's one line after an automatic update that worked: old news once anything newer is known. */
 const AUTO_UPDATED = /^hz is up to date: (.+), updated automatically\.$/;
 
+/** The server's reason while automatic updates are switched off, as opposed to impossible here. */
+const AUTO_OFF = /^Automatic updates are off\./;
+
+/** How long the server waits after a failed automatic update before it tries the same news again. */
+const RETRY_HOLD_MS = 6 * 60 * 60 * 1000;
+
+/** Two check times further apart than this are told apart in the details; closer, one time says both. */
+const SAME_CHECK_MS = 30 * 60 * 1000;
+
 /** "at 10:45" while the countdown runs, "after 10:45" while it waits for its window, else "soon". */
 function installsWhen(plan: AutoUpdateStatus, now: Date): string {
   const at = parse(plan.apply_at);
@@ -147,14 +171,25 @@ function readyHeadline(core: string | null, plugins: number, when: string): stri
   return plugins === 1 ? t("updates.head.pluginOne", { when }) : t("updates.head.pluginMany", { count: plugins, when });
 }
 
-/** One time for "last checked", and what it covers: the older of the two when both answered. */
-function lastCheckedText(core: Date | null, plugins: Date | null, now: Date): string | null {
-  if (core && plugins) {
-    const older = core.getTime() <= plugins.getTime() ? core : plugins;
-    return t("updates.lastChecked.both", { when: whenText(older, now) });
-  }
-  if (core) return t("updates.lastChecked.core", { when: whenText(core, now) });
-  return plugins ? t("updates.lastChecked.plugins", { when: whenText(plugins, now) }) : null;
+/** What waits to install by itself, in a few words: "0.9.94", "0.9.94 and 2 plugin updates", "1 plugin update". */
+function pendingWords(core: string | null, plugins: number): string {
+  if (core && plugins > 0) return t("updates.target.and", { first: core, second: pluginCount(plugins) });
+  return core ?? pluginCount(plugins);
+}
+
+const later = (a: Date | null, b: Date | null): Date | null =>
+  a && b ? (a.getTime() >= b.getTime() ? a : b) : (a ?? b);
+
+/**
+ * One time for "last checked", and what it covers: the older of the two when both answered. While a check fails the
+ * time is the last one that worked, and the line says so.
+ */
+function lastCheckedText(core: Date | null, plugins: Date | null, now: Date, failing: boolean): string | null {
+  const said = (which: "both" | "core" | "plugins", when: Date) =>
+    t(failing ? `updates.lastOk.${which}` : `updates.lastChecked.${which}`, { when: whenText(when, now) });
+  if (core && plugins) return said("both", core.getTime() <= plugins.getTime() ? core : plugins);
+  if (core) return said("core", core);
+  return plugins ? said("plugins", plugins) : null;
 }
 
 /** Every line of the pane for these facts. */
@@ -168,6 +203,11 @@ export function describe(input: Inputs): View {
   const held = plan?.held ?? plan?.development ?? null;
   const planOff = plan?.phase === "off";
   const applying = input.phase !== null || plan?.phase === "applying";
+  // hz on edge or main is moved by a person; what a click installs there is that channel's newest build, which no
+  // published version number names.
+  const byChannel = input.channel === "edge" || input.channel === "main";
+  // Whether this installation can be updated from this pane at all.
+  const canHere = status?.supported === true;
   // The newest published release, when it is newer than this one. It may not be cleared to install by itself yet.
   const newest = status?.available && status.latest ? status.latest : null;
   // What automatic updates will install: an accepted release, old enough. None while they are off.
@@ -176,27 +216,57 @@ export function describe(input: Inputs): View {
   // The same holds while the server's plan can't be read: only what is published is known.
   // Automatic updates are on but did not get to look at hz (yet): the same, nothing is claimed about its checks.
   const looked = plan?.core_checked === true;
-  const byHand = planOff || input.edge === true;
+  const byHand = planOff || byChannel;
   const unasked = status !== undefined && (plan === undefined || (!planOff && !looked && !plan.core));
   const manual = byHand || unasked ? newest : null;
   // The newest release is published but automatic updates don't install it yet. An older release that a newer one
   // replaced (`core_held` below the newest) is never named: it is no target, by hand or automatically.
   const waiting = plan && !planOff && !manual && newest && newest !== ready ? newest : null;
+  const pending = Boolean(plan && !planOff && (ready || plugins.length > 0));
   const count = (ready || manual ? 1 : 0) + plugins.length;
 
+  // A failed automatic update. The server holds the same news for six hours and then tries again: only during that
+  // hold is the failure the state. Afterwards, or once nothing waits any more, it is a past event in one line, and
+  // the server's stored words ("will try again in 6 hours") are no longer repeated.
+  const failure = plan?.last_failure;
+  const failedAt = parse(failure?.at);
+  const retryAt = parse(plan?.next_window_at);
+  const holding =
+    failedAt !== null &&
+    pending &&
+    plan?.phase === "waiting" &&
+    retryAt !== null &&
+    retryAt.getTime() > now.getTime() &&
+    now.getTime() - failedAt.getTime() <= RETRY_HOLD_MS;
+  const autoFailed = Boolean(failure && holding && !applying && !input.problem && !input.changed);
+  const pastFailure = Boolean(failure && failedAt && !holding);
+
   // What is being installed, or was just installed or refused.
-  const said = input.message ?? (AUTO_UPDATED.test(plan?.message ?? "") ? null : plan?.message) ?? null;
+  const planSaid = AUTO_UPDATED.test(plan?.message ?? "") || pastFailure ? null : (plan?.message ?? null);
+  const said = input.message ?? planSaid;
   if (applying && input.phase) rows.push({ id: "applying", tone: "warn", text: input.phase, busy: true });
   else if (!applying && said && said !== input.problem)
     // The failure is told once, in the problem row below, not again as the plan's message.
-    rows.push({ id: "message", tone: "off", text: said });
+    rows.push({ id: "message", tone: "off", text: said, logs: autoFailed });
   if (input.problem) rows.push({ id: "problem", tone: "bad", text: input.problem, alert: true });
+  if (input.changed && !input.problem && !applying)
+    rows.push({ id: "changed", tone: "off", text: t("updates.plan.changed"), alert: true });
   // A failure stays told after its message was read or a restart, until an update works (zeqvc).
-  const failure = plan?.last_failure;
-  const failedAt = parse(failure?.at);
-  const autoFailed = Boolean(failure && failedAt && !applying && !input.problem);
-  if (failure && autoFailed && !rows.some((row) => row.id === "message"))
-    rows.push({ id: "last-failure", tone: "off", text: failure.reason, logs: true });
+  if (failure && failedAt && !applying && !input.problem) {
+    if (autoFailed && !rows.some((row) => row.id === "message"))
+      rows.push({ id: "last-failure", tone: "off", text: failure.reason, logs: true });
+    else if (pastFailure)
+      rows.push({
+        id: "last-failure",
+        tone: "off",
+        text: t("updates.failedEarlier", { when: whenText(failedAt, now) }),
+        detail: failure.reason,
+        logs: true,
+      });
+  }
+  // Something the server says stands in the way of what waits: it does not install "soon", and somebody may have to
+  // act. The server's own line (the message row above) is the reason.
+  const blocked = pending && !holding && !applying && plan?.phase === "waiting" && planSaid !== null && !input.message;
 
   // Heinzel itself: the headline, then who acts next.
   const loading = status === undefined && !input.statusFailed;
@@ -206,6 +276,7 @@ export function describe(input: Inputs): View {
   const allCurrent =
     !applying &&
     !input.problem &&
+    !input.changed &&
     status !== undefined &&
     fresh &&
     newest === null &&
@@ -217,6 +288,16 @@ export function describe(input: Inputs): View {
     plugins.length === 0 &&
     holds.length === 0;
   const desktop = status?.desktop?.behind ? status.desktop : null;
+  const unknownRow = (): Row => {
+    const known = lastOk ? null : t("updates.neverChecked");
+    const why = plan?.error ?? status?.check_error ?? known;
+    return {
+      id: "core",
+      tone: "off",
+      text: why ?? t("updates.triesAgain"),
+      detail: why ? t("updates.triesAgain") : undefined,
+    };
+  };
   let kind: Kind;
   let headline: string;
   if (applying) {
@@ -225,27 +306,49 @@ export function describe(input: Inputs): View {
   } else if (input.problem) {
     kind = "failed";
     headline = t("updates.head.failed");
+  } else if (input.changed) {
+    kind = "changed";
+    headline = t("updates.head.changed");
   } else if (status?.installed) {
     kind = "restart";
     headline = t("updates.head.restart", { version: status.installed });
   } else if (autoFailed && failedAt) {
     kind = "auto-failed";
-    headline = t("updates.head.autoFailed", { when: whenText(failedAt, now) });
-    const retry = parse(plan?.next_window_at);
-    if (retry && retry.getTime() > now.getTime())
-      rows.push({ id: "next", tone: "off", text: t("updates.next.retry", { when: whenText(retry, now) }) });
-  } else if (plan && !planOff && (ready || plugins.length > 0)) {
+    const when = whenText(failedAt, now);
+    headline = ready
+      ? t("updates.head.autoFailedCore", { version: ready, when })
+      : t("updates.head.autoFailed", { when });
+    if (retryAt)
+      rows.push({ id: "next", tone: "off", text: t("updates.next.retry", { when: whenText(retryAt, now) }) });
+  } else if (blocked) {
+    kind = "blocked";
+    headline = t("updates.head.blocked", { what: pendingWords(ready, plugins.length) });
+  } else if (pending && coreUnknown) {
+    // Offline or rate-limited: what was found earlier is still named, without a time it can't keep.
+    kind = "unknown";
+    headline = t("updates.coreUnknown");
+    rows.push(unknownRow());
+    rows.push({
+      id: "found",
+      tone: "off",
+      text: t("updates.foundEarlier", { what: pendingWords(ready, plugins.length) }),
+      detail: t("updates.foundEarlierNext"),
+    });
+  } else if (plan && pending) {
     kind = "ready";
     headline = readyHeadline(ready, plugins.length, installsWhen(plan, now));
     rows.push({ id: "next", tone: "off", text: t("updates.next.auto") });
   } else if (manual) {
     kind = "manual";
     // Why nothing installs by itself here (development, checks off) stands beside the switch, not twice.
-    headline = t(
-      !byHand || held ? "updates.head.available" : planOff ? "updates.head.manual" : "updates.head.manualEdge",
-      { latest: manual },
-    );
-    if (byHand && !held) rows.push({ id: "next", tone: "off", text: t("updates.next.manual") });
+    const autoOff = planOff && !held && AUTO_OFF.test(plan?.reason ?? "");
+    const here = canHere && !held && (byChannel || autoOff);
+    headline = byChannel
+      ? t(here ? "updates.head.buildHere" : "updates.head.build")
+      : t(here ? "updates.head.manual" : "updates.head.available", { latest: manual });
+    if (byChannel && !held) rows.push({ id: "next", tone: "off", text: t("updates.next.channel") });
+    else if (autoOff) rows.push({ id: "next", tone: "off", text: t("updates.next.manual") });
+    else if (planOff && !held && plan?.reason) rows.push({ id: "next", tone: "off", text: plan.reason });
   } else if (waiting && status) {
     kind = "waiting";
     headline = t("updates.head.waiting", { current: status.current, latest: waiting });
@@ -262,9 +365,7 @@ export function describe(input: Inputs): View {
   } else if (coreUnknown) {
     kind = "unknown";
     headline = t("updates.coreUnknown");
-    const known = lastOk ? t("updates.lastGood", { when: whenText(lastOk, now) }) : t("updates.neverChecked");
-    const why = plan?.error ?? status?.check_error;
-    rows.push({ id: "core", tone: "off", text: why ?? known, detail: why ? known : undefined });
+    rows.push(unknownRow());
   } else if (allCurrent && status) {
     kind = "current";
     headline = t("updates.head.current", { version: status.current });
@@ -273,16 +374,29 @@ export function describe(input: Inputs): View {
     headline = t("updates.head.coreCurrent", { version: status?.current ?? plan?.version ?? "" });
   }
   // Plugins install by themselves while nothing is known about the newer hz: it is still named, without a claim.
-  if (manual && kind === "ready")
+  if (manual && !byChannel && (kind === "ready" || kind === "blocked" || kind === "auto-failed"))
     rows.push({ id: "core-available", tone: "off", text: t("updates.head.available", { latest: manual }) });
-  // A newer release that is published but not cleared yet: what it waits for, and that nobody has to act.
-  if (waiting && kind !== "updating" && kind !== "restart")
-    rows.push({
-      id: "core-waiting",
-      tone: "off",
-      text: t("updates.waiting", { version: waiting }),
-      detail: t("updates.waitingNext"),
-    });
+  // A newer release that is published but that automatic updates do not install yet. Why, as far as the server's
+  // facts tell it: a failure put it back, its safety checks have no result (`core_held` names it), it is younger
+  // than the waiting time (the server skipped it without asking), or the server has not looked since it appeared.
+  let waitingWhy: string | null = null;
+  if (waiting && plan) {
+    const lookedAt = parse(plan.checked_at);
+    const hours = input.minAgeHours;
+    if (failure && !ready) waitingWhy = `${t("updates.why.failed")} ${t("updates.why.failedNext")}`;
+    else if (plan.core_held === waiting) waitingWhy = `${t("updates.why.verdict")} ${t("updates.why.verdictNext")}`;
+    else if (!looked || (lookedAt && lastOk && lookedAt.getTime() < lastOk.getTime()))
+      waitingWhy = `${t("updates.why.unlooked")} ${t("updates.why.nothing")}`;
+    else
+      waitingWhy = `${hours ? t("updates.why.young", { hours }) : t("updates.why.youngUnknown")} ${t("updates.why.nothing")}`;
+    if (kind !== "updating" && kind !== "restart")
+      rows.push({
+        id: "core-waiting",
+        tone: "off",
+        text: t(ready ? "updates.waitingNewer" : "updates.waiting", { version: waiting }),
+        detail: waitingWhy,
+      });
+  }
 
   // Plugins: only the ones that differ from "current" get a line.
   for (const [name, version] of plugins)
@@ -297,44 +411,56 @@ export function describe(input: Inputs): View {
       unpin: hold.why === "pinned" ? hold.name : undefined,
       refresh: hold.why === "source" ? hold.name : undefined,
     });
+  // The headline of a failed check already says it for hz and the plugins: no second "couldn't check" line.
+  const toldUnknown = kind === "unknown";
   let pluginsUnknown = false;
   if (plan === undefined) {
     pluginsUnknown = status !== undefined;
-    if (pluginsUnknown) rows.push({ id: "plugins", tone: "off", text: t("updates.pluginsUnknown") });
+    if (pluginsUnknown && !toldUnknown) rows.push({ id: "plugins", tone: "off", text: t("updates.pluginsUnknown") });
   } else if (planOff) {
     pluginsUnknown = true;
     if (!held)
       rows.push({
         id: "plugins",
         tone: "off",
-        text: t("updates.pluginsNotChecked"),
-        // The headline already says that automatic updates are off; any other reason is told here.
+        // The pane asks the plugins itself when it opens (the button's plan); nothing asks them in the background.
+        text: t(canHere ? "updates.pluginsOnOpen" : "updates.pluginsNotChecked"),
+        // The reason is told once: as the "next" line under a newer release, else here.
         detail: kind === "manual" ? undefined : (plan.reason ?? undefined),
       });
   } else if (plan.plugins_checked === false) {
     pluginsUnknown = true;
-    rows.push({ id: "plugins", tone: "off", text: t("updates.pluginsUnknown"), detail: plan.error ?? undefined });
+    if (!toldUnknown)
+      rows.push({ id: "plugins", tone: "off", text: t("updates.pluginsUnknown"), detail: plan.error ?? undefined });
   } else if (plan.plugins_checked == null) {
     pluginsUnknown = true;
     if (!loading) rows.push({ id: "plugins", tone: "off", text: t("updates.pluginsChecking"), busy: true });
   }
 
-  // One time for both checks, and what it covers; each check's own time is a fact for the details.
-  const pluginsAt = plan?.plugins_checked === true ? parse(plan.checked_at) : null;
-  const lastChecked = lastCheckedText(lastOk, pluginsAt, now);
+  // One time for both checks, and what it covers; each check's own time is a fact for the details. The server's own
+  // look counts for hz on edge and main, where it is the one that asks.
+  const lookedAt = parse(plan?.checked_at);
+  const coreAt = byChannel ? later(lastOk, plan?.core_checked === true ? lookedAt : null) : lastOk;
+  const pluginsAt = plan?.plugins_checked === true ? lookedAt : null;
+  const failing = status?.check_failed === true || plan?.core_checked === false || plan?.plugins_checked === false;
+  const lastChecked = lastCheckedText(coreAt, pluginsAt, now, failing);
   const facts: string[] = [];
   if (status) {
     facts.push(t("updates.fact.installed", { version: status.current }));
-    if (!status.latest) facts.push(t("updates.fact.newestUnknown"));
+    if (byChannel) facts.push(t("updates.fact.channel", { channel: input.channel ?? "" }));
+    else if (!status.latest) facts.push(t("updates.fact.newestUnknown"));
     else if (!newest) facts.push(t("updates.fact.newestIs", { version: status.latest }));
-    else if (newest === ready) facts.push(t("updates.fact.newestReady", { version: newest }));
+    // "Installs by itself" only while that is what happens next: not after a failure, a block or a failed check.
+    else if (newest === ready && kind === "ready") facts.push(t("updates.fact.newestReady", { version: newest }));
     else if (waiting) facts.push(t("updates.fact.newestWaiting", { version: newest }));
     else facts.push(t("updates.fact.newest", { version: newest }));
   }
-  if (lastOk) facts.push(t("updates.fact.checkedCore", { when: whenText(lastOk, now) }));
-  if (pluginsAt) facts.push(t("updates.fact.checkedPlugins", { when: whenText(pluginsAt, now) }));
+  if (coreAt && pluginsAt && Math.abs(coreAt.getTime() - pluginsAt.getTime()) > SAME_CHECK_MS) {
+    facts.push(t("updates.fact.checkedCore", { when: whenText(coreAt, now) }));
+    facts.push(t("updates.fact.checkedPlugins", { when: whenText(pluginsAt, now) }));
+  }
   for (const line of plan?.plugins_held ?? []) facts.push(line);
-  if (plan?.enabled) facts.push(t("updates.fact.every"));
+  if (plan?.enabled) facts.push(t("updates.fact.every", { minutes: input.channel === "edge" ? 5 : 30 }));
 
   if (input.checked) rows.unshift({ id: "checked", tone: "off", text: checkedText(input.checked, plan, now) });
 
@@ -348,6 +474,10 @@ export function describe(input: Inputs): View {
   return {
     kind,
     headline,
+    waitingWhy,
+    ready: pending ? ready : null,
+    // A release that failed and was put back does not come by itself: there the click is the way, not an option.
+    automatic: kind === "ready" || (kind === "waiting" && !(failure && !ready)),
     lastChecked,
     facts,
     tone,

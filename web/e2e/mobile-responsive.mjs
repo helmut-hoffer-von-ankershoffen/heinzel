@@ -951,11 +951,11 @@ try {
     await page.goto(url);
     await page.getByRole("heading", { name: "Today" }).waitFor();
     await page.locator("#splash").waitFor({ state: "hidden", timeout: 15_000 });
-    const availablePane = await footerPane(page, "@updates", "You have 0.7.30 · 0.7.31 is on its way", updateAnswered);
+    const availablePane = await footerPane(page, "@updates", "You have 0.7.30 · 0.7.31 is waiting", updateAnswered);
     await assertContained(page, availablePane, `${spec.name}: available update pane`);
     await availablePane.getByText(/^Last installed:/).waitFor();
     await assertTouchTarget(
-      availablePane.getByRole("button", { name: "Update to 0.7.31…", exact: true }),
+      availablePane.getByRole("button", { name: "Install 0.7.31 now…", exact: true }),
       "update action",
       spec.name,
     );

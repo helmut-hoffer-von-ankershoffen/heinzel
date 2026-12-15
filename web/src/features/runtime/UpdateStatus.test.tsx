@@ -127,20 +127,28 @@ it("reads the plan also when the pane was opened before the installation answere
   expect(readUpdatePlan).not.toHaveBeenCalled();
   // Nothing newer and no release known: only "can update here" changes, and the wait still ends.
   await act(async () => answer({ ...status, latest: null, available: false }));
-  expect(await screen.findByText("Nothing to install: everything is already newest.")).toBeInTheDocument();
+  await waitFor(() => expect(readUpdatePlan).toHaveBeenCalledTimes(1));
+  // The wait ends: nothing would change, so the pane stops saying it is finding out and offers no update.
+  await waitFor(() => expect(screen.queryByText(/^Finding out what would be installed/)).not.toBeInTheDocument());
+  expect(screen.queryByRole("button", { name: /^(Update|Install|Nothing to install)/ })).not.toBeInTheDocument();
   expect(readUpdatePlan).toHaveBeenCalledTimes(1);
 });
 
-it("offers nothing to install, with the reason, when an update would change nothing", async () => {
+it("offers no update button when an update would change nothing", async () => {
   mockApi({ ...shell, "/api/update-status": { ...status, latest: status.current, available: false } });
   vi.mocked(readUpdatePlan).mockResolvedValue({ ...barePlan, latest: "0.1.0", token: "nothing" });
   const user = userEvent.setup();
   renderAt("/");
   await user.click(await screen.findByRole("button", { name: "Checking for updates…, off" }));
-  expect(await screen.findByText("Nothing to install: everything is already newest.")).toBeInTheDocument();
-  const button = screen.getByRole("button", { name: "Nothing to install" });
-  expect(button).toBeDisabled();
-  await user.click(button);
+  await waitFor(() => expect(readUpdatePlan).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(screen.queryByText(/^Finding out what would be installed/)).not.toBeInTheDocument());
+  // Nothing to install is no action: no disabled button stands where a person would look for one, only the check.
+  const pane = screen.getByRole("region", { name: "Checking for updates…" });
+  const actions = within(pane).getAllByRole("button");
+  expect(actions.map((action) => action.getAttribute("aria-label") ?? action.textContent)).toEqual([
+    "Check for updates",
+  ]);
+  expect(pane).not.toHaveTextContent(/Nothing to install|Installs /);
   expect(startUpdate).not.toHaveBeenCalled();
 });
 
@@ -337,24 +345,24 @@ it.each([
     false,
     { "heinzel-example": "2.0.0" },
     "1 plugin update installs soon",
-    "Installs heinzel-example 2.0.0, then restarts.",
-    "Update 1 plugin",
+    "To skip the wait: installs heinzel-example 2.0.0, then restarts.",
+    "Install now",
   ],
   [
     "core only",
     true,
     {},
-    "Update ready: 0.2.0 installs soon",
-    "Installs Heinzelmännchen 0.2.0, then restarts.",
-    "Update to 0.2.0",
+    "0.2.0 installs by itself soon",
+    "To skip the wait: installs Heinzelmännchen 0.2.0, then restarts.",
+    "Install 0.2.0 now",
   ],
   [
     "core and plugin",
     true,
     { "heinzel-example": "2.0.0" },
     "0.2.0 and 1 plugin update install soon",
-    "Installs Heinzelmännchen 0.2.0 and heinzel-example 2.0.0, then restarts.",
-    "Update to 0.2.0",
+    "To skip the wait: installs Heinzelmännchen 0.2.0 and heinzel-example 2.0.0, then restarts.",
+    "Install 0.2.0 now",
   ],
 ] as const)(
   "shows %s cached news without mutating on inspection",
@@ -373,7 +381,10 @@ it.each([
     await userEvent.setup().click(await screen.findByRole("button", { name: `${headline}, warning` }));
     // The headline, the line above the button and the button name the same target.
     expect(await screen.findByText(line)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: button })).toBeEnabled();
+    const action = screen.getByRole("button", { name: button });
+    expect(action).toBeEnabled();
+    // Automatic updates are in charge: the click is an option, drawn without the outline of a needed action.
+    expect(action.className).not.toMatch(/\bborder\b/);
     expect(startUpdate).not.toHaveBeenCalled();
     expect(
       calls
@@ -424,10 +435,39 @@ it("observes the live plan instead of the indefinitely cached installation facts
   await act(async () => {
     client.setQueryData(KEY, { ...plan, plugins: { "heinzel-example": "2.0.0" } });
   });
-  expect(await screen.findByText("heinzel-example 2.0.0 is ready")).toBeInTheDocument();
+  expect(await screen.findByText("heinzel-example 2.0.0 installs by itself")).toBeInTheDocument();
   expect(screen.getByRole("region", { name: "1 plugin update installs soon" })).toBeInTheDocument();
-  expect(await screen.findByRole("button", { name: "Update to 0.2.0" })).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Install 0.2.0 now" })).toBeInTheDocument();
   expect(startUpdate).not.toHaveBeenCalled();
+});
+
+it("asks the server for no plan while the pane is closed, and reads a fresh one when it opens again", async () => {
+  mockApi({
+    ...shell,
+    "/api/update-status": { ...status, latest: status.current, available: false },
+    "/api/auto-update": plan,
+  });
+  const client = queryClient();
+  client.setQueryData(KEY, plan);
+  render(
+    <Providers client={client}>
+      <UpdateStatus />
+    </Providers>,
+  );
+  const user = userEvent.setup();
+  const icon = await screen.findByRole("button", { name: "Checking for updates…, off" });
+  await user.click(icon);
+  await waitFor(() => expect(readUpdatePlan).toHaveBeenCalledTimes(1));
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("region")).not.toBeInTheDocument());
+  // News arrives while nobody looks: reading the plan is server work, which would hold back the countdown.
+  await act(async () => {
+    client.setQueryData(KEY, { ...plan, phase: "countdown", core: "0.2.0", seconds_left: 30 });
+  });
+  await screen.findByRole("button", { name: /^0\.2\.0 installs by itself/ });
+  expect(readUpdatePlan).toHaveBeenCalledTimes(1);
+  await user.click(screen.getByRole("button", { name: /^0\.2\.0 installs by itself/ }));
+  await waitFor(() => expect(readUpdatePlan).toHaveBeenCalledTimes(2));
 });
 
 it.each(["button", "menu"] as const)("refreshes failed plugin news when the %s requests a check", async (action) => {
@@ -454,7 +494,7 @@ it.each(["button", "menu"] as const)("refreshes failed plugin news when the %s r
     expect(await screen.findByText("Couldn't check plugin updates right now")).toBeInTheDocument();
     act(() => requestMenuAction("updates"));
   }
-  expect(await screen.findByText("heinzel-example 2.0.0 is ready")).toBeInTheDocument();
+  expect(await screen.findByText("heinzel-example 2.0.0 installs by itself")).toBeInTheDocument();
   expect(screen.queryByText("Couldn't check plugin updates right now")).not.toBeInTheDocument();
   expect(calls.filter((call) => call.url.endsWith("/api/auto-update/check"))).toHaveLength(1);
 });
@@ -593,7 +633,7 @@ async function openWhileUpdating(run: (report: Report) => Promise<string>) {
   const user = userEvent.setup();
   const view = renderAt("/");
   await user.click(await screen.findByRole("button", { name: `${READY}, warning` }));
-  await user.click(await screen.findByRole("button", { name: "Update to 0.2.0" }));
+  await user.click(await screen.findByRole("button", { name: "Install 0.2.0 now" }));
   return view;
 }
 
@@ -625,7 +665,7 @@ it("shows no bar before an update runs", async () => {
   const user = userEvent.setup();
   renderAt("/");
   await user.click(await screen.findByRole("button", { name: `${READY}, warning` }));
-  await screen.findByRole("button", { name: "Update to 0.2.0" });
+  await screen.findByRole("button", { name: "Install 0.2.0 now" });
   expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
 });
 
@@ -713,29 +753,37 @@ const autoOn = {
   plugins_checked: true,
   checked_at: "2026-01-02T12:00:00Z",
 };
-const WAITING = "You have 0.1.0 · 0.2.0 is on its way";
+const WAITING = "You have 0.1.0 · 0.2.0 is waiting";
+// 0.1.5 is the release the server asked about; it skipped 0.2.0 as too new without asking for its verdict.
+const WHY = "It is too new; they wait some hours first. Nothing to do.";
 
-it("says before the click that the target is not safety-checked, and installs only after a confirmation", async () => {
+it("says before the click that automatic updates hold the target, and installs only after a confirmation", async () => {
   mockApi({ ...shell, "/api/update-status": status, "/api/auto-update": autoOn });
   const user = userEvent.setup();
   renderAt("/");
   await user.click(await screen.findByRole("button", { name: `${WAITING}, off` }));
   const pane = await screen.findByRole("region", { name: WAITING });
-  expect(within(pane).getByText("0.2.0 waits for its safety checks")).toBeVisible();
-  expect(within(pane).getByText("It installs by itself once it passes. Nothing to do.")).toBeVisible();
-  // One state, said once: no "up to date" beside it, and never the release 0.2.0 replaced.
-  expect(pane).not.toHaveTextContent(/up to date|0\.1\.5|held back|by hand/);
-  const button = await within(pane).findByRole("button", { name: "Update to 0.2.0…" });
-  expect(within(pane).getByText("0.2.0 is not safety-checked yet. You confirm before it installs.")).toBeVisible();
+  expect(within(pane).getByText("Automatic updates don't install 0.2.0 yet")).toBeVisible();
+  expect(within(pane).getByText(WHY)).toBeVisible();
+  // One state, said once: no "up to date" beside it, never the release 0.2.0 replaced, and no claim about safety
+  // checks the server did not ask for.
+  expect(pane).not.toHaveTextContent(/up to date|0\.1\.5|held back|by hand|safety|on its way/);
+  const button = await within(pane).findByRole("button", { name: "Install 0.2.0 now…" });
+  // Nobody has to act here: the button is an option, not the outlined lead of a pane that needs a click.
+  expect(button.className).not.toMatch(/\bborder\b/);
+  expect(within(pane).getByText("To skip the wait: installs Heinzelmännchen 0.2.0, then restarts.")).toBeVisible();
+  // Why they hold it is said once, above; the line at the button only adds what the click asks.
+  expect(within(pane).getAllByText(/Automatic updates don't install 0\.2\.0 yet/)).toHaveLength(1);
+  expect(within(pane).getByText("You confirm first.")).toBeVisible();
   await expectPane(pane);
   await user.click(button);
   const dialog = await screen.findByRole("dialog");
-  expect(dialog).toHaveAccessibleName("Install 0.2.0 before its safety checks?");
-  expect(dialog).toHaveTextContent("Heinzelmännchen 0.2.0 is not safety-checked yet.");
-  expect(dialog).toHaveTextContent("It installs by itself once it has passed its checks.");
+  expect(dialog).toHaveAccessibleName("Install 0.2.0 before automatic updates do?");
+  // The dialog gives the same reason as the pane, in the same words.
+  expect(dialog).toHaveTextContent(WHY);
   expect(dialog).toHaveTextContent("Installs Heinzelmännchen 0.2.0, then restarts.");
   expect(startUpdate).not.toHaveBeenCalled();
-  await user.click(within(dialog).getByRole("button", { name: "Install 0.2.0 anyway" }));
+  await user.click(within(dialog).getByRole("button", { name: "Install 0.2.0 now" }));
   await waitFor(() => expect(startUpdate).toHaveBeenCalledTimes(1));
   expect(vi.mocked(startUpdate).mock.calls[0]?.[4]).toEqual({ plan: "bare-plan", desktop: false });
 });
@@ -745,7 +793,7 @@ it("installs nothing when the confirmation of an unchecked release is cancelled"
   const user = userEvent.setup();
   renderAt("/");
   await user.click(await screen.findByRole("button", { name: `${WAITING}, off` }));
-  await user.click(await screen.findByRole("button", { name: "Update to 0.2.0…" }));
+  await user.click(await screen.findByRole("button", { name: "Install 0.2.0 now…" }));
   const dialog = await screen.findByRole("dialog");
   await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -756,17 +804,20 @@ it("shows the details from the same plan as the button and honors the desktop ch
   const user = await openUpdates();
   await user.click(screen.getByText("Review update details"));
   const changes = await screen.findByRole("list", { name: "This update changes" });
-  expect(
-    within(changes)
-      .getAllByRole("listitem")
-      .map((item) => item.textContent),
-  ).toEqual(["Heinzelmännchen 0.1.0 → 0.2.0", "heinzel-weather 0.5.3 → 0.5.4"]);
+  const changed = within(changes).getAllByRole("listitem");
+  expect(changed.map((item) => item.querySelector("span")?.textContent)).toEqual([
+    "Heinzelmännchen 0.1.0 → 0.2.0",
+    "heinzel-weather 0.5.3 → 0.5.4",
+  ]);
+  // A pin that moves with the update is said before the click, in the server's words, under its plugin.
+  expect(changed[1]).toHaveTextContent(
+    "Pinned to d71fdfd90152; moves to release 0.5.4, to the commit of its release tag.",
+  );
   // No paragraph per plugin: the ones already newest are one collapsed line.
   expect(screen.getByText("1 plugin already newest")).toBeInTheDocument();
   const newest = screen.getByText("1 plugin already newest").closest("details");
   assert(newest);
   expect(newest).toHaveTextContent("heinzel-clock 0.9.7");
-  expect(screen.queryByText(/Pinned to d71fdfd90152/)).not.toBeInTheDocument();
   const [kept] = within(screen.getByRole("list", { name: "Plugins that stay" })).getAllByRole("listitem");
   expect(kept).toHaveTextContent("heinzel-acme: stays at 0.2.0");
   expect(kept).toHaveTextContent("Pinned to e6315377ced6, which names no release to follow");
@@ -793,13 +844,13 @@ it("opens the details onto facts it already has, also while the plan is still re
   await user.click(screen.getByText("Review update details"));
   const facts = within(screen.getByRole("list", { name: "Versions and checks" })).getAllByRole("listitem");
   expect(facts.map((fact) => fact.textContent)).toEqual([
-    "Installed: Heinzelmännchen 0.1.0",
-    "Newest release: 0.2.0 · in its safety checks",
-    expect.stringMatching(/^Plugins checked: /),
+    "Installed: 0.1.0",
+    "Newest: 0.2.0 · does not install by itself yet",
     "It checks by itself about every 30 minutes.",
   ]);
-  // The wait is bounded and said in words; the button can't be used until the target is known.
-  expect(screen.getByText("Reading what would be installed (up to 30 s)…")).toBeVisible();
+  // The wait is bounded and said in words, once; the button can't be used until the target is known.
+  expect(screen.getAllByText(/^Finding out what would be installed/)).toHaveLength(1);
+  expect(screen.getByText("Finding out what would be installed (up to 30 seconds)…")).toBeVisible();
   expect(screen.getByRole("button", { name: "Update" })).toBeDisabled();
   expect(startUpdate).not.toHaveBeenCalled();
 });
@@ -814,24 +865,28 @@ it.each([
   const user = userEvent.setup();
   renderAt("/");
   await user.click(await screen.findByRole("button", { name: "Heinzelmännchen 0.2.0 is available, warning" }));
-  expect(
-    await screen.findByText(`Couldn't read what would be installed. ${why} Check for updates reads it again.`),
-  ).toBeVisible();
-  expect(screen.getByRole("button", { name: "Update" })).toBeDisabled();
+  const said = `Couldn't find out what would be installed: ${why} Check for updates tries again.`;
+  const alert = await screen.findByText(said);
+  expect(alert).toBeVisible();
+  expect(alert).toHaveAttribute("role", "alert");
+  // Nothing can be installed while the target is unknown: there is no update button, only the check.
+  expect(screen.queryByRole("button", { name: /^(Update|Install)/ })).not.toBeInTheDocument();
   await user.click(screen.getByText("Review update details"));
   const details = screen.getByText("Review update details").closest("details");
   assert(details);
-  const alert = await within(details).findByRole("alert");
-  expect(alert).toHaveTextContent("The update plan couldn't be read, so nothing was changed.");
-  expect(alert).toHaveTextContent(`${why} Check for updates reads it again.`);
+  // Said once, in words, with the way to try again; the details keep to the facts and do not repeat it.
+  await waitFor(() => expect(readUpdatePlan).toHaveBeenCalledTimes(2));
+  expect(await screen.findAllByText(said)).toHaveLength(1);
+  expect(within(details).queryByRole("alert")).not.toBeInTheDocument();
+  expect(within(details).getByRole("list", { name: "Versions and checks" })).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Check for updates" }));
   expect(await screen.findByRole("button", { name: /^Update to 0\.2\.0/ })).toBeEnabled();
-  expect(within(details).queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.queryByText(said)).not.toBeInTheDocument();
   expect(readUpdatePlan).toHaveBeenCalledTimes(3);
   expect(startUpdate).not.toHaveBeenCalled();
 });
 
-it("refuses a click when a newer version appeared, shows it, and waits for a fresh click", async () => {
+it("refuses a click when what would be installed changed, shows it, and waits for a fresh click", async () => {
   const user = await openUpdates();
   const changed = { ...updatePlan, latest: "0.3.0", core: "hz 0.1.0 → 0.3.0.", token: "server-plan" };
   vi.mocked(startUpdate).mockRejectedValueOnce(
@@ -839,7 +894,10 @@ it("refuses a click when a newer version appeared, shows it, and waits for a fre
   );
   await user.click(await screen.findByRole("button", { name: "Update to 0.2.0" }));
   // Nothing was installed: the pane says why, and the button now names the version that appeared.
-  expect(await screen.findByText("A newer version appeared. Review it, then update.")).toBeInTheDocument();
+  expect(await screen.findByText("What would be installed changed. Review it, then update.")).toBeInTheDocument();
+  // Nothing failed: the headline says that nothing was installed, not "Update failed".
+  expect(screen.getByRole("region", { name: "Nothing was installed" })).toBeInTheDocument();
+  expect(screen.queryByText("Update failed")).not.toBeInTheDocument();
   expect(await screen.findByText("Heinzelmännchen 0.1.0 → 0.3.0")).toBeInTheDocument();
   expect(vi.mocked(startUpdate).mock.calls[0]?.[4]).toEqual({ plan: "shown-plan", desktop: true });
   resetOperationRun();
@@ -847,6 +905,46 @@ it("refuses a click when a newer version appeared, shows it, and waits for a fre
   await waitFor(() => expect(startUpdate).toHaveBeenCalledTimes(2));
   expect(vi.mocked(startUpdate).mock.calls[1]?.[4]).toEqual({ plan: "server-plan", desktop: true });
 });
+
+it.each(["edge", "main"])(
+  "names the %s build on the button, never a stable version, and sends that plan",
+  async (channel) => {
+    const followed = {
+      ...autoUpdate,
+      key: "update_channel",
+      value: channel,
+      default: "stable",
+      env: "HZ_UPDATE_CHANNEL",
+    };
+    mockApi({
+      ...shell,
+      "/api/update-status": status,
+      "/api/system/config/show": { ...config, settings: [autoUpdate, followed] },
+      "/api/auto-update": { ...autoOn, core_held: null, message: null },
+    });
+    const core = `hz 0.1.0 follows ${channel}: its newest build is installed.`;
+    vi.mocked(readUpdatePlan).mockResolvedValue({ ...updatePlan, core, token: "channel-plan" });
+    const user = userEvent.setup();
+    renderAt("/");
+    const headline = "A newer build is available · install it here";
+    await user.click(await screen.findByRole("button", { name: `${headline}, warning` }));
+    const pane = await screen.findByRole("region", { name: headline });
+    const button = await within(pane).findByRole("button", { name: `Get the newest ${channel} build` });
+    // The click does not install the stable release the plan's `latest` names: no line of the pane says it would.
+    expect(
+      within(pane).getByText(
+        `Installs the newest ${channel} build of Heinzelmännchen and heinzel-weather 0.5.4, then restarts.`,
+      ),
+    ).toBeVisible();
+    expect(pane).not.toHaveTextContent(/(Heinzelmännchen|→|to|Install) 0\.2\.0/);
+    await user.click(within(pane).getByText("Review update details"));
+    expect(await within(pane).findByText(core)).toBeVisible();
+    expect(pane).not.toHaveTextContent("0.1.0 → 0.2.0");
+    await user.click(button);
+    await waitFor(() => expect(startUpdate).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(startUpdate).mock.calls[0]?.[4]).toEqual({ plan: "channel-plan", desktop: true });
+  },
+);
 
 it("says the server's words when it installs nothing and sends no new plan", async () => {
   const user = await openUpdates();

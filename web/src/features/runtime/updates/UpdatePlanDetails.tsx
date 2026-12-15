@@ -31,7 +31,8 @@ export function UpdatePlanDetails({
   onChoice?: () => void;
 }>) {
   const labelId = useId();
-  const named = target.core !== null || target.plugins.length > 0 || target.refreshed.length > 0;
+  const named =
+    target.core !== null || target.build !== null || target.plugins.length > 0 || target.refreshed.length > 0;
   const others = [...target.staying, ...target.current.filter((plugin) => plugin.remembered)];
   const names = target.migrating.map((plugin) => plugin.distribution).join(", ");
   return (
@@ -41,6 +42,8 @@ export function UpdatePlanDetails({
         <div>
           <p className="text-xs text-muted-foreground">{t("updates.plan.changes")}</p>
           <ul aria-label={t("updates.plan.changes")} className="space-y-1">
+            {/* On edge and main the plan's own line says what happens to hz: no version names that build. */}
+            {target.build && plan.core && <li className="break-words">{plan.core}</li>}
             {target.core && (
               <li>
                 <span>{t("updates.plan.core.update", { current: plan.current, latest: target.core })}</span>
@@ -51,11 +54,15 @@ export function UpdatePlanDetails({
             )}
             {target.plugins.map((plugin) => (
               <li key={plugin.name} className="break-words">
-                {t("updates.plan.update", {
-                  name: plugin.name,
-                  installed: plugin.from ?? t("updates.plan.unknownVersion"),
-                  target: plugin.to,
-                })}
+                <span>
+                  {t("updates.plan.update", {
+                    name: plugin.name,
+                    installed: plugin.from ?? t("updates.plan.unknownVersion"),
+                    target: plugin.to,
+                  })}
+                </span>
+                {/* A pin that moves with the update is said before the click, not found out after it. */}
+                {plugin.detail && <span className="block text-xs text-muted-foreground">{plugin.detail}</span>}
               </li>
             ))}
             {target.refreshed.map((plugin) => (
@@ -66,11 +73,11 @@ export function UpdatePlanDetails({
           </ul>
         </div>
       ) : (
-        plan.latest && <p>{t("updates.plan.nothing")}</p>
+        plan.latest && target.migrating.length === 0 && <p>{t("updates.plan.nothing")}</p>
       )}
       {target.current.length > 0 && (
         <details>
-          <summary className="cursor-pointer">
+          <summary className="cursor-pointer pointer-coarse:py-3">
             {target.current.length === 1
               ? t("updates.plan.currentOne")
               : t("updates.plan.currentMany", { count: target.current.length })}

@@ -174,7 +174,7 @@ card, a dialog, a panel, a page, a settings section, a toast) places its actions
 | Calendar pane | Now and next meeting; divider; [🎥 Join] [📅 Open calendar]. [🛡 Calendar permissions] only once a calendar write action exists and the connector is read-only (`writable: false`); none exists yet |
 | Calendar side pane | Day-grouped agenda, dates in sticky day headers, times in rows; divider; [📅 Today] [‹] [›] [🔧] |
 | System health pane | Check summary; divider; [🩺 Open Doctor] [⟳] |
-| Updates pane | One headline (the state), who acts next, automatic-updates switch, the line naming what installs; divider; [⬇ Update to 0.9.94] [⟳] |
+| Updates pane | One headline (the state, a heading), who acts next, automatic-updates switch, the line naming what installs; divider; [⬇ Update to 0.9.94] [⟳]. Beside automatic updates the install is an option: no outline, "Install 0.9.94 now". Nothing to install: only [⟳ Check for updates] |
 | Daemon pane (plugin) | Status lines; divider; [⚡ Restart daemon] [📄] [⏱] [⚠] (red) |
 | Audio visualizer pane | Show checkbox chips, available source segments, status and master switch; desktop system audio: divider and the opt-in [Use system audio] |
 | Today card | title row with [x] Dismiss; body; divider; [↗ Open] [💬] |
