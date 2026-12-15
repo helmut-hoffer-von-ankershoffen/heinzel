@@ -150,6 +150,44 @@ export function useViews() {
 
 const factories = new Map<string, Promise<React.ComponentType<ViewProps>>>();
 
+/** How long a view waits for its stylesheets before it paints without them. */
+export const STYLE_WAIT_MS = 1500;
+const stylesheets = new Map<string, Promise<void>>();
+
+/**
+ * Put a view's stylesheet into the page once, outside React's render, and settle when it loaded, failed or took too
+ * long. React's own `<link precedence>` holds a commit until the sheet loads; a view that re-renders synchronously
+ * then never yields, the load event never fires and the page freezes (kmc9s). A sheet never holds back paint here.
+ */
+export function addStylesheet(href: string): Promise<void> {
+  const url = new URL(href, window.location.origin).href;
+  const known = stylesheets.get(url);
+  if (known) return known;
+  const link = document.createElement("link");
+  link.rel = "stylesheet";
+  link.href = url;
+  link.dataset.pluginStyle = "";
+  const settled = new Promise<void>((resolve) => {
+    link.addEventListener("load", () => resolve(), { once: true });
+    link.addEventListener("error", () => resolve(), { once: true });
+  });
+  document.head.append(link);
+  stylesheets.set(url, settled);
+  return settled;
+}
+
+/** All of a view's stylesheets, or the wait budget, whichever comes first; never rejects. */
+export function viewStyles(hrefs: readonly string[], wait = STYLE_WAIT_MS): Promise<void> {
+  if (hrefs.length === 0) return Promise.resolve();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const budget = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, wait);
+  });
+  return Promise.race([Promise.all(hrefs.map(addStylesheet)).then(() => undefined), budget]).finally(() =>
+    clearTimeout(timer),
+  );
+}
+
 export function loadView(entry: ViewEntry): Promise<React.ComponentType<ViewProps>> {
   if (entry.abi !== viewSDK.abi || !entry.bundle || entry.problem) return Promise.reject(new Error(entry.fallback));
   const url = new URL(entry.bundle, window.location.origin);
@@ -208,9 +246,15 @@ export function InstalledView({
   const queries = useQueryClient();
   const component = useQuery({
     queryKey: ["view-factory", entry.id, entry.bundle],
-    queryFn: () => loadView(entry),
+    // The stylesheets load beside the bundle, before the view mounts; a slow or failed sheet only delays it briefly.
+    queryFn: async () => (await Promise.all([loadView(entry), viewStyles(entry.styles ?? [])]))[0],
     retry: false,
   });
+  const styles = (entry.styles ?? []).join("\n");
+  // A view whose factory was already known still gets its sheets; adding them twice is a no-op.
+  React.useEffect(() => {
+    if (styles) for (const href of styles.split("\n")) void addStylesheet(href);
+  }, [styles]);
   const data = useQuery({
     queryKey: ["view-data", entry.id, entry.source?.path],
     enabled: Boolean(visible && entry.source && !entry.problem),
@@ -233,9 +277,6 @@ export function InstalledView({
   if (!Component) return <p role="status">{t("state.loading")}</p>;
   return (
     <ViewBoundary key={entry.bundle} fallback={entry.fallback}>
-      {(entry.styles ?? []).map((href) => (
-        <link key={href} rel="stylesheet" href={href} precedence="plugin" />
-      ))}
       <Component
         data={data.data}
         loading={data.isLoading}
