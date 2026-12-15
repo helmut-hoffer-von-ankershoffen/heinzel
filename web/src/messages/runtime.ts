@@ -93,7 +93,7 @@ export const runtime = {
   "updates.target.and": "{first} and {second}",
   "updates.target.installs": "Installs {what}, then restarts",
   "updates.target.optional": "To skip the wait: installs {what}, then restarts",
-  "updates.target.optionalEdge": "To skip the wait and its acceptance tests: installs {what}, then restarts",
+  "updates.target.optionalEdge": "Skips its tests: installs {what}, then restarts",
   "updates.target.notReady": "Install now gets {core}, not {ready}.",
   "updates.target.retries": "This tries the failed update again now.",
   "updates.target.asksAgain": "Nothing newer is known; asks the plugins again",

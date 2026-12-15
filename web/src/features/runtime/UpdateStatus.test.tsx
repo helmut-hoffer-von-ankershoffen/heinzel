@@ -937,7 +937,7 @@ it.each(["edge", "main"])(
     // The click does not install the stable release the plan's `latest` names: no line of the pane says it would.
     expect(
       within(pane).getByText(
-        `${channel === "edge" ? "To skip the wait and its acceptance tests: installs" : "Installs"} the newest ${channel} build of Heinzelmännchen and heinzel-weather 0.5.4, then restarts.`,
+        `${channel === "edge" ? "Skips its tests: installs" : "Installs"} the newest ${channel} build of Heinzelmännchen and heinzel-weather 0.5.4, then restarts.`,
       ),
     ).toBeVisible();
     expect(pane).not.toHaveTextContent(/(Heinzelmännchen|→|to|Install) 0\.2\.0/);
