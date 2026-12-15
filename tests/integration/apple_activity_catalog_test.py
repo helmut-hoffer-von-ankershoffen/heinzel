@@ -43,6 +43,26 @@ def test_mac_extra_large_roster_bounds_order_fallback_and_overflow(tmp_path: Pat
     subprocess.run([str(probe)], check=True, timeout=scaled(20))
 
 
+def test_ipad_offers_a_large_and_extra_large_music_and_chat_widget() -> None:
+    """iPad's Home Screen had only small and medium Heinzel widgets (wel3g, iurvp)."""
+    widgets = (ROOT / "apple/Widgets/HeinzelWidgets.swift").read_text(encoding="utf-8")
+    bundle = widgets.split("struct HeinzelWidgets: WidgetBundle {", 1)[1].split("\n}\n", 1)[0]
+    ios_only = bundle.split("#if os(iOS)", 1)[1].split("#endif", 1)[0]
+    assert "MusicChatWidget()" in ios_only
+    widget = widgets.split("private struct MusicChatWidget: Widget {", 1)[1].split("\n}\n", 1)[0]
+    assert "kind: ActivityWidgetData.musicChatKind" in widget
+    assert ".supportedFamilies([.systemLarge, .systemExtraLarge])" in widget
+    provider = widgets.split("private struct MusicChatProvider: TimelineProvider {", 1)[1].split("\n}\n", 1)[0]
+    # The chat side reuses the fenced status timeline; no second fetch path, no credential read of its own.
+    assert "ActivityProvider()" in provider
+    assert "WidgetCredentialStore" not in provider
+    assert "WidgetSnapshotClient" not in provider
+    data = (ROOT / "apple/Shared/ActivityWidgetData.swift").read_text(encoding="utf-8")
+    assert "for kind in [kind, pinnedKind, rosterKind, musicChatKind]" in data
+    playback = (ROOT / "apple/Shared/SoundscapePlayback.swift").read_text(encoding="utf-8")
+    assert "reloadTimelines(ofKind: ActivityWidgetData.musicChatKind)" in playback
+
+
 @pytest.mark.timeout(75)
 def test_catalog_publishes_complete_scoped_generations_atomically(tmp_path: Path) -> None:
     probe = tmp_path / "catalog-probe"

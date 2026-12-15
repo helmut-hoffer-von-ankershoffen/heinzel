@@ -30,6 +30,49 @@ struct WidgetRosterColumns {
     }
 }
 
+/// The chat column of the large Music and chat widget: whom to talk to, the Heinzels waiting for you first.
+/// The extension reaches only the bounded status snapshot, never message text, so each row opens that chat.
+struct WidgetChatPanel: Equatable {
+    enum State: Equatable { case signedOut, refresh, empty, chats }
+
+    let state: State
+    let rows: [WidgetHeinzel]
+    let remaining: Int
+
+    /// Rows that fit beside the player (extra large) or below it (large).
+    static func rowLimit(wide: Bool) -> Int { wide ? 6 : 3 }
+
+    /// Waiting Heinzels first; the server's order is kept within each priority so rows do not shuffle.
+    static func prioritized(_ roster: [WidgetHeinzel]) -> [WidgetHeinzel] {
+        roster.enumerated().sorted {
+            if $0.element.widgetPriority != $1.element.widgetPriority {
+                return $0.element.widgetPriority < $1.element.widgetPriority
+            }
+            return $0.offset < $1.offset
+        }.map(\.element)
+    }
+
+    init(snapshot: ActivityWidgetData?, fresh: Bool, signedOut: Bool, limit: Int) {
+        guard let snapshot else {
+            state = signedOut ? .signedOut : .refresh
+            rows = []
+            remaining = 0
+            return
+        }
+        let ordered = Self.prioritized(snapshot.roster)
+        guard !ordered.isEmpty else {
+            state = fresh && snapshot.heinzels != nil ? .empty : .refresh
+            rows = []
+            remaining = 0
+            return
+        }
+        state = .chats
+        rows = Array(ordered.prefix(min(8, max(1, limit))))
+        remaining = WidgetRosterOverflow(deliveredCount: ordered.count, totalCount: snapshot.rosterCount,
+                                         visibleCount: rows.count).remaining
+    }
+}
+
 struct WidgetHeinzel: Codable, Identifiable, Equatable, Sendable {
     let id: String
     let name: String
@@ -115,6 +158,7 @@ struct ActivityWidgetData: Codable, Equatable {
     static let kind = "HeinzelActivity"
     static let pinnedKind = "HeinzelPinned"
     static let rosterKind = "HeinzelRoster"
+    static let musicChatKind = "HeinzelMusicChat"
     static let freshness: TimeInterval = 300
     @MainActor private(set) static var invalidation = 0
     private static var group: String? {
@@ -191,7 +235,7 @@ struct ActivityWidgetData: Codable, Equatable {
 
     static func reload() {
         NotificationCenter.default.post(name: changed, object: nil)
-        for kind in [kind, pinnedKind, rosterKind] { WidgetCenter.shared.reloadTimelines(ofKind: kind) }
+        for kind in [kind, pinnedKind, rosterKind, musicChatKind] { WidgetCenter.shared.reloadTimelines(ofKind: kind) }
     }
 
     static func requestedDetails(scope: String) -> [String] {
