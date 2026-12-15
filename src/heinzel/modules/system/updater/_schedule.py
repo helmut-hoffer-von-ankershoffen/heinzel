@@ -76,6 +76,7 @@ from heinzel.modules.system.updater._schedule_plan import (
     UpdateFailure,
     check_answer,
     done,
+    expire,
     failed,
     failure_message,
     found,
@@ -675,6 +676,9 @@ class Schedule(SchedulePluginNews, ScheduleBusy):
         """The plan as every window shows it."""
         now = self._clock()
         reason = self.reason()
+        if self.development is None and self._failure_is_history(now):
+            with self._editing() as latest:  # the latest plan: another server may have dismissed or retried
+                expire(latest, self._version, now)
         with self._lock:
             plan = self.plan
             phase = _phase(plan, reason)
@@ -703,6 +707,11 @@ class Schedule(SchedulePluginNews, ScheduleBusy):
                 plugins_held=[] if self.development is not None else list(plan.held_plugins),
                 core_held=None if self.development is not None else plan.core_held,
             )
+
+    def _failure_is_history(self, now: datetime) -> bool:
+        with self._lock:
+            probe = Plan.from_json(self.plan.to_json())
+        return expire(probe, self._version, now)
 
     def recheck(self) -> AutoUpdateStatus:
         """Look for news now because a person asked (the pane's retry button), at most once a minute.
