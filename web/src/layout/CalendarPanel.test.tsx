@@ -174,6 +174,14 @@ it("shows how to connect when there is no calendar", async () => {
   expect(screen.getByTestId("calendar-settings-location")).toHaveTextContent("?settings=connectors");
 });
 
+function renderIn(node: React.ReactNode) {
+  return render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter>{node}</MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
 function FooterPane() {
   return <CalendarFooterBody pane={useCalendarPane(Date.now())} now={Date.now()} />;
 }
@@ -189,13 +197,7 @@ it("says an expired sign-in once: one message, one command, the raw error once, 
     "/api/org/calendar-reminders-status": { enabled: false, service: "not installed" },
     "/api/system/connector/list": { connectors: [] },
   });
-  render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MemoryRouter>
-        <CalendarPanel onClose={vi.fn()} />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
+  renderIn(<CalendarPanel onClose={vi.fn()} />);
   expect(await screen.findByText(/Google sign-in expired\. On the computer that runs Heinzel, run:/)).toBeVisible();
   expect(screen.getAllByText("hz setup google")).toHaveLength(1);
   expect(screen.getAllByText(/invalid_grant/)).toHaveLength(1);
@@ -209,13 +211,7 @@ it("keeps the footer pane to one short line for an expired sign-in, so the popov
     "/api/org/agenda": { current: null, next: null, problem: RAW },
     "/api/system/connector/list": { connectors: [] },
   });
-  render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MemoryRouter>
-        <FooterPane />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
+  renderIn(<FooterPane />);
   expect(await screen.findByText("Sign-in expired. Open the calendar for the fix.")).toBeVisible();
   expect(screen.queryByText(/invalid_grant|hz setup/)).not.toBeInTheDocument();
 });

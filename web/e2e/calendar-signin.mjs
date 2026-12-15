@@ -12,10 +12,10 @@ await mkdir(shots, { recursive: true });
 const overlap = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 const browser = await chromium.launch({ headless: true });
 try {
-  for (const [size, viewport] of [
-    ["ipad", { width: 1306, height: 1740 }],
-    ["ipad-tabs", { width: 756, height: 1100 }],
-    ["phone", { width: 390, height: 844 }],
+  for (const { label, viewport } of [
+    { label: "ipad", viewport: { width: 1306, height: 1740 } },
+    { label: "ipad-tabs", viewport: { width: 756, height: 1100 } },
+    { label: "phone", viewport: { width: 390, height: 844 } },
   ]) {
     for (const scheme of ["dark", "light"]) {
       const context = await browser.newContext({ viewport, colorScheme: scheme, serviceWorkers: "block" });
@@ -59,7 +59,7 @@ try {
       await footer.hover();
       await footer.click();
       await page.waitForTimeout(500);
-      await page.screenshot({ path: join(shots, `${size}-${scheme}.png`) });
+      await page.screenshot({ path: join(shots, `${label}-${scheme}.png`) });
       const pane = page.getByRole("region", { name: "Calendar summary", exact: true });
       const bar = await panel.getByRole("button").evaluateAll((nodes) =>
         nodes.map((node) => {

@@ -143,7 +143,7 @@ function ReleaseNotes({ version }: { version: string }) {
 }
 
 /** The current and upcoming meetings share one compact entry: the Ledger glyph and a read-only pane. */
-function MeetingItem({ now, onOpen, panelOpen }: { now: Date; onOpen: () => void; panelOpen: boolean }) {
+function MeetingItem({ now, onOpen, panelOpen }: Readonly<{ now: Date; onOpen: () => void; panelOpen: boolean }>) {
   const ms = now.getTime();
   const pane = useCalendarPane(ms);
   const cards = useMeetings();
@@ -182,11 +182,11 @@ function MeetingItem({ now, onOpen, panelOpen }: { now: Date; onOpen: () => void
 export function StatusBar({
   onOpenCalendar = () => {},
   calendarOpen = false,
-}: {
+}: Readonly<{
   onOpenCalendar?: () => void;
   /** The calendar panel is on screen: the footer pane would only float over it and repeat it. */
   calendarOpen?: boolean;
-}) {
+}>) {
   const info = useInfo();
   const now = useNow();
   return (
