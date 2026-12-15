@@ -43,9 +43,9 @@ it("waits while work is open and offers loading it by hand instead of a refused 
   document.body.append(open);
   mockApi({ ...shell, "/api/update-status": status });
   renderAt("/");
-  const icon = await screen.findByRole("button", { name: /Updates available/ });
+  const icon = await screen.findByRole("button", { name: /0\.2\.0 is installed/ });
   await userEvent.setup().click(icon);
-  expect(await screen.findByText("0.2.0 is installed; the app still runs 0.1.0")).toBeInTheDocument();
+  expect(await screen.findByText("This app still runs 0.1.0.")).toBeInTheDocument();
   expect(screen.getByText("It restarts by itself once nothing is open or running here.")).toBeInTheDocument();
   expect(loadInstalledCore).not.toHaveBeenCalled();
   expect(screen.queryByRole("button", { name: "Update now" })).not.toBeInTheDocument();
@@ -60,7 +60,7 @@ it("starts within the 2 s wait once the open work closes", async () => {
   document.body.append(open);
   mockApi({ ...shell, "/api/update-status": status });
   renderAt("/");
-  await screen.findByRole("button", { name: /Updates available/ });
+  await screen.findByRole("button", { name: /0\.2\.0 is installed/ });
   expect(loadInstalledCore).not.toHaveBeenCalled();
   open.remove();
   await waitFor(() => expect(loadInstalledCore).toHaveBeenCalledTimes(1), { timeout: 3_500 });
@@ -69,7 +69,7 @@ it("starts within the 2 s wait once the open work closes", async () => {
 it("does not restart on its own while the server is busy, but loading by hand stays available", async () => {
   mockApi({ ...shell, "/api/update-status": { ...status, idle: false } });
   renderAt("/");
-  await userEvent.setup().click(await screen.findByRole("button", { name: /Updates available/ }));
+  await userEvent.setup().click(await screen.findByRole("button", { name: /0\.2\.0 is installed/ }));
   expect(await screen.findByText("It restarts by itself once nothing is open or running here.")).toBeInTheDocument();
   expect(loadInstalledCore).not.toHaveBeenCalled();
   await userEvent.setup().click(screen.getByRole("button", { name: "Load Heinzelmännchen 0.2.0" }));
@@ -80,7 +80,7 @@ it("does not restart on its own again after another window already tried this ve
   localStorage.setItem("hz.update.autoLoaded", "0.2.0");
   mockApi({ ...shell, "/api/update-status": status });
   renderAt("/");
-  await screen.findByRole("button", { name: /Updates available/ });
+  await screen.findByRole("button", { name: /0\.2\.0 is installed/ });
   await new Promise((resolve) => setTimeout(resolve, 2_300));
   expect(loadInstalledCore).not.toHaveBeenCalled();
 });

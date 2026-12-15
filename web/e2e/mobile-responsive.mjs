@@ -246,6 +246,36 @@ async function showPage(page) {
   await tab.tap();
 }
 
+/**
+ * The answer of `hz system update --preview` as the stream sends it: hz at `latest`, and one plugin that follows a
+ * branch, so the pane always has something its button can do.
+ */
+function updatePreview(latest) {
+  const plan = {
+    current: "0.7.30",
+    latest,
+    core: "",
+    desktop: false,
+    desktop_running: false,
+    daemon: false,
+    token: `plan-${latest}`,
+    plugins: [{ distribution: "heinzel-fixture", installed: "1.0.0", target: null, action: "refresh", detail: "" }],
+  };
+  const data = {
+    before: "0.7.30",
+    after: "0.7.30",
+    latest,
+    updated: false,
+    previewed: true,
+    message: "This was a preview; nothing was changed.",
+    next: [],
+    pinned_to: null,
+    plugins: [],
+    plan,
+  };
+  return `event: result\ndata: ${JSON.stringify({ data })}\n\n`;
+}
+
 async function footerPane(page, id, label, ready) {
   if (ready) {
     await ready;
@@ -335,9 +365,22 @@ async function updateActionTargets() {
         route.fulfill({ json: { current: "0.7.30", available: false, supported: true, check_failed: true } }),
       );
       await page.route("**/api/auto-update", (route) => route.fulfill({ json: { enabled: false, phase: "off" } }));
+      // The pane names what its button installs from the plan it reads when it opens; nothing is installed here.
+      await page.route(
+        (address) => address.pathname === "/api/stream/system/update",
+        (route) =>
+          new URL(route.request().url()).searchParams.get("preview") === "true"
+            ? route.fulfill({ contentType: "text/event-stream", body: updatePreview("0.7.30") })
+            : route.abort(),
+      );
       await page.goto(url);
       await page.locator("#splash").waitFor({ state: "hidden" });
-      const pane = await openFooterPane(page, "@updates", "Updates", touch ? "tap" : "click");
+      const pane = await openFooterPane(
+        page,
+        "@updates",
+        "Couldn't check for updates right now",
+        touch ? "tap" : "click",
+      );
       const row = pane.locator("[data-pane-actions]");
       const manual = row.getByRole("button", { name: "Update anyway…", exact: true });
       const retry = row.getByRole("button", { name: "Check for updates", exact: true });
@@ -647,6 +690,12 @@ try {
     await page.route(
       (address) => ["/api/system/update", "/api/stream/system/update"].includes(address.pathname),
       (route) => {
+        // Opening the pane reads the plan (a preview installs nothing); anything else would be an update.
+        if (new URL(route.request().url()).searchParams.get("preview") === "true")
+          return route.fulfill({
+            contentType: "text/event-stream",
+            body: updatePreview(updateAvailable ? "0.7.31" : "0.7.30"),
+          });
         updateRequests += 1;
         return route.abort();
       },
@@ -889,9 +938,9 @@ try {
       await page.screenshot({ path: join(shots, `mobile-${spec.name}-${id.slice(1)}.png`) });
       await dismissFooterPane(page);
     }
-    const updatePane = await footerPane(page, "@updates", "Updates");
+    const updatePane = await footerPane(page, "@updates", "Everything is up to date · 0.7.30");
     await assertContained(page, updatePane, `${spec.name}: update pane`);
-    await updatePane.getByText(/^Heinzelmännchen 0\.7\.30 is up to date · /).waitFor();
+    await updatePane.getByText(/^Last checked .+ · Heinzelmännchen and plugins$/).waitFor();
     await updatePane.getByRole("button", { name: "Update anyway…", exact: true }).waitFor();
     await updatePane.getByText(/^Last installed:/).waitFor();
     await page.screenshot({ path: join(shots, `mobile-${spec.name}-updates.png`) });
@@ -902,10 +951,14 @@ try {
     await page.goto(url);
     await page.getByRole("heading", { name: "Today" }).waitFor();
     await page.locator("#splash").waitFor({ state: "hidden", timeout: 15_000 });
-    const availablePane = await footerPane(page, "@updates", "Updates available", updateAnswered);
+    const availablePane = await footerPane(page, "@updates", "You have 0.7.30 · 0.7.31 is on its way", updateAnswered);
     await assertContained(page, availablePane, `${spec.name}: available update pane`);
     await availablePane.getByText(/^Last installed:/).waitFor();
-    await assertTouchTarget(availablePane.getByRole("button", { name: "Update now" }), "update action", spec.name);
+    await assertTouchTarget(
+      availablePane.getByRole("button", { name: "Update to 0.7.31…", exact: true }),
+      "update action",
+      spec.name,
+    );
     assert.equal(updateRequests, 0, `${spec.name}: inspecting the update must not start installation`);
     await page.screenshot({ path: join(shots, `mobile-${spec.name}-update-available.png`) });
     await dismissFooterPane(page);

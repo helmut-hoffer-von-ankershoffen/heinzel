@@ -26,8 +26,10 @@ export type AutoUpdateStatus = {
   holds?: PluginHold[];
   /** When this server last looked for news, and whether hz and the plugins each answered; null before the first look. */
   checked_at?: string | null;
-  /** A newer Heinzel release held back because its release is not accepted yet; "Update anyway" still installs it. */
+  /** A newer Heinzel release held back because its release is not accepted yet; a newer one may have replaced it. */
   core_held?: string | null;
+  /** One plain line per plugin release automatic updates hold back: still too new, or another plugin can't move. */
+  plugins_held?: string[];
   /** Why the last look for news or the last automatic update failed; null when they went well. */
   error?: string | null;
   /** The last automatic update that failed, kept across restarts until one works; its reason has no paths. */

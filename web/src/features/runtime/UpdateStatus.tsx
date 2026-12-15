@@ -3,6 +3,7 @@ import { Download, LoaderCircle, RefreshCw, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { onMenuAction } from "@/about/menu";
 import type { SchemaUpdatePlan } from "@/api/client";
+import { useConfig } from "@/api/queries";
 import { FooterItem } from "@/components/FooterItem";
 import { PaneAction } from "@/components/PaneActions";
 import { Progress, type ProgressSegment } from "@/components/Progress";
@@ -29,15 +30,10 @@ import { PluginUnpin } from "@/features/runtime/updates/PluginUnpin";
 import { UpdateLogs } from "@/features/runtime/updates/UpdateLogs";
 import { UpdatePlanDetails } from "@/features/runtime/updates/UpdatePlanDetails";
 import { type Checked, describe, partSegments } from "@/features/runtime/updates/updateState";
+import { target } from "@/features/runtime/updates/updateTarget";
 import { reloadHeld, saveOpenWork, workOnScreen } from "@/features/runtime/updates/work";
 import { t } from "@/i18n";
-import {
-  OperationCancelled,
-  type Phase,
-  requestDrivenOperation,
-  startOperation,
-  useOperationRun,
-} from "@/lib/operationRun";
+import { type Phase, requestDrivenOperation, startOperation, useOperationRun } from "@/lib/operationRun";
 import { zoneDateTime } from "@/lib/zoneTime";
 
 /** The explicit update action and its progress dialog share the same operation. */
@@ -54,7 +50,8 @@ const updateCall = () => ({
 type ManualUpdate = {
   report: (phases: Phase[]) => void;
   desktop: boolean;
-  reviewedToken?: string;
+  /** The plan the button named: its token goes with the install, and the server installs exactly it or nothing. */
+  reviewed?: SchemaUpdatePlan;
   showChangedPlan: (plan: SchemaUpdatePlan) => void;
 };
 
@@ -62,6 +59,16 @@ function updateRecoveryState(): "none" | "inspect" | "verify" {
   const receipt = pendingUpdate();
   return receipt ? (canVerifyUpdate(receipt) ? "verify" : "inspect") : "none";
 }
+
+/** The pane reads what an update would install when it opens: it is mounted only while the pane shows. */
+function OnOpen({ run }: Readonly<{ run: () => void }>) {
+  const first = useRef(run);
+  useEffect(() => first.current(), []);
+  return null;
+}
+
+/** How long reading the plan may take; then the pane says so in words instead of waiting on. */
+const PLAN_TIMEOUT_MS = 30_000;
 
 /** How long the pane says how the asked-for check ended; the server looks at most once in this time. */
 const CHECK_SAID_MS = 60_000;
@@ -152,9 +159,12 @@ export function UpdateStatus() {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewPlan, setPreviewPlan] = useState<SchemaUpdatePlan>();
   const preview = useMutation({
-    mutationFn: () => readUpdatePlan(AbortSignal.timeout(30_000)),
+    mutationFn: () => readUpdatePlan(AbortSignal.timeout(PLAN_TIMEOUT_MS)),
     onSuccess: setPreviewPlan,
   });
+  // hz on the edge channel is moved by a person, never by automatic updates.
+  const channel = useConfig().data?.settings.find((entry) => entry.section === "hz" && entry.key === "update_channel");
+  const edge = (channel?.value ?? channel?.default) === "edge";
   // "Check for updates" names a plugin whose repository can't be read, and offers to skip it.
   const { mutate: readPreview } = preview;
   useEffect(() => {
@@ -178,7 +188,11 @@ export function UpdateStatus() {
     setSteps([]);
     try {
       let answers: UpdateAnswers | undefined;
-      if (manual) {
+      if (manual?.reviewed?.token) {
+        // The click sends the plan it named, unread again: a release that appeared since makes the server refuse
+        // (`PlanChanged`), and the pane shows the new plan before another click.
+        answers = { plan: manual.reviewed.token, desktop: manual.desktop && manual.reviewed.desktop === true };
+      } else if (manual) {
         const reading: Phase = { id: "plan", label: t("updates.planning"), state: "running" };
         manual.report([reading]);
         let plan: SchemaUpdatePlan;
@@ -188,11 +202,7 @@ export function UpdateStatus() {
           manual.report([{ ...reading, state: "failed" }]);
           throw new Error(`${t("updates.plan.unread")} ${error instanceof Error ? error.message : ""}`.trim());
         }
-        if (manual.reviewedToken && plan.token !== manual.reviewedToken) {
-          if (mounted.current) manual.showChangedPlan(plan);
-          throw new OperationCancelled(t("updates.plan.changed"));
-        }
-        answers = { plan: manual.reviewedToken ?? plan.token ?? "", desktop: manual.desktop && plan.desktop === true };
+        answers = { plan: plan.token ?? "", desktop: manual.desktop && plan.desktop === true };
         manual.report([{ ...reading, state: "done" }]);
       }
       const onPhase = (phase: string) => {
@@ -226,7 +236,13 @@ export function UpdateStatus() {
       return answer;
     } catch (error) {
       if (mounted.current) {
-        setProblem(error instanceof Error ? error.message : t("updates.failed"));
+        setProblem(
+          error instanceof PlanChanged
+            ? t("updates.plan.changed")
+            : error instanceof Error
+              ? error.message
+              : t("updates.failed"),
+        );
         try {
           setRecovery(updateRecoveryState());
         } catch {
@@ -243,11 +259,19 @@ export function UpdateStatus() {
       }
     }
   }, []);
+  // The one source of what a click installs: the plan the server previewed. The button, the line above it and the
+  // details all read it, and the click sends its token, so the server installs exactly this or nothing.
+  const aim = previewPlan ? target(previewPlan, plan, edge) : null;
   const install = () => {
-    if (active.current || preview.isPending) return;
+    if (active.current || preview.isPending || !aim?.changes) return;
+    const refreshStatus = () => void queryClient.invalidateQueries({ queryKey: ["web", "update-status"] });
+    // A release that has not passed its safety checks installs only after a confirmation that names it.
+    const unchecked = aim.unchecked;
     const requested = requestDrivenOperation(updateCall(), {
-      consent: [],
-      action: t("updates.action"),
+      consent: unchecked
+        ? [t("updates.unchecked.what", { version: unchecked }), t("updates.unchecked.auto"), `${aim.line}.`]
+        : [],
+      action: unchecked ? t("updates.unchecked.action", { version: unchecked }) : aim.label,
       runningTitle: t("updates.dialogTitle"),
       doneTitle: t("updates.confirm.done"),
       running: t("updates.confirm.running"),
@@ -255,15 +279,14 @@ export function UpdateStatus() {
         run(false, undefined, {
           report,
           desktop: includeDesktop,
-          reviewedToken: previewPlan?.token ?? undefined,
+          reviewed: previewPlan,
           showChangedPlan: (plan) => {
             setPreviewPlan(plan);
             setPreviewOpen(true);
           },
-        }),
+        }).finally(unchecked ? refreshStatus : () => {}),
     });
-    if (requested)
-      void startOperation(() => void queryClient.invalidateQueries({ queryKey: ["web", "update-status"] }));
+    if (requested && !unchecked) void startOperation(refreshStatus);
   };
   useEffect(() => {
     mounted.current = true;
@@ -344,7 +367,23 @@ export function UpdateStatus() {
     message,
     problem,
     checked: check.data?.outcome,
+    edge,
   });
+  // The plan is read when the pane first opens, and again when the news it was read for changed.
+  const wanted = useRef(false);
+  const news = `${status?.latest ?? ""}|${plan?.core ?? ""}|${JSON.stringify(plan?.plugins ?? {})}`;
+  const readNews = useRef(news);
+  const supported = status?.supported === true;
+  const { mutate: readPlan, isPending: readingPlan } = preview;
+  const openedPane = useCallback(() => {
+    wanted.current = true;
+    if (supported && !previewPlan && !readingPlan) readPlan();
+  }, [supported, previewPlan, readingPlan, readPlan]);
+  useEffect(() => {
+    if (readNews.current === news) return;
+    readNews.current = news;
+    if (wanted.current && supported) readPlan();
+  }, [news, supported, readPlan]);
   // The head's own steps while this window updates; while the server applies on its own it reports none, so the
   // parts it is changing show as running together.
   const segments: ProgressSegment[] =
@@ -360,11 +399,16 @@ export function UpdateStatus() {
   const desktop = status?.desktop?.behind ? status.desktop : null;
   const canUpdateDesktop = desktop !== null && !busy && !desktopUpdate.isPending && !desktopUpdate.isSuccess;
   const manualRestart = Boolean(desktopTarget && countdown.manual && !desktopUpdate.isSuccess);
-  const label = manualRestart
-    ? t("updates.desktopRestartRequired")
-    : view.available || desktop
-      ? t("updates.availableLabel")
-      : t("updates.title");
+  // One headline: the pane's title and the footer icon's name say the overall state in plain words.
+  const label = manualRestart ? t("updates.desktopRestartRequired") : view.headline;
+  const planTimedOut = preview.error instanceof DOMException && preview.error.name === "TimeoutError";
+  const planProblem = preview.isError
+    ? planTimedOut
+      ? t("updates.target.timeout")
+      : preview.error instanceof Error
+        ? preview.error.message
+        : ""
+    : null;
   const footer = (
     <FooterItem
       label={label}
@@ -400,12 +444,8 @@ export function UpdateStatus() {
             </PaneAction>
           )}
           {canUpdate && (
-            <PaneAction icon={Download} disabled={preview.isPending} onClick={install}>
-              {view.count > 1
-                ? t("updates.allAction")
-                : view.count === 1
-                  ? t("updates.action")
-                  : t("updates.manualAction")}
+            <PaneAction icon={Download} disabled={preview.isPending || !aim?.changes} onClick={install}>
+              {aim && !preview.isPending ? aim.label : t("updates.action.reading")}
             </PaneAction>
           )}
           {!busy && (
@@ -423,6 +463,7 @@ export function UpdateStatus() {
       }
     >
       <div className="space-y-2 px-1.5 pb-1.5">
+        <OnOpen run={openedPane} />
         {/* One live region for the pane: a check result is announced once, not once per line. */}
         <div role="status" className="space-y-2">
           {installedCore && status && (
@@ -430,7 +471,7 @@ export function UpdateStatus() {
               <p>
                 {busy
                   ? t("updates.loadingInstalled", { version: installedCore })
-                  : t("updates.installedNotLoaded", { version: installedCore, running: status.current })}
+                  : t("updates.installedNotLoaded", { running: status.current })}
               </p>
               {loadWaits && !busy && <p className="text-xs text-muted-foreground">{t("updates.loadInstalledLater")}</p>}
             </div>
@@ -456,11 +497,14 @@ export function UpdateStatus() {
           ))}
           {desktop && status && (
             <div>
-              <p className="text-bad">
-                {desktopUpdate.isSuccess
-                  ? t("updates.desktopStarted")
-                  : t("updates.desktopBehind", { app: desktop.version ?? "", version: status.current })}
-              </p>
+              {/* The headline already says it when the desktop app is the only thing behind. */}
+              {(desktopUpdate.isSuccess || view.kind !== "desktop" || manualRestart) && (
+                <p className="text-bad">
+                  {desktopUpdate.isSuccess
+                    ? t("updates.desktopStarted")
+                    : t("updates.desktopBehind", { app: desktop.version ?? "", version: status.current })}
+                </p>
+              )}
               {!desktopUpdate.isSuccess && (
                 <p className="text-xs text-muted-foreground">
                   {t(manualRestart ? "updates.desktopRestartManual" : "updates.desktopHow")}
@@ -484,13 +528,31 @@ export function UpdateStatus() {
             }}
           >
             <summary className="cursor-pointer">{t("updates.plan.details")}</summary>
-            <p className="mt-1 text-xs text-muted-foreground">{t("updates.confirm.consent")}</p>
-            <p className="text-xs text-muted-foreground">{t("updates.confirm.pins")}</p>
-            {preview.isPending && <p role="status">{t("updates.planning")}</p>}
-            {preview.isError && <p role="alert">{t("updates.plan.unread")}</p>}
-            {previewPlan && (
+            {/* Facts the pane already has, so the details never open onto a bare wait. */}
+            <ul aria-label={t("updates.plan.facts")} className="mt-1 text-xs text-muted-foreground">
+              {view.facts.map((fact) => (
+                <li key={fact} className="break-words">
+                  {fact}
+                </li>
+              ))}
+            </ul>
+            {preview.isPending && (
+              <p role="status" className="mt-2">
+                {t("updates.planning")}
+              </p>
+            )}
+            {preview.isError && (
+              <div role="alert" className="mt-2">
+                <p>{t("updates.plan.unread")}</p>
+                <p className="break-words text-xs text-muted-foreground">
+                  {planProblem} {t("updates.target.retry")}
+                </p>
+              </div>
+            )}
+            {previewPlan && aim && !preview.isPending && (
               <UpdatePlanDetails
                 plan={previewPlan}
+                target={aim}
                 desktop={includeDesktop}
                 onDesktop={setIncludeDesktop}
                 onChoice={() => preview.mutate()}
@@ -499,11 +561,37 @@ export function UpdateStatus() {
           </details>
         )}
         <Progress label={t("updates.progress")} segments={segments} />
-        {installedDate && (
-          <p className="text-xs text-muted-foreground">{t("updates.installedDate", { date: installedDate })}</p>
-        )}
-        {status?.reason && <p className="text-xs text-muted-foreground">{status.reason}</p>}
+        <div className="text-xs text-muted-foreground">
+          {view.lastChecked && <p>{view.lastChecked}</p>}
+          {installedDate && <p>{t("updates.installedDate", { date: installedDate })}</p>}
+          {status?.reason && <p>{status.reason}</p>}
+        </div>
         <AutoUpdateToggle />
+        {/* The line above the button names exactly what a click installs, from the same plan as the details. */}
+        {canUpdate && (
+          <div data-update-target="" className="pt-1">
+            {preview.isPending || (!aim && !preview.isError) ? (
+              <p className="text-xs text-muted-foreground">{t("updates.target.reading")}</p>
+            ) : aim ? (
+              <>
+                <p className="break-words">{aim.changes ? `${aim.line}.` : aim.line}</p>
+                {aim.unchecked && (
+                  <p className="text-xs text-muted-foreground">
+                    {t("updates.target.unchecked", { version: aim.unchecked })}
+                    {". "}
+                    {t("updates.target.uncheckedAuto")}
+                  </p>
+                )}
+              </>
+            ) : (
+              <p className="break-words text-xs text-muted-foreground">
+                {t("updates.target.unread")}
+                {". "}
+                {planProblem} {t("updates.target.retry")}
+              </p>
+            )}
+          </div>
+        )}
         {check.isError && (
           <p role="alert" className="text-bad">
             {t("updates.checkFailed")} {check.error.message}

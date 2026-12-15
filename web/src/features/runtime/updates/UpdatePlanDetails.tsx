@@ -1,49 +1,101 @@
-// What "Update all" would change, shown in the optional inline preview: hz itself, each plugin
-// with where it goes or why it stays, and whether the desktop app comes along (the same plan as
-// `hz system update --preview`).
+// What the update button would change, shown in the pane's details from the same plan the button names (the plan of
+// `hz system update --preview`): first what changes (name, from → to), then one collapsed line for the plugins that
+// are already newest, one sentence for those that only move from git to their release, and each plugin that stays for
+// a reason a person can act on. Never a paragraph per plugin.
 import { useId } from "react";
 import type { SchemaPluginPlan, SchemaUpdatePlan } from "@/api/client";
 import { PluginKeep } from "@/features/runtime/updates/PluginKeep";
 import { type MessageKey, t } from "@/i18n";
 import { Switch } from "@/layout/SettingControls";
+import { type Target, target as targetOf } from "./updateTarget";
 
-/** One plugin's line: its name and what happens to it, in the words of the command line's plan. */
+/** A plugin that stays or is asked again: its name and what happens to it, in the words of the command line's plan. */
 function pluginLine(plugin: SchemaPluginPlan): string {
   const installed = plugin.installed ?? t("updates.plan.unknownVersion");
-  return t(`updates.plan.${plugin.action}` as MessageKey, {
-    name: plugin.distribution,
-    installed,
-    target: plugin.target ?? "",
-  });
-}
-
-/** Heinzel's own line, in the app's words: where it goes, that it is the newest, or that nobody could tell. */
-function coreLine(plan: SchemaUpdatePlan): string {
-  if (!plan.latest) return t("updates.plan.core.unknown", { current: plan.current });
-  return plan.latest === plan.current
-    ? t("updates.plan.core.current", { current: plan.current })
-    : t("updates.plan.core.update", { current: plan.current, latest: plan.latest });
+  return t(`updates.plan.${plugin.action}` as MessageKey, { name: plugin.distribution, installed });
 }
 
 export function UpdatePlanDetails({
   plan,
+  target = targetOf(plan),
   desktop,
   onDesktop,
   onChoice,
 }: Readonly<{
   plan: SchemaUpdatePlan;
+  /** What the button installs, worked out from `plan`: the list here and the button say the same. */
+  target?: Target;
   desktop: boolean;
   onDesktop: (on: boolean) => void;
   /** A plugin was kept or let go: the plan has to be read again. */
   onChoice?: () => void;
 }>) {
   const labelId = useId();
+  const named = target.core !== null || target.plugins.length > 0 || target.refreshed.length > 0;
+  const others = [...target.staying, ...target.current.filter((plugin) => plugin.remembered)];
+  const names = target.migrating.map((plugin) => plugin.distribution).join(", ");
   return (
     <div className="mt-2 space-y-2 text-sm">
-      <p>{coreLine(plan)}</p>
-      {(plan.plugins ?? []).length > 0 && (
+      {!plan.latest && <p>{t("updates.plan.core.unknown", { current: plan.current })}</p>}
+      {named ? (
+        <div>
+          <p className="text-xs text-muted-foreground">{t("updates.plan.changes")}</p>
+          <ul aria-label={t("updates.plan.changes")} className="space-y-1">
+            {target.core && (
+              <li>
+                {t("updates.plan.core.update", { current: plan.current, latest: target.core })}
+                {target.unchecked && (
+                  <span className="block text-xs text-muted-foreground">{t("updates.plan.core.unchecked")}</span>
+                )}
+              </li>
+            )}
+            {target.plugins.map((plugin) => (
+              <li key={plugin.name} className="break-words">
+                {t("updates.plan.update", {
+                  name: plugin.name,
+                  installed: plugin.from ?? t("updates.plan.unknownVersion"),
+                  target: plugin.to,
+                })}
+              </li>
+            ))}
+            {target.refreshed.map((plugin) => (
+              <li key={plugin.distribution} className="break-words">
+                {pluginLine(plugin)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : (
+        plan.latest && <p>{t("updates.plan.nothing")}</p>
+      )}
+      {target.current.length > 0 && (
+        <details>
+          <summary className="cursor-pointer">
+            {target.current.length === 1
+              ? t("updates.plan.currentOne")
+              : t("updates.plan.currentMany", { count: target.current.length })}
+          </summary>
+          <ul aria-label={t("updates.plan.currentList")} className="mt-1 text-xs text-muted-foreground">
+            {target.current.map((plugin) => (
+              <li key={plugin.distribution} className="break-words">
+                {pluginLine(plugin)}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {target.migrating.length > 0 && (
+        <p className="break-words text-xs text-muted-foreground">
+          {target.migrating.length === 1
+            ? t("updates.plan.migrateOne", { names })
+            : t("updates.plan.migrateMany", { count: target.migrating.length, names })}
+          {". "}
+          {t("updates.plan.migrateHow")}
+        </p>
+      )}
+      {others.length > 0 && (
         <ul aria-label={t("updates.plan.plugins")} className="space-y-1">
-          {(plan.plugins ?? []).map((plugin) => (
+          {others.map((plugin) => (
             <li key={plugin.distribution} className="break-words">
               <span className={plugin.action === "unreadable" ? "text-bad" : undefined}>{pluginLine(plugin)}</span>
               {plugin.detail && <span className="block text-xs text-muted-foreground">{plugin.detail}</span>}
