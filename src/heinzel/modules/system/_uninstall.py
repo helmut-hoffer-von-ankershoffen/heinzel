@@ -59,8 +59,9 @@ def uninstall_installation(
     store, binary = installation.tool_destination()
     if not installation.startup_state_matches():
         msg = (
-            "This is not a verified standard Heinzel installation. "
-            "Inspect its local installer and services; nothing was removed."
+            "This is not a verified standard Heinzel installation, so nothing was removed. Run "
+            "`uvx --from heinzel@latest hz-install` to verify it again (it names the way out if it can't), "
+            "then `hz system uninstall`."
         )
         raise HeinzelError(msg)
     before, config = installation.startup_fingerprint(), Config.load(Path.home())
