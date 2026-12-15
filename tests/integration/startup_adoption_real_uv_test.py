@@ -245,7 +245,7 @@ def test_an_unproven_tool_still_holds_the_automatic_update(stale):
     for name in ("service.json", "launch.sh"):
         (stale.state / "ui" / name).write_text("")
     with (
-        pytest.raises(HeinzelError, match="cannot be verified for automatic recovery"),
+        pytest.raises(HeinzelError, match="hz system doctor fix"),
         _recovery_staging.supervised_recovery(
             stale.installation, stale.state / "auto-update", lambda state: True, data=stale.data
         ),
