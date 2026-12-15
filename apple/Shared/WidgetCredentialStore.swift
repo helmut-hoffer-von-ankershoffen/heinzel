@@ -284,11 +284,13 @@ struct WidgetCredentialStore {
               let pending = ActivityCatalog.pendingCleanup(url: url) else { return snapshotCleared }
         guard let group = Bundle.main.object(forInfoDictionaryKey: "HeinzelWidgetKeychainGroup") as? String,
               let keychain = SharedWidgetKeychain(accessGroup: group) else {
-            ActivityWidgetData.reportClearFailure("the widget keychain is not available")
+            ActivityWidgetData.reportClearFailure("the widget keychain is not available", retryable: expectedToken == nil)
             return false
         }
         let cleared = WidgetCredentialStore(catalogURL: url, keychain: keychain).invalidate(pending).complete
-        if !cleared { ActivityWidgetData.reportClearFailure("the widget sign-in could not be revoked") }
+        if !cleared {
+            ActivityWidgetData.reportClearFailure("the widget sign-in could not be revoked", retryable: expectedToken == nil)
+        }
         return snapshotCleared && cleared
     }
 }

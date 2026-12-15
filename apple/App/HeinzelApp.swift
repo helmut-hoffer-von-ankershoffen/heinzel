@@ -2196,7 +2196,8 @@ struct ConnectionView: View {
             endConnectionAttempt(supersedeShortcut: true)
         }
         .onReceive(NotificationCenter.default.publisher(for: ActivityWidgetData.clearFailed).receive(on: RunLoop.main)) { note in
-            switch widgetClearRetry.failed(at: .now) {
+            let retryable = note.userInfo?[ActivityWidgetData.clearFailureRetryable] as? Bool ?? false
+            switch widgetClearRetry.failed(at: .now, retryable: retryable) {
             case .retrySilently:
                 Task {
                     try? await Task.sleep(for: .seconds(1))

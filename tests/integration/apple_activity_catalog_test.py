@@ -127,7 +127,7 @@ assert.equal(count(), 9999);
 
 
 @pytest.mark.timeout(75)
-def test_nothing_to_clear_is_cleared_and_a_failure_is_retried_once(tmp_path: Path) -> None:
+def test_only_the_unscoped_clear_is_retried_silently(tmp_path: Path) -> None:
     probe = tmp_path / "clear-probe"
     container = tmp_path / "container"
     container.mkdir()
@@ -156,6 +156,6 @@ def test_nothing_to_clear_is_cleared_and_a_failure_is_retried_once(tmp_path: Pat
     )
     assert result.returncode == 0, result.stderr
     assert (
-        "PASS: nothing to clear is cleared; a failure is retried once silently, then shown with its reason"
+        "PASS: only the unscoped clear is retried silently; scoped and missing-container failures say why"
         in result.stdout
     )

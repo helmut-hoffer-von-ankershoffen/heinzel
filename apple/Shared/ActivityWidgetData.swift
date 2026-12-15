@@ -101,11 +101,16 @@ struct ActivityWidgetData: Codable, Equatable {
     static let changed = Notification.Name("HeinzelWidgetSnapshotChanged")
     static let clearFailed = Notification.Name("HeinzelWidgetClearFailed")
     static let clearFailureReason = "reason"
+    static let clearFailureRetryable = "retryable"
 
-    /// A real failure to clear, with what failed; the app retries once silently before it says so.
-    static func reportClearFailure(_ reason: String) {
+    /// A real failure to clear, with what failed. `retryable` only for a failure of the unscoped workspace-switch
+    /// clear (`clearShared()` without a token): repeating that clear is what failed, so the app may do it once
+    /// without asking. A scoped failure (an enrollment's cleanup, one activation) is never retried with the unscoped
+    /// clear, which would revoke a sign-in installed since.
+    static func reportClearFailure(_ reason: String, retryable: Bool = false) {
         NSLog("Heinzel widget information could not be cleared: %@", reason)
-        NotificationCenter.default.post(name: clearFailed, object: nil, userInfo: [clearFailureReason: reason])
+        NotificationCenter.default.post(name: clearFailed, object: nil,
+                                        userInfo: [clearFailureReason: reason, clearFailureRetryable: retryable])
     }
     static let kind = "HeinzelActivity"
     static let pinnedKind = "HeinzelPinned"
@@ -229,14 +234,18 @@ struct ActivityWidgetData: Codable, Equatable {
 
     @discardableResult
     @MainActor static func clear(expectedToken: Data? = nil) -> Bool {
-        // Without the shared container no widget can read anything either: there is nothing to clear.
-        guard let catalogURL else { return true }
+        // A missing shared container is a missing entitlement, not an empty install: a retryable warning
+        // (WidgetCredentialStore.clearShared).
+        guard let catalogURL else {
+            reportClearFailure("the shared widget storage is not available", retryable: expectedToken == nil)
+            return false
+        }
         let result = ActivityCatalog.clear(url: catalogURL, expectedToken: expectedToken)
         if result.stale { return false }
         didInvalidate()
         if !result.complete {
             NSLog("Heinzel widget catalog cleanup incomplete; revoked=%d purged=%d", result.revoked ? 1 : 0, result.purged ? 1 : 0)
-            reportClearFailure("the widget data on this device could not be deleted")
+            reportClearFailure("the widget data on this device could not be deleted", retryable: expectedToken == nil)
         }
         return result.complete
     }
@@ -359,13 +368,15 @@ enum MacMenuStatus: String {
 }
 #endif
 
-/// A failed clear is retried once without the person; only a second failure soon after is shown, with its reason.
+/// A failed unscoped clear is retried once without the person; a second failure soon after, or any scoped failure,
+/// is shown with its reason and never cleared again without the person.
 struct WidgetClearRetry: Equatable {
     static let window: TimeInterval = 30
     enum Step: Equatable { case retrySilently, show }
     private var retriedAt: Date?
 
-    mutating func failed(at now: Date) -> Step {
+    mutating func failed(at now: Date, retryable: Bool) -> Step {
+        guard retryable else { return .show }
         if let retriedAt, now >= retriedAt, now.timeIntervalSince(retriedAt) < Self.window {
             self.retriedAt = nil
             return .show
