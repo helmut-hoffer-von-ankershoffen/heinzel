@@ -175,13 +175,26 @@ const STATES: [Kind, Partial<Inputs>, string, string[]][] = [
     ["Plugins are checked when this pane opens"],
   ],
   [
-    // On edge and main a click installs that channel's newest build: the stable version is not named.
-    "manual",
-    { status: newer, channel: "edge" },
-    "A newer build is available · install it here",
-    ["You get early builds: Heinzelmännchen itself waits for you."],
+    // On edge automatic updates install an accepted release candidate; one they hold back is named with the server's
+    // own reason.
+    "waiting",
+    {
+      status: newer,
+      channel: "edge",
+      plan: {
+        ...plan,
+        core_held: "0.9.29",
+        core_held_reason: "Release candidate 0.9.29 waits: it has not passed its acceptance tests yet.",
+      },
+    },
+    "You have 0.9.27 · 0.9.29 is waiting",
+    [
+      "Automatic updates don't install 0.9.29 yet",
+      "Release candidate 0.9.29 waits: it has not passed its acceptance tests yet.",
+    ],
   ],
   [
+    // On main a click installs that branch's newest build: the stable version is not named.
     "manual",
     { status: newer, channel: "main" },
     "A newer build is available · install it here",
@@ -499,9 +512,12 @@ it("tells the facts for the details, with each plugin release that waits in the 
   expect(describe({ ...base, status: { ...status, latest: null } }).facts[1]).toBe("Newest: unknown");
   const off = describe({ ...base, status: newer, plan: { ...plan, enabled: false, phase: "off" } });
   expect(off.facts).toEqual(["Installed: 0.9.27", "Newest: 0.9.29"]);
-  // On edge no published version names what a click installs.
+  // On main no published version names what a click installs; on edge the release candidate's version does.
+  expect(describe({ ...base, status: newer, channel: "main" }).facts[1]).toBe(
+    "Follows the main channel: its newest build",
+  );
   expect(describe({ ...base, status: newer, channel: "edge" }).facts[1]).toBe(
-    "Follows the edge channel: its newest build",
+    "Newest: 0.9.29 · does not install by itself yet",
   );
 });
 
