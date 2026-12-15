@@ -56,7 +56,11 @@ def test_every_e2e_matrix_host_installs_its_engines_before_tests():
     setup = next(step for step in steps if step.get("run") == "make test-browser-deps")
     run = next(step for step in steps if step.get("run") == "make test-e2e SUITE=${{ matrix.suite }}")
     # Browser and supervised journeys need engines; the tool-install and CLI suite skips the install.
-    assert setup["if"] == "env.SELECTED == 'true' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web'))"
+    # On the host only: a lane in the browser image checks and uses its browsers (browser_image_test.py).
+    assert setup["if"] == (
+        "env.SELECTED == 'true' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web'))"
+        " && env.BROWSER_IMAGE == ''"
+    )
     assert steps.index(setup) < steps.index(run)
     assert "make test-browser-deps" not in (REPO / "template/.github/workflows/ci.yml.jinja").read_text()
 
@@ -75,6 +79,7 @@ def test_ci_browser_dependencies_use_the_verified_primary_archive_before_install
     assert archive["if"] == (
         "env.SELECTED == 'true' && "
         "(matrix.os == 'ubuntu-24.04' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web')))"
+        " && env.BROWSER_IMAGE == ''"
     )
     assert archive["run"] == verified["run"]
     assert "continue-on-error" not in archive
@@ -103,6 +108,7 @@ def test_candidate_ubuntu_browser_lanes_use_the_docs_verified_mirror():
     assert alternate["if"] == (
         "env.SELECTED == 'true' && (github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && "
         "matrix.os == 'ubuntu-24.04' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web')))"
+        " && env.BROWSER_IMAGE == ''"
     )
     assert "continue-on-error" not in alternate
     assert steps.index(primary) < steps.index(alternate) < steps.index(installer)

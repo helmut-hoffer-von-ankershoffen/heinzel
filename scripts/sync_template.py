@@ -182,9 +182,22 @@ def makefile() -> str:
         text,
     )
     # The web head's app (web/, ADR 0039): plugins bring operations, not UI.
-    text = text.replace(" web-build web-dev test-web test-site", "").replace(" web-pnpm test-browser-deps", "")
-    text = re.sub(r"\n# The web head's app in web/.*?\nWEB_TESTS := [^\n]*", "", text, flags=re.DOTALL)
-    text = re.sub(r"\n(web-build|web-dev|test-web|test-site|web-pnpm|test-browser-deps):.*?\n(?:\t.*\n)+", "\n", text)
+    text = text.replace(" web-build web-dev test-web test-site", "").replace(
+        " web-pnpm test-browser-deps test-browser-image", ""
+    )
+    # ... and CI's browser image (bead 5bxj5), which only the web head's e2e lanes use.
+    text = re.sub(
+        r"\n# The web head's app in web/.*?\nWEB_TESTS := [^\n]*"
+        r"|\n# CI's browser image \(bead 5bxj5.*?\nKERNEL_MIRROR_SOURCE := [^\n]*",
+        "",
+        text,
+        flags=re.DOTALL,
+    )
+    text = re.sub(
+        r"\n(web-build|web-dev|test-web|test-site|web-pnpm|test-browser-deps|test-browser-image):.*?\n(?:\t.*\n)+",
+        "\n",
+        text,
+    )
     text = re.sub(r"\n\t\t\$\(WEB_LINT\) \$\(WEB_TYPES\) \\", "", text)
     text = re.sub(
         r" \$\(WEB_(LINT|TYPES|TESTS)\)"
@@ -250,7 +263,10 @@ def _without_batch_admission(text: str) -> str:
 
 
 def _without_core_browser_setup(text: str) -> str:
-    """Plugins have neither the core web head nor its browser dependency steps."""
+    """Plugins have neither the core web head nor its browser dependency steps, nor its browser image (bead 5bxj5)."""
+    text = re.sub(r"(?ms)^ *# browser image: begin\n.*?^ *# browser image: end\n", "", text)
+    text = re.sub(r"(?m)^ *# browser image: [^\n]*\n(?: *# [^\n]*\n)* *BROWSER_IMAGE: [^\n]*\n", "", text)
+    text = text.replace(" && env.BROWSER_IMAGE == ''", "")
     text = re.sub(
         r"\n      - name: Fetch the pinned pnpm for the browser installer\n"
         r"(?:        if: [^\n]*\n)?        run: [^\n]*\n        env:\n          GH_TOKEN: [^\n]*",

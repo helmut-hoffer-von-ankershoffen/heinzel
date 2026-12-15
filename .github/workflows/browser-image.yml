@@ -1,0 +1,116 @@
+name: Browser image
+
+# The Linux web end-to-end lanes' container (bead 5bxj5): Chromium and WebKit of web/pnpm-lock.yaml's playwright-core
+# with their Ubuntu host libraries (.github/browser-image.Dockerfile). A pull request that changes its inputs only
+# builds it; main builds and pushes it to this repository's GHCR package with the job's own token. The run summary
+# names the digest to pin in ci.yml's e2e job; a stale pin is never used silently (scripts/browser_image.py check).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - web/package.json
+      - web/pnpm-lock.yaml
+      - .github/browser-image.Dockerfile
+      - .github/workflows/browser-image.yml
+      - scripts/browser_image.py
+  pull_request:
+    paths:
+      - web/package.json
+      - web/pnpm-lock.yaml
+      - .github/browser-image.Dockerfile
+      - .github/workflows/browser-image.yml
+      - scripts/browser_image.py
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: browser-image-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IMAGE: ghcr.io/helmut-hoffer-von-ankershoffen/heinzel-ci-browsers
+
+jobs:
+  build:
+    name: Build the browser image
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read this lockfile's playwright-core
+        id: core
+        run: python3 -I scripts/browser_image.py args >> "$GITHUB_OUTPUT"
+      - name: Build the image
+        env:
+          CORE: ${{ steps.core.outputs.core }}
+          INTEGRITY: ${{ steps.core.outputs.integrity }}
+        run: >-
+          docker build --pull --provenance=false --platform linux/amd64
+          -f .github/browser-image.Dockerfile
+          --build-arg "PLAYWRIGHT_CORE=$CORE" --build-arg "PLAYWRIGHT_INTEGRITY=$INTEGRITY"
+          -t "$IMAGE:playwright-$CORE" -t "$IMAGE:sha-$GITHUB_SHA" .github
+      - name: Check the image holds this lockfile's browsers
+        env:
+          CORE: ${{ steps.core.outputs.core }}
+        run: |
+          docker run --rm --user 1001 "$IMAGE:sha-$GITHUB_SHA" bash -c \
+            'test "$(cat /opt/heinzel/playwright-core)" = "$1" && ls -d /ms-playwright/chromium-* /ms-playwright/webkit-*' \
+            _ "$CORE"
+
+  publish:
+    name: Build and push the browser image
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'helmut-hoffer-von-ankershoffen/heinzel'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write # main only: the job token writes this repository's own package; no other secret
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read this lockfile's playwright-core
+        id: core
+        run: python3 -I scripts/browser_image.py args >> "$GITHUB_OUTPUT"
+      - name: Build the image
+        env:
+          CORE: ${{ steps.core.outputs.core }}
+          INTEGRITY: ${{ steps.core.outputs.integrity }}
+        run: >-
+          docker build --pull --provenance=false --platform linux/amd64
+          -f .github/browser-image.Dockerfile
+          --build-arg "PLAYWRIGHT_CORE=$CORE" --build-arg "PLAYWRIGHT_INTEGRITY=$INTEGRITY"
+          -t "$IMAGE:playwright-$CORE" -t "$IMAGE:sha-$GITHUB_SHA" .github
+      - name: Check the image holds this lockfile's browsers
+        env:
+          CORE: ${{ steps.core.outputs.core }}
+        run: |
+          docker run --rm --user 1001 "$IMAGE:sha-$GITHUB_SHA" bash -c \
+            'test "$(cat /opt/heinzel/playwright-core)" = "$1" && ls -d /ms-playwright/chromium-* /ms-playwright/webkit-*' \
+            _ "$CORE"
+      - name: Push it and name the digest to pin
+        env:
+          CORE: ${{ steps.core.outputs.core }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:sha-$GITHUB_SHA"
+          docker push "$IMAGE:playwright-$CORE"
+          docker logout ghcr.io
+          pinned="$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:sha-$GITHUB_SHA")"
+          case "$pinned" in "$IMAGE@sha256:"*) ;; *) echo "::error::no registry digest for the pushed image"; exit 1 ;; esac
+          {
+            echo "### Browser image for playwright-core $CORE"
+            echo
+            echo "Pin it in ci.yml's e2e job (\`BROWSER_IMAGE\` and \`container:\`):"
+            echo
+            echo "\`$pinned\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=Browser image::$pinned"

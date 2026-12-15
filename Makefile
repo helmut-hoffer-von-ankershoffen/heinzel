@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: desktop-swift-admit-release desktop-swift-sign-release desktop-electron-sign-release desktop-electron-notarize desktop-bind-signed-release-assets ci-macos-arm help pyyaml install setup release-local doctor tools-verify check check-fast check-push linux-user-manager-proof preflight fix lint format typecheck test test-cover coverage-combine test-parallel commits test-all-pythons test-unit test-integration test-perf apple-integration-prepare test-macos-specific test-apple-ci build-apple-ci mac-dev build-apple-ios-ci test-macos-smoke test-notifier test-quarantine quarantine-check quarantine-plan test-e2e test-upgrade e2e-prepare web-pnpm test-browser-deps audit licenses secrets template-test template-sync docs attributions fuzz demo terminal-art notifier icons web-build web-dev test-web test-site managed-backend-setup managed-backend-static managed-backend-check desktop-electron-test desktop-electron-sandbox desktop-electron-native desktop-browser-journey desktop-electron-package desktop-swift-package desktop-bind-release-assets build pypi-clean-build-marker changelog ci-logs pr review sync docs-plugins docs-record docs-site docs-stage-apple-association docs-catalog docs-vendor docs-site-check docs-publish-check design-check release clean
+.PHONY: desktop-swift-admit-release desktop-swift-sign-release desktop-electron-sign-release desktop-electron-notarize desktop-bind-signed-release-assets ci-macos-arm help pyyaml install setup release-local doctor tools-verify check check-fast check-push linux-user-manager-proof preflight fix lint format typecheck test test-cover coverage-combine test-parallel commits test-all-pythons test-unit test-integration test-perf apple-integration-prepare test-macos-specific test-apple-ci build-apple-ci mac-dev build-apple-ios-ci test-macos-smoke test-notifier test-quarantine quarantine-check quarantine-plan test-e2e test-upgrade e2e-prepare web-pnpm test-browser-deps test-browser-image audit licenses secrets template-test template-sync docs attributions fuzz demo terminal-art notifier icons web-build web-dev test-web test-site managed-backend-setup managed-backend-static managed-backend-check desktop-electron-test desktop-electron-sandbox desktop-electron-native desktop-browser-journey desktop-electron-package desktop-swift-package desktop-bind-release-assets build pypi-clean-build-marker changelog ci-logs pr review sync docs-plugins docs-record docs-site docs-stage-apple-association docs-catalog docs-vendor docs-site-check docs-publish-check design-check release clean
 
 # Quiet by default: one line per passing step, the tail of a failing one. VERBOSE=1 streams everything.
 # A step starting with & runs concurrently with the one before it; the first failure cancels the rest.
@@ -400,6 +400,29 @@ test-browser-deps: ## Install Chromium and WebKit; include Linux host libraries 
 		$(WEB) exec playwright-core install --with-deps chromium webkit; \
 	else \
 		$(WEB) exec playwright-core install chromium webkit; \
+	fi
+
+# CI's browser image (bead 5bxj5, .github/browser-image.Dockerfile). Fresh (its marker is web/package.json's
+# playwright-core): Playwright must find every browser there and download none; it only records .links. Stale: install
+# as on the host, at most 5 minutes, then once more on the alternate mirror only, then fail with the reason.
+KERNEL_MIRROR_SOURCE := s|^URIs: mirror+file:/etc/apt/heinzel-browser-mirrors.txt$$|URIs: https://mirrors.edge.kernel.org/ubuntu|
+test-browser-image: ## In CI's browser image: use its browsers when they are this lockfile's, else install them
+	@if [ "$$(python3 -I scripts/browser_image.py check)" = fresh=true ]; then \
+		stamp="$$(mktemp)"; browsers="$$PLAYWRIGHT_BROWSERS_PATH"; \
+		$(WEB) exec playwright-core install chromium webkit; \
+		if [ -n "$$(find "$$browsers" -newer "$$stamp" ! -path "$$browsers" ! -path "$$browsers/.links*" -print -quit)" ]; then \
+			echo "::error title=Browser image::Playwright changed $$browsers: the image lacks browsers its marker names; rebuild it (browser-image.yml)"; \
+			exit 1; \
+		fi; \
+		echo "Browser image: Playwright found every browser it needs; nothing was downloaded."; \
+	else \
+		$(MAKE) -f scripts/ubuntu_browser_mirror.mk && timeout 300 $(MAKE) test-browser-deps && exit 0; \
+		echo "::warning title=Browser install retry::the install failed or took 5 minutes; retrying once on mirrors.edge.kernel.org"; \
+		$(MAKE) -f scripts/ubuntu_browser_mirror.mk && sudo sed -i '$(KERNEL_MIRROR_SOURCE)' /etc/apt/sources.list.d/ubuntu.sources; \
+		timeout 300 $(MAKE) test-browser-deps || { \
+			echo "::error title=Browser install failed::the browser image is stale and installing its browsers failed twice (Ubuntu archive, then mirrors.edge.kernel.org); rebuild the image (browser-image.yml) or rerun later"; \
+			exit 1; \
+		}; \
 	fi
 
 # Core E2E lanes keep installed offline lifecycle and supervised cold starts apart from unrelated Git/frontend

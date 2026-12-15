@@ -136,6 +136,12 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
             "queues the coalesced macOS main run; its concurrency group replaces an older pending one"
         ),
     },
+    "browser-image.yml": {
+        "python3 -I scripts/browser_image.py args": "reads the lockfile's playwright-core for the image build",
+        "docker build --pull": "builds the web e2e lanes' browser image (bead 5bxj5)",
+        "docker run --rm --user 1001": "checks the built image holds the lockfile's browsers",
+        "printf '%s' \"$GH_TOKEN\" | docker login ghcr.io": "pushes the image to this repository's package on main",
+    },
     "focused-job.yml": {
         '[[ "$FOCUSED_REF" == "$GITHUB_REF_NAME" ]]': "refuses a ref input other than the dispatched branch",
         "uv run --no-build --quiet --script scripts/focused_job.py": "validates and runs one dispatched test selection",

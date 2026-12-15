@@ -203,6 +203,8 @@ CORE_ONLY = {  # path: why plugins don't get it
     "scripts/price_freshness.py": "gates a Core release on Core's AI price table; plugins ship no price table",
     ".github/workflows/focused-job.yml": "dispatched diagnostic of one core test selection on one hosted runner",
     "scripts/focused_job.py": "validates and runs the core focused-job workflow's selection; plugins have none",
+    ".github/workflows/browser-image.yml": "builds the core web e2e lanes' browser image into core's own package",
+    "scripts/browser_image.py": "build arguments and freshness of the core web e2e lanes' browser image",
     "scripts/affected.py": "maps affected Core production, test and browser paths for scope review",
     "scripts/ci_workload.py": "plans Core focused scopes and canonical full release candidates",
     "scripts/focused_plan.py": "resolves the Core's administrator-reviewed focused workflow selection",

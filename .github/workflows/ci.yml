@@ -780,6 +780,9 @@ jobs:
       SELECTED: ${{ needs.changes.outputs.affected != 'true' || contains(fromJSON(needs.changes.outputs.affected_lanes || '[]'), matrix.suite) }}
       # focused PR: end
       HZ_TEST_TIMEOUT_SCALE: "${{ contains(matrix.os, 'macos') && '3' || '1' }}"
+      # browser image: the web lanes' container (bead 5bxj5), pinned by digest from browser-image.yml's summary;
+      # equal to the image of `container:` (tests/unit/browser_image_test.py). Empty: every lane installs on the host.
+      BROWSER_IMAGE: ""
     strategy:
       fail-fast: false
       matrix:
@@ -808,7 +811,7 @@ jobs:
           cache-dependency-glob: uv.lock
           save-cache: ${{ github.ref == 'refs/heads/main' }} # pull requests reuse main's cache
       - name: Reuse the browsers this lockfile's Playwright installs
-        if: env.SELECTED == 'true' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web'))
+        if: env.SELECTED == 'true' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web')) && env.BROWSER_IMAGE == ''
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -817,19 +820,32 @@ jobs:
           key: playwright-${{ runner.os }}-${{ hashFiles('web/pnpm-lock.yaml') }}
           lookup-only: ${{ runner.environment == 'self-hosted' }} # our VM image has them: ask, never download
       - name: Use Ubuntu's primary archive for browser dependencies
-        if: env.SELECTED == 'true' && (matrix.os == 'ubuntu-24.04' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web')))
+        if: env.SELECTED == 'true' && (matrix.os == 'ubuntu-24.04' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web'))) && env.BROWSER_IMAGE == ''
         run: sudo sed -i 's|http://azure\.archive\.ubuntu\.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' /etc/apt/apt-mirrors.txt /etc/apt/sources.list.d/ubuntu.sources
       - name: Select the verified alternate mirror for Ubuntu browser dependencies
-        if: env.SELECTED == 'true' && (github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && matrix.os == 'ubuntu-24.04' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web')))
+        if: env.SELECTED == 'true' && (github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && matrix.os == 'ubuntu-24.04' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web'))) && env.BROWSER_IMAGE == ''
         run: make -f scripts/ubuntu_browser_mirror.mk
       - name: Fetch the pinned pnpm for the browser installer
-        if: env.SELECTED == 'true' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web'))
+        if: env.SELECTED == 'true' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web')) && env.BROWSER_IMAGE == ''
         run: make web-pnpm
         env:
           GH_TOKEN: ${{ github.token }} # read-only, for the gh release-asset fallback only
       - name: Install browser runtimes and host dependencies
-        if: env.SELECTED == 'true' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web'))
+        if: env.SELECTED == 'true' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web')) && env.BROWSER_IMAGE == ''
         run: make test-browser-deps
+      # browser image: begin
+      # In the image, its browsers are used only when they are this lockfile's playwright-core; a stale image installs
+      # them as on the host: one try of at most 5 minutes, then one more on the alternate mirror only, then red.
+      - name: Fetch the pinned pnpm for Playwright in the browser image
+        if: env.SELECTED == 'true' && env.BROWSER_IMAGE != ''
+        run: make web-pnpm
+        env:
+          GH_TOKEN: ${{ github.token }} # read-only, for the gh release-asset fallback only
+      - name: Use the browser image's browsers, or install them when it is stale
+        if: env.SELECTED == 'true' && env.BROWSER_IMAGE != ''
+        timeout-minutes: 11 # two installs of at most 5 minutes each, when the image is stale
+        run: make test-browser-image
+      # browser image: end
       # Keep the full pytest traceback in CI logs when a browser interaction flakes; the step wrapper's default tail
       # can otherwise hide the test name and the action that timed out.
       - run: make test-e2e SUITE=${{ matrix.suite }}
