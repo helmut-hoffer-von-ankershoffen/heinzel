@@ -16,7 +16,8 @@ CHECK_EVERY = timedelta(minutes=30)
 """How often the server asks for newer releases."""
 EDGE_CHECK_EVERY = timedelta(minutes=5)
 """How often a server on the edge channel asks, so an attested first-party plugin installs within minutes (ADR 0137,
-amended 13 Dec). On edge hz itself costs one GET of GitHub's release list and one asset GET (its acceptance marker);
+amended 13 Dec). On edge hz itself costs one GET of GitHub's release list, conditional (`_github._open` sends the
+last ETag, and an unchanged list answers 304, which costs no quota), and one asset GET (its acceptance marker);
 PyPI is asked per plugin; GitHub only for tagged plugins (through `gh api --cache 10m`) and for a release new enough to
 need its attestation: within GitHub's anonymous budget of 60 requests an hour."""
 EDGE_JITTER = timedelta(minutes=1)
@@ -94,6 +95,10 @@ class Plan:
     """On edge: the sha256 of the announced hz release's wheel when it was announced; asked again before installing."""
     soak_until: datetime | None = None
     """On edge: until when the hz that automatic updates installed last is tried out before the next one installs."""
+    edge_seen: str | None = None
+    """On edge: the newest release this installation saw there; `edge_seen_digest` is its wheel's digest then."""
+    edge_seen_digest: str | None = None
+    """The first digest of `edge_seen`'s wheel: another one later holds that release for good (ADR 0114)."""
     failed_at: datetime | None = None
     """When the last automatic update failed; None once one worked (zeqvc)."""
     failed_reason: str | None = None
@@ -148,6 +153,8 @@ class Plan:
             "core_held_reason": self.core_held_reason,
             "digest": self.digest,
             "soak_until": stamp(self.soak_until),
+            "edge_seen": self.edge_seen,
+            "edge_seen_digest": self.edge_seen_digest,
             "failed_at": stamp(self.failed_at),
             "failed_reason": self.failed_reason,
             "blocked": self.blocked,
@@ -220,6 +227,8 @@ class Plan:
             core_held_reason=text("core_held_reason"),
             digest=text("digest"),
             soak_until=when("soak_until"),
+            edge_seen=text("edge_seen"),
+            edge_seen_digest=text("edge_seen_digest"),
         )
 
 

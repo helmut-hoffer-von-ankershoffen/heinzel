@@ -191,24 +191,53 @@ class GitHubReleases(ReleaseSource):
             OSError: If GitHub can't be reached.
             ValueError: If the marker is too large or not JSON.
         """
+        return self._marker(version, timeout) is not None
+
+    @override
+    def accepted_wheel(self, version: str, timeout: float) -> str | None:
+        """The sha256 of the wheel release `version`'s acceptance marker says was accepted; None if not accepted.
+
+        Edge installs only those bytes (ADR 0114): the marker the release chain writes (schema 1) binds the verdict to
+        the wheel's digest. An accepted marker without a valid one answers "", which matches no wheel.
+
+        Raises:
+            HTTPError: If GitHub answers with any error but not found (an `OSError`).
+            OSError: If GitHub can't be reached.
+            ValueError: If the marker is too large or not JSON.
+        """
+        fields = self._marker(version, timeout)
+        if fields is None:
+            return None
+        wheel = fields.get("wheel_sha256")
+        bound = fields.get("schema") == 1 and isinstance(wheel, str) and _SHA256.fullmatch(wheel) is not None
+        return cast("str", wheel) if bound else ""
+
+    def _marker(self, version: str, timeout: float) -> dict[str, object] | None:
+        """Release `version`'s acceptance marker when it names this project and version and says accepted.
+
+        Raises:
+            HTTPError: If GitHub answers with any error but not found (an `OSError`).
+            ValueError: If the marker is too large or not JSON.
+        """
         url = f"https://github.com/{self.repository}/releases/download/v{version}/{ACCEPTANCE_ASSET}"
         try:
             body = _github.read_asset(url, timeout)
         except urllib.error.HTTPError as exc:
             if exc.code == 404:  # noqa: PLR2004 - not found: no verdict published yet
                 exc.close()  # an HTTPError holds the open response
-                return False
+                return None
             raise
         if len(body) > MAX_POINTER:
             msg = "the acceptance marker is too large"
             raise ValueError(msg)
         marker: object = json.loads(body)
         if not isinstance(marker, dict):
-            return False
+            return None
         fields = cast("dict[str, object]", marker)
-        return (
+        accepted = (
             fields.get("project") == "heinzel" and fields.get("version") == version and fields.get("accepted") is True
         )
+        return fields if accepted else None
 
     @override
     def highest_version(self, timeout: float, *, prereleases: bool = False) -> str:
@@ -344,12 +373,10 @@ def _edge_release(releases: list[object]) -> EdgeRelease:
             and digest.startswith("sha256:")
             and _SHA256.fullmatch(digest.removeprefix("sha256:"))
         ):
-            published = release.get("published_at")
-            try:
-                at = datetime.fromisoformat(published) if isinstance(published, str) else None
-            except ValueError:
-                at = None  # unknown counts as too new
-            return EdgeRelease(str(version), expected, digest.removeprefix("sha256:"), at)
+            # absent, odd or without a time zone: unknown, too new for automatic updates that wait any hours
+            return EdgeRelease(
+                str(version), expected, digest.removeprefix("sha256:"), _moment(release.get("published_at"))
+            )
     msg = f"release {version} has no wheel with a digest to install on edge"
     raise ValueError(msg)
 

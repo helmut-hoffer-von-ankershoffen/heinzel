@@ -807,7 +807,13 @@ def test_a_marker_over_an_uncertain_installation_stays(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize(
     ("channel", "core", "digest"),
-    [("stable", "9.9.10rc1", "d" * 64), ("edge", None, "d" * 64), ("edge", "9.9.10rc1", "D" * 64)],
+    [
+        ("stable", "9.9.10rc1", "d" * 64),
+        ("edge", None, "d" * 64),
+        ("edge", "9.9.10rc1", "D" * 64),
+        ("edge", "9.9.10rc1/../../evil", "d" * 64),
+        ("edge", "9.9.10-rc1", "d" * 64),  # a version, but not as the wheel URL names it
+    ],
 )
 def test_the_operation_installs_an_edge_wheel_only_on_edge_by_version_and_a_real_digest(channel, core, digest):
     from heinzel.modules.system import apply_announced

@@ -31,6 +31,8 @@ class Edge(Releases):
     def __init__(self, version=RC, *, published=START - timedelta(minutes=10), accepted=True, digest=DIGEST):
         super().__init__(latest="9.9.9", accepted=accepted)
         self.edge = EdgeRelease(version, f"https://example.invalid/heinzel-{version}.whl", digest, published)
+        self.marker: str | None = None
+        """The wheel digest the acceptance marker names; None: the published wheel's own."""
         self.asked: list[str] = []
         self.wheel: EdgeRelease | Exception | None = None
         """What asking the wheel again answers; None: the same release."""
@@ -48,6 +50,11 @@ class Edge(Releases):
     def accepted(self, version, timeout):
         self.asked.append(f"accepted {version}")
         return super().accepted(version, timeout)
+
+    def accepted_wheel(self, version, timeout):
+        if not self.accepted(version, timeout):
+            return None
+        return self.edge.sha256 if self.marker is None else self.marker
 
 
 def on_edge(make_kernel, tmp_path, source, *, hours=0, **options):
@@ -131,15 +138,35 @@ def test_a_wheel_announced_for_edge_never_installs_after_switching_to_stable(mak
     assert calls["update"] == 0
 
 
-def test_the_same_release_with_another_digest_than_announced_is_held(make_kernel, tmp_path):
+@pytest.mark.parametrize("marker", ["c" * 64, ""])
+def test_a_release_whose_marker_accepted_another_wheel_or_none_is_held(make_kernel, tmp_path, marker):
     source = Edge()
+    source.marker = marker  # another digest, or an accepted marker not bound to any wheel
     made, clock, _, _ = on_edge(make_kernel, tmp_path, source)
-    advance(made, clock, 5 * 60)
-    made.plan.apply_at = None
-    source.edge = EdgeRelease(RC, source.edge.wheel, "c" * 64, source.edge.published_at)
-    made.check(clock.now)
+    for _ in range(3):
+        advance(made, clock, 6 * 60)
     assert (made.plan.core, made.plan.core_held) == (None, RC)
-    assert "its wheel changed since it was found" in (made.plan.core_held_reason or "")
+    assert all(news["core"] is None for news in made.applied)  # only the plugin moved
+    assert "is not the one its acceptance tests passed" in (made.status().core_held_reason or "")
+
+
+def test_a_wheel_replaced_under_its_tag_stays_held_for_good_also_after_the_retry(make_kernel, tmp_path):
+    source = Edge()
+    made, clock, calls, _ = on_edge(make_kernel, tmp_path, source)
+    advance(made, clock, 5 * 60)
+    assert made.plan.core == RC
+    # The wheel and its marker are replaced together after this Mac saw the release.
+    source.edge = EdgeRelease(RC, source.edge.wheel, "c" * 64, source.edge.published_at)
+    advance(made, clock, 30)  # the install-time re-ask refuses
+    assert calls["update"] == 0
+    for _ in range(80):  # past the 6 hour retry, a check every few minutes
+        advance(made, clock, 6 * 60)
+    assert (made.plan.core, made.plan.core_held) == (None, RC)
+    assert all(news["core"] is None for news in made.applied)  # only the plugin moved
+    assert "its wheel was replaced after it was published" in (made.status().core_held_reason or "")
+    source.edge = EdgeRelease("9.9.10rc2", source.edge.wheel, "c" * 64, source.edge.published_at)
+    advance(made, clock, 6 * 60)  # the next candidate is a new release, judged on its own
+    assert made.plan.core == "9.9.10rc2"
 
 
 def test_after_an_edge_install_the_next_release_candidate_waits_for_the_soak(make_kernel, tmp_path):
@@ -159,7 +186,42 @@ def test_after_an_edge_install_the_next_release_candidate_waits_for_the_soak(mak
     assert (after.plan.core, after.plan.core_held) == ("9.9.10rc2", None)
 
 
-def test_an_older_or_equal_edge_release_is_never_news(make_kernel, tmp_path):
-    made, clock, _, _ = on_edge(make_kernel, tmp_path, Edge("0.9.0"))
+def test_a_plugin_only_restart_during_the_soak_keeps_it(make_kernel, tmp_path):
+    made, clock, _, kernel = on_edge(make_kernel, tmp_path, Edge(), outcome=Result(updated=True, after=RC))
     advance(made, clock, 5 * 60)
-    assert (made.plan.core, made.plan.core_held) == (None, None)
+    advance(made, clock, 30)
+    settings = made._read_settings
+    after = AutoUpdater(kernel, restart=lambda: None, development=None, clock=clock, version=RC, settings=settings)
+    soak = after.plan.soak_until
+    clock.now += timedelta(minutes=10)
+    with after._editing() as plan:  # a plugin-only update restarts into the same hz
+        plan.plugins, plan.restarting_to = {"heinzel-example": "2.0.0"}, RC
+    again = AutoUpdater(kernel, restart=lambda: None, development=None, clock=clock, version=RC, settings=settings)
+    assert again.plan.soak_until == soak
+    kernel.bind(ReleaseSource, Edge("9.9.10rc2"))
+    again.check(clock.now)
+    assert (again.plan.core, again.plan.core_held) == (None, "9.9.10rc2")
+    clock.now = soak
+    with again._editing() as plan:  # an expired soak is not kept by a later restart
+        plan.restarting_to = RC
+    last = AutoUpdater(kernel, restart=lambda: None, development=None, clock=clock, version=RC, settings=settings)
+    assert last.plan.soak_until is None
+
+
+@pytest.mark.parametrize(
+    ("running", "edge", "news"),
+    [
+        ("9.9.10rc1", "9.9.10rc1", False),  # equal
+        ("9.9.10", "9.9.10rc2", False),  # never back to a candidate of the running release
+        ("1.0.0", "0.9.0", False),
+        ("9.9.10rc1", "9.9.10rc2", True),
+        ("9.9.10rc1", "9.9.10", True),
+    ],
+)
+def test_only_a_newer_edge_release_is_news(running, edge, news):
+    release = EdgeRelease(edge, "https://example.invalid/w.whl", DIGEST, START)
+    found = _schedule_edge.edge_core(
+        release, running=running, hours=0, now=START, soak_until=None, seen=(None, None), accepted=lambda _: DIGEST
+    )
+    assert (found.core == edge) is news
+    assert found.held is None

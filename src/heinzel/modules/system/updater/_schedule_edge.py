@@ -2,8 +2,12 @@
 
 Edge follows the newest published release, a release candidate or stable (`ReleaseSource.edge_release`). Automatic
 updates install it only when it is newer than the running hz, old enough (`auto_update_min_age_hours`, 0 allowed),
-accepted (its acceptance marker says so), the hz installed last is no longer being tried out (`SOAK`), and its wheel's
-digest is the one GitHub names. Anything unknown holds it; `hz system update` installs it by hand without asking.
+accepted (its acceptance marker says so, for exactly the wheel's digest GitHub names), the hz installed last is no
+longer being tried out (`SOAK`), and its wheel is the one first seen for that version: a wheel replaced under the same
+tag holds that version for good. Anything unknown holds it; `hz system update` installs it by hand without asking.
+
+Residual: whoever can write the releases can replace a wheel and its marker together before any Mac saw either; only
+verifying the wheel's attestation closes that, on stable too.
 """
 
 import logging
@@ -38,6 +42,8 @@ class CoreCheck:
     """On edge: the sha256 of the announced release's wheel, as GitHub names it."""
     reason: str | None = None
     """On edge: why `held` waits, in plain words."""
+    seen: tuple[str, str] | None = None
+    """On edge: edge's newest release and the digest its wheel had when this installation first saw it."""
 
     @classmethod
     def of(cls, plan: Plan) -> "CoreCheck":
@@ -56,14 +62,21 @@ class CoreCheck:
         if plan.core == self.core:
             plan.commit, plan.digest = self.commit, self.digest
         plan.core_held, plan.core_held_reason = self.held, self.reason
+        if self.seen is not None and plan.edge_seen != self.seen[0]:  # a new release: its first digest is kept
+            plan.edge_seen, plan.edge_seen_digest = self.seen
 
 
 def done(plan: Plan, message: str, version: str, now: datetime) -> None:
-    """Forget what an update that worked brought (`done`); hz from edge's wheel then soaks for `SOAK` (ADR 0114)."""
+    """Forget what an update that worked brought (`done`), keeping a soak still running and edge's first digest.
+
+    hz from edge's wheel then soaks for `SOAK` (ADR 0114); a plugin-only restart during it never ends it.
+    """
     soaks = plan.core == version and plan.digest is not None
+    kept = plan.soak_until if plan.soak_until is not None and plan.soak_until > now else None
+    seen = (plan.edge_seen, plan.edge_seen_digest)
     _done(plan, message)
-    if soaks:
-        plan.soak_until = now + SOAK
+    plan.soak_until = now + SOAK if soaks else kept
+    plan.edge_seen, plan.edge_seen_digest = seen
 
 
 def _what(version: str) -> str:
@@ -81,22 +94,34 @@ def edge_core(  # noqa: PLR0913 - each fact the decision rests on, by keyword
     hours: int,
     now: datetime,
     soak_until: datetime | None,
-    announced: tuple[str | None, str | None],
-    accepted: Callable[[str], bool],
+    seen: tuple[str | None, str | None],
+    accepted: Callable[[str], str | None],
 ) -> CoreCheck:
     """Whether edge's `release` installs itself now; otherwise the release held, with why.
 
-    `announced` is the release and digest the plan announced before: the same release with another digest is never
-    installed. `accepted` asks the release's acceptance marker, only once the release is old enough; whatever it
-    raises is a failed look, never an install.
+    `seen` is the release and digest this installation first saw as edge's newest: the same release with another
+    digest never installs by itself. `accepted` answers the wheel digest the release's acceptance marker accepted
+    (None: not accepted), asked only once the release is old enough; whatever it raises is a failed look.
     """
     version = release.version
+    first = seen[1] if seen[0] == version and seen[1] is not None else release.sha256
     if Version(version) <= Version(running) or Version(version).is_devrelease:
-        return CoreCheck()
-    why = _too_soon(release, running, hours, now, soak_until) or _untrusted(release, announced, accepted)
+        return CoreCheck(seen=(version, first))
+    why = (
+        _replaced(release, first)
+        or _too_soon(release, running, hours, now, soak_until)
+        or _untrusted(release, accepted)
+    )
     if why is not None:
-        return CoreCheck(held=version, reason=f"{_what(version)} {version} waits: {why}")
-    return CoreCheck(core=version, digest=release.sha256)
+        return CoreCheck(held=version, reason=f"{_what(version)} {version} waits: {why}", seen=(version, first))
+    return CoreCheck(core=version, digest=release.sha256, seen=(version, first))
+
+
+def _replaced(release: EdgeRelease, first: str) -> str | None:
+    """Why `release` never installs by itself: its wheel changed after this installation first saw it."""
+    if release.sha256 == first:
+        return None
+    return "its wheel was replaced after it was published, so it never installs by itself; a newer one will."
 
 
 def _too_soon(release: EdgeRelease, running: str, hours: int, now: datetime, soak_until: datetime | None) -> str | None:
@@ -111,17 +136,16 @@ def _too_soon(release: EdgeRelease, running: str, hours: int, now: datetime, soa
     return f"it is under {hours} hours old; it installs itself from {_at(due)}." if now < due else None
 
 
-def _untrusted(
-    release: EdgeRelease, announced: tuple[str | None, str | None], accepted: Callable[[str], bool]
-) -> str | None:
-    """Why `release` is not trusted to install itself: not accepted, no checkable digest, or another digest."""
-    if not accepted(release.version):
+def _untrusted(release: EdgeRelease, accepted: Callable[[str], str | None]) -> str | None:
+    """Why `release` is not trusted to install itself: not accepted, no checkable digest, or not the accepted wheel."""
+    wheel = accepted(release.version)
+    if wheel is None:
         return "it has not passed its acceptance tests yet."
     digest = release.sha256
     if len(digest) != _SHA256_LENGTH or any(c not in "0123456789abcdef" for c in digest):
         return "its wheel has no digest that can be checked."
-    if announced[0] == release.version and announced[1] is not None and announced[1] != digest:
-        return "its wheel changed since it was found, so it is not installed."
+    if wheel != digest:
+        return "the wheel it publishes is not the one its acceptance tests passed, so it never installs by itself."
     return None
 
 
@@ -137,12 +161,12 @@ def check_edge_core(  # noqa: PLR0913, PLR0917 - the kernel, the plan and the fa
     release = source.edge_release(TIMEOUT)
     ReleaseCache(kernel.settings.cache_dir).remember(release.version, now)
 
-    def accepted(version: str) -> bool:
+    def accepted(version: str) -> str | None:
         with log_step(events, ACCEPTANCE_EVENT, operation="auto_update", step="acceptance", version=version) as s:
-            if source.accepted(version, TIMEOUT):
-                return True
+            if (wheel := source.accepted_wheel(version, TIMEOUT)) is not None:
+                return wheel
             s.skip("not accepted")
-            return False
+            return None
 
     return edge_core(
         release,
@@ -150,6 +174,6 @@ def check_edge_core(  # noqa: PLR0913, PLR0917 - the kernel, the plan and the fa
         hours=settings.auto_update_min_age_hours,
         now=now,
         soak_until=plan.soak_until,
-        announced=(plan.core, plan.digest),
+        seen=(plan.edge_seen, plan.edge_seen_digest),
         accepted=accepted,
     )

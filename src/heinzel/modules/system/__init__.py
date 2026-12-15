@@ -475,6 +475,16 @@ def uninstall(
     return uninstall_installation()
 
 
+def _exact_version(core: str | None) -> bool:
+    """Whether `core` is a version written exactly as PEP 440 normalizes it, so it goes into a wheel URL unchanged."""
+    from packaging.version import InvalidVersion, Version  # noqa: PLC0415 - only an edge announcement asks
+
+    try:
+        return core is not None and str(Version(core)) == core
+    except InvalidVersion:
+        return False
+
+
 @module.operation(private=True, read_only=False, heads={"auto-update"}, audience="everyday")
 def apply_announced(  # noqa: PLR0913, PLR0917 - the services and each part of the announcement
     service: UpdateService,
@@ -509,7 +519,7 @@ def apply_announced(  # noqa: PLR0913, PLR0917 - the services and each part of t
     now = datetime.now(UTC)
     settings = kernel.config.reread().settings(Settings, KERNEL_SECTION)
     if digest is not None and (
-        settings.update_channel != "edge" or core is None or not re.fullmatch(r"[0-9a-f]{64}", digest)
+        settings.update_channel != "edge" or not _exact_version(core) or not re.fullmatch(r"[0-9a-f]{64}", digest)
     ):
         msg = "An edge release installs itself only on the edge channel, by its version and its wheel's digest."
         raise HeinzelError(msg)

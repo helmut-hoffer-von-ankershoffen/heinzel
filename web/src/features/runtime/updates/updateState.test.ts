@@ -194,6 +194,13 @@ const STATES: [Kind, Partial<Inputs>, string, string[]][] = [
     ],
   ],
   [
+    // On edge without the server's words no reason is guessed (never "too young").
+    "waiting",
+    { status: newer, channel: "edge" },
+    "You have 0.9.27 · 0.9.29 is waiting",
+    ["Automatic updates don't install 0.9.29 yet", "They have not said why yet. Nothing to do."],
+  ],
+  [
     // On main a click installs that branch's newest build: the stable version is not named.
     "manual",
     { status: newer, channel: "main" },

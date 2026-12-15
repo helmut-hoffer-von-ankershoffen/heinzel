@@ -398,6 +398,8 @@ export function describe(input: Inputs): View {
     else if (plan.core_held === waiting) waitingWhy = `${t("updates.why.verdict")} ${t("updates.why.verdictNext")}`;
     else if (!looked || (lookedAt && lastOk && lookedAt.getTime() < lastOk.getTime()))
       waitingWhy = `${t("updates.why.unlooked")} ${t("updates.why.nothing")}`;
+    // On edge the server names every release it holds; without its words, no reason is guessed.
+    else if (input.channel === "edge") waitingWhy = `${t("updates.why.unsaid")} ${t("updates.why.nothing")}`;
     else
       waitingWhy = `${hours ? t("updates.why.young", { hours }) : t("updates.why.youngUnknown")} ${t("updates.why.nothing")}`;
     if (kind !== "updating" && kind !== "restart")

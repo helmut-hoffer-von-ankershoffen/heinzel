@@ -212,6 +212,10 @@ class ReleaseSource(Protocol):
         """Whether `version` passed its acceptance run."""
         ...
 
+    def accepted_wheel(self, version: str, timeout: float) -> str | None:
+        """The sha256 of the wheel `version`'s acceptance run accepted; None when it is not accepted."""
+        ...
+
     def requires_python(self, version: str, timeout: float) -> str | None:
         """The `Requires-Python` of `version`, or None when the source can't tell."""
         ...
