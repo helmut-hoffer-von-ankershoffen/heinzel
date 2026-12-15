@@ -166,3 +166,24 @@ def test_a_gate_of_another_change_refuses_as_busy_before_anything_is_staged(inst
     assert not (state / "auto-update" / "before-update").exists()
     assert not (state / NAME).exists()
     assert issubclass(_busy.InstallationBusyError, HeinzelError)  # every caller that handled the refusal still does
+
+
+@pytest.mark.parametrize("change", ["changed", "unrecorded"])
+def test_an_unverified_tool_names_the_one_repair_before_anything_is_staged(installed_launch, change):
+    """The Pro's report: a tool that differs from its record refused every automatic update with a generic line."""
+    web, installation, _ = installed_launch
+    selected = interpreter(web.prefix)
+    assert selected is not None
+    _launch(web, recovery=selected)
+    state = web.directory.parent
+    if change == "changed":
+        (web.prefix / "uv-receipt.toml").write_text((web.prefix / "uv-receipt.toml").read_text() + "# by hand\n")
+    else:
+        (web.prefix / ".heinzel-startup-state").unlink()
+    with (
+        pytest.raises(HeinzelError, match=r"differs from the state hz last verified.*`hz system doctor fix`"),
+        _recovery_staging.supervised_recovery(installation, state / "auto-update", web.recovery_ready),
+    ):
+        pytest.fail("an unverified tool admitted an automatic update")
+    assert not (state / NAME).exists()
+    assert not (state / "auto-update" / "before-update").exists()
