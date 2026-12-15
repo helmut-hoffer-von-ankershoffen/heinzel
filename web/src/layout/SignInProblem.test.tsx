@@ -78,7 +78,7 @@ it("shows the original failure details and makes start failures visible", async 
   expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
 });
 
-it("says an expired sign-in once from another device, with the command and the raw error only under Details", async () => {
+it("describes where sign-in is available from another device", async () => {
   const { calls } = mockApi({ "/api/system/connector/list": report });
   const raw =
     "gws is not signed in to Google (invalid_grant: Token has been expired or revoked.). Sign in again: hz setup google.";
