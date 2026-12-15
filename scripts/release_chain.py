@@ -22,7 +22,8 @@ Order and rules (they are the rules the local driver kept):
 - compose: dispatched once PyPI and the tag agree on the published Core wheel.
 - snapshot: after the GitHub release, PyPI and the composed app exist: the wheel and profile digests, with the
   GitHub and PyPI wheel equal.
-- wait-older: wait for older release tails before entering the shared writer queue.
+- wait-older: wait for older release tails before entering the shared writer queue. An older release whose tail
+  failed out (3 failed first-attempt runs, none running) is absorbed: it keeps no marker and is never accepted.
 - verdict: recheck older tails, the published bytes and this run's first-attempt acceptance receipts under one writer;
   then the marker, then Latest.
   Each receipt is the reduction of the sharded acceptance (acceptance.yml, every shard of its OS, same attempt).
@@ -87,6 +88,7 @@ TAIL = "release-tail.yml"
 DEFER_LATEST_TRAILER = "Heinzel-Release-Tail"
 DEFER_LATEST_STATUS = "heinzel/release-tail-required"
 DEFER_LATEST_CANDIDATE = "Heinzel-Release-Candidate: hosted-chain"
+ABSORB_AFTER = 3  # failed first-attempt tail runs of a version (the dispatch-again cap): its tail failed out
 MAX_IN_FLIGHT = 2  # releases at once: one in its tail, one at its front (cut, candidate, merge, tag)
 PASSING = ("success", "neutral", "skipped")
 PROBE_BRANCH = "release-probe/"
@@ -788,15 +790,14 @@ def tail_running(read: Callable[[str], Any], version: str) -> bool:
     )
 
 
-def recovery_tail_running(read: Callable[[str], Any], version: str, origin: int) -> bool:
-    """Check the complete tail inventory before dispatching a recovery for an exact version.
+def tail_run_inventory(read: Callable[[str], Any]) -> list[dict[str, Any]]:
+    """Every run of the tail workflow, all pages, with a consistent count and unique, well-formed rows.
 
     Raises:
         ChainError: The inventory is incomplete, unreadable or inconsistent.
     """
-    seen: dict[int, tuple[str, str]] = {}
+    seen: dict[int, dict[str, Any]] = {}
     count = None
-    title = f"Release tail v{version}"
     for page in range(1, 11):
         data = read(f"actions/workflows/{TAIL}/runs?per_page={PAGE}&page={page}")
         if not isinstance(data, dict):
@@ -818,16 +819,67 @@ def recovery_tail_running(read: Callable[[str], Any], version: str, origin: int)
             for row in rows
         ):
             break
-        runs = {row["id"]: (row["display_title"], row["status"]) for row in rows}
+        runs = {row["id"]: row for row in rows}
         if len(runs) != len(rows) or seen.keys() & runs.keys():
             break
         seen.update(runs)
         if len(seen) == count:
-            if seen.get(origin) == (title, "completed"):
-                return any(name == title and status != "completed" for name, status in seen.values())
-            break
-    msg = f"incomplete or ambiguous release tail run inventory for v{version}"
+            return list(seen.values())
+    msg = "incomplete or ambiguous release tail run inventory"
     raise ChainError(msg)
+
+
+def recovery_tail_running(read: Callable[[str], Any], version: str, origin: int) -> bool:
+    """Check the complete tail inventory before dispatching a recovery for an exact version.
+
+    Raises:
+        ChainError: The inventory is incomplete, unreadable or inconsistent.
+    """
+    title = f"Release tail v{version}"
+    msg = f"incomplete or ambiguous release tail run inventory for v{version}"
+    try:
+        seen = {row["id"]: (row["display_title"], row["status"]) for row in tail_run_inventory(read)}
+    except ChainError as exc:
+        raise ChainError(msg) from exc
+    if seen.get(origin) != (title, "completed"):
+        raise ChainError(msg)
+    return any(name == title and status != "completed" for name, status in seen.values())
+
+
+def failed_out(rows: list[dict[str, Any]], version: str) -> bool:
+    """Whether the tail of `version` ran out without a verdict, so it can never reach one.
+
+    At least ABSORB_AFTER runs, every one a completed, failed first attempt dispatched on main of this repository;
+    none queued, running, cancelled, rerun or green.
+    """
+    title = f"Release tail v{version}"
+    mine = [row for row in rows if row.get("display_title") == title]
+    return len(mine) >= ABSORB_AFTER and all(
+        row.get("status") == "completed"
+        and row.get("conclusion") == "failure"
+        and row.get("run_attempt") == 1
+        and row.get("event") == "workflow_dispatch"
+        and row.get("head_branch") == "main"
+        and row.get("path") == f".github/workflows/{TAIL}"
+        and all((row.get(key) or {}).get("full_name") == REPOSITORY for key in ("repository", "head_repository"))
+        for row in mine
+    )
+
+
+def absorbed(read: Callable[[str], Any], older: list[str], version: str) -> set[str]:
+    """The older releases whose tail failed out, so the newer published final `version` goes ahead without them.
+
+    An absorbed release keeps no marker: it is never accepted, never Latest, and the updater never offers it. Any
+    read error, incomplete inventory or doubt absorbs nothing, so the newer tail keeps waiting.
+    """
+    try:
+        asking = release_of(read, version)
+        if not asking or asking.get("prerelease") is not False:
+            return set()
+        rows = tail_run_inventory(read)
+    except ChainError:
+        return set()
+    return {v for v in older if vkey(v) < vkey(version) and failed_out(rows, v)}
 
 
 def in_flight(read: Callable[[str], Any], requested: str, current: str) -> dict[str, str] | None:
@@ -1852,14 +1904,21 @@ def judge(folder: Path, snap: dict[str, str], run_id: str, attempt: str) -> tupl
 
 
 def older_open(read: Callable[[str], Any], version: str) -> None:
-    """Before a release's marker and Latest, every older release is terminal: ACCEPTED, or not and so absorbed.
+    """Before a release's marker and Latest, every older release is terminal: marked, or failed out and absorbed.
+
+    An older release without a marker is terminal only when its tail failed out (`failed_out`); this newer release
+    then absorbs it.
 
     Raises:
         Wait: An older release is still in its tail.
     """
     if older := [v for v in in_tail(read) if vkey(v) < vkey(version)]:
-        msg = f"the older v{', v'.join(older)} is still in its tail; v{version} goes after it"
-        raise Wait(msg)
+        gone = absorbed(read, older, version)
+        if pending := [v for v in older if v not in gone]:
+            msg = f"the older v{', v'.join(pending)} is still in its tail; v{version} goes after it"
+            raise Wait(msg)
+        for v in older:
+            say(f"ok   v{v}: {ABSORB_AFTER}+ failed tail runs and none running; absorbed by v{version}, never accepted")
 
 
 def marker_of(release: dict[str, Any]) -> dict[str, Any] | None:
