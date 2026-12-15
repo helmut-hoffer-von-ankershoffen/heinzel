@@ -61,8 +61,8 @@ def _prepare(installation: Installation, state: Path) -> None:
         raise HeinzelError(msg)
     if not installation.startup_state_matches():
         msg = (
-            "The installed tool differs from the state hz last verified, so an automatic update can't stage its "
-            "recovery. Repair it once with `hz system doctor fix`; automatic updates resume after that."
+            "hz can't confirm the installed tool is the one it last verified, so an automatic update can't stage its "
+            "recovery. Run `hz system doctor fix`: it names the repair; automatic updates resume after it."
         )
         raise HeinzelError(msg)
     source = selected[0]

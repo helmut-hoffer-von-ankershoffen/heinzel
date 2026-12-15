@@ -16,6 +16,7 @@ from heinzel.modules.system._recovery_boot import NAME
 from heinzel.modules.system.lifecycle._recovery_launcher import interpreter
 from heinzel.modules.system.lifecycle._service import WebService
 from heinzel.modules.system.updater import _busy, _recovery_staging
+from heinzel.modules.system.updater._schedule_plan import failure_reason
 
 pytestmark = pytest.mark.unit
 
@@ -181,9 +182,33 @@ def test_an_unverified_tool_names_the_one_repair_before_anything_is_staged(insta
     else:
         (web.prefix / ".heinzel-startup-state").unlink()
     with (
-        pytest.raises(HeinzelError, match=r"differs from the state hz last verified.*`hz system doctor fix`"),
+        pytest.raises(HeinzelError, match=r"can't confirm the installed tool.*`hz system doctor fix`") as refused,
         _recovery_staging.supervised_recovery(installation, state / "auto-update", web.recovery_ready),
     ):
         pytest.fail("an unverified tool admitted an automatic update")
+    assert failure_reason(str(refused.value)) == str(refused.value)  # the pane shows it whole, command included
     assert not (state / NAME).exists()
+    assert not (state / "auto-update" / "before-update").exists()
+
+
+@pytest.mark.parametrize("folders", [0, 2])
+def test_a_tool_without_exactly_one_library_folder_is_never_staged(installed_launch, folders):
+    """Two `site-packages` folders would stage whichever the glob returns first; none has nothing to stage."""
+    web, installation, _ = installed_launch
+    selected = interpreter(web.prefix)
+    assert selected is not None
+    _launch(web, recovery=selected)
+    state = web.directory.parent
+    library = web.prefix / "lib/python3.15/site-packages"
+    if folders == 0:
+        library.rename(web.prefix / "lib/python3.15/aside")
+    else:
+        (web.prefix / "lib/python3.99/site-packages").mkdir(parents=True)
+    with (
+        pytest.raises(HeinzelError, match=f"has {folders} Python library folders"),
+        _recovery_staging.supervised_recovery(installation, state / "auto-update", web.recovery_ready),
+    ):
+        pytest.fail("a tool without exactly one library folder admitted an automatic update")
+    assert not (state / NAME).exists()
+    assert not (state / NAME).with_suffix(".partial").exists()
     assert not (state / "auto-update" / "before-update").exists()
