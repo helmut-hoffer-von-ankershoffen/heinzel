@@ -106,7 +106,6 @@ export const runtime = {
   "updates.unchecked.what": "Automatic updates don't install {version} yet.",
   "updates.unchecked.action": "Install {version} now",
   "updates.dialogTitle": "Updating Heinzelmännchen and its plugins",
-  "updates.planning": "Finding out what would be installed…",
   "updates.manualAction": "Update anyway…",
   "updates.confirm.running": "Updating…",
   "updates.confirm.done": "Updated Heinzelmännchen and its plugins",

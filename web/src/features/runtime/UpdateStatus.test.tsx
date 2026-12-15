@@ -868,7 +868,9 @@ it.each([
   const said = `Couldn't find out what would be installed: ${why} Check for updates tries again.`;
   const alert = await screen.findByText(said);
   expect(alert).toBeVisible();
-  expect(alert).toHaveAttribute("role", "alert");
+  // Announced once, by the line's own live region.
+  expect(alert.closest("[aria-live]")).toHaveAttribute("aria-live", "polite");
+  expect(alert).not.toHaveAttribute("role");
   // Nothing can be installed while the target is unknown: there is no update button, only the check.
   expect(screen.queryByRole("button", { name: /^(Update|Install)/ })).not.toBeInTheDocument();
   await user.click(screen.getByText("Review update details"));
@@ -945,6 +947,48 @@ it.each(["edge", "main"])(
     expect(vi.mocked(startUpdate).mock.calls[0]?.[4]).toEqual({ plan: "channel-plan", desktop: true });
   },
 );
+
+it("offers no install before the settings say which channel hz follows", async () => {
+  // On edge the plan's `latest` is the newest stable release, which a click does not install.
+  let answer: (value: unknown) => void = () => {};
+  const answered = new Promise((resolve) => {
+    answer = resolve;
+  });
+  const followed = { ...autoUpdate, key: "update_channel", value: "edge", default: "stable", env: "HZ_UPDATE_CHANNEL" };
+  mockApi({ ...shell, "/api/update-status": status, "/api/system/config/show": () => answered });
+  vi.mocked(readUpdatePlan).mockResolvedValue(updatePlan);
+  const user = userEvent.setup();
+  renderAt("/");
+  await user.click(await screen.findByRole("button", { name: "Heinzelmännchen 0.2.0 is available, warning" }));
+  await waitFor(() => expect(readUpdatePlan).toHaveBeenCalledTimes(1));
+  expect(await screen.findByText("Finding out what would be installed (up to 30 seconds)…")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Update" })).toBeDisabled();
+  expect(screen.queryByRole("button", { name: /0\.2\.0$/ })).not.toBeInTheDocument();
+  expect(screen.queryByText(/^Installs /)).not.toBeInTheDocument();
+  await act(async () => answer({ ...config, settings: [autoUpdate, followed] }));
+  expect(await screen.findByRole("button", { name: "Get the newest edge build" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: /Update to 0\.2\.0/ })).not.toBeInTheDocument();
+  expect(startUpdate).not.toHaveBeenCalled();
+});
+
+it("offers no install, and says why, when the settings can't be read", async () => {
+  mockApi({
+    ...shell,
+    "/api/update-status": status,
+    "/api/system/config/show": () => Promise.reject(new Error("Settings are unavailable.")),
+  });
+  vi.mocked(readUpdatePlan).mockResolvedValue(updatePlan);
+  const user = userEvent.setup();
+  render(
+    <Providers client={queryClient()}>
+      <UpdateStatus />
+    </Providers>,
+  );
+  await user.click(await screen.findByRole("button", { name: "Heinzelmännchen 0.2.0 is available, warning" }));
+  expect(await screen.findByText(/^Couldn't find out what would be installed: /, {}, { timeout: 8000 })).toBeVisible();
+  expect(screen.queryByRole("button", { name: /^(Update|Install|Get)/ })).not.toBeInTheDocument();
+  expect(startUpdate).not.toHaveBeenCalled();
+});
 
 it("says the server's words when it installs nothing and sends no new plan", async () => {
   const user = await openUpdates();

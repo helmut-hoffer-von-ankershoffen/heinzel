@@ -300,6 +300,10 @@ def test_news_that_waits_for_the_person_is_said_once_and_resumes_when_the_cause_
     advance(made, clock, 30)
     assert calls == {"restart": 0, "update": 1}
     assert made.status().message == why[0]
+    assert made.status().blocked == why[0]
+    # Reading the message away does not unblock anything: the status keeps saying why nothing installs.
+    assert made.dismiss().message is None
+    assert made.status().blocked == why[0]
     for _ in range(4):  # days of checks: no countdown, no retry
         advance(made, clock, 24 * 60 * 60)
         advance(made, clock, 60)

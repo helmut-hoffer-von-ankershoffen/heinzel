@@ -28,6 +28,11 @@ export type AutoUpdateStatus = {
   checked_at?: string | null;
   /** A newer Heinzel release held back because its release is not accepted yet; a newer one may have replaced it. */
   core_held?: string | null;
+  /**
+   * Why the news that waits is not installed until a person acts. It stays after its message was dismissed.
+   * Older servers do not send it: the message while the plan waits is the only sign there.
+   */
+  blocked?: string | null;
   /** One plain line per plugin release automatic updates hold back: still too new, or another plugin can't move. */
   plugins_held?: string[];
   /** Why the last look for news or the last automatic update failed; null when they went well. */

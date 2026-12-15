@@ -446,6 +446,11 @@ class AutoUpdateStatus(BaseModel):
         description="A newer hz release automatic updates hold back because it is not accepted yet; installing it by "
         "hand (`hz system update`) still works.",
     )
+    blocked: str | None = Field(
+        default=None,
+        description="Why the news that waits is not installed until a person acts (a plugin that can't be read, say). "
+        "It stays after its message was dismissed, until the cause is gone.",
+    )
     holds: list[PluginHold] = Field(
         default_factory=list[PluginHold],
         description="Every installed plugin automatic updates leave alone, with the reason; by_hand lists the "

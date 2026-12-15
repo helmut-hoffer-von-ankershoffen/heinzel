@@ -358,6 +358,31 @@ it("claims safety checks only where the server asked for their result", () => {
   }
 });
 
+it("stays blocked after the server's message was read away, and falls back to the message on an older server", () => {
+  const waits = { ...plan, phase: "waiting" as const, core: "0.9.29", next_window_at: at("09:00") };
+  const why = "heinzel-acme 0.2.0 doesn't allow hz 0.9.29, so the update waits.";
+  // The message was dismissed (OK on the notice): the server still blocks, so nothing is promised.
+  const dismissed = describe({ ...base, status: newer, plan: { ...waits, blocked: why, message: null } });
+  expect(dismissed.kind).toBe("blocked");
+  expect(dismissed.headline).toBe("0.9.29 is not installing yet");
+  expect(dismissed.automatic).toBe(false);
+  expect(dismissed.rows.map((row) => row.text)).toEqual([why]);
+  expect(JSON.stringify(dismissed)).not.toMatch(/Nothing to do|installs by itself|soon/);
+  // Said once while the message is still there.
+  const told = describe({ ...base, status: newer, plan: { ...waits, blocked: why, message: why } });
+  expect(told.rows.map((row) => row.text)).toEqual([why]);
+  // A server that sends the field and blocks nothing: its message alone blocks nothing.
+  const free = describe({ ...base, status: newer, plan: { ...waits, blocked: null, message: "A note." } });
+  expect(free.kind).toBe("ready");
+  // An older server sends no such field: its message while the plan waits is the sign, as before.
+  expect(describe({ ...base, status: newer, plan: { ...waits, message: why } }).kind).toBe("blocked");
+  expect(describe({ ...base, status: newer, plan: waits }).kind).toBe("ready");
+});
+
+it("shows the running step with a spinner", () => {
+  expect(describe({ ...base, phase: "Installing" }).rows[0]).toMatchObject({ id: "applying", busy: true });
+});
+
 it("marks a failed update as an alert in red", () => {
   const view = describe({ ...base, problem: "Installer failed." });
   expect(view.rows.find((row) => row.id === "problem")).toMatchObject({ alert: true, tone: "bad" });

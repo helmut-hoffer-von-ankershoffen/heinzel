@@ -172,7 +172,9 @@ const STATES: Record<string, Facts> = {
     auto: {
       ...waits,
       next_window_at: at(9, 30),
-      message: "heinzel-acme 0.2.0 doesn't allow hz 0.9.94, so the update waits.",
+      // The person already read the notice away (OK): the server still blocks, and says so in `blocked`.
+      message: null,
+      blocked: "heinzel-acme 0.2.0 doesn't allow hz 0.9.94, so the update waits.",
     },
     plan,
   },

@@ -52,7 +52,7 @@ type ManualUpdate = {
   report: (phases: Phase[]) => void;
   desktop: boolean;
   /** The plan the button named: its token goes with the install, and the server installs exactly it or nothing. */
-  reviewed?: SchemaUpdatePlan;
+  reviewed: SchemaUpdatePlan;
   showChangedPlan: (plan: SchemaUpdatePlan) => void;
 };
 
@@ -170,7 +170,10 @@ export function UpdateStatus() {
     onSuccess: setPreviewPlan,
   });
   // hz on the edge or main channel is moved by a person, never by automatic updates.
-  const settings = useConfig().data?.settings;
+  const config = useConfig();
+  const settings = config.data?.settings;
+  // Until the settings answered, the channel is unknown, and with it what a click installs: nothing is offered.
+  const channelKnown = settings !== undefined;
   const setting = (key: string) => {
     const entry = settings?.find((item) => item.section === "hz" && item.key === key);
     return entry?.value ?? entry?.default;
@@ -202,26 +205,12 @@ export function UpdateStatus() {
     setChanged(false);
     setSteps([]);
     try {
-      let answers: UpdateAnswers | undefined;
-      if (manual?.reviewed?.token) {
-        // The click sends the plan it named, unread again: a release that appeared since makes the server refuse
-        // (`PlanChanged`), and the pane shows the new plan before another click.
-        answers = { plan: manual.reviewed.token, desktop: manual.desktop && manual.reviewed.desktop === true };
-      } else if (manual) {
-        const reading: Phase = { id: "plan", label: t("updates.planning"), state: "running" };
-        manual.report([reading]);
-        let plan: SchemaUpdatePlan;
-        try {
-          plan = await readUpdatePlan(AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]));
-        } catch (error) {
-          manual.report([{ ...reading, state: "failed" }]);
-          throw new Error(`${t("updates.plan.unread")} ${error instanceof Error ? error.message : ""}`.trim(), {
-            cause: error,
-          });
-        }
-        answers = { plan: plan.token ?? "", desktop: manual.desktop && plan.desktop === true };
-        manual.report([{ ...reading, state: "done" }]);
-      }
+      // The click sends the plan it named, unread again: a release that appeared since makes the server refuse
+      // (`PlanChanged`), and the pane shows the new plan before another click.
+      const answers: UpdateAnswers | undefined = manual && {
+        plan: manual.reviewed.token ?? "",
+        desktop: manual.desktop && manual.reviewed.desktop === true,
+      };
       const onPhase = (phase: string) => {
         if (mounted.current) setPhase(phase);
       };
@@ -291,7 +280,7 @@ export function UpdateStatus() {
   // details all read it, and the click sends its token, so the server installs exactly this or nothing.
   // While automatic updates are in charge the click is an option beside them; after their failure it is a second try.
   const mode: Mode = view.automatic ? "optional" : view.kind === "auto-failed" ? "retry" : "update";
-  const aim = previewPlan ? target(previewPlan, { auto: plan, channel, mode }) : null;
+  const aim = previewPlan && channelKnown ? target(previewPlan, { auto: plan, channel, mode }) : null;
   const install = () => {
     if (active.current || preview.isPending || !aim?.changes) return;
     const refreshStatus = () => void queryClient.invalidateQueries({ queryKey: ["web", "update-status"] });
@@ -314,7 +303,7 @@ export function UpdateStatus() {
         run(false, undefined, {
           report,
           desktop: includeDesktop,
-          reviewed: previewPlan,
+          reviewed: previewPlan as SchemaUpdatePlan,
           showChangedPlan: (plan) => {
             setPreviewPlan(plan);
             setPreviewOpen(true);
@@ -425,7 +414,9 @@ export function UpdateStatus() {
   const installedDate = installed && !Number.isNaN(installed.getTime()) ? zoneDateTime(installed) : null;
   const canUpdate = status?.supported && !busy && recovery === "none" && !installedCore;
   // The update button is there only when a click would change something, or while that is being found out.
-  const offersUpdate = canUpdate && (preview.isPending || aim === null ? !preview.isError : aim.changes);
+  // What a click installs can't be found out: the plan was not read, or the settings that name the channel were not.
+  const targetUnknown = preview.isError || (config.isError && !channelKnown);
+  const offersUpdate = canUpdate && (preview.isPending || aim === null ? !targetUnknown : aim.changes);
   // Many plugin updates are one line that opens, so the headline and the button stay in view.
   const pluginRows = view.rows.filter((row) => row.id.startsWith("plugin:"));
   const folded = pluginRows.length > 3;
@@ -443,7 +434,9 @@ export function UpdateStatus() {
       : preview.error instanceof Error
         ? preview.error.message
         : ""
-    : null;
+    : config.isError
+      ? config.error.message
+      : null;
   const footer = (
     <FooterItem
       label={label}
@@ -617,7 +610,7 @@ export function UpdateStatus() {
         {/* The line above the button names exactly what a click installs, from the same plan as the details. */}
         {canUpdate && (
           <div data-update-target="" aria-live="polite" className="pt-1">
-            {preview.isPending || (!aim && !preview.isError) ? (
+            {preview.isPending || (!aim && !targetUnknown) ? (
               <p className="text-muted-foreground">{t("updates.target.reading")}</p>
             ) : aim ? (
               aim.changes && (
@@ -640,7 +633,8 @@ export function UpdateStatus() {
               )
             ) : view.kind === "unknown" ? null : (
               // While no check gets through, the headline and its reason already say why nothing can be named.
-              <p role="alert" className="break-words">
+              // The container announces it (`aria-live`): no alert role of its own, or it would be said twice.
+              <p className="break-words">
                 {t("updates.target.unread")}
                 {": "}
                 {planProblem} {t("updates.target.retry")}

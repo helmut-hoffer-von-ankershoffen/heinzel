@@ -266,7 +266,12 @@ export function describe(input: Inputs): View {
   }
   // Something the server says stands in the way of what waits: it does not install "soon", and somebody may have to
   // act. The server's own line (the message row above) is the reason.
-  const blocked = pending && !holding && !applying && plan?.phase === "waiting" && planSaid !== null && !input.message;
+  // The server says so itself (`blocked`), also after its message was read away. An older server sends no such
+  // field: there its message while the plan waits is the only sign, as before.
+  const blockedWhy = plan?.blocked === undefined ? (plan?.phase === "waiting" ? planSaid : null) : plan.blocked;
+  const blocked = pending && !holding && !applying && Boolean(blockedWhy) && !input.message;
+  if (blocked && blockedWhy && !rows.some((row) => row.id === "message"))
+    rows.push({ id: "message", tone: "off", text: blockedWhy });
 
   // Heinzel itself: the headline, then who acts next.
   const loading = status === undefined && !input.statusFailed;
