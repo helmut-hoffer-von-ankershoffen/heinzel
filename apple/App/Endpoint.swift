@@ -535,12 +535,12 @@ enum WorkspaceProblem {
     /// `detail(at:)`, or the reason the probe found when it knows one: this device off Tailscale, the host asleep,
     /// Heinzel not running there.
     func detail(at origin: URL, probe: WorkspaceHostProbe?, deviceOnTailnet: Bool?,
-                device: String = WorkspaceTailnet.deviceWord) -> String {
+                device: String) -> String {
         reasonAdvice(at: origin, probe: probe, deviceOnTailnet: deviceOnTailnet, device: device) ?? detail(at: origin)
     }
 
     func failureText(at origin: URL, probe: WorkspaceHostProbe?, deviceOnTailnet: Bool?,
-                     device: String = WorkspaceTailnet.deviceWord) -> String {
+                     device: String) -> String {
         guard let advice = reasonAdvice(at: origin, probe: probe, deviceOnTailnet: deviceOnTailnet, device: device)
         else { return failureText(at: origin) }
         return title + ". " + advice

@@ -1711,6 +1711,10 @@ struct ConnectionView: View {
             }
         }
         if item.source == .iCloud { refreshSyncedWorkspaces() }
+        // The row stood for this Mac's older addresses on this device too: they go with it, or one would come back.
+        for older in recentWorkspaces where older.source != .iCloud && WorkspaceDirectoryMerge.sameMachine(older, item) {
+            forgetWorkspace(older)
+        }
     }
 
     private static func revokeIssued(token: String, address: String) async {
@@ -2745,7 +2749,7 @@ struct ConnectionView: View {
                     .foregroundStyle(ConnectionPalette.accent)
             } else {
                 Text(problem.detail(at: endpoint.origin, probe: directoryResults[endpoint.origin],
-                                    deviceOnTailnet: deviceOnTailnet))
+                                    deviceOnTailnet: deviceOnTailnet, device: WorkspaceTailnet.deviceWord))
                     .font(.callout)
                     .foregroundStyle(ConnectionPalette.muted)
             }
@@ -3008,6 +3012,8 @@ struct ConnectionView: View {
         let rows = directoryEntries(orderedWorkspaces)
         #endif
         VStack(alignment: .leading, spacing: 8) {
+            // One card for the cause every tailnet row shares, instead of the same failure on each of them.
+            if WorkspaceTailnetCard.shows(rows.map(\.state)) { tailnetCard }
             #if os(macOS)
             directoryCard {
                 localDirectoryRow
@@ -3037,12 +3043,6 @@ struct ConnectionView: View {
         } message: { item in
             Text(WorkspaceRemoval.message(name: item.name, iCloud: item.source == .iCloud))
         }
-        if rows.contains(where: { $0.state == .tailscaleOff }),
-           let advice = WorkspaceUnreachableReason.deviceOffTailnet.advice(device: WorkspaceTailnet.deviceWord) {
-            Label(advice, systemImage: "network.slash")
-                .font(.footnote).foregroundStyle(ConnectionPalette.warning)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
         if cloudDirectoryUnavailable {
             Label("iCloud sign-ins are temporarily unavailable.", systemImage: "icloud.slash")
                 .font(.footnote).foregroundStyle(ConnectionPalette.muted)
@@ -3065,6 +3065,25 @@ struct ConnectionView: View {
                 }
             }
         }
+    }
+
+    private var tailnetCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(WorkspaceTailnetCard.title(device: WorkspaceTailnet.deviceWord), systemImage: "network.slash")
+                .font(.headline).foregroundStyle(ConnectionPalette.ink)
+            Text(WorkspaceTailnetCard.detail).font(.callout).foregroundStyle(ConnectionPalette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            #if os(iOS)
+            Link(destination: WorkspaceTailnetCard.appStore) {
+                Label("Open Tailscale", systemImage: "arrow.up.forward.app")
+            }
+            .buttonStyle(.borderedProminent)
+            #endif
+        }
+        .padding()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.white))
+        .accessibilityElement(children: .contain)
     }
 
     private func directoryCard<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
@@ -3352,11 +3371,7 @@ struct ConnectionView: View {
         }
         let source = origin.flatMap { origin -> String? in
             if origin.scheme == "http" { return "This Mac" }
-            switch recentWorkspaces.first(where: { $0.address == origin.absoluteString })?.source {
-            case .pasted: return "Added manually"
-            case .iCloud: return "iCloud"
-            case nil: return nil
-            }
+            return recentWorkspaces.first(where: { $0.address == origin.absoluteString })?.sourceLabel
         }
         return WorkspaceVersionDetails(app: (try? JSONDecoder().decode(AppBuildObservation.self, from: appBuildObservation))
             .flatMap { $0.build == heinzelAppBuild ? $0 : nil },
@@ -3508,8 +3523,16 @@ struct ConnectionView: View {
             directoryLedger.record(probe, for: target.origin, at: .now)
             directoryClock = .now
             deviceOnTailnet = WorkspaceTailnet.deviceConnected()
-            if let failure = probe.issue?.failureText(at: target.origin, probe: probe, deviceOnTailnet: deviceOnTailnet) {
-                error = failure
+            if probe.issue != nil, WorkspaceUnreachableReason.classify(host: target.origin.host(), failure: probe.failure,
+                                                                     deviceOnTailnet: deviceOnTailnet) == .deviceOffTailnet,
+               endpoint == nil || choosingWorkspace {
+                // The Tailscale card above the list says it; no banner repeats it.
+                return
+            }
+            if let failure = probe.issue?.failureText(at: target.origin, probe: probe, deviceOnTailnet: deviceOnTailnet,
+                                                     device: WorkspaceTailnet.deviceWord) {
+                // Named, so a list with other workspaces online says which one failed.
+                error = workspaceName(target.origin) + ": " + failure
                 if workspaceEntry == nil && endpoint != nil && loadFailure != .signIn && !choosingWorkspace { showConnection = true }
                 return
             }

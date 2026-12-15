@@ -26,7 +26,7 @@ enum WorkspaceRowState: Equatable, CaseIterable {
         case .online: "Online"
         case .onlineSignIn: "Online · Sign in"
         case .notReachable: "Not reachable"
-        case .tailscaleOff: "Tailscale is off on this device"
+        case .tailscaleOff: "Waiting for Tailscale"
         case .notOnTailnet: "Not on your tailnet"
         case .asleep: "Asleep or offline"
         case .heinzelNotRunning: "Heinzel not running"
@@ -63,10 +63,10 @@ enum WorkspaceRowState: Equatable, CaseIterable {
     var tone: Tone {
         switch self {
         case .connected, .online, .localRunning: .ok
-        case .reconnecting, .onlineSignIn, .serviceUnavailable, .tailscaleOff, .heinzelNotRunning: .warn
+        case .reconnecting, .onlineSignIn, .serviceUnavailable, .heinzelNotRunning: .warn
         case .accessDenied, .checkAddress, .certificateProblem: .bad
         case .paused, .waitingForNetwork, .checking, .notReachable, .noNetwork, .connecting, .localNotRunning,
-             .notOnTailnet, .asleep: .muted
+             .tailscaleOff, .notOnTailnet, .asleep: .muted
         }
     }
 

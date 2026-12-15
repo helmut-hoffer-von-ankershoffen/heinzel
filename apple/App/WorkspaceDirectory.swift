@@ -327,6 +327,16 @@ struct RecentWorkspace: Codable, Identifiable {
 
     var isUserAdded: Bool { source == .pasted }
 
+    /// Where this row comes from, for its details: iCloud, a link added by hand, or the workspace this device last
+    /// opened (kept from earlier use of the app, without the iCloud mark).
+    var sourceLabel: String {
+        switch source {
+        case .iCloud: "iCloud"
+        case .pasted: "Added manually"
+        case nil: "Last opened on this device"
+        }
+    }
+
     var name: String { Self.displayName(for: address, hostName: hostName) }
 
     /// Distinct HTTPS origins can share both their display name and their resolved address.
@@ -1152,7 +1162,7 @@ enum WorkspaceTailnet {
     static func deviceConnected() -> Bool { deviceConnected(interfaces()) }
 
     /// "iPad", "iPhone" or "Mac": the word for this device in advice.
-    static var deviceWord: String {
+    @MainActor static var deviceWord: String {
         #if os(iOS)
         ProcessInfo.processInfo.isiOSAppOnMac ? "Mac"
             : (UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone")
@@ -1199,7 +1209,7 @@ enum WorkspaceUnreachableReason: Equatable, CaseIterable {
     /// The sentence for the banner and the connect sheet; nil leaves the problem's own advice.
     func advice(device: String) -> String? {
         switch self {
-        case .deviceOffTailnet: "This " + device + " is not connected to Tailscale. Open the Tailscale app and sign in."
+        case .deviceOffTailnet: WorkspaceTailnetCard.title(device: device) + ". Open the Tailscale app and sign in."
         case .hostNotOnTailnet: "That computer is not on your tailnet. Sign it in to Tailscale with the same account."
         case .hostAsleep: "The host computer is asleep or offline. Wake it; Heinzel will try again."
         case .heinzelNotRunning: "The host computer answers, but Heinzel is not running there. Start Heinzel on it."
@@ -1208,13 +1218,13 @@ enum WorkspaceUnreachableReason: Equatable, CaseIterable {
     }
 }
 
-/// One row per machine. The directory joins the iCloud items each Mac publishes and the addresses this device added
-/// or opened, keyed by address; a Mac whose tailnet name changed (a renamed computer, "helmuts-macbook-air" becoming
-/// "macbook-air") leaves its old address behind as a second row. No record carries a machine identity, and one Mac
-/// may serve several workspaces (one host, several ports), so the key is the row's name with case, apostrophes,
-/// spaces and punctuation ignored, and it joins only rows that cannot be two live workspaces: never two iCloud items
-/// (each Mac publishes one, and two Macs may share a name), never two rows on one host, never two that both answer.
-/// A reachable row wins, then an iCloud one, then the newest sighting.
+/// One row per machine. The directory joins the iCloud items each Mac publishes and the addresses this device opened
+/// or was given (its history and its last opened workspace), keyed by address. An older address of a Mac (another
+/// port, another tailnet name) stays behind in that history as a second row without the iCloud mark. No record
+/// carries a machine identity, so rows are one machine when they share a host name, or a name once case,
+/// apostrophes, spaces and punctuation are ignored. A group stays apart when that could hide a live workspace: two
+/// iCloud items (each Mac publishes one, and two Macs may share a name) or two rows that both answer (one host may
+/// serve two workspaces). A reachable row wins, then an iCloud one, then the newest sighting.
 enum WorkspaceDirectoryMerge {
     struct Result {
         var rows: [RecentWorkspace]
@@ -1228,13 +1238,32 @@ enum WorkspaceDirectoryMerge {
                 .unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }))
     }
 
+    static func hostKey(_ row: RecentWorkspace) -> String {
+        URL(string: row.address)?.host()?.lowercased() ?? row.address
+    }
+
+    /// Whether two rows name one machine: the same host, or the same folded name.
+    static func sameMachine(_ a: RecentWorkspace, _ b: RecentWorkspace) -> Bool {
+        hostKey(a) == hostKey(b) || nameKey(a.name) == nameKey(b.name)
+    }
+
     /// `reachable`: rows whose fresh probe answered. `seen`: when this device last saw each row's version.
     static func merge(_ rows: [RecentWorkspace], reachable: Set<String>, seen: [String: Date] = [:]) -> Result {
+        var parent = Array(rows.indices)
+        func root(_ i: Int) -> Int {
+            var i = i
+            while parent[i] != i { parent[i] = parent[parent[i]]; i = parent[i] }
+            return i
+        }
+        for i in rows.indices {
+            for j in rows.indices where j > i && sameMachine(rows[i], rows[j]) {
+                let (a, b) = (root(i), root(j))
+                if a != b { parent[b] = a }
+            }
+        }
         var groups: [[RecentWorkspace]] = []
-        for (_, group) in Dictionary(grouping: rows, by: { nameKey($0.name) }) {
-            let hosts = group.map { URL(string: $0.address)?.host()?.lowercased() ?? $0.address }
+        for group in Dictionary(grouping: rows.indices, by: root).values.map({ $0.map { rows[$0] } }) {
             let ambiguous = group.filter { $0.source == .iCloud }.count > 1
-                || Set(hosts).count != hosts.count
                 || group.filter { reachable.contains($0.address) }.count > 1
             groups += ambiguous ? group.map { [$0] } : [group]
         }
@@ -1257,4 +1286,18 @@ enum WorkspaceDirectoryMerge {
         shown.sort { (order[$0.address] ?? 0) < (order[$1.address] ?? 0) }
         return Result(rows: shown, members: members)
     }
+}
+
+/// The card above the list while this device has no tailnet route: one cause, one next step. Rows then wait for
+/// Tailscale instead of each saying "Not reachable"; per-host reasons appear once Tailscale is up.
+enum WorkspaceTailnetCard {
+    /// The Tailscale app in the App Store; it shows Open when the app is installed.
+    static let appStore = URL(string: "https://apps.apple.com/app/id1470499037")!
+
+    static func shows(_ states: [WorkspaceRowState]) -> Bool { states.contains(.tailscaleOff) }
+
+    static func title(device: String) -> String { "This " + device + " is not connected to Tailscale" }
+
+    static let detail = "Your workspaces are on your private Tailscale network. Open or install Tailscale and sign in "
+        + "with the same account as your Macs. Heinzel will try again."
 }

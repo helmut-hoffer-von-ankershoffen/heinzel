@@ -40,9 +40,11 @@ import Foundation
                      row("Studio", "old-studio.tail0.ts.net", .pasted)]
         precondition(WorkspaceDirectoryMerge.merge(twins, reachable: []).rows.count == 3)
 
-        // Two workspaces of one host (two ports) stay two.
-        let ports = [row("Studio", "studio.tail0.ts.net", .iCloud), row("Studio", "studio.tail0.ts.net:8443", .pasted)]
-        precondition(WorkspaceDirectoryMerge.merge(ports, reachable: []).rows.count == 2)
+        // An old port of one host is the same Mac; two live workspaces of one host stay two.
+        let ports = [row("Helmut’s MacBook Air", "air.tail0.ts.net", .iCloud), row(nil, "air.tail0.ts.net:8443", nil)]
+        precondition(WorkspaceDirectoryMerge.merge(ports, reachable: [ports[0].address]).rows.map(\.address)
+            == [ports[0].address])
+        precondition(WorkspaceDirectoryMerge.merge(ports, reachable: Set(ports.map(\.address))).rows.count == 2)
 
         // Two rows that both answer are two live workspaces.
         let both = [row("Lab", "lab.example", .pasted), row("Lab", "lab-2.example", .pasted)]
@@ -55,6 +57,13 @@ import Foundation
         let seen = [stale[1].address: Date(timeIntervalSince1970: 50)]
         precondition(WorkspaceDirectoryMerge.merge(stale, reachable: [], seen: seen).rows.map(\.address)
             == [stale[1].address])
+        // What the owner's iPad shows with Tailscale on: three iCloud Macs online, the old Air address folded away.
+        let online = WorkspaceDirectoryMerge.merge(fourRows, reachable: Set(fourRows.prefix(3).map(\.address)))
+        precondition(online.rows.map(\.address) == fourRows.prefix(3).map(\.address))
+        precondition(WorkspaceDirectoryMerge.sameMachine(fourRows[2], fourRows[3]))
+        precondition(!WorkspaceDirectoryMerge.sameMachine(fourRows[0], fourRows[1]))
+        precondition([fourRows[0].sourceLabel, fourRows[3].sourceLabel, row(nil, "x.example", nil).sourceLabel]
+            == ["iCloud", "Added manually", "Last opened on this device"])
         print("PASS: one entry per machine, the live one wins, iCloud twins and one host's ports stay apart")
     }
 
@@ -128,10 +137,13 @@ import Foundation
         precondition(WorkspaceProblem.unavailable.failureText(at: origin, probe: probe, deviceOnTailnet: false,
                                                               device: "iPad")
             == "Workspace out of reach. This iPad is not connected to Tailscale. Open the Tailscale app and sign in.")
-        precondition(WorkspaceProblem.unavailable.failureText(at: origin, probe: nil, deviceOnTailnet: true)
+        precondition(WorkspaceProblem.unavailable.failureText(at: origin, probe: nil, deviceOnTailnet: true, device: "iPad")
             == WorkspaceProblem.unavailable.failureText(at: origin))
-        precondition(WorkspaceProblem.denied.failureText(at: origin, probe: probe, deviceOnTailnet: false)
+        precondition(WorkspaceProblem.denied.failureText(at: origin, probe: probe, deviceOnTailnet: false, device: "iPad")
             == WorkspaceProblem.denied.failureText(at: origin))
+        precondition(WorkspaceTailnetCard.shows([.online, .tailscaleOff]) && !WorkspaceTailnetCard.shows([.asleep]))
+        precondition(WorkspaceTailnetCard.title(device: "iPad") == "This iPad is not connected to Tailscale")
+        precondition(WorkspaceTailnetCard.appStore.host() == "apps.apple.com")
         print("PASS: an unreachable workspace says why: Tailscale off here, not on the tailnet, asleep, Heinzel not running")
     }
 
