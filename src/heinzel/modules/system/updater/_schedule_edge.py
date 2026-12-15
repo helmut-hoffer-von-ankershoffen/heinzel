@@ -6,15 +6,18 @@ accepted (its acceptance marker says so), the hz installed last is no longer bei
 digest is the one GitHub names. Anything unknown holds it; `hz system update` installs it by hand without asking.
 """
 
-__lazy_modules__ = ["heinzel.modules.system.updater._schedule_plan"]
-
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from packaging.version import Version
 
-from heinzel.kernel import EdgeRelease
+from heinzel.kernel import EdgeRelease, ReleaseCache, ReleaseSource, Settings
+from heinzel.kernel._logging import step as log_step
+from heinzel.modules.system.updater._schedule_kernel import UpdateKernel
+from heinzel.modules.system.updater._schedule_plan import ACCEPTANCE_EVENT, TIMEOUT, Plan
+from heinzel.modules.system.updater._schedule_plan import done as _done
 
 SOAK = timedelta(minutes=60)
 """How long an hz that automatic updates installed on edge is tried out before the next one installs."""
@@ -35,6 +38,32 @@ class CoreCheck:
     """On edge: the sha256 of the announced release's wheel, as GitHub names it."""
     reason: str | None = None
     """On edge: why `held` waits, in plain words."""
+
+    @classmethod
+    def of(cls, plan: Plan) -> "CoreCheck":
+        """What the plan's last look found, kept while hz can't be asked now."""
+        return cls(plan.core, plan.commit, plan.core_held, plan.digest, plan.core_held_reason)
+
+    @property
+    def skip_line(self) -> str | None:
+        """The log line for the release held back; None when none is."""
+        if self.held is None:
+            return None
+        return self.reason or f"automatic update holds hz {self.held} back: its release is not accepted yet"
+
+    def record(self, plan: Plan) -> None:
+        """Keep what this look found in `plan` after `found`: the commit or digest of the same news, the held one."""
+        if plan.core == self.core:
+            plan.commit, plan.digest = self.commit, self.digest
+        plan.core_held, plan.core_held_reason = self.held, self.reason
+
+
+def done(plan: Plan, message: str, version: str, now: datetime) -> None:
+    """Forget what an update that worked brought (`done`); hz from edge's wheel then soaks for `SOAK` (ADR 0114)."""
+    soaks = plan.core == version and plan.digest is not None
+    _done(plan, message)
+    if soaks:
+        plan.soak_until = now + SOAK
 
 
 def _what(version: str) -> str:
@@ -94,3 +123,33 @@ def _untrusted(
     if announced[0] == release.version and announced[1] is not None and announced[1] != digest:
         return "its wheel changed since it was found, so it is not installed."
     return None
+
+
+def check_edge_core(  # noqa: PLR0913, PLR0917 - the kernel, the plan and the facts of this look
+    kernel: UpdateKernel, settings: Settings, now: datetime, running: str, plan: Plan, events: logging.Logger
+) -> CoreCheck:
+    """Edge's newest release, a release candidate or stable, once it may install itself; else the one held, and why.
+
+    Whatever the release source raises (no published release, no wheel with a digest, offline, an unreadable
+    acceptance marker) fails the look: nothing new is announced.
+    """
+    source = kernel.resolve(ReleaseSource)
+    release = source.edge_release(TIMEOUT)
+    ReleaseCache(kernel.settings.cache_dir).remember(release.version, now)
+
+    def accepted(version: str) -> bool:
+        with log_step(events, ACCEPTANCE_EVENT, operation="auto_update", step="acceptance", version=version) as s:
+            if source.accepted(version, TIMEOUT):
+                return True
+            s.skip("not accepted")
+            return False
+
+    return edge_core(
+        release,
+        running=running,
+        hours=settings.auto_update_min_age_hours,
+        now=now,
+        soak_until=plan.soak_until,
+        announced=(plan.core, plan.digest),
+        accepted=accepted,
+    )

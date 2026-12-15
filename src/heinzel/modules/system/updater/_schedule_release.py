@@ -39,9 +39,14 @@ log = logging.getLogger("heinzel.heads.web._auto_update")
 
 
 def core_tag_moved(
-    kernel: UpdateKernel, news: dict[str, Any], version: str, from_tag: Callable[[], bool]
+    kernel: UpdateKernel, news: dict[str, Any], version: str, from_tag: Callable[[], bool], *, edge: bool = False
 ) -> str | None:
-    """Why hz's tag can't be trusted now: it names another commit than when announced, or can't be asked."""
+    """Why hz's tag or edge wheel can't be trusted now: it changed since it was announced, or can't be asked.
+
+    `edge` says whether this installation follows edge now; news with a wheel's digest is checked by that digest.
+    """
+    if news.get("digest") is not None:
+        return core_wheel_changed(kernel, news, version, edge=edge)
     core, commit = news["core"], news["commit"]
     if core is None or commit is None or not from_tag():  # from PyPI: no tag, GitHub isn't asked
         return None
