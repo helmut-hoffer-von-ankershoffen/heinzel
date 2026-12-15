@@ -1297,6 +1297,8 @@ struct ConnectionView: View {
     @State private var workspaceBackgrounds: [Int: Color] = [:]
     @State private var error: String?
     @State private var widgetClearFailed = false
+    @State private var widgetClearRetry = WidgetClearRetry()
+    @State private var widgetClearReason: String?
     // A definitive missing enrollment route (404 on negotiate) for this workspace, page and scope only (0mdy).
     @State private var widgetBackendUnsupportedOrigin: URL?
     @State private var widgetBackendUnsupportedRevision: Int?
@@ -2220,7 +2222,19 @@ struct ConnectionView: View {
             #endif
             endConnectionAttempt(supersedeShortcut: true)
         }
-        .onReceive(NotificationCenter.default.publisher(for: ActivityWidgetData.clearFailed)) { _ in widgetClearFailed = true }
+        .onReceive(NotificationCenter.default.publisher(for: ActivityWidgetData.clearFailed).receive(on: RunLoop.main)) { note in
+            let retryable = note.userInfo?[ActivityWidgetData.clearFailureRetryable] as? Bool ?? false
+            switch widgetClearRetry.failed(at: .now, retryable: retryable) {
+            case .retrySilently:
+                Task {
+                    try? await Task.sleep(for: .seconds(1))
+                    clearWidgetActivity()
+                }
+            case .show:
+                widgetClearReason = note.userInfo?[ActivityWidgetData.clearFailureReason] as? String
+                widgetClearFailed = true
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: WidgetCredentialStore.activationChanged).receive(on: RunLoop.main)) { notification in
             let activation = ActivityWidgetData.currentActivation()
             guard widgetViewRotation.shouldReload(notificationID: notification.object as? String,
@@ -2245,7 +2259,7 @@ struct ConnectionView: View {
             Button("Retry") { Task { await Task.yield(); clearWidgetActivity() } }
             Button("Close", role: .cancel) { }
         } message: {
-            Text("Widgets may still display information from the previous workspace. Retry clearing it from this device.")
+            Text(WidgetClearRetry.message(reason: widgetClearReason))
         }
     }
 
