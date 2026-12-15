@@ -217,6 +217,38 @@ async function dismissFooterPane(page) {
   assert.fail("Escape did not collapse every visible footer pane");
 }
 
+/**
+ * Wait until the phone workspace's scroll position, its scroll height and the panel below the page are unchanged for
+ * three consecutive animation frames: a smooth scroll, the panel follower and content still loading all move them.
+ */
+async function settledScroll(page) {
+  await page.evaluate(() => {
+    window.__mobileScrollKey = undefined;
+    window.__mobileScrollSteady = 0;
+  });
+  const handle = await page.waitForFunction(
+    () => {
+      const scroller = document.querySelector(".workspace-scroll");
+      const panel = document.querySelector('[data-placement="below"]');
+      if (!scroller || !panel) return false;
+      const key = [
+        scroller.scrollTop,
+        scroller.scrollHeight,
+        scroller.clientHeight,
+        panel.getBoundingClientRect().bottom,
+      ]
+        .map((value) => Math.round(value))
+        .join(":");
+      window.__mobileScrollSteady = key === window.__mobileScrollKey ? window.__mobileScrollSteady + 1 : 0;
+      window.__mobileScrollKey = key;
+      return window.__mobileScrollSteady >= 3 && key;
+    },
+    null,
+    { polling: "raf", timeout: 10_000 },
+  );
+  return handle.jsonValue();
+}
+
 async function showPage(page) {
   // Touch viewports can retain a hover target after a layout change. Move the mouse clear of the footer before
   // observing its panes; then wait for the safe-area/layout update to settle before sending a real touch tap.
@@ -1057,9 +1089,13 @@ try {
       const scrollArea = page.locator(".workspace-scroll");
       const headerBefore = await topbar.boundingBox();
       const footerBefore = await footer.boundingBox();
+      // The app's own smooth scroll to the panel, its panel follower and late content above it can still move the
+      // panel; measure only a layout that held still for a few frames, before and after scrolling to the end.
+      await settledScroll(page);
       await scrollArea.evaluate((element) => {
         element.scrollTop = element.scrollHeight;
       });
+      const settled = await settledScroll(page);
       const headerAfter = await topbar.boundingBox();
       const footerAfter = await footer.boundingBox();
       assert.ok(await topbar.isVisible(), `${spec.name}: header hidden with Specimen selected`);
@@ -1069,7 +1105,10 @@ try {
       const end = await page
         .locator('[data-placement="below"]')
         .evaluate((element) => element.getBoundingClientRect().bottom);
-      assert.ok(end <= footerAfter.y + 1, `${spec.name}: panel bottom is covered by footer`);
+      assert.ok(
+        end <= footerAfter.y + 1,
+        `${spec.name}: panel bottom is covered by footer ${JSON.stringify({ end, footer: footerAfter.y, settled })}`,
+      );
     }
     await page.getByRole("tab", { name: "Chat", exact: true }).click();
     assert.ok(await topbar.isVisible(), `${spec.name}: header hidden with Chat selected`);
