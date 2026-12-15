@@ -146,52 +146,56 @@ function Panel({ onClose }: { onClose: () => void }) {
           {t("calendar.title")}
         </PaneTitle>
       </header>
-      <div className="flex flex-wrap items-center justify-between gap-x-2 border-b border-border px-3 py-1">
-        {week.data?.calendars?.length && week.data.adapter ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            aria-expanded={showCalendars}
-            aria-controls="calendar-chooser"
-            className="pointer-coarse:min-h-11"
-            onClick={() => setShowCalendars(!showCalendars)}
-          >
-            {selectionText(week.data) ?? t("calendar.sources")}
-            <ChevronDown aria-hidden="true" />
-          </Button>
-        ) : (
-          !week.isPending &&
-          !signedOut && (
-            <>
-              <p className="text-sm text-muted-foreground">
-                {/* A connector that can't list calendars says so and how to update it, not a bare "unavailable" (k5azd). */}
-                {week.data?.sources_note ??
-                  t(week.data?.calendars?.length === 0 ? "calendar.noReadableSources" : "calendar.sourcesUnavailable")}
-              </p>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="pointer-coarse:min-h-11"
-                onClick={() => {
-                  onClose();
-                  void navigate(`?settings=${CONNECTORS}`);
-                }}
-              >
-                <Plug aria-hidden />
-                {t(week.data?.fix ? "calendar.connect" : "calendar.connectorSettings")}
-              </Button>
-            </>
-          )
-        )}
-        <CalendarLink
-          week={week.data}
-          view={view}
-          offset={offset}
-          fallback={fallbackLink ? { label: state?.cards?.web_label, url: fallbackLink } : null}
-        />
-      </div>
+      {!signedOut && (
+        <div className="flex flex-wrap items-center justify-between gap-x-2 border-b border-border px-3 py-1">
+          {week.data?.calendars?.length && week.data.adapter ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-expanded={showCalendars}
+              aria-controls="calendar-chooser"
+              className="pointer-coarse:min-h-11"
+              onClick={() => setShowCalendars(!showCalendars)}
+            >
+              {selectionText(week.data) ?? t("calendar.sources")}
+              <ChevronDown aria-hidden="true" />
+            </Button>
+          ) : (
+            !week.isPending &&
+            !signedOut && (
+              <>
+                <p className="text-sm text-muted-foreground">
+                  {/* A connector that can't list calendars says so and how to update it, not a bare "unavailable" (k5azd). */}
+                  {week.data?.sources_note ??
+                    t(
+                      week.data?.calendars?.length === 0 ? "calendar.noReadableSources" : "calendar.sourcesUnavailable",
+                    )}
+                </p>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="pointer-coarse:min-h-11"
+                  onClick={() => {
+                    onClose();
+                    void navigate(`?settings=${CONNECTORS}`);
+                  }}
+                >
+                  <Plug aria-hidden />
+                  {t(week.data?.fix ? "calendar.connect" : "calendar.connectorSettings")}
+                </Button>
+              </>
+            )
+          )}
+          <CalendarLink
+            week={week.data}
+            view={view}
+            offset={offset}
+            fallback={fallbackLink ? { label: state?.cards?.web_label, url: fallbackLink } : null}
+          />
+        </div>
+      )}
       {showCalendars && week.data?.calendars?.length && week.data.adapter && (
         <fieldset id="calendar-chooser" className="border-b border-border px-3 py-2 text-sm">
           <legend className="sr-only">{t("calendar.sources")}</legend>
