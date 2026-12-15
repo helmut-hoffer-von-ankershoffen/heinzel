@@ -194,6 +194,18 @@ class UpdateChannels(UpdateInstall):
             f"You are on {chosen}. {self._channel_effect(chosen, current).replace('That update', 'The next update', 1)}"
         )
 
+    def edge_today(self) -> tuple[str | None, bool]:
+        """The release edge takes today and whether it is a release candidate; (None, False) when it can't be asked.
+
+        The same question the edge channel's update asks (`edge_release`); it changes nothing.
+        """
+        try:
+            version = self._releases.edge_release(RELEASE_TIMEOUT).version
+        # Isolation boundary: not knowing edge's release must not stop showing the channel; the caller says so.
+        except Exception:  # noqa: BLE001
+            return None, False
+        return version, Version(version).is_prerelease
+
     def channel_statement(self, selected: UpdateChannel, target: UpdateChannel, current: str = __version__) -> str:
         """What choosing `target` changes, said before it happens; asks the network and changes nothing."""
         chosen = "stable" if target == "release" else target

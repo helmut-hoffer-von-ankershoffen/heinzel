@@ -2474,7 +2474,8 @@ export interface paths {
          * @description Show the update channel, or say what switching changes and, with `--yes`, switch.
          *
          *     Default is stable. Switching installs nothing until `hz system update`, and survives updates. Going from edge to
-         *     stable never downgrades: edge stays until stable is as new.
+         *     stable never downgrades: edge stays until stable is as new. The report also names the release edge takes today
+         *     (`edge`), and whether it is a release candidate, so the choice is clear before one exists.
          */
         post: operations["system_channel"];
         delete?: never;
@@ -7122,6 +7123,17 @@ export interface components {
              * @description The channel followed now: stable, edge or main.
              */
             channel: string;
+            /**
+             * Edge
+             * @description The release the edge channel takes today, as the updater asks for it; none when it can't be asked now.
+             */
+            edge?: string | null;
+            /**
+             * Edge Candidate
+             * @description Whether that release is a release candidate; false when edge is stable today.
+             * @default false
+             */
+            edge_candidate: boolean;
             /**
              * Statement
              * @description What the switch changes; said before anything happens.

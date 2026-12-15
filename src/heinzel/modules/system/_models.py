@@ -208,6 +208,14 @@ class ChannelReport(BaseModel):
     channel: str = Field(description="The channel followed now: stable, edge or main.")
     changed: bool = Field(description="Whether this call switched the channel.")
     statement: str = Field(description="What the switch changes; said before anything happens.")
+    edge: str | None = Field(
+        default=None,
+        description="The release the edge channel takes today, as the updater asks for it; none when it can't be "
+        "asked now.",
+    )
+    edge_candidate: bool = Field(
+        default=False, description="Whether that release is a release candidate; false when edge is stable today."
+    )
 
 
 class AutomaticUpdates(BaseModel):

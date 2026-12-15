@@ -542,16 +542,19 @@ def channel(
     """Show the update channel, or say what switching changes and, with `--yes`, switch.
 
     Default is stable. Switching installs nothing until `hz system update`, and survives updates. Going from edge to
-    stable never downgrades: edge stays until stable is as new.
+    stable never downgrades: edge stays until stable is as new. The report also names the release edge takes today
+    (`edge`), and whether it is a release candidate, so the choice is clear before one exists.
     """
     selected = kernel.settings.update_channel
+    edge, candidate = service.edge_today()
     if to is None:
-        return ChannelReport(channel=selected, changed=False, statement=service.channel_summary(selected))
+        statement = service.channel_summary(selected)
+        return ChannelReport(channel=selected, changed=False, statement=statement, edge=edge, edge_candidate=candidate)
     statement = service.channel_statement(selected, to)
     if to == selected or not yes:
-        return ChannelReport(channel=selected, changed=False, statement=statement)
+        return ChannelReport(channel=selected, changed=False, statement=statement, edge=edge, edge_candidate=candidate)
     config.set("update_channel", to)
-    return ChannelReport(channel=to, changed=True, statement=statement)
+    return ChannelReport(channel=to, changed=True, statement=statement, edge=edge, edge_candidate=candidate)
 
 
 __all__ = [

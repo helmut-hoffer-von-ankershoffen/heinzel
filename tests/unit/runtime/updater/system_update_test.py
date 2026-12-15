@@ -1830,6 +1830,25 @@ def test_the_summary_says_where_the_next_update_goes():
     )
 
 
+class _Unreachable(FakeChannels):
+    def edge_release(self, timeout):
+        msg = "GitHub could not be reached"
+        raise OSError(msg)
+
+
+@pytest.mark.parametrize(
+    ("releases", "today"),
+    [
+        (FakeChannels(edge="0.5.0rc1"), ("0.5.0rc1", True)),
+        # No candidate is newer than stable: edge takes stable's release today.
+        (FakeChannels(edge="0.4.0"), ("0.4.0", False)),
+        (_Unreachable(), (None, False)),
+    ],
+)
+def test_edge_today_names_the_release_edge_takes_and_whether_it_is_a_candidate(releases, today):
+    assert _channels(CorePin("index", "heinzel"), releases).edge_today() == today
+
+
 @pytest.mark.parametrize("cached", ["0.5.0rc1", "0.5.0.dev7", "0.5.0a1"])
 @pytest.mark.parametrize("channel", ["stable", "edge"])
 def test_a_cached_pre_release_is_only_news_on_edge(tmp_path, channel, cached):
