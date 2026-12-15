@@ -8,7 +8,6 @@ __lazy_modules__ = [
 ]
 
 import shlex
-import time
 
 from packaging.requirements import Requirement
 from packaging.version import Version
@@ -215,7 +214,7 @@ class UpdateChannels(UpdateInstall):
         `EDGE_TODAY_SECONDS` per repository; not knowing is never kept, so the next read asks again.
         """
         repository = getattr(self._releases, "repository", None)
-        now = time.monotonic()
+        now = self._clock()  # the service's monotonic clock
         if isinstance(repository, str) and (kept := _edge_today.get(repository)) and now - kept[0] < EDGE_TODAY_SECONDS:
             return kept[1], kept[2]
         try:

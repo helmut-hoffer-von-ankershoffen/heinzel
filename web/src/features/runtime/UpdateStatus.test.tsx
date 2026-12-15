@@ -145,7 +145,9 @@ it("offers no update button when an update would change nothing", async () => {
   // Nothing to install is no action: no disabled button stands where a person would look for one, only the check.
   const pane = screen.getByRole("region", { name: "Checking for updates…" });
   const actions = within(pane).getAllByRole("button");
+  // Besides the check, only the channel line's own "Change" (Settings → Updates) is a button in the pane.
   expect(actions.map((action) => action.getAttribute("aria-label") ?? action.textContent)).toEqual([
+    "Change update channel",
     "Check for updates",
   ]);
   expect(pane).not.toHaveTextContent(/Nothing to install|Installs /);

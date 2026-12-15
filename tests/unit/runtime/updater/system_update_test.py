@@ -1854,10 +1854,10 @@ def test_edge_today_is_kept_a_while_per_repository_and_not_knowing_is_not_kept(m
 
     monkeypatch.setattr(_update_channels, "_edge_today", {})
     clock = [1000.0]
-    monkeypatch.setattr(_update_channels.time, "monotonic", lambda: clock[0])
     releases = FakeChannels(edge="0.5.0rc1")
     releases.repository = "owner/name"
     service = _channels(CorePin("index", "heinzel"), releases)
+    service._clock = lambda: clock[0]
     assert service.edge_today() == ("0.5.0rc1", True)
     releases.edge = "0.5.0rc2"
     assert service.edge_today() == ("0.5.0rc1", True)  # one GitHub request for many reads

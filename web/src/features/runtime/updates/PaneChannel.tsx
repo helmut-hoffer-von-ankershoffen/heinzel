@@ -3,7 +3,7 @@
 // Settings → Updates (`data-row-actions`, so the pane's action row and its lead's words stay as they are). Drawn only
 // while the pane is open, so a closed pane asks the server nothing.
 import { Settings2 } from "lucide-react";
-import { Link, useInRouterContext } from "react-router";
+import { useInRouterContext, useNavigate } from "react-router";
 import { useSettingsTarget } from "@/components/SettingsShortcut";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
@@ -29,13 +29,20 @@ export function PaneChannel({ channel }: { channel: string | null }) {
 
 /** The row's own action, with its word: Settings → Updates, where the channel is chosen (only inside the router). */
 function ChangeChannel() {
+  const navigate = useNavigate();
+  const settings = useSettingsTarget("updates");
   return (
     <div data-row-actions="" className="shrink-0">
-      <Button asChild variant="ghost" size="sm" className="pointer-coarse:h-11">
-        <Link to={useSettingsTarget("updates")} aria-label={t("channel.changeName")}>
-          <Settings2 aria-hidden />
-          {t("channel.change")}
-        </Link>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="pointer-coarse:h-11"
+        aria-label={t("channel.changeName")}
+        onClick={() => navigate(settings)}
+      >
+        <Settings2 aria-hidden />
+        {t("channel.change")}
       </Button>
     </div>
   );

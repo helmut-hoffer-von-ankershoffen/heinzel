@@ -187,8 +187,8 @@ try {
         await pane.waitFor();
         if (!shotsOnly) {
           await pane.getByText(`Channel: ${channel}`, { exact: true }).waitFor();
-          const change = pane.getByRole("link", { name: "Change update channel" });
-          assert.match((await change.getAttribute("href")) ?? "", /settings=updates/, `${tag} ${name} links Settings`);
+          const change = pane.getByRole("button", { name: "Change update channel" });
+          assert.equal((await change.textContent())?.trim(), "Change", `${tag} ${name} the way to Settings has words`);
           await pane
             .getByText(channel === "Edge" ? "Edge today: release candidate 0.9.95rc1." : NONE)
             .first()

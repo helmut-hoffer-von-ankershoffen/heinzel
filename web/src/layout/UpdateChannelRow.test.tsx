@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SchemaSettingInfo } from "@/api/client";
 import { Providers, queryClient } from "@/app/providers";
@@ -11,6 +11,11 @@ import { Row } from "./SettingControls";
 import { PAGES, settingPage } from "./settingsSections";
 
 afterEach(() => vi.unstubAllGlobals());
+
+function Where() {
+  const location = useLocation();
+  return <p data-testid="where">{`${location.pathname}${location.search}`}</p>;
+}
 
 const channelSetting = (value: string | null, source = "default"): SchemaSettingInfo =>
   ({
@@ -196,14 +201,16 @@ describe("PaneChannel", () => {
       <Providers client={queryClient()}>
         <MemoryRouter initialEntries={["/chat"]}>
           <PaneChannel channel="edge" />
+          <Where />
         </MemoryRouter>
       </Providers>,
     );
     expect(screen.getByText("Channel: Edge")).toBeVisible();
     expect(await screen.findByText("Edge today: release candidate 0.9.95rc1.")).toBeVisible();
-    const change = screen.getByRole("link", { name: "Change update channel" });
+    const change = screen.getByRole("button", { name: "Change update channel" });
     expect(change).toHaveTextContent("Change");
-    expect(change).toHaveAttribute("href", "/chat?settings=updates");
+    await userEvent.setup().click(change);
+    expect(await screen.findByTestId("where")).toHaveTextContent("/chat?settings=updates");
   });
 
   it("on Stable with a release candidate installed, says it stays", async () => {

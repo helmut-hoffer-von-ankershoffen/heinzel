@@ -64,6 +64,7 @@ def test_installed_browser_service_journey_keeps_cold_starts_out_of_browser_shar
         "tests/e2e/calendar_event_detail_test.py",
         "tests/e2e/widget_detail_test.py",
         "tests/e2e/activity_share_test.py",
+        "tests/e2e/settings_unlisted_test.py",  # moved from web-2 by its measured time: ci_e2e_lanes_test.py
     }
     assert third == {"tests/e2e/generic_agent_chat_test.py", "tests/e2e/plugin_view_style_test.py"}
     assert "tests/e2e/scheduled_connected_test.py" in fourth  # measured macOS split: tests/unit/ci_e2e_lanes_test.py
