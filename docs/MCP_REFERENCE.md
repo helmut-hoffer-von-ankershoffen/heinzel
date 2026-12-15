@@ -2381,7 +2381,7 @@ Module `system`. Changes state. Result: `KeptReport {kept: list[KeptPlugin], mes
 
 Show the update channel, or say what switching changes and, with `--yes`, switch.
 
-Module `system`. Changes state. Result: `ChannelReport {channel: string, changed: boolean, statement: string}`.
+Module `system`. Changes state. Result: `ChannelReport {channel: string, changed: boolean, statement: string, edge: string \| null, edge_candidate: boolean}`.
 
 ```json
 {

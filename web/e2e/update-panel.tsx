@@ -315,6 +315,16 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
     return Response.json({ daypart: "day", weather: null, refresh: 3600 });
   if (url.pathname === "/api/lifecycle")
     return Response.json({ instance: "fixture", version: "0.9.92", restartable: true });
+  // What the edge channel takes today (`edge=rc`: a release candidate; otherwise none is newer than stable).
+  if (url.pathname === "/api/system/channel")
+    return Response.json({
+      channel: facts.channel ?? "stable",
+      changed: false,
+      statement: "",
+      ...(params.get("edge") === "rc"
+        ? { edge: "0.9.98rc1", edge_candidate: true }
+        : { edge: "0.9.97", edge_candidate: false }),
+    });
   if (url.pathname === "/api/stream/system/update" && url.searchParams.get("preview") !== "true" && facts.changedTo)
     // The server installs exactly the plan the click named, or nothing: here a newer release appeared since.
     return sse("result", {

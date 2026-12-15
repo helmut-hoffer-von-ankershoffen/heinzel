@@ -43,6 +43,8 @@ unmeasured = 90
 "tests/e2e/source_suggestion_test.py" = 47
 "tests/e2e/sw_activation_bound_test.py" = 9
 "tests/e2e/template_scheduled_test.py" = 34
+# Not yet measured on hosted macOS: 8 s on a local Mac, taken five times; re-measure from the next candidate.
+"tests/e2e/update_channel_browser_test.py" = 40
 # Never started on macOS (web-2 hit its budget first): twice the same run's Linux time.
 "tests/e2e/view_form_submit_test.py" = 56
 "tests/e2e/web_chat_page_test.py" = 21

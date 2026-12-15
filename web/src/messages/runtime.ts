@@ -273,5 +273,5 @@ export const runtime = {
   "channel.failed": "Couldn't save the update channel: {reason} Nothing changed.",
   "channel.fromEnv": "Set by {env} on this computer; change it there.",
   "channel.pane": "Channel: {channel}",
-  "channel.change": "Change",
+  "channel.change": "Change update channel",
 } as const;
