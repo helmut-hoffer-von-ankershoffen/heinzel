@@ -396,7 +396,9 @@ stable release before the first release-branch release.
 7. **Edge follows releases** and **release lookups scale**: edge is the highest published GitHub release with its
    digest. Stable hides every pre-release and reads `releases/latest`. Edge pins are only installs that hz recorded.
 8. **Automatic updates follow edge**: they require the acceptance marker, apply the age gate and hold the version
-   during a soak.
+   during a soak. The marker must name the digest of the wheel installed, and a wheel replaced under its tag after a
+   Mac first saw it holds that version for good. Residual: whoever can write releases can replace a wheel and its
+   marker together before any Mac saw either; only verifying the wheel's attestation closes that, on stable too.
 9. **Focused acceptance**: `acceptance.yml` takes a shard selection, and a candidate runs `public` and `update`.
 10. **Tested-tree receipt on pull request runs**: `ci.yml` records `HEAD^{tree}` of every pull request run's checkout,
     verified like `release-candidate-source` (recorder bytes, job inventory, every job of the first attempt green).
