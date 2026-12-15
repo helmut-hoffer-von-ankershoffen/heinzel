@@ -100,6 +100,13 @@ extension CatalogHeinzel {
 struct ActivityWidgetData: Codable, Equatable {
     static let changed = Notification.Name("HeinzelWidgetSnapshotChanged")
     static let clearFailed = Notification.Name("HeinzelWidgetClearFailed")
+    static let clearFailureReason = "reason"
+
+    /// A real failure to clear, with what failed; the app retries once silently before it says so.
+    static func reportClearFailure(_ reason: String) {
+        NSLog("Heinzel widget information could not be cleared: %@", reason)
+        NotificationCenter.default.post(name: clearFailed, object: nil, userInfo: [clearFailureReason: reason])
+    }
     static let kind = "HeinzelActivity"
     static let pinnedKind = "HeinzelPinned"
     static let rosterKind = "HeinzelRoster"
@@ -222,17 +229,14 @@ struct ActivityWidgetData: Codable, Equatable {
 
     @discardableResult
     @MainActor static func clear(expectedToken: Data? = nil) -> Bool {
-        guard let catalogURL else {
-            NSLog("Heinzel widget catalog could not be invalidated: shared container unavailable")
-            NotificationCenter.default.post(name: clearFailed, object: nil)
-            return false
-        }
+        // Without the shared container no widget can read anything either: there is nothing to clear.
+        guard let catalogURL else { return true }
         let result = ActivityCatalog.clear(url: catalogURL, expectedToken: expectedToken)
         if result.stale { return false }
         didInvalidate()
         if !result.complete {
             NSLog("Heinzel widget catalog cleanup incomplete; revoked=%d purged=%d", result.revoked ? 1 : 0, result.purged ? 1 : 0)
-            NotificationCenter.default.post(name: clearFailed, object: nil)
+            reportClearFailure("the widget data on this device could not be deleted")
         }
         return result.complete
     }
@@ -354,3 +358,24 @@ enum MacMenuStatus: String {
     static let scheduler = MacHostRefresh()
 }
 #endif
+
+/// A failed clear is retried once without the person; only a second failure soon after is shown, with its reason.
+struct WidgetClearRetry: Equatable {
+    static let window: TimeInterval = 30
+    enum Step: Equatable { case retrySilently, show }
+    private var retriedAt: Date?
+
+    mutating func failed(at now: Date) -> Step {
+        if let retriedAt, now >= retriedAt, now.timeIntervalSince(retriedAt) < Self.window {
+            self.retriedAt = nil
+            return .show
+        }
+        retriedAt = now
+        return .retrySilently
+    }
+
+    static func message(reason: String?) -> String {
+        "Widgets may still display information from the previous workspace"
+            + (reason.map { ": " + $0 } ?? "") + ". Retry clearing it from this device."
+    }
+}

@@ -252,7 +252,7 @@ struct WidgetCredentialStore {
     /// Response-scoped invalidation does not consult SQLite before revocation.
     @MainActor @discardableResult static func invalidateShared(_ expected: ActivityCatalog.Activation) -> Bool {
         guard let url = ActivityWidgetData.sharedCatalogURL() else {
-            NotificationCenter.default.post(name: ActivityWidgetData.clearFailed, object: nil)
+            ActivityWidgetData.reportClearFailure("the shared widget storage is not available")
             return false
         }
         let group = Bundle.main.object(forInfoDictionaryKey: "HeinzelWidgetKeychainGroup") as? String
@@ -260,7 +260,7 @@ struct WidgetCredentialStore {
         let result = keychain.map { WidgetCredentialStore(catalogURL: url, keychain: $0).invalidate(expected) }
             ?? ActivityCatalog.invalidate(url: url, expected: expected) { false }
         if result.revoked { ActivityWidgetData.didInvalidate() }
-        if !result.stale && !result.complete { NotificationCenter.default.post(name: ActivityWidgetData.clearFailed, object: nil) }
+        if !result.stale && !result.complete { ActivityWidgetData.reportClearFailure("the widget sign-in could not be revoked") }
         return result.complete
     }
 
@@ -284,11 +284,11 @@ struct WidgetCredentialStore {
               let pending = ActivityCatalog.pendingCleanup(url: url) else { return snapshotCleared }
         guard let group = Bundle.main.object(forInfoDictionaryKey: "HeinzelWidgetKeychainGroup") as? String,
               let keychain = SharedWidgetKeychain(accessGroup: group) else {
-            NotificationCenter.default.post(name: ActivityWidgetData.clearFailed, object: nil)
+            ActivityWidgetData.reportClearFailure("the widget keychain is not available")
             return false
         }
         let cleared = WidgetCredentialStore(catalogURL: url, keychain: keychain).invalidate(pending).complete
-        if !cleared { NotificationCenter.default.post(name: ActivityWidgetData.clearFailed, object: nil) }
+        if !cleared { ActivityWidgetData.reportClearFailure("the widget sign-in could not be revoked") }
         return snapshotCleared && cleared
     }
 }

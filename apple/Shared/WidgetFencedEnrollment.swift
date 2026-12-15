@@ -280,7 +280,7 @@ struct WidgetFencedEnrollment {
                   }, authorize: { credential.valid(at: clock()) && store.keychain.read() == encoded },
                   cleanup: { store.keychain.deletePending(attempt) }) else { return .rejected }
         if !cleaned {
-            NotificationCenter.default.post(name: ActivityWidgetData.clearFailed, object: nil)
+            ActivityWidgetData.reportClearFailure("an earlier widget sign-in on this device could not be deleted")
         }
         NotificationCenter.default.post(name: WidgetCredentialStore.activationChanged, object: installed.id)
         return .installed(installed)

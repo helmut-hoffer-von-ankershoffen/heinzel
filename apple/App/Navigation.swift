@@ -463,7 +463,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                                 NotificationCenter.default.post(name: WidgetCredentialStore.activationChanged, object: installed.id)
                             } else if let expired = enrollment.finishExpiredReceipt(pending), expired.revoked {
                                 ActivityWidgetData.didInvalidate(); ActivityWidgetData.reload()
-                                if !expired.complete { NotificationCenter.default.post(name: ActivityWidgetData.clearFailed, object: nil) }
+                                if !expired.complete { ActivityWidgetData.reportClearFailure("an expired widget sign-in could not be removed") }
                             } else if enrollment.abandonInterruptedPreparation(pending), current(),
                                       ActivityCatalog.activation(url: store.catalogURL) == pending.previous {
                                 NotificationCenter.default.post(name: WidgetCredentialStore.preparationRecovered, object: pending.previous.id)
@@ -491,7 +491,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             if case .installed = result { reportWidgetBackendUnsupported(false) }
             if case .identityMismatch(let clear) = result {
                 if clear.revoked { ActivityWidgetData.didInvalidate(); ActivityWidgetData.reload() }
-                if !clear.stale && !clear.complete { NotificationCenter.default.post(name: ActivityWidgetData.clearFailed, object: nil) }
+                if !clear.stale && !clear.complete { ActivityWidgetData.reportClearFailure("the previous workspace's widget sign-in could not be removed") }
             }
         }
     }
