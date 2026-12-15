@@ -67,6 +67,7 @@ export function UpdateChannelRow({ setting }: { setting: SchemaSettingInfo }) {
           <p className="mt-0.5 text-sm text-muted-foreground">{t("channel.edgeWhat")}</p>
           {edgeLine && <p className="mt-1 text-sm">{edgeLine}</p>}
           {stays && <p className="mt-1 text-sm">{stays}</p>}
+          {current === "edge" && <p className="mt-1 text-sm">{t("channel.edgeManual")}</p>}
           {fromEnv && <p className="mt-1 text-xs text-warn">{t("channel.fromEnv", { env: setting.env ?? "" })}</p>}
           {saved && !save.isPending && (
             <p role="status" className="mt-1 text-sm">
@@ -105,6 +106,7 @@ export function UpdateChannelRow({ setting }: { setting: SchemaSettingInfo }) {
           <p className="text-ui">{t("channel.confirmTitle")}</p>
           {/* What Edge is and takes today stands just above; the question says what changes for updating. */}
           <p>{t("channel.confirmWhat")}</p>
+          <p>{t("channel.edgeManual")}</p>
           <PaneActions align="end" words="all">
             <PaneAction key="cancel" icon={X} autoFocus onClick={() => setAsking(false)}>
               {t("channel.cancel")}

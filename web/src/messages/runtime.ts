@@ -267,8 +267,9 @@ export const runtime = {
   "channel.edgeNone": "Edge today: the newest release, {version}; no newer release candidate.",
   "channel.edgeUnknown": "Edge today: couldn't check right now.",
   "channel.confirmTitle": "Switch to Edge?",
-  "channel.confirmWhat":
-    "Nothing installs now. On Edge, plugins keep updating by themselves; Heinzelmännchen itself and its desktop app update only when you update them in the Updates pane.",
+  "channel.confirmWhat": "Nothing installs now.",
+  "channel.edgeManual":
+    "On Edge, Heinzelmännchen itself and its desktop app do not update by themselves yet: you update them in the Updates pane.",
   "channel.stays": "You have release candidate {version}. It stays until Stable is as new; nothing is downgraded.",
   "channel.confirm": "Switch to Edge",
   "channel.cancel": "Cancel",

@@ -30,7 +30,7 @@ const EDGE_SAYS =
 const NONE = "Edge today: the newest release, 0.9.94; no newer release candidate.";
 const STAYS = "You have release candidate 0.9.95rc1. It stays until Stable is as new; nothing is downgraded.";
 const EDGE_ASK =
-  "Nothing installs now. On Edge, plugins keep updating by themselves; Heinzelmännchen itself and its desktop app update only when you update them in the Updates pane.";
+  "On Edge, Heinzelmännchen itself and its desktop app do not update by themselves yet: you update them in the Updates pane.";
 const VIEWPORTS = [
   ["phone", { width: 375, height: 812 }, true],
   ["desktop", { width: 1280, height: 800 }, false],
@@ -118,6 +118,7 @@ try {
           await radio(page, "Edge").click();
           const ask = page.getByRole("alertdialog", { name: "Switch to Edge?" });
           await ask.waitFor();
+          await ask.getByText("Nothing installs now.").waitFor();
           await ask.getByText(EDGE_ASK).waitFor();
           assert.equal(
             await ask.getByText(EDGE_SAYS).count(),
@@ -134,6 +135,9 @@ try {
           await page.getByText("Saved. The next update check uses Edge.").waitFor();
           assert.deepEqual(await writes(page), [["hz.update_channel", "edge"]], `${tag} one save, of edge`);
           await radio(page, "Edge").and(page.locator('[aria-checked="true"]')).waitFor();
+          // On Edge the row keeps saying it, outside the question.
+          assert.equal(await page.getByRole("alertdialog").count(), 0, `${tag} the question closed`);
+          await page.getByText(EDGE_ASK).waitFor();
           await shot(page, `settings-saved-${tag}`);
           // Back to Stable is safe: no question, saved at once.
           await radio(page, "Stable").click();

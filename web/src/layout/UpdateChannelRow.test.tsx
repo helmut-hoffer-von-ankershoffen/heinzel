@@ -12,6 +12,9 @@ import { PAGES, settingPage } from "./settingsSections";
 
 afterEach(() => vi.unstubAllGlobals());
 
+const EDGE_MANUAL =
+  "On Edge, Heinzelmännchen itself and its desktop app do not update by themselves yet: you update them in the Updates pane.";
+
 function Where() {
   const location = useLocation();
   return <p data-testid="where">{`${location.pathname}${location.search}`}</p>;
@@ -147,9 +150,12 @@ describe("UpdateChannelRow", () => {
     const ask = screen.getByRole("alertdialog", { name: "Switch to Edge?" });
     expect(
       within(ask).getByText(
-        "Nothing installs now. On Edge, plugins keep updating by themselves; Heinzelmännchen itself and its desktop app update only when you update them in the Updates pane.",
+        "On Edge, Heinzelmännchen itself and its desktop app do not update by themselves yet: you update them in the Updates pane.",
       ),
     ).toBeVisible();
+    expect(within(ask).getByText("Nothing installs now.")).toBeVisible();
+    // On Stable the row itself does not carry the Edge warning; the question does.
+    expect(screen.getAllByText(EDGE_MANUAL)).toHaveLength(1);
     // The lines just above the question are not said again inside it.
     expect(within(ask).queryByText(/Edge also takes/)).not.toBeInTheDocument();
     expect(within(ask).queryByText(/^Edge today/)).not.toBeInTheDocument();
@@ -165,6 +171,8 @@ describe("UpdateChannelRow", () => {
   it("goes back to Stable without a question", async () => {
     const user = userEvent.setup();
     const { saves } = show(channelSetting("edge", "user"));
+    // Someone already on Edge sees, in plain words, that Heinzelmännchen does not update by itself there.
+    expect(screen.getByText(EDGE_MANUAL)).toBeVisible();
     await user.click(screen.getByRole("radio", { name: "Stable" }));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     await waitFor(() => expect(saves()).toEqual([{ key: "hz.update_channel", value: "stable", scope: "user" }]));
