@@ -211,6 +211,32 @@ def test_the_installer_replaces_the_overrides_it_left_behind(case):
     assert not marker.exists()
 
 
+def test_the_installer_recovers_over_a_killed_writers_startup_marker(case):
+    """A change killed after its continuity marker leaves it in the tool folder uv reuses; the installer goes on."""
+    subprocess.run([case.uv, "tool", "uninstall", "heinzel"], check=True, capture_output=True, timeout=scaled(60))
+    old = case.new.with_name("heinzel-1.0.0-py3-none-any.whl")
+    subprocess.run(
+        [case.uv, "tool", "install", f"heinzel @ {old.as_uri()}", "--python", case.python],
+        check=True,
+        capture_output=True,
+        timeout=scaled(60),
+    )
+    left = case.target.prefix / ".heinzel-startup-pending"
+    left.touch(mode=0o600)
+    marker = case.settings.state_dir / "daemon/mutation-pending.json"
+    marker.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+    dead = subprocess.Popen(["/usr/bin/true"])
+    dead.wait(timeout=scaled(10))
+    marker.write_text(json.dumps({"token": "a" * 64, "pid": dead.pid}, indent=2) + "\n")
+    marker.chmod(0o600)
+
+    assert case.install() == 0
+
+    assert installation(case).startup_state_matches()
+    assert not left.exists()
+    assert not marker.exists()
+
+
 def test_the_installer_keeps_overrides_it_did_not_publish(case):
     leftover_overrides(case, case.settings.data_dir / "own-wheels")
     receipt = (case.target.prefix / "uv-receipt.toml").read_bytes()
