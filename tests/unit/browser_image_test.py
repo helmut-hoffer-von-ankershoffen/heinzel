@@ -8,6 +8,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from heinzel.testing import scaled
+
 pytestmark = pytest.mark.unit
 
 REPO = Path(__file__).resolve().parents[2]
@@ -33,7 +35,7 @@ def _browser_image():
 
 def test_the_build_arguments_are_the_lockfiles_playwright_core_and_its_integrity():
     out = subprocess.run(
-        [sys.executable, "-I", str(SCRIPT), "args"], capture_output=True, text=True, check=True, timeout=30
+        [sys.executable, "-I", str(SCRIPT), "args"], capture_output=True, text=True, check=True, timeout=scaled(30)
     ).stdout
     fields = dict(line.split("=", 1) for line in out.splitlines())
     package = (REPO / "web/package.json").read_text(encoding="utf-8")
@@ -76,17 +78,21 @@ def _e2e():
 
 def test_the_pinned_image_is_one_digest_in_both_places_or_none():
     job, _ = _e2e()
-    image = job["env"]["BROWSER_IMAGE"]
-    if image == "":
+    pin = job["env"]["BROWSER_IMAGE"]
+    if pin == "":
         assert "container" not in job  # not built yet: every lane installs on the host, as before
         return
-    assert re.fullmatch(rf"{re.escape(IMAGE)}@sha256:[0-9a-f]{{64}}", image)
-    container = job["container"]
-    assert container.startswith("${{ startsWith(matrix.suite, 'web') && fromJSON(")
-    assert f'"image":"{image}"' in container
-    assert '"options":"--user 1001"' in container
-    assert container.endswith(" || '' }}")
-    assert job["env"]["BROWSER_IMAGE"] == image
+    # Only the web lanes run in it; the supervised and CLI lanes stay on the host.
+    match = re.fullmatch(
+        rf"\$\{{\{{ startsWith\(matrix\.suite, 'web'\) && '({re.escape(IMAGE)}@sha256:[0-9a-f]{{64}})' \|\| '' \}}\}}",
+        pin,
+    )
+    assert match, pin
+    image = match.group(1)
+    assert job["container"] == (
+        "${{ startsWith(matrix.suite, 'web') && "
+        f'fromJSON(\'{{"image":"{image}","options":"--user 1001"}}\') || \'\' }}}}'
+    )
 
 
 def test_the_host_install_runs_only_without_the_image_and_the_image_is_checked_first():
@@ -138,6 +144,9 @@ def test_a_stale_image_installs_twice_at_most_then_fails_with_the_reason():
     assert "$(MAKE) -f scripts/ubuntu_browser_mirror.mk" in first
     assert "&& exit 0" in first
     assert "sudo sed -i '$(KERNEL_MIRROR_SOURCE)' /etc/apt/sources.list.d/ubuntu.sources" in retry
+    # sudo's apt-get outlives the first try's timeout and holds the locks: the retry stops it first.
+    assert retry.index("sudo fuser -k -KILL $(APT_LOCKS)") < retry.index("timeout 300")
+    assert "sudo dpkg --configure -a" in retry
     assert "::error title=Browser install failed::" in retry
     assert "exit 1" in retry
     makefile = (REPO / "Makefile").read_text(encoding="utf-8")

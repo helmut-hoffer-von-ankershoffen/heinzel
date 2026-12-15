@@ -780,8 +780,8 @@ jobs:
       SELECTED: ${{ needs.changes.outputs.affected != 'true' || contains(fromJSON(needs.changes.outputs.affected_lanes || '[]'), matrix.suite) }}
       # focused PR: end
       HZ_TEST_TIMEOUT_SCALE: "${{ contains(matrix.os, 'macos') && '3' || '1' }}"
-      # browser image: the web lanes' container (bead 5bxj5), pinned by digest from browser-image.yml's summary;
-      # equal to the image of `container:` (tests/unit/browser_image_test.py). Empty: every lane installs on the host.
+      # browser image: the web lanes' container (bead 5bxj5), pinned by digest as browser-image.yml's summary says,
+      # together with `container:` (tests/unit/browser_image_test.py). Empty: every lane installs on the host.
       BROWSER_IMAGE: ""
     strategy:
       fail-fast: false

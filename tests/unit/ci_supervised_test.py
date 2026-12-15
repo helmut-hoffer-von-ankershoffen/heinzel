@@ -80,7 +80,8 @@ def test_installed_browser_journey_receives_cached_runtimes_and_linux_host_depen
     # The supervised lane now includes Chromium and WebKit. Downloading browsers inside the driver cannot
     # install WebKit's Linux shared libraries: the existing host-dependency target must run before pytest.
     browsers = "env.SELECTED == 'true' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web'))"
-    assert installer["if"] == cache["if"] == browsers
+    # On the host; a web lane in the browser image uses the image's (tests/unit/browser_image_test.py).
+    assert installer["if"] == cache["if"] == browsers + " && env.BROWSER_IMAGE == ''"
     assert steps.index(cache) < steps.index(installer) < steps.index(run)
     makefile = (REPO / "Makefile").read_text()
     browser_target = makefile.partition("test-browser-deps:")[2].partition("# Core E2E lanes")[0]
