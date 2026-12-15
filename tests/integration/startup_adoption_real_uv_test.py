@@ -30,7 +30,7 @@ from heinzel.modules.system.updater._update import UpdateService
 from heinzel.services.install import _startup_adoption as proof
 from tests.integration.auto_update_real_uv_test import needs_uv, original_python, release, wheel  # noqa: F401 - fixtures
 
-pytestmark = [pytest.mark.integration, pytest.mark.real_system, pytest.mark.timeout(90)]
+pytestmark = [pytest.mark.integration, pytest.mark.timeout(90)]
 
 
 def unreachable(version: str) -> str | None:

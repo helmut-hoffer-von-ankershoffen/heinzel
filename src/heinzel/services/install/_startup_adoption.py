@@ -31,16 +31,17 @@ from packaging.requirements import InvalidRequirement, Requirement
 from packaging.utils import InvalidWheelFilename, canonicalize_name, parse_wheel_filename
 from packaging.version import InvalidVersion, Version
 
-from heinzel.services.install import _installation_continuity as _continuity
 from heinzel.services.install._installation_continuity import (
-    _DIRECTORY,
-    _FLAGS,
-    _ChangedError,
-    _identity,
-    _Observation,
-    _regular,
+    DIRECTORY,
+    FLAGS,
+    Observation,
+    content_fingerprint,
+    fingerprint,
+    identity,
+    regular,
+    tool_python,
 )
-from heinzel.services.install._installed_metadata import _archive_hash_matches, _git_source_matches, _locations
+from heinzel.services.install._installed_metadata import archive_hash_matches, git_source_matches, startup_locations
 from heinzel.spec._errors import HeinzelError
 
 CORE = "heinzel"
@@ -103,7 +104,7 @@ class _Distribution:
 
 
 class _Bytes:
-    """Collects what `_regular` reads, so a metadata file counts against the same budget as every other file."""
+    """Collects what `regular` reads, so a metadata file counts against the same budget as every other file."""
 
     def __init__(self) -> None:
         self.data = bytearray()
@@ -113,7 +114,7 @@ class _Bytes:
 
 
 class _Content:
-    """The sha256 of what `_regular` reads, without the size it passes first: the digest a `RECORD` lists."""
+    """The sha256 of what `regular` reads, without the size it passes first: the digest a `RECORD` lists."""
 
     def __init__(self) -> None:
         self.digest = hashlib.sha256()
@@ -138,15 +139,15 @@ def _small(path: Path, budget: list[int]) -> bytes | None:
         OSError: If it can't be read.
     """
     try:
-        fd = os.open(path, _FLAGS)
+        fd = os.open(path, FLAGS)
     except FileNotFoundError:
         return None
     try:
         if os.fstat(fd).st_size > _MAX_METADATA_BYTES:
             _refuse(f"{path.name} of {path.parent.name} is too large to inspect")
         collected = _Bytes()
-        _regular(fd, collected, budget)
-        return bytes(collected.data[8:])  # `_regular` hashes the size first, as eight bytes
+        regular(fd, collected, budget)
+        return bytes(collected.data[8:])  # `regular` hashes the size first, as eight bytes
     finally:
         os.close(fd)
 
@@ -206,7 +207,7 @@ def _listed(
             listed[key] = (row[1], int(row[2]))
 
 
-class _Walk(_Observation):
+class _Walk(Observation):
     """The continuity walk, with every file compared with what its `RECORD` lists instead of fingerprinted."""
 
     def __init__(self, prefix: Path, listed: Mapping[str, tuple[str, int] | None], budget: list[int]) -> None:
@@ -236,13 +237,12 @@ class _Walk(_Observation):
         if key not in self.listed:
             _refuse(f"{key} is a file no package lists")
         expected = self.listed[key]
-        fd = os.open(name, _FLAGS, dir_fd=directory)
+        fd = os.open(name, FLAGS, dir_fd=directory)
         try:
-            if _identity(info) != _identity(os.fstat(fd)):
-                msg = "Installation changed during inspection (entry identity)."
-                raise _ChangedError(msg)
+            if identity(info) != identity(os.fstat(fd)):
+                _refuse(f"{key} changed while it was checked")
             content = _Content()
-            _regular(fd, content, self.budget)
+            regular(fd, content, self.budget)
         finally:
             os.close(fd)
         found = "sha256=" + urlsafe_b64encode(content.digest.digest()).rstrip(b"=").decode("ascii")
@@ -288,7 +288,7 @@ def _artifact_digest(distribution: _Distribution, artifacts: Path | None) -> str
         or not _DIGEST.fullmatch(digest)
         or name != distribution.name
         or version != Version(distribution.version)
-        or not _archive_hash_matches(digest, source.fragment, direct)
+        or not archive_hash_matches(digest, source.fragment, direct)
     ):
         return None
     return digest
@@ -309,7 +309,7 @@ def _recorded_commit(requirement: str | None, distribution: _Distribution) -> bo
     if canonicalize_name(recorded.name) != distribution.name or not url.startswith("git+https://"):
         return False
     revision = urlsplit(url.removeprefix("git+")).path.rpartition("@")[2]
-    return revision == commit and _git_source_matches(url, direct)
+    return revision == commit and git_source_matches(url, direct)
 
 
 def _source(distribution: _Distribution, requirement: Requirement | None, trust: StartupTrust) -> str:
@@ -415,11 +415,11 @@ def prove(prefix: Path, requirements: list[str], trust: StartupTrust) -> dict[st
         _refuse("the tool has no single site-packages folder and receipt")
     site, budget = sites[0], [0, 0]
     try:
-        _locations(prefix)  # the `.pth` and customizer policy of every other inspection
+        startup_locations(prefix)  # the `.pth` and customizer policy of every other inspection
     except (OSError, ValueError) as exc:
         _refuse("the tool has Python startup paths (.pth or a customizer) outside the policy", exc)
     _require_environment(prefix, budget)
-    python, python_digest, _ = _continuity.tool_python(prefix)
+    python, python_digest, _ = tool_python(prefix)
     distributions = _distributions(site, budget)
     roots = [Requirement(item) for item in requirements]
     by_name = {str(canonicalize_name(item.name)): item for item in roots}
@@ -441,7 +441,7 @@ def prove(prefix: Path, requirements: list[str], trust: StartupTrust) -> dict[st
     for distribution in distributions.values():
         _listed(site, prefix, distribution.folder, budget, listed)
     walk = _Walk(prefix, listed, budget)
-    root = os.open(prefix, _DIRECTORY)
+    root = os.open(prefix, DIRECTORY)
     try:
         walk.visit(root, Path())
     finally:
@@ -466,7 +466,10 @@ def proven(
     *,
     expected: str,
 ) -> dict[str, object]:
-    """`prove` under the continuity writer lock, between two full reads of the fingerprint that both equal `expected`.
+    """`prove` under the continuity writer lock, between two reads of the tool's bytes that agree, as `expected`.
+
+    Before and after the walk the fingerprint equals `expected` and the content fingerprint, which is always read
+    from the bytes (two of three reads agreeing), is the same.
 
     The lock is not held on return: `record(expected=...)` takes it again and refuses any other generation.
 
@@ -477,17 +480,18 @@ def proven(
         OSError: If a file can't be read.
         ValueError: If metadata can't be read safely.
     """
-    directory = os.open(prefix, _DIRECTORY)
+    directory = os.open(prefix, DIRECTORY)
     try:
         try:
             fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
             msg = "another installation change holds the tool"
             raise AdoptionDeferredError(msg) from exc
-        if _continuity.read_fingerprint(prefix, authority) != expected:
+        if fingerprint(prefix, authority) != expected:
             _refuse("the tool changed before it could be checked")
+        before = content_fingerprint(prefix, authority)  # always read from the bytes, never reused
         facts = prove(prefix, requirements() or [], trust)
-        if _continuity.read_fingerprint(prefix, authority) != expected:
+        if content_fingerprint(prefix, authority) != before or fingerprint(prefix, authority) != expected:
             _refuse("the tool changed while it was checked")
         return facts
     finally:

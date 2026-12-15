@@ -2,6 +2,7 @@
 
 __lazy_modules__ = [
     "heinzel.modules.system._recovery_boot",
+    "heinzel.modules.system._startup_adoption",
     "heinzel.modules.system.updater._announced",
     "heinzel.modules.system.updater._busy",
 ]
@@ -22,8 +23,8 @@ from heinzel.kernel import (
 )
 from heinzel.kernel._private_control import private_directory, private_write
 from heinzel.kernel.install._installation_continuity import tool_python
-from heinzel.modules.system import _startup_adoption
 from heinzel.modules.system._recovery_boot import NAME, file_digest, owned_path, path_absent, seal_tree
+from heinzel.modules.system._startup_adoption import adopt
 from heinzel.modules.system.updater._announced import sync_directory, sync_tree
 from heinzel.modules.system.updater._busy import InstallationBusyError
 
@@ -133,7 +134,7 @@ def supervised_recovery(
         retire_staged_recovery(state)
         if not installation.startup_state_matches():
             # Only here: under the update's locks, with every gate absent, before anything is staged or changed.
-            _startup_adoption.adopt(installation, state, data or state)
+            adopt(installation, state, data or state)
         try:
             _prepare(installation, state)
             yield

@@ -19,6 +19,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 
 from heinzel import HeinzelError
 from heinzel.kernel import Installation, installation_mutation_paths
@@ -93,9 +94,8 @@ def _history(path: Path) -> dict[str, str]:
             event: object = json.loads(line)
         except ValueError:
             continue
-        if not isinstance(event, dict):
-            continue
-        name, action, requirement = event.get("distribution"), event.get("action"), event.get("requirement")
+        fields = cast("dict[str, object]", event) if isinstance(event, dict) else {}
+        name, action, requirement = fields.get("distribution"), fields.get("action"), fields.get("requirement")
         if not isinstance(name, str):
             continue
         if action == "add" and isinstance(requirement, str):

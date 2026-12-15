@@ -11,7 +11,6 @@ fingerprint = _installation_continuity.fingerprint
 kept_records = _installation_continuity.kept_records
 matches = _installation_continuity.matches
 put_back_records = _installation_continuity.put_back_records
-read_fingerprint = _installation_continuity.read_fingerprint
 record = _installation_continuity.record
 replace_receipt = _installation_continuity.replace_receipt
 tool_python = _installation_continuity.tool_python
