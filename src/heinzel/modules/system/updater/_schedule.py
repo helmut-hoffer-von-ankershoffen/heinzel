@@ -675,6 +675,8 @@ class Schedule(SchedulePluginNews, ScheduleBusy):
         """The plan as every window shows it."""
         now = self._clock()
         reason = self.reason()
+        if self.development is None and self.plan.expired(self._version, now):
+            self._forget_history(now)
         with self._lock:
             plan = self.plan
             phase = _phase(plan, reason)
