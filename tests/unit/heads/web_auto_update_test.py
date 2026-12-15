@@ -1247,6 +1247,46 @@ def test_an_older_files_failure_with_news_still_pending_keeps_its_backoff(make_k
     assert after.plan.retry_at == clock.now + timedelta(hours=6)
 
 
+def _restarted(made, clock, kernel, version="1.0.0"):
+    return AutoUpdater(
+        kernel, restart=lambda: None, development=None, clock=clock, version=version, settings=made._read_settings
+    )
+
+
+def test_a_failure_whose_retry_time_passed_on_the_running_version_is_cleared_at_start_and_on_each_read(
+    make_kernel, tmp_path
+):
+    """The Mini, 0.9.92: failed_on is the running version, retry_at in the past, message already read."""
+    made, clock, _, kernel = updater(make_kernel, tmp_path)
+    auto.failed(made.plan, auto.failure_message("1.0.0"), clock.now, "1.0.0")
+    made.plan.message = None
+    made._save()
+    clock.now += timedelta(hours=7)
+    after = _restarted(made, clock, kernel)
+    assert (after.plan.failed_on, after.plan.retry_at, after.status().message) == (None, None, None)
+    # a server already running when the time passes drops it on the next status read, and saves that
+    made, clock, _, kernel = updater(make_kernel, tmp_path / "running")
+    auto.failed(made.plan, auto.failure_message("1.0.0"), clock.now, "1.0.0")
+    made._save()
+    assert made.status().message == auto.failure_message("1.0.0")
+    clock.now += timedelta(hours=7)
+    assert made.status().message is None
+    assert (made.plan.failed_on, made.plan.retry_at) == (None, None)
+    assert made._read().retry_at is None
+
+
+def test_a_recent_failure_keeps_showing_even_when_it_names_a_newer_version_than_running(make_kernel, tmp_path):
+    made, clock, _, kernel = updater(make_kernel, tmp_path)
+    auto.failed(made.plan, auto.failure_message("1.0.0"), clock.now, "2.0.0")
+    made._save()
+    clock.now += timedelta(hours=1)
+    after = _restarted(made, clock, kernel)
+    assert after.status().message == auto.failure_message("1.0.0")
+    assert after.plan.retry_at is not None
+    clock.now += timedelta(hours=1)
+    assert after.status().message == auto.failure_message("1.0.0")
+
+
 # Plugins pinned to a tagged GitHub commit, and plugins that need plugins (ADR 0137) -----------------------------------
 
 MAPS, WEATHER = "d" * 40, "b" * 40

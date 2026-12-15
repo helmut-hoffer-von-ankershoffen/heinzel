@@ -99,6 +99,22 @@ class Plan:
         """Whether anything newer is waiting to be installed."""
         return self.core is not None or bool(self.plugins)
 
+    def expired(self, running: str, now: datetime) -> bool:
+        """Whether the failure kept is history: its version is older than `running`, or its retry time passed."""
+        old = self.failed_on is not None and _older(self.failed_on, running)
+        return old or (self.retry_at is not None and self.retry_at <= now)
+
+    def expire(self, running: str, now: datetime) -> bool:
+        """Forget a failure that is `expired`; `failed_at` and `failed_reason` stay for the pane.
+
+        "It will try again in 6 hours" is no longer true once `retry_at` passed: the attempt is due, and the news
+        keeps its own window. Returns whether anything went.
+        """
+        if not self.expired(running, now):
+            return False
+        self.retry_at = self.message = self.failed_on = None
+        return True
+
     def to_json(self) -> dict[str, Any]:
         """The plan as JSON for the state file."""
 
@@ -327,7 +343,7 @@ def settle(plan: Plan, running: str, now: datetime) -> None:
         if not plan.plugins:
             plan.window_at = plan.apply_at = None
             plan.postponements = 0
-    stale = plan.failed_on is not None and plan.failed_on != running
+    stale = plan.failed_on is not None and _older(plan.failed_on, running)
     legacy = plan.failed_on is None and (done_news or not plan.pending)  # older files; no news left to retry
     if plan.retry_at is not None and (stale or legacy):
         plan.retry_at = plan.message = plan.failed_on = None  # only a failure sets `retry_at`, with its message
@@ -335,6 +351,14 @@ def settle(plan: Plan, running: str, now: datetime) -> None:
             plan.window_at = now
     elif stale:
         plan.failed_on = None
+    plan.expire(running, now)
+
+
+def _older(version: str, running: str) -> bool:
+    try:
+        return Version(version) < Version(running)
+    except InvalidVersion:
+        return version != running
 
 
 def not_newer(release: str, running: str) -> bool:
