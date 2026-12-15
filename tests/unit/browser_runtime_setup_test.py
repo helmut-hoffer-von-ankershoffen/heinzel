@@ -16,71 +16,42 @@ pytestmark = pytest.mark.unit
 REPO = Path(__file__).resolve().parents[2]
 
 
-@pytest.mark.parametrize("platform", ["Linux", "Darwin"])
-def test_browser_setup_installs_both_engines_and_only_linux_system_packages(tmp_path, platform):
-    commands = tmp_path / "bin"
-    commands.mkdir()
-    uname = commands / "uname"
-    uname.write_text(f"#!/bin/sh\nprintf '%s\\n' {platform}\n")
-    uname.chmod(0o700)
-    output = tmp_path / "arguments.json"
-    recorder = tmp_path / "record.py"
-    recorder.write_text(
-        "import json, os, sys\n"
-        "from pathlib import Path\n"
-        "Path(os.environ['BROWSER_SETUP_RECORD']).write_text(json.dumps(sys.argv[1:]))\n"
-    )
-    environment = {
-        **os.environ,
-        "PATH": str(commands) + os.pathsep + os.environ["PATH"],
-        "BROWSER_SETUP_RECORD": str(output),
-    }
-    subprocess.run(
-        ["make", "--no-print-directory", "test-browser-deps", "WEB=" + shlex.join([sys.executable, str(recorder)])],
-        cwd=REPO,
-        env=environment,
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=scaled(10),
-    )
-    expected = ["exec", "playwright-core", "install"]
-    if platform == "Linux":
-        expected.append("--with-deps")
-    assert json.loads(output.read_text()) == [*expected, "chromium", "webkit"]
+def _install(
+    tmp_path, *, platform: str = "Linux", runner: str | None = "github-hosted", failures: int = 0
+) -> tuple[subprocess.CompletedProcess, list[list[str]], list[str], list[list[str]]]:
+    """Run `make test-browser-deps` with fake uname, sudo, timeout and installer; the first FAILURES installs fail.
 
-
-def _hosted_linux_install(tmp_path, failures: int) -> tuple[subprocess.CompletedProcess, list[list[str]], list[str]]:
-    """Run `make test-browser-deps` as on a GitHub-hosted Linux runner whose first FAILURES installs fail."""
+    RUNNER is the runner's RUNNER_ENVIRONMENT (None: unset, as on a developer's machine); the caller's own value
+    never leaks in, so hosted CI tests every branch too. Returns the result, the timeout calls, the sudo commands
+    and the installer's arguments per call.
+    """
     commands = tmp_path / "bin"
     commands.mkdir()
     log = tmp_path / "calls.jsonl"
-    record = f"import json, sys\nwith open({str(log)!r}, 'a') as f: f.write(json.dumps(sys.argv) + '\\n')\n"
-    for name in ("sudo", "timeout"):
-        script = commands / name
-        script.write_text(f"#!{sys.executable}\nimport os, sys\n{record}")
-        script.chmod(0o700)
-    # timeout runs its command (after recording the limit), as the real one does.
+    record = f"import json, os, sys\nwith open({str(log)!r}, 'a') as f: f.write(json.dumps(sys.argv) + '\\n')\n"
+    (commands / "sudo").write_text(f"#!{sys.executable}\n{record}")
+    # timeout records its limits, then runs its command as the real one does.
     (commands / "timeout").write_text(
-        f"#!{sys.executable}\nimport os, sys\n{record}os.execvp(sys.argv[2], sys.argv[2:])\n"
+        f"#!{sys.executable}\n{record}"
+        "args = sys.argv[1:]\n"
+        "args = args[2:] if args[0] == '-k' else args\n"
+        "os.execvp(args[1], args[1:])\n"
     )
-    uname = commands / "uname"
-    uname.write_text("#!/bin/sh\nprintf '%s\\n' Linux\n")
-    uname.chmod(0o700)
-    tries = tmp_path / "tries"
+    (commands / "uname").write_text(f"#!/bin/sh\nprintf '%s\\n' {platform}\n")
+    for script in commands.iterdir():
+        script.chmod(0o700)
+    tries = tmp_path / "tries.jsonl"
     web = tmp_path / "web.py"
     web.write_text(
-        "import pathlib, sys\n"
+        "import json, pathlib, sys\n"
         f"tries = pathlib.Path({str(tries)!r})\n"
-        "n = int(tries.read_text()) + 1 if tries.exists() else 1\n"
-        "tries.write_text(str(n))\n"
-        f"sys.exit(1 if n <= {failures} else 0)\n"
+        "with tries.open('a') as f: f.write(json.dumps(sys.argv[1:]) + '\\n')\n"
+        f"sys.exit(1 if len(tries.read_text().splitlines()) <= {failures} else 0)\n"
     )
-    environment = {
-        **os.environ,
-        "PATH": str(commands) + os.pathsep + os.environ["PATH"],
-        "RUNNER_ENVIRONMENT": "github-hosted",
-    }
+    environment = {key: value for key, value in os.environ.items() if key != "RUNNER_ENVIRONMENT"}
+    environment["PATH"] = str(commands) + os.pathsep + os.environ["PATH"]
+    if runner is not None:
+        environment["RUNNER_ENVIRONMENT"] = runner
     result = subprocess.run(
         ["make", "--no-print-directory", "test-browser-deps", "WEB=" + shlex.join([sys.executable, str(web)])],
         cwd=REPO,
@@ -91,25 +62,50 @@ def _hosted_linux_install(tmp_path, failures: int) -> tuple[subprocess.Completed
         timeout=scaled(20),
     )
     calls = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
-    installs = [call for call in calls if call[0].endswith("timeout")]
+    limits = [call for call in calls if call[0].endswith("timeout")]
     sudo = [shlex.join(call[1:]) for call in calls if call[0].endswith("sudo")]
-    return result, installs, sudo
+    installs = [json.loads(line) for line in tries.read_text().splitlines()] if tries.exists() else []
+    return result, limits, sudo, installs
+
+
+@pytest.mark.parametrize(
+    ("platform", "runner"),
+    [
+        ("Linux", None),
+        ("Linux", "self-hosted"),
+        ("Darwin", None),
+        ("Darwin", "self-hosted"),
+        ("Darwin", "github-hosted"),
+    ],
+)
+def test_browser_setup_installs_both_engines_and_only_linux_system_packages(tmp_path, platform, runner):
+    """Anywhere but a GitHub-hosted Linux runner: one plain install, no time limit, nothing run through sudo here."""
+    result, limits, sudo, installs = _install(tmp_path, platform=platform, runner=runner)
+    assert result.returncode == 0, result.stderr
+    expected = ["exec", "playwright-core", "install"]
+    if platform == "Linux":
+        expected.append("--with-deps")
+    assert installs == [[*expected, "chromium", "webkit"]]
+    # The retry's `sudo pkill -KILL apt-get/dpkg` must never reach a developer's or a self-hosted machine.
+    assert sudo == []
+    assert limits == []
 
 
 def test_a_hosted_linux_install_that_succeeds_runs_once_within_five_minutes(tmp_path):
-    result, installs, sudo = _hosted_linux_install(tmp_path, failures=0)
+    result, limits, sudo, installs = _install(tmp_path)
     assert result.returncode == 0, result.stderr
-    assert len(installs) == 1
-    assert installs[0][1] == "300"
-    assert installs[0][-5:] == ["playwright-core", "install", "--with-deps", "chromium", "webkit"]
+    assert installs == [["exec", "playwright-core", "install", "--with-deps", "chromium", "webkit"]]
+    # SIGTERM at 300 s, SIGKILL 15 s later: a child ignoring SIGTERM cannot bring the hang back.
+    assert [call[1:4] for call in limits] == [["-k", "15", "300"]]
     assert sudo == []
     assert "::warning" not in result.stdout
 
 
 def test_a_hosted_linux_install_is_retried_once_on_the_alternate_mirror(tmp_path):
-    result, installs, sudo = _hosted_linux_install(tmp_path, failures=1)
+    result, limits, sudo, installs = _install(tmp_path, failures=1)
     assert result.returncode == 0, result.stderr
-    assert [call[1] for call in installs] == ["300", "300"]
+    assert len(installs) == 2
+    assert [call[1:4] for call in limits] == [["-k", "15", "300"]] * 2
     assert "::warning title=Browser install retry::" in result.stdout
     # The first try's orphaned apt-get is stopped, then the reviewed mirror selection runs and only the alternate
     # mirror stays, before the second try.
@@ -122,7 +118,7 @@ def test_a_hosted_linux_install_is_retried_once_on_the_alternate_mirror(tmp_path
 
 
 def test_a_hosted_linux_install_that_fails_twice_fails_with_the_reason(tmp_path):
-    result, installs, _ = _hosted_linux_install(tmp_path, failures=2)
+    result, _, _, installs = _install(tmp_path, failures=2)
     assert result.returncode != 0
     assert len(installs) == 2  # exactly one retry
     assert "::error title=Browser install failed::" in result.stdout

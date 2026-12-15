@@ -401,13 +401,13 @@ web-pnpm: ## Fetch the pinned pnpm alone; with GH_TOKEN, gh covers a refused ano
 # locks, so the retry stops it by name first: only on the job's own throwaway VM. macOS and local runs are unchanged.
 test-browser-deps: ## Install Chromium and WebKit; include Linux host libraries when needed
 	@if [ "$$(uname -s)" = Linux ] && [ "$${RUNNER_ENVIRONMENT:-}" = github-hosted ]; then \
-		timeout 300 $(WEB) exec playwright-core install --with-deps chromium webkit && exit 0; \
+		timeout -k 15 300 $(WEB) exec playwright-core install --with-deps chromium webkit && exit 0; \
 		echo "::warning title=Browser install retry::the browser install failed or took 5 minutes; retrying once on mirrors.edge.kernel.org"; \
 		sudo pkill -KILL -x apt-get; sudo pkill -KILL -x dpkg; sleep 1; sudo dpkg --configure -a; \
 		$(MAKE) --no-print-directory -f scripts/ubuntu_browser_mirror.mk \
 			&& sudo sed -i 's|^URIs: mirror+file:/etc/apt/heinzel-browser-mirrors.txt$$|URIs: https://mirrors.edge.kernel.org/ubuntu|' /etc/apt/sources.list.d/ubuntu.sources \
 			|| echo "::warning title=Browser install retry::could not switch to the alternate mirror; retrying on the current sources"; \
-		timeout 300 $(WEB) exec playwright-core install --with-deps chromium webkit || { \
+		timeout -k 15 300 $(WEB) exec playwright-core install --with-deps chromium webkit || { \
 			echo "::error title=Browser install failed::installing Chromium and WebKit with their Ubuntu libraries failed twice, 5 minutes at most each (the Ubuntu archive, then mirrors.edge.kernel.org); rerun the job later"; \
 			exit 1; \
 		}; \
