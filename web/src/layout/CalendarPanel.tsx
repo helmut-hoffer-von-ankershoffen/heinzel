@@ -37,7 +37,7 @@ import { requestOperation } from "@/lib/operationRun";
 import { clock, groupWeek, nextEvent, rowState } from "./agendaModel";
 import { selectionText } from "./CalendarSummary";
 import { spanText } from "./calendarModel";
-import { SignInProblem } from "./SignInProblem";
+import { isExpiredSignIn, SignInProblem } from "./SignInProblem";
 import { CONNECTORS } from "./settingsSections";
 
 /** Who delivers reminders: the background service (owner daemon) or the separate worker of older installs. */
@@ -92,6 +92,8 @@ function Panel({ onClose }: { onClose: () => void }) {
     refetchInterval: 60_000,
     retry: false,
   });
+  // An expired sign-in explains the missing calendar choices and reminders: one message below says it, not three.
+  const signedOut = isExpiredSignIn(week.data?.problem);
   const data = week.data && !week.data.problem ? week.data : undefined;
   const days = data
     ? groupWeek({ events: data.events, since: data.since, until: data.until, now, tz: data.timezone })
@@ -159,7 +161,8 @@ function Panel({ onClose }: { onClose: () => void }) {
             <ChevronDown aria-hidden="true" />
           </Button>
         ) : (
-          !week.isPending && (
+          !week.isPending &&
+          !signedOut && (
             <>
               <p className="text-sm text-muted-foreground">
                 {/* A connector that can't list calendars says so and how to update it, not a bare "unavailable" (k5azd). */}
@@ -206,7 +209,7 @@ function Panel({ onClose }: { onClose: () => void }) {
           ))}
         </fieldset>
       )}
-      <ReminderBand reminders={reminders} />
+      {!signedOut && <ReminderBand reminders={reminders} />}
       {offline && (
         <p role="status" className="flex items-center gap-2 border-b border-border px-3 py-2 text-sm text-warn">
           <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />

@@ -7,7 +7,7 @@ import * as browser from "@/lib/browser";
 import { shell } from "@/test/fixtures";
 import { eventStream, expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
-import { CalendarPaneBody, useCalendarPane } from "./CalendarPane";
+import { CalendarFooterBody, CalendarPaneBody, useCalendarPane } from "./CalendarPane";
 import { CalendarPanel } from "./CalendarPanel";
 
 // The week list is the long form of these tests; Today is the default and has its own test below.
@@ -172,6 +172,52 @@ it("shows how to connect when there is no calendar", async () => {
   expect(await screen.findByText("No calendar connected.")).toBeInTheDocument();
   await userEvent.setup().click(screen.getByRole("button", { name: /Connect a calendar/ }));
   expect(screen.getByTestId("calendar-settings-location")).toHaveTextContent("?settings=connectors");
+});
+
+function FooterPane() {
+  return <CalendarFooterBody pane={useCalendarPane(Date.now())} now={Date.now()} />;
+}
+
+const RAW =
+  "gws is not signed in to Google (invalid_grant: Token has been expired or revoked.). Sign in again: hz setup google.";
+
+it("says an expired sign-in once: one message, one command, the raw error once, nothing else about choices or reminders", async () => {
+  vi.spyOn(browser, "isLocalServer").mockReturnValue(false);
+  mockApi({
+    "/api/org/calendar": { ...weekOf([]), problem: RAW },
+    "/api/org/agenda": { current: null, next: null, problem: RAW },
+    "/api/org/calendar-reminders-status": { enabled: false, service: "not installed" },
+    "/api/system/connector/list": { connectors: [] },
+  });
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter>
+        <CalendarPanel onClose={vi.fn()} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText(/Google sign-in expired\. On the computer that runs Heinzel, run:/)).toBeVisible();
+  expect(screen.getAllByText("hz setup google")).toHaveLength(1);
+  expect(screen.getAllByText(/invalid_grant/)).toHaveLength(1);
+  expect(screen.queryByText(/choices unavailable/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/reminders are off/i)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Calendar settings|Connect/ })).not.toBeInTheDocument();
+});
+
+it("keeps the footer pane to one short line for an expired sign-in, so the popover repeats nothing", async () => {
+  mockApi({
+    "/api/org/agenda": { current: null, next: null, problem: RAW },
+    "/api/system/connector/list": { connectors: [] },
+  });
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter>
+        <FooterPane />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("Sign-in expired. Open the calendar for the fix.")).toBeVisible();
+  expect(screen.queryByText(/invalid_grant|hz setup/)).not.toBeInTheDocument();
 });
 
 const personal = { id: "personal", title: "Personal", primary: true };
