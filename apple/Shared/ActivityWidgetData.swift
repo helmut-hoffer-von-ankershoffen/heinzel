@@ -39,6 +39,13 @@ struct WidgetChatPanel: Equatable {
     let rows: [WidgetHeinzel]
     let remaining: Int
 
+    /// What VoiceOver reads for one row: name, status and the open asks the badge shows.
+    static func accessibilityLabel(_ item: WidgetHeinzel, fresh: Bool) -> String {
+        var label = "\(item.name), \(fresh ? item.status : "last known: " + item.status)"
+        if let asks = item.asks, asks > 0 { label += asks == 1 ? ", 1 open ask" : ", \(asks) open asks" }
+        return label
+    }
+
     /// Rows that fit beside the player (extra large) or below it (large).
     static func rowLimit(wide: Bool) -> Int { wide ? 5 : 3 }
 

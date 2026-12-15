@@ -88,6 +88,10 @@ struct WidgetRosterTests {
             let unknown = ActivityWidgetData(awake: 0, waiting: 0, updatedAt: now, heinzels: nil)
             precondition(WidgetChatPanel(snapshot: unknown, fresh: true, signedOut: false, limit: 3).state == .refresh)
             precondition(WidgetChatPanel.prioritized(roster).map(\.id) == ["c", "e", "b", "a", "d"])
+            let asking = WidgetHeinzel(id: "x", name: "Nora", state: "active", activity: "waiting_for_you", asks: 2,
+                                       lastApproved: nil, nextWake: nil, portrait: nil)
+            precondition(WidgetChatPanel.accessibilityLabel(asking, fresh: true) == "Nora, Waiting for you, 2 open asks")
+            precondition(WidgetChatPanel.accessibilityLabel(roster[0], fresh: false) == "a, last known: Idle")
         }
         testMusicChatPanelStatesOrderAndBounds()
         testOnlyAWakeStillAheadIsScheduled()
