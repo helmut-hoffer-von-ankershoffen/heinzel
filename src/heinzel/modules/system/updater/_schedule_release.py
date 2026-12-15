@@ -39,9 +39,14 @@ log = logging.getLogger("heinzel.heads.web._auto_update")
 
 
 def core_tag_moved(
-    kernel: UpdateKernel, news: dict[str, Any], version: str, from_tag: Callable[[], bool]
+    kernel: UpdateKernel, news: dict[str, Any], version: str, from_tag: Callable[[], bool], *, edge: bool = False
 ) -> str | None:
-    """Why hz's tag can't be trusted now: it names another commit than when announced, or can't be asked."""
+    """Why hz's tag or edge wheel can't be trusted now: it changed since it was announced, or can't be asked.
+
+    `edge` says whether this installation follows edge now; news with a wheel's digest is checked by that digest.
+    """
+    if news.get("digest") is not None:
+        return core_wheel_changed(kernel, news, version, edge=edge)
     core, commit = news["core"], news["commit"]
     if core is None or commit is None or not from_tag():  # from PyPI: no tag, GitHub isn't asked
         return None
@@ -58,9 +63,37 @@ def core_tag_moved(
     )
 
 
+def core_wheel_changed(kernel: UpdateKernel, news: dict[str, Any], version: str, *, edge: bool) -> str | None:
+    """Why hz's edge wheel can't be trusted now: its digest changed, its release is gone, or it can't be asked.
+
+    It is asked again by its version just before installing (ADR 0114): a release withdrawn since it was announced
+    (made a draft) is not found, and a wheel with another digest is never installed. A server no longer on edge
+    installs no wheel announced for edge.
+    """
+    core, digest = news["core"], news["digest"]
+    if not edge:
+        return (
+            f"hz {core} was found on the edge channel, which this installation no longer follows, so nothing was "
+            f"installed and hz {version} keeps running."
+        )
+    try:
+        now = kernel.resolve(ReleaseSource).edge_wheel(core, TIMEOUT)
+    except Exception as exc:  # noqa: BLE001 - offline, withdrawn or no digest: not now, and say so
+        log_event(log, "updater.schedule.wheel_unknown", package="hz", version=core, error=str(exc))
+        return failure_message(version)
+    if now.sha256 == digest:
+        return None
+    return (
+        f"The wheel of hz {core} changed since it was announced, so nothing was installed and hz {version} keeps "
+        "running. It will look again in 6 hours."
+    )
+
+
 def plan_news(plan: Plan) -> dict[str, Any]:
-    """What the plan announces: hz, the plugins, and for plugins their commits and at-once cutoffs."""
+    """What the plan announces: hz (on edge with its wheel's digest), the plugins, their commits and at-once cutoffs."""
     news: dict[str, Any] = {"core": plan.core, "plugins": dict(plan.plugins), "commit": plan.commit}
+    if plan.core is not None and plan.digest is not None:
+        news["digest"] = plan.digest
     for key, held in (("plugin_commits", plan.plugin_commits), ("plugin_cutoffs", plan.plugin_cutoffs)):
         if kept := {n: v for n, v in held.items() if n in plan.plugins}:
             news[key] = kept
@@ -186,6 +219,7 @@ def run_update(kernel: UpdateKernel, news: dict[str, Any]) -> object:
     commits = [f"{name}@{commit}" for name, commit in tagged.items()]
     at_once: dict[str, str] = news.get("plugin_cutoffs") or {}
     cutoffs = [f"{name}@{at}" for name, at in at_once.items()]
+    wheel = {"digest": news["digest"]} if news.get("digest") is not None else {}
     for record, operation in kernel.lets(OperationLet):
         if record.qualname == UPDATE_MODULE and operation.name == UPDATE_OPERATION:
             with kernel.resolve(CurrentUser).local("daemon"):
@@ -196,6 +230,7 @@ def run_update(kernel: UpdateKernel, news: dict[str, Any]) -> object:
                     commit=news["commit"],
                     plugin_commits=commits,
                     plugin_cutoffs=cutoffs,
+                    **wheel,
                 )
     msg = "The system module is off, so hz can't update itself."
     raise RuntimeError(msg)
