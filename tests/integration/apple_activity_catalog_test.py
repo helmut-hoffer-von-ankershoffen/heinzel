@@ -124,3 +124,38 @@ sessions = Array.from({length: 10001}, () => ({state:'awake', waiting_count:1}))
 assert.equal(count(), 9999);
 """.replace("EXPR", expression)
     subprocess.run([node, "-e", script], check=True, timeout=scaled(10))
+
+
+@pytest.mark.timeout(75)
+def test_only_the_unscoped_clear_is_retried_silently(tmp_path: Path) -> None:
+    probe = tmp_path / "clear-probe"
+    container = tmp_path / "container"
+    container.mkdir()
+    subprocess.run(
+        [
+            "xcrun",
+            "swiftc",
+            "-parse-as-library",
+            "-swift-version",
+            "6",
+            "-target",
+            f"{platform.machine()}-apple-macosx15.0",
+            str(ROOT / "apple/Shared/ActivityCatalog.swift"),
+            str(ROOT / "apple/Shared/ActivityWidgetData.swift"),
+            str(ROOT / "apple/Shared/NativeRoute.swift"),
+            str(ROOT / "apple/Shared/SoundscapeRepeat.swift"),
+            str(ROOT / "tests/fixtures/apple-widget-clear.swift"),
+            "-o",
+            str(probe),
+        ],
+        check=True,
+        timeout=scaled(55),
+    )
+    result = subprocess.run(
+        [str(probe), str(container)], capture_output=True, text=True, check=False, timeout=scaled(20)
+    )
+    assert result.returncode == 0, result.stderr
+    assert (
+        "PASS: only the unscoped clear is retried silently; scoped and missing-container failures say why"
+        in result.stdout
+    )
