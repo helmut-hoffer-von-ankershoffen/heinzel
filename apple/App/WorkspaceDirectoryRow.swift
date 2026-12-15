@@ -8,6 +8,8 @@ enum WorkspaceRowState: Equatable, CaseIterable {
     // Any other workspace.
     case checking, online, onlineSignIn, notReachable, serviceUnavailable, accessDenied, checkAddress,
          certificateProblem, noNetwork, connecting
+    // Why another workspace is out of reach, when this device can tell (WorkspaceUnreachableReason).
+    case tailscaleOff, notOnTailnet, asleep, heinzelNotRunning
     // This Mac while it is not the workspace you are in.
     case localNotRunning, localRunning
 
@@ -24,6 +26,10 @@ enum WorkspaceRowState: Equatable, CaseIterable {
         case .online: "Online"
         case .onlineSignIn: "Online · Sign in"
         case .notReachable: "Not reachable"
+        case .tailscaleOff: "Waiting for Tailscale"
+        case .notOnTailnet: "Name not found on your tailnet"
+        case .asleep: "Asleep or offline"
+        case .heinzelNotRunning: "Heinzel not running"
         case .serviceUnavailable: "Service unavailable"
         case .accessDenied: "Access denied"
         case .checkAddress: "Check address"
@@ -45,7 +51,9 @@ enum WorkspaceRowState: Equatable, CaseIterable {
         case .checking: "circle.dotted"
         case .online, .localRunning: "circle.fill"
         case .onlineSignIn: "person.crop.circle.badge.exclamationmark"
-        case .notReachable, .localNotRunning: "circle"
+        case .notReachable, .localNotRunning, .asleep: "circle"
+        case .tailscaleOff, .notOnTailnet: "network.slash"
+        case .heinzelNotRunning: "exclamationmark.circle"
         case .serviceUnavailable: "exclamationmark.circle"
         case .accessDenied, .checkAddress, .certificateProblem: "exclamationmark.triangle.fill"
         case .connecting: "progress.indicator"
@@ -55,9 +63,10 @@ enum WorkspaceRowState: Equatable, CaseIterable {
     var tone: Tone {
         switch self {
         case .connected, .online, .localRunning: .ok
-        case .reconnecting, .onlineSignIn, .serviceUnavailable: .warn
+        case .reconnecting, .onlineSignIn, .serviceUnavailable, .heinzelNotRunning: .warn
         case .accessDenied, .checkAddress, .certificateProblem: .bad
-        case .paused, .waitingForNetwork, .checking, .notReachable, .noNetwork, .connecting, .localNotRunning: .muted
+        case .paused, .waitingForNetwork, .checking, .notReachable, .noNetwork, .connecting, .localNotRunning,
+             .tailscaleOff, .notOnTailnet, .asleep: .muted
         }
     }
 

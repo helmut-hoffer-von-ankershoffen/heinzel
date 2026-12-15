@@ -1281,6 +1281,8 @@ struct ConnectionView: View {
     @State private var siteDataRemoval: Task<Void, Never>?
     private var directoryResults: [URL: WorkspaceHostProbe] { directoryLedger.freshResults(now: directoryClock) }
     @State private var directoryHasNetwork: Bool?
+    /// Whether this device itself has a Tailscale address; read on every path change and directory pass.
+    @State private var deviceOnTailnet: Bool?
     @State private var directoryRevision = 0
     @State private var connecting = false
     @State private var deviceCheckInteracting = false
@@ -1558,6 +1560,7 @@ struct ConnectionView: View {
     private func checkDirectory(_ probe: DirectoryProbe, forceVersions: Bool = false) async {
         let session = Endpoint.probeSession()
         defer { session.invalidateAndCancel() }
+        deviceOnTailnet = WorkspaceTailnet.deviceConnected()
         directoryLedger.begin(probe.origins)
         await WorkspaceReachabilityLedger.probeAll(probe.origins, prober: { origin in
             await Endpoint.probeHost(at: origin, using: session)
@@ -1661,15 +1664,38 @@ struct ConnectionView: View {
 
     /// Removes any listed workspace, also the selected one (blocked or reconnecting): it is disconnected first. An
     /// iCloud entry also leaves iCloud Keychain, so every device drops it; if that fails the row stays.
+    /// A merged row stands for older addresses of the same Mac (WorkspaceDirectoryMerge): all of them go, iCloud ones
+    /// included, so no hidden twin comes back; a row that stands alone removes only itself.
     private func forgetWorkspace(_ item: RecentWorkspace) {
         guard !connecting, isRemovable(item) else { return }
+        let rows = recentWorkspaces
+        let members = WorkspaceDirectoryMerge.removal(of: item.address, in: directoryMerge(rows))
+        // The shown row first: if its iCloud item cannot be removed, nothing else is.
+        guard forgetSingle(item) else { return }
+        for address in members where address != item.address {
+            if let twin = rows.first(where: { $0.address == address }), isRemovable(twin) { _ = forgetSingle(twin) }
+        }
+    }
+
+    private func directoryMerge(_ rows: [RecentWorkspace]) -> WorkspaceDirectoryMerge.Result {
+        WorkspaceDirectoryMerge.merge(rows, ledger: directoryLedger, now: directoryClock, recorded: recordedVersions,
+                                      pinned: directoryPinned)
+    }
+
+    /// The workspace you are in or connecting to keeps its own row.
+    private var directoryPinned: Set<String> {
+        Set([endpoint?.origin.absoluteString, connectingOrigin?.absoluteString].compactMap { $0 })
+    }
+
+    @discardableResult
+    private func forgetSingle(_ item: RecentWorkspace) -> Bool {
         if item.source == .iCloud {
             switch WorkspaceRemoval.removeSynced(address: item.address,
                                                  token: { WorkspaceKeychain.published(address: $0)?.token },
                                                  delete: { WorkspaceKeychain.remove(address: $0) }) {
             case .keychainFailed:
                 error = WorkspaceRemoval.keychainFailure
-                return
+                return false
             case .removed(let revoke):
                 if let revoke { Task { await Self.revokeIssued(token: revoke, address: item.address) } }
             }
@@ -1708,6 +1734,7 @@ struct ConnectionView: View {
             }
         }
         if item.source == .iCloud { refreshSyncedWorkspaces() }
+        return true
     }
 
     private static func revokeIssued(token: String, address: String) async {
@@ -2242,6 +2269,7 @@ struct ConnectionView: View {
                 let change = network.observe(available: available, interfaces: path.availableInterfaces.map(\.name))
                 if change.forgetResults { directoryLedger.reset() }
                 directoryHasNetwork = available
+                deviceOnTailnet = WorkspaceTailnet.deviceConnected()
                 if change.probeAgain { directoryRevision &+= 1 }
             }
         }
@@ -2740,7 +2768,8 @@ struct ConnectionView: View {
                     .font(.callout.weight(.semibold))
                     .foregroundStyle(ConnectionPalette.accent)
             } else {
-                Text(problem.detail(at: endpoint.origin))
+                Text(problem.detail(at: endpoint.origin, probe: directoryResults[endpoint.origin],
+                                    deviceOnTailnet: deviceOnTailnet, device: WorkspaceTailnet.deviceWord))
                     .font(.callout)
                     .foregroundStyle(ConnectionPalette.muted)
             }
@@ -3003,6 +3032,8 @@ struct ConnectionView: View {
         let rows = directoryEntries(orderedWorkspaces)
         #endif
         VStack(alignment: .leading, spacing: 8) {
+            // One card for the cause every tailnet row shares, instead of the same failure on each of them.
+            if WorkspaceTailnetCard.shows(rows.map(\.state)) { tailnetCard }
             #if os(macOS)
             directoryCard {
                 localDirectoryRow
@@ -3054,6 +3085,25 @@ struct ConnectionView: View {
                 }
             }
         }
+    }
+
+    private var tailnetCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(WorkspaceTailnetCard.title(device: WorkspaceTailnet.deviceWord), systemImage: "network.slash")
+                .font(.headline).foregroundStyle(ConnectionPalette.ink)
+            Text(WorkspaceTailnetCard.detail).font(.callout).foregroundStyle(ConnectionPalette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            #if os(iOS)
+            Link(destination: WorkspaceTailnetCard.appStore) {
+                Label("Open Tailscale", systemImage: "arrow.up.forward.app")
+            }
+            .prominentButtonStyle()
+            #endif
+        }
+        .padding()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.white))
+        .accessibilityElement(children: .contain)
     }
 
     private func directoryCard<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
@@ -3150,7 +3200,8 @@ struct ConnectionView: View {
     private func directoryEntries(_ rows: [RecentWorkspace], taken: String? = nil,
                                   now: Date? = nil) -> [WorkspaceDirectoryEntry] {
         WorkspaceDirectoryEntry.list(rows, ledger: directoryLedger, network: directoryHasNetwork,
-            recorded: recordedVersions, taken: taken, now: now ?? directoryClock,
+            recorded: recordedVersions, taken: taken, now: now ?? directoryClock, deviceOnTailnet: deviceOnTailnet,
+            pinned: directoryPinned,
             needsSignIn: { item, url in needsSignIn.contains(url) && !hasFreshCloudSignIn(item) },
             session: { url in
                 if connectingOrigin == url { return .connecting }
@@ -3341,11 +3392,7 @@ struct ConnectionView: View {
         }
         let source = origin.flatMap { origin -> String? in
             if origin.scheme == "http" { return "This Mac" }
-            switch recentWorkspaces.first(where: { $0.address == origin.absoluteString })?.source {
-            case .pasted: return "Added manually"
-            case .iCloud: return "iCloud"
-            case nil: return nil
-            }
+            return recentWorkspaces.first(where: { $0.address == origin.absoluteString })?.sourceLabel
         }
         return WorkspaceVersionDetails(app: (try? JSONDecoder().decode(AppBuildObservation.self, from: appBuildObservation))
             .flatMap { $0.build == heinzelAppBuild ? $0 : nil },
@@ -3496,8 +3543,17 @@ struct ConnectionView: View {
             guard connectionAttempt == attempt, !Task.isCancelled else { return }
             directoryLedger.record(probe, for: target.origin, at: .now)
             directoryClock = .now
-            if let failure = probe.issue?.failureText(at: target.origin) {
-                error = failure
+            deviceOnTailnet = WorkspaceTailnet.deviceConnected()
+            if probe.issue != nil, WorkspaceUnreachableReason.classify(host: target.origin.host(), failure: probe.failure,
+                                                                     deviceOnTailnet: deviceOnTailnet) == .deviceOffTailnet,
+               endpoint == nil || choosingWorkspace {
+                // The Tailscale card above the list says it; no banner repeats it.
+                return
+            }
+            if let failure = probe.issue?.failureText(at: target.origin, probe: probe, deviceOnTailnet: deviceOnTailnet,
+                                                     device: WorkspaceTailnet.deviceWord) {
+                // Named, so a list with other workspaces online says which one failed.
+                error = workspaceName(target.origin) + ": " + failure
                 if workspaceEntry == nil && endpoint != nil && loadFailure != .signIn && !choosingWorkspace { showConnection = true }
                 return
             }
