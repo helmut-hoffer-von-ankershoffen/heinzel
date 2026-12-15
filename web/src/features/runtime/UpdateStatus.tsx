@@ -373,9 +373,10 @@ export function UpdateStatus() {
   });
   // The plan is read when the pane first opens, and again when the news it was read for changed.
   const wanted = useRef(false);
-  const news = `${status?.latest ?? ""}|${plan?.core ?? ""}|${JSON.stringify(plan?.plugins ?? {})}`;
-  const readNews = useRef(news);
   const supported = status?.supported === true;
+  // Whether this installation can update at all is part of it: a pane opened before that answer reads the plan after.
+  const news = `${supported}|${status?.latest ?? ""}|${plan?.core ?? ""}|${JSON.stringify(plan?.plugins ?? {})}`;
+  const readNews = useRef(news);
   const { mutate: readPlan, isPending: readingPlan } = preview;
   const openedPane = useCallback(() => {
     wanted.current = true;

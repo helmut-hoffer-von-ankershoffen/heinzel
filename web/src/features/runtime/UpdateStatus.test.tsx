@@ -114,6 +114,23 @@ it("labels the explicit full updater as manual when nothing newer is known", asy
   expect(vi.mocked(startUpdate).mock.calls[0]?.[4]).toEqual({ plan: "ask-again", desktop: false });
 });
 
+it("reads the plan also when the pane was opened before the installation answered", async () => {
+  let answer: (value: unknown) => void = () => {};
+  const answered = new Promise((resolve) => {
+    answer = resolve;
+  });
+  mockApi({ ...shell, "/api/update-status": () => answered });
+  vi.mocked(readUpdatePlan).mockResolvedValue({ ...barePlan, latest: "0.1.0", token: "nothing" });
+  const user = userEvent.setup();
+  renderAt("/");
+  await user.click(await screen.findByRole("button", { name: "Checking for updates…, off" }));
+  expect(readUpdatePlan).not.toHaveBeenCalled();
+  // Nothing newer and no release known: only "can update here" changes, and the wait still ends.
+  await act(async () => answer({ ...status, latest: null, available: false }));
+  expect(await screen.findByText("Nothing to install: everything is already newest.")).toBeInTheDocument();
+  expect(readUpdatePlan).toHaveBeenCalledTimes(1);
+});
+
 it("offers nothing to install, with the reason, when an update would change nothing", async () => {
   mockApi({ ...shell, "/api/update-status": { ...status, latest: status.current, available: false } });
   vi.mocked(readUpdatePlan).mockResolvedValue({ ...barePlan, latest: "0.1.0", token: "nothing" });
