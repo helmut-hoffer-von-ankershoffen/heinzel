@@ -56,8 +56,14 @@ def _size(source: Path) -> int:
 def _prepare(installation: Installation, state: Path) -> None:
     prefix = installation.prefix
     selected = list(prefix.glob("lib/python*/site-packages"))
-    if len(selected) != 1 or not installation.startup_state_matches():
-        msg = "The running tool cannot be verified for automatic recovery."
+    if len(selected) != 1:
+        msg = f"The running tool has {len(selected)} Python library folders, so automatic recovery can't stage it."
+        raise HeinzelError(msg)
+    if not installation.startup_state_matches():
+        msg = (
+            "hz can't confirm the installed tool is the one it last verified, so an automatic update can't stage its "
+            "recovery. Run `hz system doctor fix`: it names the repair; automatic updates resume after it."
+        )
         raise HeinzelError(msg)
     source = selected[0]
     owned_path(source)
