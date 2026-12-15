@@ -1303,6 +1303,37 @@ def test_release_quota_probes_only_the_free_anonymous_rate_limit_endpoint(
         assert harness._release_quota(5, "0.9.66") == (int(remaining), 1010)
 
 
+@pytest.mark.parametrize("status", [200, 403, 429])
+@pytest.mark.parametrize(
+    ("resource", "counted"),
+    [(None, False), ("", False), ("search", False), ("graphql", False), ("Core", False), ("core", True)],
+)
+def test_release_quota_counts_only_the_core_bucket_the_updater_spends(monkeypatch, status, resource, counted):
+    """Another bucket (or none named) says nothing about the release lookup's quota: refuse, never trust it."""
+    headers = Message()
+    headers["Content-Type"] = "application/json"
+    headers["X-RateLimit-Remaining"] = "0"
+    headers["X-RateLimit-Reset"] = "1010"
+    if resource is not None:
+        headers["X-RateLimit-Resource"] = resource
+
+    def open_probe(request, *, timeout):
+        del timeout
+        if status != 200:
+            raise urllib.error.HTTPError(request.full_url, status, "rate limited", headers, None)
+        return contextlib.nullcontext(SimpleNamespace(status=status, headers=headers))
+
+    monkeypatch.setattr(harness.urllib.request, "build_opener", lambda *_handlers: SimpleNamespace(open=open_probe))
+    if counted:
+        assert harness._release_quota(5, "0.9.66") == (0, 1010)
+        assert harness._release_quota_headers(headers) == (0, 1010)
+    else:
+        with pytest.raises(harness.Refused, match="anonymous core quota could not be verified"):
+            harness._release_quota(5, "0.9.66")
+        with pytest.raises(harness.Refused, match="anonymous core quota could not be verified"):
+            harness._release_quota_headers(headers)
+
+
 def test_release_quota_wait_is_announced_with_its_reset_and_length(monkeypatch, capsys):
     """A hung update shard names its cause: the wait says until when and how long, before it sleeps."""
     elapsed = 0
