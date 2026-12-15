@@ -195,7 +195,7 @@ class ReleaseSource(Protocol):
         ...
 
     def edge_release(self, timeout: float) -> _EdgeRelease:
-        """The newest edge release; asked only after someone chose the edge channel."""
+        """The newest edge release: what the edge channel installs, and what Settings shows Edge takes today."""
         ...
 
     def release_facts(self, version: str, timeout: float) -> _ReleaseFacts:

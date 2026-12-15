@@ -216,6 +216,12 @@ class ChannelReport(BaseModel):
     edge_candidate: bool = Field(
         default=False, description="Whether that release is a release candidate; false when edge is stable today."
     )
+    installed: str = Field(default="", description="The hz version running here.")
+    installed_candidate: bool = Field(
+        default=False,
+        description="Whether that version is a release candidate: on stable it stays until stable is as new, never "
+        "downgraded.",
+    )
 
 
 class AutomaticUpdates(BaseModel):

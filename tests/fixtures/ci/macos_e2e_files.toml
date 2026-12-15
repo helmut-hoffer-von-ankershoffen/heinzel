@@ -20,8 +20,6 @@ unmeasured = 90
 "tests/e2e/audio_visualizer_test.py" = 83
 "tests/e2e/auto_update_test.py" = 52
 "tests/e2e/calendar_event_detail_test.py" = 28
-# Not yet measured on hosted macOS: 8 s on a local Mac, taken five times; re-measure from the next candidate.
-"tests/e2e/channel_choice_browser_test.py" = 40
 "tests/e2e/chat_only_workshop_test.py" = 48
 "tests/e2e/chat_profile_color_test.py" = 23
 "tests/e2e/chrome_cookie_import_test.py" = 14

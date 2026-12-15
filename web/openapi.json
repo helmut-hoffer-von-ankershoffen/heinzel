@@ -3464,6 +3464,18 @@
             "title": "Edge Candidate",
             "type": "boolean"
           },
+          "installed": {
+            "default": "",
+            "description": "The hz version running here.",
+            "title": "Installed",
+            "type": "string"
+          },
+          "installed_candidate": {
+            "default": false,
+            "description": "Whether that version is a release candidate: on stable it stays until stable is as new, never downgraded.",
+            "title": "Installed Candidate",
+            "type": "boolean"
+          },
           "statement": {
             "description": "What the switch changes; said before anything happens.",
             "title": "Statement",

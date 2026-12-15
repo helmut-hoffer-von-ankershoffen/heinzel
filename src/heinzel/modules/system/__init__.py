@@ -547,14 +547,25 @@ def channel(
     """
     selected = kernel.settings.update_channel
     edge, candidate = service.edge_today()
+
+    def report(channel: str, changed: bool, statement: str) -> ChannelReport:
+        return ChannelReport(
+            channel=channel,
+            changed=changed,
+            statement=statement,
+            edge=edge,
+            edge_candidate=candidate,
+            installed=__version__,
+            installed_candidate=service.is_candidate(__version__),
+        )
+
     if to is None:
-        statement = service.channel_summary(selected)
-        return ChannelReport(channel=selected, changed=False, statement=statement, edge=edge, edge_candidate=candidate)
+        return report(selected, False, service.channel_summary(selected))  # noqa: FBT003
     statement = service.channel_statement(selected, to)
     if to == selected or not yes:
-        return ChannelReport(channel=selected, changed=False, statement=statement, edge=edge, edge_candidate=candidate)
+        return report(selected, False, statement)  # noqa: FBT003
     config.set("update_channel", to)
-    return ChannelReport(channel=to, changed=True, statement=statement, edge=edge, edge_candidate=candidate)
+    return report(to, True, statement)  # noqa: FBT003
 
 
 __all__ = [

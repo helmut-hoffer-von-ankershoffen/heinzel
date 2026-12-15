@@ -7135,6 +7135,18 @@ export interface components {
              */
             edge_candidate: boolean;
             /**
+             * Installed
+             * @description The hz version running here.
+             * @default
+             */
+            installed: string;
+            /**
+             * Installed Candidate
+             * @description Whether that version is a release candidate: on stable it stays until stable is as new, never downgraded.
+             * @default false
+             */
+            installed_candidate: boolean;
+            /**
              * Statement
              * @description What the switch changes; said before anything happens.
              */
