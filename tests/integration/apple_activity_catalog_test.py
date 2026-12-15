@@ -44,7 +44,7 @@ def test_mac_extra_large_roster_bounds_order_fallback_and_overflow(tmp_path: Pat
 
 
 def test_ipad_offers_a_large_and_extra_large_music_and_chat_widget() -> None:
-    """iPad's Home Screen had only small and medium Heinzel widgets (wel3g, iurvp)."""
+    """iPad's Home Screen had only small and medium Heinzel widgets (bead iurvp)."""
     widgets = (ROOT / "apple/Widgets/HeinzelWidgets.swift").read_text(encoding="utf-8")
     bundle = widgets.split("struct HeinzelWidgets: WidgetBundle {", 1)[1].split("\n}\n", 1)[0]
     ios_only = bundle.split("#if os(iOS)", 1)[1].split("#endif", 1)[0]
