@@ -44,7 +44,7 @@ respect the person's current installation without inventing publisher trust or e
   Rollback may restore old evidence only when the current installation actually matches it.
 - A tool that differs from its record would hold every automatic update until a person reinstalls it, although a
   crash, a kill or a uv run by hand usually leaves a consistent tool. So the record of such a tool may be recorded
-  again from a proof read from the tool itself, without starting it (amended 2026-12-15). All of it must hold:
+  again from a proof read from the tool itself, without starting it. All of it must hold:
   1. No lifecycle gate, rollback copy or unfinished marker exists, and the continuity writer lock is free. The gates
      are looked at before the walk, after it under that lock, and again right before the record.
   2. The installed core is a release whose wheel is at hand with the sha256 a verified profile names: the verified
