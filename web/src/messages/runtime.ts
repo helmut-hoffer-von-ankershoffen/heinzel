@@ -259,19 +259,23 @@ export const runtime = {
   "channel.stable": "Stable",
   "channel.edge": "Edge",
   "channel.main": "Main branch",
-  "channel.stableWhat": "Stable: releases that passed the full tests.",
+  "channel.stableWhat":
+    "Stable: releases that passed the full tests. Going back to Stable never downgrades: what is installed stays until Stable is as new.",
   "channel.edgeWhat":
     "Edge also takes release candidates and edge plugins before the full tests; you can switch back any time.",
   "channel.edgeRc": "Edge today: release candidate {version}.",
-  "channel.edgeNone": "Edge today: no release candidate published yet, so the same as Stable ({version}).",
+  "channel.edgeNone": "Edge today: the newest release, {version}; no newer release candidate.",
   "channel.edgeUnknown": "Edge today: couldn't check right now.",
   "channel.confirmTitle": "Switch to Edge?",
-  "channel.confirmWhat": "Nothing installs now. The next update check uses Edge.",
+  "channel.confirmWhat":
+    "Nothing installs now. On Edge, plugins keep updating by themselves; Heinzelmännchen itself and its desktop app update only when you update them in the Updates pane.",
+  "channel.stays": "You have release candidate {version}. It stays until Stable is as new; nothing is downgraded.",
   "channel.confirm": "Switch to Edge",
   "channel.cancel": "Cancel",
   "channel.saved": "Saved. The next update check uses {channel}.",
   "channel.failed": "Couldn't save the update channel: {reason} Nothing changed.",
   "channel.fromEnv": "Set by {env} on this computer; change it there.",
   "channel.pane": "Channel: {channel}",
-  "channel.change": "Change update channel",
+  "channel.change": "Change",
+  "channel.changeName": "Change update channel",
 } as const;

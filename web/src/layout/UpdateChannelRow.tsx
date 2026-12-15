@@ -16,6 +16,7 @@ import {
   isChannel,
   offeredChannels,
   saveFailed,
+  staysLine,
   useChannelReport,
 } from "@/features/runtime/updates/channel";
 import { t } from "@/i18n";
@@ -54,6 +55,7 @@ export function UpdateChannelRow({ setting }: { setting: SchemaSettingInfo }) {
     icon: ICONS[value],
   }));
   const edgeLine = edgeToday(report.data);
+  const stays = staysLine(current, report.data);
   return (
     <li className="border-b border-border/70 py-4 last:border-b-0" data-setting={CHANNEL_KEY}>
       <div className="flex flex-wrap items-start gap-x-6 gap-y-2 max-sm:flex-col">
@@ -64,6 +66,7 @@ export function UpdateChannelRow({ setting }: { setting: SchemaSettingInfo }) {
           <p className="mt-0.5 text-sm text-muted-foreground">{t("channel.stableWhat")}</p>
           <p className="mt-0.5 text-sm text-muted-foreground">{t("channel.edgeWhat")}</p>
           {edgeLine && <p className="mt-1 text-sm">{edgeLine}</p>}
+          {stays && <p className="mt-1 text-sm">{stays}</p>}
           {fromEnv && <p className="mt-1 text-xs text-warn">{t("channel.fromEnv", { env: setting.env ?? "" })}</p>}
           {saved && !save.isPending && (
             <p role="status" className="mt-1 text-sm">
@@ -100,8 +103,7 @@ export function UpdateChannelRow({ setting }: { setting: SchemaSettingInfo }) {
           }}
         >
           <p className="text-ui">{t("channel.confirmTitle")}</p>
-          <p>{t("channel.edgeWhat")}</p>
-          {edgeLine && <p>{edgeLine}</p>}
+          {/* What Edge is and takes today stands just above; the question says what changes for updating. */}
           <p>{t("channel.confirmWhat")}</p>
           <PaneActions align="end" words="all">
             <PaneAction key="cancel" icon={X} autoFocus onClick={() => setAsking(false)}>

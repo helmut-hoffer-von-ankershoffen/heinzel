@@ -1,6 +1,6 @@
 // The real Settings dialog on fixed facts, opened at `?section=` (default: Updates), for the update channel (bead
 // 51mra). `channel=stable|edge|main` is the saved channel, `env=1` sets it in the environment, `edge=rc|none|unknown`
-// is what the edge channel takes today, `fail=1` makes every save fail. Every save is kept in `window.hzWrites`.
+// is what the edge channel takes today, `installed=rc` runs a release candidate, `fail=1` makes every save fail. Every save is kept in `window.hzWrites`.
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router";
 import { Providers, queryClient } from "../src/app/providers";
@@ -61,10 +61,14 @@ const config = () => ({
   ],
 });
 const EDGE = {
-  rc: { edge: "0.9.98rc1", edge_candidate: true },
-  none: { edge: "0.9.97", edge_candidate: false },
+  rc: { edge: "0.9.95rc1", edge_candidate: true },
+  none: { edge: "0.9.94", edge_candidate: false },
   unknown: { edge: null, edge_candidate: false },
 }[edge];
+const INSTALLED =
+  params.get("installed") === "rc"
+    ? { installed: "0.9.95rc1", installed_candidate: true }
+    : { installed: "0.9.92", installed_candidate: false };
 const themes = (window as unknown as { hzFixtureThemes?: object }).hzFixtureThemes;
 
 window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
@@ -84,8 +88,9 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
     return Response.json({
       channel,
       changed: false,
-      statement: `You are on ${channel}. The next update moves hz 0.9.92 to ${channel} 0.9.97.`,
+      statement: `You are on ${channel}.`,
       ...EDGE,
+      ...INSTALLED,
     });
   if (path === "/api/system/expert") return Response.json({ expert: false, operations: {}, next: [] });
   if (path === "/api/system/ui/views" || path === "/api/system/ui/navigation") return Response.json([]);

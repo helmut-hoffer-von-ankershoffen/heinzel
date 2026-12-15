@@ -4,7 +4,7 @@ import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SchemaSettingInfo } from "@/api/client";
 import { Providers, queryClient } from "@/app/providers";
-import { edgeToday, offeredChannels, saveFailed } from "@/features/runtime/updates/channel";
+import { edgeToday, offeredChannels, saveFailed, staysLine } from "@/features/runtime/updates/channel";
 import { PaneChannel } from "@/features/runtime/updates/PaneChannel";
 import { expectAccessible, mockApi } from "@/test/render";
 import { Row } from "./SettingControls";
@@ -12,7 +12,7 @@ import { PAGES, settingPage } from "./settingsSections";
 
 afterEach(() => vi.unstubAllGlobals());
 
-const channelSetting = (value: string, source = "default"): SchemaSettingInfo =>
+const channelSetting = (value: string | null, source = "default"): SchemaSettingInfo =>
   ({
     section: "hz",
     key: "update_channel",
@@ -29,18 +29,24 @@ const channelSetting = (value: string, source = "default"): SchemaSettingInfo =>
     },
   }) as unknown as SchemaSettingInfo;
 
-const report = (channel: string, edge: string | null, candidate: boolean) => ({
+const report = (channel: string, edge: string | null, candidate: boolean, installed = "0.9.92") => ({
   channel,
   changed: false,
   statement: "",
   edge,
   edge_candidate: candidate,
+  installed,
+  installed_candidate: installed.includes("rc"),
 });
 
-function show(setting: SchemaSettingInfo, set: (request: Request) => unknown = () => "/config.toml") {
+function show(
+  setting: SchemaSettingInfo,
+  set: (request: Request) => unknown = () => "/config.toml",
+  channel = report("stable", "0.9.94", false),
+) {
   sessionStorage.setItem("hz.token", "test-token");
   const api = mockApi({
-    "/api/system/channel": report("stable", "0.9.97", false),
+    "/api/system/channel": channel,
     "/api/system/config/set": set,
     "/api/system/config/show": { files: [], settings: [setting] },
   });
@@ -70,9 +76,9 @@ describe("channel words", () => {
 
   it("says what Edge takes today, also before any release candidate exists", () => {
     expect(edgeToday(undefined)).toBeNull();
-    expect(edgeToday({ edge: "0.9.98rc1", edge_candidate: true })).toBe("Edge today: release candidate 0.9.98rc1.");
-    expect(edgeToday({ edge: "0.9.97", edge_candidate: false })).toBe(
-      "Edge today: no release candidate published yet, so the same as Stable (0.9.97).",
+    expect(edgeToday({ edge: "0.9.95rc1", edge_candidate: true })).toBe("Edge today: release candidate 0.9.95rc1.");
+    expect(edgeToday({ edge: "0.9.94", edge_candidate: false })).toBe(
+      "Edge today: the newest release, 0.9.94; no newer release candidate.",
     );
     expect(edgeToday({ edge: null, edge_candidate: false })).toBe("Edge today: couldn't check right now.");
   });
@@ -80,6 +86,13 @@ describe("channel words", () => {
   it("says a failed save in one plain sentence that nothing changed", () => {
     expect(saveFailed(new Error("disk full"))).toBe("Couldn't save the update channel: disk full. Nothing changed.");
     expect(saveFailed(new Error("Disk full."))).toBe("Couldn't save the update channel: Disk full. Nothing changed.");
+  });
+
+  it("says on Stable that an installed release candidate stays and nothing is downgraded", () => {
+    const stays = "You have release candidate 0.9.95rc1. It stays until Stable is as new; nothing is downgraded.";
+    expect(staysLine("stable", { installed: "0.9.95rc1", installed_candidate: true })).toBe(stays);
+    expect(staysLine("edge", { installed: "0.9.95rc1", installed_candidate: true })).toBeNull();
+    expect(staysLine("stable", { installed: "0.9.94", installed_candidate: false })).toBeNull();
   });
 
   it("lives on the Updates page of Settings", () => {
@@ -100,10 +113,26 @@ describe("UpdateChannelRow", () => {
       ),
     ).toBeVisible();
     expect(
-      await screen.findByText("Edge today: no release candidate published yet, so the same as Stable (0.9.97)."),
+      await screen.findByText("Edge today: the newest release, 0.9.94; no newer release candidate."),
     ).toBeVisible();
+    expect(screen.getByText(/Going back to Stable never downgrades/)).toBeVisible();
     expect(saves()).toEqual([]);
     await expectAccessible(container);
+  });
+
+  it.each([["bogus"], [null]])("shows Stable for a saved value it does not know (%s)", (value) => {
+    show(channelSetting(value));
+    expect(screen.getByRole("radio", { name: "Stable" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("radio", { name: "Edge" })).toHaveAttribute("aria-checked", "false");
+  });
+
+  it("on Stable with a release candidate installed, says it stays", async () => {
+    show(channelSetting("stable"), undefined, report("stable", "0.9.95rc1", true, "0.9.95rc1"));
+    expect(
+      await screen.findByText(
+        "You have release candidate 0.9.95rc1. It stays until Stable is as new; nothing is downgraded.",
+      ),
+    ).toBeVisible();
   });
 
   it("asks before Edge: Cancel saves nothing, the confirmation saves edge and says when it counts", async () => {
@@ -111,7 +140,14 @@ describe("UpdateChannelRow", () => {
     const { saves } = show(channelSetting("stable"));
     await user.click(screen.getByRole("radio", { name: "Edge" }));
     const ask = screen.getByRole("alertdialog", { name: "Switch to Edge?" });
-    expect(within(ask).getByText("Nothing installs now. The next update check uses Edge.")).toBeVisible();
+    expect(
+      within(ask).getByText(
+        "Nothing installs now. On Edge, plugins keep updating by themselves; Heinzelmännchen itself and its desktop app update only when you update them in the Updates pane.",
+      ),
+    ).toBeVisible();
+    // The lines just above the question are not said again inside it.
+    expect(within(ask).queryByText(/Edge also takes/)).not.toBeInTheDocument();
+    expect(within(ask).queryByText(/^Edge today/)).not.toBeInTheDocument();
     await user.click(within(ask).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(saves()).toEqual([]);
@@ -155,7 +191,7 @@ describe("UpdateChannelRow", () => {
 describe("PaneChannel", () => {
   it("names the channel in plain words, what Edge takes, and links to the choice in Settings", async () => {
     sessionStorage.setItem("hz.token", "test-token");
-    mockApi({ "/api/system/channel": report("edge", "0.9.98rc1", true) });
+    mockApi({ "/api/system/channel": report("edge", "0.9.95rc1", true) });
     render(
       <Providers client={queryClient()}>
         <MemoryRouter initialEntries={["/chat"]}>
@@ -164,11 +200,28 @@ describe("PaneChannel", () => {
       </Providers>,
     );
     expect(screen.getByText("Channel: Edge")).toBeVisible();
-    expect(await screen.findByText("Edge today: release candidate 0.9.98rc1.")).toBeVisible();
-    expect(screen.getByRole("link", { name: "Change update channel" })).toHaveAttribute(
-      "href",
-      "/chat?settings=updates",
+    expect(await screen.findByText("Edge today: release candidate 0.9.95rc1.")).toBeVisible();
+    const change = screen.getByRole("link", { name: "Change update channel" });
+    expect(change).toHaveTextContent("Change");
+    expect(change).toHaveAttribute("href", "/chat?settings=updates");
+  });
+
+  it("on Stable with a release candidate installed, says it stays", async () => {
+    sessionStorage.setItem("hz.token", "test-token");
+    mockApi({ "/api/system/channel": report("stable", "0.9.95rc1", true, "0.9.95rc1") });
+    render(
+      <Providers client={queryClient()}>
+        <MemoryRouter>
+          <PaneChannel channel="stable" />
+        </MemoryRouter>
+      </Providers>,
     );
+    expect(screen.getByText("Channel: Stable")).toBeVisible();
+    expect(
+      await screen.findByText(
+        "You have release candidate 0.9.95rc1. It stays until Stable is as new; nothing is downgraded.",
+      ),
+    ).toBeVisible();
   });
 
   it("asks nothing while the channel is unknown", () => {

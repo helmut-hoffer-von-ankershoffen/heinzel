@@ -47,6 +47,15 @@ export function edgeToday(report: Pick<SchemaChannelReport, "edge" | "edge_candi
     : t("channel.edgeNone", { version: report.edge });
 }
 
+/** On Stable with a release candidate installed: it stays, nothing is downgraded; null otherwise. */
+export function staysLine(
+  channel: unknown,
+  report: Pick<SchemaChannelReport, "installed" | "installed_candidate"> | undefined,
+): string | null {
+  if (channel !== "stable" || !report?.installed_candidate || !report.installed) return null;
+  return t("channel.stays", { version: report.installed });
+}
+
 /** A save's failure as one plain sentence that says nothing changed. */
 export function saveFailed(error: unknown): string {
   const reason = (error instanceof Error ? error.message : String(error)).trim() || "no reason was given.";

@@ -27,7 +27,10 @@ const themes = themeFile
 
 const EDGE_SAYS =
   "Edge also takes release candidates and edge plugins before the full tests; you can switch back any time.";
-const NONE = "Edge today: no release candidate published yet, so the same as Stable (0.9.97).";
+const NONE = "Edge today: the newest release, 0.9.94; no newer release candidate.";
+const STAYS = "You have release candidate 0.9.95rc1. It stays until Stable is as new; nothing is downgraded.";
+const EDGE_ASK =
+  "Nothing installs now. On Edge, plugins keep updating by themselves; Heinzelmännchen itself and its desktop app update only when you update them in the Updates pane.";
 const VIEWPORTS = [
   ["phone", { width: 375, height: 812 }, true],
   ["desktop", { width: 1280, height: 800 }, false],
@@ -115,7 +118,12 @@ try {
           await radio(page, "Edge").click();
           const ask = page.getByRole("alertdialog", { name: "Switch to Edge?" });
           await ask.waitFor();
-          await ask.getByText("Nothing installs now. The next update check uses Edge.").waitFor();
+          await ask.getByText(EDGE_ASK).waitFor();
+          assert.equal(
+            await ask.getByText(EDGE_SAYS).count(),
+            0,
+            `${tag} the question does not repeat the lines above`,
+          );
           await ask.scrollIntoViewIfNeeded();
           await shot(page, `settings-confirm-${tag}`);
           await ask.getByRole("button", { name: "Cancel" }).click();
@@ -141,7 +149,7 @@ try {
       if (!shotsOnly) {
         // A failed save says so in plain words and leaves the channel as it was.
         const { page } = await open(`${base}/update-channel.html?fail=1&edge=rc`, viewport, mobile, mode);
-        await page.getByText("Edge today: release candidate 0.9.98rc1.").waitFor();
+        await page.getByText("Edge today: release candidate 0.9.95rc1.").waitFor();
         await radio(page, "Edge").click();
         await page.getByRole("alertdialog").getByRole("button", { name: "Switch to Edge" }).click();
         const alert = page.getByRole("alert").filter({ hasText: "Couldn't save the update channel:" });
@@ -160,6 +168,13 @@ try {
         await fixed.page.getByText("Set by HZ_UPDATE_CHANNEL on this computer; change it there.").waitFor();
         assert.equal(await radio(fixed.page, "Edge").isDisabled(), true, `${tag} env-set channel is not clickable`);
         await fixed.page.close();
+        // Back on Stable with a release candidate installed: it stays, nothing is downgraded.
+        const back = await open(`${base}/update-channel.html?installed=rc`, viewport, mobile, mode);
+        const line = back.page.getByText(STAYS);
+        await line.waitFor();
+        await line.scrollIntoViewIfNeeded();
+        await shot(back.page, `settings-stays-${tag}`);
+        await back.page.close();
       }
       // The Updates pane: collapsed (details closed) and expanded (details open), on Stable and on Edge.
       for (const [name, query, channel] of [
@@ -175,7 +190,7 @@ try {
           const change = pane.getByRole("link", { name: "Change update channel" });
           assert.match((await change.getAttribute("href")) ?? "", /settings=updates/, `${tag} ${name} links Settings`);
           await pane
-            .getByText(channel === "Edge" ? "Edge today: release candidate 0.9.98rc1." : NONE)
+            .getByText(channel === "Edge" ? "Edge today: release candidate 0.9.95rc1." : NONE)
             .first()
             .waitFor();
           const box = await pane.boundingBox();
