@@ -43,7 +43,7 @@ export function UpdatePlanDetails({
           <ul aria-label={t("updates.plan.changes")} className="space-y-1">
             {target.core && (
               <li>
-                {t("updates.plan.core.update", { current: plan.current, latest: target.core })}
+                <span>{t("updates.plan.core.update", { current: plan.current, latest: target.core })}</span>
                 {target.unchecked && (
                   <span className="block text-xs text-muted-foreground">{t("updates.plan.core.unchecked")}</span>
                 )}

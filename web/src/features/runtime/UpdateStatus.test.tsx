@@ -713,6 +713,7 @@ it("says before the click that the target is not safety-checked, and installs on
   await expectPane(pane);
   await user.click(button);
   const dialog = await screen.findByRole("dialog");
+  expect(dialog).toHaveAccessibleName("Install 0.2.0 before its safety checks?");
   expect(dialog).toHaveTextContent("Heinzelmännchen 0.2.0 is not safety-checked yet.");
   expect(dialog).toHaveTextContent("It installs by itself once it has passed its checks.");
   expect(dialog).toHaveTextContent("Installs Heinzelmännchen 0.2.0, then restarts.");

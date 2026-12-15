@@ -94,6 +94,7 @@ export const runtime = {
   "updates.target.timeout": "No answer after 30 seconds.",
   "updates.target.unchecked": "{version} is not safety-checked yet",
   "updates.target.uncheckedAuto": "You confirm before it installs.",
+  "updates.unchecked.title": "Install {version} before its safety checks?",
   "updates.unchecked.what": "Heinzelmännchen {version} is not safety-checked yet.",
   "updates.unchecked.auto": "It installs by itself once it has passed its checks.",
   "updates.unchecked.action": "Install {version} anyway",

@@ -267,7 +267,9 @@ export function UpdateStatus() {
     const refreshStatus = () => void queryClient.invalidateQueries({ queryKey: ["web", "update-status"] });
     // A release that has not passed its safety checks installs only after a confirmation that names it.
     const unchecked = aim.unchecked;
-    const requested = requestDrivenOperation(updateCall(), {
+    const call = updateCall();
+    const asked = unchecked ? { ...call, summary: t("updates.unchecked.title", { version: unchecked }) } : call;
+    const requested = requestDrivenOperation(asked, {
       consent: unchecked
         ? [t("updates.unchecked.what", { version: unchecked }), t("updates.unchecked.auto"), `${aim.line}.`]
         : [],
