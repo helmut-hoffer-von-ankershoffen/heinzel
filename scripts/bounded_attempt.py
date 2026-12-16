@@ -1,3 +1,7 @@
+# /// script
+# requires-python = ">=3.15"
+# dependencies = []
+# ///
 """Run the first browser-dependency install with a deadline that also stops what it started through sudo.
 
 Usage: python3 -I scripts/bounded_attempt.py SECONDS   (from the repository root)
