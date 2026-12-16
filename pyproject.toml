@@ -50,7 +50,7 @@ test = ["bump-my-version>=1.6.7,<2", "coverage>=7.12", "git-cliff>=2.14.0,<3", "
 fuzz = ["atheris>=3.1; sys_platform == 'linux' and platform_machine == 'x86_64' and python_version < '3.15'"]
 dev = [
     { include-group = "test" },
-    "bump-my-version>=1.6.7,<2", # release.sh bumps with it; also in `test`: a unit test runs the real bump
+    "bump-my-version>=1.6.7,<2",
     "commitizen>=4.10.0,<5",
     "copier>=9.19",
     "git-cliff>=2.14.0,<3", # release.sh writes the changelog with it
