@@ -138,6 +138,10 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         ),
     },
     "focused-job.yml": {
+        "start=$(date": "08jv0 probe on a throwaway validation branch: timings",
+        "uvdir=$(dirname": "08jv0 probe on a throwaway validation branch: lane in the image",
+        "id; git log": "08jv0 probe on a throwaway validation branch: git in a container",
+        "apt-get update -qq": "08jv0 probe on a throwaway validation branch: make for the MCR image",
         '[[ "$FOCUSED_REF" == "$GITHUB_REF_NAME" ]]': "refuses a ref input other than the dispatched branch",
         "uv run --no-build --quiet --script scripts/focused_job.py": "validates and runs one dispatched test selection",
     },
