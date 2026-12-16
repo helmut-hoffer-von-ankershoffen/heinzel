@@ -164,5 +164,5 @@ jobs:
           uvdir=$(dirname "$(command -v uv)")
           docker run --rm -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" -w "$GITHUB_WORKSPACE" -v "$uvdir:/opt/uv:ro" \
             -e PATH=/opt/uv:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-            -e HZ_BROWSER_IMAGE=1 -e GITHUB_TOKEN -e GH_TOKEN="$GITHUB_TOKEN" -e UV_FROZEN=1 -e CI=true -e GITHUB_ACTIONS=true -e VERBOSE=1 \
+            -e CI_BROWSER_IMAGE=1 -e GITHUB_TOKEN -e GH_TOKEN="$GITHUB_TOKEN" -e UV_FROZEN=1 -e CI=true -e GITHUB_ACTIONS=true -e VERBOSE=1 \
             hz-browser bash -c 'id; git -C . log -1 --oneline; start=$(date +%s); make web-pnpm && make test-browser-deps && echo "BROWSER_STEP seconds=$(( $(date +%s) - start ))" && make test-e2e SUITE=web-1'
