@@ -441,3 +441,8 @@ def test_plugins_and_testflight_never_hear_of_an_rc_and_an_rc_is_proved_as_a_can
     given = tail["acceptance"]["with"]
     for key in ("candidate_wheel_url", "candidate_wheel_sha256", "candidate_profile_url"):
         assert given[key].startswith("${{ needs.publish.outputs.rc == 'true' && "), key
+    assert (
+        given["candidate_profile_url"]
+        == "${{ needs.publish.outputs.rc == 'true' && needs.publish.outputs.profile_url || '' }}"
+    )
+    assert tail["publish"]["outputs"]["profile_url"] == "${{ steps.snapshot.outputs.profile_url }}"

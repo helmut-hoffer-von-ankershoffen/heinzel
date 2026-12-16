@@ -2202,3 +2202,13 @@ def test_the_rc_verdict_writes_no_marker_when_latest_is_an_rc(tmp_path, monkeypa
     )
     with pytest.raises(chain.ChainError, match="Core Latest"):
         chain.cmd_verdict(args)
+
+
+def test_the_snapshot_step_names_the_app_profile_an_rc_candidate_run_binds(monkeypatch, tmp_path):
+    monkeypatch.setattr(chain, "snapshot", lambda *_: {"version": RC, "wheel_sha256": WHEEL, "profile_sha256": PROFILE})
+    output = tmp_path / "step-output"
+    monkeypatch.setenv(chain.RUN_OUTPUT, str(output))
+    assert chain.main(["snapshot", "--version", RC, "--wait=-1"]) == 0
+    lines = output.read_text().splitlines()
+    assert f"profile_url=https://github.com/{chain.PLUGINS}/releases/download/app-v{RC}/standard.json" in lines
+    assert f"wheel_sha256={WHEEL}" in lines

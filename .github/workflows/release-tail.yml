@@ -40,6 +40,7 @@ jobs:
     outputs:
       wheel: ${{ steps.snapshot.outputs.wheel_sha256 }}
       profile: ${{ steps.snapshot.outputs.profile_sha256 }}
+      profile_url: ${{ steps.snapshot.outputs.profile_url }}
       commit: ${{ steps.commit.outputs.commit }}
       rc: ${{ steps.commit.outputs.rc }}
       wheel_url: ${{ steps.core-published.outputs.wheel_url }}
@@ -175,7 +176,7 @@ jobs:
       # path (which selects only finals) is no proof of it. A final keeps the public run (these stay empty).
       candidate_wheel_url: ${{ needs.publish.outputs.rc == 'true' && needs.publish.outputs.wheel_url || '' }}
       candidate_wheel_sha256: ${{ needs.publish.outputs.rc == 'true' && needs.publish.outputs.wheel || '' }}
-      candidate_profile_url: ${{ needs.publish.outputs.rc == 'true' && format('https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins/releases/download/app-v{0}/standard.json', inputs.version) || '' }}
+      candidate_profile_url: ${{ needs.publish.outputs.rc == 'true' && needs.publish.outputs.profile_url || '' }}
 
   record-acceptance:
     name: Record release/acceptance

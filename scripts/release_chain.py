@@ -2417,8 +2417,11 @@ def cmd_core_published(args: argparse.Namespace) -> int:
 
 
 def cmd_snapshot(args: argparse.Namespace) -> int:
-    """Wait for and bind the published bytes."""
-    output(poll("release bytes", lambda: snapshot(get, get_app, args.version, fetch), args.wait))
+    """Wait for and bind the published bytes; the profile's URL is the one an rc's candidate acceptance binds."""
+    bound = poll("release bytes", lambda: snapshot(get, get_app, args.version, fetch), args.wait)
+    output(
+        {**bound, "profile_url": f"https://github.com/{PLUGINS}/releases/download/app-v{args.version}/standard.json"}
+    )
     return 0
 
 
