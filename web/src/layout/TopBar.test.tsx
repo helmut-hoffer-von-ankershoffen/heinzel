@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
+import { HEARTBEAT } from "@/lib/refreshFeedback";
 import { TopBar } from "./TopBar";
 
 function bar(chatOpen: boolean) {
@@ -102,7 +103,57 @@ function Probe({ fetcher }: { fetcher: () => Promise<string> }) {
   return <output>{data}</output>;
 }
 
+/** The update plan's poll: every two seconds, on every screen; this one never answers. */
+function Heartbeat({ fetcher }: { fetcher: () => Promise<string> }) {
+  useQuery({ queryKey: ["web", "auto-update"], queryFn: fetcher, refetchInterval: 2_000, meta: HEARTBEAT });
+  return null;
+}
+
 describe("TopBar reload", () => {
+  it("rests while a heartbeat poll runs, and stops after a refresh that fails or times out", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const heartbeat = vi.fn(() => new Promise<string>(() => undefined));
+    let settle: ((error: Error) => void) | undefined;
+    const fetcher = vi.fn(() =>
+      fetcher.mock.calls.length === 1
+        ? Promise.resolve("first")
+        : new Promise<string>((_, reject) => {
+            settle = reject;
+          }),
+    );
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <Heartbeat fetcher={heartbeat} />
+          <Probe fetcher={fetcher} />
+          <TopBar
+            chatOpen={false}
+            onToggleChat={() => {}}
+            terminalOpen={false}
+            onToggleTerminal={() => {}}
+            calendarOpen={false}
+            onOpenCalendar={() => {}}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await screen.findByText("first");
+    expect(heartbeat).toHaveBeenCalled();
+    const reload = screen.getByRole("button", { name: "Refresh" });
+    // The heartbeat is still in flight, and the icon rests.
+    await waitFor(() => expect(reload).toHaveAttribute("aria-busy", "false"));
+    expect(client.getQueryState(["web", "auto-update"])?.fetchStatus).toBe("fetching");
+    expect(reload.querySelector("svg")).not.toHaveClass("motion-safe:animate-spin");
+    for (const failure of [new Error("down"), new DOMException("late", "TimeoutError") as Error]) {
+      fireEvent.click(reload);
+      await waitFor(() => expect(reload).toHaveAttribute("aria-busy", "true"));
+      expect(reload.querySelector("svg")).toHaveClass("motion-safe:animate-spin");
+      act(() => settle?.(failure));
+      await waitFor(() => expect(reload).toHaveAttribute("aria-busy", "false"));
+      expect(reload.querySelector("svg")).not.toHaveClass("motion-safe:animate-spin");
+      expect(reload.querySelector("svg")).toHaveClass("text-bad");
+    }
+  });
   it("marks a failed refetch and clears the error as the next read starts", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     let fail = false;

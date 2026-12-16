@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { HEARTBEAT } from "@/lib/refreshFeedback";
 import {
   api,
   type SchemaDaemonStatus,
@@ -21,6 +22,7 @@ export const useDaemonStatus = (enabled = true) =>
     queryFn: ({ signal }) =>
       unwrap(api.GET("/system/daemon/status", { signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]) })),
     refetchInterval: 3000,
+    meta: HEARTBEAT,
     enabled,
   });
 
