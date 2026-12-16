@@ -1828,9 +1828,6 @@ def snapshot_files(root):
 
 
 def foreground_ui_command(version):
-    """The reviewed entry of `version`; a release candidate X.Y.ZrcN without its own inherits the one of X.Y.Z."""
-    if version not in FOREGROUND_UI and isinstance(version, str) and (rc := RC_VERSION.fullmatch(version)):
-        version = rc["final"]
     check(version in FOREGROUND_UI, "The installed Core has no recognized foreground UI command")
     return FOREGROUND_UI[version]
 
@@ -2961,7 +2958,10 @@ def ci_record():
 
 
 def release_key(version):
-    return tuple(int(part) for part in version.split("."))
+    """Sort key of a release version; a release candidate X.Y.ZrcN sorts below its X.Y.Z (PEP 440)."""
+    if rc := RC_VERSION.fullmatch(version):
+        return (*(int(part) for part in rc["final"].split(".")), 0, int(version.rpartition("rc")[2]))
+    return (*(int(part) for part in version.split(".")), 1, 0)
 
 
 def bind_old_app(version, dest):

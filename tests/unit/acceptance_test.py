@@ -231,11 +231,8 @@ def test_installed_metadata_selects_the_canonical_foreground_command(version, co
         *[
             (f"0.9.{patch}{suffix}", f"0.9.{patch}{suffix}")
             for patch in (66, 67, 68, 69)
-            # A well-formed rc of a known final inherits its entry (run_acceptance.RC_VERSION); malformed ones never.
-            for suffix in ("+local", ".dev1", "rc0", "rc01", "a1", "-rc1")
+            for suffix in ("+local", ".dev1", "rc1")
         ],
-        (f"{UNKNOWN_FOREGROUND_VERSION}rc1", f"{UNKNOWN_FOREGROUND_VERSION}rc1"),
-        ("0.9.66rc1", "0.9.67rc1"),
         # ADR 0180: an app older than 0.9.66 is no starting point, so the harness knows no command for it.
         *[(old, old) for old in ("0.9.7", "0.9.8", "0.9.15", "0.9.16", "0.9.43", "0.9.58", "0.9.65")],
         ("0.9.068", "0.9.068"),
@@ -370,12 +367,18 @@ def test_a_release_candidate_is_never_a_final_or_public_path_version():
         harness.preflight(SimpleNamespace(expect_version="1.2.4rc1", expect_app_version="1.2.4rc1"), None)
 
 
-def test_a_release_candidate_inherits_the_foreground_entry_of_its_final_only():
+def test_a_release_candidate_sorts_below_its_final_and_above_the_previous_one():
+    """release_key orders the versions an rc acceptance compares (update fixture, scenario) as PEP 440 does."""
+    key = harness.release_key
+    assert key("0.9.98") < key("0.9.99rc1") < key("0.9.99rc2") < key("0.9.99rc10") < key("0.9.99") < key("0.9.100rc1")
+    assert key("0.9.2") < key("0.9.66")
+
+
+def test_a_release_candidate_needs_its_own_foreground_row():
+    """No inheritance: release preparation adds each rc's own row (scripts/prepare_release_ui.py)."""
     final = max(harness.FOREGROUND_UI, key=harness.release_key)
-    assert harness.foreground_ui_command(f"{final}rc1") == harness.FOREGROUND_UI[final]
-    for bad in (f"{UNKNOWN_FOREGROUND_VERSION}rc1", f"{final}rc0", f"{final}.dev1", f"{final}a1"):
-        with pytest.raises(harness.StepFailed):
-            harness.foreground_ui_command(bad)
+    with pytest.raises(harness.StepFailed):
+        harness.foreground_ui_command(f"{final}rc1")
 
 
 def test_a_release_candidate_run_binds_the_rc_tag_assets_and_accepts_only_that_core(monkeypatch, tmp_path):
