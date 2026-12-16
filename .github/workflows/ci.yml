@@ -767,14 +767,50 @@ jobs:
       - run: make docs-site # strict build of the exact checked-out homepage
       - run: make test-site # the tests that read documents and the site
 
+  # Which job container the Linux browser lanes start from (bead 08jv0): the image pinned by digest in
+  # .github/browser-image/pin when it fits the Playwright pin, is public and its provenance verifies; otherwise none,
+  # and the lanes install browsers and host libraries on the runner. A reachable image whose provenance does not
+  # verify fails this job and so CI OK. It runs exactly when the e2e lanes do.
+  browser-image:
+    name: Browser image
+    needs: changes
+    if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.lane != 'macos' # as e2e
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      attestations: read # gh attestation verify
+    outputs:
+      image: ${{ steps.pin.outputs.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/browser-image
+            scripts/browser_image.py
+            web/package.json
+            Makefile
+          sparse-checkout-cone-mode: false
+      - name: Choose the job container of the browser lanes
+        id: pin
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: make browser-image-pin
+
   e2e:
     name: End-to-end ${{ matrix.suite }} (${{ matrix.os }})
-    needs: changes
+    needs: [changes, browser-image]
     if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.lane != 'macos' # Core candidate-only
     runs-on: ${{ matrix.os == 'macos-latest' && vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","heinzel-mac-ci"]') || matrix.os }} # heinzel-mac: trusted events only, fork PRs stay hosted
+    # The browser lanes run in the pinned job container with browsers and host libraries baked in (bead 08jv0); an
+    # empty value (no usable image, or the cli lane) runs the job on the runner itself, as before.
+    container: ${{ matrix.os == 'ubuntu-24.04' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web')) && needs.browser-image.outputs.image || '' }} # zizmor: ignore[unpinned-images] browser_image.py emits only ghcr.io/...@sha256 or ''
     # macOS: setup and browsers, the README check and the 750 s session budget (tests/fixtures/ci/macos_sessions.toml).
     timeout-minutes: ${{ contains(matrix.os, 'macos') && 18 || 15 }}
     env:
+      # Non-empty: this lane runs in the browser image; test-browser-deps then only checks the baked browsers.
+      CI_BROWSER_IMAGE: ${{ matrix.os == 'ubuntu-24.04' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web')) && needs.browser-image.outputs.image || '' }}
       # focused PR: begin
       # A focused run keeps every lane's job and name; a lane the change cannot affect runs no step.
       SELECTED: ${{ needs.changes.outputs.affected != 'true' || contains(fromJSON(needs.changes.outputs.affected_lanes || '[]'), matrix.suite) }}
@@ -808,7 +844,7 @@ jobs:
           cache-dependency-glob: uv.lock
           save-cache: ${{ github.ref == 'refs/heads/main' }} # pull requests reuse main's cache
       - name: Reuse the browsers this lockfile's Playwright installs
-        if: env.SELECTED == 'true' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web'))
+        if: env.SELECTED == 'true' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web')) && env.CI_BROWSER_IMAGE == ''
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -817,17 +853,17 @@ jobs:
           key: playwright-${{ runner.os }}-${{ hashFiles('web/pnpm-lock.yaml') }}
           lookup-only: ${{ runner.environment == 'self-hosted' }} # our VM image has them: ask, never download
       - name: Use Ubuntu's primary archive for browser dependencies
-        if: env.SELECTED == 'true' && (matrix.os == 'ubuntu-24.04' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web')))
+        if: env.SELECTED == 'true' && (matrix.os == 'ubuntu-24.04' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web'))) && env.CI_BROWSER_IMAGE == ''
         run: sudo sed -i 's|http://azure\.archive\.ubuntu\.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' /etc/apt/apt-mirrors.txt /etc/apt/sources.list.d/ubuntu.sources
       - name: Select the verified alternate mirror for Ubuntu browser dependencies
-        if: env.SELECTED == 'true' && (github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && matrix.os == 'ubuntu-24.04' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web')))
+        if: env.SELECTED == 'true' && (github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && matrix.os == 'ubuntu-24.04' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web'))) && env.CI_BROWSER_IMAGE == ''
         run: make -f scripts/ubuntu_browser_mirror.mk
       # A slow Ubuntu mirror trickled the 221 MB of WebKit and Chromium host packages past the 15-minute job limit
       # (l0lck). Runs on main alone write the package cache (pull requests read it, never write what main reads); a
       # restored package is checked against the signed index's hash before use (apt-archive-recheck).
       - name: Keep the Ubuntu packages of the browser dependencies for the cache
         id: apt-archives
-        if: env.SELECTED == 'true' && (matrix.os == 'ubuntu-24.04' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web')))
+        if: env.SELECTED == 'true' && (matrix.os == 'ubuntu-24.04' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web'))) && env.CI_BROWSER_IMAGE == ''
         run: make -f scripts/ubuntu_browser_mirror.mk apt-archive-cache
       - name: Reuse the Ubuntu packages of the browser dependencies
         id: apt-restore
@@ -849,8 +885,9 @@ jobs:
         id: browser-deps
         if: env.SELECTED == 'true' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web'))
         # Usually 1-2 min. A complete cache: 6 min; a cold or partial one: 11, which leaves the save its time before
-        # the job limit. Either way a stuck mirror fails this named step, not the whole lane at the job limit.
-        timeout-minutes: ${{ steps.apt-restore.outputs.cache-matched-key != '' && !contains(steps.apt-restore.outputs.cache-matched-key, '-partial-') && 6 || 11 }}
+        # the job limit. Either way a stuck mirror fails this named step, not the whole lane at the job limit. In the
+        # browser image nothing is downloaded: 3 min.
+        timeout-minutes: ${{ env.CI_BROWSER_IMAGE != '' && 3 || steps.apt-restore.outputs.cache-matched-key != '' && !contains(steps.apt-restore.outputs.cache-matched-key, '-partial-') && 6 || 11 }}
         run: make test-browser-deps
       - name: Save the Ubuntu packages of the browser dependencies
         # Main alone, also after a failed or timed-out install: the packages it finished fill the cache for the next run
@@ -1946,7 +1983,7 @@ jobs:
       contents: read
     name: CI OK
     if: always() && (github.event_name != 'push' || needs.admission.outputs.full != 'false')
-    needs: [admission, batch-full, dependency-review, commits, changes, lint, secrets, setup, audit, test, coverage-tests, coverage, perf, site-tests, e2e, template, macos-tests, macos-web, macos-supervised, macos-apps, macos-smoke, electron, build, core-wheel, upgrade, local-plugin-plan, local-plugin-check, consumer-plan, consumer-check, release-candidate-source, quarantine-registry, focused-tests, coverage-floor, sonar-ratings, macos-main]
+    needs: [admission, batch-full, dependency-review, commits, changes, browser-image, lint, secrets, setup, audit, test, coverage-tests, coverage, perf, site-tests, e2e, template, macos-tests, macos-web, macos-supervised, macos-apps, macos-smoke, electron, build, core-wheel, upgrade, local-plugin-plan, local-plugin-check, consumer-plan, consumer-check, release-candidate-source, quarantine-registry, focused-tests, coverage-floor, sonar-ratings, macos-main]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:

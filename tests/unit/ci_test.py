@@ -1807,9 +1807,13 @@ def test_the_matrices_are_linux_only_and_the_mac_jobs_run_every_suite():
 
 def test_matrices_and_mac_jobs_keep_every_workload_and_failure_required():
     jobs = _ci_jobs()
+    # The browser lanes' job container is chosen under the same condition as the lanes it serves (bead 08jv0).
+    assert jobs["browser-image"]["needs"] == "changes"
+    assert jobs["browser-image"]["if"].startswith(jobs["e2e"]["if"])
+    assert "browser-image" in jobs["ci-ok"]["needs"]
     for name in ("test", "e2e"):
         job = jobs[name]
-        assert job["needs"] == "changes"
+        assert job["needs"] == (["changes", "browser-image"] if name == "e2e" else "changes")
         assert job["if"] == (
             "needs.changes.outputs.full_ci == 'true' && "
             "(needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true') "

@@ -1,5 +1,6 @@
 """Every browser-test host installs both engines before running the mounted journeys."""
 
+import importlib.util
 import json
 import os
 import shlex
@@ -75,6 +76,7 @@ def test_ci_browser_dependencies_use_the_verified_primary_archive_before_install
     assert archive["if"] == (
         "env.SELECTED == 'true' && "
         "(matrix.os == 'ubuntu-24.04' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web')))"
+        " && env.CI_BROWSER_IMAGE == ''"  # the browser image has the packages (bead 08jv0)
     )
     assert archive["run"] == verified["run"]
     assert "continue-on-error" not in archive
@@ -103,6 +105,7 @@ def test_candidate_ubuntu_browser_lanes_use_the_docs_verified_mirror():
     assert alternate["if"] == (
         "env.SELECTED == 'true' && (github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && "
         "matrix.os == 'ubuntu-24.04' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web')))"
+        " && env.CI_BROWSER_IMAGE == ''"
     )
     assert "continue-on-error" not in alternate
     assert steps.index(primary) < steps.index(alternate) < steps.index(installer)
@@ -227,21 +230,31 @@ def test_ubuntu_browser_packages_come_from_main_s_cache_and_a_stuck_install_fail
     assert "continue-on-error" not in install
     # Warm: 6 minutes; cold or partial: 11, inside the unchanged job limit, so a stuck install fails by name.
     assert install["timeout-minutes"] == (
-        "${{ steps.apt-restore.outputs.cache-matched-key != '' && "
+        "${{ env.CI_BROWSER_IMAGE != '' && 3 || steps.apt-restore.outputs.cache-matched-key != '' && "
         "!contains(steps.apt-restore.outputs.cache-matched-key, '-partial-') && 6 || 11 }}"
     )
     assert job["timeout-minutes"] == "${{ contains(matrix.os, 'macos') && 18 || 15 }}"
 
 
-def _browser_setup(tmp_path, *, fail_first, mirrors):
-    """Run test-browser-deps as Linux with a recording installer and a pass-through sudo."""
+def _browser_setup(tmp_path, *, fail_first, mirrors, hang_first=False, first_attempt=240):
+    """Run test-browser-deps as Linux with a recording installer, a pass-through sudo and a no-op dpkg."""
     commands = tmp_path / "bin"
     commands.mkdir()
-    for name, body in (("uname", "printf '%s\\n' Linux"), ("sudo", 'exec "$@"')):
+    for name, body in (
+        ("uname", "printf '%s\\n' Linux"),
+        ("sudo", 'exec "$@"'),
+        ("dpkg", 'echo "dpkg $*" >> "$BROWSER_SETUP_CALLS"'),
+    ):
         (commands / name).write_text(f"#!/bin/sh\n{body}\n")
         (commands / name).chmod(0o700)
     calls = tmp_path / "calls"
     recorder = tmp_path / "record.py"
+    # The bounded first attempt runs scripts/bounded_attempt.py's fixed `uv run --quiet --script scripts/web_build.py
+    # exec ...`; this uv hands what follows the script to the same recorder.
+    (commands / "uv").write_text(
+        f'#!/bin/sh\nshift 4\nexec {shlex.quote(sys.executable)} {shlex.quote(str(recorder))} "$@"\n'
+    )
+    (commands / "uv").chmod(0o700)
     recorder.write_text(
         "import os, sys\n"
         "from pathlib import Path\n"
@@ -249,6 +262,8 @@ def _browser_setup(tmp_path, *, fail_first, mirrors):
         "before = calls.read_text() if calls.exists() else ''\n"
         "count = len(before.splitlines())\n"
         "calls.write_text(before + ' '.join(sys.argv[1:]) + '\\n')\n"
+        f"if count == 0 and {hang_first!r}:\n"
+        "    import time; time.sleep(60)\n"
         f"sys.exit(100 if count == 0 and {fail_first!r} else 0)\n"
     )
     return subprocess.run(
@@ -258,6 +273,7 @@ def _browser_setup(tmp_path, *, fail_first, mirrors):
             "test-browser-deps",
             "WEB=" + shlex.join([sys.executable, str(recorder)]),
             f"BROWSER_MIRRORS={mirrors}",
+            f"BROWSER_FIRST_ATTEMPT={first_attempt}",
         ],
         cwd=REPO,
         env={**os.environ, "PATH": str(commands) + os.pathsep + os.environ["PATH"], "BROWSER_SETUP_CALLS": str(calls)},
@@ -273,7 +289,11 @@ def test_a_failed_ci_install_tries_once_more_with_the_azure_mirror_first(tmp_pat
     mirrors.write_text("https://archive.ubuntu.com/ubuntu/\tpriority:1\n")
     result, calls = _browser_setup(tmp_path, fail_first=True, mirrors=mirrors)
     assert result.returncode == 0, result.stderr
-    assert calls.read_text().splitlines() == ["exec playwright-core install --with-deps chromium webkit"] * 2
+    assert calls.read_text().splitlines() == [
+        "exec playwright-core install --with-deps chromium webkit",
+        "dpkg --configure -a",
+        "exec playwright-core install --with-deps chromium webkit",
+    ]
     assert mirrors.read_text().splitlines() == [
         "https://azure.archive.ubuntu.com/ubuntu/\tpriority:1",
         "https://archive.ubuntu.com/ubuntu/\tpriority:2",
@@ -285,3 +305,39 @@ def test_a_failed_install_without_the_ci_mirror_list_fails_without_a_second_atte
     result, calls = _browser_setup(tmp_path, fail_first=True, mirrors=tmp_path / "absent.txt")
     assert result.returncode != 0
     assert len(calls.read_text().splitlines()) == 1
+
+
+def test_a_ci_install_that_trickles_is_stopped_and_tried_again_with_the_azure_mirror_first(tmp_path):
+    """APT has no minimum rate: main run 49886498431 spent its 11-minute step at 150 kB/s and never retried (l19jt)."""
+    mirrors = tmp_path / "mirrors.txt"
+    mirrors.write_text("https://archive.ubuntu.com/ubuntu/\tpriority:1\n")
+    result, calls = _browser_setup(tmp_path, fail_first=False, hang_first=True, mirrors=mirrors, first_attempt=1)
+    assert result.returncode == 0, result.stderr
+    assert "no result after 1 s" in result.stderr
+    assert calls.read_text().splitlines() == [
+        "exec playwright-core install --with-deps chromium webkit",
+        "dpkg --configure -a",
+        "exec playwright-core install --with-deps chromium webkit",
+    ]
+    assert mirrors.read_text().splitlines()[0] == "https://azure.archive.ubuntu.com/ubuntu/\tpriority:1"
+
+
+def test_the_ci_first_attempt_has_a_deadline_inside_the_warm_step_limit():
+    makefile = (REPO / "Makefile").read_text()
+    target = makefile.partition("\ntest-browser-deps:")[2].partition("\n\n")[0]
+    assert "python3 -I scripts/bounded_attempt.py $(BROWSER_FIRST_ATTEMPT);" in target
+    # The helper's fixed command is the one the Makefile runs without it.
+    web = makefile.partition("\nWEB := ")[2].partition("\n")[0]
+    spec = importlib.util.spec_from_file_location("bounded_attempt", REPO / "scripts/bounded_attempt.py")
+    assert spec
+    assert spec.loader
+    bounded = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bounded)
+    assert " ".join(bounded.INSTALL) == web + " exec playwright-core install --with-deps chromium webkit"
+    assert target.count("$(WEB) exec playwright-core install --with-deps chromium webkit") == 2
+    first = int(makefile.partition("\nBROWSER_FIRST_ATTEMPT ?= ")[2].partition("\n")[0])
+    # The warm step limit is 6 minutes: the second attempt keeps at least 2 of them, less a stop's grace (at most about
+    # 40 s, scripts/bounded_attempt.py GRACE) when a member ignores SIGTERM.
+    assert 120 <= first <= 6 * 60 - 120
+    # Only the first attempt is bounded; the second one runs to the step limit and its failure stands.
+    assert target.count("bounded_attempt") == 1
