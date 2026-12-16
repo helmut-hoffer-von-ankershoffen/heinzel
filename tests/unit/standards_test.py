@@ -119,6 +119,7 @@ CORE_ONLY = {  # path: why plugins don't get it
     "scripts/ci_node.py": "selects Node for core's Python unit lanes; independent plugins own their CI runtime setup",
     "scripts/browser_image.py": "chooses Core's browser-lane job container (bead 08jv0); plugins install on the runner",
     ".github/workflows/browser-image.yml": "builds Core's browser-lane job container on main; plugins have none",
+    "scripts/bounded_attempt.py": "bounds the first apt attempt of Core's browser CI hosts; plugins omit that setup",
     "scripts/ubuntu_browser_mirror.conf": "limits APT sources on Core browser CI hosts; plugins omit that setup",
     "scripts/ubuntu_browser_mirror.mk": "runs the Core browser CI mirror helper; plugin workflows omit that setup",
     "scripts/ubuntu_browser_mirror.py": "validates Ubuntu sources for Core browser CI; plugins own their browser setup",
