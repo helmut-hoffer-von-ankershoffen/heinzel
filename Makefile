@@ -436,7 +436,7 @@ E2E_STEP_TIMEOUT := $(shell expr $(E2E_SESSION_TIMEOUT) + 60)
 # The browser lanes follow the measured hosted macOS time per file (tests/fixtures/ci/macos_e2e_files.toml, from the
 # 0.9.78 candidate's logs): each lane's estimate stays at or below 70% of its macOS session budget
 # (tests/unit/ci_e2e_lanes_test.py). web-2 takes every file no other lane names, so a new browser file lands there.
-E2E_WEB_1_FILES := tests/e2e/web_ui_test.py tests/e2e/scheduled_notification_review_test.py tests/e2e/calendar_event_detail_test.py tests/e2e/widget_detail_test.py tests/e2e/activity_share_test.py
+E2E_WEB_1_FILES := tests/e2e/web_ui_test.py tests/e2e/scheduled_notification_review_test.py tests/e2e/calendar_event_detail_test.py tests/e2e/widget_detail_test.py tests/e2e/activity_share_test.py tests/e2e/settings_unlisted_test.py
 E2E_WEB_3_FILES := tests/e2e/generic_agent_chat_test.py tests/e2e/plugin_view_style_test.py
 E2E_WEB_3_NODE := tests/e2e/web_ui_test.py::test_mobile_touch_viewports_keep_navigation_settings_and_chat_reachable
 E2E_WEB_4_FILES := tests/e2e/scheduled_connected_test.py tests/e2e/activity_doctor_test.py tests/e2e/daemon_browser_proof_test.py tests/e2e/connector_bindings_test.py tests/e2e/onboarding_team_name_test.py tests/e2e/audio_visualizer_test.py tests/e2e/from_claude_switch_test.py

@@ -1,0 +1,49 @@
+// The Updates pane's channel line (bead 51mra): which channel updates follow, in plain words, what Edge takes today,
+// and on Stable with a release candidate installed that it stays; with the row's own action to the choice in
+// Settings → Updates (`data-row-actions`, so the pane's action row and its lead's words stay as they are). Drawn only
+// while the pane is open, so a closed pane asks the server nothing.
+import { Settings2 } from "lucide-react";
+import { useInRouterContext, useNavigate } from "react-router";
+import { useSettingsTarget } from "@/components/SettingsShortcut";
+import { Button } from "@/components/ui/button";
+import { t } from "@/i18n";
+import { channelName, edgeToday, staysLine, useChannelReport } from "./channel";
+
+export function PaneChannel({ channel }: { channel: string | null }) {
+  const report = useChannelReport(channel, channel !== null);
+  const routed = useInRouterContext();
+  if (channel === null) return null;
+  const edgeLine = edgeToday(report.data);
+  const stays = staysLine(channel, report.data);
+  return (
+    <div data-pane-channel="" className="flex items-start justify-between gap-2">
+      <div className="min-w-0">
+        <p>{t("channel.pane", { channel: channelName(channel) })}</p>
+        {stays && <p className="text-muted-foreground">{stays}</p>}
+        {edgeLine && <p className="text-xs text-muted-foreground">{edgeLine}</p>}
+      </div>
+      {routed && <ChangeChannel />}
+    </div>
+  );
+}
+
+/** The row's own action, with its word: Settings → Updates, where the channel is chosen (only inside the router). */
+function ChangeChannel() {
+  const navigate = useNavigate();
+  const settings = useSettingsTarget("updates");
+  return (
+    <div data-row-actions="" className="shrink-0">
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="pointer-coarse:h-11"
+        aria-label={t("channel.changeName")}
+        onClick={() => navigate(settings)}
+      >
+        <Settings2 aria-hidden />
+        {t("channel.change")}
+      </Button>
+    </div>
+  );
+}

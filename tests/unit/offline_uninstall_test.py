@@ -296,3 +296,17 @@ def test_invalid_runtime_remover_preflight_precedes_all_service_actions(removabl
         _uninstall.uninstall_installation(removable, daemon=object(), web=object())
     assert calls == [removable.prefix]
     assert removable.prefix.exists()
+
+
+@pytest.mark.parametrize("change", ["unmarked", "pending"])
+def test_an_unverified_installation_names_the_way_to_uninstall(removable, change):
+    """A killed change leaves the tool unverified; the refusal names the commands that get it removed."""
+    if change == "unmarked":
+        (removable.prefix / ".heinzel-startup-state").unlink()
+    else:
+        (removable.prefix / ".heinzel-startup-pending").touch(mode=0o600)
+    with pytest.raises(HeinzelError, match="nothing was removed") as refused:
+        _uninstall.uninstall_installation(removable)
+    assert "Run `hz system doctor fix`" in str(refused.value)
+    assert str(refused.value).endswith("Then run `hz system uninstall`.")
+    assert removable.prefix.exists()

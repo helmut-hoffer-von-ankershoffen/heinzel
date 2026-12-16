@@ -55,7 +55,7 @@ from heinzel.modules.system._models import (
     UpdatePlan,
     UpdateResult,
 )
-from heinzel.modules.system._service import RELEASE_TIMEOUT
+from heinzel.modules.system._service import RELEASE_TIMEOUT, RELEASE_WHEELS
 from heinzel.modules.system.updater._announced import (
     Announcement,
     ToolSnapshot,
@@ -88,6 +88,14 @@ from heinzel.modules.system.updater._update_rules import (
 )
 from heinzel.modules.system.updater._update_skip import SKIP
 from heinzel.modules.system.updater._update_steps import Steps, own_rows
+
+
+def edge_requirement(pin: CorePin, version: str, digest: str) -> str:
+    """Hz `version` as edge installs it: its release's own wheel at the official URL, bound by `digest` (ADR 0114).
+
+    uv refuses a wheel whose bytes don't match the digest, the same requirement `hz system update` on edge installs.
+    """
+    return f"{pin.name} @ {RELEASE_WHEELS}{version}/heinzel-{version}-py3-none-any.whl#sha256={digest}"
 
 
 class UpdateService(UpdateChannels):
@@ -185,7 +193,9 @@ class UpdateService(UpdateChannels):
         pin, core_requirement, plugin_pins, names = selection.pin, selection.core, selection.plugins, selection.names
         prefix = self._installation.prefix.resolve(strict=True)
         with (
-            supervised_recovery(self._installation, folder, getattr(self._web, "recovery_ready", None)),
+            supervised_recovery(
+                self._installation, folder, getattr(self._web, "recovery_ready", None), data=self._data
+            ),
             self._interpreter_for(announced.core),
             self._mutation() as scope,
         ):
@@ -223,7 +233,7 @@ class UpdateService(UpdateChannels):
                     generation = self._installation.remove_transient_tool_constraint(
                         expected=generation, original=policy, added=transient, options=added_options(announced)
                     )
-                    if pin.kind == "release":
+                    if pin.kind == "release" and announced.digest is None:
                         generation = self._installation.name_core_by_tag(
                             expected=generation, commit=core_requirement.rsplit("@", 1)[1], tag=f"v{target}"
                         )
@@ -305,13 +315,17 @@ class UpdateService(UpdateChannels):
             msg = "Heinzelmännchen wasn't installed with `uv tool install`; it can't update itself."
             raise HeinzelError(msg)
         prefix = self._installation.prefix.resolve(strict=True)
-        if pin.kind == "release" and pin.git:
+        if announced.digest is not None:
+            if announced.core is None or not (pin.is_edge or pin.kind in ("release", "index", "default")):
+                return refused_by_hand(target, "This installation is pinned on purpose")
+            core_requirement = edge_requirement(pin, announced.core, announced.digest)
+        elif pin.kind == "release" and pin.git:
             commit = announced.commit if announced.core is not None else installed_commit(prefix)
             if commit is None:
                 return refused_by_hand(target, f"The release tag of hz {target} names no commit to hold it to")
             core_requirement = pin.at(commit)
         elif (pin.kind in ("index", "default") and pin.git is None) or (pin.is_edge and announced.core is None):
-            core_requirement = pin.requirement  # on edge only the plugins move: hz stays the release wheel it is
+            core_requirement = pin.requirement  # plugins only: hz stays the edge release wheel it is
         else:
             msg = "Only installations from release tags or the package index update themselves."
             raise HeinzelError(msg)

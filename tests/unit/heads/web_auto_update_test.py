@@ -226,8 +226,9 @@ def updater(  # noqa: PLR0913 - one option per condition
     restart=True,
     pin="release",
     checks=True,
+    hours=6,
 ):
-    settings = Settings(state_dir=tmp_path / "state", cache_dir=tmp_path / "cache")
+    settings = Settings(state_dir=tmp_path / "state", cache_dir=tmp_path / "cache", auto_update_min_age_hours=hours)
     kernel = make_kernel(builtins=True, settings_=settings)
     kernel.bind(
         Installation, Receipt(CorePin(pin, "heinzel", ref="v0.1.0", git="https://github.com/org/heinzel"), tmp_path)
@@ -395,7 +396,7 @@ class EdgePlugins(Plugins):
 
 
 @pytest.mark.parametrize("pin", ["release", "edge"])
-def test_on_edge_plugins_update_by_themselves_every_few_minutes_and_hz_is_not_asked(make_kernel, tmp_path, pin):
+def test_on_edge_plugins_update_by_themselves_every_few_minutes_even_when_hz_cant_be_asked(make_kernel, tmp_path, pin):
     made, clock, calls, kernel = updater(make_kernel, tmp_path, channel="edge")
     if pin == "edge":
         wheel = f"{RELEASE_WHEEL_PREFIX}0.9.90rc1/heinzel-0.9.90rc1-py3-none-any.whl"
@@ -407,7 +408,7 @@ def test_on_edge_plugins_update_by_themselves_every_few_minutes_and_hz_is_not_as
     checked = clock.now
     advance(made, clock, 30)
     assert calls["update"] == 1
-    assert made.applied[0]["core"] is None  # the newer hz the release source has stays for `hz system update`
+    assert made.applied[0]["core"] is None  # this release source names no edge release: hz waits, the plugins don't
     assert made.applied[0]["plugins"] == {"heinzel-example": "2.0.0"}
     assert made.applied[0]["plugin_cutoffs"] == {
         "heinzel-example": plugins.uploaded.isoformat()

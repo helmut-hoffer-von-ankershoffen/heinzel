@@ -72,6 +72,12 @@ class Daemon(LifecycleRepair):
         (self.state_dir / "mutation-pending.json").unlink()
         return self.state_dir.parent / "archived"
 
+    def _recover_abandoned_handover(self) -> Path | None:
+        if not self.recovers:
+            return None
+        (self.state_dir / "handover-pending.json").unlink()
+        return self.state_dir.parent / "archived-handover"
+
 
 @pytest.fixture(autouse=True)
 def host_gate(monkeypatch):
@@ -107,10 +113,31 @@ def test_a_mutation_whose_owner_may_still_run_is_kept(tmp_path):
     assert (daemon.state_dir / "mutation-pending.json").exists()
 
 
+def test_an_abandoned_handover_is_recovered_through_the_proven_path(tmp_path):
+    daemon = Daemon(tmp_path)
+    (daemon.state_dir / "handover-pending.json").write_text("{}")
+    finding = daemon.gate_finding()
+    assert finding is not None
+    assert finding.automatic
+    assert finding.apply is not None
+    assert finding.apply() == "archived handover-pending.json with its receipt"
+    assert daemon.gate_finding() is None
+
+
+def test_a_handover_whose_daemon_may_still_run_is_kept_and_names_its_next_step(tmp_path):
+    daemon = Daemon(tmp_path, recovers=False)
+    (daemon.state_dir / "handover-pending.json").write_text("{}")
+    finding = daemon.gate_finding()
+    assert finding is not None
+    assert finding.apply is not None
+    with pytest.raises(HeinzelError, match=r"handover-pending\.json was kept.*hz system daemon status"):
+        finding.apply()
+    assert (daemon.state_dir / "handover-pending.json").exists()
+
+
 @pytest.mark.parametrize(
     ("gate", "next_step"),
     [
-        ("handover-pending.json", "hz system daemon status"),
         ("standard-install-pending.json", "uvx --from heinzel@latest hz-install"),
         ("host-gate", "hz system update"),
     ],

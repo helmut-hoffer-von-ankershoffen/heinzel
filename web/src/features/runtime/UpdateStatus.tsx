@@ -24,6 +24,7 @@ import {
   updateDesktopApp,
 } from "@/features/runtime/updates/controller";
 import { desktopRestartTarget, localMacClient, useDesktopCountdown } from "@/features/runtime/updates/desktopCountdown";
+import { PaneChannel } from "@/features/runtime/updates/PaneChannel";
 import { PluginKeep } from "@/features/runtime/updates/PluginKeep";
 import { PluginRefresh } from "@/features/runtime/updates/PluginRefresh";
 import { PluginUnpin } from "@/features/runtime/updates/PluginUnpin";
@@ -606,6 +607,7 @@ export function UpdateStatus() {
           {installedDate && <p>{t("updates.installedDate", { date: installedDate })}</p>}
           {status?.reason && <p>{status.reason}</p>}
         </div>
+        <PaneChannel channel={channelKnown ? (channel ?? "stable") : null} />
         <AutoUpdateToggle />
         {/* The line above the button names exactly what a click installs, from the same plan as the details. */}
         {canUpdate && (

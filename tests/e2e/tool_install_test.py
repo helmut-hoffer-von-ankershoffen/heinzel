@@ -10,6 +10,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tomllib
@@ -109,15 +110,33 @@ class Sandbox:
     def skills(self) -> Path:
         return self.root / "skills"
 
-    def run(self, *command: str | Path, **env: str) -> str:
-        result = subprocess.run(
+    def run(self, *command: str | Path, timeout: float | None = None, **env: str) -> str:
+        """Run `command` in the sandbox, in its own process group.
+
+        On a timeout the whole group is killed, so a build tool it started (pnpm, swiftc) neither outlives the test
+        nor keeps the pipes open, and the test fails with the output so far. Pass a `timeout` below the test's own
+        for a step that may hang, or the test timeout ends it first with no output.
+        """
+        process = subprocess.Popen(
             [str(part) for part in command],
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
-            check=False,
             env={**self.env, **env},
-            timeout=scaled(240),
+            start_new_session=True,
         )
+        limit = timeout or scaled(240)
+        try:
+            stdout, stderr = process.communicate(timeout=limit)
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL)
+            stdout, stderr = process.communicate()
+            pytest.fail(f"{command} hung for {limit:.0f} s:\n{stdout[-4000:]}\n{stderr[-8000:]}\n{self.diagnose()}")
+        except BaseException:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.communicate()
+            raise
+        result = subprocess.CompletedProcess(process.args, process.returncode, stdout, stderr)
         assert result.returncode == 0, f"{command} failed:\n{result.stdout}\n{result.stderr}\n{self.diagnose()}"
         return result.stdout
 
@@ -338,7 +357,8 @@ def test_install_from_git_like_users_do(sandbox):
     """`uv tool install git+https://...` builds from a git checkout; this builds from the local repository's HEAD."""
     if not HEAD:
         pytest.skip("needs a git checkout with at least one commit")
-    sandbox.run("uv", "tool", "install", f"git+file://{REPO}@{HEAD}")
+    # Under the e2e test timeout (120 s, scaled), so a hung source build fails with its output instead of none.
+    sandbox.run("uv", "tool", "install", "--verbose", f"git+file://{REPO}@{HEAD}", timeout=scaled(100))
     assert sandbox.hz("--version").startswith("hz ")
     assert json.loads(sandbox.hz("system", "changelog", "--json")).startswith("# Changelog")
     assert {s["name"] for s in json.loads(sandbox.hz("system", "agent", "skills", "--json"))} == {
@@ -348,11 +368,14 @@ def test_install_from_git_like_users_do(sandbox):
     }
 
 
-def installed_from_git(sandbox) -> None:
-    """Core installed from this checkout's HEAD; plugin artifacts and revisions are selected independently."""
-    if not HEAD:
-        pytest.skip("needs a git checkout with at least one commit")
-    sandbox.run("uv", "tool", "install", f"git+file://{REPO}@{HEAD}")
+def installed_core(sandbox, wheel) -> None:
+    """Core installed from this checkout's wheel; plugin artifacts and revisions are selected independently.
+
+    Only `test_install_from_git_like_users_do` builds core from a git checkout: that build runs the web app's pnpm
+    install and vite build and, on macOS, compiles Heinzel Notifier. Each plugin test repeating it made four source
+    builds per suite, and two that hung on a macOS VM ran into the e2e timeout and the suite past its session cap.
+    """
+    sandbox.run("uv", "tool", "install", wheel)
 
 
 def dummy_git_source(sandbox, tmp_path):
@@ -374,8 +397,8 @@ def dummy_git_source(sandbox, tmp_path):
     return spec, rewrite
 
 
-def test_a_plugin_preview_hint_works_pasted_with_its_operation_receipt(sandbox, tmp_path):
-    installed_from_git(sandbox)
+def test_a_plugin_preview_hint_works_pasted_with_its_operation_receipt(sandbox, wheel, tmp_path):
+    installed_core(sandbox, wheel)
     spec, rewrite = dummy_git_source(sandbox, tmp_path)
     preview = sandbox.run(sandbox.hz_bin, "system", "plugin", "add", spec, **rewrite)
     assert "Not installed yet" in preview
@@ -391,9 +414,9 @@ def test_a_plugin_preview_hint_works_pasted_with_its_operation_receipt(sandbox, 
     assert sandbox.hz("dummy", "--help")  # the plugin loads
 
 
-def test_a_plugin_from_a_git_repository_is_added_with_confirm(sandbox, tmp_path):
+def test_a_plugin_from_a_git_repository_is_added_with_confirm(sandbox, wheel, tmp_path):
     """A git spec over https, served from a local bare repository through git's insteadOf (no network)."""
-    installed_from_git(sandbox)
+    installed_core(sandbox, wheel)
     spec, rewrite = dummy_git_source(sandbox, tmp_path)
     preview = sandbox.run(sandbox.hz_bin, "system", "plugin", "add", spec, **rewrite)
     assert "Not installed yet" in preview
@@ -401,10 +424,10 @@ def test_a_plugin_from_a_git_repository_is_added_with_confirm(sandbox, tmp_path)
     assert sandbox.hz("dummy", "hello").strip() == "hello from dummy"
 
 
-def test_the_web_head_streams_an_independent_plugin_installation(sandbox, tmp_path):
+def test_the_web_head_streams_an_independent_plugin_installation(sandbox, wheel, tmp_path):
     import httpx
 
-    installed_from_git(sandbox)
+    installed_core(sandbox, wheel)
     spec, rewrite = dummy_git_source(sandbox, tmp_path)
     ui = subprocess.Popen(
         [str(sandbox.hz_bin), "ui", "serve", "--port", "0"],

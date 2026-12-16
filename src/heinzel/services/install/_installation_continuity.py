@@ -116,7 +116,7 @@ def _benign(directory: int, relative: Path, names: list[str], before: tuple[int,
     ]
 
 
-class _Observation:
+class Observation:
     def __init__(self, prefix: Path, *, strict_identity: bool = False, receipt: bytes | None = None) -> None:
         self.prefix = prefix
         self.strict_identity = strict_identity
@@ -210,7 +210,7 @@ class _Observation:
             raise _ChangedError(msg)
 
 
-class _Metadata(_Observation):
+class _Metadata(Observation):
     """A snapshot's walk and refusals, with each file's filesystem identity in place of its bytes."""
 
     newest = 0
@@ -272,7 +272,7 @@ def _reusable(prefix: Path, target: object, metadata: tuple[str, int] | None) ->
 def _snapshot(
     prefix: Path, *, strict_identity: bool = False, receipt: bytes | None = None, folder_identity: bool = True
 ) -> str:
-    observation = _Observation(prefix, strict_identity=strict_identity, receipt=receipt)
+    observation = Observation(prefix, strict_identity=strict_identity, receipt=receipt)
     root = os.open(prefix, _DIRECTORY)
     try:
         info = os.fstat(root)
@@ -399,9 +399,9 @@ def _pending_exists(directory: int) -> bool:
 
 
 def replace_receipt(
-    prefix: Path, authority: Callable[[], object], expected: str, transform: Callable[[], bytes]
+    prefix: Path, authority: Callable[[], object], expected: str, transform: Callable[[], bytes], *, fresh: bool = False
 ) -> str:
-    """Replace only a projected receipt under the continuity lock; uncertainty retains the pending marker.
+    """Replace a projected receipt under the continuity lock; uncertainty keeps the pending marker, `fresh` ends one.
 
     Raises:
         HeinzelError: If authority or generation cannot be established.
@@ -413,7 +413,7 @@ def replace_receipt(
     committed = False
     try:
         fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        _require_generation(fingerprint(prefix, authority), expected)
+        _verified_generation(prefix, authority, expected, directory, supersede=fresh)
         target = authority()
         replacement = transform()
         projected = fingerprint(prefix, authority, receipt=replacement)
@@ -547,8 +547,10 @@ def record(prefix: Path, authority: Callable[[], object], *, expected: str) -> N
         _close_fd(directory, committed=committed)
 
 
-def _verified_generation(prefix: Path, authority: Callable[[], object], expected: str, directory: int) -> str:
-    """The fingerprint `expected` names, read again; an earlier writer's leftover marker goes, as it supersedes it.
+def _verified_generation(
+    prefix: Path, authority: Callable[[], object], expected: str, directory: int, *, supersede: bool = True
+) -> str:
+    """The fingerprint `expected` names, read again; an earlier writer's leftover marker goes when this supersedes it.
 
     Raises:
         HeinzelError: If the installation isn't that generation, or the marker is unsafe.
@@ -556,7 +558,8 @@ def _verified_generation(prefix: Path, authority: Callable[[], object], expected
     """
     value = fingerprint(prefix, authority)
     _require_generation(value, expected)
-    _remove_stale_marker(directory)
+    if supersede:
+        _remove_stale_marker(directory)
     return value
 
 
@@ -773,6 +776,7 @@ def tool_python(prefix: Path) -> tuple[str, str, tuple[int, ...]]:
         return result
 
 
+regular, identity, FLAGS, DIRECTORY = _regular, _identity, _FLAGS, _DIRECTORY  # for `_startup_adoption`
 # Both import paths retain the historical serialization identity.
 _published = "heinzel.kernel.install._installation_continuity"
 _contract = {name for name, value in tuple(globals().items()) if getattr(value, "__module__", None) == __name__} | {
