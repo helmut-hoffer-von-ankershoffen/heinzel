@@ -8,7 +8,10 @@ test-browser-deps runs under this deadline and the second attempt, another mirro
 root's apt-get, and sudo hands a signal only to the `sh` it started, which dies and leaves apt-get downloading (tried in
 ubuntu:24.04). So the command gets a process group of its own; at the deadline the whole group gets SIGTERM, through
 non-interactive `sudo -n kill` for the members the user may not signal (CI runners have passwordless sudo), and SIGKILL
-after GRACE. Exit status: the install's own, or 124 when the deadline passed. The command is fixed here, never read
+after GRACE. Only the download is bounded: APT starts dpkg in a session of its own (Dpkg::Use-Pty), out of the group's
+reach, so a deadline that finds dpkg running lets the attempt finish (the step limit still bounds it), and a stop waits
+until no dpkg is left, so the retry's `dpkg --configure -a` never meets a held lock (review of PR 1292, F1).
+Exit status: the install's own, or 124 when the deadline passed. The command is fixed here, never read
 from the arguments: it is the Makefile's `$(WEB) exec playwright-core install --with-deps chromium webkit` (a test keeps
 them equal).
 """
@@ -19,7 +22,9 @@ import subprocess
 import sys
 import time
 
-GRACE = 30.0
+GRACE = 10.0  # per escalation step; with each `sudo -n kill` bounded the same, a stop costs at most about 40 s
+DPKG = "dpkg"
+POLL = 0.5
 TIMED_OUT = 124
 USAGE = 2
 INSTALL = (
@@ -51,8 +56,19 @@ def _stop(group: int, number: signal.Signals) -> None:
             ["sudo", "-n", "kill", "-s", number.name.removeprefix("SIG"), "--", f"-{group}"],  # noqa: S607
             check=False,
             capture_output=True,
-            timeout=30,
+            timeout=GRACE,
         )
+
+
+def _dpkg_running() -> bool:
+    """Whether a process named DPKG runs on this host (any user, any session)."""
+    found = subprocess.run(  # noqa: S603 - fixed arguments
+        ["pgrep", "-x", DPKG],  # noqa: S607 - procps' pgrep from PATH, on Linux and macOS
+        check=False,
+        capture_output=True,
+        timeout=GRACE,
+    )
+    return found.returncode == 0
 
 
 def _gone(process: subprocess.Popen[bytes], seconds: float) -> bool:
@@ -75,12 +91,22 @@ def run(seconds: float, command: tuple[str, ...] = INSTALL, *, grace: float = GR
         try:
             status = process.wait(timeout=seconds)
         except subprocess.TimeoutExpired:
+            if _dpkg_running():
+                print(
+                    f"bounded_attempt: dpkg runs after {seconds:g} s: the download is over, the attempt goes on",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                return process.wait()
             print(f"bounded_attempt: no result after {seconds:g} s; stopping the attempt", file=sys.stderr, flush=True)
             _stop(process.pid, signal.SIGTERM)
             if not _gone(process, grace):
                 _stop(process.pid, signal.SIGKILL)
                 _gone(process, grace)
             process.wait()
+            # dpkg may have started between the check and the stop; it finishes in its own session.
+            while _dpkg_running():
+                time.sleep(POLL)
             return TIMED_OUT
     return status
 

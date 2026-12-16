@@ -2,6 +2,8 @@
 
 import importlib.util
 import os
+import secrets
+import shutil
 import signal
 import subprocess
 import sys
@@ -40,6 +42,37 @@ def test_a_command_past_its_deadline_is_stopped_with_its_descendants(tmp_path):
     command = ("sh", "-c", f'sleep 60 & echo $! > "{pid_file}"; wait')
     assert bounded.run(0.5, command, grace=scaled(10)) == bounded.TIMED_OUT
     assert _gone(int(pid_file.read_text()))
+
+
+def test_a_member_that_ignores_sigterm_gets_sigkill_after_the_grace(tmp_path):
+    pid_file = tmp_path / "stubborn"
+    command = ("sh", "-c", f'trap "" TERM; echo $$ > "{pid_file}"; while :; do sleep 0.1; done')
+    assert bounded.run(0.5, command, grace=0.5) == bounded.TIMED_OUT
+    assert _gone(int(pid_file.read_text()))
+
+
+def test_a_deadline_that_finds_dpkg_running_lets_the_attempt_finish(tmp_path, monkeypatch):
+    """dpkg runs in its own session, out of the group's reach: stopping then would leave its lock held (PR 1292 F1)."""
+    name = "hzdpkg" + secrets.token_hex(4)  # under the 15 characters of a Linux process name
+    sleeper = shutil.which("sleep")
+    assert sleeper
+    fake = tmp_path / name
+    fake.symlink_to(sleeper)  # the process takes the name of the path it was started by
+    monkeypatch.setattr(bounded, "DPKG", name)
+    with subprocess.Popen([str(fake), "30"], start_new_session=True) as dpkg:
+        try:
+            assert bounded.run(0.3, ("sh", "-c", "sleep 1; exit 5")) == 5
+        finally:
+            dpkg.kill()
+
+
+def test_a_stop_waits_until_no_dpkg_is_left(monkeypatch):
+    """dpkg that started just after the check finishes before the retry's dpkg --configure -a."""
+    answers = iter([False, True, True, False])
+    monkeypatch.setattr(bounded, "_dpkg_running", lambda: next(answers))
+    monkeypatch.setattr(bounded, "POLL", 0.01)
+    assert bounded.run(0.3, ("sleep", "30"), grace=scaled(5)) == bounded.TIMED_OUT
+    assert next(answers, "drained") == "drained"
 
 
 def test_members_the_user_may_not_signal_are_stopped_through_sudo(monkeypatch):

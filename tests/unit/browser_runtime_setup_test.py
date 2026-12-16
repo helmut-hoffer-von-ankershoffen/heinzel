@@ -238,7 +238,11 @@ def _browser_setup(tmp_path, *, fail_first, mirrors, hang_first=False, first_att
     """Run test-browser-deps as Linux with a recording installer, a pass-through sudo and a no-op dpkg."""
     commands = tmp_path / "bin"
     commands.mkdir()
-    for name, body in (("uname", "printf '%s\\n' Linux"), ("sudo", 'exec "$@"'), ("dpkg", "exit 0")):
+    for name, body in (
+        ("uname", "printf '%s\\n' Linux"),
+        ("sudo", 'exec "$@"'),
+        ("dpkg", 'echo "dpkg $*" >> "$BROWSER_SETUP_CALLS"'),
+    ):
         (commands / name).write_text(f"#!/bin/sh\n{body}\n")
         (commands / name).chmod(0o700)
     calls = tmp_path / "calls"
@@ -283,7 +287,11 @@ def test_a_failed_ci_install_tries_once_more_with_the_azure_mirror_first(tmp_pat
     mirrors.write_text("https://archive.ubuntu.com/ubuntu/\tpriority:1\n")
     result, calls = _browser_setup(tmp_path, fail_first=True, mirrors=mirrors)
     assert result.returncode == 0, result.stderr
-    assert calls.read_text().splitlines() == ["exec playwright-core install --with-deps chromium webkit"] * 2
+    assert calls.read_text().splitlines() == [
+        "exec playwright-core install --with-deps chromium webkit",
+        "dpkg --configure -a",
+        "exec playwright-core install --with-deps chromium webkit",
+    ]
     assert mirrors.read_text().splitlines() == [
         "https://azure.archive.ubuntu.com/ubuntu/\tpriority:1",
         "https://archive.ubuntu.com/ubuntu/\tpriority:2",
@@ -304,7 +312,11 @@ def test_a_ci_install_that_trickles_is_stopped_and_tried_again_with_the_azure_mi
     result, calls = _browser_setup(tmp_path, fail_first=False, hang_first=True, mirrors=mirrors, first_attempt=1)
     assert result.returncode == 0, result.stderr
     assert "no result after 1 s" in result.stderr
-    assert calls.read_text().splitlines() == ["exec playwright-core install --with-deps chromium webkit"] * 2
+    assert calls.read_text().splitlines() == [
+        "exec playwright-core install --with-deps chromium webkit",
+        "dpkg --configure -a",
+        "exec playwright-core install --with-deps chromium webkit",
+    ]
     assert mirrors.read_text().splitlines()[0] == "https://azure.archive.ubuntu.com/ubuntu/\tpriority:1"
 
 
@@ -322,7 +334,8 @@ def test_the_ci_first_attempt_has_a_deadline_inside_the_warm_step_limit():
     assert " ".join(bounded.INSTALL) == web + " exec playwright-core install --with-deps chromium webkit"
     assert target.count("$(WEB) exec playwright-core install --with-deps chromium webkit") == 2
     first = int(makefile.partition("\nBROWSER_FIRST_ATTEMPT ?= ")[2].partition("\n")[0])
-    # The warm step limit is 6 minutes: the second attempt keeps at least 2 of them.
+    # The warm step limit is 6 minutes: the second attempt keeps at least 2 of them, less a stop's grace (at most about
+    # 40 s, scripts/bounded_attempt.py GRACE) when a member ignores SIGTERM.
     assert 120 <= first <= 6 * 60 - 120
     # Only the first attempt is bounded; the second one runs to the step limit and its failure stands.
     assert target.count("bounded_attempt") == 1
