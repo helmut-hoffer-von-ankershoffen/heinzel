@@ -1,6 +1,6 @@
-"""Run one attempt of a command with a deadline that also stops what it started through sudo.
+"""Run the first browser-dependency install with a deadline that also stops what it started through sudo.
 
-Usage: python3 -I scripts/bounded_attempt.py SECONDS COMMAND [ARGUMENT ...]
+Usage: python3 -I scripts/bounded_attempt.py SECONDS   (from the repository root)
 
 A mirror that trickles never makes APT fail (it has no minimum rate), so the first browser-dependency install of
 test-browser-deps runs under this deadline and the second attempt, another mirror first, gets its turn (bead l19jt).
@@ -8,7 +8,9 @@ test-browser-deps runs under this deadline and the second attempt, another mirro
 root's apt-get, and sudo hands a signal only to the `sh` it started, which dies and leaves apt-get downloading (tried in
 ubuntu:24.04). So the command gets a process group of its own; at the deadline the whole group gets SIGTERM, through
 non-interactive `sudo -n kill` for the members the user may not signal (CI runners have passwordless sudo), and SIGKILL
-after GRACE. Exit status: the command's own, or 124 when the deadline passed.
+after GRACE. Exit status: the install's own, or 124 when the deadline passed. The command is fixed here, never read
+from the arguments: it is the Makefile's `$(WEB) exec playwright-core install --with-deps chromium webkit` (a test keeps
+them equal).
 """
 
 import os
@@ -20,6 +22,10 @@ import time
 GRACE = 30.0
 TIMED_OUT = 124
 USAGE = 2
+INSTALL = (
+    *("uv", "run", "--quiet", "--script", "scripts/web_build.py"),
+    *("exec", "playwright-core", "install", "--with-deps", "chromium", "webkit"),
+)
 
 
 def _alive(group: int) -> bool:
@@ -59,13 +65,13 @@ def _gone(process: subprocess.Popen[bytes], seconds: float) -> bool:
     return False
 
 
-def run(seconds: float, command: list[str], *, grace: float = GRACE) -> int:
+def run(seconds: float, command: tuple[str, ...] = INSTALL, *, grace: float = GRACE) -> int:
     """Run COMMAND; after SECONDS stop its whole process group: SIGTERM, then SIGKILL after GRACE.
 
     Returns:
         The command's exit status, or 124 when the deadline passed.
     """
-    with subprocess.Popen(command, start_new_session=True) as process:  # noqa: S603 - the Makefile's own command
+    with subprocess.Popen(command, start_new_session=True) as process:  # noqa: S603 - INSTALL or a test's fixed command
         try:
             status = process.wait(timeout=seconds)
         except subprocess.TimeoutExpired:
@@ -80,19 +86,19 @@ def run(seconds: float, command: list[str], *, grace: float = GRACE) -> int:
 
 
 def main(arguments: list[str]) -> int:
-    """Parse SECONDS COMMAND...; a usage error exits 2.
+    """Parse SECONDS; a usage error exits 2.
 
     Returns:
         The exit status.
     """
     try:
-        seconds = float(arguments[0])
-    except (IndexError, ValueError):
+        [seconds] = [float(argument) for argument in arguments]
+    except ValueError:
         seconds = 0.0
-    if seconds <= 0 or len(arguments) < USAGE:
-        print("usage: bounded_attempt.py SECONDS COMMAND [ARGUMENT ...]", file=sys.stderr)
+    if not 0 < seconds < float("inf"):
+        print("usage: bounded_attempt.py SECONDS", file=sys.stderr)
         return USAGE
-    return run(seconds, arguments[1:])
+    return run(seconds)
 
 
 if __name__ == "__main__":

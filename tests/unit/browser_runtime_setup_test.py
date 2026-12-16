@@ -1,5 +1,6 @@
 """Every browser-test host installs both engines before running the mounted journeys."""
 
+import importlib.util
 import json
 import os
 import shlex
@@ -242,6 +243,12 @@ def _browser_setup(tmp_path, *, fail_first, mirrors, hang_first=False, first_att
         (commands / name).chmod(0o700)
     calls = tmp_path / "calls"
     recorder = tmp_path / "record.py"
+    # The bounded first attempt runs scripts/bounded_attempt.py's fixed `uv run --quiet --script scripts/web_build.py
+    # exec ...`; this uv hands what follows the script to the same recorder.
+    (commands / "uv").write_text(
+        f'#!/bin/sh\nshift 4\nexec {shlex.quote(sys.executable)} {shlex.quote(str(recorder))} "$@"\n'
+    )
+    (commands / "uv").chmod(0o700)
     recorder.write_text(
         "import os, sys\n"
         "from pathlib import Path\n"
@@ -304,7 +311,16 @@ def test_a_ci_install_that_trickles_is_stopped_and_tried_again_with_the_azure_mi
 def test_the_ci_first_attempt_has_a_deadline_inside_the_warm_step_limit():
     makefile = (REPO / "Makefile").read_text()
     target = makefile.partition("\ntest-browser-deps:")[2].partition("\n\n")[0]
-    assert "python3 -I scripts/bounded_attempt.py $(BROWSER_FIRST_ATTEMPT)" in target
+    assert "python3 -I scripts/bounded_attempt.py $(BROWSER_FIRST_ATTEMPT);" in target
+    # The helper's fixed command is the one the Makefile runs without it.
+    web = makefile.partition("\nWEB := ")[2].partition("\n")[0]
+    spec = importlib.util.spec_from_file_location("bounded_attempt", REPO / "scripts/bounded_attempt.py")
+    assert spec
+    assert spec.loader
+    bounded = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bounded)
+    assert " ".join(bounded.INSTALL) == web + " exec playwright-core install --with-deps chromium webkit"
+    assert target.count("$(WEB) exec playwright-core install --with-deps chromium webkit") == 2
     first = int(makefile.partition("\nBROWSER_FIRST_ATTEMPT ?= ")[2].partition("\n")[0])
     # The warm step limit is 6 minutes: the second attempt keeps at least 2 of them.
     assert 120 <= first <= 6 * 60 - 120

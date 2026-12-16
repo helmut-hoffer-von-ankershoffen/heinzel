@@ -405,9 +405,8 @@ BROWSER_MIRRORS ?= /etc/apt/heinzel-browser-mirrors.txt
 BROWSER_FIRST_ATTEMPT ?= 240
 test-browser-deps: ## Install Chromium and WebKit; include Linux host libraries when needed
 	@if [ "$$(uname -s)" = Linux ]; then \
-		if [ -f "$(BROWSER_MIRRORS)" ]; then bound="python3 -I scripts/bounded_attempt.py $(BROWSER_FIRST_ATTEMPT)"; \
-		else bound=; fi; \
-		$$bound $(WEB) exec playwright-core install --with-deps chromium webkit \
+		if [ -f "$(BROWSER_MIRRORS)" ]; then python3 -I scripts/bounded_attempt.py $(BROWSER_FIRST_ATTEMPT); \
+		else $(WEB) exec playwright-core install --with-deps chromium webkit; fi \
 		|| { [ -f "$(BROWSER_MIRRORS)" ] \
 			&& echo "test-browser-deps: the first install failed or ran out of time; once more, Azure mirror first" \
 			&& $(MAKE) --no-print-directory -f scripts/ubuntu_browser_mirror.mk prefer-azure MIRROR_LIST="$(BROWSER_MIRRORS)" \
