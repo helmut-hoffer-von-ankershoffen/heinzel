@@ -423,7 +423,9 @@ browser-image-pin: ## (CI) Which job container the browser lanes start from: ima
 test-browser-deps: ## Install Chromium and WebKit; include Linux host libraries when needed
 	@if [ -n "$(CI_BROWSER_IMAGE)" ]; then \
 		echo "test-browser-deps: the job container has the browsers and their host libraries; checking them only"; \
-		$(WEB) exec playwright-core install chromium webkit; \
+		mkdir -p "$$HOME/.cache" && { [ -e "$$HOME/.cache/ms-playwright" ] \
+			|| ln -s "$$PLAYWRIGHT_BROWSERS_PATH" "$$HOME/.cache/ms-playwright"; } \
+		&& $(WEB) exec playwright-core install chromium webkit; \
 	elif [ "$$(uname -s)" = Linux ]; then \
 		$(WEB) exec playwright-core install --with-deps chromium webkit \
 		|| { [ -f "$(BROWSER_MIRRORS)" ] \

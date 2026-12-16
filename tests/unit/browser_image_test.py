@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -175,11 +176,17 @@ def test_in_the_image_test_browser_deps_downloads_nothing(tmp_path):
     log = tmp_path / "calls"
     recorder.write_text(f'#!/bin/sh\necho "$@" >> {log}\n')
     recorder.chmod(0o755)
+    home, baked = tmp_path / "home", tmp_path / "ms-playwright"
+    home.mkdir()
+    env = {**os.environ, "HOME": str(home), "PLAYWRIGHT_BROWSERS_PATH": str(baked)}
     subprocess.run(
         ["make", "--no-print-directory", "test-browser-deps", f"WEB={recorder}", "CI_BROWSER_IMAGE=ghcr.io/x@y"],
         cwd=REPO,
+        env=env,
         check=True,
         capture_output=True,
         timeout=60,
     )
     assert log.read_text().split("\n")[0] == "exec playwright-core install chromium webkit"
+    # Tests that pin the home's browser cache find the baked browsers there.
+    assert (home / ".cache/ms-playwright").readlink() == baked
