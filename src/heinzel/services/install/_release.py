@@ -28,6 +28,8 @@ class EdgeRelease:
     version: str
     wheel: str
     sha256: str
+    published_at: datetime | None = None
+    """When GitHub published the release; None when it can't tell: too new for automatic updates that wait any hours."""
 
 
 @dataclass(frozen=True)
@@ -90,6 +92,17 @@ class ReleaseSource:
         """
         raise NotImplementedError
 
+    def edge_wheel(self, version: str, timeout: float) -> EdgeRelease:
+        """Release `version` as the edge channel installs it: its wheel bound by its digest, asked again now.
+
+        Automatic updates on edge ask this before they install the release they announced, so a wheel whose digest
+        changed, or a release withdrawn since, is never installed.
+
+        Raises:
+            NotImplementedError: Always; subclasses ask their package source and raise anything when it can't tell.
+        """
+        raise NotImplementedError
+
     def latest_version(self, timeout: float) -> str:
         """The version of the latest release, waiting at most `timeout` seconds per network operation.
 
@@ -124,6 +137,15 @@ class ReleaseSource:
         """
         del version, timeout
         return False
+
+    def accepted_wheel(self, version: str, timeout: float) -> str | None:
+        """The sha256 of the wheel release `version`'s acceptance marker accepted; None when it is not accepted.
+
+        Edge installs a release by itself only when this equals the digest of the wheel it installs (ADR 0114). This
+        base class can't tell, so none is accepted.
+        """
+        del version, timeout
+        return None
 
     def highest_version(self, timeout: float, *, prereleases: bool = False) -> str:
         """The highest version among the published releases in SemVer order, for `hz system update`.

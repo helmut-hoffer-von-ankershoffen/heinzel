@@ -397,6 +397,27 @@ def test_a_release_without_a_marker_is_not_accepted_and_other_errors_raise(monke
 
 def test_the_base_release_source_never_counts_a_release_as_accepted():
     assert ReleaseSource().accepted("1.2.4", 1.0) is False
+    assert ReleaseSource().accepted_wheel("1.2.4", 1.0) is None
+
+
+ACCEPTED = {"schema": 1, "project": "heinzel", "version": "1.2.4", "accepted": True, "wheel_sha256": "d" * 64}
+
+
+@pytest.mark.parametrize(
+    ("marker", "expected"),
+    [
+        (ACCEPTED, "d" * 64),  # the wheel the release chain's acceptance passed
+        ({**ACCEPTED, "accepted": False}, None),
+        ({**ACCEPTED, "version": "1.2.3"}, None),
+        ({k: v for k, v in ACCEPTED.items() if k != "wheel_sha256"}, ""),  # accepted, but bound to no wheel
+        ({**ACCEPTED, "wheel_sha256": "D" * 64}, ""),
+        ({**ACCEPTED, "schema": 2}, ""),
+        ({k: v for k, v in ACCEPTED.items() if k != "schema"}, ""),
+    ],
+)
+def test_edge_reads_which_wheel_a_marker_accepted_and_nothing_unbound_matches(monkeypatch, marker, expected):
+    _marker(monkeypatch, json.dumps(marker).encode())
+    assert GitHubReleases("org/heinzel").accepted_wheel("1.2.4", 1.0) == expected
 
 
 @pytest.mark.parametrize(
