@@ -961,7 +961,10 @@ function Layout() {
           headerHost,
         )}
         {/* Moving the mounted controls preserves their state when the side panel moves below. */}
-        {createPortal(<StatusBar onOpenCalendar={openCalendar} />, footerHost)}
+        {createPortal(
+          <StatusBar onOpenCalendar={openCalendar} calendarOpen={calendarOpen && selectedPanel === "calendar"} />,
+          footerHost,
+        )}
       </div>
       {audioRail && !audioInBar && (
         <section

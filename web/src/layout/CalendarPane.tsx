@@ -3,11 +3,12 @@
 
 import { useEffect, useMemo } from "react";
 import { MeetingCards } from "@/calendar/MeetingCards";
+import { t } from "@/i18n";
 import { zoneTime } from "@/lib/zoneTime";
 import { useAgenda } from "./agenda";
 import { CalendarSummary, type SummaryEvent } from "./CalendarSummary";
 import { type AgendaData, type GlyphModel, glyphModel } from "./calendarModel";
-import { SignInProblem } from "./SignInProblem";
+import { isExpiredSignIn, SignInProblem } from "./SignInProblem";
 
 type Meeting = AgendaData["current"] & object;
 /** A meeting with its place line from hz's formatter. */
@@ -90,6 +91,8 @@ export function CalendarPaneBody({
 
 /** The footer pane's body: the same compact meeting cards every surface draws; the agenda's own states lead while it loads or fails. */
 export function CalendarFooterBody({ pane, now }: { pane: CalendarPaneState; now: number }) {
+  // The popover floats over the screen: for a sign-in it only points at the calendar, which holds the one fix.
+  if (isExpiredSignIn(pane.agenda.data?.problem)) return <p className="p-3">{t("calendar.signInExpiredShort")}</p>;
   if (!pane.full) return <CalendarPaneBody pane={pane} now={now} />;
   return (
     <div className="p-3">

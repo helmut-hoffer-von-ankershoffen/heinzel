@@ -80,10 +80,23 @@ it("shows the original failure details and makes start failures visible", async 
 
 it("describes where sign-in is available from another device", async () => {
   const { calls } = mockApi({ "/api/system/connector/list": report });
-  problem(expired, false);
-  expect(await screen.findByText("Sign in to Example Calendar on the computer running Heinzel.")).toBeVisible();
-  expect(screen.queryByRole("button", { name: /sign in/i })).not.toBeInTheDocument();
+  const raw =
+    "gws is not signed in to Google (invalid_grant: Token has been expired or revoked.). Sign in again: hz setup google.";
+  problem(raw, false);
+  expect(
+    await screen.findByText("Example Calendar sign-in expired. On the computer that runs Heinzel, run:"),
+  ).toBeVisible();
+  expect(screen.getByText("hz setup google")).toBeVisible();
+  expect(screen.getByRole("button", { name: /copy/i })).toBeVisible();
+  expect(screen.queryByRole("button", { name: /^sign in/i })).not.toBeInTheDocument();
+  expect(screen.getAllByText(/invalid_grant/)).toHaveLength(1);
   expect(calls.some((call) => call.method === "POST")).toBe(false);
+});
+
+it("names the connector from the command when the report does not list it", async () => {
+  mockApi({ "/api/system/connector/list": { connectors: [] } });
+  problem(expired, false);
+  expect(await screen.findByText("Google sign-in expired. On the computer that runs Heinzel, run:")).toBeVisible();
 });
 
 it("keeps ordinary connectivity errors as text without looking up sign-in", () => {
