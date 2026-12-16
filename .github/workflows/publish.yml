@@ -639,8 +639,14 @@ jobs:
           # The bundles' DSSE envelopes are the signed in-toto SLSA provenance on its own, the format OpenSSF
           # Scorecard (Signed-Releases) and SLSA verifiers look for as *.intoto.jsonl.
           jq -c .dsseEnvelope "$BUNDLE" > "dist/provenance.intoto.jsonl"
+          # A release candidate vX.Y.ZrcN is a GitHub pre-release and never Latest, in every repository and on create
+          # AND publish: stable clients follow Latest, so an rc must never become it. Any other suffix fails closed.
           latest=()
-          if [ "$GITHUB_REPOSITORY" = helmut-hoffer-von-ankershoffen/heinzel ]; then
+          if [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)rc[1-9][0-9]*$ ]]; then
+            latest=(--prerelease --latest=false)
+          elif [[ ! "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "error: $TAG is no release tag vX.Y.Z or vX.Y.ZrcN" >&2; exit 1
+          elif [ "$GITHUB_REPOSITORY" = helmut-hoffer-von-ankershoffen/heinzel ]; then
             case "$DEFER_LATEST" in
               true) latest=(--latest=false) ;;
               false) ;;

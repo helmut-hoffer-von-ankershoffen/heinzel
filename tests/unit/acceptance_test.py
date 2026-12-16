@@ -231,8 +231,11 @@ def test_installed_metadata_selects_the_canonical_foreground_command(version, co
         *[
             (f"0.9.{patch}{suffix}", f"0.9.{patch}{suffix}")
             for patch in (66, 67, 68, 69)
-            for suffix in ("+local", ".dev1", "rc1")
+            # A well-formed rc of a known final inherits its entry (run_acceptance.RC_VERSION); malformed ones never.
+            for suffix in ("+local", ".dev1", "rc0", "rc01", "a1", "-rc1")
         ],
+        (f"{UNKNOWN_FOREGROUND_VERSION}rc1", f"{UNKNOWN_FOREGROUND_VERSION}rc1"),
+        ("0.9.66rc1", "0.9.67rc1"),
         # ADR 0180: an app older than 0.9.66 is no starting point, so the harness knows no command for it.
         *[(old, old) for old in ("0.9.7", "0.9.8", "0.9.15", "0.9.16", "0.9.43", "0.9.58", "0.9.65")],
         ("0.9.068", "0.9.068"),
@@ -336,6 +339,83 @@ def test_release_candidate_urls_accept_only_this_projects_final_or_edge_assets()
     assert wheel.fullmatch(f"{base}/heinzel/releases/download/edge-v1.2.4.dev5/heinzel-1.2.4.dev5-py3-none-any.whl")
     assert profile.fullmatch(f"{base}/heinzel-plugins/releases/download/app-v1.2.3.dev1/standard.json")
     assert not profile.fullmatch("https://example.invalid/standard.json")
+
+
+def test_a_release_candidate_vx_y_zrcn_is_bound_like_a_final_tag_and_malformed_suffixes_are_refused():
+    wheel = harness.RELEASE_WHEEL_URL
+    profile = harness.RELEASE_PROFILE_URL
+    base = "https://github.com/helmut-hoffer-von-ankershoffen"
+    found = wheel.fullmatch(f"{base}/heinzel/releases/download/v1.2.4rc1/heinzel-1.2.4rc1-py3-none-any.whl")
+    assert found
+    assert found["version"] == "1.2.4rc1"
+    assert profile.fullmatch(f"{base}/heinzel-plugins/releases/download/app-v1.2.4rc12/standard.json")
+    assert harness.CANDIDATE_VERSION.fullmatch("1.2.4rc1")
+    for bad in ("1.2.4rc0", "1.2.4rc", "1.2.4rc01", "1.2.4-rc1", "1.2.4rc1.dev1", "1.2.4a1", "1.2.4rc1rc2"):
+        assert not harness.CANDIDATE_VERSION.fullmatch(bad), bad
+        assert not wheel.fullmatch(f"{base}/heinzel/releases/download/v{bad}/heinzel-{bad}-py3-none-any.whl"), bad
+        assert not profile.fullmatch(f"{base}/heinzel-plugins/releases/download/app-v{bad}/standard.json"), bad
+    for bad in (
+        f"{base}/heinzel/releases/download/edge-v1.2.4rc1/heinzel-1.2.4rc1-py3-none-any.whl",
+        f"{base}/heinzel/releases/download/v1.2.4rc1/heinzel-1.2.4-py3-none-any.whl",
+        f"{base}/heinzel/releases/download/v1.2.4/heinzel-1.2.4rc1-py3-none-any.whl",
+    ):
+        assert not wheel.fullmatch(bad), bad
+
+
+def test_a_release_candidate_is_never_a_final_or_public_path_version():
+    """A public (literal) run refuses an rc outright; only an explicit candidate run may prove its bytes."""
+    assert not harness.is_final_version("1.2.4rc1")
+    assert not harness.is_accepted_core("1.2.4rc1")
+    with pytest.raises(harness.StepFailed, match=r"final X\.Y\.Z"):
+        harness.preflight(SimpleNamespace(expect_version="1.2.4rc1", expect_app_version="1.2.4rc1"), None)
+
+
+def test_a_release_candidate_inherits_the_foreground_entry_of_its_final_only():
+    final = max(harness.FOREGROUND_UI, key=harness.release_key)
+    assert harness.foreground_ui_command(f"{final}rc1") == harness.FOREGROUND_UI[final]
+    for bad in (f"{UNKNOWN_FOREGROUND_VERSION}rc1", f"{final}rc0", f"{final}.dev1", f"{final}a1"):
+        with pytest.raises(harness.StepFailed):
+            harness.foreground_ui_command(bad)
+
+
+def test_a_release_candidate_run_binds_the_rc_tag_assets_and_accepts_only_that_core(monkeypatch, tmp_path):
+    version = "1.2.4rc1"
+    base = "https://github.com/helmut-hoffer-von-ankershoffen"
+    wheel_url = f"{base}/heinzel/releases/download/v{version}/heinzel-{version}-py3-none-any.whl"
+    profile_url = f"{base}/heinzel-plugins/releases/download/app-v{version}/standard.json"
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr(
+            f"heinzel-{version}.dist-info/METADATA", f"Metadata-Version: 2.1\nName: heinzel\nVersion: {version}\n"
+        )
+    data = buffer.getvalue()
+    digest = harness.sha256(data)
+    filename = f"heinzel-{version}-py3-none-any.whl"
+    core = {"name": "heinzel", "version": version, "filename": filename, "sha256": digest}
+    core["url"] = f"{base}/heinzel-plugins/releases/download/app-v{version}/{filename}"
+    profile = json.dumps({"format": 2, "core_version": version, "artifacts": [core]}).encode()
+    answers = {wheel_url: data, profile_url: profile, core["url"]: data}
+    asked = []
+
+    def fetch(url, *_args, **_kwargs):
+        asked.append(url)
+        return answers[url]
+
+    monkeypatch.setattr(harness, "fetch", fetch)
+    monkeypatch.setattr(harness, "EDGE_CANDIDATE", None)
+    args = SimpleNamespace(
+        expect_version=version,
+        expect_app_version=version,
+        candidate_wheel_url=wheel_url,
+        candidate_profile_url=profile_url,
+        candidate_wheel_sha256=digest,
+        accept_profile_sha256=None,
+    )
+    report, _, candidate = harness.bind_release_candidate(args, tmp_path)
+    assert asked[0] == wheel_url  # the rc's own release tag, never an edge-v tag
+    assert (report["core_wheel_sha256"], candidate["version"]) == (digest, version)
+    assert harness.is_accepted_core(version)
+    assert not harness.is_accepted_core("1.2.4rc2")
 
 
 def test_release_candidate_inputs_go_together_and_exclude_other_candidates(capsys):
