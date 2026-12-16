@@ -11,7 +11,7 @@ import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import { Button } from "@/components/ui/button";
 import type { MessageKey } from "@/i18n";
 import { t } from "@/i18n";
-import { refreshIcon, refreshName } from "@/lib/refreshFeedback";
+import { refreshIcon, refreshName, shownRead } from "@/lib/refreshFeedback";
 import { refreshTooltip } from "@/lib/refreshTooltip";
 import { cn } from "@/lib/utils";
 import { useViews } from "@/plugins/Views";
@@ -128,12 +128,12 @@ export function TopBar({
     window.setTimeout(() => setCopied(null), 1500);
   };
   // Reload refetches every query the screen shows, without a page reload that would drop open panels and drafts.
-  const fetching = useIsFetching() > 0;
+  const fetching = useIsFetching({ predicate: shownRead }) > 0;
   const failures = fetching
     ? []
     : queries
         .getQueryCache()
-        .findAll({ type: "active" })
+        .findAll({ type: "active", predicate: shownRead })
         .filter(
           (query) =>
             query.state.status === "error" &&
@@ -146,7 +146,7 @@ export function TopBar({
   const refreshFailed = failures.length > 0;
   const views = useViews();
   const tooltip = refreshTooltip(
-    fetching ? queries.getQueryCache().findAll({ fetchStatus: "fetching" }) : [],
+    fetching ? queries.getQueryCache().findAll({ fetchStatus: "fetching", predicate: shownRead }) : [],
     failures,
     views.data,
   );
@@ -304,8 +304,8 @@ export function TopBar({
             >
               <Calendar aria-hidden />
             </Button>
-            {/* Reload stays the last action before the mascot. It spins while any refetch runs, also one in the background,
-            and its tooltip then says what the spinning means. */}
+            {/* Reload stays the last action before the mascot. It spins while any refetch runs, also one in the background
+            (never a heartbeat poll), and its tooltip then says what the spinning means. */}
             <Button
               variant="ghost"
               size="icon"
