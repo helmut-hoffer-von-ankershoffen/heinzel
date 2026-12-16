@@ -905,16 +905,3 @@ def test_matching_predicate_cannot_substitute_a_different_verified_certificate(p
     monkeypatch.setattr(release, "_gh", substituted)
     with pytest.raises(release.ReleaseError, match="provenance"):
         release.promote(directory, "v1.2.3")
-
-
-@pytest.mark.parametrize(("tag", "expected"), [("v0.9.55", "false"), ("v0.9.55rc1", "true"), ("v0.9.55rc12", "true")])
-def test_kind_tells_the_workflows_whether_a_tag_is_a_pre_release(capsys, tag, expected):
-    assert release.main(["kind", tag]) == 0
-    assert capsys.readouterr().out == f"prerelease={expected}\n"
-
-
-@pytest.mark.parametrize("tag", ["v0.9.55rc0", "v0.9.55rc01", "v0.9.55rc", "v0.9.55-rc1", "v0.9.55a1", "0.9.55rc1"])
-def test_kind_refuses_a_malformed_tag(capsys, tag):
-    with pytest.raises(release.ReleaseError):
-        release.main(["kind", tag])
-    assert capsys.readouterr().out == ""

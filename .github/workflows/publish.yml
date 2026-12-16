@@ -639,12 +639,13 @@ jobs:
           # The bundles' DSSE envelopes are the signed in-toto SLSA provenance on its own, the format OpenSSF
           # Scorecard (Signed-Releases) and SLSA verifiers look for as *.intoto.jsonl.
           jq -c .dsseEnvelope "$BUNDLE" > "dist/provenance.intoto.jsonl"
-          # A release candidate vX.Y.ZrcN is a GitHub pre-release and never Latest, in every repository and on create
-          # AND publish: stable clients follow Latest, so an rc must never become it. Any other tag fails closed.
+          # A release candidate vX.Y.ZrcN is a GitHub pre-release and never Latest, in every repository, on create AND
+          # on publish: stable clients follow Latest. The source check above (pypi_release.py checkout) already refused
+          # any other tag; any "rc" here errs toward pre-release, never toward Latest.
           latest=()
-          case "$(python3 -I scripts/pypi_release.py kind "$TAG")" in
-            prerelease=true) latest=(--prerelease --latest=false) ;;
-            prerelease=false)
+          case "$TAG" in
+            *rc*) latest=(--prerelease --latest=false) ;;
+            *)
               if [ "$GITHUB_REPOSITORY" = helmut-hoffer-von-ankershoffen/heinzel ]; then
                 case "$DEFER_LATEST" in
                   true) latest=(--latest=false) ;;
@@ -653,7 +654,6 @@ jobs:
                 esac
               fi
               ;;
-            *) echo "error: $TAG is no release tag vX.Y.Z or vX.Y.ZrcN" >&2; exit 1 ;;
           esac
           gh release create "$TAG" dist/* --title "$TAG" --notes-file release-notes.md --verify-tag --draft "${latest[@]}"
           # The commit point (ADR 0172): the draft holds every asset with its exact size, then it becomes public. A

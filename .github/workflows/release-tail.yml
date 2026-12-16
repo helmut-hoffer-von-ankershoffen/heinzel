@@ -58,11 +58,8 @@ jobs:
         # rc=true for a release candidate X.Y.ZrcN: acceptance proves its bytes as a candidate (never the public path,
         # which must not select it), the verdict writes its marker but never Latest, and plugins are not told.
         run: |
-          case "$(python3 -I scripts/pypi_release.py kind "v$VERSION")" in
-            prerelease=true) echo "rc=true" >> "$GITHUB_OUTPUT" ;;
-            prerelease=false) echo "rc=false" >> "$GITHUB_OUTPUT" ;;
-            *) echo "error: $VERSION is no X.Y.Z or X.Y.ZrcN" >&2; exit 1 ;;
-          esac
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(rc[1-9][0-9]*)?$ ]] || { echo "error: $VERSION is no X.Y.Z or X.Y.ZrcN" >&2; exit 1; }
+          if [[ "$VERSION" == *rc* ]]; then echo "rc=true" >> "$GITHUB_OUTPUT"; else echo "rc=false" >> "$GITHUB_OUTPUT"; fi
           echo "commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/v$VERSION" --jq .sha)" >> "$GITHUB_OUTPUT"
       - name: Hold gate (tail)
         env:

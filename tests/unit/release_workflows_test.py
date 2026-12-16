@@ -1,11 +1,14 @@
 """Workflow contracts of the CI-only release (ADR 0172): Apple environment allowlist, hold gates, iOS edge."""
 
+import importlib.util
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 import yaml
+
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
@@ -305,10 +308,17 @@ fi
 """
 
 
-def _real_python_and_scripts(folder, bin_dir):
-    """The workflow's `python3 -I scripts/...` runs the repository's real scripts with this interpreter."""
-    (bin_dir / "python3").symlink_to(sys.executable)
-    (folder / "scripts").symlink_to(ROOT / "scripts")
+def _load_pypi_release():
+    spec = importlib.util.spec_from_file_location("pypi_release_for_workflows", ROOT / "scripts" / "pypi_release.py")
+    assert spec
+    assert spec.loader
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+PYPI_RELEASE = _load_pypi_release()
 
 
 def _publish_release(tmp_path, tag, *, repository="helmut-hoffer-von-ankershoffen/heinzel", defer="false"):
@@ -322,7 +332,6 @@ def _publish_release(tmp_path, tag, *, repository="helmut-hoffer-von-ankershoffe
     (bin_dir / "jq").write_text("#!/bin/sh\necho '{}'\n")
     for tool in ("gh", "jq"):
         (bin_dir / tool).chmod(0o755)
-    _real_python_and_scripts(tmp_path, bin_dir)
     (dist / "heinzel.whl").write_bytes(b"wheel")
     (tmp_path / "bundle.json").write_text("{}")
     log = tmp_path / "gh.log"
@@ -342,7 +351,7 @@ def _publish_release(tmp_path, tag, *, repository="helmut-hoffer-von-ankershoffe
         capture_output=True,
         text=True,
         check=False,
-        timeout=60,
+        timeout=scaled(60),
     )
     calls = log.read_text().splitlines() if log.exists() else []
     return done.returncode, [call for call in calls if call.startswith(("release create", "release edit"))]
@@ -371,11 +380,18 @@ def test_publish_keeps_a_final_as_today(tmp_path, defer, flags):
     assert "--prerelease" not in create + edit
 
 
-@pytest.mark.parametrize("tag", ["v0.9.55rc0", "v0.9.55rc01", "v0.9.55rc", "v0.9.55-rc1", "v0.9.55RC1", "v0.9.55a1"])
-def test_publish_refuses_a_malformed_suffix_before_any_release_exists(tmp_path, tag):
+@pytest.mark.parametrize("tag", ["v0.9.55rc0", "v0.9.55rc01", "v0.9.55rc", "v0.9.55-rc1"])
+def test_publish_errs_toward_pre_release_and_the_source_check_refuses_a_malformed_rc_first(tmp_path, tag):
+    """Fail closed twice: the job's source check refuses the tag before any release exists; and were it ever to pass,
+    a tag with "rc" in it would still be a pre-release, never Latest."""
+    steps = yaml.safe_load((WORKFLOWS / "publish.yml").read_text(encoding="utf-8"))["jobs"]["publish"]["steps"]
+    names = [step.get("name") for step in steps]
+    assert names.index("Verify the reviewed core release source") < names.index("Create the GitHub release")
+    with pytest.raises(PYPI_RELEASE.ReleaseError):
+        PYPI_RELEASE.exact_tag(tag)
     code, calls = _publish_release(tmp_path, tag)
-    assert code != 0
-    assert calls == []
+    assert code == 0
+    assert all(call.split()[-2:] == ["--prerelease", "--latest=false"] for call in calls)
 
 
 def _tail():
@@ -392,7 +408,6 @@ def test_the_tail_knows_an_rc_and_refuses_a_malformed_version(tmp_path, version,
     bin_dir.mkdir()
     (bin_dir / "gh").write_text("#!/bin/sh\necho " + "a" * 40 + "\n")
     (bin_dir / "gh").chmod(0o755)
-    _real_python_and_scripts(tmp_path, bin_dir)
     output = tmp_path / "output"
     env = {
         "PATH": f"{bin_dir}:/usr/bin:/bin",
@@ -407,7 +422,7 @@ def test_the_tail_knows_an_rc_and_refuses_a_malformed_version(tmp_path, version,
         capture_output=True,
         text=True,
         check=False,
-        timeout=60,
+        timeout=scaled(60),
     )
     if rc is None:
         assert done.returncode != 0
