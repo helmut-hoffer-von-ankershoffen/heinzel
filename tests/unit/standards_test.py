@@ -117,6 +117,7 @@ CORE_ONLY = {  # path: why plugins don't get it
     "scripts/apple_push_profiles.py": "provisions push for Core's Apple app (ADR 0176); plugins ship no Apple app",
     "scripts/ci_changed_paths.py": "compares Git endpoints for Core CI; plugin workflows omit the changed-path job",
     "scripts/ci_node.py": "selects Node for core's Python unit lanes; independent plugins own their CI runtime setup",
+    "scripts/bounded_attempt.py": "bounds the first apt attempt of Core's browser CI hosts; plugins omit that setup",
     "scripts/ubuntu_browser_mirror.conf": "limits APT sources on Core browser CI hosts; plugins omit that setup",
     "scripts/ubuntu_browser_mirror.mk": "runs the Core browser CI mirror helper; plugin workflows omit that setup",
     "scripts/ubuntu_browser_mirror.py": "validates Ubuntu sources for Core browser CI; plugins own their browser setup",
