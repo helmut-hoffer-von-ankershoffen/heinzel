@@ -33,7 +33,10 @@ if [[ "$current" == *rc* && ! "$bump" =~ $version_re ]]; then
   die "the current version $current is a release candidate: give the exact next version (X.Y.Z or X.Y.ZrcN)"
 fi
 if [[ "$bump" =~ $version_re ]]; then
-  next="$bump"
+  # An exact version only moves up: above the current version and, as the next version, above every released final.
+  released="$(git tag --merged HEAD --list 'v[0-9]*')"
+  next="$(uv run --frozen --no-sync --no-build python scripts/release_version.py exact "$current" "$bump" "$released")" ||
+    die "the exact version $bump is refused"
 elif [[ "$bump" == "auto" ]]; then
   next="$(uv run --frozen --no-sync --no-build git-cliff --offline --bumped-version)"
   released="$(git tag --merged HEAD --list 'v[0-9]*')"
@@ -72,6 +75,8 @@ if [[ "${project%% *}" == "heinzel" ]]; then
 fi
 if [[ "$next" != "$current" ]]; then
   uv run --frozen --no-sync --no-build bump-my-version bump --new-version "$next" --no-commit --no-tag --allow-dirty >&2
+  # New plugins (copier.yml) name the last final release, never a candidate; the next final bumps the line.
+  if [[ "$next" == *rc* && -f copier.yml ]]; then git checkout --quiet -- copier.yml; fi
 fi
 uv lock --quiet
 # Regenerate what derives from the version (the plugin template's pyproject, generated docs); the release PR's

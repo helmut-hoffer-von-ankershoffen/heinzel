@@ -132,9 +132,9 @@ def routes(*, prs=(), rels=None, runs=None, commits=None, tails=()):
 
 
 def test_bump_kind_takes_only_the_next_patch_minor_or_major():
-    assert chain.bump_kind("0.9.53", "0.9.54") == "patch"
-    assert chain.bump_kind("0.9.53", "0.10.0") == "minor"
-    assert chain.bump_kind("0.9.53", "1.0.0") == "major"
+    assert chain.bump_kind("0.9.53", "0.9.54") == "0.9.54"
+    assert chain.bump_kind("0.9.53", "0.10.0") == "0.10.0"
+    assert chain.bump_kind("0.9.53", "1.0.0") == "1.0.0"
     with pytest.raises(chain.ChainError):
         chain.bump_kind("0.9.53", "0.9.56")
     with pytest.raises(chain.ChainError):
@@ -387,7 +387,7 @@ def test_plan_cuts_the_next_patch_from_a_green_tip_with_an_intro():
     result = chain.plan(reader(routes()), "", auto=False, tip=TIP)
     assert result["phase"] == "cut"
     assert result["version"] == "0.9.54"
-    assert result["bump"] == "patch"
+    assert result["bump"] == "0.9.54"  # release.sh takes the exact version, also while main reads a candidate
     assert result["base"] == TIP
     assert result["intro"] == "A."
 
@@ -1518,6 +1518,34 @@ def test_an_unpublished_release_candidate_merge_blocks_a_cut_too():
     result, _ = chain.dry_plan(reader(data), "", tip=TIP, pinned=False)
     assert result["phase"] == "refused"
     assert "ambiguous unpublished" in result["reason"]
+
+
+def test_the_chain_cuts_rc1_rc2_and_the_final_after_them():
+    """Main reads 0.9.54rc1, then rc2: each next cut is the exact version, and a published candidate blocks nothing."""
+    merged = []
+    for version in ("0.9.54rc1", "0.9.54rc2", "0.9.54"):
+        data = routes(commits=[*merged, "fix(web): a (#1)"])
+        for done in merged:
+            tag = done.split(": ")[1].split(" ")[0]
+            data[f"releases/tags/{tag}"] = release(tag[1:], prerelease=True, marker=False)
+        result = chain.plan(reader(data), version, auto=False, tip=TIP)
+        assert (result["phase"], result["version"], result["bump"], result["previous"]) == (
+            "cut",
+            version,
+            version,
+            "0.9.53",
+        )
+        merged.append(f"chore(release): v{version} (#{len(merged) + 20})")
+
+
+def test_an_unpublished_release_candidate_merge_still_blocks_the_final():
+    data = routes()
+    data[f"compare/v0.9.53...{TIP}"] = {
+        "total_commits": 1,
+        "commits": [{"sha": TIP, "commit": {"message": "chore(release): v0.9.54rc1"}}],
+    }
+    with pytest.raises(chain.ChainError, match="ambiguous unpublished"):
+        chain.plan(reader(data), "0.9.54", auto=False, tip=TIP)
 
 
 def test_plan_cuts_a_release_candidate_by_its_exact_version():

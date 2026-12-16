@@ -190,10 +190,21 @@ esac
         assert harness.read_text() == original
 
 
-@pytest.mark.parametrize("version", ["0.9.21.dev1", "0.9.021", "v0.9.21"])
-def test_ui_policy_patch_requires_a_canonical_final_version(version):
-    with pytest.raises(ValueError, match="exact final Core version"):
+@pytest.mark.parametrize("version", ["0.9.21.dev1", "0.9.021", "v0.9.21", "0.9.21rc0", "0.9.21RC1", "0.9.21rc01"])
+def test_ui_policy_patch_requires_a_canonical_version(version):
+    with pytest.raises(ValueError, match="exact Core version"):
         UI_PLANNER["policy_patch"](REPO / "scripts/acceptance/run_acceptance.py", version)
+
+
+def test_a_release_candidate_gets_its_own_explicit_ui_policy_row(tmp_path):
+    """The sm release driver checks the release PR for exactly one explicit row of the candidate."""
+    harness = tmp_path / "run_acceptance.py"
+    harness.write_text('FOREGROUND_UI = {\n    "0.9.21": ("ui", "serve"),\n}\n')
+    patch = UI_PLANNER["policy_patch"](harness, "0.9.22rc1")
+    assert '+    "0.9.22rc1": ("ui", "serve"),' in patch.splitlines()
+    assert [line for line in patch.splitlines() if line.startswith(("+ ", "-     ", "+    "))] == [
+        '+    "0.9.22rc1": ("ui", "serve"),'
+    ]
 
 
 def test_ui_policy_patch_refuses_conflicting_existing_version(tmp_path):
@@ -218,18 +229,26 @@ def test_ui_policy_probe_refuses_unverified_command_metadata(defect):
         UI_PLANNER["verify_foreground"](metadata)
 
 
-def _release_sh(tmp_path: Path, bump: str, current: str) -> subprocess.CompletedProcess[str]:
-    """release.sh with stub git and uv: a clean main at `current`; any further uv call stops with exit 9."""
+def _release_sh(
+    tmp_path: Path, bump: str, current: str, tags: str = "v0.9.97\nv0.9.98"
+) -> subprocess.CompletedProcess[str]:
+    """release.sh with stub git and uv: a clean main at `current` with the release `tags`.
+
+    The version order check runs the real scripts/release_version.py; any other uv call stops with exit 9.
+    """
     (tmp_path / "git").write_text(
-        '#!/bin/sh\ncase "$*" in "rev-parse --abbrev-ref HEAD") echo main;; rev-parse*) exit 1;; esac\n'
+        '#!/bin/sh\ncase "$*" in "rev-parse --abbrev-ref HEAD") echo main;; rev-parse*) exit 1;;'
+        ' "tag --merged HEAD"*) printf "%s\\n" "$TAGS";; esac\n'
     )
     (tmp_path / "uv").write_text(
-        f'#!/bin/sh\ncase "$*" in *"bump-my-version show current_version"*) echo {current}; exit 0;; esac\n'
-        'echo "uv $*" >&2\nexit 9\n'
+        f'#!/bin/sh\ncase "$*" in *"bump-my-version show current_version"*) echo {current}; exit 0;;\n'
+        f'  *"scripts/release_version.py exact"*) shift 6;\n'
+        f'    exec "{sys.executable}" -I "{REPO}/scripts/release_version.py" "$@";;\n'
+        'esac\necho "uv $*" >&2\nexit 9\n'
     )
     for name in ("git", "uv"):
         (tmp_path / name).chmod(0o755)
-    env = dict(os.environ, PATH=f"{tmp_path}:{os.environ['PATH']}", INTRO="A release.")
+    env = dict(os.environ, PATH=f"{tmp_path}:{os.environ['PATH']}", INTRO="A release.", TAGS=tags)
     return subprocess.run(
         ["bash", str(REPO / "scripts/release.sh"), bump],
         cwd=tmp_path,
@@ -257,6 +276,27 @@ def test_the_release_script_takes_an_exact_version(tmp_path: Path, bump: str, cu
     result = _release_sh(tmp_path, bump, current)
     assert result.returncode == 9  # past the version: the next step is the project's own tooling
     assert "error:" not in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("bump", "current", "reason"),
+    [
+        ("0.9.98rc1", "0.9.98", "lower than the current version 0.9.98"),  # a candidate of a released final
+        ("0.9.97rc1", "0.9.98", "lower than the current version"),
+        ("0.1.0", "0.9.98", "lower than the current version"),
+        ("0.9.99rc1", "0.9.99rc2", "lower than the current version 0.9.99rc2"),
+        ("0.9.98", "0.9.98", "not above the released 0.9.98"),
+        ("0.9.100rc1", "0.9.98", "not (a release candidate of) the next patch"),
+        ("0.9.100", "0.9.98", "not (a release candidate of) the next patch"),
+        ("99.0.0", "0.9.98", "not (a release candidate of) the next patch"),
+        ("0.11.0rc1", "0.9.98", "not (a release candidate of) the next patch"),
+    ],
+)
+def test_an_exact_version_only_moves_up_to_the_next_version(tmp_path: Path, bump: str, current: str, reason: str):
+    result = _release_sh(tmp_path, bump, current)
+    assert result.returncode == 1
+    assert reason in result.stderr
+    assert f"the exact version {bump} is refused" in result.stderr
 
 
 @pytest.mark.parametrize("bump", ["auto", "patch", "minor", "major"])
@@ -308,3 +348,61 @@ def test_a_final_changelog_section_spans_its_release_candidates(tag: str, bounda
     import re
 
     assert bool(re.search(_bump_config()["git-cliff"]["git"]["tag_pattern"], tag)) is boundary
+
+
+def test_the_foreground_contract_still_stops_a_release_candidate():
+    """The stop before publication (release.sh and publish.yml): PR 2 of the rc build order lifts it on purpose."""
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            str(REPO / "scripts/acceptance/run_acceptance.py"),
+            "--check-foreground-ui",
+            "0.9.99rc1",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=scaled(30),
+    )
+    assert result.returncode == 1
+    assert "No reviewed foreground UI command" in result.stdout + result.stderr
+
+
+def test_a_candidate_bump_keeps_copier_at_the_last_final_and_the_final_bumps_it(tmp_path: Path):
+    """The sm release driver checks exactly this: rc1 and rc2 leave copier.yml at 0.9.98, the final 0.9.99 bumps it."""
+    script = (REPO / "scripts/release.sh").read_text(encoding="utf-8")
+    keep = 'if [[ "$next" == *rc* && -f copier.yml ]]; then git checkout --quiet -- copier.yml; fi'
+    assert script.index("bump-my-version bump") < script.index(keep) < script.index("make --no-print-directory fix")
+    (tmp_path / "agent-skills/.claude-plugin").mkdir(parents=True)
+    for name in ("pyproject.toml", "copier.yml", "agent-skills/.claude-plugin/plugin.json"):
+        shutil.copyfile(REPO / name, tmp_path / name)
+    current = _bump_config()["bumpversion"]["current_version"]
+    git = ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid"]
+
+    def run(*argv: str) -> None:
+        subprocess.run(argv, cwd=tmp_path, check=True, capture_output=True, timeout=scaled(30))
+
+    run("git", "init", "-q")
+    run(*git, "add", "-A")
+    run(*git, "commit", "-qm", "base")
+    major, minor, patch = (int(part) for part in current.split("."))
+    final = f"{major}.{minor}.{patch + 1}"
+    for version, copier in ((f"{final}rc1", current), (f"{final}rc2", current), (final, final)):
+        run(
+            sys.executable,
+            "-m",
+            "bumpversion",
+            "bump",
+            "--new-version",
+            version,
+            "--no-commit",
+            "--no-tag",
+            "--allow-dirty",
+        )
+        if "rc" in version:
+            run("git", "checkout", "--quiet", "--", "copier.yml")
+        assert f'default: "{copier}" # bumped by the release process' in (tmp_path / "copier.yml").read_text()
+        assert f'"version": "{version}"' in (tmp_path / "agent-skills/.claude-plugin/plugin.json").read_text()
+        assert f'name = "heinzel"\nversion = "{version}"' in (tmp_path / "pyproject.toml").read_text()
+        run(*git, "commit", "-qam", version)

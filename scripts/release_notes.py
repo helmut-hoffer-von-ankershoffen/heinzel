@@ -49,9 +49,13 @@ def missing(notes: str, subjects: list[str]) -> list[str]:
 
 
 def tag_subjects(tag: str) -> list[str]:
-    """Subjects of every commit in `previous tag..tag`, newest first; the previous is the nearest earlier tag."""
+    """Subjects of every commit in `previous tag..tag`, newest first; the previous is the nearest earlier tag.
+
+    A final's previous tag is the previous final, as in its changelog section (git-cliff skips candidate tags).
+    """
+    finals_only = [] if "rc" in tag else ["--exclude", "*rc*"]
     previous = subprocess.run(  # noqa: S603 - fixed git argv, the tag comes from the workflow's own ref
-        ["git", "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", "--exclude", "*-*", f"{tag}^"],  # noqa: S607
+        ["git", "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", "--exclude", "*-*", *finals_only, f"{tag}^"],  # noqa: S607
         capture_output=True,
         text=True,
         check=False,

@@ -243,7 +243,7 @@ info = "Conventional commits with the types and scopes in docs/CODING_STANDARDS.
 [tool.bumpversion]
 current_version = "0.9.98"
 # A release candidate is X.Y.ZrcN (N from 1, no leading zero); the final X.Y.Z has no rc part.
-parse = "^(?P<major>0|[1-9][0-9]*)\\.(?P<minor>0|[1-9][0-9]*)\\.(?P<patch>0|[1-9][0-9]*)(?:rc(?P<rc>[1-9][0-9]*))?$"
+parse = "^(?P<major>0|[1-9][0-9]*)\\.(?P<minor>0|[1-9][0-9]*)\\.(?P<patch>0|[1-9][0-9]*)(?:rc(?P<rc>[1-9][0-9]*))?\\Z"
 serialize = ["{major}.{minor}.{patch}rc{rc}", "{major}.{minor}.{patch}"]
 commit = false
 tag = false
@@ -262,9 +262,10 @@ filename = "agent-skills/.claude-plugin/plugin.json"
 search = "\"version\": \"{current_version}\""
 replace = "\"version\": \"{new_version}\""
 
-[[tool.bumpversion.files]]
+[[tool.bumpversion.files]] # new plugins name the last FINAL release: release.sh keeps this line for a candidate
 filename = "copier.yml"
-search = "default: \"{current_version}\" # bumped by the release process"
+regex = true
+search = 'default: "(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)" # bumped by the release process'
 replace = "default: \"{new_version}\" # bumped by the release process"
 [tool.git-cliff.remote.github]
 owner = "helmut-hoffer-von-ankershoffen"
