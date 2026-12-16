@@ -22,8 +22,8 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 # Playwright installs the browsers and, with --with-deps, their host libraries; Node.js only runs that installer and
-# is removed afterwards (the lanes take Node.js from the nodejs-wheel-binaries wheel). Both browsers must launch, and
-# the browsers stay read-only to the job: a lane with another Playwright cannot download into the image and fails.
+# is removed afterwards (the lanes take Node.js from the nodejs-wheel-binaries wheel). Both browsers must launch. The
+# baked browsers are read-only to the job; the folder itself takes Playwright's install lock and its .links.
 RUN test -n "$PLAYWRIGHT_VERSION" \
  && curl -fsSLo /tmp/node.tar.xz "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz" \
  && echo "${NODE_SHA256}  /tmp/node.tar.xz" | sha256sum -c - \
@@ -32,7 +32,7 @@ RUN test -n "$PLAYWRIGHT_VERSION" \
  && PATH=/tmp/node/bin:$PATH npm install --no-save --no-audit --no-fund "playwright-core@${PLAYWRIGHT_VERSION}" \
  && PATH=/tmp/node/bin:$PATH ./node_modules/.bin/playwright-core install --with-deps chromium webkit \
  && PATH=/tmp/node/bin:$PATH node -e "const p=require('playwright-core');(async()=>{for(const b of [p.chromium,p.webkit]){const x=await b.launch();await x.close()}})().catch(e=>{console.error(e);process.exit(1)})" \
- && chmod -R a+rX,go-w /ms-playwright && install -d -m 1777 /ms-playwright/.links \
+ && chmod -R a+rX,go-w /ms-playwright && chmod 1777 /ms-playwright && install -d -m 1777 /ms-playwright/.links \
  && cd / && rm -rf /tmp/node /tmp/node.tar.xz /tmp/pw /root/.npm /var/lib/apt/lists/*
 
 # The hosted runner's user (uid 1001) with passwordless sudo, so the job runs unprivileged as it does on the host, and
