@@ -408,7 +408,9 @@ BROWSER_FIRST_ATTEMPT ?= 240
 PLAYWRIGHT_PIN = $(shell python3 -I -c 'import json; p = json.load(open("web/package.json")); print({**p.get("devDependencies", {}), **p.get("dependencies", {})}["playwright-core"])')
 BROWSER_IMAGE_TAG ?= heinzel-ci-browsers:local
 browser-image: ## Build the browser lanes' job container for the pinned Playwright (BROWSER_IMAGE_TAG)
-	docker build --pull --build-arg PLAYWRIGHT_VERSION="$(PLAYWRIGHT_PIN)" --label org.opencontainers.image.revision="$$(git rev-parse HEAD)" -t "$(BROWSER_IMAGE_TAG)" .github/browser-image
+	docker build --pull --build-arg PLAYWRIGHT_VERSION="$(PLAYWRIGHT_PIN)" \
+		--label org.opencontainers.image.revision="$$(git rev-parse HEAD)" --label dev.heinzel.playwright="$(PLAYWRIGHT_PIN)" \
+		-t "$(BROWSER_IMAGE_TAG)" .github/browser-image
 
 browser-image-push: ## (CI, main) Push BROWSER_IMAGE_TAG to ghcr.io; write its digest and Playwright to GITHUB_OUTPUT
 	@printf '%s' "$$REGISTRY_TOKEN" | docker login ghcr.io -u "$$GITHUB_ACTOR" --password-stdin
@@ -428,9 +430,13 @@ browser-image-pin: ## (CI) Which job container the browser lanes start from: ima
 test-browser-deps: ## Install Chromium and WebKit; include Linux host libraries when needed
 	@if [ -n "$(CI_BROWSER_IMAGE)" ]; then \
 		echo "test-browser-deps: the job container has the browsers and their host libraries; checking them only"; \
+		locations=$$($(WEB) exec playwright-core install --dry-run chromium webkit) || exit 1; \
+		missing=$$(printf '%s\n' "$$locations" | sed -n 's/^ *Install location: *//p' \
+			| while read -r dir; do [ -f "$$dir/INSTALLATION_COMPLETE" ] || echo "$$dir"; done); \
+		if [ -n "$$missing" ] || [ -z "$$locations" ]; then \
+			echo "test-browser-deps: the image lacks the browsers this lockfile's Playwright needs: $$missing"; exit 1; fi; \
 		mkdir -p "$$HOME/.cache" && { [ -e "$$HOME/.cache/ms-playwright" ] \
-			|| ln -s "$$PLAYWRIGHT_BROWSERS_PATH" "$$HOME/.cache/ms-playwright"; } \
-		&& $(WEB) exec playwright-core install chromium webkit; \
+			|| ln -s "$$PLAYWRIGHT_BROWSERS_PATH" "$$HOME/.cache/ms-playwright"; }; \
 	elif [ "$$(uname -s)" = Linux ]; then \
 		if [ -f "$(BROWSER_MIRRORS)" ]; then python3 -I scripts/bounded_attempt.py $(BROWSER_FIRST_ATTEMPT); \
 		else $(WEB) exec playwright-core install --with-deps chromium webkit; fi \

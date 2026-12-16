@@ -21,7 +21,6 @@ import os
 import re
 import subprocess
 import sys
-import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -130,7 +129,7 @@ def anonymously_pullable(image: str, fetch: Callable[..., bytes | str] = _open) 
             f"https://ghcr.io/v2/{name}/manifests/{digest}",
             {"Authorization": f"Bearer {token}", "Accept": MANIFESTS},
         )
-    except (urllib.error.URLError, OSError, KeyError, ValueError, TypeError):
+    except (OSError, KeyError, ValueError, TypeError):  # URLError and HTTPError are OSErrors
         return False
     if served and served != digest:
         message = "ghcr.io served another digest"

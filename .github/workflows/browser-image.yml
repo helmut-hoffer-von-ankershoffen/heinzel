@@ -51,7 +51,9 @@ jobs:
         with:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.push.outputs.digest }}
-          push-to-registry: true
+          # The attestation lives in GitHub's attestation store, which `gh attestation verify` reads
+          # (scripts/browser_image.py); the registry login ended with the push step.
+          push-to-registry: false
       - name: Name the pin for the next PR
         env:
           DIGEST: ${{ steps.push.outputs.digest }}

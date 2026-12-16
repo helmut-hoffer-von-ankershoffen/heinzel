@@ -48,6 +48,7 @@ def test_the_checked_in_pin_parses_and_names_a_digest_or_nothing():
         "image=docker.io/library/ubuntu@" + DIGEST + "\nplaywright=1.65.2\n",  # another registry
         f"image={IMAGE}\nplaywright=\n",  # half a pin
         "tag=x\n",
+        f"image={IMAGE}x\nplaywright=1.65.2\n",  # anything after the digest
     ],
 )
 def test_a_malformed_pin_fails_closed(text):
@@ -121,6 +122,7 @@ def test_provenance_names_main_of_the_image_workflow_on_a_hosted_runner():
     assert browser_image.provenance_verifies(IMAGE, "o/r", run) is False
     command = seen[0]
     assert command[:4] == ["gh", "attestation", "verify", f"oci://{IMAGE}"]
+    assert command[command.index("--repo") + 1] == "o/r"
     assert command[command.index("--signer-workflow") + 1] == "o/r/.github/workflows/browser-image.yml"
     assert command[command.index("--source-ref") + 1] == "refs/heads/main"
     assert "--deny-self-hosted-runners" in command
@@ -173,22 +175,105 @@ def test_the_browser_lanes_and_only_they_use_the_image_and_skip_the_runner_insta
     assert steps["Install browser runtimes and host dependencies"]["run"] == "make test-browser-deps"
 
 
-def test_in_the_image_test_browser_deps_downloads_nothing(tmp_path):
-    recorder = tmp_path / "record.sh"
+def _image_mode(tmp_path, *, complete):
+    """Run test-browser-deps as in the image, with a WEB that answers the dry run for two baked browsers."""
+    baked = tmp_path / "ms-playwright"
+    for name in ("chromium-1", "webkit-2"):
+        (baked / name).mkdir(parents=True)
+        if complete:
+            (baked / name / "INSTALLATION_COMPLETE").touch()
     log = tmp_path / "calls"
-    recorder.write_text(f'#!/bin/sh\necho "$@" >> {log}\n')
-    recorder.chmod(0o755)
-    home, baked = tmp_path / "home", tmp_path / "ms-playwright"
+    web = tmp_path / "web.sh"
+    web.write_text(
+        f'#!/bin/sh\necho "$@" >> {log}\n'
+        f'printf "Chromium\\n  Install location:    {baked}/chromium-1\\n\\n"\n'
+        f'printf "WebKit\\n  Install location:    {baked}/webkit-2\\n"\n'
+    )
+    web.chmod(0o755)
+    home = tmp_path / "home"
     home.mkdir()
     env = {**os.environ, "HOME": str(home), "PLAYWRIGHT_BROWSERS_PATH": str(baked)}
-    subprocess.run(
-        ["make", "--no-print-directory", "test-browser-deps", f"WEB={recorder}", "CI_BROWSER_IMAGE=ghcr.io/x@y"],
+    result = subprocess.run(
+        ["make", "--no-print-directory", "test-browser-deps", f"WEB={web}", "CI_BROWSER_IMAGE=ghcr.io/x@y"],
         cwd=REPO,
         env=env,
-        check=True,
+        check=False,
         capture_output=True,
+        text=True,
         timeout=scaled(60),
     )
-    assert log.read_text().split("\n")[0] == "exec playwright-core install chromium webkit"
+    return result, log.read_text().splitlines(), home, baked
+
+
+def test_in_the_image_test_browser_deps_only_checks_the_baked_browsers(tmp_path):
+    result, calls, home, baked = _image_mode(tmp_path, complete=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert calls == ["exec playwright-core install --dry-run chromium webkit"]  # nothing is downloaded
     # Tests that pin the home's browser cache find the baked browsers there.
     assert (home / ".cache/ms-playwright").readlink() == baked
+
+
+def test_an_image_without_this_playwrights_browsers_fails_instead_of_downloading(tmp_path):
+    result, calls, _home, _baked = _image_mode(tmp_path, complete=False)
+    assert result.returncode != 0
+    assert "lacks the browsers" in result.stdout
+    assert all("--dry-run" in call for call in calls)
+
+
+def test_main_fails_closed_and_writes_no_image(tmp_path, monkeypatch):
+    output = tmp_path / "output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setattr(browser_image, "PIN", tmp_path / "pin")
+    (tmp_path / "pin").write_text("image=ghcr.io/x/y:latest\nplaywright=1\n")
+    assert browser_image.main() == 1
+    assert not output.exists()
+
+
+def test_main_writes_the_chosen_image(tmp_path, monkeypatch):
+    output = tmp_path / "output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
+    monkeypatch.setattr(browser_image, "PIN", tmp_path / "pin")
+    monkeypatch.setattr(browser_image, "PACKAGE", tmp_path / "package.json")
+    (tmp_path / "pin").write_text(f"image={IMAGE}\nplaywright=1.65.2\n")
+    (tmp_path / "package.json").write_text(json.dumps({"devDependencies": {"playwright-core": "1.65.2"}}))
+    monkeypatch.setattr(browser_image, "anonymously_pullable", lambda _image: True)
+    monkeypatch.setattr(browser_image, "provenance_verifies", lambda _image, _repo, _run: True)
+    assert browser_image.main() == 0
+    assert output.read_text() == f"image={IMAGE}\n"
+
+
+def test_main_fails_closed_when_provenance_fails(tmp_path, monkeypatch):
+    output = tmp_path / "output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setattr(browser_image, "PIN", tmp_path / "pin")
+    monkeypatch.setattr(browser_image, "PACKAGE", tmp_path / "package.json")
+    (tmp_path / "pin").write_text(f"image={IMAGE}\nplaywright=1.65.2\n")
+    (tmp_path / "package.json").write_text(json.dumps({"devDependencies": {"playwright-core": "1.65.2"}}))
+    monkeypatch.setattr(browser_image, "anonymously_pullable", lambda _image: True)
+    monkeypatch.setattr(browser_image, "provenance_verifies", lambda _image, _repo, _run: False)
+    assert browser_image.main() == 1
+    assert not output.exists()
+
+
+def test_the_attestation_needs_no_registry_login():
+    workflow = yaml.safe_load((REPO / ".github/workflows/browser-image.yml").read_text())
+    [job] = workflow["jobs"].values()
+    [attest] = [
+        step for step in job["steps"] if str(step.get("uses", "")).startswith("actions/attest-build-provenance@")
+    ]
+    # browser-image-push logs out of ghcr.io; pushing the attestation there would fail every run.
+    assert attest["with"]["push-to-registry"] is False
+
+
+def test_the_guard_is_a_gate_path():
+    review = (REPO / ".github/workflows/claude-review.yml").read_text()
+    [line] = [line for line in review.splitlines() if "gate_paths='" in line]
+    pattern = re.compile(line.split("gate_paths='", 1)[1].rsplit("'", 1)[0])
+    for path in (
+        ".github/browser-image/pin",
+        ".github/browser-image/Dockerfile",
+        "scripts/browser_image.py",
+        "tests/unit/browser_image_test.py",
+    ):
+        assert pattern.search(path), path

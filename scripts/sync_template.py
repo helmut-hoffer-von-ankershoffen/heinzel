@@ -465,19 +465,24 @@ def _without_self_hosted_mac_routing(text: str) -> str:
     )
 
 
+BROWSER_IMAGE_LINES = (
+    "# The browser lanes run in the pinned job container",
+    "# empty value (no usable image, or the cli lane) runs the job on the runner itself",
+    "container: ${{ matrix.os == 'ubuntu-24.04'",
+    "# Non-empty: this lane runs in the browser image",
+    "CI_BROWSER_IMAGE: ",
+)
+"""Lines of the e2e job that exist only for Core's browser image (bead 08jv0), by their text after the indent."""
+
+
 def _without_browser_image(text: str) -> str:
     """The browser lanes' job container (bead 08jv0) is Core's: a plugin's lanes keep the runner install."""
-    text = re.sub(
-        r"\n  # Which job container the Linux browser lanes start from.*?(?=\n  e2e:\n)", "", text, flags=re.DOTALL
-    )
-    text = re.sub(
-        r"\n    # The browser lanes run in the pinned job container[^\n]*\n    # [^\n]*\n    container: [^\n]*",
-        "",
-        text,
-    )
-    text = re.sub(
-        r"\n      # Non-empty: this lane runs in the browser image[^\n]*\n      CI_BROWSER_IMAGE: [^\n]*", "", text
-    )
+    start = text.find("\n  # Which job container the Linux browser lanes start from")
+    end = text.find("\n  e2e:\n", start)
+    if 0 <= start < end:
+        text = text[:start] + text[end:]
+    kept = [line for line in text.split("\n") if not line.lstrip().startswith(BROWSER_IMAGE_LINES)]
+    text = "\n".join(kept)
     text = text.replace("    needs: [changes, browser-image]\n", "    needs: changes\n").replace(
         ", browser-image,", ","
     )
