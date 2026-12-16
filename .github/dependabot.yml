@@ -11,6 +11,14 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+  - package-ecosystem: docker # the base digest of the browser lanes' job container (bead 08jv0)
+    directory: /.github/browser-image
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: ci
   - package-ecosystem: uv
     directory: /
     schedule:

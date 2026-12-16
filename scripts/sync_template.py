@@ -47,6 +47,14 @@ def _without_quarantine(text: str) -> str:
     return text[:start] + text[end:] if 0 <= start < end else text
 
 
+def _without_browser_image_targets(text: str) -> str:
+    """The browser lanes' job container (bead 08jv0) is the core's: plugins keep the runner install."""
+    text = text.replace(" browser-image browser-image-push browser-image-summary browser-image-pin", "")
+    return re.sub(
+        r"\n# The job container of the Linux browser lanes.*?\n(?=test-browser-deps:)", "\n", text, flags=re.DOTALL
+    )
+
+
 def _without_upgrade_lane(text: str) -> str:
     """Lane B updates the published Core in place to the built wheel: plugins have no published app of their own."""
     text = text.replace(" test-upgrade", "")
@@ -105,7 +113,9 @@ def makefile() -> str:
     """The Makefile without Heinzelmännchen-only targets, plus `update-template`."""
     text = (
         _without_split_coverage(
-            _without_upgrade_lane(_without_quarantine((ROOT / "Makefile").read_text(encoding="utf-8")))
+            _without_upgrade_lane(
+                _without_quarantine(_without_browser_image_targets((ROOT / "Makefile").read_text(encoding="utf-8")))
+            )
         )
         # Core-only guards read core standards, CLI guides and E2E lane inventory.
         .replace("\t@uv run --quiet --script scripts/scoped_checks.py early-fast\n", "")
@@ -455,6 +465,26 @@ def _without_self_hosted_mac_routing(text: str) -> str:
     )
 
 
+def _without_browser_image(text: str) -> str:
+    """The browser lanes' job container (bead 08jv0) is Core's: a plugin's lanes keep the runner install."""
+    text = re.sub(
+        r"\n  # Which job container the Linux browser lanes start from.*?(?=\n  e2e:\n)", "", text, flags=re.DOTALL
+    )
+    text = re.sub(
+        r"\n    # The browser lanes run in the pinned job container[^\n]*\n    # [^\n]*\n    container: [^\n]*",
+        "",
+        text,
+    )
+    text = re.sub(
+        r"\n      # Non-empty: this lane runs in the browser image[^\n]*\n      CI_BROWSER_IMAGE: [^\n]*", "", text
+    )
+    text = text.replace("    needs: [changes, browser-image]\n", "    needs: changes\n").replace(
+        ", browser-image,", ","
+    )
+    text = text.replace(" && env.CI_BROWSER_IMAGE == ''", "").replace("env.CI_BROWSER_IMAGE != '' && 3 || ", "")
+    return text.replace(" In the\n        # browser image nothing is downloaded: 3 min.", "")
+
+
 def ci_workflow() -> str:
     """The CI workflow without the template job; the build check looks for the plugin package."""
     text = _without_focused_admission(
@@ -463,7 +493,9 @@ def ci_workflow() -> str:
                 _without_homepage_routing(
                     _without_self_hosted_mac_routing(
                         _without_focused_selection(
-                            (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+                            _without_browser_image(
+                                (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+                            )
                         )
                     )
                 )

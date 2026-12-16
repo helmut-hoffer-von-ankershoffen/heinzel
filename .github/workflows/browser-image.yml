@@ -1,0 +1,59 @@
+# The job container of the Linux browser lanes (bead 08jv0): Ubuntu 24.04 with Playwright's Chromium and WebKit and
+# their host libraries. Built and pushed only from main of this repository: weekly for Ubuntu's updates, and when the
+# Dockerfile or web/package.json (the Playwright pin) changes. The image is attested (build provenance, signed by
+# Sigstore through GitHub) by digest; ci.yml uses it only through the digest in .github/browser-image/pin, which a
+# reviewed PR sets from this run's summary, and only after `gh attestation verify` (scripts/browser_image.py).
+name: Browser image
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/browser-image/Dockerfile
+      - .github/workflows/browser-image.yml
+      - web/package.json
+  schedule:
+    - cron: "41 3 * * 1" # weekly: Ubuntu security updates for the next pin
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: browser-image
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash
+jobs:
+  build:
+    name: Build, push and attest the browser image
+    # main of this repository only: a fork, a pull request or another branch never pushes the image.
+    if: github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write # push ghcr.io/<owner>/heinzel-ci-browsers
+      id-token: write # Sigstore signing of the provenance
+      attestations: write # store the provenance
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/heinzel-ci-browsers
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the image for the pinned Playwright
+        run: make browser-image BROWSER_IMAGE_TAG="$IMAGE:build-$GITHUB_RUN_ID"
+      - name: Push it and read its digest
+        id: push
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: make browser-image-push BROWSER_IMAGE_TAG="$IMAGE:build-$GITHUB_RUN_ID"
+      - name: Attest its build provenance by digest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+      - name: Name the pin for the next PR
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+          PLAYWRIGHT: ${{ steps.push.outputs.playwright }}
+        run: make browser-image-summary
