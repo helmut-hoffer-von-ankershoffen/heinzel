@@ -1247,13 +1247,11 @@ def test_plugin_gallery_is_lazy_accessible_and_responsive_in_both_engines(enviro
     assert not denied.exists(), "The synthetic backend attempted an unexpected outbound request"
 
 
-@pytest.mark.timeout(600)
-def test_calendar_panel_on_phone_and_desktop_in_both_browsers(environment, tmp_path):
-    """Exercise the private calendar panel using fixture events on both browser engines."""
-    env, _recorded = environment
+def run_calendar_journey(env, tmp_path, script: str, shots: str, engines: tuple[str, ...]) -> None:
+    """Serve the app against the fixture configuration and drive one calendar journey script in the named engines."""
     web_build.ensure_built()
     run = [sys.executable, str(REPO / "scripts" / "web_build.py")]
-    for engine in ("chromium", "webkit"):
+    for engine in engines:
         subprocess.run([*run, "exec", "playwright-core", "install", engine], cwd=REPO, check=True, timeout=scaled(600))
     ui = subprocess.Popen(
         [sys.executable, "-m", "heinzel", "ui", "serve", "--port", "0"], cwd=REPO, env=env, stderr=subprocess.PIPE
@@ -1262,14 +1260,7 @@ def test_calendar_panel_on_phone_and_desktop_in_both_browsers(environment, tmp_p
     try:
         url = capture.wait_url()
         result = subprocess.run(
-            [
-                *run,
-                "exec",
-                "node",
-                "e2e/calendar.mjs",
-                url,
-                str(Path(os.environ.get("HZ_SCREENSHOTS", tmp_path)) / "calendar"),
-            ],
+            [*run, "exec", "node", script, url, str(Path(os.environ.get("HZ_SCREENSHOTS", tmp_path)) / shots)],
             cwd=REPO,
             capture_output=True,
             text=True,
@@ -1283,6 +1274,20 @@ def test_calendar_panel_on_phone_and_desktop_in_both_browsers(environment, tmp_p
         capture.close()
         if ui.stderr is not None:
             ui.stderr.close()
+
+
+@pytest.mark.timeout(600)
+def test_calendar_panel_on_phone_and_desktop_in_both_browsers(environment, tmp_path):
+    """Exercise the private calendar panel using fixture events on both browser engines."""
+    env, _recorded = environment
+    run_calendar_journey(env, tmp_path, "e2e/calendar.mjs", "calendar", ("chromium", "webkit"))
+
+
+@pytest.mark.timeout(600)
+def test_calendar_expired_sign_in_pane_never_covers_the_panel_buttons(environment, tmp_path):
+    """An expired sign-in is said once, and the footer calendar pane never overlaps the panel's buttons."""
+    env, _recorded = environment
+    run_calendar_journey(env, tmp_path, "e2e/calendar-signin.mjs", "calendar-signin", ("chromium",))
 
 
 @pytest.mark.timeout(600)
