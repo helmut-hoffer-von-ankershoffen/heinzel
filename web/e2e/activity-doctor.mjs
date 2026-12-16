@@ -78,7 +78,20 @@ try {
                 ["1 hour", "3600"],
                 ["5 min", "300"],
               ]) {
+                // Wait for the answer to this window's request, not for its words: "Sampling is off for ..." reads the
+                // same for every window, so the words are on screen before the click asks for anything. A window
+                // asked before (300 at the start) may come from the app's cache: then no new request is due.
+                const answered = asked.includes(seconds)
+                  ? null
+                  : page.waitForResponse((response) => {
+                      const url = new URL(response.url());
+                      return (
+                        url.pathname === "/api/system/doctor/activity" &&
+                        (url.searchParams.get("window") ?? "300") === seconds
+                      );
+                    });
                 await group.getByText(name, { exact: true }).click();
+                await answered;
                 await section.getByText(lead(seconds), { exact: false }).first().waitFor();
                 assert.ok(await group.getByRole("radio", { name }).isChecked(), `${where}: ${name} is chosen`);
                 assert.ok(asked.includes(seconds), `${where}: the window ${seconds} was asked for`);
