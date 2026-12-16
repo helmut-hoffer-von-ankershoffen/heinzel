@@ -34,7 +34,8 @@ from pathlib import Path
 from typing import Any
 
 REPOSITORY = "helmut-hoffer-von-ankershoffen/heinzel"
-TAG = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
+TAG = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:rc[1-9][0-9]*)?")
+"""A release tag: the final vX.Y.Z or its release candidate vX.Y.ZrcN (N from 1)."""
 SHA = re.compile(r"[0-9a-f]{40}")
 DESKTOP = "release-desktop-macos-arm64"
 NOTIFIER = "notifier"
@@ -219,7 +220,7 @@ def promote(  # noqa: PLR0913 - the seams tests replace go by keyword
     Raises:
         NotPromotedError: No run's apps could be proven; the reasons of every tried run.
     """
-    require(TAG.fullmatch(tag), "Not a final release tag")
+    require(TAG.fullmatch(tag), "Not an exact release tag")
     require(SHA.fullmatch(tag_commit) and SHA.fullmatch(tag_tree), "The tag's commit and tree are required")
     require(
         type(approved_run) is int and approved_run > 0 and SHA.fullmatch(approved_checkout), "missing approved producer"

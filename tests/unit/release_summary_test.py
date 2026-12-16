@@ -216,3 +216,95 @@ def test_ui_policy_probe_refuses_unverified_command_metadata(defect):
     metadata = {"schema_version": 1, "root": {"commands": [ui]}}
     with pytest.raises(ValueError, match="does not verify the reviewed foreground contract"):
         UI_PLANNER["verify_foreground"](metadata)
+
+
+def _release_sh(tmp_path: Path, bump: str, current: str) -> subprocess.CompletedProcess[str]:
+    """release.sh with stub git and uv: a clean main at `current`; any further uv call stops with exit 9."""
+    (tmp_path / "git").write_text(
+        '#!/bin/sh\ncase "$*" in "rev-parse --abbrev-ref HEAD") echo main;; rev-parse*) exit 1;; esac\n'
+    )
+    (tmp_path / "uv").write_text(
+        f'#!/bin/sh\ncase "$*" in *"bump-my-version show current_version"*) echo {current}; exit 0;; esac\n'
+        'echo "uv $*" >&2\nexit 9\n'
+    )
+    for name in ("git", "uv"):
+        (tmp_path / name).chmod(0o755)
+    env = dict(os.environ, PATH=f"{tmp_path}:{os.environ['PATH']}", INTRO="A release.")
+    return subprocess.run(
+        ["bash", str(REPO / "scripts/release.sh"), bump],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=scaled(10),
+    )
+
+
+@pytest.mark.parametrize(
+    "bump", ["0.9.99rc0", "0.9.99RC1", "0.9.99rc01", "0.9.99rc", "1.0rc1", "0.9.99.dev1", "v0.9.99", "0.9.099", "fix"]
+)
+def test_the_release_script_refuses_a_malformed_version_before_any_work(tmp_path: Path, bump: str):
+    result = _release_sh(tmp_path, bump, "0.9.98")
+    assert result.returncode == 1
+    assert "bump must be auto, patch, minor, major or an exact version" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("bump", "current"), [("0.9.99rc1", "0.9.98"), ("0.9.99rc2", "0.9.99rc1"), ("0.9.99", "0.9.99rc1")]
+)
+def test_the_release_script_takes_an_exact_version(tmp_path: Path, bump: str, current: str):
+    result = _release_sh(tmp_path, bump, current)
+    assert result.returncode == 9  # past the version: the next step is the project's own tooling
+    assert "error:" not in result.stderr
+
+
+@pytest.mark.parametrize("bump", ["auto", "patch", "minor", "major"])
+def test_from_a_release_candidate_only_an_exact_version_is_taken(tmp_path: Path, bump: str):
+    """`patch` from 0.9.99rc1 would give 0.9.100 and skip the final 0.9.99."""
+    result = _release_sh(tmp_path, bump, "0.9.99rc1")
+    assert result.returncode == 1
+    assert "is a release candidate: give the exact next version" in result.stderr
+
+
+def _bump_config() -> dict:
+    import tomllib
+
+    return tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["tool"]
+
+
+@pytest.mark.parametrize(
+    ("version", "parts"),
+    [("0.9.99", ("0", "9", "99", None)), ("0.9.99rc1", ("0", "9", "99", "1")), ("1.0.0rc12", ("1", "0", "0", "12"))],
+)
+def test_the_version_bump_parses_and_writes_a_release_candidate(version: str, parts: tuple):
+    import re
+
+    bump = _bump_config()["bumpversion"]
+    match = re.search(bump["parse"], version)
+    assert match is not None
+    assert match.group("major", "minor", "patch", "rc") == parts
+    values = dict(match.groupdict(), rc=match["rc"] or bump["parts"]["rc"]["optional_value"])
+    written = next(
+        form.format(**values)
+        for form in bump["serialize"]
+        if "{rc}" not in form or values["rc"] != bump["parts"]["rc"]["optional_value"]
+    )
+    assert written == version
+
+
+@pytest.mark.parametrize(
+    "version", ["0.9.99rc0", "0.9.99RC1", "0.9.99rc01", "0.9.99rc", "1.0rc1", "0.9.99.dev1", "x0.9.99"]
+)
+def test_the_version_bump_refuses_a_malformed_version(version: str):
+    """bump-my-version searches with `parse`; unanchored, `0.9.99rc01` would silently become the final 0.9.99."""
+    import re
+
+    assert re.search(_bump_config()["bumpversion"]["parse"], version) is None
+
+
+@pytest.mark.parametrize(("tag", "boundary"), [("v0.9.98", True), ("v1.0.0", True), ("v0.9.99rc1", False)])
+def test_a_final_changelog_section_spans_its_release_candidates(tag: str, boundary: bool):
+    import re
+
+    assert bool(re.search(_bump_config()["git-cliff"]["git"]["tag_pattern"], tag)) is boundary

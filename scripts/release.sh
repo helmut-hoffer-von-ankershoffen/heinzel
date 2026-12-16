@@ -3,7 +3,9 @@
 # update the version everywhere bump-my-version knows about, regenerate CHANGELOG.md (keeping the hand-written
 # introductions of earlier releases), and commit "chore(release): vX.Y.Z" on a new branch `release/vX.Y.Z`.
 #
-# Usage: INTRO="prose" bash scripts/release.sh [auto|patch|minor|major] [--open-pr]
+# Usage: INTRO="prose" bash scripts/release.sh [auto|patch|minor|major|X.Y.Z|X.Y.ZrcN] [--open-pr]
+#   X.Y.Z, X.Y.ZrcN  the exact version; a release candidate (rcN, N from 1) is always given exactly, and while the
+#              current version is a release candidate only an exact version is taken (`patch` would skip its final).
 #   INTRO      required: the new release's introduction, written under its heading in CHANGELOG.md and the release notes;
 #              edit it in the release pull request like the rest.
 #   --open-pr  pushes the branch and opens the release pull request with gh. Merging it tags and publishes the
@@ -18,14 +20,21 @@ die() { echo "error: $*" >&2; exit 1; }
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-[[ "$bump" =~ ^(auto|patch|minor|major)$ ]] || die "bump must be auto, patch, minor or major, not '$bump'"
+version_re='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(rc[1-9][0-9]*)?$'
+[[ "$bump" =~ ^(auto|patch|minor|major)$ || "$bump" =~ $version_re ]] ||
+  die "bump must be auto, patch, minor, major or an exact version X.Y.Z or X.Y.ZrcN, not '$bump'"
 [[ -z "$(git status --porcelain)" ]] || die "working tree is not clean"
 [[ "$(git rev-parse --abbrev-ref HEAD)" == "main" ]] || die "releases are prepared from main"
 
 git fetch --tags --quiet origin 2>/dev/null || true
 
 current="$(uv run --frozen --no-sync --no-build bump-my-version show current_version)"
-if [[ "$bump" == "auto" ]]; then
+if [[ "$current" == *rc* && ! "$bump" =~ $version_re ]]; then
+  die "the current version $current is a release candidate: give the exact next version (X.Y.Z or X.Y.ZrcN)"
+fi
+if [[ "$bump" =~ $version_re ]]; then
+  next="$bump"
+elif [[ "$bump" == "auto" ]]; then
   next="$(uv run --frozen --no-sync --no-build git-cliff --offline --bumped-version)"
   released="$(git tag --merged HEAD --list 'v[0-9]*')"
   next="$(uv run --frozen --no-sync --no-build python scripts/release_version.py "$current" "${next#v}" "$released")"
@@ -35,7 +44,7 @@ fi
 next="${next#v}"
 tag="v$next"
 
-[[ "$next" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "could not determine the next version (got '$next')"
+[[ "$next" =~ $version_re ]] || die "could not determine the next version (got '$next')"
 if [[ "$next" == "$current" ]] && git rev-parse -q --verify "refs/tags/v$current" >/dev/null; then
   die "no releasable commits since v$current"
 fi

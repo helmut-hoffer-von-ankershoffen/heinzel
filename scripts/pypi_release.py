@@ -40,7 +40,8 @@ except ImportError:  # a runner's Python before 3.11: `checkout` reads the versi
 
 ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = "helmut-hoffer-von-ankershoffen/heinzel"
-TAG = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
+TAG = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:rc([1-9][0-9]*))?")
+"""A release tag: the final vX.Y.Z or its release candidate vX.Y.ZrcN (N from 1); nothing else is ever uploaded."""
 ARTIFACT_COUNT = 2
 MAX_MANIFEST_BYTES = 64 * 1024
 COMMIT = re.compile(r"[0-9a-f]{40}")
@@ -79,15 +80,28 @@ class _EntryParser(ConfigParser):
 
 
 def version_for(tag: str) -> str:
-    """Only final semantic version tags are registry release candidates.
+    """Only exact release tags, final vX.Y.Z or release candidate vX.Y.ZrcN, are registry release candidates.
 
     Raises:
-        ReleaseError: If the tag is not a final version tag.
+        ReleaseError: If the tag is not an exact release tag.
     """
     if not TAG.fullmatch(tag):
-        msg = "Use a genuine final release tag, vX.Y.Z; branch, prerelease and arbitrary ref uploads are refused."
+        msg = (
+            "Use a genuine release tag, vX.Y.Z or vX.Y.ZrcN; branch, other pre-release and arbitrary ref uploads "
+            "are refused."
+        )
         raise ReleaseError(msg)
     return tag[1:]
+
+
+def is_candidate(tag: str) -> bool:
+    """Whether the exact release tag is a release candidate (vX.Y.ZrcN): GitHub must show it as a pre-release.
+
+    Raises:
+        ReleaseError: If the tag is not an exact release tag.
+    """
+    version_for(tag)
+    return "rc" in tag
 
 
 def _git_bytes(root: Path, *arguments: str) -> bytes:
@@ -244,11 +258,14 @@ def verify_source(root: Path, tag: str, release: dict[str, object]) -> str:
     if (
         release.get("tag_name") != tag
         or release.get("draft") is not False
-        or release.get("prerelease") is not False
+        or release.get("prerelease") is not is_candidate(tag)
         or not isinstance(release.get("published_at"), str)
         or release.get("html_url") != f"https://github.com/{REPOSITORY}/releases/tag/{tag}"
     ):
-        msg = "Publish and verify the genuine GitHub release before authorizing its PyPI upload."
+        msg = (
+            "Publish and verify the genuine GitHub release before authorizing its PyPI upload; a final release "
+            "must not be a pre-release, and a release candidate must be one."
+        )
         raise ReleaseError(msg)
     return commit
 
@@ -626,13 +643,14 @@ def promote(directory: Path, tag: str, root: Path = ROOT) -> None:
 
 
 def exact_tag(argument: str) -> str:
-    """The release tag an argument names, written again from its three numbers.
+    """The release tag an argument names, written again from its numbers.
 
     Raises:
-        ReleaseError: The argument is not a final version tag.
+        ReleaseError: The argument is not an exact release tag.
     """
-    major, minor, patch = (int(part) for part in version_for(argument).split("."))
-    return f"v{major}.{minor}.{patch}"
+    final, _, candidate = version_for(argument).partition("rc")
+    major, minor, patch = (int(part) for part in final.split("."))
+    return f"v{major}.{minor}.{patch}" + (f"rc{int(candidate)}" if candidate else "")
 
 
 def inside(argument: str) -> Path:

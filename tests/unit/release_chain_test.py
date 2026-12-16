@@ -141,6 +141,67 @@ def test_bump_kind_takes_only_the_next_patch_minor_or_major():
         chain.bump_kind("0.9.53", "v0.9.54")
 
 
+MALFORMED = ["0.9.99rc0", "0.9.99RC1", "0.9.99rc01", "0.9.99rc", "1.0rc1", "0.9.99.dev1", "0.9.99-rc1", "0.9.99rc1 "]
+
+
+@pytest.mark.parametrize("wanted", ["0.9.54rc1", "0.9.54rc12", "0.10.0rc1", "1.0.0rc3"])
+def test_bump_kind_takes_a_release_candidate_of_the_next_version_exactly(wanted):
+    assert chain.bump_kind("0.9.53", wanted) == wanted
+
+
+@pytest.mark.parametrize("wanted", [*MALFORMED, "0.9.56rc1", "0.9.53rc1", "0.9.52rc1"])
+def test_bump_kind_refuses_a_malformed_or_skipping_release_candidate(wanted):
+    with pytest.raises(chain.ChainError):
+        chain.bump_kind("0.9.53", wanted)
+
+
+def test_bump_kind_counts_only_from_a_final():
+    with pytest.raises(chain.ChainError, match="no final version"):
+        chain.bump_kind("0.9.54rc1", "0.9.54")
+
+
+@pytest.mark.parametrize(
+    "versions",
+    [
+        ["0.9.99rc1", "0.9.99"],
+        ["0.9.98", "0.9.99rc1", "0.9.99rc2", "0.9.99rc10", "0.9.99", "0.9.100rc1", "0.10.0rc1", "0.10.0", "1.0.0rc1"],
+    ],
+)
+def test_vkey_orders_like_pep_440(versions):
+    from packaging.version import Version
+
+    assert sorted(versions, key=chain.vkey) == sorted(versions, key=Version) == versions
+    assert chain.vkey("0.9.99rc1") < chain.vkey("0.9.99")
+    assert chain.vkey("0.9.99rc9") < chain.vkey("0.9.99rc10")
+
+
+@pytest.mark.parametrize("version", MALFORMED)
+def test_vkey_refuses_a_malformed_suffix(version):
+    with pytest.raises(chain.ChainError):
+        chain.vkey(version)
+
+
+def test_a_release_candidate_is_never_a_final_release_even_if_unflagged():
+    """Fail closed: an rc tag that GitHub wrongly shows as no pre-release is still no final, Latest or tail."""
+    rels = [release("0.9.99rc1", prerelease=False, marker=False), release("0.9.98")]
+    read = reader({"releases": rels, "releases/latest": {"tag_name": "v0.9.99rc1"}})
+    assert [r["tag_name"] for r in chain.final_releases(read)] == ["v0.9.98"]
+    assert chain.newest_final(read) == "0.9.98"
+    assert chain.final_below(read, "0.9.100") == "0.9.98"
+    assert chain.in_tail(read) == []
+    with pytest.raises(chain.ChainError, match="Latest release is unverified"):
+        chain.latest_final_version(read)
+
+
+def test_the_latest_final_is_read_only_from_a_final_tag():
+    assert chain.latest_final_version(reader({"releases/latest": {"tag_name": "v0.9.99"}})) == "0.9.99"
+
+
+def test_a_release_candidate_pr_is_a_release_pr():
+    assert chain.open_release_prs(reader({"pulls": [pr(5, "release/v0.9.99rc1")]})) == [pr(5, "release/v0.9.99rc1")]
+    assert chain.open_release_prs(reader({"pulls": [pr(5, "release/v0.9.99rc01")]})) == []
+
+
 @pytest.mark.parametrize(
     ("rows", "error"),
     [
@@ -1446,6 +1507,27 @@ def test_plan_refuses_a_second_cut_after_an_unpublished_merge(variant, expected)
         assert expected in result["reason"]
         if variant == "exact":
             assert TIP in result["reason"]
+
+
+def test_an_unpublished_release_candidate_merge_blocks_a_cut_too():
+    data = routes()
+    data[f"compare/v0.9.53...{TIP}"] = {
+        "total_commits": 1,
+        "commits": [{"commit": {"message": "chore(release): v0.9.54rc1"}}],
+    }
+    result, _ = chain.dry_plan(reader(data), "", tip=TIP, pinned=False)
+    assert result["phase"] == "refused"
+    assert "ambiguous unpublished" in result["reason"]
+
+
+def test_plan_cuts_a_release_candidate_by_its_exact_version():
+    result = chain.plan(reader(routes()), "0.9.54rc1", auto=False, tip=TIP)
+    assert (result["phase"], result["version"], result["bump"], result["previous"]) == (
+        "cut",
+        "0.9.54rc1",
+        "0.9.54rc1",
+        "0.9.53",
+    )
 
 
 def test_a_release_title_in_an_unrelated_commit_body_does_not_block_a_cut():
