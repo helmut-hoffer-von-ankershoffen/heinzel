@@ -2438,6 +2438,31 @@ def cmd_newest_accepted(_: argparse.Namespace) -> int:
     return 0
 
 
+def latest_stays_final(version: str, read: Callable[[str], Any], read_plugins: Callable[[str], Any]) -> None:
+    """For a release candidate, before its marker: Core's Latest and the plugins app's Latest must both be finals.
+
+    Acceptance proves an rc as a candidate, so the case that proves the public commands install a final is skipped;
+    this is the check that the rc (or its app) did not become what stable users get.
+
+    Raises:
+        ChainError: Either Latest is not a final (fail closed, no marker).
+    """
+    if not is_rc(version):
+        return
+    for name, prefix, answer in (
+        ("Core", "v", read("releases/latest")),
+        ("app", "app-v", read_plugins("releases/latest")),
+    ):
+        tag = answer.get("tag_name") if isinstance(answer, dict) else None
+        if not isinstance(tag, str) or not tag.startswith(prefix) or not FINAL.fullmatch(tag.removeprefix(prefix)):
+            msg = (
+                f"the {name} Latest release is {tag!r}, not a final {prefix}X.Y.Z: stable users would get a "
+                f"pre-release; no marker for v{version} until Latest is a final again"
+            )
+            raise ChainError(msg)
+    say(f"ok   Core and app Latest are finals; v{version} stays a pre-release")
+
+
 def latest_unless_rc(version: str, snap: dict[str, str], *, dry: bool = False) -> None:
     """After an accepted marker: a final goes Latest; a release candidate never does (edge may take it)."""
     if is_rc(version):
@@ -2472,6 +2497,7 @@ def cmd_verdict(args: argparse.Namespace) -> int:
         msg = "the current published wheel or profile differs from the acceptance snapshot"
         raise ChainError(msg)
     older_open(get, args.version)
+    latest_stays_final(args.version, get, lambda path: get(path, repo=PLUGINS))
     if has_marker(release_of(get, args.version)):
         if not good:
             msg = "fresh acceptance rejected; an existing marker cannot authorize Latest"

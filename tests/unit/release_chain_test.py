@@ -2095,6 +2095,9 @@ def test_an_rc_is_proved_only_by_the_candidate_proof_of_its_own_release_assets()
     other = rc_receipt("Linux")
     other["candidate_release"]["profile_url"] = other["candidate_release"]["profile_url"].replace("rc1", "rc2")
     assert "candidate assets" in chain.receipt_ok(other, RC_SNAP, "5", "1", "Linux")
+    public = rc_receipt("Linux")
+    public["public_path_proof"] = True  # a candidate receipt claiming the public path is no proof of an rc
+    assert "public path" in chain.receipt_ok(public, RC_SNAP, "5", "1", "Linux")
     with pytest.raises(chain.ChainError, match=r"X\.Y\.ZrcN"):
         chain.receipt_ok(rc_receipt("Linux"), {**RC_SNAP, "version": "0.9.55rc0"}, "5", "1", "Linux")
 
@@ -2134,6 +2137,7 @@ def test_the_rc_verdict_writes_its_marker_and_never_touches_latest(tmp_path, mon
     effects = []
     monkeypatch.setattr(chain, "snapshot", lambda *_: RC_SNAP)
     monkeypatch.setattr(chain, "older_open", lambda *_: None)
+    monkeypatch.setattr(chain, "latest_stays_final", lambda *_: effects.append("latest final"))
     monkeypatch.setattr(chain, "release_of", lambda *_: release(RC, marker=resume, prerelease=True))
     monkeypatch.setattr(chain, "resume_marker", lambda *_: effects.append("authenticated"))
     monkeypatch.setattr(chain, "publish_marker", lambda _r, _v, data: effects.append(("marker", data["accepted"])))
@@ -2149,5 +2153,52 @@ def test_the_rc_verdict_writes_its_marker_and_never_touches_latest(tmp_path, mon
         profile_sha256=PROFILE,
     )
     assert chain.cmd_verdict(args) == 0
-    assert effects == (["authenticated"] if resume else [("marker", True)])
+    assert effects == ["latest final", "authenticated" if resume else ("marker", True)]
     assert chain.cmd_verdict(SimpleNamespace(**{**vars(args), "dry_run": True})) == 0
+
+
+@pytest.mark.parametrize(
+    ("core", "app", "refusal"),
+    [
+        ("v0.9.54", "app-v0.9.54", None),
+        ("v0.9.55rc1", "app-v0.9.54", "Core Latest"),
+        ("v0.9.54", "app-v0.9.55rc1", "app Latest"),
+        (None, "app-v0.9.54", "Core Latest"),
+        ("v0.9.54", None, "app Latest"),
+        ("app-v0.9.54", "app-v0.9.54", "Core Latest"),
+        ("v0.9.54", "v0.9.54", "app Latest"),
+    ],
+)
+def test_an_rc_gets_its_marker_only_while_core_and_app_latest_are_finals(core, app, refusal):
+    def answer(tag):
+        return reader({"releases/latest": {"tag_name": tag}} if tag else {})
+
+    if refusal is None:
+        chain.latest_stays_final(RC, answer(core), answer(app))
+    else:
+        with pytest.raises(chain.ChainError, match=refusal):
+            chain.latest_stays_final(RC, answer(core), answer(app))
+    chain.latest_stays_final("0.9.54", answer("v0.9.55rc1"), answer("app-v0.9.55rc1"))  # a final is not judged here
+
+
+def test_the_rc_verdict_writes_no_marker_when_latest_is_an_rc(tmp_path, monkeypatch):
+    for os_name, artifact in chain.RECEIPTS.items():
+        (tmp_path / artifact).mkdir(parents=True)
+        (tmp_path / artifact / "result.json").write_text(json.dumps(rc_receipt(os_name)))
+    monkeypatch.setattr(chain, "snapshot", lambda *_: RC_SNAP)
+    monkeypatch.setattr(chain, "older_open", lambda *_: None)
+    rc_latest = reader({"releases/latest": {"tag_name": f"v{RC}"}})
+    monkeypatch.setattr(chain, "get", lambda path, repo=chain.REPOSITORY: rc_latest(path))
+    monkeypatch.setattr(chain, "publish_marker", lambda *_: pytest.fail("no marker while an rc is Latest"))
+    monkeypatch.setattr(chain, "resume_marker", lambda *_: pytest.fail("no resume while an rc is Latest"))
+    args = SimpleNamespace(
+        receipts=tmp_path,
+        dry_run=False,
+        run_id="5",
+        attempt="1",
+        version=RC,
+        wheel_sha256=WHEEL,
+        profile_sha256=PROFILE,
+    )
+    with pytest.raises(chain.ChainError, match="Core Latest"):
+        chain.cmd_verdict(args)
