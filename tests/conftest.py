@@ -309,9 +309,61 @@ def integration_files() -> list[str]:
     return sorted(found | _INTEGRATION_FILES)
 
 
+# Worker-seconds of one integration file on a hosted Linux run (its tests' durations in CI's --durations output), for
+# files far over the typical one; every other file counts as _INTEGRATION_FILE_SECONDS. Without these, one added file
+# flips the alternation of every later one and moves the heaviest file to the other session (bead z48yp: 141 s and
+# 281 s per worker became 336 s and 196 s, against a 420 s cap).
+_INTEGRATION_FILE_SECONDS = 8.0
+_HEAVY_INTEGRATION_FILES = {
+    "integration/kept_plugin_real_uv_test.py": 300.0,
+    "integration/connectors_mcp_stdio_test.py": 45.0,
+}
+
+
+def _light_quotas(heavy: list[float], light: int) -> list[int]:
+    """How many typical files each session takes so that every session's estimated cost comes out level."""
+    level = (sum(heavy) + light * _INTEGRATION_FILE_SECONDS) / len(heavy)
+    ideal = [max(0.0, (level - load) / _INTEGRATION_FILE_SECONDS) for load in heavy]
+    ideal = [share * light / sum(ideal) for share in ideal] if light else [0.0] * len(heavy)
+    quotas = [int(share) for share in ideal]
+    by_remainder = sorted(range(len(heavy)), key=lambda shard: (quotas[shard] - ideal[shard], shard))
+    for shard in by_remainder[: light - sum(quotas)]:
+        quotas[shard] += 1
+    return quotas
+
+
+def partition_integration_files(files: list[str], shards: int) -> dict[str, int]:
+    """1 to SHARDS per file: heavy files first, each to the cheapest session; then the typical files in sorted order,
+    interleaved by smooth weighted round robin so neighbours of one feature still spread over every session and each
+    session's estimated cost comes out level. A new typical file never moves a heavy one."""
+    heavy = [0.0] * shards
+    placed: dict[str, int] = {}
+    for name in sorted(
+        (name for name in files if name in _HEAVY_INTEGRATION_FILES),
+        key=lambda name: (-_HEAVY_INTEGRATION_FILES[name], name),
+    ):
+        shard = min(range(shards), key=lambda index: (heavy[index], index))
+        heavy[shard] += _HEAVY_INTEGRATION_FILES[name]
+        placed[name] = shard + 1
+    light = sorted(name for name in files if name not in _HEAVY_INTEGRATION_FILES)
+    quotas = _light_quotas(heavy, len(light))
+    credit = [0] * shards
+    for name in light:
+        credit = [have + quota for have, quota in zip(credit, quotas, strict=True)]
+        shard = max(range(shards), key=lambda index: (credit[index], -index))
+        credit[shard] -= len(light)
+        placed[name] = shard + 1
+    return placed
+
+
+@functools.cache
+def _integration_partition(shards: int) -> dict[str, int]:
+    return partition_integration_files(integration_files(), shards)
+
+
 def integration_half(relative: str, shards: int = 2) -> int:
-    """1 to SHARDS: alternate sorted files, so neighbours of one feature (and their cost) spread over every session."""
-    return integration_files().index(relative) % shards + 1
+    """1 to SHARDS: the session that runs this integration file (partition_integration_files)."""
+    return _integration_partition(shards)[relative]
 
 
 def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool | None:
@@ -444,6 +496,33 @@ def pytest_configure(config: pytest.Config) -> None:
             config.pluginmanager.register(_Diagnostics(), "heinzel-e2e-immediate-diagnostics")
         elif os.environ.get("CI"):
             config.pluginmanager.register(_FailureNames(), "heinzel-immediate-failure-names")
+
+
+class _MonotonicSessionCap:
+    """--session-timeout on the monotonic clock that scripts/steps.py's STEP_TIMEOUT uses, not pytest-timeout's wall
+    clock: a runner VM its host paused for 224 s ended a 202 s session as over its 420 s cap (bead z48yp). The cap
+    still stops every session that runs longer than it; the job's own timeout bounds the wall clock."""
+
+    def __init__(self, timeout: float) -> None:
+        self._timeout = timeout
+        self._deadline = time.monotonic() + timeout
+
+    @pytest.hookimpl(hookwrapper=True)
+    def pytest_runtest_protocol(self, item: pytest.Item) -> Iterator[None]:
+        yield
+        if time.monotonic() > self._deadline:
+            item.session.shouldfail = f"session-timeout: {self._timeout} sec exceeded"
+
+
+@pytest.hookimpl(specname="pytest_configure", trylast=True)
+def pytest_configure_session_clock(config: pytest.Config) -> None:
+    """Move pytest-timeout's session cap, once it is set, onto the monotonic clock (_MonotonicSessionCap)."""
+    from pytest_timeout import SESSION_EXPIRE_KEY, SESSION_TIMEOUT_KEY  # missing keys fail the session, never pass it
+
+    timeout = config.stash[SESSION_TIMEOUT_KEY]
+    if timeout:
+        config.stash[SESSION_EXPIRE_KEY] = 0
+        config.pluginmanager.register(_MonotonicSessionCap(timeout), "heinzel-monotonic-session-timeout")
 
 
 @pytest.hookimpl(specname="pytest_configure")
