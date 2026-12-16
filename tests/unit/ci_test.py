@@ -2903,22 +2903,26 @@ def test_template_test_signal_cleans_the_independent_starter_tree(tmp_path):
                 os.killpg(int((tmp_path / "starter.child").read_text()), signal.SIGKILL)
 
 
-@pytest.mark.timeout(10)
+@pytest.mark.timeout(45)
 def test_template_test_bounds_cleanup_of_a_nonresponsive_starter(tmp_path):
+    """The cleanup of a starter that ignores TERM ends at the script's 3 s grace plus a KILL, measured from the moment
+    the starter is running; the script's own start-up (fixture uv, bash, Python) is load-dependent and not bounded here.
+    The subprocess timeout is only a hang ceiling (it hit 8 s on a loaded hosted runner, #1270)."""
     environment = _template_test_fixture(tmp_path, make_failure="check", starter_ignores_term=True)
-    started_at = time.monotonic()
     result = subprocess.run(
         ["/bin/bash", str(REPO / "scripts/template-test.sh"), str(tmp_path / "governed")],
         cwd=REPO,
         env=environment,
         capture_output=True,
         text=True,
-        timeout=scaled(8),
+        timeout=scaled(30),
         check=False,
     )
+    finished_at = time.time()
     assert result.returncode == 23, result.stdout + result.stderr
-    assert (tmp_path / "starter.started").is_file()
-    assert time.monotonic() - started_at < 7
+    started = tmp_path / "starter.started"
+    assert started.is_file()
+    assert finished_at - started.stat().st_mtime < scaled(7)  # 3 s grace + KILL + exit; a missing KILL runs on forever
     assert not (tmp_path / "starter.parent-stopped").exists()
 
 
