@@ -1,9 +1,10 @@
 # The job container of the Linux browser lanes (bead 08jv0): Ubuntu 24.04 with Chromium, WebKit and their host
 # libraries already installed, so a lane needs no apt-get, no Ubuntu mirror and no browser download at job time.
-# Built only by .github/workflows/browser-image.yml on main; ci.yml pins the result by digest
-# (.github/browser-image/digest). Every input is pinned: the base by digest, Node.js by sha256, Playwright by the
+# Docker's official Ubuntu image, by digest, from its public ECR mirror (hosted runners' anonymous Docker Hub pulls
+# were refused). Built only by .github/workflows/browser-image.yml on main; ci.yml pins the result by digest
+# (.github/browser-image/pin). Every input is pinned: the base by digest, Node.js by sha256, Playwright by the
 # version web/package.json pins (the build passes it in and refuses another).
-FROM ubuntu:24.04@sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18
+FROM public.ecr.aws/docker/library/ubuntu:24.04@sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18
 
 ARG PLAYWRIGHT_VERSION
 ARG NODE_VERSION=24.19.0
@@ -35,9 +36,10 @@ RUN test -n "$PLAYWRIGHT_VERSION" \
  && cd / && rm -rf /tmp/node /tmp/node.tar.xz /tmp/pw /root/.npm /var/lib/apt/lists/*
 
 # The hosted runner's user (uid 1001) with passwordless sudo, so the job runs unprivileged as it does on the host, and
-# a checkout the runner made is owned by the user that reads it.
+# a checkout the runner made is owned by the user that reads it. Git trusts the mounted workspace whatever its owner.
 RUN useradd --uid 1001 --create-home --shell /bin/bash runner \
- && echo 'runner ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/runner && chmod 0440 /etc/sudoers.d/runner
+ && echo 'runner ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/runner && chmod 0440 /etc/sudoers.d/runner \
+ && git config --system --add safe.directory '*'
 
 LABEL org.opencontainers.image.source=https://github.com/helmut-hoffer-von-ankershoffen/heinzel \
       org.opencontainers.image.description="Heinzel CI: Ubuntu 24.04 with Playwright Chromium and WebKit"
