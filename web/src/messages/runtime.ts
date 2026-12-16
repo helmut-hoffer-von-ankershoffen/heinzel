@@ -256,4 +256,29 @@ export const runtime = {
   "autoUpdate.ok": "OK",
   "autoUpdate.setting": "Automatic updates",
   "autoUpdate.byHand": "Skipped by auto updates; update each: {plugins}",
+  // The update channel (setting `hz.update_channel`): Settings → Updates and the Updates pane (bead 51mra).
+  "channel.title": "Update channel",
+  "channel.stable": "Stable",
+  "channel.edge": "Edge",
+  "channel.main": "Main branch",
+  "channel.stableWhat":
+    "Stable: releases that passed the full tests. Going back to Stable never downgrades: what is installed stays until Stable is as new.",
+  "channel.edgeWhat":
+    "Edge also takes release candidates and edge plugins before the full tests; you can switch back any time.",
+  "channel.edgeRc": "Edge today: release candidate {version}.",
+  "channel.edgeNone": "Edge today: the newest release, {version}; no newer release candidate.",
+  "channel.edgeUnknown": "Edge today: couldn't check right now.",
+  "channel.confirmTitle": "Switch to Edge?",
+  "channel.confirmWhat": "Nothing installs now.",
+  "channel.edgeUpdates":
+    "On Edge, Heinzelmännchen installs new release candidates by itself once they have passed their acceptance tests and are old enough, at most one an hour. The desktop app does not update by itself on Edge: you update it in the Updates pane.",
+  "channel.stays": "You have release candidate {version}. It stays until Stable is as new; nothing is downgraded.",
+  "channel.confirm": "Switch to Edge",
+  "channel.cancel": "Cancel",
+  "channel.saved": "Saved. The next update check uses {channel}.",
+  "channel.failed": "Couldn't save the update channel: {reason} Nothing changed.",
+  "channel.fromEnv": "Set by {env} on this computer; change it there.",
+  "channel.pane": "Channel: {channel}",
+  "channel.change": "Change",
+  "channel.changeName": "Change update channel",
 } as const;

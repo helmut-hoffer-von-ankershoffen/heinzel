@@ -3446,6 +3446,36 @@
             "title": "Channel",
             "type": "string"
           },
+          "edge": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The release the edge channel takes today, as the updater asks for it; none when it can't be asked now.",
+            "title": "Edge"
+          },
+          "edge_candidate": {
+            "default": false,
+            "description": "Whether that release is a release candidate; false when edge is stable today.",
+            "title": "Edge Candidate",
+            "type": "boolean"
+          },
+          "installed": {
+            "default": "",
+            "description": "The hz version running here.",
+            "title": "Installed",
+            "type": "string"
+          },
+          "installed_candidate": {
+            "default": false,
+            "description": "Whether that version is a release candidate: on stable it stays until stable is as new, never downgraded.",
+            "title": "Installed Candidate",
+            "type": "boolean"
+          },
           "statement": {
             "description": "What the switch changes; said before anything happens.",
             "title": "Statement",
@@ -33527,7 +33557,7 @@
     },
     "/system/channel": {
       "post": {
-        "description": "Show the update channel, or say what switching changes and, with `--yes`, switch.\n\nDefault is stable. Switching installs nothing until `hz system update`, and survives updates. Going from edge to\nstable never downgrades: edge stays until stable is as new.",
+        "description": "Show the update channel, or say what switching changes and, with `--yes`, switch.\n\nDefault is stable. Switching installs nothing until `hz system update`, and survives updates. Going from edge to\nstable never downgrades: edge stays until stable is as new. The report also names the release edge takes today\n(`edge`), and whether it is a release candidate, so the choice is clear before one exists.",
         "operationId": "system_channel",
         "parameters": [
           {

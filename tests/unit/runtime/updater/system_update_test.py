@@ -1831,6 +1831,52 @@ def test_the_summary_says_where_the_next_update_goes():
     )
 
 
+class _Unreachable(FakeChannels):
+    def edge_release(self, timeout):
+        msg = "GitHub could not be reached"
+        raise OSError(msg)
+
+
+@pytest.mark.parametrize(
+    ("releases", "today"),
+    [
+        (FakeChannels(edge="0.5.0rc1"), ("0.5.0rc1", True)),
+        # No candidate is newer than stable: edge takes stable's release today.
+        (FakeChannels(edge="0.4.0"), ("0.4.0", False)),
+        (_Unreachable(), (None, False)),
+    ],
+)
+def test_edge_today_names_the_release_edge_takes_and_whether_it_is_a_candidate(releases, today):
+    assert _channels(CorePin("index", "heinzel"), releases).edge_today() == today
+
+
+def test_edge_today_is_kept_a_while_per_repository_and_not_knowing_is_not_kept(monkeypatch):
+    from heinzel.modules.system.updater import _update_channels
+
+    monkeypatch.setattr(_update_channels, "_edge_today", {})
+    clock = [1000.0]
+    releases = FakeChannels(edge="0.5.0rc1")
+    releases.repository = "owner/name"
+    service = _channels(CorePin("index", "heinzel"), releases)
+    service._clock = lambda: clock[0]
+    assert service.edge_today() == ("0.5.0rc1", True)
+    releases.edge = "0.5.0rc2"
+    assert service.edge_today() == ("0.5.0rc1", True)  # one GitHub request for many reads
+    assert releases.edge_asked == 1
+    clock[0] += _update_channels.EDGE_TODAY_SECONDS
+    assert service.edge_today() == ("0.5.0rc2", True)
+    unreachable = _Unreachable()
+    unreachable.repository = "owner/other"
+    failing = _channels(CorePin("index", "heinzel"), unreachable)
+    assert failing.edge_today() == (None, False)
+    assert "owner/other" not in _update_channels._edge_today
+
+
+@pytest.mark.parametrize(("version", "candidate"), [("0.9.98rc1", True), ("0.9.97", False), ("not a version", False)])
+def test_a_release_candidate_is_told_from_a_final_release(version, candidate):
+    assert UpdateService.is_candidate(version) is candidate
+
+
 @pytest.mark.parametrize("cached", ["0.5.0rc1", "0.5.0.dev7", "0.5.0a1"])
 @pytest.mark.parametrize("channel", ["stable", "edge"])
 def test_a_cached_pre_release_is_only_news_on_edge(tmp_path, channel, cached):

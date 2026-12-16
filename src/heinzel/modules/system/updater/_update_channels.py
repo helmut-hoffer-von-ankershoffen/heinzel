@@ -29,6 +29,11 @@ from heinzel.modules.system.updater._update_rules import (
     rate_limited_lookup,
 )
 
+EDGE_TODAY_SECONDS = 300
+"""How long the answer of `edge_today` is kept for one repository: a Settings page and an open Updates pane ask it
+again and again, and each ask is an unauthenticated GitHub request shared with the updater's own budget."""
+_edge_today: dict[str, tuple[float, str, bool]] = {}
+
 
 class UpdateChannels(UpdateInstall):
     """Moves the installation within or between the update channels."""
@@ -194,6 +199,34 @@ class UpdateChannels(UpdateInstall):
             f"You are on {chosen}. {self._channel_effect(chosen, current).replace('That update', 'The next update', 1)}"
         )
 
+    @staticmethod
+    def is_candidate(version: str) -> bool:
+        """Whether `version` is a pre-release such as a release candidate; False for what can't be parsed."""
+        try:
+            return Version(version).is_prerelease
+        except ValueError:
+            return False
+
+    def edge_today(self) -> tuple[str | None, bool]:
+        """The release edge takes today and whether it is a release candidate; (None, False) when it can't be asked.
+
+        The same question the edge channel's update asks (`edge_release`); it changes nothing. A known answer is kept
+        `EDGE_TODAY_SECONDS` per repository; not knowing is never kept, so the next read asks again.
+        """
+        repository = getattr(self._releases, "repository", None)
+        now = self._clock()  # the service's monotonic clock
+        if isinstance(repository, str) and (kept := _edge_today.get(repository)) and now - kept[0] < EDGE_TODAY_SECONDS:
+            return kept[1], kept[2]
+        try:
+            version = self._releases.edge_release(RELEASE_TIMEOUT).version
+            candidate = Version(version).is_prerelease
+        # Isolation boundary: not knowing edge's release must not stop showing the channel; the caller says so.
+        except Exception:  # noqa: BLE001
+            return None, False
+        if isinstance(repository, str):
+            _edge_today[repository] = (now, version, candidate)
+        return version, candidate
+
     def channel_statement(self, selected: UpdateChannel, target: UpdateChannel, current: str = __version__) -> str:
         """What choosing `target` changes, said before it happens; asks the network and changes nothing."""
         chosen = "stable" if target == "release" else target
@@ -207,7 +240,10 @@ class UpdateChannels(UpdateInstall):
     def _channel_effect(self, chosen: str, current: str) -> str:
         try:
             if chosen == "edge":
-                newest = self._releases.edge_release(RELEASE_TIMEOUT).version
+                newest, _candidate = self.edge_today()  # kept a while: Settings and the pane ask it often
+                if newest is None:
+                    msg = "the releases could not be read"
+                    raise LookupError(msg)  # noqa: TRY301 - said below like any other failure to ask
                 if Version(newest) <= parse_version(current):
                     return f"hz {current} stays: the newest release on edge, {newest}, is not newer."
                 return (
