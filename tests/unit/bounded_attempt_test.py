@@ -11,7 +11,7 @@ import pytest
 
 from heinzel.testing import scaled
 
-pytestmark = [pytest.mark.unit, pytest.mark.skipif(sys.platform == "win32", reason="POSIX process groups")]
+pytestmark = pytest.mark.unit
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts/bounded_attempt.py"
 spec = importlib.util.spec_from_file_location("bounded_attempt", SCRIPT)
