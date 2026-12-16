@@ -191,3 +191,29 @@ def test_the_browser_installer_finds_pnpm_fetched_with_a_step_scoped_read_only_t
     makefile = (REPO / "Makefile").read_text()
     assert "\n\t@$(TOOLS) install pnpm\n" in makefile.split("\nweb-pnpm: ", 1)[1].split("\n\n", 1)[0] + "\n"
     assert "make web-pnpm" not in (REPO / "template/.github/workflows/ci.yml.jinja").read_text()
+
+
+def test_ubuntu_browser_packages_come_from_main_s_cache_and_a_stuck_install_fails_its_own_step():
+    """A trickling mirror once spent the whole 15-minute job on 221 MB of host packages (l0lck)."""
+    workflow = yaml.safe_load((REPO / ".github/workflows/ci.yml").read_text())
+    job = workflow["jobs"]["e2e"]
+    steps = job["steps"]
+    [configure] = [step for step in steps if step.get("id") == "apt-archives"]
+    [restore] = [step for step in steps if step.get("id") == "apt-restore"]
+    [install] = [step for step in steps if step.get("run") == "make test-browser-deps"]
+    [save] = [step for step in steps if str(step.get("uses", "")).startswith("actions/cache/save@")]
+    assert steps.index(configure) < steps.index(restore) < steps.index(install) < steps.index(save)
+    assert configure["run"] == "make -f scripts/ubuntu_browser_mirror.mk apt-archive-cache"
+    assert "matrix.os == 'ubuntu-24.04'" in configure["if"]
+    assert str(restore["uses"]).startswith("actions/cache/restore@")
+    assert restore["with"]["path"] == save["with"]["path"] == "~/.cache/heinzel-apt-archives/*.deb"
+    assert restore["with"]["key"] == save["with"]["key"]
+    assert restore["with"]["key"].startswith(restore["with"]["restore-keys"].removesuffix("-"))
+    # Pull requests only read main's cache; a failed install never saves (save runs after it, on success only).
+    assert "github.ref == 'refs/heads/main'" in save["if"]
+    assert "github.event_name != 'pull_request'" in save["if"]
+    assert "always()" not in save["if"]
+    assert "continue-on-error" not in install
+    # The install fails by name well inside the job limit; the limit itself is unchanged.
+    assert install["timeout-minutes"] == 6
+    assert job["timeout-minutes"] == "${{ contains(matrix.os, 'macos') && 18 || 15 }}"

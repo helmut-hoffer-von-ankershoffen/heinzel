@@ -215,40 +215,55 @@
       "Reuse the browsers this lockfile's Playwright installs",
       "Use Ubuntu's primary archive for browser dependencies",
       "Select the verified alternate mirror for Ubuntu browser dependencies",
+      "Keep the Ubuntu packages of the browser dependencies for the cache",
+      "Reuse the Ubuntu packages of the browser dependencies",
       "Fetch the pinned pnpm for the browser installer",
       "Install browser runtimes and host dependencies",
+      "Save the Ubuntu packages of the browser dependencies",
       "Run make test-e2e SUITE=supervised"
     ],
     "End-to-end web-1 (ubuntu-24.04)": [
       "Reuse the browsers this lockfile's Playwright installs",
       "Use Ubuntu's primary archive for browser dependencies",
       "Select the verified alternate mirror for Ubuntu browser dependencies",
+      "Keep the Ubuntu packages of the browser dependencies for the cache",
+      "Reuse the Ubuntu packages of the browser dependencies",
       "Fetch the pinned pnpm for the browser installer",
       "Install browser runtimes and host dependencies",
+      "Save the Ubuntu packages of the browser dependencies",
       "Run make test-e2e SUITE=web-1"
     ],
     "End-to-end web-2 (ubuntu-24.04)": [
       "Reuse the browsers this lockfile's Playwright installs",
       "Use Ubuntu's primary archive for browser dependencies",
       "Select the verified alternate mirror for Ubuntu browser dependencies",
+      "Keep the Ubuntu packages of the browser dependencies for the cache",
+      "Reuse the Ubuntu packages of the browser dependencies",
       "Fetch the pinned pnpm for the browser installer",
       "Install browser runtimes and host dependencies",
+      "Save the Ubuntu packages of the browser dependencies",
       "Run make test-e2e SUITE=web-2"
     ],
     "End-to-end web-3 (ubuntu-24.04)": [
       "Reuse the browsers this lockfile's Playwright installs",
       "Use Ubuntu's primary archive for browser dependencies",
       "Select the verified alternate mirror for Ubuntu browser dependencies",
+      "Keep the Ubuntu packages of the browser dependencies for the cache",
+      "Reuse the Ubuntu packages of the browser dependencies",
       "Fetch the pinned pnpm for the browser installer",
       "Install browser runtimes and host dependencies",
+      "Save the Ubuntu packages of the browser dependencies",
       "Run make test-e2e SUITE=web-3"
     ],
     "End-to-end web-4 (ubuntu-24.04)": [
       "Reuse the browsers this lockfile's Playwright installs",
       "Use Ubuntu's primary archive for browser dependencies",
       "Select the verified alternate mirror for Ubuntu browser dependencies",
+      "Keep the Ubuntu packages of the browser dependencies for the cache",
+      "Reuse the Ubuntu packages of the browser dependencies",
       "Fetch the pinned pnpm for the browser installer",
       "Install browser runtimes and host dependencies",
+      "Save the Ubuntu packages of the browser dependencies",
       "Run make test-e2e SUITE=web-4"
     ],
     "Lint, contracts and types": [
@@ -371,5 +386,5 @@
     "macOS smoke"
   ],
   "workflow": ".github/workflows/ci.yml",
-  "workflow_sha256": "78ca847c8914c05101c041c0a98b87be7a535c8cca5e80c5a9c36921ebd61baa"
+  "workflow_sha256": "6ab6649ee30d132aa4c5cf8a6c56947710d2ec0db9e9d7487457140d281c599d"
 }

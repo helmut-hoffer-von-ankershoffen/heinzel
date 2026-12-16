@@ -16,7 +16,12 @@ KERNEL_MIRROR = "https://mirrors.edge.kernel.org/ubuntu"
 MIRROR_LIST = Path("/etc/apt/heinzel-browser-mirrors.txt")
 MIRROR = f"mirror+file:{MIRROR_LIST}"
 MIRROR_MODE = 0o644
-MIRROR_CONTENT = f"https://archive.ubuntu.com/ubuntu/\tpriority:1\n{KERNEL_MIRROR}/\tpriority:2\n"
+# The runner's own Azure mirror is the last fallback: a host that times out (kernel.org on 2026-12-16) moves on to it.
+# InRelease signatures and package hashes still verify every download, whichever mirror served it.
+AZURE_MIRROR = "http://azure.archive.ubuntu.com/ubuntu"
+MIRROR_CONTENT = (
+    f"https://archive.ubuntu.com/ubuntu/\tpriority:1\n{KERNEL_MIRROR}/\tpriority:2\n{AZURE_MIRROR}/\tpriority:3\n"
+)
 # Some hosted images keep cloud-init's official Ubuntu archive URIs instead of the mirror list
 # (actions/runner-images 9b75b60f5); the workflow's preceding step turns the Azure one into HTTPS archive.
 OFFICIAL = frozenset(

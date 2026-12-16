@@ -822,6 +822,20 @@ jobs:
       - name: Select the verified alternate mirror for Ubuntu browser dependencies
         if: env.SELECTED == 'true' && (github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && matrix.os == 'ubuntu-24.04' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web')))
         run: make -f scripts/ubuntu_browser_mirror.mk
+      # A slow Ubuntu mirror trickled the 221 MB of WebKit and Chromium host packages past the 15-minute job limit
+      # (l0lck). Cached packages are verified against the signed index like downloaded ones; main alone saves them.
+      - name: Keep the Ubuntu packages of the browser dependencies for the cache
+        id: apt-archives
+        if: env.SELECTED == 'true' && (matrix.os == 'ubuntu-24.04' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web')))
+        run: make -f scripts/ubuntu_browser_mirror.mk apt-archive-cache
+      - name: Reuse the Ubuntu packages of the browser dependencies
+        id: apt-restore
+        if: steps.apt-archives.outcome == 'success'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/heinzel-apt-archives/*.deb
+          key: ${{ steps.apt-archives.outputs.key }}-${{ hashFiles('web/pnpm-lock.yaml') }}
+          restore-keys: ${{ steps.apt-archives.outputs.key }}-
       - name: Fetch the pinned pnpm for the browser installer
         if: env.SELECTED == 'true' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web'))
         run: make web-pnpm
@@ -829,7 +843,15 @@ jobs:
           GH_TOKEN: ${{ github.token }} # read-only, for the gh release-asset fallback only
       - name: Install browser runtimes and host dependencies
         if: env.SELECTED == 'true' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web'))
+        timeout-minutes: 6 # usually 1-2 min; a stuck mirror fails this named step before the job limit cancels the lane
         run: make test-browser-deps
+      - name: Save the Ubuntu packages of the browser dependencies
+        # main alone writes it (pull requests read main's); an existing key is kept with a warning, never a failure
+        if: steps.apt-archives.outcome == 'success' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/heinzel-apt-archives/*.deb
+          key: ${{ steps.apt-archives.outputs.key }}-${{ hashFiles('web/pnpm-lock.yaml') }}
       # Keep the full pytest traceback in CI logs when a browser interaction flakes; the step wrapper's default tail
       # can otherwise hide the test name and the action that timed out.
       - run: make test-e2e SUITE=${{ matrix.suite }}

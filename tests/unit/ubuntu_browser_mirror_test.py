@@ -41,6 +41,7 @@ def test_rewrites_both_uris_only_and_is_idempotent(tmp_path):
     assert manifest.read_text().splitlines() == [
         "https://archive.ubuntu.com/ubuntu/\tpriority:1",
         "https://mirrors.edge.kernel.org/ubuntu/\tpriority:2",
+        "http://azure.archive.ubuntu.com/ubuntu/\tpriority:3",
     ]
     assert manifest.stat().st_mode & 0o777 == 0o644
     expected = SOURCE.replace(mirror.ORIGINAL, mirror.MIRROR)
@@ -239,7 +240,34 @@ def test_host_installs_apt_source_scope_after_validating_archive():
         'Dir::Etc::sourcelist "sources.list.d/ubuntu.sources";',
         'Dir::Etc::sourceparts "-";',
         'APT::Update::Error-Mode "any";',
+        # A mirror that stops answering is retried and then left for the next one, never waited on to the job limit.
+        'Acquire::Retries "5";',
+        'Acquire::http::Timeout "20";',
+        'Acquire::https::Timeout "20";',
     ]
+
+
+def test_apt_keeps_browser_packages_in_the_cached_runner_directory(tmp_path):
+    import shlex
+    import subprocess
+
+    root = SCRIPT.parent.parent
+    plan = subprocess.check_output(
+        ["make", "--no-print-directory", "-n", "-f", "scripts/ubuntu_browser_mirror.mk", "apt-archive-cache"],
+        cwd=root,
+        env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"},
+        text=True,
+        timeout=scaled(10),
+    ).splitlines()
+    directory, config, key = plan
+    archives = f"{tmp_path}/.cache/heinzel-apt-archives"
+    assert shlex.split(directory) == ["install", "-d", "-m", "0755", f"{archives}/partial"]
+    assert config == (
+        'printf \'Dir::Cache::archives "%s/";\\nAPT::Keep-Downloaded-Packages "true";\\n\' '
+        f"'{archives}' | sudo tee /etc/apt/apt.conf.d/98-heinzel-apt-archives >/dev/null"
+    )
+    # The runner image names the cache: a new image's package versions start a new one.
+    assert key == 'echo "key=apt-browser-${ImageOS:-unknown}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"'
 
 
 def test_new_apt_process_uses_only_ubuntu_including_security(tmp_path):

@@ -264,9 +264,23 @@ def _without_core_browser_setup(text: str) -> str:
         "",
         text,
     )
+    # The Ubuntu package cache of Core's browser lanes (scripts/ubuntu_browser_mirror.mk apt-archive-cache).
+    text = re.sub(
+        r"\n      # A slow Ubuntu mirror trickled[^\n]*\n      # \(l0lck\)[^\n]*"
+        r"\n      - name: Keep the Ubuntu packages of the browser dependencies for the cache\n(?:        [^\n]*\n)*?"
+        r"        run: make -f scripts/ubuntu_browser_mirror.mk apt-archive-cache",
+        "",
+        text,
+    )
+    text = re.sub(
+        r"\n      - name: (?:Reuse|Save) the Ubuntu packages of the browser dependencies\n(?:        [^\n]*\n)*?"
+        r"          key: [^\n]*(?:\n          restore-keys: [^\n]*)?",
+        "",
+        text,
+    )
     return re.sub(
         r"\n      - name: Install browser runtimes and host dependencies\n"
-        r"(?:        if: [^\n]*\n)?        run: make test-browser-deps",
+        r"(?:        if: [^\n]*\n)?(?:        timeout-minutes: [^\n]*\n)?        run: make test-browser-deps",
         "",
         text,
     )
