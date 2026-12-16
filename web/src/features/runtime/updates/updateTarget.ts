@@ -117,7 +117,14 @@ export function target(plan: SchemaUpdatePlan, { auto, channel, mode = "update" 
     plugins,
   );
   const line = named
-    ? t(mode === "optional" ? "updates.target.optional" : "updates.target.installs", { what: words })
+    ? t(
+        mode !== "optional"
+          ? "updates.target.installs"
+          : build === "edge"
+            ? "updates.target.optionalEdge"
+            : "updates.target.optional",
+        { what: words },
+      )
     : changes
       ? t("updates.target.asksAgain")
       : "";
