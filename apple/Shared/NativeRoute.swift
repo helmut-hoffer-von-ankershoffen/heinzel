@@ -122,6 +122,16 @@ enum NativeRoute: Equatable {
         return URL(string: "heinzel://app/\(path)")!
     }
 
+    /// A chat link only for a well-formed workspace scope and session id; nil instead of a crash on anything else.
+    static func chatLink(workspace: String, id: String) -> URL? {
+        guard workspace.wholeMatch(of: /[a-f0-9]{64}/) != nil, isSessionID(id) else { return nil }
+        var parts = URLComponents()
+        parts.scheme = "heinzel"
+        parts.host = "app"
+        parts.path = "/chat/\(workspace)/\(id)"
+        return parts.url
+    }
+
     init?(url: URL) {
         guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
               parts.scheme == "heinzel", parts.host == "app", parts.user == nil, parts.password == nil,
