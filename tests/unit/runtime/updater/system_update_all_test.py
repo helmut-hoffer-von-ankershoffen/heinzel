@@ -1056,6 +1056,12 @@ class Channels:
     def channel_statement(self, selected: str, to: str) -> str:
         return f"From {selected} to {to}."
 
+    def edge_today(self) -> tuple[str | None, bool]:
+        return "0.9.98rc1", True
+
+    def is_candidate(self, version: str) -> bool:
+        return version.endswith("rc1")
+
     def set(self, key: str, value: str) -> None:
         self.saved.append((key, value))
 
@@ -1064,6 +1070,8 @@ def test_the_channel_is_shown_described_and_switched_only_with_yes():
     channels = Channels()
     shown = system.channel(channels, channels, KERNEL)  # type: ignore[arg-type]
     assert (shown.channel, shown.changed, shown.statement) == ("stable", False, "Following stable.")
+    assert (shown.edge, shown.edge_candidate) == ("0.9.98rc1", True)  # what edge takes today, shown before a switch
+    assert shown.installed == system.__version__
     described = system.channel(channels, channels, KERNEL, "edge")  # type: ignore[arg-type]
     assert (described.changed, described.statement, channels.saved) == (False, "From stable to edge.", [])
     switched = system.channel(channels, channels, KERNEL, "edge", yes=True)  # type: ignore[arg-type]

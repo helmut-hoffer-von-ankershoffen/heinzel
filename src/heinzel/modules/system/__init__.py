@@ -564,16 +564,30 @@ def channel(
     """Show the update channel, or say what switching changes and, with `--yes`, switch.
 
     Default is stable. Switching installs nothing until `hz system update`, and survives updates. Going from edge to
-    stable never downgrades: edge stays until stable is as new.
+    stable never downgrades: edge stays until stable is as new. The report also names the release edge takes today
+    (`edge`), and whether it is a release candidate, so the choice is clear before one exists.
     """
     selected = kernel.settings.update_channel
+    edge, candidate = service.edge_today()
+
+    def report(channel: str, changed: bool, statement: str) -> ChannelReport:
+        return ChannelReport(
+            channel=channel,
+            changed=changed,
+            statement=statement,
+            edge=edge,
+            edge_candidate=candidate,
+            installed=__version__,
+            installed_candidate=service.is_candidate(__version__),
+        )
+
     if to is None:
-        return ChannelReport(channel=selected, changed=False, statement=service.channel_summary(selected))
+        return report(selected, False, service.channel_summary(selected))  # noqa: FBT003
     statement = service.channel_statement(selected, to)
     if to == selected or not yes:
-        return ChannelReport(channel=selected, changed=False, statement=statement)
+        return report(selected, False, statement)  # noqa: FBT003
     config.set("update_channel", to)
-    return ChannelReport(channel=to, changed=True, statement=statement)
+    return report(to, True, statement)  # noqa: FBT003
 
 
 __all__ = [
