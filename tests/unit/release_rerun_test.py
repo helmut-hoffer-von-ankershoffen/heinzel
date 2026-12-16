@@ -72,14 +72,15 @@ def _decide(rerun, jobs, run=None, registry=REGISTRY):
     return rerun.decide(run or _run(), jobs, entries, log_of), seen
 
 
-def test_reruns_when_every_failure_is_known(rerun):
+@pytest.mark.parametrize("branch", ["release/v0.9.59", "release/v0.9.59rc1", "release/v0.10.0rc12"])
+def test_reruns_when_every_failure_is_known(rerun, branch):
     jobs = [
         _job(1, "Unit tests (macos-latest, 3.15)", "failure"),
         _job(3, "Supervisor recovery", "timed_out"),
         _job(4, "Lint"),
         _job(5, "CI OK", "failure"),
     ]
-    decision, seen = _decide(rerun, jobs)
+    decision, seen = _decide(rerun, jobs, _run(head_branch=branch))
     assert decision.rerun
     assert decision.known == {"Unit tests (macos-latest, 3.15)": "omr0c", "Supervisor recovery": "c8g0o"}
     assert "KNOWN(omr0c)" in decision.reason
@@ -108,6 +109,11 @@ def test_keeps_the_run_red_for_a_person(rerun, jobs, reason):
     [
         ({"run_attempt": 3}, "only attempts 1 to 2"),
         ({"head_branch": "release/vnext"}, "not a release candidate"),
+        ({"head_branch": "release/v0.9.59rc0"}, "not a release candidate"),
+        ({"head_branch": "release/v0.9.59RC1"}, "not a release candidate"),
+        ({"head_branch": "release/v0.9.59rc01"}, "not a release candidate"),
+        ({"head_branch": "release/v0.9.59rc"}, "not a release candidate"),
+        ({"head_branch": "release/v0.9.59.dev1"}, "not a release candidate"),
         ({"path": ".github/workflows/acceptance.yml"}, "not a CI run"),
         ({"conclusion": "success"}, "not a failure"),
         ({"status": "in_progress", "conclusion": None}, "not a failure"),

@@ -81,6 +81,24 @@ def test_legacy_release_uses_the_default_even_without_the_chain_workflow(latest)
     assert not latest.defer_latest(TAG, MERGE, TITLE + " (#9)\n", lineage(marked=False).get, forbidden)
 
 
+@pytest.mark.parametrize(
+    "tag",
+    ["v0.9.56rc1", "v0.9.56rc12", "v0.9.56rc0", "v0.9.56RC1", "v0.9.56rc01", "v0.9.56rc", "v0.9rc1", "v0.9.56.dev1"],
+)
+def test_no_release_candidate_tag_is_bound_yet(latest, tag):
+    """Until publish.yml marks a candidate as a pre-release, a candidate never gets its tag (it would become Latest)."""
+    with pytest.raises(latest.ChainError, match="invalid release tag"):
+        latest.merged_release_head(tag, MERGE, lambda path: pytest.fail("read"))
+
+
+def test_release_tag_checks_the_release_before_it_pushes_the_tag():
+    workflow = yaml.safe_load((ROOT / ".github/workflows/release-tag.yml").read_text())
+    step = next(s for s in workflow["jobs"]["tag"]["steps"] if s.get("id") == "tag")["run"]
+    check = step.index("scripts/release_latest.py")
+    assert check < step.index("git tag -a")
+    assert check < step.index("git push")
+
+
 def test_isolated_launcher_loads_only_the_checked_out_chain(tmp_path):
     (tmp_path / "release_chain.py").write_text('raise AssertionError("untrusted chain module")\n', encoding="utf-8")
     gh = tmp_path / "gh"

@@ -205,10 +205,24 @@ def test_unpublished_plugin_or_extra_file_cannot_enter_the_upload(artifacts):
         release.verify_artifacts(dist, "v1.2.3", COMMIT)
 
 
-@pytest.mark.parametrize("tag", ["main", "v1.2.3rc1", "v01.2.3", "v1.2.3;echo unsafe", "refs/tags/v1.2.3"])
-def test_only_final_exact_version_tags_are_allowed(tag):
-    with pytest.raises(release.ReleaseError, match="genuine final release tag"):
+MALFORMED_CANDIDATES = ["v1.2.3rc0", "v1.2.3RC1", "v1.2.3rc01", "v1.2.3rc", "v1.2rc1", "v1.2.3.dev1", "v1.2.3-rc1"]
+
+
+@pytest.mark.parametrize(
+    "tag", ["main", "v01.2.3", "v1.2.3;echo unsafe", "refs/tags/v1.2.3", "v1.2.3a1", *MALFORMED_CANDIDATES]
+)
+def test_only_exact_final_or_release_candidate_tags_are_allowed(tag):
+    with pytest.raises(release.ReleaseError, match="genuine release tag"):
         release.version_for(tag)
+    with pytest.raises(release.ReleaseError, match="genuine release tag"):
+        release.is_candidate(tag)
+
+
+@pytest.mark.parametrize(("tag", "candidate"), [("v1.2.3", False), ("v1.2.3rc1", True), ("v1.2.30rc12", True)])
+def test_a_release_candidate_tag_is_named_exactly_and_known_as_one(tag, candidate):
+    assert release.version_for(tag) == tag[1:]
+    assert release.exact_tag(tag) == tag
+    assert release.is_candidate(tag) is candidate
 
 
 def test_the_checkout_command_takes_the_tag_and_an_optional_root(monkeypatch, capsys, tmp_path):
@@ -279,14 +293,14 @@ def test_a_path_argument_outside_the_working_directory_is_refused(monkeypatch, t
 
 
 @pytest.mark.parametrize("command", ["checkout", "promote", "source", "producer", "artifacts"])
-@pytest.mark.parametrize("tag", ["main", "v1.2.3rc1", "v01.2.3", "--repo=x", "v1.2.3 --jq"])
+@pytest.mark.parametrize("tag", ["main", "v1.2.3rc01", "v1.2.3rc0", "v01.2.3", "--repo=x", "v1.2.3 --jq"])
 def test_every_command_refuses_a_tag_that_is_not_exact_before_anything_runs(monkeypatch, tmp_path, command, tag):
     monkeypatch.chdir(tmp_path)
     (tmp_path / "release.json").write_text("{}")
     for name in ("verify_checkout", "promote", "verify_source", "producer_manifest", "verify_artifacts"):
         monkeypatch.setattr(release, name, lambda *_: pytest.fail("reached with an inexact tag"))
     arguments = {"checkout": [], "promote": ["."], "source": ["release.json"]}.get(command, ["a" * 40, ".", "m.json"])
-    with pytest.raises(release.ReleaseError, match="genuine final release tag"):
+    with pytest.raises(release.ReleaseError, match="genuine release tag"):
         release.main([command, tag, *arguments])
 
 

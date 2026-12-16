@@ -45,7 +45,7 @@ Issues = "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/issues"
 # Isolated wheel and editable backends, prepared before builds (ADR 0125); never runtime dependencies.
 build = ["hatchling>=1.32.4", "editables>=0.5", "nodejs-wheel-binaries==24.19.0"]
 # What the unit, integration and e2e tests need, and no more: CI installs only this group for the test matrix.
-test = ["coverage>=7.12", "git-cliff>=2.14.0,<3", "httpx>=0.28", "hypothesis>=6.140", "jsonschema>=4.26", "markdown>=3.10", "pydantic-ai-slim[anthropic,openai]==2.61.0", "prek>=0.2", "pyright[nodejs]>=1.1.414", "pytest>=9.0.3,<10", "pytest-timeout>=2.4.0,<3", "pytest-xdist>=3.8", "types-psutil>=7.2.2.20260906"]
+test = ["bump-my-version>=1.6.7,<2", "coverage>=7.12", "git-cliff>=2.14.0,<3", "httpx>=0.28", "hypothesis>=6.140", "jsonschema>=4.26", "markdown>=3.10", "pydantic-ai-slim[anthropic,openai]==2.61.0", "prek>=0.2", "pyright[nodejs]>=1.1.414", "pytest>=9.0.3,<10", "pytest-timeout>=2.4.0,<3", "pytest-xdist>=3.8", "types-psutil>=7.2.2.20260906"]
 # Fuzzing the contract parser (`make fuzz`, weekly in CI); atheris has wheels for x86_64 Linux, Python 3.14 and older; paused on 3.15.
 fuzz = ["atheris>=3.1; sys_platform == 'linux' and platform_machine == 'x86_64' and python_version < '3.15'"]
 dev = [
@@ -242,10 +242,15 @@ info = "Conventional commits with the types and scopes in docs/CODING_STANDARDS.
 
 [tool.bumpversion]
 current_version = "0.9.98"
-parse = "(?P<major>\\d+)\\.(?P<minor>\\d+)\\.(?P<patch>\\d+)"
-serialize = ["{major}.{minor}.{patch}"]
+# A release candidate is X.Y.ZrcN (N from 1, no leading zero); the final X.Y.Z has no rc part.
+parse = "^(?P<major>0|[1-9][0-9]*)\\.(?P<minor>0|[1-9][0-9]*)\\.(?P<patch>0|[1-9][0-9]*)(?:rc(?P<rc>[1-9][0-9]*))?\\Z"
+serialize = ["{major}.{minor}.{patch}rc{rc}", "{major}.{minor}.{patch}"]
 commit = false
 tag = false
+
+[tool.bumpversion.parts.rc]
+optional_value = "0"
+first_value = "0"
 
 [[tool.bumpversion.files]]
 filename = "pyproject.toml"
@@ -257,9 +262,10 @@ filename = "agent-skills/.claude-plugin/plugin.json"
 search = "\"version\": \"{current_version}\""
 replace = "\"version\": \"{new_version}\""
 
-[[tool.bumpversion.files]]
+[[tool.bumpversion.files]] # new plugins name the last FINAL release: release.sh keeps this line for a candidate
 filename = "copier.yml"
-search = "default: \"{current_version}\" # bumped by the release process"
+regex = true
+search = 'default: "(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)" # bumped by the release process'
 replace = "default: \"{new_version}\" # bumped by the release process"
 [tool.git-cliff.remote.github]
 owner = "helmut-hoffer-von-ankershoffen"
@@ -321,7 +327,9 @@ commit_parsers = [
     { message = "^(chore|style)", group = "<!-- 10 -->🧹 Miscellaneous" },
 ]
 protect_breaking_commits = true
-tag_pattern = "^v[0-9].*"
+# Finals only: a release candidate tag (vX.Y.ZrcN) is no section boundary, so a final lists every change since the
+# previous final. The rc sections already published stay verbatim (scripts/changelog_intros.py).
+tag_pattern = "^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
 
 [tool.pyright]
 include = ["src"]

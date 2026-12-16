@@ -11,7 +11,7 @@
   release_control.py status STAGE STATE --commit SHA --description TEXT
       post the commit status `release/STAGE` (pending, success, failure) on the release commit, linking this run.
 
-  release_control.py control ACTION --version X.Y.Z [--stage S] [--reason R] [--bead B]
+  release_control.py control ACTION --version X.Y.Z|X.Y.ZrcN [--stage S] [--reason R] [--bead B]
       the operator surface of release-control.yml: status, hold, resume, retry, waive, abort, replace-tag. Only an
       actor in RELEASE_OPERATORS may act; waive, abort and replace-tag need a bead and a reason, hold a reason.
       Waivable: iOS, and the candidate's third attempt (stage rerun). Never waivable: candidate identity, signing
@@ -198,7 +198,10 @@ WAIVABLE = frozenset({"ios", "rerun"})
 NEEDS_BEAD = frozenset({"waive", "abort", "replace-tag"})
 NEEDS_REASON = NEEDS_BEAD | {"hold"}
 BEAD = re.compile(r"(?:heinzel-management-)?[a-z0-9]{2,6}")
-VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
+VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:rc[1-9][0-9]*)?")
+"""An exact version: the final X.Y.Z or its release candidate X.Y.ZrcN (N from 1); both can be held and resumed."""
+FINAL = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
+"""A final version: only a final becomes the plugins' Core floor, so stable installs never resolve a candidate."""
 RERUN_STAGES = frozenset({"tag", "sign-swift", "sign-electron", "github"})  # one Release tag run, rerun its failed jobs
 TAIL_STAGES = frozenset({"tail", "pypi", "compose", "acceptance", "verdict"})  # the tail, dispatched again
 MAX_ATTEMPTS = 3
@@ -322,7 +325,7 @@ def plan(  # noqa: PLR0913 - one act: its inputs, the facts and the current hold
         ControlError: The act is not possible for these facts.
     """
     if not VERSION.fullmatch(version):
-        msg = "version must be X.Y.Z"
+        msg = "version must be X.Y.Z or X.Y.ZrcN"
         raise ControlError(msg)
     if stage and stage not in STAGES:
         msg = f"unknown release stage {stage!r}"
@@ -469,12 +472,12 @@ def core_released_payload(version: str, wheel_url: str, wheel_sha256: str) -> di
     """
     tag = f"v{version}"
     if (
-        not VERSION.fullmatch(version)
+        not FINAL.fullmatch(version)
         or not DIGEST.fullmatch(wheel_sha256)
         or not wheel_url.startswith(f"https://github.com/{REPOSITORY}/releases/download/{tag}/")
         or not wheel_url.endswith(".whl")
     ):
-        msg = "core-released needs X.Y.Z, the release's own wheel URL and its SHA-256"
+        msg = "core-released needs a final X.Y.Z, the release's own wheel URL and its SHA-256"
         raise ControlError(msg)
     return {
         "event_type": "core-released",
