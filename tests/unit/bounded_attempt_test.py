@@ -46,7 +46,9 @@ def test_a_command_past_its_deadline_is_stopped_with_its_descendants(tmp_path):
 
 def test_a_member_that_ignores_sigterm_gets_sigkill_after_the_grace(tmp_path):
     pid_file = tmp_path / "stubborn"
-    command = ("sh", "-c", f'trap "" TERM; echo $$ > "{pid_file}"; while :; do sleep 0.1; done')
+    stubborn = f'trap "" TERM; echo $$ > "{pid_file}"; while :; do sleep 0.1; done'
+    # A grandchild, so the attempt itself ends at SIGTERM and only the escalation can reach the stubborn member.
+    command = ("sh", "-c", f"sh -c '{stubborn}' & wait")
     assert bounded.run(0.5, command, grace=0.5) == bounded.TIMED_OUT
     assert _gone(int(pid_file.read_text()))
 
