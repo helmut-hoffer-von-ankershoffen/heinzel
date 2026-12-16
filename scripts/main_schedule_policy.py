@@ -243,6 +243,8 @@ def schedule_context(jobs: dict[str, Any]) -> dict[str, Any]:
         "needs.admission.outputs.run": "",
         "steps.release.outputs.full_release": "",  # the release step is skipped on a schedule
         "steps.release.outputs.full_matrix": "",
+        # A warm browser package cache: its save is optional work, never a required schedule workload.
+        "steps.apt-restore.outputs.cache-hit": "true",
         "needs.local-plugin-plan.outputs.selected": "False",
         "needs.quarantine-plan.outputs.selected": "false",
         "needs.consumer-plan.outputs.selected": "True",

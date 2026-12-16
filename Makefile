@@ -395,9 +395,16 @@ test-quarantine: ## Run only the quarantined tests, retrying a failure up to 3 t
 web-pnpm: ## Fetch the pinned pnpm alone; with GH_TOKEN, gh covers a refused anonymous download (CI)
 	@$(TOOLS) install pnpm
 
+# On a CI host whose APT mirror list scripts/ubuntu_browser_mirror.py wrote, a failed Linux install tries once more with
+# the runner's Azure mirror first; anywhere else, and when the second attempt fails, the failure stands.
+BROWSER_MIRRORS ?= /etc/apt/heinzel-browser-mirrors.txt
 test-browser-deps: ## Install Chromium and WebKit; include Linux host libraries when needed
 	@if [ "$$(uname -s)" = Linux ]; then \
-		$(WEB) exec playwright-core install --with-deps chromium webkit; \
+		$(WEB) exec playwright-core install --with-deps chromium webkit \
+		|| { [ -f "$(BROWSER_MIRRORS)" ] \
+			&& echo "test-browser-deps: the install failed; once more, the runner's Azure mirror first" \
+			&& $(MAKE) --no-print-directory -f scripts/ubuntu_browser_mirror.mk prefer-azure MIRROR_LIST="$(BROWSER_MIRRORS)" \
+			&& $(WEB) exec playwright-core install --with-deps chromium webkit; }; \
 	else \
 		$(WEB) exec playwright-core install chromium webkit; \
 	fi
