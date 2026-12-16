@@ -399,7 +399,10 @@ web-pnpm: ## Fetch the pinned pnpm alone; with GH_TOKEN, gh covers a refused ano
 # the runner's Azure mirror first; anywhere else, and when the second attempt fails, the failure stands.
 BROWSER_MIRRORS ?= /etc/apt/heinzel-browser-mirrors.txt
 test-browser-deps: ## Install Chromium and WebKit; include Linux host libraries when needed
-	@if [ "$$(uname -s)" = Linux ]; then \
+	@if [ -n "$(HZ_BROWSER_IMAGE)" ]; then \
+		echo "test-browser-deps: the job container has the browsers and their host libraries; checking them only"; \
+		$(WEB) exec playwright-core install chromium webkit; \
+	elif [ "$$(uname -s)" = Linux ]; then \
 		$(WEB) exec playwright-core install --with-deps chromium webkit \
 		|| { [ -f "$(BROWSER_MIRRORS)" ] \
 			&& echo "test-browser-deps: the install failed; once more, the runner's Azure mirror first" \
