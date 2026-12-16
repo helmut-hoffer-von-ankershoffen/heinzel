@@ -380,8 +380,14 @@ def test_a_candidate_bump_keeps_copier_at_the_last_final_and_the_final_bumps_it(
     current = _bump_config()["bumpversion"]["current_version"]
     git = ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid"]
 
+    # The real bump-my-version of the `test` group; no user or system git configuration reaches the fixture.
+    env = dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+
     def run(*argv: str) -> None:
-        subprocess.run(argv, cwd=tmp_path, check=True, capture_output=True, timeout=scaled(30))
+        done = subprocess.run(
+            argv, cwd=tmp_path, env=env, capture_output=True, text=True, timeout=scaled(30), check=False
+        )
+        assert done.returncode == 0, f"{argv}: {done.stdout}{done.stderr}"
 
     run("git", "init", "-q")
     run(*git, "add", "-A")
