@@ -1,6 +1,6 @@
 // The in-process services: settings, the mini browser, the media player, the agent bridge and the owned service.
 import path from "node:path";
-import { BrowserWindow, WebContentsView, app, dialog, nativeImage, session, shell } from "electron";
+import { BrowserWindow, ShareMenu, WebContentsView, app, dialog, nativeImage, session, shell } from "electron";
 import { createBrowserAgent } from "./browser-agent.js";
 import { createBrowserBridge, newBridgeToken } from "./browser-bridge.js";
 import { askConsent, createCookieImport, websiteCookies, withCookieImport } from "./cookie-import.js";
@@ -48,6 +48,11 @@ export function createServices() {
     revealFile: (file) => shell.showItemInFolder(file),
     // A page's icon becomes a 32-pixel PNG: small enough for a tab, a bookmark and the navigation.
     faviconImage: (buffer) => smallFavicon(buffer, (bytes) => nativeImage.createFromBuffer(bytes)),
+    // A tab's navigator.share (ADR 0140): the macOS share menu at the pointer, for one checked address and nothing else.
+    // The menu says only that it closed, not whether a service was picked: the page's share resolves either way.
+    showShare: ({ window, url }) => new Promise((resolve) => {
+      new ShareMenu({ urls: [url] }).popup({ window, callback: () => resolve() });
+    }),
     // "Open in Safari": the app the system opens https links with (macOS and Windows), with its icon at 32 pixels.
     externalBrowser: async () => {
       if (process.platform !== "darwin" && process.platform !== "win32") return null;
