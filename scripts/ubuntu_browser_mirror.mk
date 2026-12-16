@@ -21,10 +21,14 @@ apt-archive-cache:
 apt-archive-recheck:
 	find $(APT_ARCHIVES) -maxdepth 1 -name '*.deb' -exec mv -t $(APT_ARCHIVES)/partial/ {} +
 
-# The second and last attempt of test-browser-deps after a failed one: the runner's own Azure mirror first. Packages the
-# first attempt finished stay in the archive directory and are not fetched again.
+# The second and last attempt of test-browser-deps after a failed or stopped one: the runner's own Azure mirror first,
+# over HTTPS. CI left Azure for archive.ubuntu.com on 2026-11-05 (commit 7d8c9bf3) because Azure was slow then, not
+# because it served wrong packages; signed InRelease files and package hashes verify either host, so the host that was
+# not slow just now goes first. Packages the first attempt finished stay in the archive directory and are not fetched
+# again; dpkg --configure -a finishes an install the deadline stopped halfway (a no-op otherwise).
 MIRROR_LIST ?= /etc/apt/heinzel-browser-mirrors.txt
 
 .PHONY: prefer-azure
 prefer-azure:
+	sudo dpkg --configure -a
 	printf '%s/\tpriority:1\n%s/\tpriority:2\n%s/\tpriority:3\n' https://azure.archive.ubuntu.com/ubuntu https://archive.ubuntu.com/ubuntu https://mirrors.edge.kernel.org/ubuntu | sudo tee "$(MIRROR_LIST)" >/dev/null
