@@ -62,6 +62,8 @@ CI = "ci.yml"
 MARKER = "acceptance.json"
 FREEZE_CHECK = "Release freeze"
 ACCEPTED = ("ACCEPTED", "ACCEPTED_EXCEPT_UNPROVABLE")
+RC_ACCEPTED = ("CANDIDATE_ACCEPTED", "CANDIDATE_ACCEPTED_EXCEPT_UNPROVABLE")
+"""A release candidate's verdicts: its bytes proved as an explicit candidate (the public path selects only finals)."""
 RECEIPT_SCHEMA = 2  # the sharded acceptance reduction (scripts/acceptance/reduce.py --release)
 RECEIPTS = {"Linux": "acceptance-result-Linux", "macOS": "acceptance-result-macOS"}
 VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:rc([1-9][0-9]*))?")
@@ -238,6 +240,16 @@ def mark_tail(read: Callable[[str], Any], head: str) -> None:
     if not tail_required(read, head):
         msg = f"the defer-Latest status for {head[:9]} is not visible"
         raise ChainError(msg)
+
+
+def is_rc(version: str) -> bool:
+    """Whether `version` is a release candidate X.Y.ZrcN: a GitHub pre-release that is never Latest.
+
+    Raises:
+        ChainError: `version` is neither X.Y.Z nor X.Y.ZrcN (fail closed on any other suffix).
+    """
+    vkey(version)
+    return not FINAL.fullmatch(version)
 
 
 def vkey(version: str) -> tuple[int, int, int, int, int]:
@@ -1777,7 +1789,14 @@ def snapshot(
     """
     wheel = published_core_wheel(read, version)
     app = read_app(version)
-    if not app or app.get("draft") is not False or app.get("prerelease") is not False:
+    if is_rc(version):  # the plugins' compose publishes an rc app as a pre-release, never Latest
+        if app and app.get("draft") is False and app.get("prerelease") is not True:
+            msg = f"app-v{version} is a release candidate published without the pre-release flag"
+            raise ChainError(msg)
+        if not app or app.get("draft") is not False:
+            msg = f"app-v{version} is not composed as a pre-release yet"
+            raise Wait(msg)
+    elif not app or app.get("draft") is not False or app.get("prerelease") is not False:
         msg = f"app-v{version} is not composed and final yet"
         raise Wait(msg)
     profile = validate_profile(
@@ -1795,10 +1814,17 @@ def published_core_wheel(read: Callable[[str], Any], version: str) -> str:
         ChainError: The version is invalid or the published digests differ.
     """
     if not VERSION.fullmatch(version):
-        msg = "Core publication proof needs an exact X.Y.Z version"
+        msg = "Core publication proof needs an exact X.Y.Z or X.Y.ZrcN version"
         raise ChainError(msg)
     release = release_of(read, version)
-    if not release or release.get("prerelease") is not False:
+    if is_rc(version):
+        if release and release.get("draft") is False and release.get("prerelease") is not True:
+            msg = f"v{version} is a release candidate published without the pre-release flag; it could become Latest"
+            raise ChainError(msg)
+        if not release or release.get("draft") is not False:
+            msg = f"v{version} is not a published GitHub pre-release yet"
+            raise Wait(msg)
+    elif not release or release.get("prerelease") is not False:
         msg = f"v{version} is not a final GitHub release yet"
         raise Wait(msg)
     wheel = asset_digest(release, f"heinzel-{version}-py3-none-any.whl")
@@ -1865,11 +1891,17 @@ def sharded(result: dict[str, Any]) -> bool:
 
 
 def receipt_ok(result: dict[str, Any], snap: dict[str, str], run_id: str, attempt: str, os_name: str) -> str | None:
-    """None when the receipt proves the snapshot on `os_name` in run `run_id`, attempt `attempt`; else why not."""
-    ci, published = result.get("ci", {}), result.get("published", {})
+    """None when the receipt proves the snapshot on `os_name` in run `run_id`, attempt `attempt`; else why not.
+
+    A final needs the public path's proof. A release candidate needs the candidate proof of exactly its own release
+    assets, the vX.Y.ZrcN wheel and the app-vX.Y.ZrcN profile: the public path selects only finals.
+    """
+    version = snap["version"]
+    rc = is_rc(version)
+    ci, published = result.get("ci", {}), result.get("candidate_release" if rc else "published", {})
     checks = {
-        "verdict": result.get("verdict") in ACCEPTED,
-        "public path": result.get("public_path_proof") is True,
+        "verdict": result.get("verdict") in (RC_ACCEPTED if rc else ACCEPTED),
+        "public path": result.get("public_path_proof") is (not rc),
         "pinned": result.get("expectation_supplied") is True,
         "sharded": sharded(result),
         "repository": ci.get("repository") == REPOSITORY,
@@ -1880,6 +1912,12 @@ def receipt_ok(result: dict[str, Any], snap: dict[str, str], run_id: str, attemp
         "wheel": published.get("core_wheel_sha256") == snap["wheel_sha256"],
         "profile": published.get("profile_sha256") == snap["profile_sha256"],
     }
+    if rc:
+        checks["candidate assets"] = published.get("wheel_url") == (
+            f"https://github.com/{REPOSITORY}/releases/download/v{version}/heinzel-{version}-py3-none-any.whl"
+        ) and published.get("profile_url") == (
+            f"https://github.com/{PLUGINS}/releases/download/app-v{version}/standard.json"
+        )
     failed = [name for name, ok in checks.items() if not ok]
     if not failed:
         return None
@@ -2125,6 +2163,9 @@ def promote(read: Callable[[str], Any], version: str, snap: dict[str, str], *, d
         ChainError: It is not final, has no marker, the wheel changed, a newer release is Latest, or GitHub did not
             take it.
     """
+    if is_rc(version):
+        msg = f"v{version} is a release candidate; a release candidate is never Latest"
+        raise ChainError(msg)
     release = release_of(read, version)
     if not release or release.get("prerelease") is not False:
         msg = f"v{version} is no published final release"
@@ -2396,6 +2437,17 @@ def cmd_newest_accepted(_: argparse.Namespace) -> int:
     return 0
 
 
+def latest_unless_rc(version: str, snap: dict[str, str], *, dry: bool = False) -> None:
+    """After an accepted marker: a final goes Latest; a release candidate never does (edge may take it)."""
+    if is_rc(version):
+        say(f"{'dry ' if dry else 'ok  '} v{version} is a release candidate: marker only, never Latest")
+        return
+    if dry:
+        promote(get, version, snap, dry=True)
+    else:
+        promote(get, version, snap)
+
+
 def cmd_verdict(args: argparse.Namespace) -> int:
     """Judge the receipts, then the marker, then Latest.
 
@@ -2412,7 +2464,7 @@ def cmd_verdict(args: argparse.Namespace) -> int:
             older_open(get, args.version)
         except Wait as exc:
             say(f"dry  would wait: {exc}")
-        promote(get, args.version, snap, dry=True)
+        latest_unless_rc(args.version, snap, dry=True)
         return 0 if good else 1
     published = snapshot(get, get_app, args.version, fetch)
     if any(published.get(name) != expected for name, expected in snap.items()):
@@ -2424,14 +2476,14 @@ def cmd_verdict(args: argparse.Namespace) -> int:
             msg = "fresh acceptance rejected; an existing marker cannot authorize Latest"
             raise ChainError(msg)
         resume_marker(get, args.version, snap)
-        say(f"ok   authenticated accepted marker on v{args.version}; resuming Latest")
-        promote(get, args.version, snap)
+        say(f"ok   authenticated accepted marker on v{args.version}")
+        latest_unless_rc(args.version, snap)
         return 0
     publish_marker(get, args.version, marker(args.version, args.run_id, good, snap))
     say(f"ok   acceptance marker on v{args.version}: {'accepted' if good else 'not accepted'}")
     if not good:
         return 1
-    promote(get, args.version, snap)
+    latest_unless_rc(args.version, snap)
     return 0
 
 

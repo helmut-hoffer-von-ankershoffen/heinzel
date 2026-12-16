@@ -640,19 +640,21 @@ jobs:
           # Scorecard (Signed-Releases) and SLSA verifiers look for as *.intoto.jsonl.
           jq -c .dsseEnvelope "$BUNDLE" > "dist/provenance.intoto.jsonl"
           # A release candidate vX.Y.ZrcN is a GitHub pre-release and never Latest, in every repository and on create
-          # AND publish: stable clients follow Latest, so an rc must never become it. Any other suffix fails closed.
+          # AND publish: stable clients follow Latest, so an rc must never become it. Any other tag fails closed.
           latest=()
-          if [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)rc[1-9][0-9]*$ ]]; then
-            latest=(--prerelease --latest=false)
-          elif [[ ! "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-            echo "error: $TAG is no release tag vX.Y.Z or vX.Y.ZrcN" >&2; exit 1
-          elif [ "$GITHUB_REPOSITORY" = helmut-hoffer-von-ankershoffen/heinzel ]; then
-            case "$DEFER_LATEST" in
-              true) latest=(--latest=false) ;;
-              false) ;;
-              *) echo 'error: Core release lacks a verified Latest policy' >&2; exit 1 ;;
-            esac
-          fi
+          case "$(python3 -I scripts/pypi_release.py kind "$TAG")" in
+            prerelease=true) latest=(--prerelease --latest=false) ;;
+            prerelease=false)
+              if [ "$GITHUB_REPOSITORY" = helmut-hoffer-von-ankershoffen/heinzel ]; then
+                case "$DEFER_LATEST" in
+                  true) latest=(--latest=false) ;;
+                  false) ;;
+                  *) echo 'error: Core release lacks a verified Latest policy' >&2; exit 1 ;;
+                esac
+              fi
+              ;;
+            *) echo "error: $TAG is no release tag vX.Y.Z or vX.Y.ZrcN" >&2; exit 1 ;;
+          esac
           gh release create "$TAG" dist/* --title "$TAG" --notes-file release-notes.md --verify-tag --draft "${latest[@]}"
           # The commit point (ADR 0172): the draft holds every asset with its exact size, then it becomes public. A
           # failed upload leaves only a draft, which Release tag deletes before it publishes the same tag again.

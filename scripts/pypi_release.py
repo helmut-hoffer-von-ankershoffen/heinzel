@@ -691,7 +691,7 @@ def _manifest(command: str, rest: list[str]) -> None:
     inside(rest[3]).write_text(json.dumps(result, sort_keys=True) + "\n", encoding="utf-8")
 
 
-ARGUMENTS = {"checkout": (1, 2), "source": (2,), "promote": (2,), "producer": (4,), "artifacts": (4,)}
+ARGUMENTS = {"checkout": (1, 2), "source": (2,), "promote": (2,), "producer": (4,), "artifacts": (4,), "kind": (1,)}
 """Each command and how many arguments it takes."""
 
 
@@ -707,12 +707,14 @@ def main(arguments: list[str]) -> int:
     if len(rest) not in ARGUMENTS.get(command, ()):
         print(
             "Usage: pypi_release.py checkout TAG [ROOT] [--on-main] | source TAG RELEASE.json | "
-            "promote TAG DIRECTORY | {artifacts,producer} TAG COMMIT DIST MANIFEST.json",
+            "promote TAG DIRECTORY | {artifacts,producer} TAG COMMIT DIST MANIFEST.json | kind TAG",
             file=sys.stderr,
         )
         return 2
     if command == "checkout":
         _checkout(rest, on_main=on_main)
+    elif command == "kind":  # the publish and tail workflows' one rule: an rc is a pre-release, never Latest
+        print(f"prerelease={str(is_candidate(exact_tag(rest[0]))).lower()}")
     elif command == "promote":
         promote(inside(rest[1]), exact_tag(rest[0]))
     elif command == "source":
