@@ -255,9 +255,10 @@ def vkey(version: str) -> tuple[int, int, int, int, int]:
 
 
 def bump_kind(current: str, wanted: str) -> str:
-    """The release.sh bump that takes the final `current` to `wanted`.
+    """The release.sh argument that takes the final `current` to `wanted`: `wanted` itself, the exact version.
 
-    A release candidate of the next patch, minor or major is a valid bump; release.sh takes it as the exact version.
+    `wanted` is the next patch, minor or major, or a release candidate of one. release.sh takes the exact version also
+    while main reads a release candidate, where a relative bump would skip its final.
 
     Raises:
         ChainError: `current` is not final, or `wanted` is not (a release candidate of) the next patch, minor or major.
@@ -266,17 +267,11 @@ def bump_kind(current: str, wanted: str) -> str:
         msg = f"{current!r} is no final version X.Y.Z to count the next release from"
         raise ChainError(msg)
     major, minor, patch, _, _ = vkey(current)
-    kinds = {
-        f"{major}.{minor}.{patch + 1}": "patch",
-        f"{major}.{minor + 1}.0": "minor",
-        f"{major + 1}.0.0": "major",
-    }
     vkey(wanted)
-    final = wanted.partition("rc")[0]
-    if final not in kinds:
+    if wanted.partition("rc")[0] not in {f"{major}.{minor}.{patch + 1}", f"{major}.{minor + 1}.0", f"{major + 1}.0.0"}:
         msg = f"{wanted} is not the next patch, minor or major after {current}"
         raise ChainError(msg)
-    return kinds[wanted] if wanted == final else wanted
+    return wanted
 
 
 # ------------------------------------------------------------------------------------------------ reading GitHub
@@ -967,7 +962,13 @@ def check_unpublished_merge(read: Callable[[str], Any], commits: list[dict[str, 
     for commit in commits:
         subject = str(commit.get("commit", {}).get("message", "")).partition("\n")[0]
         match = re.fullmatch(r"chore\(release\): v([0-9a-z.]+)(?: \(#([1-9][0-9]*)\))?", subject)
-        if match and VERSION.fullmatch(match[1]) and vkey(match[1]) > vkey(current):
+        if (
+            match
+            and VERSION.fullmatch(match[1])
+            and vkey(match[1]) > vkey(current)
+            # A published release candidate is done; the final after it is the next cut.
+            and (FINAL.fullmatch(match[1]) or release_of(read, match[1]) is None)
+        ):
             candidates.append((match[1], match[2], str(commit.get("sha", ""))))
     if not candidates:
         return
