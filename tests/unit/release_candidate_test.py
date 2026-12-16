@@ -166,6 +166,24 @@ def test_unvalidated_or_forked_release_selectors_grant_no_full_candidate_contrac
     assert candidate.release_version("pull_request", candidate.REPOSITORY, "", {"pull_request": release}) is None
 
 
+@pytest.mark.parametrize("event", ["pull_request", "workflow_dispatch"])
+@pytest.mark.parametrize("version", ["0.9.18rc1", "0.9.18rc12"])
+def test_a_release_candidate_release_pr_is_a_full_candidate(event, version):
+    release = pr()
+    release["title"], release["head"]["ref"] = f"chore(release): v{version}", f"release/v{version}"
+    ref = f"release/v{version}"
+    assert candidate.release_version(event, candidate.REPOSITORY, ref, {"pull_request": release}) == version
+
+
+@pytest.mark.parametrize("version", ["0.9.18rc0", "0.9.18rc01", "0.9.18rc", "0.9.18-rc1", "0.9.18RC1", "0.9.18a1"])
+@pytest.mark.parametrize("event", ["pull_request", "workflow_dispatch"])
+def test_a_malformed_release_candidate_is_no_candidate(event, version):
+    release = pr()
+    release["title"], release["head"]["ref"] = f"chore(release): v{version}", f"release/v{version}"
+    ref = f"release/v{version}"
+    assert candidate.release_version(event, candidate.REPOSITORY, ref, {"pull_request": release}) is None
+
+
 def _integration(ref="integrate/059", head_repo=None, base_repo=None, base_ref="main"):
     pull = pr()
     pull["head"]["ref"] = ref
