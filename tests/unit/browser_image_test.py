@@ -10,6 +10,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from heinzel.testing import scaled
+
 pytestmark = pytest.mark.unit
 
 REPO = Path(__file__).resolve().parents[2]
@@ -185,7 +187,7 @@ def test_in_the_image_test_browser_deps_downloads_nothing(tmp_path):
         env=env,
         check=True,
         capture_output=True,
-        timeout=60,
+        timeout=scaled(60),
     )
     assert log.read_text().split("\n")[0] == "exec playwright-core install chromium webkit"
     # Tests that pin the home's browser cache find the baked browsers there.

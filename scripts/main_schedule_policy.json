@@ -39,6 +39,7 @@
     }
   },
   "job_ids": {
+    "Browser image": "browser-image",
     "Browser journey (Xvfb)": "browser-journey",
     "Build": "build",
     "CI OK": "ci-ok",
@@ -105,6 +106,9 @@
   },
   "repository": "helmut-hoffer-von-ankershoffen/heinzel",
   "required_jobs": {
+    "Browser image": [
+      "Choose the job container of the browser lanes"
+    ],
     "Build": [
       "Unpack Heinzel Notifier into the package",
       "Run make build",
@@ -386,5 +390,5 @@
     "macOS smoke"
   ],
   "workflow": ".github/workflows/ci.yml",
-  "workflow_sha256": "f139ee881bc494aa2284fe3ce16317e1ee2d764425e74d68fda9b6e2ec8e6e0f"
+  "workflow_sha256": "4a43709d878d20967676503067e6c16f4c416da50450fbf3727672c4815c61f7"
 }
