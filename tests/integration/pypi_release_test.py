@@ -90,6 +90,40 @@ def test_unpublished_or_different_release_metadata_is_refused(candidate, change)
         release.verify_source(root, "v1.2.3", {**published, **change})
 
 
+@pytest.fixture
+def release_candidate(candidate):
+    """`v1.2.4rc1` on main: a release candidate cut like any release."""
+    root, git, published = candidate
+    (root / "pyproject.toml").write_text('[project]\nname="heinzel"\nversion="1.2.4rc1"\n')
+    git("commit", "-am", "chore(release): v1.2.4rc1 (#11)")
+    git("tag", "-a", "v1.2.4rc1", "-m", "v1.2.4rc1")
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+    url = published["html_url"].replace("v1.2.3", "v1.2.4rc1")
+    return root, git, {**published, "tag_name": "v1.2.4rc1", "prerelease": True, "html_url": url}
+
+
+def test_a_release_candidate_binds_only_to_a_published_pre_release(release_candidate):
+    root, git, published = release_candidate
+    assert release.verify_source(root, "v1.2.4rc1", published) == git("rev-parse", "HEAD")
+    with pytest.raises(release.ReleaseError, match="a release candidate must be one"):
+        release.verify_source(root, "v1.2.4rc1", {**published, "prerelease": False})
+    with pytest.raises(release.ReleaseError, match="genuine GitHub release"):
+        release.verify_source(root, "v1.2.4rc1", {**published, "prerelease": None})
+
+
+def test_a_final_release_is_still_refused_as_a_pre_release(candidate):
+    root, _, published = candidate
+    with pytest.raises(release.ReleaseError, match="a final release must not be a pre-release"):
+        release.verify_source(root, "v1.2.3", {**published, "prerelease": True})
+
+
+def test_another_release_candidate_tag_on_the_same_commit_is_refused(release_candidate):
+    root, git, published = release_candidate
+    git("tag", "-a", "v1.2.4rc2", "-m", "v1.2.4rc2")
+    with pytest.raises(release.ReleaseError):
+        release.verify_source(root, "v1.2.4rc2", {**published, "tag_name": "v1.2.4rc2"})
+
+
 def test_project_identity_must_match_the_tag(candidate):
     root, _, published = candidate
     (root / "pyproject.toml").write_text('[project]\nname="heinzel-other"\nversion="1.2.3"\n')

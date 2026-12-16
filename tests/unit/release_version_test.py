@@ -66,3 +66,16 @@ def test_noncanonical_published_identity_is_refused():
 )
 def test_highest_canonical_core_release_is_selected_from_reachable_tags(tags, expected):
     assert release_version.latest_release(tags) == expected
+
+
+def test_the_exact_order_is_the_one_of_pep_440():
+    from packaging.version import Version
+
+    versions = ["0.9.98", "0.9.99rc1", "0.9.99rc2", "0.9.99rc10", "0.9.99", "0.9.100rc1", "0.10.0rc1", "1.0.0"]
+    assert sorted(versions, key=release_version.order_key) == sorted(versions, key=Version) == versions
+
+
+@pytest.mark.parametrize("wanted", ["0.9.99rc0", "0.9.99RC1", "0.9.99rc01", "0.9.99rc", "1.0rc1", "0.9.99.dev1"])
+def test_an_exact_version_is_canonical(wanted):
+    with pytest.raises(ValueError, match="no exact version"):
+        release_version.check_exact("0.9.98", wanted, "0.9.98")

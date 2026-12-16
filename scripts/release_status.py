@@ -4,7 +4,7 @@
 # ///
 """The stage table of one Core release from GitHub and PyPI (ADR 0172); `sm release status` and `sm why` render it.
 
-  release_status.py X.Y.Z [--json]
+  release_status.py X.Y.Z|X.Y.ZrcN [--json]
 
 Rows: each `release/<stage>` commit status on the tag's commit (newest per stage: state, description, run link),
 then the primary facts the irreversible steps read themselves: the tag, the GitHub release with its producer
@@ -23,7 +23,8 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
-VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
+VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:rc[1-9][0-9]*)?")
+"""An exact version: the final X.Y.Z or its release candidate X.Y.ZrcN (N from 1)."""
 ORDER = ("tag", "sign-swift", "sign-electron", "github", "tail", "pypi", "compose", "acceptance", "verdict", "ios")
 
 
@@ -72,10 +73,10 @@ def gather(version: str, get: Callable[[str], Any], pypi: Callable[[str], bool])
     """Read the statuses and the facts.
 
     Raises:
-        ValueError: The version is no X.Y.Z.
+        ValueError: The version is no X.Y.Z or X.Y.ZrcN.
     """
     if not VERSION.fullmatch(version):
-        msg = "VERSION must be X.Y.Z"
+        msg = "VERSION must be X.Y.Z or X.Y.ZrcN"
         raise ValueError(msg)
     tag = f"v{version}"
     ref = get(f"git/ref/tags/{tag}")
