@@ -260,8 +260,13 @@ def test_main_runs_never_read_the_tag_conditions(policy):
 
 
 def test_the_tag_shape_is_the_one_of_the_release_source_check(policy):
-    source = policy.script("pypi_release").TAG.pattern.replace("(", "(?:").replace("[0-9]", r"\d")
+    """The final shape of the source check; a tag run never signs a release candidate (it is cut on main)."""
+    candidate = "(?:rc([1-9][0-9]*))?"
+    tag = policy.script("pypi_release").TAG.pattern
+    assert tag.endswith(candidate)
+    source = tag.removesuffix(candidate).replace("(", "(?:").replace("[0-9]", r"\d")
     assert policy.TAG_REF.pattern == f"refs/tags/({source})"
+    assert not policy.TAG_REF.fullmatch("refs/tags/v1.2.3rc1")
     assert policy.TAG_REF.flags & re.ASCII  # so that \d is 0 to 9 only, as [0-9] in the source check
     assert not policy.TAG_REF.fullmatch("refs/tags/v1.2.\u0663")  # an Arabic-Indic digit is no version number
 
