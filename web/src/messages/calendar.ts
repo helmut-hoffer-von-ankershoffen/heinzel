@@ -267,6 +267,8 @@ export const calendar = {
   "calendar.signInStatusUnavailable": "Could not check the sign-in. Reconnecting…",
   "calendar.signInActionFailed": "Could not complete that sign-in action. Try again.",
   "calendar.signInDetails": "Details",
+  "calendar.signInExpired": "{title} sign-in expired. On the computer that runs Heinzel, run:",
+  "calendar.signInExpiredShort": "Sign-in expired. Open the calendar for the fix.",
   "calendar.connect": "Connect a calendar\u2026",
   "calendar.provider": "Provider",
   "calendar.location": "Location",
