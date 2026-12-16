@@ -41,7 +41,8 @@ if TYPE_CHECKING:
 
 REPOSITORY = "helmut-hoffer-von-ankershoffen/heinzel"
 PLUGINS = "helmut-hoffer-von-ankershoffen/heinzel-plugins"
-TAG = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
+TAG = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:rc[1-9][0-9]*)?")
+"""A release tag: the final vX.Y.Z or its release candidate vX.Y.ZrcN (N from 1)."""
 SHA = re.compile(r"[0-9a-f]{40}")
 WORKFLOWS = ("release-tag.yml", "publish.yml")
 MANIFEST = "artifact-manifest.json"

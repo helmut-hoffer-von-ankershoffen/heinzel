@@ -129,8 +129,19 @@ def test_a_forged_status_never_stands_in_for_a_fact(status):
     assert table["fact:github-release"] == "no"
 
 
-def test_no_tag_is_one_row(status):
-    assert [row.stage for row in status.gather("0.9.59", lambda path: None, lambda version: False)] == ["fact:tag"]
+@pytest.mark.parametrize("version", ["0.9.59", "0.9.59rc1", "0.9.59rc12"])
+def test_no_tag_is_one_row(status, version):
+    assert [row.stage for row in status.gather(version, lambda path: None, lambda version: False)] == ["fact:tag"]
+
+
+@pytest.mark.parametrize("version", ["0.9.59rc0", "0.9.59RC1", "0.9.59rc01", "0.9.59rc", "0.9rc1", "0.9.59.dev1"])
+def test_the_table_refuses_a_malformed_version(status, version):
+    with pytest.raises(ValueError, match=r"X\.Y\.Z or X\.Y\.ZrcN"):
+        status.gather(version, lambda path: pytest.fail("read"), lambda version: False)
+
+
+def test_a_release_candidate_is_controlled_like_a_final(control):
+    assert control.plan("hold", "tail", "0.9.59rc1", control.Facts(), current_hold="", text="")
 
 
 OPS = "owner-login, other-operator"
@@ -241,7 +252,10 @@ def test_replace_tag_dispatches_release_tag_only_on_a_recovery_release_commit(co
         _plan(control, "replace-tag", facts=control.Facts(main_tip="e" * 40, main_message="fix: other"))
 
 
-@pytest.mark.parametrize(("version", "stage"), [("0.9", ""), ("0.9.59", "deploy")])
+@pytest.mark.parametrize(
+    ("version", "stage"),
+    [("0.9", ""), ("0.9.59", "deploy"), *((v, "") for v in ("0.9.59rc0", "0.9.59RC1", "0.9.59rc01", "0.9rc1"))],
+)
 def test_plan_refuses_bad_input(control, version, stage):
     with pytest.raises(control.ControlError):
         control.plan("retry", stage, version, control.Facts(), current_hold="", text="")
@@ -504,6 +518,8 @@ def test_a_failed_announcement_is_posted_never_raised(control, env, send, reason
         ("0.9.59", WHEEL_URL.replace("heinzel/releases", "other/releases"), "a" * 64),
         ("0.9.59", WHEEL_URL.replace("v0.9.59/", "v0.9.58/"), "a" * 64),
         ("0.9.59", WHEEL_URL, "short"),
+        # A candidate never becomes the plugins' Core floor: uv would resolve it for stable installs.
+        ("0.9.59rc1", WHEEL_URL.replace("v0.9.59/", "v0.9.59rc1/"), "a" * 64),
     ],
 )
 def test_only_the_releases_own_wheel_is_announced(control, version, url, digest):

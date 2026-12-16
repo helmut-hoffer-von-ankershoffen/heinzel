@@ -50,7 +50,8 @@ ROOT = Path(__file__).resolve().parents[1]
 REGISTRY = ROOT / ".github" / "known-flakes.toml"
 REPOSITORY = "helmut-hoffer-von-ankershoffen/heinzel"
 WORKFLOW = ".github/workflows/ci.yml"
-BRANCH = re.compile(r"release/v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
+BRANCH = re.compile(r"release/v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:rc[1-9][0-9]*)?")
+"""A release PR's branch: release/vX.Y.Z or release/vX.Y.ZrcN (N from 1)."""
 BEAD = re.compile(r"(?:heinzel-management-)?[a-z0-9]{2,6}")  # as sm's KNOWN registry (known_failures.BEAD_ID)
 KNOWN_DAYS = 7
 MAX_ENTRIES = 16

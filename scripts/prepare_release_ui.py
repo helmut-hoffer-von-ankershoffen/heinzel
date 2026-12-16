@@ -16,7 +16,8 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 HARNESS = "scripts/acceptance/run_acceptance.py"
 FOREGROUND = ("ui", "serve")
-VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
+VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:rc[1-9][0-9]*)?")
+"""A final X.Y.Z or a release candidate X.Y.ZrcN: each release, candidates too, gets its own explicit row."""
 ARGUMENT_COUNT = 2
 
 
@@ -87,7 +88,7 @@ def policy_patch(path: Path, version: str) -> str:
         ValueError: The version or policy is ambiguous or conflicts with the reviewed foreground command.
     """
     if VERSION.fullmatch(version) is None:
-        msg = "The foreground UI contract requires an exact final Core version."
+        msg = "The foreground UI contract requires an exact Core version, X.Y.Z or X.Y.ZrcN."
         raise ValueError(msg)
     source = path.read_text(encoding="utf-8")
     (table,) = (

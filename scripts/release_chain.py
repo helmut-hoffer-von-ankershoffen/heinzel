@@ -64,7 +64,10 @@ FREEZE_CHECK = "Release freeze"
 ACCEPTED = ("ACCEPTED", "ACCEPTED_EXCEPT_UNPROVABLE")
 RECEIPT_SCHEMA = 2  # the sharded acceptance reduction (scripts/acceptance/reduce.py --release)
 RECEIPTS = {"Linux": "acceptance-result-Linux", "macOS": "acceptance-result-macOS"}
-VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
+VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:rc([1-9][0-9]*))?")
+"""An exact version: the final X.Y.Z or its release candidate X.Y.ZrcN (N from 1, no leading zero)."""
+FINAL = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
+"""A final version: the only kind that is ever Latest, stable or the base the next release counts from."""
 SHA = re.compile(r"[0-9a-f]{40}")
 DIGEST = re.compile(r"[0-9a-f]{64}")
 RELEASE_SCOPE = frozenset(
@@ -237,36 +240,38 @@ def mark_tail(read: Callable[[str], Any], head: str) -> None:
         raise ChainError(msg)
 
 
-def vkey(version: str) -> tuple[int, int, int]:
-    """Sort key of an exact version.
+def vkey(version: str) -> tuple[int, int, int, int, int]:
+    """Sort key of an exact version, in the order of PEP 440 (`packaging.version.Version`): X.Y.ZrcN < X.Y.Z.
 
     Raises:
-        ChainError: `version` is not X.Y.Z.
+        ChainError: `version` is not X.Y.Z or X.Y.ZrcN.
     """
     match = VERSION.fullmatch(version)
     if not match:
-        msg = f"{version!r} is no exact version X.Y.Z"
+        msg = f"{version!r} is no exact version X.Y.Z or X.Y.ZrcN"
         raise ChainError(msg)
-    return int(match[1]), int(match[2]), int(match[3])
+    final = match[4] is None
+    return int(match[1]), int(match[2]), int(match[3]), int(final), 0 if final else int(match[4])
 
 
 def bump_kind(current: str, wanted: str) -> str:
-    """The release.sh bump that takes `current` to `wanted`.
+    """The release.sh argument that takes the final `current` to `wanted`: `wanted` itself, the exact version.
+
+    `wanted` is the next patch, minor or major, or a release candidate of one. release.sh takes the exact version also
+    while main reads a release candidate, where a relative bump would skip its final.
 
     Raises:
-        ChainError: `wanted` is not the next patch, minor or major.
+        ChainError: `current` is not final, or `wanted` is not (a release candidate of) the next patch, minor or major.
     """
-    major, minor, patch = vkey(current)
-    kinds = {
-        f"{major}.{minor}.{patch + 1}": "patch",
-        f"{major}.{minor + 1}.0": "minor",
-        f"{major + 1}.0.0": "major",
-    }
+    if not FINAL.fullmatch(current):
+        msg = f"{current!r} is no final version X.Y.Z to count the next release from"
+        raise ChainError(msg)
+    major, minor, patch, _, _ = vkey(current)
     vkey(wanted)
-    if wanted not in kinds:
+    if wanted.partition("rc")[0] not in {f"{major}.{minor}.{patch + 1}", f"{major}.{minor + 1}.0", f"{major + 1}.0.0"}:
         msg = f"{wanted} is not the next patch, minor or major after {current}"
         raise ChainError(msg)
-    return kinds[wanted]
+    return wanted
 
 
 # ------------------------------------------------------------------------------------------------ reading GitHub
@@ -294,7 +299,7 @@ def final_releases(read: Callable[[str], Any]) -> list[dict[str, Any]]:
         and r.get("prerelease") is False
         and isinstance(r.get("tag_name"), str)
         and r["tag_name"].startswith("v")
-        and VERSION.fullmatch(r["tag_name"][1:])
+        and FINAL.fullmatch(r["tag_name"][1:])
     ]
     return sorted(finals, key=lambda r: vkey(r["tag_name"][1:]), reverse=True)
 
@@ -727,7 +732,7 @@ def final_below(read: Callable[[str], Any], version: str) -> str:
         and r.get("prerelease") is False
         and isinstance(r.get("tag_name"), str)
         and r["tag_name"].startswith("v")
-        and VERSION.fullmatch(r["tag_name"][1:])
+        and FINAL.fullmatch(r["tag_name"][1:])
         and vkey(r["tag_name"][1:]) < vkey(version)
     ]
     if not tags:
@@ -763,10 +768,10 @@ def in_tail(read: Callable[[str], Any]) -> list[str]:
         and r.get("prerelease") is False
         and isinstance(r.get("tag_name"), str)
         and r["tag_name"].startswith("v")
-        and VERSION.fullmatch(r["tag_name"][1:])
+        and FINAL.fullmatch(r["tag_name"][1:])
     ]
     terminal = [vkey(r["tag_name"][1:]) for r in finals if has_marker(r)]
-    floor = max(terminal) if terminal else (-1, -1, -1)
+    floor = max(terminal) if terminal else (-1, -1, -1, -1, -1)
     return sorted(
         (r["tag_name"][1:] for r in finals if not has_marker(r) and vkey(r["tag_name"][1:]) > floor), key=vkey
     )
@@ -941,7 +946,7 @@ def latest_final_version(read: Callable[[str], Any]) -> str:
     """
     latest = read("releases/latest")
     tag = latest.get("tag_name") if isinstance(latest, dict) else None
-    if not isinstance(tag, str) or not tag.startswith("v") or not VERSION.fullmatch(tag[1:]):
+    if not isinstance(tag, str) or not tag.startswith("v") or not FINAL.fullmatch(tag[1:]):
         msg = "the current Latest release is unverified"
         raise ChainError(msg)
     return tag[1:]
@@ -956,8 +961,14 @@ def check_unpublished_merge(read: Callable[[str], Any], commits: list[dict[str, 
     candidates = []
     for commit in commits:
         subject = str(commit.get("commit", {}).get("message", "")).partition("\n")[0]
-        match = re.fullmatch(r"chore\(release\): v([0-9.]+)(?: \(#([1-9][0-9]*)\))?", subject)
-        if match and VERSION.fullmatch(match[1]) and vkey(match[1]) > vkey(current):
+        match = re.fullmatch(r"chore\(release\): v([0-9a-z.]+)(?: \(#([1-9][0-9]*)\))?", subject)
+        if (
+            match
+            and VERSION.fullmatch(match[1])
+            and vkey(match[1]) > vkey(current)
+            # A published release candidate is done; the final after it is the next cut.
+            and (FINAL.fullmatch(match[1]) or release_of(read, match[1]) is None)
+        ):
             candidates.append((match[1], match[2], str(commit.get("sha", ""))))
     if not candidates:
         return
@@ -1031,7 +1042,7 @@ def plan(  # noqa: PLR0913 - the plan's inputs, all keyword-only beyond the vers
     if len(tails) >= MAX_IN_FLIGHT:
         msg = f"{len(tails)} releases are in their tail ({', '.join(tails)}); at most {MAX_IN_FLIGHT} in flight"
         raise ChainError(msg)
-    major, minor, patch = vkey(current)
+    major, minor, patch, _, _ = vkey(current)
     version = requested or f"{major}.{minor}.{patch + 1}"
     commits = compare_commits(read, f"v{current}", tip)
     if not pinned:

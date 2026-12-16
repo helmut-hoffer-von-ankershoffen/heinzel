@@ -100,9 +100,18 @@ def test_this_commit_is_not_published_again_otherwise(retag, changes, reason):
     assert reason in decision.reason
 
 
-@pytest.mark.parametrize(("tag", "sha"), [("0.9.59", NEW), ("v0.9", NEW), (TAG, "short")])
+@pytest.mark.parametrize(
+    ("tag", "sha"),
+    [("0.9.59", NEW), ("v0.9", NEW), (TAG, "short"), *((f"v0.9.59{x}", NEW) for x in ("rc0", "RC1", "rc01", "rc"))],
+)
 def test_invalid_input_is_refused(retag, tag, sha):
     assert retag.decide(tag, sha, retag.Facts()).action == "refuse"
+
+
+def test_a_missing_release_candidate_tag_is_created(retag):
+    decision = retag.decide("v0.9.60rc1", NEW, retag.Facts())
+    assert decision.action == "create"
+    assert retag.message("v0.9.60rc1", decision) == "v0.9.60rc1\n"
 
 
 class FakeGitHub:
