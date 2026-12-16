@@ -264,26 +264,20 @@ def _without_core_browser_setup(text: str) -> str:
         "",
         text,
     )
-    # The Ubuntu package cache of Core's browser lanes (scripts/ubuntu_browser_mirror.mk apt-archive-cache).
-    text = re.sub(
-        r"\n      # A slow Ubuntu mirror trickled[^\n]*\n      # \(l0lck\)[^\n]*"
-        r"\n      - name: Keep the Ubuntu packages of the browser dependencies for the cache\n(?:        [^\n]*\n)*?"
-        r"        run: make -f scripts/ubuntu_browser_mirror.mk apt-archive-cache",
-        "",
-        text,
+    # The Ubuntu package cache of Core's browser lanes (scripts/ubuntu_browser_mirror.mk) and the install itself: each
+    # step is its name line and every deeper-indented line after it, with the comment block that introduces the cache.
+    text = re.sub(r"\n      # A slow Ubuntu mirror trickled[^\n]*(?:\n      # [^\n]*)*", "", text)
+    steps = "|".join(
+        re.escape(name)
+        for name in (
+            "Keep the Ubuntu packages of the browser dependencies for the cache",
+            "Reuse the Ubuntu packages of the browser dependencies",
+            "Check the restored Ubuntu packages against the signed index on use",
+            "Install browser runtimes and host dependencies",
+            "Save the Ubuntu packages of the browser dependencies",
+        )
     )
-    text = re.sub(
-        r"\n      - name: (?:Reuse|Save) the Ubuntu packages of the browser dependencies\n(?:        [^\n]*\n)*?"
-        r"          key: [^\n]*(?:\n          restore-keys: [^\n]*)?",
-        "",
-        text,
-    )
-    return re.sub(
-        r"\n      - name: Install browser runtimes and host dependencies\n"
-        r"(?:        if: [^\n]*\n)?(?:        timeout-minutes: [^\n]*\n)?        run: make test-browser-deps",
-        "",
-        text,
-    )
+    return re.sub(rf"\n      - name: (?:{steps})(?:\n        [^\n]*)*", "", text)
 
 
 def _without_focused_selection(text: str) -> str:

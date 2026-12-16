@@ -217,9 +217,9 @@
       "Select the verified alternate mirror for Ubuntu browser dependencies",
       "Keep the Ubuntu packages of the browser dependencies for the cache",
       "Reuse the Ubuntu packages of the browser dependencies",
+      "Check the restored Ubuntu packages against the signed index on use",
       "Fetch the pinned pnpm for the browser installer",
       "Install browser runtimes and host dependencies",
-      "Save the Ubuntu packages of the browser dependencies",
       "Run make test-e2e SUITE=supervised"
     ],
     "End-to-end web-1 (ubuntu-24.04)": [
@@ -228,9 +228,9 @@
       "Select the verified alternate mirror for Ubuntu browser dependencies",
       "Keep the Ubuntu packages of the browser dependencies for the cache",
       "Reuse the Ubuntu packages of the browser dependencies",
+      "Check the restored Ubuntu packages against the signed index on use",
       "Fetch the pinned pnpm for the browser installer",
       "Install browser runtimes and host dependencies",
-      "Save the Ubuntu packages of the browser dependencies",
       "Run make test-e2e SUITE=web-1"
     ],
     "End-to-end web-2 (ubuntu-24.04)": [
@@ -239,9 +239,9 @@
       "Select the verified alternate mirror for Ubuntu browser dependencies",
       "Keep the Ubuntu packages of the browser dependencies for the cache",
       "Reuse the Ubuntu packages of the browser dependencies",
+      "Check the restored Ubuntu packages against the signed index on use",
       "Fetch the pinned pnpm for the browser installer",
       "Install browser runtimes and host dependencies",
-      "Save the Ubuntu packages of the browser dependencies",
       "Run make test-e2e SUITE=web-2"
     ],
     "End-to-end web-3 (ubuntu-24.04)": [
@@ -250,9 +250,9 @@
       "Select the verified alternate mirror for Ubuntu browser dependencies",
       "Keep the Ubuntu packages of the browser dependencies for the cache",
       "Reuse the Ubuntu packages of the browser dependencies",
+      "Check the restored Ubuntu packages against the signed index on use",
       "Fetch the pinned pnpm for the browser installer",
       "Install browser runtimes and host dependencies",
-      "Save the Ubuntu packages of the browser dependencies",
       "Run make test-e2e SUITE=web-3"
     ],
     "End-to-end web-4 (ubuntu-24.04)": [
@@ -261,9 +261,9 @@
       "Select the verified alternate mirror for Ubuntu browser dependencies",
       "Keep the Ubuntu packages of the browser dependencies for the cache",
       "Reuse the Ubuntu packages of the browser dependencies",
+      "Check the restored Ubuntu packages against the signed index on use",
       "Fetch the pinned pnpm for the browser installer",
       "Install browser runtimes and host dependencies",
-      "Save the Ubuntu packages of the browser dependencies",
       "Run make test-e2e SUITE=web-4"
     ],
     "Lint, contracts and types": [
@@ -386,5 +386,5 @@
     "macOS smoke"
   ],
   "workflow": ".github/workflows/ci.yml",
-  "workflow_sha256": "6ab6649ee30d132aa4c5cf8a6c56947710d2ec0db9e9d7487457140d281c599d"
+  "workflow_sha256": "f139ee881bc494aa2284fe3ce16317e1ee2d764425e74d68fda9b6e2ec8e6e0f"
 }

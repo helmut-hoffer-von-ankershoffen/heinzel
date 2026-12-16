@@ -41,7 +41,7 @@ def test_rewrites_both_uris_only_and_is_idempotent(tmp_path):
     assert manifest.read_text().splitlines() == [
         "https://archive.ubuntu.com/ubuntu/\tpriority:1",
         "https://mirrors.edge.kernel.org/ubuntu/\tpriority:2",
-        "http://azure.archive.ubuntu.com/ubuntu/\tpriority:3",
+        "https://azure.archive.ubuntu.com/ubuntu/\tpriority:3",
     ]
     assert manifest.stat().st_mode & 0o777 == 0o644
     expected = SOURCE.replace(mirror.ORIGINAL, mirror.MIRROR)
@@ -263,11 +263,30 @@ def test_apt_keeps_browser_packages_in_the_cached_runner_directory(tmp_path):
     archives = f"{tmp_path}/.cache/heinzel-apt-archives"
     assert shlex.split(directory) == ["install", "-d", "-m", "0755", f"{archives}/partial"]
     assert config == (
-        'printf \'Dir::Cache::archives "%s/";\\nAPT::Keep-Downloaded-Packages "true";\\n\' '
+        'printf \'Dir::Cache::archives "%s/";\\nAPT::Keep-Downloaded-Packages "true";\\n'
+        'APT::Get::Upgrade "false";\\n\' '
         f"'{archives}' | sudo tee /etc/apt/apt.conf.d/98-heinzel-apt-archives >/dev/null"
     )
     # The runner image names the cache: a new image's package versions start a new one.
     assert key == 'echo "key=apt-browser-${ImageOS:-unknown}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"'
+
+
+def test_restored_packages_wait_in_partial_where_apt_checks_their_hashes(tmp_path):
+    import shlex
+    import subprocess
+
+    plan = subprocess.check_output(
+        ["make", "--no-print-directory", "-n", "-f", "scripts/ubuntu_browser_mirror.mk", "apt-archive-recheck"],
+        cwd=SCRIPT.parent.parent,
+        env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"},
+        text=True,
+        timeout=scaled(10),
+    ).splitlines()
+    archives = f"{tmp_path}/.cache/heinzel-apt-archives"
+    # APT checks only the size of a file in the archive directory; in partial/ it checks the signed index's hash.
+    assert [shlex.split(line) for line in plan] == [
+        ["find", archives, "-maxdepth", "1", "-name", "*.deb", "-exec", "mv", "-t", f"{archives}/partial/", "{}", "+"]
+    ]
 
 
 def test_new_apt_process_uses_only_ubuntu_including_security(tmp_path):

@@ -200,20 +200,88 @@ def test_ubuntu_browser_packages_come_from_main_s_cache_and_a_stuck_install_fail
     steps = job["steps"]
     [configure] = [step for step in steps if step.get("id") == "apt-archives"]
     [restore] = [step for step in steps if step.get("id") == "apt-restore"]
+    [recheck] = [
+        step for step in steps if step.get("run") == "make -f scripts/ubuntu_browser_mirror.mk apt-archive-recheck"
+    ]
     [install] = [step for step in steps if step.get("run") == "make test-browser-deps"]
     [save] = [step for step in steps if str(step.get("uses", "")).startswith("actions/cache/save@")]
-    assert steps.index(configure) < steps.index(restore) < steps.index(install) < steps.index(save)
+    order = [steps.index(step) for step in (configure, restore, recheck, install, save)]
+    assert order == sorted(order)
     assert configure["run"] == "make -f scripts/ubuntu_browser_mirror.mk apt-archive-cache"
     assert "matrix.os == 'ubuntu-24.04'" in configure["if"]
     assert str(restore["uses"]).startswith("actions/cache/restore@")
     assert restore["with"]["path"] == save["with"]["path"] == "~/.cache/heinzel-apt-archives/*.deb"
-    assert restore["with"]["key"] == save["with"]["key"]
-    assert restore["with"]["key"].startswith(restore["with"]["restore-keys"].removesuffix("-"))
-    # Pull requests only read main's cache; a failed install never saves (save runs after it, on success only).
+    complete = restore["with"]["key"]
+    assert complete.startswith(restore["with"]["restore-keys"].removesuffix("-"))
+    # A failed or timed-out install on main still saves what it finished, under a key that never takes the complete one.
+    assert save["with"]["key"] == (
+        complete + "${{ steps.browser-deps.outcome != 'success' && "
+        "format('-partial-{0}-{1}', github.run_id, strategy.job-index) || '' }}"
+    )
+    assert install["id"] == "browser-deps"
+    assert "!cancelled()" in save["if"]
+    assert "steps.apt-restore.outputs.cache-hit != 'true'" in save["if"]
+    # Pull requests read main's cache and never write one.
     assert "github.ref == 'refs/heads/main'" in save["if"]
     assert "github.event_name != 'pull_request'" in save["if"]
-    assert "always()" not in save["if"]
     assert "continue-on-error" not in install
-    # The install fails by name well inside the job limit; the limit itself is unchanged.
-    assert install["timeout-minutes"] == 6
+    # Warm: 6 minutes; cold or partial: 11, inside the unchanged job limit, so a stuck install fails by name.
+    assert install["timeout-minutes"] == (
+        "${{ steps.apt-restore.outputs.cache-matched-key != '' && "
+        "!contains(steps.apt-restore.outputs.cache-matched-key, '-partial-') && 6 || 11 }}"
+    )
     assert job["timeout-minutes"] == "${{ contains(matrix.os, 'macos') && 18 || 15 }}"
+
+
+def _browser_setup(tmp_path, *, fail_first, mirrors):
+    """Run test-browser-deps as Linux with a recording installer and a pass-through sudo."""
+    commands = tmp_path / "bin"
+    commands.mkdir()
+    for name, body in (("uname", "printf '%s\\n' Linux"), ("sudo", 'exec "$@"')):
+        (commands / name).write_text(f"#!/bin/sh\n{body}\n")
+        (commands / name).chmod(0o700)
+    calls = tmp_path / "calls"
+    recorder = tmp_path / "record.py"
+    recorder.write_text(
+        "import os, sys\n"
+        "from pathlib import Path\n"
+        "calls = Path(os.environ['BROWSER_SETUP_CALLS'])\n"
+        "before = calls.read_text() if calls.exists() else ''\n"
+        "count = len(before.splitlines())\n"
+        "calls.write_text(before + ' '.join(sys.argv[1:]) + '\\n')\n"
+        f"sys.exit(100 if count == 0 and {fail_first!r} else 0)\n"
+    )
+    return subprocess.run(
+        [
+            "make",
+            "--no-print-directory",
+            "test-browser-deps",
+            "WEB=" + shlex.join([sys.executable, str(recorder)]),
+            f"BROWSER_MIRRORS={mirrors}",
+        ],
+        cwd=REPO,
+        env={**os.environ, "PATH": str(commands) + os.pathsep + os.environ["PATH"], "BROWSER_SETUP_CALLS": str(calls)},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=scaled(20),
+    ), calls
+
+
+def test_a_failed_ci_install_tries_once_more_with_the_azure_mirror_first(tmp_path):
+    mirrors = tmp_path / "mirrors.txt"
+    mirrors.write_text("https://archive.ubuntu.com/ubuntu/\tpriority:1\n")
+    result, calls = _browser_setup(tmp_path, fail_first=True, mirrors=mirrors)
+    assert result.returncode == 0, result.stderr
+    assert calls.read_text().splitlines() == ["exec playwright-core install --with-deps chromium webkit"] * 2
+    assert mirrors.read_text().splitlines() == [
+        "https://azure.archive.ubuntu.com/ubuntu/\tpriority:1",
+        "https://archive.ubuntu.com/ubuntu/\tpriority:2",
+        "https://mirrors.edge.kernel.org/ubuntu/\tpriority:3",
+    ]
+
+
+def test_a_failed_install_without_the_ci_mirror_list_fails_without_a_second_attempt(tmp_path):
+    result, calls = _browser_setup(tmp_path, fail_first=True, mirrors=tmp_path / "absent.txt")
+    assert result.returncode != 0
+    assert len(calls.read_text().splitlines()) == 1
