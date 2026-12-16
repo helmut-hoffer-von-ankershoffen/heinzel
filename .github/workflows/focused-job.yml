@@ -46,6 +46,8 @@ jobs:
   focused:
     name: Focused ${{ inputs.kind }} (${{ inputs.os }})
     runs-on: ${{ inputs.os == 'macos-latest' && vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","heinzel-mac-ci"]') || inputs.os }} # heinzel-mac: trusted events only, fork PRs stay hosted
+    # 08jv0 probe: an expression that is empty must leave the job on the host.
+    container: ${{ inputs.stress && 'ubuntu:24.04' || '' }}
     timeout-minutes: 20
     permissions:
       contents: read
@@ -118,3 +120,83 @@ jobs:
           path: focused-artifacts/
           if-no-files-found: ignore
           retention-days: 7
+
+  # 08jv0 probe (throwaway validation branch only): image build, pull speeds, and one lane inside the image.
+  image-probe:
+    name: Probe browser image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-uv
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+          save-cache: false
+      - name: Pull an MCR image of 993 MB compressed (Playwright 1.65.2 noble, amd64)
+        run: |
+          start=$(date +%s.%N)
+          docker pull -q mcr.microsoft.com/playwright@sha256:3f936b2fe433744e8e63bb238a2659b9eb1fdd201d7aa65e4c43f2a84726f97c
+          echo "PULL mcr 993MB seconds=$(echo "$(date +%s.%N) - $start" | bc)"
+      - name: Pull a GHCR image (actions-runner)
+        run: |
+          start=$(date +%s.%N)
+          docker pull -q ghcr.io/actions/actions-runner@sha256:c42d2486c3e48af611257202bf1616cceaa916d5b56d5a1c84a5a138d206e84f
+          echo "PULL ghcr seconds=$(echo "$(date +%s.%N) - $start" | bc)"
+          docker image ls
+      - name: Build the browser image (production builds it on main only)
+        run: |
+          start=$(date +%s.%N)
+          version=$(jq -r '.dependencies["playwright-core"] // .devDependencies["playwright-core"]' web/package.json)
+          docker build -q --build-arg PLAYWRIGHT_VERSION="$version" -t hz-browser .github/browser-image
+          echo "BUILD seconds=$(echo "$(date +%s.%N) - $start" | bc)"
+          docker image ls hz-browser
+          echo "COMPRESSED bytes=$(docker save hz-browser | gzip -1 | wc -c)"
+      - name: Run lane web-1 inside the image as uid 1001
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          uvdir=$(dirname "$(command -v uv)")
+          docker run --rm -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" -w "$GITHUB_WORKSPACE" -v "$uvdir:/opt/uv:ro" \
+            -e PATH=/opt/uv:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+            -e HZ_BROWSER_IMAGE=1 -e GITHUB_TOKEN -e GH_TOKEN="$GITHUB_TOKEN" -e UV_FROZEN=1 -e CI=true -e GITHUB_ACTIONS=true -e VERBOSE=1 \
+            hz-browser bash -c 'id; git -C . log -1 --oneline; start=$(date +%s); make web-pnpm && make test-browser-deps; echo "BROWSER_STEP seconds=$(( $(date +%s) - start ))"; make test-e2e SUITE=web-1'
+
+  container-probe:
+    name: Probe a job container
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    container: mcr.microsoft.com/playwright@sha256:3f936b2fe433744e8e63bb238a2659b9eb1fdd201d7aa65e4c43f2a84726f97c
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-uv
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+          save-cache: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('web/pnpm-lock.yaml') }}
+      - name: Git in the container
+        run: id; git log -1 --oneline; git status --short | head -3
+      - name: make (absent in the MCR image; probe only)
+        run: apt-get update -qq && apt-get install -y -qq make >/dev/null
+      - name: Browser step in image mode
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          make web-pnpm
+          start=$(date +%s)
+          make test-browser-deps HZ_BROWSER_IMAGE=1
+          echo "BROWSER_STEP seconds=$(( $(date +%s) - start ))"
