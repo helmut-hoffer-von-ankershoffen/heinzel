@@ -116,7 +116,7 @@ def _benign(directory: int, relative: Path, names: list[str], before: tuple[int,
     ]
 
 
-class _Observation:
+class Observation:
     def __init__(self, prefix: Path, *, strict_identity: bool = False, receipt: bytes | None = None) -> None:
         self.prefix = prefix
         self.strict_identity = strict_identity
@@ -210,7 +210,7 @@ class _Observation:
             raise _ChangedError(msg)
 
 
-class _Metadata(_Observation):
+class _Metadata(Observation):
     """A snapshot's walk and refusals, with each file's filesystem identity in place of its bytes."""
 
     newest = 0
@@ -272,7 +272,7 @@ def _reusable(prefix: Path, target: object, metadata: tuple[str, int] | None) ->
 def _snapshot(
     prefix: Path, *, strict_identity: bool = False, receipt: bytes | None = None, folder_identity: bool = True
 ) -> str:
-    observation = _Observation(prefix, strict_identity=strict_identity, receipt=receipt)
+    observation = Observation(prefix, strict_identity=strict_identity, receipt=receipt)
     root = os.open(prefix, _DIRECTORY)
     try:
         info = os.fstat(root)
@@ -776,6 +776,7 @@ def tool_python(prefix: Path) -> tuple[str, str, tuple[int, ...]]:
         return result
 
 
+regular, identity, FLAGS, DIRECTORY = _regular, _identity, _FLAGS, _DIRECTORY  # for `_startup_adoption`
 # Both import paths retain the historical serialization identity.
 _published = "heinzel.kernel.install._installation_continuity"
 _contract = {name for name, value in tuple(globals().items()) if getattr(value, "__module__", None) == __name__} | {

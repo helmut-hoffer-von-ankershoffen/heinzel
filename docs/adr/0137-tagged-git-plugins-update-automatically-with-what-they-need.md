@@ -124,8 +124,8 @@ uploaded in the same second as the last verified one; pinning the attested SHA-2
 verifying the downloaded file, closes it and is planned with the Sigstore step.
 
 Automatic updates now run on `edge` for plugins:
-hz itself on edge still moves with `hz system update` until ADR 0114 step 8, and an installation on edge's release
-wheel stays that wheel.
+hz itself on edge moves too since ADR 0114 step 8: an accepted release, old enough, after the soak, from its own wheel
+bound by its digest; an announcement without hz keeps an installation on edge's release wheel that wheel.
 
 On edge the server looks every 5 minutes (plus up to 1 minute at random) instead of every 30;
 it asks PyPI per plugin, GitHub only for tagged plugins (cached 10 minutes by `gh api`) and for a release new enough to

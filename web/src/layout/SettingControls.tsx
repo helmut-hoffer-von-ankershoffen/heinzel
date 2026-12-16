@@ -7,14 +7,15 @@ import { api, type SchemaSettingInfo, unwrap as unwrapResponse } from "@/api/cli
 import { useConfig, useSetSetting } from "@/api/queries";
 import { Button } from "@/components/ui/button";
 import { useAutoUpdateHeld } from "@/features/runtime/updates/autoUpdateApi";
+import { CHANNEL_KEY } from "@/features/runtime/updates/channel";
 import { TEAM_SHORT_NAME_KEY, useTeamShortName } from "@/features/team/shortName";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
-import { ChannelStatement } from "./ChannelStatement";
 import { pendingSettings, usePendingSettings } from "./pendingSettings";
 import { SchemaValue } from "./SchemaValue";
 import { controlFor, type JsonSchema, toToml, unwrap } from "./settingSchema";
 import { inWords } from "./settingsSections";
+import { UpdateChannelRow } from "./UpdateChannelRow";
 
 const label = inWords;
 
@@ -62,6 +63,7 @@ export function Row({ setting }: { setting: SchemaSettingInfo }) {
   const key = `${setting.section}.${setting.key}`;
   if (key === AUTO_UPDATE) return <AutoUpdateRow setting={setting} />;
   if (key === TEAM_SHORT_NAME_KEY) return <TeamShortNameRow setting={setting} />;
+  if (key === CHANNEL_KEY) return <UpdateChannelRow setting={setting} />;
   return <SettingRowEditor setting={setting} managed={null} />;
 }
 
@@ -240,7 +242,6 @@ function SettingRowEditor({
             </label>
           )}
           <p className="mt-0.5 text-sm text-muted-foreground">{managed ?? setting.description}</p>
-          {setting.key === "update_channel" && <ChannelStatement value={setting.value} />}
           {fromEnv && <p className="mt-1 text-xs text-warn">{t("settings.fromEnv", { env: setting.env })}</p>}
           {featureOverride && <p className="mt-1 text-xs text-warn">{t("settings.featureOverride")}</p>}
           {staged !== undefined && <p className="mt-1 text-xs text-warn">{t("settings.pending.mark")}</p>}

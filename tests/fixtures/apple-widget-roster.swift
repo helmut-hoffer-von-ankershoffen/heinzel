@@ -62,6 +62,38 @@ struct WidgetRosterTests {
             let later = WidgetHeinzel.scheduleText(now.addingTimeInterval(172_800), now: now)
             precondition(today.hasPrefix("Scheduled ") && later.hasPrefix("Scheduled ") && later.count > today.count)
         }
+        func testMusicChatPanelStatesOrderAndBounds() {
+            let now = Date(timeIntervalSince1970: 1_800_000_000)
+            func heinzel(_ id: String, _ activity: String) -> WidgetHeinzel {
+                WidgetHeinzel(id: id, name: id, state: "active", activity: activity, asks: nil,
+                              lastApproved: nil, nextWake: nil, portrait: nil)
+            }
+            let roster = [heinzel("a", "idle"), heinzel("b", "working"), heinzel("c", "waiting_for_you"),
+                          heinzel("d", "idle"), heinzel("e", "stuck")]
+            var snapshot = ActivityWidgetData(awake: 5, waiting: 2, updatedAt: now, heinzels: roster)
+            snapshot.rosterCount = 9
+            let large = WidgetChatPanel(snapshot: snapshot, fresh: true, signedOut: false,
+                                        limit: WidgetChatPanel.rowLimit(wide: false))
+            precondition(large.state == .chats && large.rows.map(\.id) == ["c", "e", "b"] && large.remaining == 6)
+            let wide = WidgetChatPanel(snapshot: snapshot, fresh: false, signedOut: false,
+                                       limit: WidgetChatPanel.rowLimit(wide: true))
+            precondition(wide.rows.map(\.id) == ["c", "e", "b", "a", "d"] && wide.remaining == 4)
+            precondition(WidgetChatPanel(snapshot: snapshot, fresh: true, signedOut: false, limit: 0).rows.count == 1)
+            precondition(WidgetChatPanel(snapshot: snapshot, fresh: true, signedOut: false, limit: 99).rows.count == 5)
+            precondition(WidgetChatPanel(snapshot: nil, fresh: false, signedOut: true, limit: 3).state == .signedOut)
+            precondition(WidgetChatPanel(snapshot: nil, fresh: false, signedOut: false, limit: 3).state == .refresh)
+            let empty = ActivityWidgetData(awake: 0, waiting: 0, updatedAt: now, heinzels: [])
+            precondition(WidgetChatPanel(snapshot: empty, fresh: true, signedOut: false, limit: 3).state == .empty)
+            precondition(WidgetChatPanel(snapshot: empty, fresh: false, signedOut: false, limit: 3).state == .refresh)
+            let unknown = ActivityWidgetData(awake: 0, waiting: 0, updatedAt: now, heinzels: nil)
+            precondition(WidgetChatPanel(snapshot: unknown, fresh: true, signedOut: false, limit: 3).state == .refresh)
+            precondition(WidgetChatPanel.prioritized(roster).map(\.id) == ["c", "e", "b", "a", "d"])
+            let asking = WidgetHeinzel(id: "x", name: "Nora", state: "active", activity: "waiting_for_you", asks: 2,
+                                       lastApproved: nil, nextWake: nil, portrait: nil)
+            precondition(WidgetChatPanel.accessibilityLabel(asking, fresh: true) == "Nora, Waiting for you, 2 open asks")
+            precondition(WidgetChatPanel.accessibilityLabel(roster[0], fresh: false) == "a, last known: Idle")
+        }
+        testMusicChatPanelStatesOrderAndBounds()
         testOnlyAWakeStillAheadIsScheduled()
         testDownloadPhasesReadAsWords()
         precondition(ActivityWidgetData.attentionSummary(1) == "1 needs attention")
@@ -70,6 +102,6 @@ struct WidgetRosterTests {
         testExtraLargeBoundsAndOverflow()
         testFallbackCountsActualVisibleRows()
         testEmptyAndInconsistentTotalsStaySafe()
-        print("PASS: Mac extra-large roster bounds, order, fallback and overflow")
+        print("PASS: Mac extra-large roster bounds, order, fallback and overflow; music and chat panel")
     }
 }

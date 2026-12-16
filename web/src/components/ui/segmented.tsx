@@ -15,6 +15,8 @@ export type Segment<T extends string> = {
 
 type Props<T extends string> = {
   readonly legend: string;
+  /** The id of a heading that already names the group: then no legend is drawn a second time. */
+  readonly labelledBy?: string;
   readonly segments: readonly Segment<T>[];
   readonly value: T | null;
   readonly onSelect: (value: T) => void;
@@ -28,6 +30,7 @@ type Props<T extends string> = {
 
 export function SegmentedControl<T extends string>({
   legend,
+  labelledBy,
   segments,
   value,
   onSelect,
@@ -61,12 +64,14 @@ export function SegmentedControl<T extends string>({
   };
   return (
     <div className="space-y-1">
-      <p id={legendId} className="text-xs text-muted-foreground">
-        {legend}
-      </p>
+      {!labelledBy && (
+        <p id={legendId} className="text-xs text-muted-foreground">
+          {legend}
+        </p>
+      )}
       <div
         role="radiogroup"
-        aria-labelledby={legendId}
+        aria-labelledby={labelledBy ?? legendId}
         aria-busy={busy ? true : undefined}
         onFocus={() => {
           focused.current = true;

@@ -10,6 +10,7 @@ __lazy_modules__ = [
 ]
 
 import os
+import re
 from datetime import UTC, datetime, timedelta
 from subprocess import SubprocessError
 from typing import Annotated, Literal
@@ -123,6 +124,7 @@ def _update_service(installation: Installation, releases: ReleaseSource, kernel:
         daemon=daemon,
         state=FileInstallationState(kernel.settings.state_dir),
         probe=probe_github,
+        data=kernel.settings.data_dir,
     )
 
 
@@ -474,6 +476,16 @@ def uninstall(
     return uninstall_installation()
 
 
+def _exact_version(core: str | None) -> bool:
+    """Whether `core` is a version written exactly as PEP 440 normalizes it, so it goes into a wheel URL unchanged."""
+    from packaging.version import InvalidVersion, Version  # noqa: PLC0415 - only an edge announcement asks
+
+    try:
+        return core is not None and str(Version(core)) == core
+    except InvalidVersion:
+        return False
+
+
 @module.operation(private=True, read_only=False, heads={"auto-update"}, audience="everyday")
 def apply_announced(  # noqa: PLR0913, PLR0917 - the services and each part of the announcement
     service: UpdateService,
@@ -491,6 +503,10 @@ def apply_announced(  # noqa: PLR0913, PLR0917 - the services and each part of t
         list[str],
         Field(description="Each at-once plugin on edge as `name@time` (RFC 3339): nothing uploaded later resolves."),
     ] = [],  # noqa: B006 - never changed
+    digest: Annotated[
+        str | None,
+        Field(description="On edge: the sha256 of the announced hz release's wheel, from its GitHub release."),
+    ] = None,
 ) -> AnnouncedUpdate:
     """Install exactly the announced versions for automatic updates, or put everything back.
 
@@ -503,10 +519,16 @@ def apply_announced(  # noqa: PLR0913, PLR0917 - the services and each part of t
     """
     now = datetime.now(UTC)
     settings = kernel.config.reread().settings(Settings, KERNEL_SECTION)
+    if digest is not None and (
+        settings.update_channel != "edge" or not _exact_version(core) or not re.fullmatch(r"[0-9a-f]{64}", digest)
+    ):
+        msg = "An edge release installs itself only on the edge channel, by its version and its wheel's digest."
+        raise HeinzelError(msg)
     announcement = Announcement(
         core=core,
         plugins=dict(item.split("==", 1) for item in plugins),
         commit=commit,
+        digest=digest,
         plugin_commits=dict(item.split("@", 1) for item in plugin_commits),
         exclude_newer=now - timedelta(hours=settings.auto_update_plugin_min_age_hours),
         exclude_newer_core=now - timedelta(hours=settings.auto_update_min_age_hours),
@@ -542,16 +564,30 @@ def channel(
     """Show the update channel, or say what switching changes and, with `--yes`, switch.
 
     Default is stable. Switching installs nothing until `hz system update`, and survives updates. Going from edge to
-    stable never downgrades: edge stays until stable is as new.
+    stable never downgrades: edge stays until stable is as new. The report also names the release edge takes today
+    (`edge`), and whether it is a release candidate, so the choice is clear before one exists.
     """
     selected = kernel.settings.update_channel
+    edge, candidate = service.edge_today()
+
+    def report(channel: str, changed: bool, statement: str) -> ChannelReport:
+        return ChannelReport(
+            channel=channel,
+            changed=changed,
+            statement=statement,
+            edge=edge,
+            edge_candidate=candidate,
+            installed=__version__,
+            installed_candidate=service.is_candidate(__version__),
+        )
+
     if to is None:
-        return ChannelReport(channel=selected, changed=False, statement=service.channel_summary(selected))
+        return report(selected, False, service.channel_summary(selected))  # noqa: FBT003
     statement = service.channel_statement(selected, to)
     if to == selected or not yes:
-        return ChannelReport(channel=selected, changed=False, statement=statement)
+        return report(selected, False, statement)  # noqa: FBT003
     config.set("update_channel", to)
-    return ChannelReport(channel=to, changed=True, statement=statement)
+    return report(to, True, statement)  # noqa: FBT003
 
 
 __all__ = [
