@@ -336,8 +336,11 @@ def test_the_ci_first_attempt_has_a_deadline_inside_the_warm_step_limit():
     assert " ".join(bounded.INSTALL) == web + " exec playwright-core install --with-deps chromium webkit"
     assert target.count("$(WEB) exec playwright-core install --with-deps chromium webkit") == 2
     first = int(makefile.partition("\nBROWSER_FIRST_ATTEMPT ?= ")[2].partition("\n")[0])
-    # The warm step limit is 6 minutes: the second attempt keeps at least 2 of them, less a stop's grace (at most about
-    # 40 s, scripts/bounded_attempt.py GRACE) when a member ignores SIGTERM.
-    assert 120 <= first <= 6 * 60 - 120
+    # The warm step limit is 6 minutes: the first attempt, the stop (SIGTERM and SIGKILL steps of GRACE each, then the
+    # lock wait) and the second attempt, which needs at least 2 minutes, all fit with that margin.
+    stop = 2 * bounded.GRACE + bounded.LOCK_WAIT
+    assert first >= 120
+    assert first + stop + 120 <= 6 * 60
+    assert stop <= 60
     # Only the first attempt is bounded; the second one runs to the step limit and its failure stands.
     assert target.count("bounded_attempt") == 1
