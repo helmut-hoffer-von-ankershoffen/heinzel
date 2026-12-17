@@ -619,6 +619,8 @@ List what modules add to the web app: status items, header actions and Today wid
 | Hide a contribution from a slot of the web app, such as the clock from the footer. | `hz system ui hide` | `system_ui_hide` | — | `POST /api/system/ui/hide` | yes | expert |
 | Choose which view a Today card with several views shows; the web app remembers it the same way. | `hz system ui select` | `system_ui_select` | — | `POST /api/system/ui/select` | yes | expert |
 | Bring back every contribution you hid from a slot, such as the widgets hidden from Today. | `hz system ui restore` | `system_ui_restore` | — | `POST /api/system/ui/restore` | yes | expert |
+| List the plugin actions that may save on your click, whether each does, and each plugin's switch. | `hz system ui saves-on-click` | `system_ui_saves_on_click` | — | `GET /api/system/ui/saves-on-click` |  | expert |
+| Turn saving on your click on or off for a plugin's actions, or allow one of them. | `hz system ui save-on-click` | `system_ui_save_on_click` | — | `POST /api/system/ui/save-on-click` | yes | expert |
 
 Settings: [`[system.ui]`](CONFIGURATION.md#systemui).
 

@@ -236,6 +236,54 @@ an `<img>` can't carry one), so put nothing private in a view bundle: a view get
 A refused bundle (over a limit, at most 400 folders too) is read again only after an entry of its top directory
 changes; a fix deeper down needs a change at the top or a restart.
 
+### Save on click
+
+A view's write opens the confirmation dialog. A small private change the person makes for themselves and can undo, such
+as saving their choices on a review page, may instead save on their click, with a toast ("Saving", "Saved", or "Not
+saved" with the reason and Retry) instead of a dialog ([ADR 0186](adr/0186-a-small-private-write-may-save-on-the-click-that-asked-for-it.md)).
+The operation declares it; the view's code does nothing special and keeps calling `submit` or `run`:
+
+```python
+@module.operation(read_only=False, private=True, agents="never", reversible=True, consent="click")
+def save_choices(choices: Annotated[str, Field(description="The choices, as JSON.")]) -> int:
+    """Save your choices."""
+    ...
+
+
+module.view(..., actions={"save": RunOperation(operation="save-choices", inputs=("choices",), confirm="Save")})
+```
+
+Registration refuses `consent="click"` unless the operation writes, is private, has `agents="never"`, is declared
+`reversible=True`, is not declared `destructive=True`, writes no capability (`requires=["mail:write"]`, chat, a
+calendar, documents: only the plugin's own data) and has no word in its name that removes or sends (`delete`, `clear`,
+`reset`, `send`, `publish`, ...). `reversible` and `destructive` are claims: review reads them.
+`system.ui` decides each time, from the declaration and the person's choice, and sends the app `call.consent`: `click`,
+`offer` (the first time: the dialog, with "Save on click from now on" checked) or nothing (the dialog). The app saves on
+click only after the person pressed a control (a button, checkbox, `role="button"`; never typing in a field) inside the
+visible view within 1.5 s, and one press saves one write; otherwise it asks. The write goes to the same endpoint as a
+confirmed one. Status items, header actions and widgets always ask. The check is in the app, not on the server: it keeps
+a view from saving by mistake, not a hostile view, which is trusted installed code either way.
+
+The person decides: the plugin's page in Settings lists which actions save on click and which ask once first, and its
+switch turns saving on click off (`hz system ui saves-on-click`, `hz system ui save-on-click PLUGIN on|off`). Adding or
+enabling a plugin says that such actions ask once first. When such an action asks, the dialog shows its headline, the
+values it sends as labelled rows, and the exact command behind a closed "Show the exact command"; every other write
+asks as before, with the command shown.
+
+On an older Heinzel, `Module.operation` refuses `reversible` and `consent`. Pass only those two where it takes them, and
+keep `agents="never"` unconditional so an older Heinzel keeps every restriction. Check
+`sdk.features?.includes("save-on-click")` in the view if it words its button differently:
+
+```python
+SAVES_ON_CLICK = (
+    {"reversible": True, "consent": "click"} if "consent" in inspect.signature(Module.operation).parameters else {}
+)
+
+@module.operation(read_only=False, private=True, agents="never", **SAVES_ON_CLICK)
+```
+
+The plugin template's `set-greeting` shows both halves.
+
 `make preview` uses isolated configuration/state. Restart its backend after rebuilding already-loaded view assets.
 `make check` tests this plugin against an installed compatible core; `make build` packages only this plugin. The
 [public plugins repository](https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins) adds per-plugin
