@@ -311,7 +311,8 @@ export function InstalledView({
   /** Ask in the dialog, plainly; once the person keeps "Save on click from now on", that action saves on click. */
   const ask = async (call: SchemaOperationCall): Promise<unknown> => {
     if (call.consent === "click" && genuineClick(gesture.at.current, visibleRef.current)) return save(call);
-    const shown = plainCall(call);
+    // A copy: the mark and the person's choice belong to this question, not to the call the server listed.
+    const shown = plainCall({ ...call });
     const result = await confirmOperation(shown);
     if (shown.consent === "offer" && saveOnClickChosen(shown) && shown.consent_plugin && shown.consent_operation) {
       void api
