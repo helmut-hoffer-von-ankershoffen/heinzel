@@ -10,6 +10,21 @@ const size = viewport === "phone" ? { width: 390, height: 844 } : { width: 1280,
 const browser = await (engine === "webkit" ? webkit : chromium).launch({ headless: true });
 const context = await browser.newContext({ serviceWorkers: "block", viewport: size });
 const page = await context.newPage();
+// DIAG 01wna
+const diag = [];
+const t0 = Date.now();
+const note = (line) => diag.push(`${Date.now() - t0}ms ${line}`);
+page.on("request", (r) => { const u = new URL(r.url()); if (u.pathname.startsWith("/api/system/config")) note(`req ${u.searchParams.get("key")}=${u.searchParams.get("value")}`); });
+page.on("response", (r) => { const u = new URL(r.url()); if (u.pathname.startsWith("/api/system/config") || u.pathname === "/api/org/show") note(`res ${u.pathname} ${u.searchParams.get("key") ?? ""} ${r.status()}`); });
+page.on("console", (m) => note(`console ${m.type()} ${m.text().slice(0, 200)}`));
+await context.exposeFunction("hzDiag", (line) => note(`page ${line}`));
+await context.addInitScript(() => {
+  const report = (line) => window.hzDiag?.(line);
+  for (const type of ["focusin", "focusout", "keydown", "change"])
+    document.addEventListener(type, (e) => report(`${type} ${e.target?.tagName}#${e.target?.getAttribute?.("aria-label") ?? e.target?.id ?? ""} ${e.key ?? ""} active=${document.activeElement?.tagName} inert=${document.getElementById("root")?.hasAttribute("inert")}`), true);
+  new MutationObserver((ms) => { for (const m of ms) report(`attr ${m.target.id} ${m.attributeName}=${m.target.getAttribute(m.attributeName)}`); }).observe(document, { subtree: true, attributes: true, attributeFilter: ["inert", "hidden", "data-leaving"] });
+});
+const step = async (name, action) => { note(`step ${name} inert=${await page.evaluate(() => document.getElementById("root")?.hasAttribute("inert")).catch(() => "?")}`); return action(); };
 
 // Until the first profile read answers, the wizard shows "Who you are" whatever step it saved; it then jumps to that
 // step. Wait for the read (started before the reload) and let the saved step show, or Next would skip past Team.
@@ -29,11 +44,11 @@ async function toTeamStep(read = Promise.resolve()) {
 try {
   await page.goto(url.href);
   const setup = page.getByRole("dialog", { name: "Set up hz" });
-  await setup.getByLabel("Handle", { exact: true }).fill("mira");
-  await setup.getByLabel("Handle", { exact: true }).press("Enter");
-  await setup.getByLabel("Role", { exact: true }).selectOption("engineer");
-  await setup.getByRole("button", { name: /Use this browser's/ }).click();
-  await setup.getByRole("button", { name: "Next", exact: true }).waitFor();
+  await step("fill", () => setup.getByLabel("Handle", { exact: true }).fill("mira"));
+  await step("enter", () => setup.getByLabel("Handle", { exact: true }).press("Enter"));
+  await step("role", () => setup.getByLabel("Role", { exact: true }).selectOption("engineer"));
+  await step("zone", () => setup.getByRole("button", { name: /Use this browser's/ }).click());
+  await step("next", () => setup.getByRole("button", { name: "Next", exact: true }).waitFor());
   // Read the genuine backend after the UI's writes; never report the session credential.
   const token = new URLSearchParams(url.hash.slice(1)).get("token");
   await until(
@@ -45,7 +60,12 @@ try {
         return profile.handle === "mira" && profile.role === "engineer" && !!profile.timezone && profile.complete;
       }, token),
     { message: "the backend never recorded the profile the wizard saved" },
-  );
+  ).catch(async (error) => {
+    const profile = await page.evaluate(async (token) => (await fetch("/api/org/show", { headers: { Authorization: `Bearer ${token}` } })).text(), token).catch(String);
+    note(`profile ${profile.slice(0, 400)}`);
+    console.error(`DIAG01WNA\n${diag.join("\n")}`);
+    throw error;
+  });
   let wizard = await toTeamStep();
   const field = wizard.getByLabel("Team name");
   assert.equal(await field.inputValue(), "");
