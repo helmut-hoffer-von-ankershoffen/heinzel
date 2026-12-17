@@ -149,6 +149,7 @@ set of modules truly needs a restart.
 | `system.theme.show_team_name` | no | Read again with every theme request to decide whether the sidebar uses the configured team name. |
 | `system.ui.contributions` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `system.ui.views` | no | Read again with every request for the cards. The card itself changes it, so it is not listed. |
+| `system.ui.save_on_click` | no | Read again from the user file each time the views are listed. The plugin's page in Settings changes it. |
 | `system.ui.audio_visualizer` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `team.name` | no | The web app reads it with its settings, and `team show` reads the file again. |
 | `team.short_name` | no | Read through the current configuration report when displaying the team label. |

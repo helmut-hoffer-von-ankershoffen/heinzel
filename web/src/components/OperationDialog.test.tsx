@@ -12,10 +12,12 @@ import {
   LONG_FORM_VALUE,
   OperationRecoveryRequired,
   type Phase,
+  plainCall,
   recoverOperation,
   requestDrivenOperation,
   requestOperation,
   resumeDrivenOperation,
+  saveOnClickChosen,
   startOperation,
   trackOperation,
 } from "@/lib/operationRun";
@@ -679,6 +681,70 @@ describe("A page's summary for a write", () => {
     expect(within(dialog).getByText(call.confirm_detail)).toBeInTheDocument();
     expect(dialog.querySelector("img")).toBeNull();
     expect(dialog.querySelector("b")).toBeNull();
+    act(() => dismissOperation());
+  });
+});
+
+describe("A plugin view's write (ADR 0186)", () => {
+  const verdicts = {
+    path: "/example/verdicts-save",
+    method: "POST",
+    query: {},
+    body: { batch: '[{"id":"a","verdict":"approve"},{"id":"b","verdict":"reject"}]', note: "Looks fine", urgent: true },
+    command: `hz example verdicts-save --batch '[{"id":"a","verdict":"approve"},{"id":"b","verdict":"reject"}]'`,
+    summary: "Save the verdicts.",
+    read_only: false,
+    show_command: true,
+    confirm: "Save 2 verdicts",
+  } as const;
+
+  it("asks in plain words, labels what it sends and keeps the exact command behind a closed disclosure", async () => {
+    const { fetchMock } = liveStream();
+    const { container } = mount();
+    act(() => void requestOperation(plainCall({ ...verdicts })));
+    const dialog = await screen.findByRole("dialog", { name: "Save 2 verdicts" });
+    expect(dialog).not.toHaveTextContent("This changes something");
+    const values = within(dialog).getByTestId("operation-values");
+    expect(values).toHaveTextContent("Batch2 items");
+    expect(values).toHaveTextContent("NoteLooks fine");
+    expect(values).toHaveTextContent("UrgentYes");
+    expect(values).not.toHaveTextContent("verdict");
+    const reveal = within(dialog).getByText("Show the exact command");
+    const details = reveal.closest("details");
+    expect(details).not.toHaveAttribute("open");
+    expect(within(dialog).getByText(verdicts.command)).not.toBeVisible();
+    await userEvent.click(reveal);
+    expect(within(dialog).getByText(verdicts.command)).toBeVisible();
+    expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+    await expectAccessible(container);
+    act(() => dismissOperation());
+  });
+
+  it("offers once to save on click from now on, checked, and remembers what the person chose", async () => {
+    liveStream();
+    const { container } = mount();
+    const call = plainCall({ ...verdicts, consent: "offer" as const, consent_operation: "example:verdicts-save" });
+    act(() => void requestOperation(call));
+    const dialog = await screen.findByRole("dialog", { name: "Save 2 verdicts" });
+    const box = within(dialog).getByRole("checkbox", { name: "Save on click from now on" });
+    expect(box).toBeChecked();
+    expect(box).toHaveAccessibleDescription(/without asking/);
+    expect(saveOnClickChosen(call)).toBe(true);
+    await userEvent.click(box);
+    expect(saveOnClickChosen(call)).toBe(false);
+    await expectAccessible(container);
+    act(() => dismissOperation());
+  });
+
+  it("leaves every other write's dialog as it was", async () => {
+    liveStream();
+    mount();
+    act(() => void requestOperation({ ...verdicts, consent: "offer" as const }));
+    const dialog = await screen.findByRole("dialog", { name: "Save 2 verdicts" });
+    expect(within(dialog).getByText(verdicts.command)).toBeVisible();
+    expect(within(dialog).queryByText("Show the exact command")).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument();
     act(() => dismissOperation());
   });
 });
