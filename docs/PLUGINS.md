@@ -228,6 +228,12 @@ data, loading/visibility state and declared named actions through the host's ord
 incompatible bundles show the declared fallback while Python operations remain usable. No remote bundles or eval
 are permitted. This is an interface boundary; installed JavaScript is trusted code in the host realm.
 
+The host serves a view's files at `/plugin-assets/...` without the session token, because a module script can't
+carry one; only the exact-origin guard stands in front. Put nothing private in a view bundle: a view gets its data
+from its source operation, behind the token. Each address names the bundle's fingerprint and is answered only while
+the file still has the digest it was fingerprinted with, so assets are sent `Cache-Control: public,
+max-age=31536000, immutable` and a browser loads each once per installed version.
+
 `make preview` uses isolated configuration/state. Restart its backend after rebuilding already-loaded view assets.
 `make check` tests this plugin against an installed compatible core; `make build` packages only this plugin. The
 [public plugins repository](https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins) adds per-plugin

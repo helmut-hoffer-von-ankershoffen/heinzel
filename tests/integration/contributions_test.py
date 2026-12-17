@@ -258,3 +258,47 @@ def test_the_web_head_serves_a_plugin_icon_by_its_content_and_runs_nothing(
         assert client.get(url).status_code == 404  # the URL names the content it was made for
     finally:
         sys.modules.pop("heinzel_served", None)
+
+
+# A plugin view's assets (ADR 0094). Module scripts can't carry the session token, so `/plugin-assets` answers
+# without it, behind the exact-origin guard alone: its content is public to whoever reaches the server. Its address
+# names the content (a file whose digest changed is a 404), so a browser may keep it for good.
+@pytest.fixture
+def view_served(tmp_path: Path) -> tuple[TestClient, str, Path]:
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    (bundle / "index.js").write_text("export default sdk => () => null;", encoding="utf-8")
+    module = Module("served", "Ships a view.")
+
+    @module.operation(read_only=True)
+    def read() -> int:
+        """A value for the view."""
+        return 1
+
+    view = module.view(bundle, abi=1, name="inspector", source="read", title="Inspector", fallback="Use the CLI.")
+    origin = Origin(distribution="heinzel-served", version="1.0.0", builtin=False)
+    kernel = Kernel(records=[*boot().modules, ModuleRecord(qualname="served", module=module, origin=origin)])
+    client = TestClient(web.build(kernel, port=8000, token=TOKEN, static=None), base_url="http://127.0.0.1:8000")
+    entry = next(e for e in client.get("/api/system/ui/views", headers=AUTH).json() if e["id"] == "served:inspector")
+    assert entry["bundle"].endswith(f"/{view.fingerprint}/index.js")
+    return client, entry["bundle"], bundle
+
+
+def test_assets_answer_without_the_token_and_the_views_list_does_not(view_served: tuple[TestClient, str, Path]) -> None:
+    client, url, _ = view_served
+    assert client.get("/api/system/ui/views").status_code == 401  # what the views are stays behind the token
+    assert client.get(url).status_code == 200  # an asset is read without sign-in: never put private data in one
+    assert client.get(url, headers={"Origin": "https://elsewhere.example"}).status_code == 403
+
+
+def test_a_fingerprinted_asset_is_kept_for_good_and_a_miss_is_not(view_served: tuple[TestClient, str, Path]) -> None:
+    client, url, bundle = view_served
+    answer = client.get(url)
+    assert answer.headers["cache-control"] == "public, max-age=31536000, immutable"
+    missing = client.get(url.replace("index.js", "other.js"))
+    assert missing.status_code == 404
+    assert "immutable" not in missing.headers.get("cache-control", "")
+    (bundle / "index.js").write_text("export default 2;", encoding="utf-8")
+    changed = client.get(url)  # the address names the content it was made for: a changed file is never served
+    assert changed.status_code == 404
+    assert "immutable" not in changed.headers.get("cache-control", "")

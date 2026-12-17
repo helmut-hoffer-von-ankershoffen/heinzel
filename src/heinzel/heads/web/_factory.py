@@ -176,7 +176,9 @@ def add_views(app: FastAPI, kernel: HeadKernel) -> None:
     @app.get("/plugin-assets/{owner}/{name}/{fingerprint}/{asset:path}", include_in_schema=False)
     def plugin_asset(owner: str, name: str, fingerprint: str, asset: str) -> Response:
         # Module requests cannot carry bearer headers. Only active, fingerprinted installed assets are served;
-        # the existing exact-origin middleware still guards this same-origin script endpoint.
+        # the existing exact-origin middleware still guards this same-origin script endpoint. Without a token, what
+        # it serves is public to whoever reaches the server, and the address names the content (an asset whose file
+        # no longer has its declared digest is a 404), so a browser keeps it for good.
         for record, declaration in kernel.lets(web.ViewLet):
             try:
                 view = declaration.prepared()
@@ -194,7 +196,7 @@ def add_views(app: FastAPI, kernel: HeadKernel) -> None:
                     if asset.endswith(".css")
                     else "application/octet-stream"
                 )
-                return Response(content, media_type=media, headers={"Cache-Control": "no-cache"})
+                return Response(content, media_type=media, headers={"Cache-Control": web.IMMUTABLE})
         return Response(status_code=404)
 
 
