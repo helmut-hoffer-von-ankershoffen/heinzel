@@ -5,21 +5,39 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Providers, queryClient } from "@/app/providers";
 import { dismissOperation, getRun, resetOperationRun, startOperation } from "@/lib/operationRun";
 import { expectAccessible } from "@/test/render";
-import { GESTURE_MS, genuineClick, SAVED_MS, SaveToast, useGesture } from "./saveOnClick";
+import { GESTURE_MS, genuineClick, pressedControl, SAVED_MS, SaveToast, type useGesture } from "./saveOnClick";
 import { InstalledView, type ViewEntry, type ViewProps } from "./Views";
 
-const gesture = vi.hoisted(() => ({ genuine: true }));
-vi.mock("./saveOnClick", async (original) => ({
-  ...(await original<typeof import("./saveOnClick")>()),
-  // jsdom can't make a trusted event; `genuineClick` itself is tested below with the real checks.
-  genuineClick: () => gesture.genuine,
-}));
+const gesture = vi.hoisted(() => ({ genuine: true, pressed: false }));
+vi.mock("./saveOnClick", async (original) => {
+  const real = await original<typeof import("./saveOnClick")>();
+  // jsdom can't make a trusted event: in the view a click is one genuine press while `gesture.genuine`, used up by the
+  // first write as the real `take` does. The real `useGesture`, `pressedControl` and `genuineClick` are tested below.
+  const useMockGesture = () => ({
+    ...real.useGesture(),
+    handlers: {
+      onClickCapture: () => {
+        gesture.pressed = gesture.genuine;
+      },
+      onKeyDownCapture: () => undefined,
+    },
+    take: () => {
+      const pressed = gesture.pressed;
+      gesture.pressed = false;
+      return pressed;
+    },
+  });
+  return { ...real, useGesture: useMockGesture, realUseGesture: real.useGesture };
+});
 
 const activation = (isActive?: boolean) =>
   vi.stubGlobal("navigator", { ...navigator, userActivation: isActive === undefined ? undefined : { isActive } });
 
 describe("a genuine click", () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    document.body.innerHTML = "";
+  });
   it("is a trusted click or key press in a visible view, moments ago, while the page is activated", async () => {
     const { genuineClick: real } = await vi.importActual<typeof import("./saveOnClick")>("./saveOnClick");
     activation(true);
@@ -36,21 +54,41 @@ describe("a genuine click", () => {
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
     expect(real(1000, true, 1001)).toBe(false);
     vi.restoreAllMocks();
-    expect(genuineClick).not.toBe(real);
+    expect(genuineClick).toBe(real);
   });
 
-  it("counts only trusted clicks and Enter or Space", () => {
-    const { result } = renderHook(() => useGesture());
+  it("counts a press of a control, never typing in a field or a click elsewhere", () => {
+    document.body.innerHTML = `<button>Save</button><div role="button">Pick</div><input type="checkbox">
+      <textarea></textarea><input type="text"><a href="#x">Link</a><p>Text</p><div contenteditable>Note</div>`;
+    const [button, pick, box, area, field, link, text, editable] = document.body.querySelectorAll("*");
+    for (const control of [button, pick, box]) expect(pressedControl(control ?? null)).toBe(true);
+    for (const other of [area, field, link, text, editable]) expect(pressedControl(other ?? null)).toBe(false);
+    expect(pressedControl(button ?? null, "Enter")).toBe(true);
+    expect(pressedControl(button ?? null, " ")).toBe(true);
+    expect(pressedControl(button ?? null, "a")).toBe(false);
+    for (const typing of [area, field, editable]) expect(pressedControl(typing ?? null, " ")).toBe(false);
+  });
+
+  it("counts only trusted presses, and one press is one write", async () => {
+    const { realUseGesture } = (await import("./saveOnClick")) as unknown as {
+      realUseGesture: typeof useGesture;
+    };
+    activation(true);
+    const { result } = renderHook(() => realUseGesture());
     const { onClickCapture, onKeyDownCapture } = result.current.handlers;
-    const event = (isTrusted: boolean, key?: string) => ({ nativeEvent: { isTrusted }, key }) as never;
-    onClickCapture(event(false));
-    onKeyDownCapture(event(true, "a"));
-    expect(result.current.at.current).toBeNull();
-    onKeyDownCapture(event(true, "Enter"));
-    expect(result.current.at.current).not.toBeNull();
-    result.current.at.current = null;
-    onClickCapture(event(true));
-    expect(result.current.at.current).not.toBeNull();
+    document.body.innerHTML = "<button>Save</button><textarea></textarea>";
+    const [button, area] = document.body.querySelectorAll("*");
+    const event = (isTrusted: boolean, target: Element | null | undefined, key?: string) =>
+      ({ nativeEvent: { isTrusted }, target, key }) as never;
+    onClickCapture(event(false, button));
+    onKeyDownCapture(event(true, area, " "));
+    expect(result.current.take(true)).toBe(false);
+    onClickCapture(event(true, button));
+    expect(result.current.take(true)).toBe(true);
+    expect(result.current.take(true)).toBe(false);
+    onKeyDownCapture(event(true, button, "Enter"));
+    expect(result.current.take(false)).toBe(false);
+    expect(result.current.take(true)).toBe(false);
   });
 });
 
@@ -89,7 +127,8 @@ const call = {
   consent_plugin: "heinzel-example",
 };
 
-function entryWith(consent: "click" | "offer" | null): ViewEntry {
+function entryWith(consent: "click" | "offer" | null, qualifies = true): ViewEntry {
+  const declared = qualifies ? { consent } : { consent: null, consent_operation: null, consent_plugin: null };
   return {
     id: "example:desk",
     title: "Desk",
@@ -108,7 +147,7 @@ function entryWith(consent: "click" | "offer" | null): ViewEntry {
         operation: "save-note",
         inputs: ["note"],
         show_command: true,
-        call: { ...call, consent },
+        call: { ...call, ...declared },
       },
     },
     source: null,
@@ -117,6 +156,20 @@ function entryWith(consent: "click" | "offer" | null): ViewEntry {
 }
 
 const settled: { result?: unknown; error?: unknown } = {};
+const Twice = ({ submit }: ViewProps) => (
+  <button
+    type="button"
+    onClick={() => {
+      void submit("save", { note: "one" }).catch(() => undefined);
+      void submit("save", { note: "two" }).then(
+        (result) => (settled.result = result),
+        (error) => (settled.error = error),
+      );
+    }}
+  >
+    Save twice
+  </button>
+);
 const Desk = ({ submit }: ViewProps) => (
   <button
     type="button"
@@ -150,9 +203,9 @@ function server(failures: string[] = []) {
   return { requests, streams };
 }
 
-function mount(entry: ViewEntry) {
+function mount(entry: ViewEntry, component: (props: ViewProps) => React.ReactNode = Desk) {
   const client = queryClient();
-  client.setQueryData(["view-factory", entry.id, entry.bundle], () => Desk);
+  client.setQueryData(["view-factory", entry.id, entry.bundle], () => component);
   return render(
     <Providers client={client}>
       <MemoryRouter>
@@ -165,6 +218,7 @@ function mount(entry: ViewEntry) {
 describe("a view's write that saves on click", () => {
   beforeEach(() => {
     gesture.genuine = true;
+    gesture.pressed = false;
     delete settled.result;
     delete settled.error;
   });
@@ -235,5 +289,44 @@ describe("a view's write that saves on click", () => {
       state: "on",
       operation: "example:save-note",
     });
+  });
+
+  it("saves one write per click: a second write of the same click asks in the dialog", async () => {
+    const { streams } = server();
+    mount(entryWith("click"), Twice);
+    await userEvent.click(await screen.findByRole("button", { name: "Save twice" }));
+    expect(await screen.findByRole("dialog", { name: "Save a note." })).toBeInTheDocument();
+    await waitFor(() => expect(streams()).toHaveLength(1));
+    expect(await streams()[0]?.json()).toEqual({ note: "one" });
+    act(() => dismissOperation());
+    await waitFor(() => expect((settled.error as Error).message).toBe("Cancelled"));
+    expect(streams()).toHaveLength(1);
+  });
+
+  it("shows the exact command as always for a write that may never save on click", async () => {
+    const { streams } = server();
+    mount(entryWith(null, false));
+    await userEvent.click(await screen.findByRole("button", { name: "Save note" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).not.toHaveTextContent("Show the exact command");
+    expect(dialog).toHaveTextContent("hz example save-note");
+    expect(screen.queryByRole("checkbox", { name: "Save on click from now on" })).toBeNull();
+    expect(streams()).toHaveLength(0);
+    act(() => dismissOperation());
+  });
+
+  it("allows nothing when the box is unchecked or the question is cancelled", async () => {
+    const { requests } = server();
+    mount(entryWith("offer"));
+    await userEvent.click(await screen.findByRole("button", { name: "Save note" }));
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Save on click from now on" }));
+    await act(() => startOperation(() => undefined));
+    await waitFor(() => expect(settled.result).toBe("saved"));
+    delete settled.result;
+    await userEvent.click(screen.getByRole("button", { name: "Save note" }));
+    await screen.findByRole("checkbox", { name: "Save on click from now on" });
+    act(() => dismissOperation());
+    await waitFor(() => expect((settled.error as Error).message).toBe("Cancelled"));
+    expect(requests.some((r) => r.url.includes("save-on-click"))).toBe(false);
   });
 });

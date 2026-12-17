@@ -246,28 +246,32 @@ module.view(..., actions={"save": RunOperation(operation="save-choices", inputs=
 ```
 
 Registration refuses `consent="click"` unless the operation writes, is private, has `agents="never"`, is declared
-`reversible=True`, is not declared `destructive=True` and is not named like a removal (`delete`, `remove`, ...).
+`reversible=True`, is not declared `destructive=True`, writes no capability (`requires=["mail:write"]`, chat, a
+calendar, documents: only the plugin's own data) and has no word in its name that removes or sends (`delete`, `clear`,
+`reset`, `send`, `publish`, ...). `reversible` and `destructive` are claims: review reads them.
 `system.ui` decides each time, from the declaration and the person's choice, and sends the app `call.consent`: `click`,
 `offer` (the first time: the dialog, with "Save on click from now on" checked) or nothing (the dialog). The app saves on
-click only after a real click or Enter/Space inside the visible view, within 1.5 s; otherwise it asks. The write goes to
-the same endpoint as a confirmed one. Status items, header actions and widgets always ask.
+click only after the person pressed a control (a button, checkbox, `role="button"`; never typing in a field) inside the
+visible view within 1.5 s, and one press saves one write; otherwise it asks. The write goes to the same endpoint as a
+confirmed one. Status items, header actions and widgets always ask. The check is in the app, not on the server: it keeps
+a view from saving by mistake, not a hostile view, which is trusted installed code either way.
 
 The person decides: the plugin's page in Settings lists which actions save on click and which ask once first, and its
-switch turns saving on click off (`hz system ui saves-on-click`, `hz system ui save-on-click PLUGIN on|off`). Installing
-or updating a plugin says that such actions ask once first. A write that still asks shows its headline, the values it
-sends as labelled rows, and the exact command behind a closed "Show the exact command".
+switch turns saving on click off (`hz system ui saves-on-click`, `hz system ui save-on-click PLUGIN on|off`). Adding or
+enabling a plugin says that such actions ask once first. When such an action asks, the dialog shows its headline, the
+values it sends as labelled rows, and the exact command behind a closed "Show the exact command"; every other write
+asks as before, with the command shown.
 
-On an older Heinzel, `Module.operation` refuses the arguments. Pass them only where it takes them, and check
+On an older Heinzel, `Module.operation` refuses `reversible` and `consent`. Pass only those two where it takes them, and
+keep `agents="never"` unconditional so an older Heinzel keeps every restriction. Check
 `sdk.features?.includes("save-on-click")` in the view if it words its button differently:
 
 ```python
 SAVES_ON_CLICK = (
-    {"agents": "never", "reversible": True, "consent": "click"}
-    if "consent" in inspect.signature(Module.operation).parameters
-    else {}
+    {"reversible": True, "consent": "click"} if "consent" in inspect.signature(Module.operation).parameters else {}
 )
 
-@module.operation(read_only=False, private=True, **SAVES_ON_CLICK)
+@module.operation(read_only=False, private=True, agents="never", **SAVES_ON_CLICK)
 ```
 
 The plugin template's `set-greeting` shows both halves.

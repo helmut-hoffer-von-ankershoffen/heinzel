@@ -2,9 +2,10 @@
 status: proposed
 date: 2026-12-17
 implementation: built
+implemented-by: 1302
 decision-makers: owner (behaviour), architect (shape)
 amends: 0056
-amends-0056: a declared small private write saves on a genuine click; the rest asks in words
+amends-0056: a declared small private write saves on a genuine click; its dialog asks in words
 related: 0003, 0045, 0047, 0094, 0137, 0162
 ---
 
@@ -47,35 +48,50 @@ keeps the last word.
   consent="click")`. `consent` is `"confirm"` (the default, today's dialog) or `"click"`. `reversible` (default false)
   says the person can undo the write; `destructive` (default false) says it deletes or removes. Registration refuses
   `consent="click"` unless the operation writes, is private, has `agents="never"` (not a per-argument marker), is
-  declared reversible, is not declared destructive and is not named like a removal (`delete`, `remove`, `uninstall`).
+  declared reversible, is not declared destructive, writes no capability (`requires` with a write mode: mail, chat, a
+  calendar, documents; only the plugin's own data qualifies, since `private` means behind the token, not that the
+  write stays with the person) and has no word in its name that removes or sends (`delete`, `clear`, `reset`,
+  `revoke`, `send`, `publish`, `pay`, anywhere in the name).
 - **Resolution.** `system.ui` resolves the actions of plugin views and adds `consent` to the server-built call:
   `click` (saves on a genuine click), `offer` (asks once, offering to save on click from then on) or none (the
   dialog), with `consent_operation` and `consent_plugin` naming the action and whose switch it follows. A declared
   click operation is `offer` until the person allowed it, `click` once allowed, and none while the person turned
   saving on click off for that plugin or the table is not valid. Status items, header actions and widgets get none.
-- **The person's choice.** `[system.ui] save_on_click` in the user file holds per plugin (the distribution; `hz` for a
+- **The person's choice.** `[system.ui] save_on_click` in the user file, and only there (a site file or an
+  environment variable never allows a click), holds per plugin (the distribution; `hz` for a
   built-in module) whether saving on click is on and which actions the person allowed. `hz system ui saves-on-click`
-  lists them; `hz system ui save-on-click PLUGIN --on|--off [--operation ID]` writes it (private, `agents="never"`).
+  lists them; `hz system ui save-on-click PLUGIN on|off [--operation ID]` writes it (private, `agents="never"`); allowing one action
+  is refused while the plugin's switch is off, so a page still offering it can't undo the person's off.
   The plugin's page in Settings lists in plain words which actions save on click and which ask once first, with a
   switch that turns saving on click off (back to the dialog) or on (allowing the actions listed there).
 - **A new declaration is never silent.** An action the person has not allowed asks first, with a checked box "Save on
   click from now on"; so a plugin that installs or updates itself into a new click action asks once before it saves
-  on click. The install and update consent says that a plugin's save-on-click actions ask once first and can be
-  turned off in its Settings; the host can't read a plugin's declarations before its code is loaded, so the first use
-  is where the specific action is named.
-- **Genuine activation.** The app runs a `click` call directly only when a trusted pointer or key event landed inside
+  on click. The consent for adding or enabling a plugin says that its save-on-click actions ask once first and can be
+  turned off in its Settings; an automatic update has no consent screen, and the host can't read a plugin's
+  declarations before its code is loaded, so the first use is where the specific action is named.
+- **Genuine activation.** The app runs a `click` call directly only when a trusted press of a control (a button, a
+  checkbox or radio, `role="button"`; Enter or Space only on such a control, never typing in a field) landed inside
   that view within the last 1.5 s, the browser reports transient user activation (where it can tell), the view is
-  visible and the document is not hidden. Otherwise it falls back to the dialog. The view's code can't forge the
-  trusted event and can't set `consent`.
+  visible and the document is not hidden, and no other click save of the view is running. A press is used up by the
+  first write it covers: one press saves one operation with one set of values. Otherwise it falls back to the dialog.
+  The view's code can't set `consent`; that comes from the server.
+- **The check is in the app only.** The server can't tell a write saved on a click from a confirmed one: both are the
+  same request. A view bundle is trusted installed code in the app's own page (ADR 0094): it could replace the
+  browser functions the check reads, or call the endpoint itself, with or without this decision. So the check keeps a
+  well-meant view from saving by mistake or by habit; it is not a boundary against a hostile one, which plugin review
+  and the install consent are. Turning saving on click off takes effect at once in the tab that did it; another open
+  tab or device follows when it next reads its views.
 - **Result.** A direct run shows a small toast, never a modal: "Saving …", then "Saved", or "Not saved" with the reason
   and Retry. It calls the same `POST /api/stream/<path>` as the dialog, so the receipt and audit record are the same.
-- **Plain words in the remaining dialog.** A view's write that still asks shows its headline, the line under it and
+- **Plain words in the dialog of an action that may save on click.** When such an action still asks (the first time,
+  while the person turned it off, or without a genuine press), the dialog shows its headline, the line under it and
   the values that will be sent as labelled rows (a list as its count) first; the exact command, JSON included, sits
-  behind a closed "Show the exact command" disclosure with Show all for long values. Confirmations outside plugin
-  views are unchanged.
+  behind a closed "Show the exact command" disclosure with Show all for long values. Every other write, in a view or
+  elsewhere, asks as before, with the exact command shown, as ADR 0056 promised.
 - **SDK.** `sdk.features` includes `save-on-click`; `submit` and `run` keep their signatures, so a plugin needs no
-  code to benefit, and a plugin that also runs on an older hz passes `consent="click"` only when
-  `"consent" in inspect.signature(Module.operation).parameters`.
+  code to benefit. A plugin that also runs on an older hz always passes `agents="never"` and passes `reversible` and
+  `consent` only when `"consent" in inspect.signature(Module.operation).parameters`, so an older hz keeps every
+  restriction.
 
 ### Consequences
 
@@ -85,15 +101,26 @@ keeps the last word.
   untouched.
 - Bad: the first use of every click action still asks once; a plugin's author must state `reversible` truthfully, and
   review of a plugin must read it.
-- Bad: `reversible` is a claim the host can't verify; it is limited to private writes the person makes for themselves.
+- Bad: `reversible` and `destructive` are claims the host can't verify, and the name check catches only the obvious
+  words; it is limited to private writes that reach no capability.
+- Bad: the click check runs in the browser only (see above); there is no server-side proof of the click and the audit
+  record doesn't say which writes ran without a dialog. A marker the stream endpoint checks against the person's
+  current choice would close the stale-tab gap and mark the audit record; it is left for a later decision.
+- Bad: an allowance names the action, not what it was when allowed: a plugin update that changes the operation's
+  parameters or effect keeps saving on click. Storing a digest of what was agreed to would ask again.
+- Bad: where the browser doesn't report user activation, the check rests on the trusted event and the time window.
 
 ### Confirmation
 
-Unit tests refuse every disqualifying declaration and check the server's resolution with the person's choices;
-component tests run a click call only when the gesture check passes, through the same stream endpoint as the dialog,
-fall back to the dialog otherwise, show the toast's states and Retry, and keep the exact command behind a closed
-disclosure. An integration test drives a declared action and the person's switch through the web head and keeps both
-operations off the unauthenticated REST head.
+Unit tests refuse every disqualifying declaration (writes to mail, chat, a calendar or documents, and removal or send
+words anywhere in the name included) and check the server's resolution with the person's choices, the user file
+alone, and that allowing an action never undoes the off. Component tests count only a trusted press of a control
+(never typing), use a press up on its first write (a second write of the same click asks), run a click call through
+the same stream endpoint as the dialog, fall back to the dialog otherwise, allow nothing when the box is unchecked or
+the question cancelled, show the toast's states and Retry, fold the exact command only for an action that may save on
+click and show it for every other write. Integration tests drive a declared action and the person's switch through the
+web head, keep both operations off the unauthenticated REST head and show that an agent over MCP can do neither. The
+plugin template's test checks that `agents="never"` doesn't depend on the hz version.
 
 ## More Information
 

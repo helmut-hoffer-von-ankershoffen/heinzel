@@ -15,7 +15,7 @@ import { t } from "@/i18n";
 import { openLink } from "@/lib/openLink";
 import { confirmOperation, LONG_FORM_VALUE, plainCall, saveOnClickChosen } from "@/lib/operationRun";
 import { NotFound } from "@/pages/Profile";
-import { genuineClick, runOnClick, SaveToast, type Saving, useGesture } from "./saveOnClick";
+import { runOnClick, SaveToast, type Saving, useGesture } from "./saveOnClick";
 
 export type ViewEntry = {
   id: string;
@@ -290,10 +290,12 @@ export function InstalledView({
   const closeToast = React.useCallback(() => setSaving(null), []);
   const visibleRef = React.useRef(visible);
   visibleRef.current = visible;
-  /** Run a write without the dialog: the server allowed it and a real click in this view asked for it now. */
+  const busy = React.useRef(false);
+  /** Run a write without the dialog: the server allowed it and a real press in this view asked for it now. */
   const save = (call: SchemaOperationCall): Promise<unknown> => {
     const label = oneLine(call.confirm ?? call.summary, SUMMARY_LENGTH);
     const attempt = async (): Promise<unknown> => {
+      busy.current = true;
       setSaving({ stage: "saving", label });
       try {
         const result = await runOnClick(call);
@@ -304,13 +306,21 @@ export function InstalledView({
         const message = error instanceof Error ? error.message : String(error);
         setSaving({ stage: "failed", label, error: message, retry: () => void attempt().catch(() => undefined) });
         throw error;
+      } finally {
+        busy.current = false;
       }
     };
     return attempt();
   };
-  /** Ask in the dialog, plainly; once the person keeps "Save on click from now on", that action saves on click. */
+  /**
+   * Save on the click when the server allows it and one press asked for this one write; else ask in the dialog. Only
+   * an action that may save on click (the server names it) gets the plain dialog with the command folded; every other
+   * write asks as it always did. Once the person keeps "Save on click from now on", that action saves on click.
+   */
   const ask = async (call: SchemaOperationCall): Promise<unknown> => {
-    if (call.consent === "click" && genuineClick(gesture.at.current, visibleRef.current)) return save(call);
+    const pressed = gesture.take(visibleRef.current);
+    if (call.consent === "click" && pressed && !busy.current) return save(call);
+    if (!call.consent_operation) return confirmOperation(call);
     // A copy: the mark and the person's choice belong to this question, not to the call the server listed.
     const shown = plainCall({ ...call });
     const result = await confirmOperation(shown);
@@ -329,7 +339,7 @@ export function InstalledView({
   if (!Component) return <p role="status">{t("state.loading")}</p>;
   return (
     <ViewBoundary key={entry.bundle} fallback={entry.fallback}>
-      {/* Only the person's own clicks and key presses in the view count as asking for a write (ADR 0186). */}
+      {/* Only the person's own press of a control in the view counts as asking for one write (ADR 0186). */}
       <div className="contents" {...gesture.handlers}>
         <Component
           data={data.data}
@@ -340,11 +350,13 @@ export function InstalledView({
           compact={compact}
           run={(name, options) => {
             const effect = entry.actions?.[name];
-            if (effect?.kind === "operation" && effect.call && !effect.call.read_only)
+            if (effect?.kind === "operation" && effect.call?.consent_operation)
               void ask(withSummary(effect.call, options)).catch(() => undefined);
-            else if (effect?.kind === "operation" && effect.call)
+            else if (effect?.kind === "operation" && effect.call) {
+              // A write that asks as it always did still uses up the press: one press is one write.
+              if (!effect.call.read_only) gesture.take(false);
               effects.run({ ...effect, call: withSummary(effect.call, options) });
-            else if (effect) effects.run(effect);
+            } else if (effect) effects.run(effect);
           }}
           submit={async (name, values, options) => {
             const result = await ask(formCall(entry.actions?.[name], values, options));

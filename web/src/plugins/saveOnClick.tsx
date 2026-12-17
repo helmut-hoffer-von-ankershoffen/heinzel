@@ -1,6 +1,6 @@
 // Saving on click (ADR 0186): a plugin view's small private write runs on the person's own click, with a quiet toast
-// instead of a dialog. The server says which calls may (`consent: "click"`); the app checks here that a real click or
-// key press inside the visible view asked for it. Everything else, and anything in doubt, goes to the dialog.
+// instead of a dialog. The server says which calls may (`consent: "click"`); the app checks here that a real press of a
+// control inside the visible view asked for this one write. Everything else, and anything in doubt, goes to the dialog.
 import { Check, CircleAlert, Loader2, RotateCw, X } from "lucide-react";
 import { type KeyboardEvent, type MouseEvent, useCallback, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -10,7 +10,7 @@ import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 
-/** How long after a click or key press inside the view its write still counts as asked for by it. */
+/** How long after a click on a control inside the view its write still counts as asked for by it. */
 export const GESTURE_MS = 1500;
 /** How long "Saved" stays; a failure stays until the person retries or closes it. */
 export const SAVED_MS = 4000;
@@ -18,9 +18,10 @@ export const SAVED_MS = 4000;
 type Activation = { userActivation?: { isActive: boolean } };
 
 /**
- * Whether a write may run without the dialog now: a trusted click or key press landed in the view within
+ * Whether a write may run without the dialog now: a trusted click on a control landed in the view within
  * `GESTURE_MS`, the browser (where it can tell) still counts the page as activated by the person, and the view and the
- * page are visible.
+ * page are visible. A guard against a view saving by mistake or by habit, not against a hostile view: a view is
+ * trusted installed code in the app's own page (ADR 0094) and could call the endpoint itself.
  */
 export function genuineClick(at: number | null, visible: boolean, now = performance.now()): boolean {
   if (!visible || document.visibilityState === "hidden") return false;
@@ -29,19 +30,40 @@ export function genuineClick(at: number | null, visible: boolean, now = performa
   return activation ? activation.isActive : true;
 }
 
+/** A control a person presses to act: a button, a checkbox, a radio, a switch; never a text field or a link. */
+const CONTROL =
+  'button, input[type="submit"], input[type="button"], input[type="checkbox"], input[type="radio"], [role="button"], [role="checkbox"], [role="switch"], [role="menuitem"]';
+/** Where Enter and Space are typing, not pressing. */
+const TYPING =
+  'input:not([type="submit"]):not([type="button"]):not([type="checkbox"]):not([type="radio"]), textarea, select, [contenteditable]:not([contenteditable="false"])';
+
+/** Whether a trusted event's target is a control the person pressed (a keyboard press counts only on one). */
+export function pressedControl(target: EventTarget | null, key?: string): boolean {
+  if (!(target instanceof Element)) return false;
+  if (key !== undefined && (!["Enter", " "].includes(key) || target.closest(TYPING))) return false;
+  return target.closest(CONTROL) !== null;
+}
+
 /**
- * The last click or key press the person made inside a view: only trusted events count, so the view's own code can't
- * make one up. `handlers` go on the element around the view.
+ * The person's last press of a control inside a view: only trusted events count, so the view's own code can't make one
+ * up, and only a press on a control (never typing in a field). `take` uses it up: one press is one write.
+ * `handlers` go on the element around the view.
  */
 export function useGesture() {
   const at = useRef<number | null>(null);
   const onClickCapture = useCallback((event: MouseEvent) => {
-    if (event.nativeEvent.isTrusted) at.current = performance.now();
+    if (event.nativeEvent.isTrusted && pressedControl(event.target)) at.current = performance.now();
   }, []);
   const onKeyDownCapture = useCallback((event: KeyboardEvent) => {
-    if (event.nativeEvent.isTrusted && (event.key === "Enter" || event.key === " ")) at.current = performance.now();
+    if (event.nativeEvent.isTrusted && pressedControl(event.target, event.key)) at.current = performance.now();
   }, []);
-  return { handlers: { onClickCapture, onKeyDownCapture }, at };
+  /** Whether a genuine press asked for a write now; true at most once per press. */
+  const take = useCallback((visible: boolean): boolean => {
+    const genuine = genuineClick(at.current, visible);
+    at.current = null;
+    return genuine;
+  }, []);
+  return { handlers: { onClickCapture, onKeyDownCapture }, at, take };
 }
 
 /** Run `call` as the dialog would, through the same stream endpoint, so the head records it the same way. */

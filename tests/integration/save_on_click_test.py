@@ -74,3 +74,13 @@ def test_neither_the_choice_nor_the_listing_is_on_the_unauthenticated_head(make_
     rest = {item.name for item in exposed(kernel, api.HEAD)}
     assert not {"system_ui_saves_on_click", "system_ui_save_on_click", "notes_keep"} & rest
     assert {"system_ui_saves_on_click", "system_ui_save_on_click"} <= {item.name for item in exposed(kernel, web.HEAD)}
+
+
+def test_an_agent_can_neither_switch_saving_on_click_nor_run_a_click_write(make_kernel, notes):
+    kernel = make_kernel(builtins=True, notes=notes)
+    plugin = _keep_call(kernel)["consent_plugin"]
+    switched = operate("mcp", kernel, "system.ui.save-on-click", plugin=plugin, state="on")
+    kept = operate("mcp", kernel, "notes.keep", note="hi")
+    assert (switched.status, kept.status) == (1, 1), (switched.detail, kept.detail)
+    assert _keep_call(kernel)["consent"] == "offer"
+    assert operate("web", kernel, "notes.read").payload == []

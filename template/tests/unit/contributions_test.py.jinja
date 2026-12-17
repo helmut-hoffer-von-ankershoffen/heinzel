@@ -5,7 +5,7 @@ from unittest.mock import Mock
 import pytest
 from heinzel import ConfigEditor, Kernel, Notifications, OperationLet
 
-from [[ package_name ]] import [[ class_prefix ]]Service, [[ class_prefix ]]Settings, module, notify, set_greeting, status, today
+from [[ package_name ]] import [[ class_prefix ]]Service, [[ class_prefix ]]Settings, SAVES_ON_CLICK, module, notify, set_greeting, status, today
 
 pytestmark = pytest.mark.unit
 
@@ -29,3 +29,6 @@ def test_the_greeting_saves_on_click_where_the_host_offers_it():
     editor.write.assert_called_once_with("[[ plugin_name ]].greeting", "Moin")
     operation = next(let for let in module.lets if isinstance(let, OperationLet) and let.name == "set-greeting")
     assert getattr(operation, "consent", "click") == "click"  # an older Heinzel has no consent and asks first
+    # Only the new arguments depend on the Heinzel: without them, no agent may call it all the same.
+    assert set(SAVES_ON_CLICK) <= {"reversible", "consent"}
+    assert operation.agents == "never"

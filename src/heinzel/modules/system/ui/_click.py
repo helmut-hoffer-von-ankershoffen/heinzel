@@ -69,10 +69,13 @@ class SaveOnClickChoices:
         )
 
     def choices(self) -> dict[str, SaveOnClick]:
-        """The person's choices; a table that isn't valid turns saving on click off everywhere, never on."""
+        """The person's choices, from the user file alone: a site file or a variable never allows a click.
+
+        A table that isn't valid turns saving on click off everywhere, never on.
+        """
         try:
-            return dict(Config.load().settings(UiSettings, SECTION).save_on_click)
-        except (ValidationError, HeinzelError):
+            return self._in_user_file()
+        except HeinzelError:
             return {owner: SaveOnClick(on=False) for owner in self.operations()}
 
     def operations(self) -> dict[str, list[tuple[ModuleRecord, OperationLet]]]:
@@ -110,8 +113,8 @@ class SaveOnClickChoices:
         what was allowed, so turning it on again allows only what is listed then.
 
         Raises:
-            HeinzelError: If the plugin marks no action as saving on click, `operation` isn't one of them or comes
-                with off, or the user file's table isn't valid.
+            HeinzelError: If the plugin marks no action as saving on click, `operation` isn't one of them, comes
+                with off or while the plugin's switch is off, or the user file's table isn't valid.
         """
         known = self.operations()
         if plugin not in known:
@@ -119,19 +122,23 @@ class SaveOnClickChoices:
             raise HeinzelError(msg)
         ids = sorted(f"{record.qualname}:{let.name}" for record, let in known[plugin])
         if operation is not None and not on:
-            msg = "--operation goes with --on: turning saving on click off covers all of the plugin's actions"
+            msg = "--operation goes with on: turning saving on click off covers all of the plugin's actions"
             raise HeinzelError(msg)
         if operation is not None and operation not in ids:
             msg = f"{operation!r} isn't an action of {plugin} that saves on click; there are: {', '.join(ids)}"
             raise HeinzelError(msg)
         chosen = self._in_user_file()
         before = chosen.get(plugin)
+        if operation is not None and before is not None and not before.on:
+            # A page still offering the action must not undo the person's off.
+            msg = f"Saving on click is off for {plugin}; turn it on first: hz system ui save-on-click {plugin} on"
+            raise HeinzelError(msg)
         if not on:
             after = SaveOnClick(on=False)
         elif operation is None:
             after = SaveOnClick(on=True, allowed=ids)
         else:
-            kept = before.allowed if before is not None and before.on else []
+            kept = before.allowed if before is not None else []
             after = SaveOnClick(on=True, allowed=sorted({*kept, operation}))
         if after != before:
             chosen[plugin] = after

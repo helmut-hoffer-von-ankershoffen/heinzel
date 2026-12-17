@@ -45,8 +45,11 @@ AUDIENCES: frozenset[str] = frozenset(get_args(Audience))
 Consent = Literal["confirm", "click"]
 """How the app asks before a plugin view's write: `confirm` (a dialog) or `click` (saves on the click; ADR 0186)."""
 CONSENTS: frozenset[str] = frozenset(get_args(Consent))
-REMOVAL = re.compile(r"^(delete|remove|uninstall|erase|purge|destroy|wipe|drop)\b")
-"""An operation named like a removal is destructive, whatever it declares."""
+REMOVAL = re.compile(
+    r"(?:^|-)(?:delete|remove|uninstall|erase|purge|destroy|wipe|drop|clear|reset|trash|revoke|overwrite|send|"
+    r"publish|post|pay)(?:-|$)"
+)
+"""A word anywhere in an operation's name that says it removes something or reaches others: never saved on a click."""
 
 
 NAME_PATTERN = re.compile(r"^[a-z][a-z0-9-]*$")
@@ -230,11 +233,13 @@ class OperationLet(Let):
 
         Raises:
             ValueError: If the consent is unknown, or `click` is declared on a read, a non-private write, a write an
-                agent may call, one not declared reversible, or a destructive one.
+                agent may call, one not declared reversible, a destructive one, or one that writes a capability
+                (mail, chat, a calendar, documents, anything beyond the plugin's own data).
         """
         if self.consent not in CONSENTS:
             msg = f"Operation {self.name!r} has consent={self.consent!r}; use one of {', '.join(sorted(CONSENTS))}"
             raise ValueError(msg)
+        writes = [str(r) for r in self.requires if "write" in r.modes]
         missing = [
             why
             for why, wrong in (
@@ -243,7 +248,8 @@ class OperationLet(Let):
                 ('it doesn\'t declare agents="never"', self.agents != "never"),
                 ("it isn't declared reversible=True", not self.reversible),
                 ("it is declared destructive=True", self.destructive),
-                ("its name says it removes something", bool(REMOVAL.match(self.name))),
+                ("its name says it removes or sends something", bool(REMOVAL.search(self.name))),
+                (f"it writes {', '.join(writes)} (requires=); a click may change only the plugin's own data", writes),
             )
             if wrong
         ]

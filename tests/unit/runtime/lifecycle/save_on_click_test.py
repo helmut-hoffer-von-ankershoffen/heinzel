@@ -73,18 +73,53 @@ def test_click_needs_a_private_reversible_write_no_agent_calls():
         ),
         ({"reversible": False}, "reversible=True"),
         ({"destructive": True}, "destructive=True"),
+        ({"requires": ["mail:write"]}, r"it writes mail:write"),
+        ({"requires": ["chat:write"]}, r"it writes chat:write"),
+        ({"requires": ["calendar:write"]}, r"it writes calendar:write"),
+        ({"requires": ["documents:read,write"]}, r"it writes documents:read,write"),
     ]:
         declared = {"private": True, "agents": "never", "reversible": True} | options
         with pytest.raises(ValueError, match=why):
             module.operation(read_only=False, consent="click", **declared)(_keep)
 
 
-def test_a_write_named_like_a_removal_never_saves_on_click():
+@pytest.mark.parametrize(
+    "name",
+    [
+        "delete-note",
+        "note-delete",
+        "clear-all",
+        "reset",
+        "trash",
+        "revoke-key",
+        "overwrite",
+        "send-mail",
+        "publish",
+        "pay",
+    ],
+)
+def test_a_write_named_like_a_removal_or_a_send_never_saves_on_click(name):
     module = Module("strict", "Strict.")
-    with pytest.raises(ValueError, match="removes something"):
-        module.operation(
-            name="delete-note", read_only=False, private=True, agents="never", reversible=True, consent="click"
-        )(_keep)
+    with pytest.raises(ValueError, match="removes or sends something"):
+        module.operation(name=name, read_only=False, private=True, agents="never", reversible=True, consent="click")(
+            _keep
+        )
+
+
+def test_a_write_reading_a_capability_may_still_save_on_click():
+    module = Module("strict", "Strict.")
+    module.operation(
+        name="keep-pick",
+        read_only=False,
+        private=True,
+        agents="never",
+        reversible=True,
+        consent="click",
+        requires=["calendar:read"],
+    )(_keep)
+    module.operation(name="resettle", read_only=False, private=True, agents="never", reversible=True, consent="click")(
+        _keep
+    )
 
 
 def test_an_unknown_consent_is_refused():
@@ -133,8 +168,24 @@ def test_a_write_names_a_known_plugin_and_one_of_its_actions(make_kernel, tmp_pa
         ui.clicks.write("someone-else", on=True)
     with pytest.raises(HeinzelError, match="isn't an action of"):
         ui.clicks.write(owner, on=True, operation="notes:send")
-    with pytest.raises(HeinzelError, match="--operation goes with --on"):
+    with pytest.raises(HeinzelError, match="--operation goes with on"):
         ui.clicks.write(owner, on=False, operation="notes:save")
+
+
+def test_allowing_one_action_never_undoes_the_person_s_off(make_kernel, tmp_path):
+    ui = make_kernel(builtins=True, notes=notes(tmp_path)).resolve(UiService)
+    owner = ui.clicks.listing()[0].plugin
+    ui.clicks.write(owner, on=False)
+    with pytest.raises(HeinzelError, match="turn it on first"):
+        ui.clicks.write(owner, on=True, operation="notes:save")
+    assert ui.clicks.listing()[0].on is False
+
+
+def test_only_the_user_file_allows_a_click(make_kernel, tmp_path, monkeypatch):
+    ui = make_kernel(builtins=True, notes=notes(tmp_path)).resolve(UiService)
+    owner = ui.clicks.listing()[0].plugin
+    monkeypatch.setenv("HZ_SYSTEM_UI__SAVE_ON_CLICK", f'{{"{owner}": {{"on": true, "allowed": ["notes:save"]}}}}')
+    assert ui.views()[0].actions["save"].call.consent == "offer"
 
 
 def test_a_broken_table_saves_nothing_on_click_and_is_not_overwritten(make_kernel, tmp_path):

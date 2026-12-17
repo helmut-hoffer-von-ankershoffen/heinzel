@@ -74,15 +74,14 @@ def notify(notifications: Notifications) -> str:
 
 
 # A small private change the person can undo may save on their click, without a dialog (ADR 0186). An older Heinzel
-# refuses these arguments, so they are passed only where `Module.operation` takes them; there it asks first.
+# refuses `reversible` and `consent`, so only they are passed where `Module.operation` takes them; there it asks first.
+# `agents="never"` is always passed: no Heinzel lets an agent call this write.
 SAVES_ON_CLICK: dict[str, Any] = (
-    {"agents": "never", "reversible": True, "consent": "click"}
-    if "consent" in inspect.signature(Module.operation).parameters
-    else {}
+    {"reversible": True, "consent": "click"} if "consent" in inspect.signature(Module.operation).parameters else {}
 )
 
 
-@module.operation(name="set-greeting", read_only=False, private=True, **SAVES_ON_CLICK)
+@module.operation(name="set-greeting", read_only=False, private=True, agents="never", **SAVES_ON_CLICK)
 def set_greeting(
     greeting: Annotated[str, Field(description="How `hello` greets.", min_length=1, max_length=40)],
     editor: ConfigEditor,
