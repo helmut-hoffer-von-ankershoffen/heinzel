@@ -374,3 +374,22 @@ def test_a_refused_bundle_is_never_read_for_a_request(make_kernel, tmp_path, mon
         assert client.get(path).status_code == 404
     assert reads == []  # neither the asking request nor another view's re-reads the refused bundle
     assert refused.prepared() is refused
+    (refused.directory / "q.jpg").write_bytes(b"y" * 64)  # the folder changes, the bundle stays refused
+    for _ in range(3):
+        assert client.get("/plugin-assets/gallery/wall/" + "0" * 64 + "/index.js").status_code == 404
+    assert len(reads) <= 3  # read again once after the change, not on every request
+    reads.clear()
+    assert client.get("/plugin-assets/gallery/wall/" + "0" * 64 + "/index.js").status_code == 404
+    assert reads == []
+
+
+def test_a_tree_of_many_folders_is_refused_while_walking(tmp_path):
+    from heinzel import ViewLet
+
+    bundle = tmp_path / "crowded"
+    bundle.mkdir()
+    (bundle / "index.js").write_text("export default sdk => () => null;")
+    for index in range(401):
+        (bundle / f"d{index:03}").mkdir()
+    view = ViewLet(name="wall", directory=bundle, source="read", title="Wall", fallback="Use the CLI.")
+    assert view.diagnostic is not None

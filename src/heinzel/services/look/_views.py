@@ -86,11 +86,13 @@ def _bundle(directory: Path, entry: str) -> tuple[tuple[tuple[str, str], ...], s
     digest = hashlib.sha256()
     try:
         listed: list[Path] = []
-        counted = 0
+        counted = folders = 0
         for path in directory.rglob("*"):  # counted while walking: a huge tree is refused before it is sorted
             listed.append(path)
-            counted += not path.is_dir()
-            if counted > _source.source.MAX_VIEW_FILES:
+            folder = path.is_dir()
+            counted += not folder
+            folders += folder
+            if counted > _source.source.MAX_VIEW_FILES or folders > _source.source.MAX_VIEW_FILES:
                 msg = "View bundle exceeds its file or total size limit"
                 raise ValueError(msg)
         for path in sorted(listed):
