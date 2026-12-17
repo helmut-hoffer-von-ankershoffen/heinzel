@@ -202,6 +202,16 @@ function shownValue(value: unknown): string {
   if (typeof value === "number") return value.toLocaleString("en");
   if (Array.isArray(value)) return value.length === 1 ? t("save.item") : t("save.items", { count: value.length });
   if (typeof value === "object") return t("save.fields", { count: Object.keys(value).length });
+  // A list or a record sent as JSON text reads as what it holds, not as its JSON.
+  const text = String(value).trim();
+  if (/^[[{]/.test(text)) {
+    try {
+      const parsed: unknown = JSON.parse(text);
+      if (parsed !== null && typeof parsed === "object") return shownValue(parsed);
+    } catch {
+      // Not JSON after all: shown as the text it is.
+    }
+  }
   const line = String(value).replace(CONTROL, " ").split(/\s+/).filter(Boolean).join(" ");
   return line.length > VALUE_LENGTH ? `${line.slice(0, VALUE_LENGTH - 1)}…` : line;
 }

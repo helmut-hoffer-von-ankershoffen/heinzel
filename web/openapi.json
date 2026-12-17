@@ -38982,7 +38982,7 @@
     },
     "/system/ui/saves-on-click": {
       "get": {
-        "description": "List the plugin actions that may save on your click, whether each does, and each plugin's switch (ADR 0186).",
+        "description": "List the plugin actions that may save on your click, whether each does, and each plugin's switch.",
         "operationId": "system_ui_saves_on_click",
         "responses": {
           "200": {
@@ -39000,7 +39000,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "List the plugin actions that may save on your click, whether each does, and each plugin's switch (ADR 0186).",
+        "summary": "List the plugin actions that may save on your click, whether each does, and each plugin's switch.",
         "tags": [
           "system"
         ]

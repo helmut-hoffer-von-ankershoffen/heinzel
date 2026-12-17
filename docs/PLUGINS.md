@@ -228,6 +228,49 @@ data, loading/visibility state and declared named actions through the host's ord
 incompatible bundles show the declared fallback while Python operations remain usable. No remote bundles or eval
 are permitted. This is an interface boundary; installed JavaScript is trusted code in the host realm.
 
+### Save on click
+
+A view's write opens the confirmation dialog. A small private change the person makes for themselves and can undo, such
+as saving their choices on a review page, may instead save on their click, with a toast ("Saving", "Saved", or "Not
+saved" with the reason and Retry) instead of a dialog ([ADR 0186](adr/0186-a-small-private-write-may-save-on-the-click-that-asked-for-it.md)).
+The operation declares it; the view's code does nothing special and keeps calling `submit` or `run`:
+
+```python
+@module.operation(read_only=False, private=True, agents="never", reversible=True, consent="click")
+def save_choices(choices: Annotated[str, Field(description="The choices, as JSON.")]) -> int:
+    """Save your choices."""
+    ...
+
+module.view(..., actions={"save": RunOperation(operation="save-choices", inputs=("choices",), confirm="Save")})
+```
+
+Registration refuses `consent="click"` unless the operation writes, is private, has `agents="never"`, is declared
+`reversible=True`, is not declared `destructive=True` and is not named like a removal (`delete`, `remove`, ...).
+`system.ui` decides each time, from the declaration and the person's choice, and sends the app `call.consent`: `click`,
+`offer` (the first time: the dialog, with "Save on click from now on" checked) or nothing (the dialog). The app saves on
+click only after a real click or Enter/Space inside the visible view, within 1.5 s; otherwise it asks. The write goes to
+the same endpoint as a confirmed one. Status items, header actions and widgets always ask.
+
+The person decides: the plugin's page in Settings lists which actions save on click and which ask once first, and its
+switch turns saving on click off (`hz system ui saves-on-click`, `hz system ui save-on-click PLUGIN on|off`). Installing
+or updating a plugin says that such actions ask once first. A write that still asks shows its headline, the values it
+sends as labelled rows, and the exact command behind a closed "Show the exact command".
+
+On an older Heinzel, `Module.operation` refuses the arguments. Pass them only where it takes them, and check
+`sdk.features?.includes("save-on-click")` in the view if it words its button differently:
+
+```python
+SAVES_ON_CLICK = (
+    {"agents": "never", "reversible": True, "consent": "click"}
+    if "consent" in inspect.signature(Module.operation).parameters
+    else {}
+)
+
+@module.operation(read_only=False, private=True, **SAVES_ON_CLICK)
+```
+
+The plugin template's `set-greeting` shows both halves.
+
 `make preview` uses isolated configuration/state. Restart its backend after rebuilding already-loaded view assets.
 `make check` tests this plugin against an installed compatible core; `make build` packages only this plugin. The
 [public plugins repository](https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins) adds per-plugin

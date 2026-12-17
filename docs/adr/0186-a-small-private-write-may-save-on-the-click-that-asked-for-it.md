@@ -1,7 +1,7 @@
 ---
 status: proposed
 date: 2026-12-17
-implementation: planned
+implementation: built
 decision-makers: owner (behaviour), architect (shape)
 amends: 0056
 amends-0056: a declared small private write saves on a genuine click; the rest asks in words
@@ -49,9 +49,10 @@ keeps the last word.
   `consent="click"` unless the operation writes, is private, has `agents="never"` (not a per-argument marker), is
   declared reversible, is not declared destructive and is not named like a removal (`delete`, `remove`, `uninstall`).
 - **Resolution.** `system.ui` resolves the actions of plugin views and adds `consent` to the server-built call:
-  `click` (saves on a genuine click), `offer` (asks once, offering to save on click from then on) or `confirm`. A
-  declared click operation is `offer` until the person allowed it, `click` once allowed, and `confirm` while the
-  person turned saving on click off for that plugin. Status items, header actions and widgets keep `confirm`.
+  `click` (saves on a genuine click), `offer` (asks once, offering to save on click from then on) or none (the
+  dialog), with `consent_operation` and `consent_plugin` naming the action and whose switch it follows. A declared
+  click operation is `offer` until the person allowed it, `click` once allowed, and none while the person turned
+  saving on click off for that plugin or the table is not valid. Status items, header actions and widgets get none.
 - **The person's choice.** `[system.ui] save_on_click` in the user file holds per plugin (the distribution; `hz` for a
   built-in module) whether saving on click is on and which actions the person allowed. `hz system ui saves-on-click`
   lists them; `hz system ui save-on-click PLUGIN --on|--off [--operation ID]` writes it (private, `agents="never"`).
@@ -89,9 +90,10 @@ keeps the last word.
 ### Confirmation
 
 Unit tests refuse every disqualifying declaration and check the server's resolution with the person's choices;
-component tests run a click call only with a trusted, recent gesture inside a visible view and fall back to the dialog
-otherwise, show the toast's states and Retry, and keep the exact command behind a closed disclosure. The integration
-test drives a declared action through the web head and checks the receipt is the same as a confirmed run.
+component tests run a click call only when the gesture check passes, through the same stream endpoint as the dialog,
+fall back to the dialog otherwise, show the toast's states and Retry, and keep the exact command behind a closed
+disclosure. An integration test drives a declared action and the person's switch through the web head and keeps both
+operations off the unauthenticated REST head.
 
 ## More Information
 

@@ -305,7 +305,7 @@ def render_clicks(found: list[ClickSaving]) -> RenderableType:
 
 @module.operation(name="saves-on-click", render=render_clicks, private=True)
 def saves_on_click(service: UiService) -> list[ClickSaving]:
-    """List the plugin actions that may save on your click, whether each does, and each plugin's switch (ADR 0186)."""
+    """List the plugin actions that may save on your click, whether each does, and each plugin's switch."""
     return service.clicks.listing()
 
 

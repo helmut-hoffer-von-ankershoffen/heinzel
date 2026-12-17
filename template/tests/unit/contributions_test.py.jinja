@@ -3,9 +3,9 @@
 from unittest.mock import Mock
 
 import pytest
-from heinzel import Kernel, Notifications
+from heinzel import ConfigEditor, Kernel, Notifications, OperationLet
 
-from [[ package_name ]] import [[ class_prefix ]]Service, [[ class_prefix ]]Settings, notify, status, today
+from [[ package_name ]] import [[ class_prefix ]]Service, [[ class_prefix ]]Settings, module, notify, set_greeting, status, today
 
 pytestmark = pytest.mark.unit
 
@@ -21,3 +21,11 @@ def test_notification_respects_the_delivery_policy(enabled):
     notifications = Mock(spec=Notifications)
     notifications.emit.return_value = Mock(title="[[ plugin_name ]] is ready") if enabled else None
     assert notify(notifications) == ("[[ plugin_name ]] is ready" if enabled else "Notifications are off")
+
+
+def test_the_greeting_saves_on_click_where_the_host_offers_it():
+    editor = Mock(spec=ConfigEditor)
+    assert set_greeting("Moin", editor) == "Moin"
+    editor.write.assert_called_once_with("[[ plugin_name ]].greeting", "Moin")
+    operation = next(let for let in module.lets if isinstance(let, OperationLet) and let.name == "set-greeting")
+    assert getattr(operation, "consent", "click") == "click"  # an older Heinzel has no consent and asks first

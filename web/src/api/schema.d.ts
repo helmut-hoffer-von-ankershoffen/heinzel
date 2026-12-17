@@ -4845,8 +4845,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List the plugin actions that may save on your click, whether each does, and each plugin's switch (ADR 0186).
-         * @description List the plugin actions that may save on your click, whether each does, and each plugin's switch (ADR 0186).
+         * List the plugin actions that may save on your click, whether each does, and each plugin's switch.
+         * @description List the plugin actions that may save on your click, whether each does, and each plugin's switch.
          */
         get: operations["system_ui_saves_on_click"];
         put?: never;

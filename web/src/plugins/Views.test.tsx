@@ -223,6 +223,7 @@ describe("a view's form", () => {
     expect(long.confirm_detail?.endsWith("…")).toBe(true);
     expect(withSummary(report.call, { summary: "  " })).toBe(report.call);
     expect(viewSDK.features).toContain("confirm-summary");
+    expect(viewSDK.features).toContain("save-on-click");
   });
   it("asks first and fails when the person cancels", async () => {
     const pending = confirmOperation(formCall(report, { text: "x" }));
