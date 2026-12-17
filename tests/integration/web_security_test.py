@@ -376,3 +376,36 @@ def test_a_large_body_and_an_event_stream_pass_through_unbuffered() -> None:
     large = client.get("/plugin-assets/big.js", headers=GZIP)
     assert "content-encoding" not in large.headers
     assert "etag" not in large.headers
+
+
+def test_two_requests_that_miss_the_asset_cache_at_once_count_once() -> None:
+    import anyio
+    import httpx
+
+    body = ("export const a = " + repr("lorem ipsum " * 40000) + ";\n").encode()  # above OFF_LOOP: a thread each
+    app = FastAPI()
+
+    @app.get("/plugin-assets/a.js")
+    def asset() -> Response:
+        return Response(body, media_type="text/javascript")
+
+    middleware = ViewCompression(app, sources=frozenset)
+
+    async def both() -> list[httpx.Response]:
+        transport = httpx.ASGITransport(app=middleware)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            answers: list[httpx.Response] = []
+
+            async def one() -> None:
+                answers.append(await client.get("/plugin-assets/a.js", headers=GZIP))
+
+            async with anyio.create_task_group() as group:
+                group.start_soon(one)
+                group.start_soon(one)
+            return answers
+
+    answers = anyio.run(both)
+    assert [answer.status_code for answer in answers] == [200, 200]
+    packed = [entry[1] for entry in middleware._packed.values()]
+    assert len(packed) == 1
+    assert middleware._packed_bytes == len(packed[0] or b"")

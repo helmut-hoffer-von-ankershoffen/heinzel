@@ -54,11 +54,11 @@ def view_sources(kernel: "HeadKernel") -> Callable[[], frozenset[str]]:
 
     Computed again only when the set of view declarations changes (a plugin added, removed, turned on or off).
     """
-    known: dict[tuple[int, ...], frozenset[str]] = {}
+    known: dict[tuple[tuple[str, str, str], ...], frozenset[str]] = {}
 
     def paths() -> frozenset[str]:
         views = list(kernel.lets(ViewLet))
-        key = tuple(id(view) for _, view in views)
+        key = tuple((record.qualname, view.name, view.source) for record, view in views)
         if (found := known.get(key)) is not None:
             return found
         operations = {(record.qualname, op.name): (record, op) for record, op in kernel.lets(OperationLet)}
@@ -201,7 +201,9 @@ class ViewCompression:
         # The path names the bundle's fingerprint and the route answered only an unchanged file: one content per key.
         key = (path, len(body), compress)
         kept = self._packed.get(key)
-        if kept is None:
+        if kept is not None:
+            self._packed.move_to_end(key)  # least recently used goes first
+        else:
             kept = await _off_loop(len(body), lambda: _pack(body, compress=compress))
             self._keep(key, kept)
         tag, packed = kept
@@ -227,8 +229,11 @@ class ViewCompression:
         size = len(value[1] or b"")
         if size > PACKED_BYTES:
             return
+        # Two requests that missed at once both store: the second replaces the first, which must not count twice.
+        if (previous := self._packed.pop(key, None)) is not None:
+            self._packed_bytes -= len(previous[1] or b"")
         self._packed[key] = value
         self._packed_bytes += size
-        while self._packed_bytes > PACKED_BYTES or len(self._packed) > PACKED_ENTRIES:
+        while self._packed and (self._packed_bytes > PACKED_BYTES or len(self._packed) > PACKED_ENTRIES):
             _, (_, old) = self._packed.popitem(last=False)
             self._packed_bytes -= len(old or b"")
