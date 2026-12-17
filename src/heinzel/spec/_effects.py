@@ -42,6 +42,15 @@ class OperationCall(_Data):
     show_command: bool = Field(
         default=True, description="From the effect: false folds the exact command behind *Show details*."
     )
+    consent: Literal["confirm", "click", "offer"] = Field(
+        default="confirm",
+        description="How the app asks (ADR 0186): `confirm`, a dialog; `click`, it saves on the person's genuine "
+        "click in a plugin view; `offer`, a dialog that offers to save on click from then on. Only the server sets it.",
+    )
+    consent_operation: str | None = Field(
+        default=None,
+        description="The operation as `<module>:<operation>` when it may save on click, for `offer` and Settings.",
+    )
 
 
 PLACEHOLDER = re.compile(r"\{([a-z_][a-z0-9_]*)\}")

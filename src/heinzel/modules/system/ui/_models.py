@@ -10,6 +10,16 @@ from heinzel.kernel import Badge, Effect, OperationCall, ViewSlot
 Kind = Literal["status", "action", "widget"]
 
 
+class SaveOnClick(BaseModel):
+    """One plugin's choice about saving on click (ADR 0186): whether it is on, and the actions the person allowed."""
+
+    on: bool = Field(default=True, description="False: every action of the plugin asks in a dialog again.")
+    allowed: list[str] = Field(
+        default_factory=list[str],
+        description="The actions that save on click, as `<module>:<operation>`; any other one asks once first.",
+    )
+
+
 class UiSettings(ModuleSettings):
     """Where each contribution shows: the `[system.ui]` table, written by `hz system ui show` and `hide`.
 
@@ -17,7 +27,9 @@ class UiSettings(ModuleSettings):
     person's app shows.
     """
 
-    ignored_in_project: ClassVar[frozenset[str]] = frozenset({"contributions", "views", "audio_visualizer"})
+    ignored_in_project: ClassVar[frozenset[str]] = frozenset(
+        {"contributions", "views", "audio_visualizer", "save_on_click"}
+    )
 
     contributions: dict[str, dict[Slot, bool]] = Field(
         default_factory=dict[str, dict[Slot, bool]],
@@ -31,6 +43,13 @@ class UiSettings(ModuleSettings):
         title="Chosen card views",
         description="Which view each Today card with several views shows, as you last left it.",
         json_schema_extra={"x-expert": True, "x-hidden": True, "x-live": True},  # the card is its control
+    )
+    save_on_click: dict[str, SaveOnClick] = Field(
+        default_factory=dict[str, SaveOnClick],
+        title="Save on click",
+        description="Per plugin, whether the actions it marks as small private writes save when you click them, and "
+        "which ones you allowed; set on the plugin's page in Settings or with `hz system ui save-on-click`.",
+        json_schema_extra={"x-expert": True, "x-hidden": True, "x-live": True},  # the plugin's page is its control
     )
     audio_visualizer: bool = Field(
         default=True,
@@ -157,3 +176,20 @@ class ViewEntry(BaseModel):
     )
     source: OperationCall | None = Field(description="Validated read-only source call; none for an unusable view.")
     problem: str | None = Field(description="Diagnostic explaining why this view cannot execute.")
+
+
+class ClickAction(BaseModel):
+    """An action a plugin marks as saving on click, and whether it does for this person now."""
+
+    id: str = Field(description="`<module>:<operation>`, e.g. `example:save-note`.")
+    title: str = Field(description="What it does: the first line of the operation's docstring.")
+    command: str = Field(description="The command it runs, e.g. `hz example save-note`.")
+    saves: bool = Field(description="True: it saves on your click. False: it asks first (once, or always when off).")
+
+
+class ClickSaving(BaseModel):
+    """One plugin's actions that may save on click, and the person's switch for them (ADR 0186)."""
+
+    plugin: str = Field(description="The plugin, e.g. `heinzel-example`; `hz` for a built-in module.")
+    on: bool = Field(description="Whether saving on click is on for this plugin; off, every action asks again.")
+    actions: list[ClickAction] = Field(description="Each action it marks as saving on click.")

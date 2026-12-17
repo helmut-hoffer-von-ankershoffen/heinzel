@@ -7,7 +7,7 @@ refresh, so one slow or failing contribution never holds up the rest.
 """
 
 from collections.abc import Callable
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import Field
 from rich.console import RenderableType
@@ -37,6 +37,7 @@ from heinzel import Slot as Place
 from heinzel.kernel import Effect
 from heinzel.modules.system.ui._models import (
     ActionEntry,
+    ClickSaving,
     ContributionInfo,
     Entry,
     NavEntry,
@@ -288,6 +289,53 @@ def restore(service: UiService, slot: RestoreSlot = "today") -> list[Contributio
     return service.restore(slot)
 
 
+def render_clicks(found: list[ClickSaving]) -> RenderableType:
+    """Each plugin's actions that may save on click, and whether each does."""
+    if not found:
+        return Text("No plugin marks an action as saving on click.")
+    table = Table(box=None, pad_edge=False)
+    for column in ("Plugin", "Action", "What it does", "On your click"):
+        table.add_column(column, overflow="fold")
+    for plugin in found:
+        for action in plugin.actions:
+            saves = "saves" if action.saves else "asks first" if plugin.on else "asks (off)"
+            table.add_row(plugin.plugin, action.id, action.title, saves)
+    return table
+
+
+@module.operation(name="saves-on-click", render=render_clicks, private=True)
+def saves_on_click(service: UiService) -> list[ClickSaving]:
+    """List the plugin actions that may save on your click, whether each does, and each plugin's switch (ADR 0186)."""
+    return service.clicks.listing()
+
+
+Plugin = Annotated[str, Field(description="The plugin, e.g. `heinzel-example`; `hz` for a built-in module.")]
+OnOff = Annotated[
+    Literal["on", "off"],
+    Field(description="`on`: its listed actions save on your click. `off`: each asks in a dialog again."),
+]
+ClickOperation = Annotated[
+    str | None,
+    Field(description="Allow only this action, as `<module>:<operation>` from `hz system ui saves-on-click`."),
+]
+
+
+# The person's own choice: an agent never turns a dialog into a click (ADR 0162, 0186).
+@module.operation(
+    name="save-on-click", read_only=False, render=render_clicks, private=True, heads=HEADS, agents="never"
+)
+def save_on_click(
+    service: UiService, plugin: Plugin, state: OnOff, operation: ClickOperation = None
+) -> list[ClickSaving]:
+    """Turn saving on your click on or off for a plugin's actions, or allow one of them.
+
+    Raises:
+        HeinzelError: If the plugin marks no such action, the action isn't one of its, or the user file's table isn't
+            valid.
+    """
+    return service.clicks.write(plugin, on=state == "on", operation=operation)
+
+
 @module.health
 def contributions(service: UiService) -> list[Check]:
     """Every contribution's source and effect can work; a declaration that can't is degraded, naming why."""
@@ -307,6 +355,7 @@ def contributions(service: UiService) -> list[Check]:
 
 __all__ = [
     "ActionEntry",
+    "ClickSaving",
     "ContributionInfo",
     "NavEntry",
     "StatusEntry",

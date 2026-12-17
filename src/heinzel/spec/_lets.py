@@ -42,6 +42,13 @@ def _published[T](name: str, default: T) -> T:
 Audience = Literal["everyday", "expert"]
 """Who an operation is for: `everyday` is the small surface newcomers see, `expert` everything else (ADR 0041)."""
 AUDIENCES: frozenset[str] = frozenset(get_args(Audience))
+Consent = Literal["confirm", "click"]
+"""How the app asks before a plugin view's write: `confirm` (a dialog) or `click` (saves on the click; ADR 0186)."""
+CONSENTS: frozenset[str] = frozenset(get_args(Consent))
+REMOVAL = re.compile(r"^(delete|remove|uninstall|erase|purge|destroy|wipe|drop)\b")
+"""An operation named like a removal is destructive, whatever it declares."""
+
+
 NAME_PATTERN = re.compile(r"^[a-z][a-z0-9-]*$")
 """Names of modules, jobs and credentials: lowercase words joined by dashes."""
 CRON_ALIASES = frozenset({"@yearly", "@annually", "@monthly", "@weekly", "@daily", "@midnight", "@hourly"})
@@ -169,6 +176,13 @@ class OperationLet(Let):
     As strict as everything the operation can trigger. Write operations only."""
     request_body_limit: int | None = None
     """Maximum JSON request bytes on a private operation's HTTP routes. Opts its normal route into POST."""
+    reversible: bool = False
+    """The person can undo what it writes (ADR 0186); a claim its author makes, read in review."""
+    destructive: bool = False
+    """It deletes or removes something (ADR 0186)."""
+    consent: Consent = "confirm"
+    """How the app asks before a plugin view runs it: `confirm` (a dialog) or `click` (saves on the person's genuine
+    click, for a private, reversible, non-destructive write agents never call; ADR 0186)."""
 
     @property
     def http_method(self) -> Literal["GET", "POST"]:
@@ -208,6 +222,36 @@ class OperationLet(Let):
             raise ValueError(msg)
         if self.request_body_limit is not None and (not self.private or self.request_body_limit <= 0):
             msg = f"Operation {self.name!r} needs a private operation and a positive request body limit."
+            raise ValueError(msg)
+        self._check_consent()
+
+    def _check_consent(self) -> None:
+        """Refuse an unknown consent, and `click` on an operation that doesn't qualify (ADR 0186).
+
+        Raises:
+            ValueError: If the consent is unknown, or `click` is declared on a read, a non-private write, a write an
+                agent may call, one not declared reversible, or a destructive one.
+        """
+        if self.consent not in CONSENTS:
+            msg = f"Operation {self.name!r} has consent={self.consent!r}; use one of {', '.join(sorted(CONSENTS))}"
+            raise ValueError(msg)
+        missing = [
+            why
+            for why, wrong in (
+                ("it only reads", self.read_only),
+                ("it isn't private=True", not self.private),
+                ('it doesn\'t declare agents="never"', self.agents != "never"),
+                ("it isn't declared reversible=True", not self.reversible),
+                ("it is declared destructive=True", self.destructive),
+                ("its name says it removes something", bool(REMOVAL.match(self.name))),
+            )
+            if wrong
+        ]
+        if self.consent == "click" and missing:
+            msg = (
+                f'Operation {self.name!r} can\'t save on a click: {"; ".join(missing)}. consent="click" is for a '
+                f"small private write the person makes for themselves and can undo"
+            )
             raise ValueError(msg)
 
     def signature(self) -> inspect.Signature:
@@ -459,6 +503,7 @@ for _function in (schedule_problem, host_of, settings_parameters, served_modes):
 
 __all__ = [
     "AUDIENCES",
+    "CONSENTS",
     "CRON_ALIASES",
     "CRON_FIELD",
     "HOST_NAME",
@@ -466,6 +511,7 @@ __all__ = [
     "PROJECT_NAME",
     "Audience",
     "CatchUp",
+    "Consent",
     "JobLet",
     "Mode",
     "OperationLet",

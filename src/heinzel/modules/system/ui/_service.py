@@ -2,6 +2,8 @@
 
 __lazy_modules__ = [
     "heinzel.modules.system.ui._models",
+    "heinzel.modules.system.ui._click",
+    "heinzel.modules.system.ui._effects",
     "heinzel.modules.system.ui._pages",
 ]
 
@@ -10,19 +12,17 @@ import json
 import shlex
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Annotated, Any, Literal, cast
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, JsonValue, TypeAdapter, ValidationError
 
 from heinzel import (
     ActionLet,
-    CardWidget,
     Config,
     ConfigEditor,
     ContributionLet,
     HeinzelError,
     Kernel,
-    ListWidget,
     LocalWebRuntime,
     ModuleRecord,
     Navigate,
@@ -52,12 +52,15 @@ from heinzel.kernel import (
     public_parameters,
 )
 from heinzel.kernel._text import display_name
+from heinzel.modules.system.ui._click import SaveOnClickChoices
+from heinzel.modules.system.ui._effects import map_effects
 from heinzel.modules.system.ui._models import (
     ActionEntry,
     ContributionInfo,
     Entry,
     Kind,
     NavEntry,
+    SaveOnClick,
     StatusEntry,
     UiSettings,
     ViewEntry,
@@ -71,6 +74,7 @@ MAX_PROBLEM = 280
 SECTION = "system.ui"
 KEY = f"{SECTION}.contributions"
 VIEWS_KEY = f"{SECTION}.views"
+
 KINDS: dict[Kind, type[ContributionLet]] = {"status": StatusLet, "action": ActionLet, "widget": WidgetLet}
 _ITEM = TypeAdapter(StatusItem | None)
 _WIDGET: TypeAdapter[Any] = TypeAdapter(Widget | None)
@@ -127,6 +131,7 @@ class UiService:
         """Create the service; the kernel and the configuration editor are injected."""
         self._kernel = kernel
         self._editor = editor
+        self.clicks = SaveOnClickChoices(kernel, editor)
 
     def chosen(self) -> dict[str, dict[Slot, bool]]:
         """Read current contribution and slot choices so the web server observes terminal changes."""
@@ -407,7 +412,11 @@ class UiService:
             try:
                 let = self._prepared_view(record, let)
                 source = self._call(record, RunOperation(operation=let.source))
-                actions = {name: self.resolve(record, effect) for name, effect in let.actions.items()}
+                choices = self.clicks.choices()
+                actions = {
+                    name: self.resolve(record, effect, view=True, choices=choices)
+                    for name, effect in let.actions.items()
+                }
             except Unusable as exc:
                 problem = str(exc)
             except Exception as exc:  # noqa: BLE001 - isolate installed providers
@@ -545,15 +554,29 @@ class UiService:
             raise Unusable(msg)
         return operation
 
-    def resolve(self, record: ModuleRecord, effect: Effect) -> Effect:
+    def resolve(
+        self,
+        record: ModuleRecord,
+        effect: Effect,
+        *,
+        view: bool = False,
+        choices: Mapping[str, SaveOnClick] | None = None,
+    ) -> Effect:
         """`effect` with what only the server may say: an operation's call, whether a command runs as typed.
+
+        A plugin view's action (`view`) also gets how the app asks (ADR 0186); every other surface asks in a dialog.
 
         Raises:
             Unusable: If an operation effect names no operation of the module the web head exposes, or its arguments
                 don't fit the operation.
         """
         if isinstance(effect, RunOperation):
-            return effect.model_copy(update={"call": self._call(record, effect)})
+            call = self._call(record, effect)
+            if view:
+                operation = self._operation(record, effect.operation)
+                known = self.clicks.choices() if choices is None else choices
+                call = self.clicks.consent(record, operation, call, known)
+            return effect.model_copy(update={"call": call})
         if isinstance(effect, RunCommand):
             return effect.model_copy(update={"runs": self.runs(effect.command)})
         return effect
@@ -665,7 +688,7 @@ class UiService:
                     sign_in_origins = runtime.loaded_origins
             except HeinzelError:
                 pass  # This kernel hosts no web listener, so only its configured origins are valid.
-            return _map_effects(
+            return map_effects(
                 value,
                 lambda effect: self.resolve(record, effect),
                 sign_in_origins=sign_in_origins,
@@ -726,42 +749,6 @@ def _carried(chosen: dict[str, dict[Slot, bool]], replaced: Mapping[str, str]) -
         if old in chosen:
             chosen[new] = {**chosen.pop(old), **chosen.get(new, {})}
     return chosen
-
-
-def _map_effects[T: BaseModel](
-    value: T,
-    resolve: Callable[[Effect], Effect],
-    *,
-    sign_in_origins: frozenset[str] = frozenset(),
-) -> T:
-    """`value` with `resolve` applied to each effect it holds: a status item's, a card's actions', a list's lines'."""
-    if isinstance(value, WidgetViews):
-        views = [
-            v.model_copy(update={"widget": _map_effects(v.widget, resolve, sign_in_origins=sign_in_origins)})
-            for v in value.views
-        ]
-        return value.model_copy(update={"views": views})
-    if isinstance(value, StatusItem):
-        actions = [a.model_copy(update={"effect": resolve(a.effect)}) for a in value.actions]
-        effect = resolve(value.effect) if value.effect else None
-        toggle = value.toggle
-        if toggle is not None:
-            # resolve preserves RunOperation's shape and replaces its caller-forgeable call with the owning operation.
-            toggle = toggle.model_copy(
-                update={
-                    "enable": cast("RunOperation", resolve(toggle.enable)),
-                    "disable": cast("RunOperation", resolve(toggle.disable)),
-                    "sign_in_url": toggle.url if toggle.checked and toggle.url in sign_in_origins else None,
-                }
-            )
-        return value.model_copy(update={"effect": effect, "actions": actions, "toggle": toggle})
-    if isinstance(value, CardWidget):
-        actions = [a.model_copy(update={"effect": resolve(a.effect)}) for a in value.actions]
-        return value.model_copy(update={"actions": actions})
-    if isinstance(value, ListWidget):
-        items = [i.model_copy(update={"effect": resolve(i.effect)}) if i.effect else i for i in value.items]
-        return value.model_copy(update={"items": items})
-    return value
 
 
 def _check_names(effect: RunOperation, parameters: Mapping[str, inspect.Parameter], *, body: bool) -> None:
