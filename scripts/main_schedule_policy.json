@@ -52,6 +52,7 @@
     "Consumer (heinzel-issues)": "consumer-check",
     "Consumer (heinzel-resource)": "consumer-check",
     "Consumer (heinzel-slack)": "consumer-check",
+    "Consumer (heinzel-sm)": "consumer-check",
     "Consumer (heinzel-tailscale)": "consumer-check",
     "Consumer (heinzel-theme)": "consumer-check",
     "Consumer (heinzel-weather)": "consumer-check",
@@ -157,6 +158,10 @@
       "Test one consumer against the built public contract"
     ],
     "Consumer (heinzel-slack)": [
+      "Check out this exact core revision's bootstrap action",
+      "Test one consumer against the built public contract"
+    ],
+    "Consumer (heinzel-sm)": [
       "Check out this exact core revision's bootstrap action",
       "Test one consumer against the built public contract"
     ],
