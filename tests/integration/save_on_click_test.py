@@ -3,16 +3,14 @@
 from typing import Annotated
 
 import pytest
-from fastapi.testclient import TestClient
 from pydantic import Field
 
 from heinzel import Module, RunOperation
 from heinzel.heads import api, web
 from heinzel.heads._exposure import exposed
+from heinzel.testing.heads import operate
 
 pytestmark = pytest.mark.integration
-TOKEN = "synthetic-save-on-click-test-session"
-AUTH = {"Authorization": f"Bearer {TOKEN}"}
 
 
 @pytest.fixture
@@ -46,28 +44,29 @@ def notes(tmp_path) -> Module:
     return module
 
 
+def _keep_call(kernel) -> dict:
+    views = operate("web", kernel, "system.ui.views")
+    assert views.status == 200, views.detail
+    return views.payload[0]["actions"]["keep"]["call"]
+
+
 def test_the_web_head_says_how_to_ask_and_records_the_person_s_choice(make_kernel, notes):
     kernel = make_kernel(builtins=True, notes=notes)
-    client = TestClient(web.build(kernel, port=8000, token=TOKEN, static=None), base_url="http://127.0.0.1:8000")
-    assert client.get("/api/system/ui/saves-on-click").status_code == 401
-    call = client.get("/api/system/ui/views", headers=AUTH).json()[0]["actions"]["keep"]["call"]
+    call = _keep_call(kernel)
     assert (call["consent"], call["consent_operation"]) == ("offer", "notes:keep")
     plugin = call["consent_plugin"]
-    allowed = client.post(
-        "/api/system/ui/save-on-click", headers=AUTH, json={"plugin": plugin, "state": "on", "operation": "notes:keep"}
-    )
-    assert allowed.status_code == 200, allowed.text
-    assert allowed.json()[0]["actions"][0]["saves"] is True
-    call = client.get("/api/system/ui/views", headers=AUTH).json()[0]["actions"]["keep"]["call"]
+    allowed = operate("web", kernel, "system.ui.save-on-click", plugin=plugin, state="on", operation="notes:keep")
+    assert allowed.status == 200, allowed.detail
+    assert allowed.payload[0]["actions"][0]["saves"] is True
+    call = _keep_call(kernel)
     assert call["consent"] == "click"
-    # The click runs the call the dialog would: the same stream endpoint, the same operation.
-    answer = client.post(f"/api/stream{call['path']}", headers=AUTH, json={"note": "hi"})
-    assert answer.status_code == 200
-    assert "event: result" in answer.text
-    assert client.get("/api/notes/read", headers=AUTH).json() == ["hi"]
-    off = client.post("/api/system/ui/save-on-click", headers=AUTH, json={"plugin": plugin, "state": "off"})
-    assert off.json()[0]["on"] is False
-    assert client.get("/api/system/ui/views", headers=AUTH).json()[0]["actions"]["keep"]["call"]["consent"] is None
+    # The click runs the operation the dialog would, on the same web path.
+    assert call["path"] == "/notes/keep"
+    assert operate("web", kernel, "notes.keep", note="hi").status == 200
+    assert operate("web", kernel, "notes.read").payload == ["hi"]
+    off = operate("web", kernel, "system.ui.save-on-click", plugin=plugin, state="off")
+    assert off.payload[0]["on"] is False
+    assert _keep_call(kernel)["consent"] is None
 
 
 def test_neither_the_choice_nor_the_listing_is_on_the_unauthenticated_head(make_kernel, notes):
