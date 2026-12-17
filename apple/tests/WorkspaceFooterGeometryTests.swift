@@ -135,6 +135,14 @@ import Foundation
         // This probe runs on the Mac: the shared request identity is the Mac app's, with its version field.
         precondition(ClientIdentity.current().hasPrefix("flavor=native;app="))
         print("PASS: every native app sends its kind and platform")
+        precondition(ReleaseVersion.shown(release: "0.9.99rc1", marketing: "0.9.99") == "0.9.99rc1")
+        precondition(ReleaseVersion.shown(release: "0.9.99", marketing: "0.9.99") == "0.9.99")
+        precondition(ReleaseVersion.shown(release: "", marketing: "0.9.99") == "0.9.99")  // unset at a local build
+        precondition(ReleaseVersion.shown(release: "$(HEINZEL_RELEASE_VERSION)", marketing: "0.9.99") == "0.9.99")
+        precondition(ReleaseVersion.shown(release: "0.9.98rc1", marketing: "0.9.99") == "0.9.99")  // never another train
+        precondition(ReleaseVersion.shown(release: "0.9.99rc0", marketing: "0.9.99") == "0.9.99")
+        precondition(ReleaseVersion.shown(release: nil, marketing: nil) == nil)
+        print("PASS: a release candidate shows its full version, never TestFlight's X.Y.Z alone")
         ClientIdentity.backendVersion = "0.9.54"
         precondition(ClientIdentity.backendVersion == "0.9.54")
         ClientIdentity.backendVersion = nil
