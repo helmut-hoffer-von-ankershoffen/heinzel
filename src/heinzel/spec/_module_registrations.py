@@ -25,6 +25,7 @@ from heinzel.spec._lets import (
     NAME_PATTERN,
     Audience,
     CatchUp,
+    Consent,
     JobLet,
     OperationLet,
     ProviderLet,
@@ -78,6 +79,9 @@ class CodeRegistrations:
         aliases: Iterable[str] = (),
         agents: AgentWrites | ByArguments | None = None,
         request_body_limit: int | None = None,
+        reversible: bool = False,
+        destructive: bool = False,
+        consent: Consent = "confirm",
     ) -> Callable[[F], F]: ...
 
     def operation[F: Callable[..., Any]](  # noqa: PLR0913 - keyword-only options of a decorator
@@ -99,6 +103,9 @@ class CodeRegistrations:
         aliases: Iterable[str] = (),
         agents: AgentWrites | ByArguments | None = None,
         request_body_limit: int | None = None,
+        reversible: bool = False,
+        destructive: bool = False,
+        consent: Consent = "confirm",
     ) -> F | Callable[[F], F]:
         """Advertise a function as an operation. Its docstring is required: it becomes the help text.
 
@@ -127,10 +134,16 @@ class CodeRegistrations:
                 (sending, deleting, paying, publishing, credentials, installing code); `never` is theirs (confirm,
                 approve); `propose` or nothing keeps prior behaviour. `ByArguments` makes calls stricter; match
                 the strictest effect.
+            reversible: True if the person can undo what it writes (ADR 0186).
+            destructive: True if it deletes or removes something (ADR 0186).
+            consent: How the app asks before a plugin view runs it: `confirm` (a dialog, the default) or `click`
+                (saves on the person's genuine click; only for a private, reversible, non-destructive write with
+                `agents="never"`; ADR 0186).
 
         Raises:
             ValueError: If the docstring is missing, the audience unknown, a requirement is malformed or writes from
-                a read-only operation, a publish operation is optional, or an alias isn't a command path.
+                a read-only operation, a publish operation is optional, an alias isn't a command path, or `consent`
+                is `click` on an operation that doesn't qualify.
         """
         requirements = self._requirements(requires)
         old_paths = tuple(aliases)
@@ -162,6 +175,9 @@ class CodeRegistrations:
                     aliases=tuple(" ".join(a.split()) for a in old_paths),
                     agents=agents,
                     request_body_limit=request_body_limit,
+                    reversible=reversible,
+                    destructive=destructive,
+                    consent=consent,
                 )
             )
             return target

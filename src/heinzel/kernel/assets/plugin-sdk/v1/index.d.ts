@@ -10,11 +10,35 @@ export interface ViewProps<T = unknown> {
   compact: boolean;
   flowing: boolean;
   onClose(): void;
-  /** Runs only an action declared by this view, through the host's ordinary confirmation gate. */
-  run(name: string): void;
+  /**
+   * Runs only an action declared by this view, through the host's ordinary confirmation gate. A write its operation
+   * declares `consent="click"` saves on the person's own click instead, when the host allows it (`save-on-click`).
+   */
+  run(name: string, options?: RunOptions): void;
+  /**
+   * Sends what the person typed or chose to a declared action's inputs. The host asks first, or, for a write declared
+   * `consent="click"`, saves on the person's click with a toast; settles with the result, rejects when cancelled or
+   * failed. Older hosts: check `"confirm-summary"` before passing `options`.
+   */
+  submit(name: string, values: Record<string, FormValue>, options?: RunOptions): Promise<unknown>;
 }
+export type FormValue = string | number | boolean;
+/** `summary`: one plain line under the confirmation's headline, e.g. "Save 10 verdicts: 7 approved, 3 rejected". */
+export interface RunOptions {
+  summary?: string;
+}
+/**
+ * What this host's SDK can do beyond the first ABI 1 release; check before relying on it, e.g.
+ * `sdk.features?.includes("save-on-click")`. Known: `form-long-values`, `settings-diagnostics`, `open-link`,
+ * `confirm-summary`, `save-on-click` (a write declared `consent="click"` saves on a genuine click, ADR 0186).
+ */
+export type Feature = "form-long-values" | "settings-diagnostics" | "open-link" | "confirm-summary" | "save-on-click";
 export interface PluginSDK {
   abi: 1;
+  /** Absent on the oldest hosts: treat a missing list as empty. */
+  features?: readonly (Feature | (string & {}))[];
+  /** Opens an http(s) link in the app's built-in browser, else a new tab (`open-link`). */
+  openLink?: (url: string) => void;
   React: typeof React;
   ReactDOM: typeof ReactDOM;
   router: typeof Router;

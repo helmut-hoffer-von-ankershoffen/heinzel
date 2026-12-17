@@ -169,10 +169,12 @@ export const keys = {
       profiles: ["ui", "browser", "cookie", "profiles"],
     },
     navigation: ["ui", "navigation"],
+    savesOnClick: ["ui", "saves-on-click"],
     status: ["ui", "status"],
     widget: (id: string) => ["ui", "widgets", id] as const,
     widgets: ["ui", "widgets"],
   },
+  "view-data": (id: string) => ["view-data", id] as const,
   web: {
     autoUpdate: ["web", "auto-update"],
     autoUpdateLog: ["web", "auto-update", "log"],
