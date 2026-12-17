@@ -107,8 +107,11 @@ def _bundle(directory: Path, entry: str) -> tuple[tuple[tuple[str, str], ...], s
             if total > _source.source.MAX_VIEW_TOTAL or len(files) >= _source.source.MAX_VIEW_FILES:
                 msg = "View bundle exceeds its file or total size limit"
                 raise ValueError(msg)
-            files.append((name, hashlib.sha256(content).hexdigest()))
-            digest.update(name.encode() + b"\0" + content)
+            file_digest = hashlib.sha256(content).hexdigest()
+            files.append((name, file_digest))
+            # One line per file, of a checked name (no NUL, no newline) and its own digest: the fingerprint names
+            # exactly one set of (name, content), however the bytes of the files fall.
+            digest.update(f"{name}\0{file_digest}\n".encode())
         if entry not in dict(files):
             msg = "View bundle entry is missing; build the plugin's web assets first"
             raise ValueError(msg)

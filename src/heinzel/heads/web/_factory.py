@@ -206,6 +206,9 @@ def add_views(app: FastAPI, kernel: HeadKernel) -> None:
         # Module requests cannot carry bearer headers. Only active, fingerprinted installed assets are served;
         # the existing exact-origin middleware still guards this same-origin script endpoint. The address names the
         # owner and the bundle's content, not a view: views sharing a directory share each module's one address.
+        # Without a token, what it serves is public to whoever reaches the server, and the address names the content
+        # (an asset whose file no longer has its declared digest is a 404), so the browser keeps it for good;
+        # `private`: no shared cache in front may answer for it past the origin's checks or after the plugin is gone.
         content = _view_asset(kernel, owner, None, fingerprint, asset)
         if content is None and "/" in asset:
             # The former per-view address `<owner>/<view>/<fingerprint>/<file>`, kept for one release so a tab left
@@ -214,10 +217,10 @@ def add_views(app: FastAPI, kernel: HeadKernel) -> None:
             content = _view_asset(kernel, owner, fingerprint, legacy_fingerprint, legacy_asset)
             asset = legacy_asset
         if content is None:
-            return Response(status_code=404)
+            return Response(status_code=404, headers={"Cache-Control": "no-store"})
         # Sent with `nosniff`, a file is only ever what its type says. No SVG: it can run script.
         media = VIEW_MEDIA.get(PurePosixPath(asset).suffix.lower(), "application/octet-stream")
-        return Response(content, media_type=media, headers={"Cache-Control": "no-cache"})
+        return Response(content, media_type=media, headers={"Cache-Control": web.IMMUTABLE_PRIVATE})
 
 
 def build(  # noqa: PLR0913 - all but the kernel by keyword

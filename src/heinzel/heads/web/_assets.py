@@ -19,6 +19,8 @@ FONT_FILE = re.compile(r"([0-9]{1,2})\.woff2")
 LOGO_FILE = re.compile(r"(light|dark|mark|heinzel-(?:hat-(?:young|grown|old)|outfit-(?:baby|young|grown|old)))\.svg")
 SOUND_FILE = re.compile(r"(layer-[0-9]|earcon-[a-z]{1,16})\.(ogg|opus|mp3)")
 IMMUTABLE = "public, max-age=31536000, immutable"
+IMMUTABLE_PRIVATE = "private, max-age=31536000, immutable"
+"""Kept for good by the browser alone: a shared cache in front must not serve it past the origin's checks."""
 
 
 def add_fonts(app: FastAPI, kernel: "_head_view.HeadKernel") -> None:
