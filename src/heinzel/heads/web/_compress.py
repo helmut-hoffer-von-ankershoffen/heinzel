@@ -40,7 +40,7 @@ def view_sources(kernel: "HeadKernel") -> Callable[[], frozenset[str]]:
 
     def paths() -> frozenset[str]:
         operations = {(record.qualname, op.name): (record, op) for record, op in kernel.lets(OperationLet)}
-        found = set()
+        found: set[str] = set()
         for record, view in kernel.lets(ViewLet):
             source = operations.get((record.qualname, view.source))
             if source is not None and source[1].read_only:
