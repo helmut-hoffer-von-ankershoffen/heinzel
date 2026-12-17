@@ -1941,7 +1941,11 @@ def case_update(case):
     def update():
         before = plugin_map(case, "plugins-before-update")
         result = run_update(case, "hz-system-update", previous=old["version"])
-        verify_user_plugin_pin_move(case, result, before, UPDATE_FIXTURE_PLUGIN.split("==")[1], plugin_target)
+        pinned = UPDATE_FIXTURE_PLUGIN.split("==")[1]
+        if target["mode"] == "candidate":
+            verify_user_plugin_pin_kept(case, result, before, pinned)
+        else:
+            verify_user_plugin_pin_move(case, result, before, pinned, plugin_target)
         return _summarize(result)
 
     case.step("the update the user runs", update)
@@ -1965,6 +1969,9 @@ def case_update(case):
                     entry["version"] = None  # PyPI may be ahead of the app profile; versions are recorded, not compared
         evidence.update(verify_state(case, "after"))
         evidence["plugin_versions_after"] = {p: v["version"] for p, v in plugin_map(case, "versions-after").items()}
+        if target["mode"] == "candidate":
+            # `--source` kept the pin; the reconciliation below moves it and compares the bound wheel's files.
+            return evidence
         prefix = case.prefix.resolve(strict=True)
         evidence["user_plugin_runtime_files"] = compare_wheel(
             Path(plugin_target["wheel"]), site_packages(prefix), EXAMPLE_PLUGIN, plugin_target["version"], prefix
@@ -2030,6 +2037,25 @@ def verify_user_plugin_pin_move(case, result, before, pinned, plugin_target):
     check(row.get("pinned") is None and row.get("checked") is True,
           "The user plugin did not make the documented checked pin transition")
     expect_plugins(case, **{EXAMPLE_PLUGIN: {"enabled": True, "version": latest}})
+
+
+def verify_user_plugin_pin_kept(case, result, before, pinned):
+    """A candidate update names its wheel with `--source`, which installs exactly what it names and moves no pin
+    (every updater since 0.9.66). The user plugin stays at its pin, installed and enabled, and nothing fails or drops;
+    the current updater's reconciliation afterwards proves the pin move.
+    """
+    check(before.get(EXAMPLE_PLUGIN, {}).get("version") == pinned, f"The user plugin was not at {pinned} before")
+    rows = {row["distribution"]: row for row in result.get("plugins", [])}
+    check(len(rows) == len(result.get("plugins", [])) and set(rows) == set(before), "The update changed the plugin set")
+    for name, row in rows.items():
+        check(row.get("disabled") is False and row.get("reason") is None, f"The update failed or disabled {name}")
+    row = rows[EXAMPLE_PLUGIN]
+    check(
+        row["status"] == "unchanged" and row["before"] == row["after"] == pinned,
+        f"The --source update moved {EXAMPLE_PLUGIN} {row['before']} -> {row['after']}, expected it kept at {pinned}",
+    )
+    check(row.get("pinned") is not None, "The --source update dropped the user plugin's pin")
+    expect_plugins(case, **{EXAMPLE_PLUGIN: {"enabled": True, "version": pinned}})
 
 
 def historical_plugin_target(case):
