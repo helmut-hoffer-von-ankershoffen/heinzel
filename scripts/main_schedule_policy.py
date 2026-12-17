@@ -245,6 +245,8 @@ def schedule_context(jobs: dict[str, Any]) -> dict[str, Any]:
         "steps.release.outputs.full_matrix": "",
         # A warm browser package cache: its save is optional work, never a required schedule workload.
         "steps.apt-restore.outputs.cache-hit": "true",
+        # The browser lanes' job container (bead 08jv0) changes where they run, never what: the runner install here.
+        "needs.browser-image.outputs.image": "",
         "needs.local-plugin-plan.outputs.selected": "False",
         "needs.quarantine-plan.outputs.selected": "false",
         "needs.consumer-plan.outputs.selected": "True",

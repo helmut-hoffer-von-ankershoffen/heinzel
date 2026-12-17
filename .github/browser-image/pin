@@ -1,0 +1,7 @@
+# The job container of the Linux browser lanes (bead 08jv0), pinned by digest. Empty: the lanes install the browsers
+# and their host libraries on the runner, as before. A pin PR fills both lines from the summary of a
+# .github/workflows/browser-image.yml run on main; scripts/browser_image.py uses the image only when `playwright`
+# equals web/package.json's playwright-core, the image is pullable without credentials, and its build provenance
+# verifies; a pulled image that fails the provenance check fails the lanes.
+image=
+playwright=
