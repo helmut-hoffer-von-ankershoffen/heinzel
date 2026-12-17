@@ -18,6 +18,7 @@ from heinzel.heads._stream import StreamProgress
 from heinzel.heads.web import _terminal
 from heinzel.heads.web._auto_update import Activity, as_work, counts_as_work
 from heinzel.heads.web._chatgpt_signin import local_callback_navigation
+from heinzel.heads.web._compress import ViewCompression, view_sources
 from heinzel.heads.web._shutdown import Stopping
 from heinzel.kernel import DaemonLifecycleWait, LocalWebRuntime, Notifications, Progress
 
@@ -259,6 +260,7 @@ def build(  # noqa: PLR0913 - all but the kernel by keyword
     app = serialize_routes(web.FastAPI(docs_url=None, redoc_url=None, openapi_url=None))  # one route build at a time
     terminal_sessions, runtime, activity = lifecycle(kernel, port, web.WEB_LIFECYCLE_WAIT_SECONDS)
     middleware(app, port, runtime, activity, web.secure)
+    app.add_middleware(ViewCompression, sources=view_sources(kernel))  # outermost: sees the final answer
 
     paired = devices or web.devices_for_user()
     stopping = stopping or web.Stopping()

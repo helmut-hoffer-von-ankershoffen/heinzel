@@ -248,6 +248,13 @@ as CSS, `.jpg`/`.jpeg`, `.png` and `.webp` as pictures, and everything else as `
 `plugin_icon`, which the host checks first. A refused bundle (over a limit, at most 400 folders too) is read again only
 after an entry of its top directory changes; a fix deeper down needs a change at the top or a restart.
 
+A view's JavaScript, CSS and its source's JSON answer go out gzipped above 1 KB when the browser asks for gzip.
+Each file of a view bundle also carries an ETag, and a request that names an unchanged one gets a 304 without a body.
+The source's answer is an authenticated read and keeps `Cache-Control: no-store`, so it has no ETag and is never
+written to the browser's disk. Only the source call the app itself makes qualifies (a `GET` without a query); every
+other API answer and every event stream is sent as before, uncompressed and unbuffered. Pictures are never compressed
+again. A source whose answer could carry a secret (a token, a key) must not be a view source.
+
 ### Save on click
 
 A view's write opens the confirmation dialog. A small private change the person makes for themselves and can undo, such
