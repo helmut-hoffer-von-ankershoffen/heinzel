@@ -317,15 +317,19 @@ def _picture_view(make_kernel, tmp_path, files):
         ("d.webp", "image/webp"),
         ("e.svg", "application/octet-stream"),  # an SVG can run script: never a picture here
         ("f.html", "application/octet-stream"),
+        ("g.svg.jpg", "image/jpeg"),  # the last suffix alone counts: never parsed as SVG
+        ("h.jpg.svg", "application/octet-stream"),
+        ("i.html.png.txt", "application/octet-stream"),
+        ("J.JS", "text/javascript"),
     ],
 )
 def test_view_pictures_are_sent_as_their_type_and_never_sniffed(make_kernel, tmp_path, name, media):
     kernel, view = _picture_view(make_kernel, tmp_path, {name: b"\x00picture bytes"})
     client = TestClient(web.build(kernel, port=8000, token=TOKEN, static=None), base_url="http://127.0.0.1:8000")
-    entry = client.get("/api/system/ui/views", headers=AUTH).json()[0]
+    entry = next(e for e in client.get("/api/system/ui/views", headers=AUTH).json() if e["id"] == "gallery:wall")
     answer = client.get(entry["bundle"].removesuffix("index.js") + name)
     assert answer.status_code == 200
-    assert answer.headers["content-type"] == media
+    assert answer.headers["content-type"].partition(";")[0] == media
     assert answer.headers["x-content-type-options"] == "nosniff"
     assert view.fingerprint in entry["bundle"]
 
@@ -342,3 +346,31 @@ def test_a_picture_rich_view_fits_400_files_and_24_mib_and_no_more(make_kernel, 
     big = b"\x00" * (4 * 1024 * 1024)  # 7 files of 4 MiB: 28 MiB
     heavy, _ = _picture_view(make_kernel, tmp_path / "heavy", {f"h{index}.png": big for index in range(7)})
     assert heavy.resolve(UiService).views()[0].problem is not None
+
+
+def test_the_total_limit_is_24_mib_to_the_byte(make_kernel, tmp_path):
+    entry = len(b"export default sdk => () => null;")
+    room = 24 * 1024 * 1024 - entry
+    files = {f"p{index}.png": b"\x00" * (4 * 1024 * 1024) for index in range(5)}
+    files["last.png"] = b"\x00" * (room - 5 * 4 * 1024 * 1024)
+    _, view = _picture_view(make_kernel, tmp_path / "exact", files)
+    assert view.diagnostic is None
+    files["last.png"] += b"\x00"
+    _, over = _picture_view(make_kernel, tmp_path / "over", files)
+    assert over.diagnostic is not None
+
+
+def test_a_refused_bundle_is_never_read_for_a_request(make_kernel, tmp_path, monkeypatch):
+    from heinzel.kernel.look import _views
+
+    monkeypatch.setattr(_views, "MAX_VIEW_TOTAL", 64)  # over the total: refused only after reading files
+    kernel, refused = _picture_view(make_kernel, tmp_path, {"p.jpg": b"x" * 64})
+    assert refused.diagnostic is not None
+    reads: list[str] = []
+    real = _views.read_bundle_file
+    monkeypatch.setattr(_views, "read_bundle_file", lambda root, name: reads.append(name) or real(root, name))
+    client = TestClient(web.build(kernel, port=8000, token=TOKEN, static=None), base_url="http://127.0.0.1:8000")
+    for path in ("/plugin-assets/gallery/wall/" + "0" * 64 + "/index.js", "/plugin-assets/other/view/f/index.js"):
+        assert client.get(path).status_code == 404
+    assert reads == []  # neither the asking request nor another view's re-reads the refused bundle
+    assert refused.prepared() is refused

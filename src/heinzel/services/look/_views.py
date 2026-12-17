@@ -85,7 +85,15 @@ def _bundle(directory: Path, entry: str) -> tuple[tuple[tuple[str, str], ...], s
     total = 0
     digest = hashlib.sha256()
     try:
-        for path in sorted(directory.rglob("*")):
+        listed: list[Path] = []
+        counted = 0
+        for path in directory.rglob("*"):  # counted while walking: a huge tree is refused before it is sorted
+            listed.append(path)
+            counted += not path.is_dir()
+            if counted > _source.source.MAX_VIEW_FILES:
+                msg = "View bundle exceeds its file or total size limit"
+                raise ValueError(msg)
+        for path in sorted(listed):
             if path.is_symlink():
                 msg = "View bundles cannot contain symbolic links"
                 raise ValueError(msg)

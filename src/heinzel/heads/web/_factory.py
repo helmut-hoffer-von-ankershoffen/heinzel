@@ -189,11 +189,13 @@ def add_views(app: FastAPI, kernel: HeadKernel) -> None:
         # Module requests cannot carry bearer headers. Only active, fingerprinted installed assets are served;
         # the existing exact-origin middleware still guards this same-origin script endpoint.
         for record, declaration in kernel.lets(web.ViewLet):
+            if record.qualname != owner or declaration.name != name:
+                continue  # never read another view's bundle for this request
             try:
                 view = declaration.prepared()
             except (OSError, ValueError):
                 continue
-            if record.qualname == owner and view.name == name and view.fingerprint == fingerprint:
+            if view.fingerprint and view.fingerprint == fingerprint:
                 try:
                     content = web.read_view_asset(view, asset)
                 except (OSError, ValueError):

@@ -51,6 +51,8 @@ class ViewLet(Let):
     diagnostic: str | None = field(init=False, default=None)
     fingerprint: str = field(init=False)
     files: tuple[tuple[str, str], ...] = field(init=False, repr=False)
+    refused_at: int | None = field(init=False, default=None, repr=False, compare=False)
+    """The bundle directory's mtime (ns) when its bundle was refused; `prepared` reads it again only after a change."""
 
     def _validate_metadata(self) -> None:
         """Validate metadata and fingerprint exactly the files the head may serve.
@@ -112,12 +114,26 @@ class ViewLet(Let):
         except (OSError, ValueError):
             files, fingerprint = (), ""
             object.__setattr__(self, "diagnostic", "Build this plugin's view bundle before opening its view")
+            object.__setattr__(self, "refused_at", _mtime(self.directory))
         object.__setattr__(self, "files", files)
         object.__setattr__(self, "fingerprint", fingerprint)
 
     def prepared(self) -> "ViewLet":
-        """Recheck an editable declaration after its independent frontend build."""
-        return self if self.files else replace(self)
+        """Recheck an editable declaration after its independent frontend build.
+
+        A refused bundle (over a limit, a link, no entry) is read again only once its directory changed, so a request
+        never pays for reading it whole.
+        """
+        if self.files or (self.refused_at is not None and _mtime(self.directory) == self.refused_at):
+            return self
+        return replace(self)
+
+
+def _mtime(directory: Path) -> int | None:
+    try:
+        return directory.stat().st_mtime_ns
+    except OSError:
+        return None
 
 
 __all__ = [

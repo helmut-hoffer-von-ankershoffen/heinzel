@@ -231,7 +231,9 @@ are permitted. This is an interface boundary; installed JavaScript is trusted co
 A view bundle holds at most 400 files and 24 MiB, each file at most 4 MiB. The host sends `.js` as JavaScript, `.css`
 as CSS, `.jpg`/`.jpeg`, `.png` and `.webp` as pictures, and everything else as `application/octet-stream`, always with
 `X-Content-Type-Options: nosniff`. SVG is not served as a picture, since it can carry script: draw icons with
-`plugin_icon`, which the host checks first.
+`plugin_icon`, which the host checks first. These files are served without the session token (a module script or
+an `<img>` can't carry one), so put nothing private in a view bundle: a view gets its data from its source operation.
+A refused bundle is read again only after its directory changes.
 
 `make preview` uses isolated configuration/state. Restart its backend after rebuilding already-loaded view assets.
 `make check` tests this plugin against an installed compatible core; `make build` packages only this plugin. The
