@@ -228,6 +228,13 @@ data, loading/visibility state and declared named actions through the host's ord
 incompatible bundles show the declared fallback while Python operations remain usable. No remote bundles or eval
 are permitted. This is an interface boundary; installed JavaScript is trusted code in the host realm.
 
+A view's files are served at `/plugin-assets/<module>/<fingerprint>/<file>`, where the fingerprint is the SHA-256
+over the bundle directory's files. The address follows the content, not the view: several views declared on one
+directory share each file's one address, so a module they import is fetched and evaluated once, whichever route
+loads it first. Keep per-view state in the component, not at module level. The former per-view address
+(`/plugin-assets/<module>/<view>/<fingerprint>/<file>`) still answers for one release, so an open tab survives a Core
+update.
+
 A view bundle holds at most 400 files and 24 MiB, each file at most 4 MiB. The host sends `.js` as JavaScript, `.css`
 as CSS, `.jpg`/`.jpeg`, `.png` and `.webp` as pictures, and everything else as `application/octet-stream`, always with
 `X-Content-Type-Options: nosniff`. SVG is not served as a picture, since it can carry script: draw icons with
