@@ -6,6 +6,7 @@ import * as router from "react-router";
 import { useLocation } from "react-router";
 import { api, type SchemaOperationCall, unwrap } from "@/api/client";
 import { readDeadline, timedOut } from "@/api/deadline";
+import { keys } from "@/api/keys";
 import { token } from "@/api/token";
 import { type Effect, useEffectRunner } from "@/components/Contributions";
 import { PaneAction, PaneActions, PaneTitle } from "@/components/PaneActions";
@@ -300,7 +301,7 @@ export function InstalledView({
       try {
         const result = await runOnClick(call);
         setSaving({ stage: "saved", label });
-        void queries.invalidateQueries({ queryKey: ["view-data", entry.id] });
+        void queries.invalidateQueries({ queryKey: keys["view-data"](entry.id) });
         return result;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
@@ -329,7 +330,7 @@ export function InstalledView({
         .POST("/system/ui/save-on-click", {
           body: { plugin: shown.consent_plugin, state: "on", operation: shown.consent_operation },
         })
-        .then(() => queries.invalidateQueries({ queryKey: ["ui"] }));
+        .then(() => queries.invalidateQueries({ queryKey: keys.ui.all }));
     }
     return result;
   };

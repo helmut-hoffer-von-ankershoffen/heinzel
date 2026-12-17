@@ -16,7 +16,8 @@ class SaveOnClick(BaseModel):
     on: bool = Field(default=True, description="False: every action of the plugin asks in a dialog again.")
     allowed: list[str] = Field(
         default_factory=list[str],
-        description="The actions that save on click, as `<module>:<operation>`; any other one asks once first.",
+        description="The actions that save on click, each as module and operation joined by a colon; any other one "
+        "asks once first.",
     )
 
 
@@ -48,7 +49,7 @@ class UiSettings(ModuleSettings):
         default_factory=dict[str, SaveOnClick],
         title="Save on click",
         description="Per plugin, whether the actions it marks as small private writes save when you click them, and "
-        "which ones you allowed; set on the plugin's page in Settings or with `hz system ui save-on-click`.",
+        "which ones you allowed; set it on the plugin's page in Settings.",
         json_schema_extra={"x-expert": True, "x-hidden": True, "x-live": True},  # the plugin's page is its control
     )
     audio_visualizer: bool = Field(

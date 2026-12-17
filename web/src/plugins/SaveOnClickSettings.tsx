@@ -3,6 +3,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { api, unwrap } from "@/api/client";
+import { keys } from "@/api/keys";
 import { t } from "@/i18n";
 import { Switch } from "@/layout/SettingControls";
 
@@ -10,7 +11,7 @@ export function SaveOnClickSettings({ plugin, title }: { plugin: string | null |
   const queries = useQueryClient();
   const heading = useId();
   const listed = useQuery({
-    queryKey: ["ui", "saves-on-click"],
+    queryKey: keys.ui.savesOnClick,
     queryFn: () => unwrap(api.GET("/system/ui/saves-on-click")),
     retry: false,
     enabled: Boolean(plugin),
@@ -24,7 +25,7 @@ export function SaveOnClickSettings({ plugin, title }: { plugin: string | null |
     setError(null);
     try {
       await unwrap(api.POST("/system/ui/save-on-click", { body: { plugin, state: mine.on ? "off" : "on" } }));
-      await queries.invalidateQueries({ queryKey: ["ui"] });
+      await queries.invalidateQueries({ queryKey: keys.ui.all });
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
     } finally {

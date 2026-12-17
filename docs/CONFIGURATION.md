@@ -261,7 +261,7 @@ does not inherit it.
 | --- | --- | --- | --- |
 | `contributions` | `HZ_SYSTEM_UI__CONTRIBUTIONS` | platform-specific | Which status items, actions and widgets show in which place of the app; anything you leave out keeps the place its module chose. Never read from a project's hz.toml. |
 | `views` | `HZ_SYSTEM_UI__VIEWS` | platform-specific | Which view each Today card with several views shows, as you last left it. Never read from a project's hz.toml. |
-| `save_on_click` | `HZ_SYSTEM_UI__SAVE_ON_CLICK` | platform-specific | Per plugin, whether the actions it marks as small private writes save when you click them, and which ones you allowed; set on the plugin's page in Settings or with `hz system ui save-on-click`. Never read from a project's hz.toml. |
+| `save_on_click` | `HZ_SYSTEM_UI__SAVE_ON_CLICK` | platform-specific | Per plugin, whether the actions it marks as small private writes save when you click them, and which ones you allowed; set it on the plugin's page in Settings. Never read from a project's hz.toml. |
 | `audio_visualizer` | `HZ_SYSTEM_UI__AUDIO_VISUALIZER` | `True` | Show the audio visualizer at the right edge of the app. On by default; the sounds Heinzel plays itself need no permission, and nothing is captured from other audio until you share a tab or use the microphone. Styles are chosen in Appearance. Never read from a project's hz.toml. |
 
 ## `[team]`
