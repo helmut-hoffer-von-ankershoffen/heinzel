@@ -164,3 +164,14 @@ tail and Release iOS path, which needs no chain write. Open: the chain's own can
 attempt and must take the rerun evidence of `release_candidate.py` (#1007, on main, not yet on this line); a rehearsal run
 with fault injection, a plugins-compat compose of the candidate wheel and a Developer-ID-shaped entitlement build in
 the candidate.
+
+### Amendment (December 2026): a rejection may be superseded once its cause is fixed
+
+A rejected `acceptance.json` was terminal for its version, also when the rejection came from a harness bug fixed
+since (v0.9.99rc1, rejected before Core 1318). The verdict now replaces a rejected marker only when all hold: this
+run is a first-attempt tail run on main dispatched by a person (the automatic dispatch-again of a failed tail never
+supersedes, so a release is never accepted as the best of several runs on the same code); main moved between the
+rejecting run and this one; the rejection judged the same published wheel and profile; this run's receipts accept
+them; and for a final no newer final is Latest. The rejected bytes are kept as `acceptance-run-RUN.json` before
+`acceptance.json` is replaced, and the new marker lists every kept rejection under `supersedes` (at most 10):
+history is appended, never rewritten. A not-accepted verdict never replaces an accepted marker.

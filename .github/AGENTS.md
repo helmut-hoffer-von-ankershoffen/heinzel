@@ -107,7 +107,8 @@ Constraints per workflow:
   if main has not moved since the candidate base, tag and Publish, PyPI, compose, the sharded `acceptance.yml` on both
   OSes (`workflow_call`), the `acceptance.json` marker, then Latest. Publish creates a Core release with `--latest=false`; nothing is Latest
   before its marker. Dispatch again to resume; a rerun of failed jobs never counts as acceptance. A rejected marker is
-  superseded only by a newer run's accepted verdict on the same wheel; the rejection stays as `acceptance-run-RUN.json`. Auto-cut and resume
+  superseded only by a person's tail dispatch from a moved main that accepts the same wheel and profile (never by the
+  automatic dispatch-again); the rejection stays as `acceptance-run-RUN.json` (ADR 0172 amendment). Auto-cut and resume
   on a schedule only while `vars.AUTO_CUT` is `true`. A PR touching the chain runs it as a dry run. A dispatch with
   `dry_run`, `version` and `cut_sha` replans that cut from the given main commit and prints the plan, the gate and the
   candidate verdict of the version's release PR, pushing, merging and publishing nothing. With `probe` (from main
@@ -119,7 +120,8 @@ Constraints per workflow:
 - `release-tail.yml` ("Release tail", core only): one release's tail after its tag, started by the chain: compose at
   the wheel asset, PyPI, the sharded acceptance, the verdict, the marker, Latest. One concurrency group per version,
   apart from the chain, so releases pipeline: N's tail runs while N+1 is cut and runs its candidate (at most two in
-  flight); N+1's marker and Latest wait until N is terminal (accepted, or not accepted and so absorbed).
+  flight); N+1's marker and Latest wait until N is terminal (accepted, or not accepted and so absorbed; a person may
+  later supersede that rejection, see above).
 - `release-freeze.yml` (core only): the check "Release freeze", red on every PR while another PR is the open release
   candidate; the chain posts it on all open PRs at the cut and after the merge. Not required by the ruleset yet: it is
   added after this workflow has been dispatched once, so every open PR carries the check first.
