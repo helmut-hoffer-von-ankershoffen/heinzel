@@ -3629,3 +3629,32 @@ def test_ci_ok_does_not_call_a_cancelled_or_failed_job_abandoned(tmp_path):
 )
 def test_ci_ok_never_requires_a_mac_job_of_a_site_only_change(selection):
     assert _ci_ok_run(PROSE_RUN, **{**_PROSE, **selection})[0] == 0
+
+
+@pytest.mark.parametrize("version", ["0.9.99", "0.9.99rc1", "0.9.99rc12"])
+def test_the_candidate_desktop_archive_step_tags_a_final_and_a_release_candidate(tmp_path, version):
+    """CI's archive step derives the tag from pyproject.toml; release-macos.mjs must take that tag (rc release PRs)."""
+    steps = yaml.safe_load((REPO / ".github/workflows/ci.yml").read_text())["jobs"]
+    (script,) = (
+        step["run"]
+        for job in steps.values()
+        for step in job.get("steps", [])
+        if 'node desktop/ci/release-macos.mjs "$TAG"' in step.get("run", "")
+    )
+    derive = script.split("\n", 1)[0]
+    assert derive.startswith('version="$(sed ')
+    (tmp_path / "pyproject.toml").write_text(f'[project]\nname = "heinzel"\nversion = "{version}"\n')
+    derived = subprocess.run(
+        ["bash", "-c", f'{derive}\nprintf "%s" "v$version"'],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=scaled(10),
+    ).stdout
+    assert derived == f"v{version}"
+    source = (REPO / "desktop/ci/release-macos.mjs").read_text()
+    (tag_pattern,) = re.findall(r"!/(\^v[^/]+\$)/\.test\(tag\)", source)
+    assert re.fullmatch(tag_pattern.removeprefix("^").removesuffix("$"), derived)
+    for malformed in (f"v{version}rc0", "v0.9.99rc01", "v0.9.99.dev1", "0.9.99"):
+        assert not re.fullmatch(tag_pattern.removeprefix("^").removesuffix("$"), malformed)

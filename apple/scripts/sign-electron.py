@@ -46,7 +46,7 @@ APP = "Heinzelmaennchen.app"
 BUNDLE_ID = "org.heinzelmaennchen.desktop"
 ENTITLEMENTS = HERE.parent / "distribution" / "Electron.entitlements"
 HELPER_ENTITLEMENTS = HERE.parent / "distribution" / "Electron-helper.entitlements"
-VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
+VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:rc[1-9][0-9]*)?")  # final or candidate
 SHA = re.compile(r"[0-9a-f]{40}")
 TEAM = re.compile(r"[A-Z0-9]{10}")
 MACHO = frozenset(
@@ -242,7 +242,7 @@ def release(
         notary.NotaryError: Notarization cannot continue.
     """
     if not VERSION.fullmatch(args.version) or not SHA.fullmatch(args.commit) or not TEAM.fullmatch(args.team):
-        msg = "expected X.Y.Z, a full commit SHA and a ten-character team"
+        msg = "expected X.Y.Z or X.Y.ZrcN, a full commit SHA and a ten-character team"
         raise SigningError(msg)
     source = source_archive(args.source, args.version, args.commit)
     creds = notary.credentials(args.keychain_profile, args.keychain)

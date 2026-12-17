@@ -10,6 +10,37 @@ const size = viewport === "phone" ? { width: 390, height: 844 } : { width: 1280,
 const browser = await (engine === "webkit" ? webkit : chromium).launch({ headless: true });
 const context = await browser.newContext({ serviceWorkers: "block", viewport: size });
 const page = await context.newPage();
+// Bead 01wna: record a cheap timeline; it is printed only when the backend profile wait fails.
+const diag = [];
+const t0 = Date.now();
+const note = (line) => diag.push(`${Date.now() - t0}ms ${line}`);
+page.on("request", (r) => {
+  const u = new URL(r.url());
+  if (u.pathname.startsWith("/api/system/config"))
+    note(`req ${u.searchParams.get("key")}=${u.searchParams.get("value")}`);
+});
+page.on("response", (r) => {
+  const u = new URL(r.url());
+  if (u.pathname.startsWith("/api/system/config") || u.pathname === "/api/org/show")
+    note(`res ${u.pathname} ${u.searchParams.get("key") ?? ""} ${r.status()}`);
+});
+page.on("console", (m) => note(`console ${m.type()} ${m.text().slice(0, 200)}`));
+await context.exposeFunction("hzDiag", (line) => note(`page ${line}`));
+await context.addInitScript(() => {
+  const report = (line) => window.hzDiag?.(line);
+  for (const type of ["focusin", "focusout", "keydown", "change"])
+    document.addEventListener(
+      type,
+      (e) =>
+        report(
+          `${type} ${e.target?.tagName}#${e.target?.getAttribute?.("aria-label") ?? e.target?.id ?? ""} ${e.key ?? ""} active=${document.activeElement?.tagName} inert=${document.getElementById("root")?.hasAttribute("inert")}`,
+        ),
+      true,
+    );
+  new MutationObserver((ms) => {
+    for (const m of ms) report(`attr ${m.target.id} ${m.attributeName}=${m.target.getAttribute(m.attributeName)}`);
+  }).observe(document, { subtree: true, attributes: true, attributeFilter: ["inert", "hidden", "data-leaving"] });
+});
 
 // Until the first profile read answers, the wizard shows "Who you are" whatever step it saved; it then jumps to that
 // step. Wait for the read (started before the reload) and let the saved step show, or Next would skip past Team.
@@ -45,7 +76,21 @@ try {
         return profile.handle === "mira" && profile.role === "engineer" && !!profile.timezone && profile.complete;
       }, token),
     { message: "the backend never recorded the profile the wizard saved" },
-  );
+  ).catch(async (error) => {
+    const profile = await page
+      .evaluate(
+        async (token) => (await fetch("/api/org/show", { headers: { Authorization: `Bearer ${token}` } })).text(),
+        token,
+      )
+      .catch(String);
+    note(`profile ${profile.slice(0, 400)}`);
+    console.error(
+      `onboarding timeline (bead 01wna, see the lines after this one in this job log):\n${diag.join("\n")}`,
+    );
+    error.message +=
+      ' [timeline and backend profile printed to stderr above, search "onboarding timeline (bead 01wna"]';
+    throw error;
+  });
   let wizard = await toTeamStep();
   const field = wizard.getByLabel("Team name");
   assert.equal(await field.inputValue(), "");

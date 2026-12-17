@@ -456,3 +456,15 @@ def test_main_turns_a_refusal_into_exit_one(tmp_path, capsys):
         == 1
     )
     assert "error:" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("version", "accepted"),
+    [("0.9.99", True), ("0.9.99rc1", True), ("0.9.99rc0", False), ("0.9.99rc01", False), ("v0.9.99", False)],
+)
+def test_a_release_candidate_passes_the_version_gate_and_a_malformed_version_does_not(tmp_path, version, accepted):
+    """Publish signs a candidate's Electron app like a final's (ADR 0114); only the source check stops this run."""
+    fake = FakeApple()
+    with pytest.raises(signer.SigningError, match="source desktop manifest" if accepted else "expected X.Y.Z"):
+        _release(tmp_path, fake, version=version)
+    assert not fake.named("--force")
