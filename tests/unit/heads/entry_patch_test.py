@@ -506,17 +506,17 @@ def test_web_views_resolve_view_lets_per_request(monkeypatch):
     from heinzel.heads import web
 
     view = SimpleNamespace(name="v", fingerprint="f1")
-    declaration = SimpleNamespace(prepared=lambda: view)
+    declaration = SimpleNamespace(name="v", prepared=lambda: view)
     kernel = SimpleNamespace(
         lets=lambda kind: [(SimpleNamespace(qualname="owner"), declaration)] if kind == "L" else []
     )
     app = FastAPI()
     web.add_views(app, kernel)
     client = TestClient(app)
-    assert client.get("/plugin-assets/owner/v/f1/a.js").status_code == 404
+    assert client.get("/plugin-assets/owner/f1/a.js").status_code == 404
     monkeypatch.setattr(web, "ViewLet", "L")
     monkeypatch.setattr(web, "read_view_asset", lambda actual, asset: b"export {}")
-    answer = client.get("/plugin-assets/owner/v/f1/a.js")
+    answer = client.get("/plugin-assets/owner/f1/a.js")
     assert answer.status_code == 200
     assert answer.headers["content-type"].startswith("text/javascript")
 

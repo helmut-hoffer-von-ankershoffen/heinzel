@@ -228,6 +228,20 @@ data, loading/visibility state and declared named actions through the host's ord
 incompatible bundles show the declared fallback while Python operations remain usable. No remote bundles or eval
 are permitted. This is an interface boundary; installed JavaScript is trusted code in the host realm.
 
+A view's files are served at `/plugin-assets/<module>/<fingerprint>/<file>`, where the fingerprint is the SHA-256
+over the bundle directory's files. The address follows the content, not the view: several views declared on one
+directory share each file's one address, so a module they import is fetched and evaluated once, whichever route
+loads it first. Keep per-view state in the component, not at module level. The former per-view address
+(`/plugin-assets/<module>/<view>/<fingerprint>/<file>`) still answers for one release, so an open tab survives a Core
+update.
+
+The host serves a view's files at `/plugin-assets/...` without the session token, because a module script can't
+carry one; only the exact-origin guard stands in front. Put nothing private in a view bundle: a view gets its data
+from its source operation, behind the token. Each address names the bundle's fingerprint and is answered only while
+the file still has the digest it was fingerprinted with, so assets are sent `Cache-Control: private,
+max-age=31536000, immutable`: the browser loads each once per installed version, and no shared cache in front may
+keep one. The fingerprint covers every file's name and digest.
+
 A view's JavaScript, CSS and its source's JSON answer go out gzipped above 1 KB when the browser asks for gzip.
 Each file of a view bundle also carries an ETag, and a request that names an unchanged one gets a 304 without a body.
 The source's answer is an authenticated read and keeps `Cache-Control: no-store`, so it has no ETag and is never

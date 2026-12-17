@@ -698,6 +698,7 @@ def selected_pr_inventory(selected: dict[str, bool]) -> dict[str, str]:
         "Lint, contracts and types": homepage or core or surface,
         "Dependency audit": homepage or core,
         "Coverage": tested,
+        "Browser image": tested,  # ci.yml: exactly when the e2e lanes run
         "Coverage floor": full,
         "Performance tests": tested,
         "Plugin template": full and not site and not apple,

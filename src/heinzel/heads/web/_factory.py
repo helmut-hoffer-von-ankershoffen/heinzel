@@ -159,6 +159,23 @@ def _add_plugin_icons(app: FastAPI, kernel: HeadKernel) -> None:
         return Response(status_code=404)
 
 
+def _view_asset(kernel: HeadKernel, owner: str, view_name: str | None, fingerprint: str, asset: str) -> bytes | None:
+    """The declared, unchanged file `asset` of an active view of `owner` with `fingerprint` (and `view_name`)."""
+    for record, declaration in kernel.lets(web.ViewLet):
+        if record.qualname != owner or (view_name is not None and declaration.name != view_name):
+            continue
+        try:
+            view = declaration.prepared()
+        except (OSError, ValueError):
+            continue
+        if view.fingerprint and view.fingerprint == fingerprint:
+            try:
+                return web.read_view_asset(view, asset)
+            except (OSError, ValueError):
+                return None
+    return None
+
+
 def add_views(app: FastAPI, kernel: HeadKernel) -> None:
     """Serve only bounded immutable assets of active provider declarations."""
     _add_plugin_icons(app, kernel)
@@ -174,29 +191,31 @@ def add_views(app: FastAPI, kernel: HeadKernel) -> None:
         content = files("heinzel.kernel").joinpath("assets", "plugin-sdk", "v1", f"{name}.js").read_bytes()
         return Response(content, media_type="text/javascript", headers={"Cache-Control": "no-cache"})
 
-    @app.get("/plugin-assets/{owner}/{name}/{fingerprint}/{asset:path}", include_in_schema=False)
-    def plugin_asset(owner: str, name: str, fingerprint: str, asset: str) -> Response:
+    @app.get("/plugin-assets/{owner}/{fingerprint}/{asset:path}", include_in_schema=False)
+    def plugin_asset(owner: str, fingerprint: str, asset: str) -> Response:
         # Module requests cannot carry bearer headers. Only active, fingerprinted installed assets are served;
-        # the existing exact-origin middleware still guards this same-origin script endpoint.
-        for record, declaration in kernel.lets(web.ViewLet):
-            try:
-                view = declaration.prepared()
-            except (OSError, ValueError):
-                continue
-            if record.qualname == owner and view.name == name and view.fingerprint == fingerprint:
-                try:
-                    content = web.read_view_asset(view, asset)
-                except (OSError, ValueError):
-                    break
-                media = (
-                    "text/javascript"
-                    if asset.endswith(".js")
-                    else "text/css"
-                    if asset.endswith(".css")
-                    else "application/octet-stream"
-                )
-                return Response(content, media_type=media, headers={"Cache-Control": "no-cache"})
-        return Response(status_code=404)
+        # the existing exact-origin middleware still guards this same-origin script endpoint. The address names the
+        # owner and the bundle's content, not a view: views sharing a directory share each module's one address.
+        # Without a token, what it serves is public to whoever reaches the server, and the address names the content
+        # (an asset whose file no longer has its declared digest is a 404), so the browser keeps it for good;
+        # `private`: no shared cache in front may answer for it past the origin's checks or after the plugin is gone.
+        content = _view_asset(kernel, owner, None, fingerprint, asset)
+        if content is None and "/" in asset:
+            # The former per-view address `<owner>/<view>/<fingerprint>/<file>`, kept for one release so a tab left
+            # open across a Core update still loads its chunks. Remove after the next release.
+            legacy_fingerprint, legacy_asset = asset.split("/", 1)
+            content = _view_asset(kernel, owner, fingerprint, legacy_fingerprint, legacy_asset)
+            asset = legacy_asset
+        if content is None:
+            return Response(status_code=404, headers={"Cache-Control": "no-store"})
+        media = (
+            "text/javascript"
+            if asset.endswith(".js")
+            else "text/css"
+            if asset.endswith(".css")
+            else "application/octet-stream"
+        )
+        return Response(content, media_type=media, headers={"Cache-Control": web.IMMUTABLE_PRIVATE})
 
 
 def build(  # noqa: PLR0913 - all but the kernel by keyword

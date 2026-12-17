@@ -52,6 +52,7 @@
     "Consumer (heinzel-issues)": "consumer-check",
     "Consumer (heinzel-resource)": "consumer-check",
     "Consumer (heinzel-slack)": "consumer-check",
+    "Consumer (heinzel-sm)": "consumer-check",
     "Consumer (heinzel-tailscale)": "consumer-check",
     "Consumer (heinzel-theme)": "consumer-check",
     "Consumer (heinzel-weather)": "consumer-check",
@@ -157,6 +158,10 @@
       "Test one consumer against the built public contract"
     ],
     "Consumer (heinzel-slack)": [
+      "Check out this exact core revision's bootstrap action",
+      "Test one consumer against the built public contract"
+    ],
+    "Consumer (heinzel-sm)": [
       "Check out this exact core revision's bootstrap action",
       "Test one consumer against the built public contract"
     ],
@@ -390,5 +395,5 @@
     "macOS smoke"
   ],
   "workflow": ".github/workflows/ci.yml",
-  "workflow_sha256": "0be4a2d69e0588cb18456c14013a3be29870e9176a0ca459a38f008a96e2978f"
+  "workflow_sha256": "9f13b9b04d118b8cb98cf54c0ed2f59de10d322246eedb621f98235921ab7134"
 }
