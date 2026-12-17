@@ -115,7 +115,8 @@ jobs:
         env:
           COMMIT: ${{ steps.commit.outputs.commit }}
         run: python3 -I scripts/release_control.py status compose pending --commit "$COMMIT" --description "compose dispatched with the exact version and wheel"
-      - name: Compose the standard app from the verified Core wheel
+      - id: compose
+        name: Compose the standard app from the verified Core wheel
         env:
           CORE_WHEEL: ${{ steps.core-published.outputs.wheel_url }}
           RELEASE_TOKEN: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && secrets.RELEASE_TOKEN || '' }}
@@ -126,13 +127,21 @@ jobs:
           # Compose exactly this version from this wheel; a missing grant or a failed dispatch fails here, never
           # silently waits for the plugins' schedule (lesson 14).
           test -n "$RELEASE_TOKEN" || { echo "error: RELEASE_TOKEN is missing: compose of v$VERSION not dispatched" >&2; exit 1; }
-          GH_TOKEN="$RELEASE_TOKEN" gh workflow run compose.yml -R helmut-hoffer-von-ankershoffen/heinzel-plugins --ref main \
-            -f version="$VERSION" -f core_wheel="$CORE_WHEEL"
+          dispatched="$(GH_TOKEN="$RELEASE_TOKEN" gh workflow run compose.yml -R helmut-hoffer-von-ankershoffen/heinzel-plugins --ref main \
+            -f version="$VERSION" -f core_wheel="$CORE_WHEEL" 2>&1)" \
+            || { echo "$dispatched" >&2; echo "error: the compose dispatch of v$VERSION failed" >&2; exit 1; }
+          echo "$dispatched"
+          # The snapshot watches this run: a failed compose fails the tail at once with its cause (v0.9.99rc1).
+          run="$(grep -oE '/actions/runs/[0-9]+' <<< "$dispatched" | grep -oE '[0-9]+$' | tail -n 1)"
+          test -n "$run" || { echo "error: the compose dispatch of v$VERSION named no run" >&2; exit 1; }
+          echo "run=$run" >> "$GITHUB_OUTPUT"
       - id: snapshot
         name: Bind the bytes acceptance proves (GitHub wheel equal to PyPI, composed profile)
+        env:
+          COMPOSE_RUN: ${{ steps.compose.outputs.run }}
         run: |
           uv run --no-project --frozen --no-build --python 3.15 python scripts/release_chain.py snapshot \
-            --version "$VERSION" --wait 3600
+            --version "$VERSION" --wait 3600 --compose-run "$COMPOSE_RUN"
 
       - name: Record release/compose on the release commit
         env:
