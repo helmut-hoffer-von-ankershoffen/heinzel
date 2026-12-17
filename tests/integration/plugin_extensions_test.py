@@ -289,3 +289,56 @@ def test_missing_or_disabled_contract_only_removes_dependent_operations(make_ker
     if not present:
         with pytest.raises(HeinzelError, match="No module provides ReadingContract"):
             kernel.call(dependent)
+
+
+def _picture_view(make_kernel, tmp_path, files):
+    module = Module("gallery", "A picture-rich plugin.")
+
+    @module.operation
+    def read() -> int:
+        """Read the gallery's value."""
+        return 7
+
+    bundle = tmp_path / "gallery"
+    bundle.mkdir(parents=True)
+    (bundle / "index.js").write_text("export default sdk => () => null;")
+    for name, content in files.items():
+        (bundle / name).write_bytes(content)
+    view = module.view(bundle, abi=1, name="wall", source="read", title="Wall", fallback="Use the CLI.")
+    return make_kernel(builtins=True, gallery=module), view
+
+
+@pytest.mark.parametrize(
+    ("name", "media"),
+    [
+        ("a.jpg", "image/jpeg"),
+        ("b.JPEG", "image/jpeg"),
+        ("c.png", "image/png"),
+        ("d.webp", "image/webp"),
+        ("e.svg", "application/octet-stream"),  # an SVG can run script: never a picture here
+        ("f.html", "application/octet-stream"),
+    ],
+)
+def test_view_pictures_are_sent_as_their_type_and_never_sniffed(make_kernel, tmp_path, name, media):
+    kernel, view = _picture_view(make_kernel, tmp_path, {name: b"\x00picture bytes"})
+    client = TestClient(web.build(kernel, port=8000, token=TOKEN, static=None), base_url="http://127.0.0.1:8000")
+    entry = client.get("/api/system/ui/views", headers=AUTH).json()[0]
+    answer = client.get(entry["bundle"].removesuffix("index.js") + name)
+    assert answer.status_code == 200
+    assert answer.headers["content-type"] == media
+    assert answer.headers["x-content-type-options"] == "nosniff"
+    assert view.fingerprint in entry["bundle"]
+
+
+def test_a_picture_rich_view_fits_400_files_and_24_mib_and_no_more(make_kernel, tmp_path):
+    picture = b"\xff\xd8" + b"\x00" * 61_000  # 399 of them and the entry: 400 files, about 23.2 MiB
+    kernel, view = _picture_view(make_kernel, tmp_path, {f"p{index:03}.jpg": picture for index in range(399)})
+    assert view.diagnostic is None
+    assert len(view.files) == 400
+    entry = kernel.resolve(UiService).views()[0]
+    assert entry.problem is None
+    over, _ = _picture_view(make_kernel, tmp_path / "more", {f"p{index:03}.jpg": b"x" for index in range(400)})
+    assert over.resolve(UiService).views()[0].problem is not None  # 401 files
+    big = b"\x00" * (4 * 1024 * 1024)  # 7 files of 4 MiB: 28 MiB
+    heavy, _ = _picture_view(make_kernel, tmp_path / "heavy", {f"h{index}.png": big for index in range(7)})
+    assert heavy.resolve(UiService).views()[0].problem is not None

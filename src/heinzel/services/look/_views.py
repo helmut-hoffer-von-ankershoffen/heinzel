@@ -10,8 +10,9 @@ from pathlib import Path, PurePosixPath
 from typing import Protocol, cast
 
 MAX_VIEW_FILE = 4 * 1024 * 1024
-MAX_VIEW_FILES = 64
-MAX_VIEW_TOTAL = 12 * 1024 * 1024
+MAX_VIEW_FILES = 400
+"""Room for a picture-rich view: its modules and a few hundred pictures."""
+MAX_VIEW_TOTAL = 24 * 1024 * 1024
 _ASSET = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,240}$")
 
 
