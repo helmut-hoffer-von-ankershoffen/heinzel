@@ -59,10 +59,10 @@ describe("the save toast", () => {
     vi.useFakeTimers();
     const close = vi.fn();
     const { rerender, container } = render(<SaveToast saving={{ stage: "saving", label: "Save" }} onClose={close} />);
-    expect(screen.getByRole("status")).toHaveTextContent("Saving: Save");
+    expect(screen.getByRole("status")).toHaveTextContent("Save: Saving…");
     expect(screen.queryByRole("dialog")).toBeNull();
     rerender(<SaveToast saving={{ stage: "saved", label: "Save" }} onClose={close} />);
-    expect(screen.getByRole("status")).toHaveTextContent("Saved: Save");
+    expect(screen.getByRole("status")).toHaveTextContent("Save: Saved");
     act(() => void vi.advanceTimersByTime(SAVED_MS));
     expect(close).toHaveBeenCalledOnce();
     vi.useRealTimers();
@@ -177,7 +177,7 @@ describe("a view's write that saves on click", () => {
     expect(await request?.json()).toEqual({ note: "hi" });
     expect(getRun().stage).toBe("idle");
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(await screen.findByRole("status")).toHaveTextContent("Saved: Save a note.");
+    expect(await screen.findByRole("status")).toHaveTextContent("Save a note.: Saved");
   });
 
   it("says why it failed and saves again on Retry", async () => {

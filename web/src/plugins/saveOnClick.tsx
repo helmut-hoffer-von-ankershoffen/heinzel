@@ -79,10 +79,12 @@ export function SaveToast({ saving, onClose }: { saving: Saving | null; onClose:
         )}
       />
       <span role={failed ? "alert" : "status"} className="min-w-0 break-words">
+        {/* The person just clicked it; a screen reader still hears which action it was. */}
+        <span className="sr-only">{saving.label}: </span>
         {saving.stage === "saving"
-          ? t("save.saving", { label: saving.label })
+          ? t("save.saving")
           : saving.stage === "saved"
-            ? t("save.saved", { label: saving.label })
+            ? t("save.saved")
             : t("save.failed", { error: saving.error })}
       </span>
       {failed && (

@@ -258,7 +258,7 @@ function SaveOnClickOffer({ run }: Readonly<{ run: Exclude<OperationRun, { stage
           setChecked(event.target.checked);
           chooseSaveOnClick(run.call, event.target.checked);
         }}
-        className="mt-0.5 size-4 shrink-0 accent-[var(--color-switch,currentColor)]"
+        className="mt-0.5 size-4 shrink-0 accent-switch"
       />
       <span className="min-w-0">
         <label htmlFor={id} className="font-medium">
