@@ -24,6 +24,18 @@ bounded = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bounded)
 
 
+@pytest.fixture
+def reaped(tmp_path):
+    """Pid files whose process is killed at teardown: no SIGTERM-ignoring loop outlives a test (bead 2u6ik)."""
+    files: list[Path] = []
+    yield files
+    for file in files:
+        try:
+            os.kill(int(file.read_text()), signal.SIGKILL)
+        except (OSError, ValueError):
+            continue
+
+
 def _gone(pid: int) -> bool:
     try:
         os.kill(pid, 0)
@@ -45,8 +57,9 @@ def test_a_command_past_its_deadline_is_stopped_with_its_descendants(tmp_path):
     assert _gone(int(pid_file.read_text()))
 
 
-def test_a_member_that_ignores_sigterm_gets_sigkill_after_the_grace(tmp_path):
+def test_a_member_that_ignores_sigterm_gets_sigkill_after_the_grace(tmp_path, reaped):
     pid_file = tmp_path / "stubborn"
+    reaped.append(pid_file)
     stubborn = f'trap "" TERM; echo $$ > "{pid_file}"; while :; do sleep 0.1; done'
     # A grandchild, so the attempt itself ends at SIGTERM and only the escalation can reach the stubborn member.
     command = ("sh", "-c", f"sh -c '{stubborn}' & wait")
@@ -120,8 +133,9 @@ def test_the_locks_are_the_four_apt_and_dpkg_ones():
     )
 
 
-def test_a_member_that_ignores_sigterm_in_a_session_of_its_own_gets_sigkill(tmp_path):
+def test_a_member_that_ignores_sigterm_in_a_session_of_its_own_gets_sigkill(tmp_path, reaped):
     pid_file = tmp_path / "stubborn-own-session"
+    reaped.append(pid_file)
     stubborn = f'trap "" TERM; echo $$ > "{pid_file}"; while :; do sleep 0.1; done'
     spawn = f"import subprocess; subprocess.Popen(['sh', '-c', {stubborn!r}], start_new_session=True).wait()"
     assert bounded.run(1.0, (sys.executable, "-c", spawn), grace=1.0, lock_wait=scaled(10)) == bounded.TIMED_OUT
