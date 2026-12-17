@@ -477,3 +477,25 @@ def test_only_the_swift_target_reads_the_icloud_profiles():
         < wrapper.index("unset HEINZEL_MAC_APP_PROFILE_B64 HEINZEL_MAC_WIDGET_PROFILE_B64")
         < wrapper.index('make "$target"')
     )
+
+
+@pytest.mark.parametrize(
+    ("version", "accepted"),
+    [("0.9.99", True), ("0.9.99rc1", True), ("0.9.99rc0", False), ("0.9.99rc01", False), ("v0.9.99", False)],
+)
+def test_the_version_gate_takes_a_final_or_a_release_candidate(tmp_path, version, accepted):
+    """A candidate's Mac app is packaged at its own version; any other form stops before the build, on every bash."""
+    scripts = tmp_path / "apple" / "scripts"
+    scripts.mkdir(parents=True)
+    (tmp_path / "pyproject.toml").write_text(f'version = "{version}"\n')
+    (scripts / SCRIPT.name).write_text(SCRIPT.read_text())
+    (scripts / SCRIPT.name).chmod(0o700)
+    env = {**os.environ, "HEINZEL_HTTPS_LINKS": "YES"}
+    result = subprocess.run(
+        ["bash", str(scripts / SCRIPT.name)], env=env, capture_output=True, text=True, check=False, timeout=scaled(30)
+    )
+    assert result.returncode == 2
+    if accepted:
+        assert "HTTPS links require" in result.stderr
+    else:
+        assert f"Version {version} is not a release version" in result.stderr
