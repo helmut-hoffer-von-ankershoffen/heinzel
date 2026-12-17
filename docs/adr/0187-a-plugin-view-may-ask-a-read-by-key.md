@@ -67,9 +67,7 @@ Chosen option: **compression first, then declared keyed queries over the existin
 small change and should be measured before this one is built: if 432 KB per load is acceptable to the owner, this ADR
 can wait. Keyed queries are the answer to growth: the list stays a card per item and a click fetches about 17 KB.
 
-### Trust
-
-A view is trusted installed code in the app's own realm, not a sandbox
+**Trust.** A view is trusted installed code in the app's own realm, not a sandbox
 ([0065](0065-plugins-may-ship-versioned-react-views.md) point 4,
 [0094](0094-plugins-own-features-and-independent-delivery.md)). The person's token is in the browser's storage
 ([0039](0039-a-web-head-a-react-app-served-by-the-api-head.md)) and every operation on the web head is callable on
@@ -79,7 +77,7 @@ holds, unchanged and enforced by the server: another origin cannot call (no cook
 credentials it accepts today and no other ([0068](0068-human-approval-proofs-and-head-parity.md)), arguments are
 validated by the operation's model, and every authenticated answer is `no-store`.
 
-### Shape
+**Shape.**
 
 - `module.view(..., queries={"detail": "item-detail"})` maps a short name to an operation. The declaration checks
   shape only (at most 8 names, each a short identifier), as view metadata is checked today. The operation is checked
