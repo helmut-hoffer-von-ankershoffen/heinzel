@@ -228,6 +228,12 @@ data, loading/visibility state and declared named actions through the host's ord
 incompatible bundles show the declared fallback while Python operations remain usable. No remote bundles or eval
 are permitted. This is an interface boundary; installed JavaScript is trusted code in the host realm.
 
+A view's JavaScript, CSS and its source's JSON answer go out gzipped above 1 KB when the browser asks for gzip, each
+with an ETag, and a request that names an unchanged ETag gets a 304 without a body. The source's answer is an
+authenticated read: it is sent `Cache-Control: private, no-cache`, so only the person's own browser keeps it and asks
+again each time. Only the source call the app itself makes qualifies (a `GET` without a query); every other API
+answer and every event stream is sent as before, uncompressed and unbuffered. Pictures are never compressed again.
+
 `make preview` uses isolated configuration/state. Restart its backend after rebuilding already-loaded view assets.
 `make check` tests this plugin against an installed compatible core; `make build` packages only this plugin. The
 [public plugins repository](https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins) adds per-plugin
