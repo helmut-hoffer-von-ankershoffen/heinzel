@@ -22,6 +22,7 @@ from heinzel.kernel import ReleaseCache
 from heinzel.kernel._exposure import restricts
 from heinzel.modules.system import _github
 from heinzel.modules.system import _service as system_service
+from tests._versions import stable_latest
 
 pytestmark = pytest.mark.integration
 
@@ -132,11 +133,15 @@ def test_system_release_reports_a_newer_release_and_caches_it(app, monkeypatch):
     assert ReleaseCache(Settings().cache_dir).latest == "9.0.0"
 
 
-def test_system_release_says_when_hz_is_up_to_date(app, monkeypatch):
-    fake_release_source(monkeypatch, {**RELEASE, "tag_name": f"v{__version__}"})
+@pytest.mark.parametrize("installed", ["0.9.98", "0.9.99rc1"])
+def test_system_release_says_when_hz_is_up_to_date(app, monkeypatch, installed):
+    """An rc is never Latest (ADR 0114): an installed rc is up to date against the previous final."""
+    monkeypatch.setattr(system_service, "__version__", installed)
+    latest = stable_latest(installed)
+    fake_release_source(monkeypatch, {**RELEASE, "tag_name": f"v{latest}"})
     result = runner.invoke(app, ["system", "release"], env={"COLUMNS": "200"})
     assert result.exit_code == 0, result.output
-    assert f"hz {__version__} is up to date" in result.output
+    assert f"hz {installed} is up to date; the latest release is {latest}." in result.output
 
 
 def test_system_release_offline_is_a_warning_not_a_failure(app, monkeypatch):
