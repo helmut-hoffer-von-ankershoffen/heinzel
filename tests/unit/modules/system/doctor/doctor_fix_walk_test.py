@@ -360,7 +360,16 @@ def test_the_continuity_row_is_degraded_only_for_a_recorded_tool_that_differs(tm
 
 
 def test_a_marker_only_a_reinstall_can_retire_is_offered_as_the_guided_reinstall(tmp_path):
-    daemon = SimpleNamespace(replaceable_mutation=lambda: True, gate_finding=lambda: pytest.fail("not asked"))
+    def unproven(prove):
+        del prove
+        msg = "mutation-pending.json was kept: the tool is not proven (a file is in no package)"
+        raise HeinzelError(msg)
+
+    daemon = SimpleNamespace(
+        replaceable_mutation=lambda: True,
+        gate_finding=lambda: pytest.fail("not asked"),
+        recover_mutation_by_proof=unproven,
+    )
 
     def resolve(port):
         if port is DaemonService:
@@ -369,8 +378,17 @@ def test_a_marker_only_a_reinstall_can_retire_is_offered_as_the_guided_reinstall
             return tool(tmp_path)
         raise HeinzelError(port.__name__)  # the web service cannot be read: no `hz ui install` step
 
-    gates = lifecycle_repair(SimpleNamespace(resolve=resolve)).checks[0][1]()
+    settings = SimpleNamespace(state_dir=tmp_path / "state", data_dir=tmp_path / "data")
+    look = lifecycle_repair(SimpleNamespace(resolve=resolve, settings=settings)).checks[0][1]
+    proof = look()
+    assert proof is not None
+    assert proof.automatic
+    assert proof.person is None  # the tool is proven first: nothing is installed
+    assert proof.apply is not None
+    assert proof.apply().startswith("kept the marker: ")
+    gates = look()
     assert gates is not None
+    assert "a file is in no package" in gates.problem
     assert gates.apply is None
     assert gates.person is not None
     assert "`uvx --from heinzel@latest hz-install`; 3. `hz system daemon restart`." in gates.person.instructions

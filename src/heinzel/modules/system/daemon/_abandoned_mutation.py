@@ -11,7 +11,8 @@ only with all of this evidence:
   release that can still update writes (0.9.66 or later, ADR 0180);
 - its owner provably ended: it was written in an earlier boot (a different recorded boot identity, or, when no
   identity was recorded, a modification time before the current boot), or in this boot by a recorded process id that
-  no longer exists; or its scope provably ended: in this boot, the caller holds the lifecycle lock every mutation
+  no longer exists or now belongs to a process that started after the marker was written (a reused id); or its
+  scope provably ended: in this boot, the caller holds the lifecycle lock every mutation
   scope holds for its whole life (an exclusive `flock`, so the owner's own process can't hold it twice either), and
   the marker is older than `SCOPE_RELEASED_AFTER`. That is a scope that raised and left its marker in a process that
   still runs (the web server whose automatic update failed), which otherwise fences every later update for as long as
@@ -177,6 +178,23 @@ def process_exists(pid: int) -> bool:
     return True
 
 
+def process_started_ns(pid: int) -> int | None:
+    """When the process `pid` started, wall clock in nanoseconds; None when there is none or it can't be read."""
+    import psutil  # noqa: PLC0415 - only a marker whose recorded process still exists needs it
+
+    try:
+        return round(psutil.Process(pid).create_time() * 1_000_000_000)
+    except (psutil.Error, OSError, ValueError):
+        return None
+
+
+PID_REUSE_MARGIN_NS = 3_600_000_000_000
+"""A process with the marker's id that started this much later than the marker was written can't have written it.
+
+An hour, not a second: both are wall-clock times, and a clock set back between the owner's start and its write must
+never make a live owner look like a stranger."""
+
+
 @dataclass(frozen=True, slots=True)
 class Evidence:
     """What the current host says about a marker's owner."""
@@ -184,9 +202,23 @@ class Evidence:
     current_boot: str | None
     boot_started_ns: int | None
     exists: Callable[[int], bool] = process_exists
+    started_ns: Callable[[int], int | None] = lambda pid: process_started_ns(pid)  # noqa: PLW0108 - read at call time
+    """When a process that has the recorded id started: a later start than the marker proves the id was reused."""
     lifecycle_held_at_ns: int | None = None
     """Set only by a caller that holds the lifecycle lock: the wall clock then, in nanoseconds. No live mutation scope
     exists while it is held, so an older marker of a still-running owner is one its scope left behind."""
+
+
+def _process_gone(owner: MutationOwner, marker: RecoveryFile, evidence: Evidence) -> str | None:
+    """Why the recorded process in this boot is not the owner any more: it exited, or its id now names a later one."""
+    if owner.pid == os.getpid():
+        return None
+    if not evidence.exists(owner.pid):
+        return "owner-exited"
+    started = evidence.started_ns(owner.pid)
+    if started is not None and started - marker.modified_ns >= PID_REUSE_MARGIN_NS:
+        return "owner-pid-reused"
+    return None
 
 
 def owner_ended(owner: MutationOwner, marker: RecoveryFile, evidence: Evidence) -> str | None:
@@ -204,8 +236,9 @@ def owner_ended(owner: MutationOwner, marker: RecoveryFile, evidence: Evidence) 
         return "previous-boot"
     if earlier is not False:
         return None
-    if owner.pid != os.getpid() and not evidence.exists(owner.pid):
-        return "owner-exited"
+    gone = _process_gone(owner, marker, evidence)
+    if gone is not None:
+        return gone
     held_at = evidence.lifecycle_held_at_ns
     if held_at is not None and held_at - marker.modified_ns >= _SCOPE_RELEASED_AFTER_NS:
         return "scope-released"
