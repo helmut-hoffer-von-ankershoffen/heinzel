@@ -5,7 +5,7 @@ Concrete dependencies live here; public policy callbacks are supplied by the fac
 
 import sys
 from collections.abc import Awaitable, Callable
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
 from fastapi import FastAPI, Request, Response
@@ -31,6 +31,17 @@ else:
 
     # The facade is already initializing; retain its live bindings without importing it back.
     web = sys.modules[__package__]
+
+
+VIEW_MEDIA = {
+    ".js": "text/javascript",
+    ".css": "text/css",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+}
+"""The types a view's files are sent as; any other file is `application/octet-stream`."""
 
 
 def lifecycle(
@@ -207,13 +218,8 @@ def add_views(app: FastAPI, kernel: HeadKernel) -> None:
             asset = legacy_asset
         if content is None:
             return Response(status_code=404, headers={"Cache-Control": "no-store"})
-        media = (
-            "text/javascript"
-            if asset.endswith(".js")
-            else "text/css"
-            if asset.endswith(".css")
-            else "application/octet-stream"
-        )
+        # Sent with `nosniff`, a file is only ever what its type says. No SVG: it can run script.
+        media = VIEW_MEDIA.get(PurePosixPath(asset).suffix.lower(), "application/octet-stream")
         return Response(content, media_type=media, headers={"Cache-Control": web.IMMUTABLE_PRIVATE})
 
 
