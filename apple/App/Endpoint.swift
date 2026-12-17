@@ -6,6 +6,25 @@ import CFNetwork
 import UIKit
 #endif
 
+/// The release version this app shows and reports. Apple's CFBundleShortVersionString takes only X.Y.Z, so a release
+/// candidate X.Y.ZrcN is archived as X.Y.Z with a higher build number and carries its full version in the Info.plist key
+/// `HeinzelReleaseVersion` (`HEINZEL_RELEASE_VERSION` at archive time). Without it (a local build): the marketing version.
+enum ReleaseVersion {
+    static let key = "HeinzelReleaseVersion"
+
+    static func shown(release: String?, marketing: String?) -> String? {
+        // Unset ("" or the unexpanded "$(...)"), malformed, or of another X.Y.Z: the marketing version.
+        guard let release, release.wholeMatch(of: /[0-9]+\.[0-9]+\.[0-9]+(rc[1-9][0-9]*)?/) != nil else { return marketing }
+        guard let marketing else { return release }
+        return release == marketing || release.hasPrefix(marketing + "rc") ? release : marketing
+    }
+
+    static func of(_ bundle: Bundle) -> String? {
+        shown(release: bundle.object(forInfoDictionaryKey: key) as? String,
+              marketing: bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
+    }
+}
+
 enum ClientIdentity {
     private final class Backend: @unchecked Sendable {
         private let lock = NSLock()
@@ -41,7 +60,7 @@ enum ClientIdentity {
 
     /// This app's header for its workspace requests, on every platform: one place, shared by all request paths.
     @MainActor static func current() -> String {
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        let version = ReleaseVersion.of(.main)
         #if os(macOS)
         return header(appVersion: version, backendVersion: backendVersion, machine: ProcessInfo.processInfo.hostName)
         #elseif canImport(UIKit)

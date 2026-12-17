@@ -21,7 +21,7 @@ private let heinzelTagline = """
 
 private var heinzelAppVersion: String {
     let bundle = Bundle.main
-    let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Unknown"
+    let version = ReleaseVersion.of(bundle) ?? "Unknown"  // a release candidate shows X.Y.ZrcN, not TestFlight's X.Y.Z
     let build = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown"
     return "Heinzel app \(version) · Build \(build)"
 }
@@ -29,7 +29,7 @@ private var heinzelAppVersion: String {
 private var heinzelAppBuild: AppBuildObservation.Build? {
     let bundle = Bundle.main
     return AppBuildObservation.Build(
-        version: bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+        version: ReleaseVersion.of(bundle),
         number: bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
         revision: bundle.object(forInfoDictionaryKey: "HeinzelSourceRevision") as? String
     )
