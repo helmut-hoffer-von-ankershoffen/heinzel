@@ -255,6 +255,11 @@ archives the release tag with `MARKETING_VERSION` set to the version in `pyproje
 App Store Connect holds for the app. Because `ExportOptions-testflight.plist` sets
 `manageAppVersionAndBuildNumber` to false, the uploaded build keeps the numbers of the verified archive.
 
+A release candidate X.Y.ZrcN goes to the internal TestFlight group only, as marketing version X.Y.Z (Apple takes
+three integers only) with the next build number; the later final X.Y.Z gets a higher build of the same marketing
+version. `HEINZEL_RELEASE_VERSION` carries the full version into the iOS Info.plist key `HeinzelReleaseVersion`, so
+the app shows and reports `X.Y.ZrcN` (About and the client header); a local build without it shows the marketing version.
+
 To build by hand, build the signed iOS archive with the intended build number and set
 `HEINZEL_SOURCE_REVISION` to the full source commit. The app and widget extension
 must both contain those exact values. Use an App Store export options plist
