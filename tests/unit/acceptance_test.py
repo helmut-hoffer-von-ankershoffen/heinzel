@@ -2040,6 +2040,131 @@ def test_the_users_update_moves_the_fixture_pin_to_the_bound_release(example, er
 
 
 @pytest.mark.parametrize(
+    ("example", "error"),
+    [
+        ({}, None),
+        ({"status": "upgraded", "after": "0.5.3"}, r"moved heinzel-example 0\.5\.2 -> 0\.5\.3, expected it kept"),
+        ({"pinned": None}, "dropped the user plugin's pin"),
+        ({"disabled": True}, "failed or disabled heinzel-example"),
+        ({"reason": "Not updated"}, "failed or disabled heinzel-example"),
+    ],
+)
+def test_a_candidate_update_with_source_keeps_the_fixture_pin(example, error):
+    """A release-candidate run updates with `--source WHEEL`, which moves no pin (0.9.99rc1 tail, case 6)."""
+    case = SimpleNamespace(plugins_expected={"heinzel-clock": {"enabled": True, "version": "0.9.13"}})
+    before = {"heinzel-example": {"version": "0.5.2"}, "heinzel-clock": {"version": "0.9.13"}}
+    kept = {"status": "unchanged", "after": "0.5.2", "pinned": "0.5.2", "checked": False, **example}
+    args = (case, _pin_move_result(**kept), before, "0.5.2")
+    if error:
+        with pytest.raises(harness.StepFailed, match=error):
+            harness.verify_user_plugin_pin_kept(*args)
+    else:
+        harness.verify_user_plugin_pin_kept(*args)
+        assert case.plugins_expected["heinzel-example"] == {"enabled": True, "version": "0.5.2"}
+
+
+def _update_case(tmp_path, mode, run_steps):
+    """A case_update case whose `step` runs only the named steps and records every name."""
+    names = []
+
+    def step(name, action):
+        names.append(name)
+        if name in run_steps:
+            return action()
+        return (
+            {"version": "0.5.3", "wheel": str(tmp_path / "example.whl")} if name.startswith("bind the current") else {}
+        )
+
+    (tmp_path / "data_dir").mkdir(exist_ok=True)
+    (tmp_path / "data_dir/standard-app.json").write_text(json.dumps({"core_version": "0.9.66"}))
+    case = SimpleNamespace(
+        ctx={
+            "from_app": {"version": "0.9.66", "profile": {"artifacts": []}, "accepted": {}, "url": "public"},
+            "update_target": {"mode": mode, "version": "0.9.99rc1", "wheel": tmp_path / "w.whl"},
+        },
+        env={},
+        notes={"config_before": {}},
+        root=tmp_path,
+        prefix=tmp_path,
+        plugins_expected={"heinzel-clock": {"enabled": True, "version": "0.9.13"}},
+        provide_uv=lambda: None,
+        step=step,
+    )
+    return case, names
+
+
+@pytest.mark.parametrize("mode", ["candidate", "published"])
+def test_the_update_step_checks_the_pin_contract_of_its_mode(monkeypatch, tmp_path, mode):
+    """The `--source` candidate update keeps the pin and its first plain update moves it; the published one moves it."""
+    called = []
+    plain = "the candidate's first plain update moves the user plugin's pin"
+    case, names = _update_case(tmp_path, mode, {"the update the user runs", plain})
+    monkeypatch.setattr(harness, "app_cycle", lambda *args: None)
+    monkeypatch.setattr(harness, "wait_for_release_lookup", lambda *args: None)
+    monkeypatch.setattr(harness, "plugin_map", lambda *args: {})
+    monkeypatch.setattr(harness, "run_update", lambda *args, **kwargs: {"before": "0.9.66", "after": "0.9.99rc1"})
+    monkeypatch.setattr(harness, "verify_user_plugin_pin_kept", lambda *args: called.append("kept"))
+    monkeypatch.setattr(harness, "verify_user_plugin_pin_move", lambda *args: called.append("moved"))
+    monkeypatch.setattr(harness, "candidate_plain_update", lambda *args: called.append("plain moved"))
+    harness.case_update(case)
+    assert called == (["kept", "plain moved"] if mode == "candidate" else ["moved"])
+    quota = "anonymous GitHub quota for the candidate CLI's release lookup"
+    assert (plain in names, quota in names) == ((True, True) if mode == "candidate" else (False, False))
+    if mode == "candidate":
+        assert names.index("the update the user runs") + 1 == names.index(quota) == names.index(plain) - 1
+
+
+@pytest.mark.parametrize("mode", ["candidate", "published"])
+def test_after_the_update_every_mode_compares_the_user_plugin_wheel(monkeypatch, tmp_path, mode):
+    """Both paths reach the bound example release before `after()`; it compares its wheel and frees PyPI's versions."""
+    compared = []
+    case, _names = _update_case(
+        tmp_path, mode, {"installed Core bytes, interpreter, configuration and inventory after the update"}
+    )
+    monkeypatch.setattr(harness, "app_cycle", lambda *args: None)
+    monkeypatch.setattr(harness, "wait_for_release_lookup", lambda *args: None)
+    monkeypatch.setattr(harness, "verify_files", lambda *args, **kwargs: {"wheel_files_identical": {}})
+    monkeypatch.setattr(harness, "file_sha256", lambda *args: "0" * 64)
+    monkeypatch.setattr(harness, "verify_update_interpreter", lambda *args, **kwargs: "python")
+    monkeypatch.setattr(harness, "snapshot_files", lambda *args: {})
+    monkeypatch.setattr(harness, "verify_state", lambda *args: {})
+    monkeypatch.setattr(harness, "plugin_map", lambda *args: {})
+    monkeypatch.setattr(harness, "site_packages", lambda prefix: prefix)
+    monkeypatch.setattr(harness, "compare_wheel", lambda *args: compared.append(args[2:4]) or 6)
+    harness.case_update(case)
+    assert compared == [("heinzel-example", "0.5.3")]
+    assert case.plugins_expected["heinzel-clock"]["version"] is None
+
+
+@pytest.mark.parametrize(
+    ("result", "error"),
+    [
+        ({"updated": True, "before": "0.9.99rc1", "after": "0.9.99rc1"}, None),
+        ({"updated": False, "before": "0.9.99rc1", "after": "0.9.99rc1"}, "reported updated=False"),
+        ({"updated": True, "before": "0.9.99rc1", "after": "0.9.98"}, r"moved Core 0\.9\.99rc1 -> 0\.9\.98"),
+    ],
+)
+def test_the_candidates_plain_update_keeps_core_and_moves_the_pin(monkeypatch, result, error):
+    moved = []
+
+    def run(args, label, timeout):
+        assert args == ["private/hz", "system", "update", "--json"]
+        return 0, json.dumps({**result, "plugins": []}), ""
+
+    case = SimpleNamespace(bin=Path("private"), run=run)
+    monkeypatch.setattr(harness, "plugin_map", lambda *args: {"heinzel-example": {"version": "0.5.2"}})
+    monkeypatch.setattr(harness, "verify_user_plugin_pin_move", lambda *args: moved.append(args[3:]))
+    target = {"version": "0.9.99rc1"}
+    if error:
+        with pytest.raises(harness.StepFailed, match=error):
+            harness.candidate_plain_update(case, target, {"version": "0.5.4"}, "0.5.2")
+        assert moved == []
+    else:
+        harness.candidate_plain_update(case, target, {"version": "0.5.4"}, "0.5.2")
+        assert moved == [("0.5.2", {"version": "0.5.4"})]
+
+
+@pytest.mark.parametrize(
     ("before", "latest", "error"),
     [
         ({"heinzel-example": {"version": "0.5.3"}, "heinzel-clock": {}}, "0.5.3", "was not at 0.5.2 before"),
