@@ -106,7 +106,8 @@ Constraints per workflow:
   first-attempt green main tip, candidate CI (full, at most 3 attempts), merge as the owner (secret `RELEASE_TOKEN`) only
   if main has not moved since the candidate base, tag and Publish, PyPI, compose, the sharded `acceptance.yml` on both
   OSes (`workflow_call`), the `acceptance.json` marker, then Latest. Publish creates a Core release with `--latest=false`; nothing is Latest
-  before its marker. Dispatch again to resume; a rerun of failed jobs never counts as acceptance. Auto-cut and resume
+  before its marker. Dispatch again to resume; a rerun of failed jobs never counts as acceptance. A rejected marker is
+  superseded only by a newer run's accepted verdict on the same wheel; the rejection stays as `acceptance-run-RUN.json`. Auto-cut and resume
   on a schedule only while `vars.AUTO_CUT` is `true`. A PR touching the chain runs it as a dry run. A dispatch with
   `dry_run`, `version` and `cut_sha` replans that cut from the given main commit and prints the plan, the gate and the
   candidate verdict of the version's release PR, pushing, merging and publishing nothing. With `probe` (from main

@@ -29,6 +29,10 @@ Order and rules (they are the rules the local driver kept):
   Each receipt is the reduction of the sharded acceptance (acceptance.yml, every shard of its OS, same attempt).
 - dry run: plan (optionally pinned to a given cut SHA on main) and the candidate verdict of that version's release
   PR, read-only: nothing is pushed, merged or published (`plan --dry-run`, `candidate --dry-run`).
+- supersede: a rejected marker is replaced only by a fresh first-attempt accepted verdict of a newer tail run on
+  the same published wheel (a harness bug fixed since). The rejected bytes are first kept as
+  `acceptance-run-RUN.json`, and the new marker lists every kept verdict under `supersedes`: history is appended,
+  never rewritten. Other bytes, a not-accepted verdict, or a newer final Latest keep the rejection.
 - newest-accepted: the newest release whose authenticated marker accepts it, skipping absorbed or pending ones; the
   dry run's tail checks run against it (`newest-accepted`, then `verdict --dry-run`).
 - probe (dry run with probe, from main only): the owner's token on a throwaway branch and draft PR, removed again.
@@ -60,6 +64,8 @@ REPOSITORY = "helmut-hoffer-von-ankershoffen/heinzel"
 PLUGINS = "helmut-hoffer-von-ankershoffen/heinzel-plugins"
 CI = "ci.yml"
 MARKER = "acceptance.json"
+HISTORY = re.compile(r"acceptance-run-([1-9][0-9]*)\.json")
+"""A superseded rejected marker, kept byte for byte beside the current one (`acceptance-run-RUN.json`)."""
 FREEZE_CHECK = "Release freeze"
 ACCEPTED = ("ACCEPTED", "ACCEPTED_EXCEPT_UNPROVABLE")
 RC_ACCEPTED = ("CANDIDATE_ACCEPTED", "CANDIDATE_ACCEPTED_EXCEPT_UNPROVABLE")
@@ -2093,11 +2099,11 @@ def marker(version: str, run_id: str, good: bool, snap: dict[str, str]) -> dict[
     }
 
 
-def resume_marker(read: Callable[[str], Any], version: str, snap: dict[str, str]) -> int:
-    """Authenticate an accepted marker and return its originating tail run.
+def existing_marker(read: Callable[[str], Any], version: str) -> tuple[dict[str, Any], bytes, str]:
+    """The release's current marker: its parsed data, exact bytes and provider digest.
 
     Raises:
-        ChainError: The marker, its originating run, or its byte binding is not trustworthy.
+        ChainError: It has no unique provider digest, differs from it, or is unreadable.
     """
     release = release_of(read, version)
     digest = asset_digest(release, MARKER) if release else None
@@ -2113,20 +2119,29 @@ def resume_marker(read: Callable[[str], Any], version: str, snap: dict[str, str]
     except (ValueError, UnicodeDecodeError) as exc:
         msg = "the existing acceptance marker is unreadable"
         raise ChainError(msg) from exc
-    if (
-        not isinstance(existing, dict)
-        or existing.get("accepted") is not True
-        or any(
-            existing.get(key) != value
-            for key, value in {
-                "schema": 1,
-                "project": "heinzel",
-                "version": version,
-                "accepted": True,
-                "wheel_sha256": snap["wheel_sha256"],
-                "profile_sha256": snap["profile_sha256"],
-            }.items()
-        )
+    if not isinstance(existing, dict):
+        msg = "the existing acceptance marker is unreadable"
+        raise ChainError(msg)
+    return existing, data, digest
+
+
+def resume_marker(read: Callable[[str], Any], version: str, snap: dict[str, str]) -> int:
+    """Authenticate an accepted marker and return its originating tail run.
+
+    Raises:
+        ChainError: The marker, its originating run, or its byte binding is not trustworthy.
+    """
+    existing, _, _ = existing_marker(read, version)
+    if existing.get("accepted") is not True or any(
+        existing.get(key) != value
+        for key, value in {
+            "schema": 1,
+            "project": "heinzel",
+            "version": version,
+            "accepted": True,
+            "wheel_sha256": snap["wheel_sha256"],
+            "profile_sha256": snap["profile_sha256"],
+        }.items()
     ):
         msg = "the existing acceptance marker is rejected or contradicts the snapshot"
         raise ChainError(msg)
@@ -2140,21 +2155,94 @@ def resume_marker(read: Callable[[str], Any], version: str, snap: dict[str, str]
     return run_id
 
 
+def history_of(release: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """The superseded verdicts kept on the release, oldest run first, each bound to its provider digest.
+
+    Raises:
+        ChainError: A kept verdict has no unique provider digest.
+    """
+    found = []
+    for name in sorted({a.get("name") for a in (release or {}).get("assets", []) if isinstance(a.get("name"), str)}):
+        if not (match := HISTORY.fullmatch(name)):
+            continue
+        digest = asset_digest(release or {}, name)
+        if not digest:
+            msg = f"the kept acceptance history {name} has no unique provider digest"
+            raise ChainError(msg)
+        found.append({"acceptance_run": int(match[1]), "asset": name, "sha256": digest})
+    return sorted(found, key=lambda entry: entry["acceptance_run"])
+
+
+def upload(version: str, name: str, raw: bytes, *, clobber: bool = False) -> None:
+    """Upload one release asset under `name` (replacing only when `clobber`)."""
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / name
+        path.write_bytes(raw)
+        replace = ["--clobber"] if clobber else []
+        run(["gh", "release", "upload", f"v{version}", str(path), "-R", REPOSITORY, *replace])
+
+
 def publish_marker(read: Callable[[str], Any], version: str, data: dict[str, Any]) -> None:
-    """Upload the marker once; a release that has one is terminal.
+    """Upload the marker once; a release that has one is terminal. Kept superseded verdicts are listed in it.
 
     Raises:
         ChainError: It has one already, or the upload is not visible.
     """
-    if has_marker(release_of(read, version)):
+    release = release_of(read, version)
+    if has_marker(release):
         msg = f"v{version} has an acceptance marker already; it is terminal"
         raise ChainError(msg)
-    with tempfile.TemporaryDirectory() as folder:
-        path = Path(folder) / MARKER
-        path.write_text(json.dumps(data) + "\n")
-        run(["gh", "release", "upload", f"v{version}", str(path), "-R", REPOSITORY])
+    if history := history_of(release):
+        data = {**data, "supersedes": history}
+    upload(version, MARKER, (json.dumps(data) + "\n").encode())
     if not has_marker(release_of(read, version)):
         msg = f"the acceptance marker on v{version} is not visible"
+        raise ChainError(msg)
+
+
+def supersede_marker(read: Callable[[str], Any], version: str, data: dict[str, Any], snap: dict[str, str]) -> None:
+    """Replace a rejected marker with a fresh accepted one on the same wheel, keeping the rejected one byte for byte.
+
+    The caller has rechecked the published bytes against `snap` and judged this run's first-attempt receipts
+    accepted. The old marker is kept as `acceptance-run-RUN.json` before the new one replaces it, so a stop between
+    the two leaves the history and no marker, and the next dispatch writes the marker with that history.
+
+    Raises:
+        ChainError: The old marker is not a rejection of this exact wheel by an older run, its kept copy differs,
+            a newer final is Latest, or GitHub does not show the result.
+    """
+    old, raw, digest = existing_marker(read, version)
+    run_id = old.get("acceptance_run")
+    if any(old.get(key) != value for key, value in {"schema": 1, "project": "heinzel", "version": version}.items()):
+        msg = "the existing acceptance marker names another release or schema"
+        raise ChainError(msg)
+    if old.get("accepted") is not False:
+        msg = "the existing acceptance marker is not a rejection"
+        raise ChainError(msg)
+    if old.get("wheel_sha256") != snap["wheel_sha256"]:
+        msg = "the existing rejection judged another wheel; it stays"
+        raise ChainError(msg)
+    if type(run_id) is not int or run_id < 1 or run_id >= int(data["acceptance_run"]):
+        msg = f"the rejecting run {run_id} is not older than run {data['acceptance_run']}; it stays"
+        raise ChainError(msg)
+    if not is_rc(version) and vkey(latest_final_version(read)) > vkey(version):
+        msg = f"a newer final is Latest; the rejected v{version} stays rejected"
+        raise ChainError(msg)
+    name = f"acceptance-run-{run_id}.json"
+    kept = {entry["asset"]: entry["sha256"] for entry in history_of(release_of(read, version))}
+    if name in kept and kept[name] != digest:
+        msg = f"the kept acceptance history {name} differs from the rejected marker"
+        raise ChainError(msg)
+    if name not in kept:
+        upload(version, name, raw)
+    history = history_of(release_of(read, version))
+    if {entry["asset"]: entry["sha256"] for entry in history}.get(name) != digest:
+        msg = f"the kept acceptance history {name} is not visible with the rejected marker's digest"
+        raise ChainError(msg)
+    new = (json.dumps({**data, "supersedes": history}) + "\n").encode()
+    upload(version, MARKER, new, clobber=True)
+    if asset_digest(release_of(read, version) or {}, MARKER) != hashlib.sha256(new).hexdigest():
+        msg = f"the superseding acceptance marker on v{version} is not visible"
         raise ChainError(msg)
 
 
@@ -2570,6 +2658,11 @@ def cmd_verdict(args: argparse.Namespace) -> int:
         if not good:
             msg = "fresh acceptance rejected; an existing marker cannot authorize Latest"
             raise ChainError(msg)
+        if existing_marker(get, args.version)[0].get("accepted") is False:
+            supersede_marker(get, args.version, marker(args.version, args.run_id, good, snap), snap)
+            say(f"ok   acceptance marker on v{args.version}: accepted, superseding the kept rejection")
+            latest_unless_rc(args.version, snap)
+            return 0
         resume_marker(get, args.version, snap)
         say(f"ok   authenticated accepted marker on v{args.version}")
         latest_unless_rc(args.version, snap)

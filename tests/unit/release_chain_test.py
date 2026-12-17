@@ -1244,6 +1244,7 @@ def test_retry_rechecks_acceptance_before_resuming_latest(tmp_path, monkeypatch,
     monkeypatch.setattr(chain, "older_open", lambda *_: None)
     monkeypatch.setattr(chain, "release_of", lambda *_: release("0.9.54"))
     monkeypatch.setattr(chain, "resume_marker", lambda *_: effects.append("authenticated"))
+    monkeypatch.setattr(chain, "existing_marker", lambda *_: ({"accepted": True}, b"", ""))
     monkeypatch.setattr(chain, "promote", lambda *_: effects.append("latest"))
     args = SimpleNamespace(
         receipts=tmp_path,
@@ -2140,6 +2141,7 @@ def test_the_rc_verdict_writes_its_marker_and_never_touches_latest(tmp_path, mon
     monkeypatch.setattr(chain, "latest_stays_final", lambda *_: effects.append("latest final"))
     monkeypatch.setattr(chain, "release_of", lambda *_: release(RC, marker=resume, prerelease=True))
     monkeypatch.setattr(chain, "resume_marker", lambda *_: effects.append("authenticated"))
+    monkeypatch.setattr(chain, "existing_marker", lambda *_: ({"accepted": True}, b"", ""))
     monkeypatch.setattr(chain, "publish_marker", lambda _r, _v, data: effects.append(("marker", data["accepted"])))
     monkeypatch.setattr(chain, "run", lambda *_a, **_kw: pytest.fail("an rc verdict must never run gh release edit"))
     monkeypatch.setattr(chain, "promote", lambda *_a, **_kw: pytest.fail("an rc verdict must never promote"))
@@ -2308,3 +2310,140 @@ def test_the_tail_hands_the_dispatched_compose_run_to_the_snapshot():
     snap = publish[publish.index("id: snapshot") :]
     assert "COMPOSE_RUN: ${{ steps.compose.outputs.run }}" in snap
     assert '--compose-run "$COMPOSE_RUN"' in snap
+
+
+class Assets:
+    """One release on GitHub: its assets by name, with provider digests, and the bytes behind each download URL."""
+
+    def __init__(self, version, *, old=None, prerelease=True, latest="v0.9.54"):
+        self.version, self.latest, self.calls = version, latest, []
+        self.rel = release(version, marker=False, prerelease=prerelease)
+        self.bytes = {}
+        if old is not None:
+            self.put(chain.MARKER, json.dumps(old).encode())
+
+    def put(self, name, raw):
+        self.rel["assets"] = [a for a in self.rel["assets"] if a["name"] != name]
+        self.rel["assets"].append({"name": name, "digest": "sha256:" + hashlib.sha256(raw).hexdigest()})
+        self.bytes[name] = raw
+
+    def read(self, path, repo=chain.REPOSITORY):
+        if path == f"releases/tags/v{self.version}":
+            return self.rel
+        if path == "releases/latest":
+            return {"tag_name": self.latest if repo == chain.REPOSITORY else "app-v0.9.54"}
+        return None
+
+    def run(self, argv, **_):
+        self.calls.append(argv)
+        assert argv[:4] == ["gh", "release", "upload", f"v{self.version}"], argv
+        path = Path(argv[4])
+        if any(a["name"] == path.name for a in self.rel["assets"]):
+            assert path.name == chain.MARKER, "a kept verdict is never replaced"
+            assert "--clobber" in argv, "an asset is never replaced silently"
+        self.put(path.name, path.read_bytes())
+        return ""
+
+    def fetch(self, url):
+        return self.bytes[url.rsplit("/", 1)[1]]
+
+
+def rejected(version, run_id=4, wheel=WHEEL):
+    snap = {"version": version, "wheel_sha256": wheel, "profile_sha256": "9" * 64}
+    return chain.marker(version, str(run_id), good=False, snap=snap)
+
+
+def superseding(tmp_path, monkeypatch, gh, *, accepted=True, run_id="5"):
+    version = gh.version
+    for os_name, artifact in chain.RECEIPTS.items():
+        (tmp_path / artifact).mkdir(parents=True, exist_ok=True)
+        data = rc_receipt(os_name, version=version) if chain.is_rc(version) else receipt(os_name)
+        data["ci"]["run_id"] = run_id
+        if not accepted:
+            data["verdict"] = "CANDIDATE_REJECTED" if chain.is_rc(version) else "REJECTED"
+        (tmp_path / artifact / "result.json").write_text(json.dumps(data))
+    monkeypatch.setattr(chain, "snapshot", lambda *_: {**SNAP, "version": version})
+    monkeypatch.setattr(chain, "older_open", lambda *_: None)
+    monkeypatch.setattr(chain, "get", gh.read)
+    monkeypatch.setattr(chain, "run", gh.run)
+    monkeypatch.setattr(chain, "fetch", gh.fetch)
+    return SimpleNamespace(
+        receipts=tmp_path,
+        dry_run=False,
+        run_id=run_id,
+        attempt="1",
+        version=version,
+        wheel_sha256=WHEEL,
+        profile_sha256=PROFILE,
+    )
+
+
+def test_an_accepted_verdict_on_the_same_bytes_supersedes_a_rejected_marker_and_keeps_it(tmp_path, monkeypatch):
+    old = rejected(RC)
+    gh = Assets(RC, old=old)
+    old_raw = gh.bytes[chain.MARKER]
+    args = superseding(tmp_path, monkeypatch, gh)
+    assert chain.cmd_verdict(args) == 0
+    kept = "acceptance-run-4.json"
+    assert gh.bytes[kept] == old_raw, "the rejected verdict is kept byte for byte"
+    assert [Path(c[4]).name for c in gh.calls] == [kept, chain.MARKER], "history first, then the new marker"
+    new = json.loads(gh.bytes[chain.MARKER])
+    assert (new["accepted"], new["acceptance_run"], new["wheel_sha256"]) == (True, 5, WHEEL)
+    assert new["supersedes"] == [{"acceptance_run": 4, "asset": kept, "sha256": hashlib.sha256(old_raw).hexdigest()}]
+    assert chain.marker_of(gh.rel)["accepted"] is True, "the updater and newest-accepted read the new marker"
+
+
+def test_a_second_supersede_appends_to_the_history(tmp_path, monkeypatch):
+    gh = Assets(RC, old=rejected(RC, run_id=4))
+    first = gh.bytes[chain.MARKER]
+    gh.put("acceptance-run-3.json", json.dumps(rejected(RC, run_id=3)).encode())
+    args = superseding(tmp_path, monkeypatch, gh, run_id="6")
+    assert chain.cmd_verdict(args) == 0
+    new = json.loads(gh.bytes[chain.MARKER])
+    assert [h["acceptance_run"] for h in new["supersedes"]] == [3, 4]
+    assert gh.bytes["acceptance-run-4.json"] == first
+
+
+def test_a_marker_lost_between_history_and_upload_is_rewritten_with_its_history(tmp_path, monkeypatch):
+    gh = Assets(RC)
+    gh.put("acceptance-run-4.json", json.dumps(rejected(RC)).encode())
+    args = superseding(tmp_path, monkeypatch, gh)
+    assert chain.cmd_verdict(args) == 0
+    new = json.loads(gh.bytes[chain.MARKER])
+    assert new["accepted"] is True
+    assert [h["acceptance_run"] for h in new["supersedes"]] == [4]
+
+
+@pytest.mark.parametrize(
+    ("change", "refusal"),
+    [
+        ("not accepted", "fresh acceptance rejected"),
+        ("other wheel", "another wheel"),
+        ("older run", "not older"),
+        ("same run", "not older"),
+        ("forged history", "history"),
+        ("digest", "differs from its provider digest"),
+    ],
+)
+def test_a_rejected_marker_still_blocks_other_bytes_or_no_fresh_acceptance(tmp_path, monkeypatch, change, refusal):
+    run_id = {"older run": 7, "same run": 5}.get(change, 4)
+    old = rejected(RC, run_id=run_id, wheel="0" * 64 if change == "other wheel" else WHEEL)
+    gh = Assets(RC, old=old)
+    if change == "forged history":
+        gh.put(f"acceptance-run-{old['acceptance_run']}.json", b"{}")
+    if change == "digest":
+        gh.bytes[chain.MARKER] = b"{}"
+    before = json.loads(json.dumps(gh.rel))
+    args = superseding(tmp_path, monkeypatch, gh, accepted=change != "not accepted")
+    with pytest.raises(chain.ChainError, match=refusal):
+        chain.cmd_verdict(args)
+    assert gh.calls == [], "nothing is written"
+    assert gh.rel == before
+
+
+def test_a_rejected_final_behind_a_newer_latest_stays_rejected(tmp_path, monkeypatch):
+    gh = Assets("0.9.54", old=rejected("0.9.54"), prerelease=False, latest="v0.9.55")
+    args = superseding(tmp_path, monkeypatch, gh)
+    with pytest.raises(chain.ChainError, match="newer"):
+        chain.cmd_verdict(args)
+    assert gh.calls == []
