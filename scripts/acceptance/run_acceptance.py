@@ -1949,6 +1949,17 @@ def case_update(case):
         return _summarize(result)
 
     case.step("the update the user runs", update)
+    if target["mode"] == "candidate":
+        # `--source` installs exactly what it names and moves no pin. The candidate's own first plain update then
+        # does what a final's single update does (plugins to PyPI, the pin moved), so every later step is the same.
+        case.step(
+            "anonymous GitHub quota for the candidate CLI's release lookup",
+            lambda: wait_for_release_lookup(case, target["version"]),
+        )
+        case.step(
+            "the candidate's first plain update moves the user plugin's pin",
+            lambda: candidate_plain_update(case, target, plugin_target, UPDATE_FIXTURE_PLUGIN.split("==")[1]),
+        )
 
     def after():
         case.expect_version, case.core_wheel_override = target["version"], target["wheel"]
@@ -1963,15 +1974,11 @@ def case_update(case):
         evidence["receipt_matches_installed_core"] = receipt["core_version"] == target["version"]
         evidence["interpreter"] = verify_update_interpreter(case, supported="3.15")
         check(snapshot_files(case.root / "config_home") == case.notes["config_before"], "Configuration changed")
-        if target["mode"] == "published":
-            for name, entry in case.plugins_expected.items():
-                if name != EXAMPLE_PLUGIN:
-                    entry["version"] = None  # PyPI may be ahead of the app profile; versions are recorded, not compared
+        for name, entry in case.plugins_expected.items():
+            if name != EXAMPLE_PLUGIN:
+                entry["version"] = None  # PyPI may be ahead of the app profile; versions are recorded, not compared
         evidence.update(verify_state(case, "after"))
         evidence["plugin_versions_after"] = {p: v["version"] for p, v in plugin_map(case, "versions-after").items()}
-        if target["mode"] == "candidate":
-            # `--source` kept the pin; the reconciliation below moves it and compares the bound wheel's files.
-            return evidence
         prefix = case.prefix.resolve(strict=True)
         evidence["user_plugin_runtime_files"] = compare_wheel(
             Path(plugin_target["wheel"]), site_packages(prefix), EXAMPLE_PLUGIN, plugin_target["version"], prefix
@@ -2056,6 +2063,30 @@ def verify_user_plugin_pin_kept(case, result, before, pinned):
     )
     check(row.get("pinned") is not None, "The --source update dropped the user plugin's pin")
     expect_plugins(case, **{EXAMPLE_PLUGIN: {"enabled": True, "version": pinned}})
+
+
+def candidate_plain_update(case, target, plugin_target, pinned):
+    """The candidate CLI's first `hz system update`: Core stays the candidate, the user plugin's pin moves.
+
+    Checked exactly as a final's single update (`verify_user_plugin_pin_move`, which also requires the fixture to be
+    older than the bound release); the default plugins may move to PyPI here, as they do in a final's update.
+    """
+    before = plugin_map(case, "plugins-before-candidate-plain-update")
+    _, out, _ = case.run(
+        [str(case.bin / "hz"), "system", "update", "--json"], "hz-system-update-candidate-plain", PHASE_DEADLINE * 2
+    )
+    result = json.loads(out)
+    check(
+        result["updated"] is True,
+        f"The candidate's plain update reported updated={result['updated']}: {result.get('message')}",
+    )
+    check(
+        result["before"] == result["after"] == target["version"],
+        f"The candidate's plain update moved Core {result['before']} -> {result['after']}, expected it to stay "
+        f"{target['version']} (newest release it found: {result.get('latest')}): {result.get('message')}",
+    )
+    verify_user_plugin_pin_move(case, result, before, pinned, plugin_target)
+    return _summarize(result)
 
 
 def historical_plugin_target(case):
