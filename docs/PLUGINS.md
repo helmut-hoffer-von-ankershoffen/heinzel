@@ -235,12 +235,18 @@ loads it first. Keep per-view state in the component, not at module level. The f
 (`/plugin-assets/<module>/<view>/<fingerprint>/<file>`) still answers for one release, so an open tab survives a Core
 update.
 
-The host serves a view's files at `/plugin-assets/...` without the session token, because a module script can't
-carry one; only the exact-origin guard stands in front. Put nothing private in a view bundle: a view gets its data
-from its source operation, behind the token. Each address names the bundle's fingerprint and is answered only while
-the file still has the digest it was fingerprinted with, so assets are sent `Cache-Control: private,
+The host serves a view's files at `/plugin-assets/...` without the session token, because a module script or an
+`<img>` can't carry one; only the exact-origin guard stands in front. Put nothing private in a view bundle: a view gets
+its data from its source operation, behind the token. Each address names the bundle's fingerprint and is answered only
+while the file still has the digest it was fingerprinted with, so assets are sent `Cache-Control: private,
 max-age=31536000, immutable`: the browser loads each once per installed version, and no shared cache in front may
 keep one. The fingerprint covers every file's name and digest.
+
+A view bundle holds at most 400 files and 24 MiB, each file at most 4 MiB. The host sends `.js` as JavaScript, `.css`
+as CSS, `.jpg`/`.jpeg`, `.png` and `.webp` as pictures, and everything else as `application/octet-stream`, always with
+`X-Content-Type-Options: nosniff`. SVG is not served as a picture, since it can carry script: draw icons with
+`plugin_icon`, which the host checks first. A refused bundle (over a limit, at most 400 folders too) is read again only
+after an entry of its top directory changes; a fix deeper down needs a change at the top or a restart.
 
 A view's JavaScript, CSS and its source's JSON answer go out gzipped above 1 KB when the browser asks for gzip.
 Each file of a view bundle also carries an ETag, and a request that names an unchanged one gets a 304 without a body.

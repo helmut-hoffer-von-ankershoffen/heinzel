@@ -621,7 +621,10 @@ def test_views_sharing_a_bundle_share_one_address_per_file(make_kernel, tmp_path
     assert client.get(other).status_code == 404  # the owner is still part of the address
     fingerprint = grid["bundle"].split("/")[-2]
     # The former per-view address still answers for one release; a wrong view name or fingerprint does not.
-    assert client.get(f"/plugin-assets/gallery/grid/{fingerprint}/index.js").status_code == 200
+    legacy = client.get(f"/plugin-assets/gallery/grid/{fingerprint}/index.js")
+    assert legacy.status_code == 200
+    assert legacy.headers["cache-control"] == "private, max-age=31536000, immutable"  # it names the fingerprint too
+    assert legacy.headers["content-type"].startswith("text/javascript")  # typed after the rebind
     assert client.get(f"/plugin-assets/gallery/nope/{fingerprint}/index.js").status_code == 404
     for refused in (
         grid["bundle"].replace(fingerprint, "0" * 64),
