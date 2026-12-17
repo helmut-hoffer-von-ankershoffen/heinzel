@@ -12,10 +12,10 @@ related: 0003, 0045, 0047, 0094, 0137, 0162
 
 ## Context and Problem Statement
 
-A plugin view sends what the person typed or chose to a declared action with `submit` (ADR 0056, amendment
-2026-11-07). Every such call opens the operation dialog, and that dialog prints the exact `hz` command with its JSON
+A plugin view sends what the person typed or chose to a declared action with `submit` (ADR 0056, its amendment
+on view forms). Every such call opens the operation dialog, and that dialog prints the exact `hz` command with its JSON
 argument. For a page where the person reviews items and presses Save, this is a second, technical question about a
-choice they have just made: the owner asked for saving approvals to be joyful, without a screen of JSON that is "in
+choice they made a moment ago: the owner asked for saving approvals to be joyful, without a screen of JSON that is "in
 the end submitted to some terminal". The question is when a write may run on the click itself, who decides that, and
 how the remaining confirmation reads.
 
