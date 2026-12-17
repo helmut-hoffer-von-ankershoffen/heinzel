@@ -1154,6 +1154,8 @@ describe("PluginsSection", () => {
     expect(within(preview).getByRole("button", { name: "Cancel" })).toHaveFocus();
     for (const line of [
       "Runs as code on this computer with your permissions.",
+      // Saving on click is said before installing; each such action still asks once first (ADR 0186).
+      "If it marks small changes you can undo as saving on click, each asks once first; its Settings turn that off.",
       "hz restarts and this page reloads itself.",
       "Your open work is preserved.",
     ]) {

@@ -986,7 +986,7 @@ def _install_release(  # noqa: PLR0913, PLR0917 - the transaction needs each of 
         or not executable.is_file()
         or not os.access(executable, os.X_OK)
     ):
-        msg = "Desktop installation requires a stable release and an absolute, executable hz path."
+        msg = "Desktop installation requires a published release and an absolute, executable hz path."
         raise DesktopInstallationError(msg, say.needs_stable_hz())
     if (
         existing

@@ -289,8 +289,8 @@ def test_verifier_requires_both_invocation_bindings(monkeypatch, tmp_path):
 
 
 @pytest.fixture
-def fictional_archive(monkeypatch):
-    version = "1.2.3"
+def fictional_archive(monkeypatch, request):
+    version = getattr(request, "param", "1.2.3")
     archive = f"heinzel-desktop-{version}-darwin-arm64.tar.gz"
     body = b"fictional archive bytes"
     core = json.dumps(
@@ -339,9 +339,12 @@ def fictional_archive(monkeypatch):
     return contents, assets, calls
 
 
+@pytest.mark.parametrize("fictional_archive", ["1.2.3", "1.2.4rc1"], indirect=True, ids=["final", "candidate"])
 def test_fetch_archive_verifies_before_and_after_archive_download(fictional_archive, tmp_path):
     contents, _, calls = fictional_archive
-    result = release.fetch_archive("1.2.3", tmp_path)
+    version = json.loads(contents[release.CORE_MANIFEST_NAME])["version"]
+    result = release.fetch_archive(version, tmp_path)
+    assert result.name == f"heinzel-desktop-{version}-darwin-arm64.tar.gz"
     assert result.read_bytes() == contents[result.name]
     assert calls == [
         ("download", release.MANIFEST_NAME),
@@ -387,7 +390,7 @@ def test_swift_fetch_selects_and_verifies_only_swift_assets(fictional_archive, m
 
 
 def test_fetch_archive_rejects_bad_version_and_missing_verifier(monkeypatch, tmp_path):
-    with pytest.raises(release.HeinzelError, match="published stable"):
+    with pytest.raises(release.HeinzelError, match="published Heinzel release"):
         release.fetch_archive("v1.2.3", tmp_path)
     monkeypatch.setattr(release.shutil, "which", lambda _: None)
     with pytest.raises(release.HeinzelError, match="Install GitHub CLI"):
@@ -411,3 +414,18 @@ def test_fetch_archive_rejects_mismatched_artifact(fictional_archive, monkeypatc
         release.fetch_archive("1.2.3", tmp_path)
     if failure != "identity-change":
         assert ("verify", name) not in calls
+
+
+@pytest.mark.parametrize(
+    "version", ["0.9.99rc0", "0.9.99RC1", "0.9.99rc01", "0.9.99rc", "0.9.99.dev1", "v0.9.99", "0.9"]
+)
+def test_desktop_release_versions_are_finals_and_candidates_only(version):
+    assert release.VERSION.fullmatch("0.9.99")
+    assert release.VERSION.fullmatch("0.9.99rc1")
+    assert not release.VERSION.fullmatch(version)
+
+
+def test_a_candidate_sorts_between_the_previous_final_and_its_own_final():
+    ordered = ["0.9.98", "0.9.99rc1", "0.9.99rc2", "0.9.99rc10", "0.9.99", "0.9.100rc1", "0.10.0"]
+    assert sorted(ordered, key=release.version_parts) == ordered
+    assert len({release.version_parts(version) for version in ordered}) == len(ordered)
