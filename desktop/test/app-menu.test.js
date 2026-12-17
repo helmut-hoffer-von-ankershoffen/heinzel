@@ -8,6 +8,10 @@ test("About link keys produce only the project page and canonical release tags",
   assert.equal(aboutLinkUrl("repository"), repository);
   assert.equal(aboutLinkUrl("release", "0.9.38"), `${repository}/releases/tag/v0.9.38`);
   assert.equal(aboutLinkUrl("release", "0.9.38-rc.1"), `${repository}/releases/tag/v0.9.38-rc.1`);
+  for (const [version, tag] of [["0.9.99rc1", "v0.9.99rc1"], ["1.0.0rc2", "v1.0.0rc2"], ["0.9.99", "v0.9.99"], ["0.9.99rc10", "v0.9.99rc10"]])
+    assert.equal(aboutLinkUrl("release", version), `${repository}/releases/tag/${tag}`);
+  for (const version of ["0.9.99rc", "0.9.99rc0", "0.9.99rc01", "0.9.99rc1/x", "0.9.99rcx"])
+    assert.equal(aboutLinkUrl("release", version), null);
   for (const version of [null, {}, "", "../issues", "0.9.38/path", "0.9.38?token=secret", "0.9.38#secret", "x".repeat(81)])
     assert.equal(aboutLinkUrl("release", version), null);
   assert.equal(aboutLinkUrl("https://example.com", "0.9.38"), null);
