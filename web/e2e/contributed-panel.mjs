@@ -1,6 +1,6 @@
 // A synthetic contribution exercises the host contract without any installed feature plugin.
 export async function contributePanel(page, { delay = 0 } = {}) {
-  const bundle = `/plugin-assets/specimen/inspector/${"a".repeat(64)}/index.js`;
+  const bundle = `/plugin-assets/specimen/${"a".repeat(64)}/index.js`;
   await page.route("**/api/system/ui/views**", (route) =>
     route.fulfill({
       json: [

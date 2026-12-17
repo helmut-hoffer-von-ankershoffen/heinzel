@@ -139,7 +139,7 @@ function entryWith(consent: "click" | "offer" | null, qualifies = true): ViewEnt
     abi: 1,
     section: null,
     route: null,
-    bundle: `/plugin-assets/example/desk/${consent ?? "none"}/index.js`,
+    bundle: `/plugin-assets/example/${consent ?? "none"}/index.js`,
     styles: [],
     actions: {
       save: {

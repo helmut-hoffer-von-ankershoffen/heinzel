@@ -32,7 +32,7 @@ try {
       releaseData = resolve;
     });
     let sheetRequests = 0;
-    await page.route("**/plugin-assets/fixture/view/digest/style.css", async (route) => {
+    await page.route("**/plugin-assets/fixture/digest/style.css", async (route) => {
       sheetRequests += 1;
       await sheetHeld;
       await route.fulfill({ contentType: "text/css", body: SHEET });
