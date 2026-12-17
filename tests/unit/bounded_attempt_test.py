@@ -7,6 +7,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -108,3 +109,67 @@ def test_usage_errors_exit_2_and_run_nothing(arguments):
     )
     assert result.returncode == 2
     assert "usage:" in result.stderr
+
+
+def test_a_member_in_a_session_of_its_own_is_stopped_too(tmp_path):
+    """sudo runs apt-get in a session of its own, out of the group's reach, and it kept the lock (bead 1ayfs)."""
+    pid_file = tmp_path / "own-session"
+    spawn = (
+        "import subprocess, sys; "
+        "p = subprocess.Popen(['sleep', '60'], start_new_session=True); "
+        f"open({str(pid_file)!r}, 'w').write(str(p.pid)); p.wait()"
+    )
+    assert bounded.run(1.0, (sys.executable, "-c", spawn), grace=scaled(10), lock_wait=scaled(10)) == bounded.TIMED_OUT
+    assert _gone(int(pid_file.read_text()))
+
+
+def test_the_tree_leaves_out_dpkg_and_its_children(tmp_path, monkeypatch):
+    """A dpkg that is configuring is never stopped, nor are its maintainer scripts."""
+    name = "hzdpkg" + secrets.token_hex(4)
+    sleeper = shutil.which("sleep")
+    assert sleeper
+    (tmp_path / name).symlink_to(sleeper)
+    monkeypatch.setattr(bounded, "DPKG", name)
+    script = f'sleep 30 & "{tmp_path / name}" 30 & wait'
+    with subprocess.Popen(["sh", "-c", script], start_new_session=True) as parent:
+        try:
+            deadline = time.monotonic() + scaled(10)
+            while time.monotonic() < deadline and len(bounded._tree(parent.pid)) < 2:
+                time.sleep(scaled(0.05))
+            members = bounded._tree(parent.pid)
+            assert parent.pid in members
+            assert "sleep" in members.values()
+            assert name not in members.values()
+        finally:
+            os.killpg(parent.pid, signal.SIGKILL)  # our own group only
+
+
+def test_a_lock_still_held_after_the_stop_fails_and_names_the_holder(monkeypatch, capsys):
+    monkeypatch.setattr(bounded, "_lock_holders", lambda: {2655: "apt-get"})
+    monkeypatch.setattr(bounded, "POLL", 0.01)
+    assert bounded.run(0.3, ("sleep", "30"), grace=scaled(5), lock_wait=0.2) == bounded.LOCKED
+    assert "apt-get (process 2655) still holds the apt/dpkg lock" in capsys.readouterr().err
+
+
+def test_a_lock_released_during_the_wait_ends_with_the_deadline_status(monkeypatch):
+    answers = iter([{9: "apt-get"}, {9: "apt-get"}, {}])
+    monkeypatch.setattr(bounded, "_lock_holders", lambda: next(answers, {}))
+    monkeypatch.setattr(bounded, "POLL", 0.01)
+    assert bounded.run(0.3, ("sleep", "30"), grace=scaled(5), lock_wait=scaled(10)) == bounded.TIMED_OUT
+
+
+def test_lock_holders_come_from_the_kernel_lock_table(tmp_path, monkeypatch):
+    lock = tmp_path / "lock"
+    lock.write_text("")
+    inode = lock.stat().st_ino
+    table = tmp_path / "locks"
+    table.write_text(
+        f"1: POSIX  ADVISORY  WRITE {os.getpid()} 08:01:{inode} 0 EOF\n"
+        f"2: POSIX  ADVISORY  WRITE 1 08:01:{inode + 7} 0 EOF\n"
+    )
+    monkeypatch.setattr(bounded, "LOCK_FILES", (str(lock), str(tmp_path / "absent")))
+    monkeypatch.setattr(bounded, "PROC_LOCKS", str(table))
+    holders = bounded._lock_holders()
+    assert list(holders) == [os.getpid()] or sys.platform != "linux"
+    monkeypatch.setattr(bounded, "PROC_LOCKS", str(tmp_path / "missing"))
+    assert bounded._lock_holders() == {}
