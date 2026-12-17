@@ -93,6 +93,7 @@ try {
     console.error(`DIAG01WNA\n${diag.join("\n")}`);
     throw error;
   });
+  if (process.env.DIAG_FILE) (await import("node:fs")).writeFileSync(process.env.DIAG_FILE, diag.join("\n"));
   let wizard = await toTeamStep();
   const field = wizard.getByLabel("Team name");
   assert.equal(await field.inputValue(), "");
