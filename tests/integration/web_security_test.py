@@ -6,14 +6,14 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 from fastapi.responses import StreamingResponse
 from fastapi.testclient import TestClient
 
 from heinzel import HeinzelError, Kernel, Module
 from heinzel.heads import api, web
 from heinzel.heads._exposure import exposed
-from heinzel.heads.web._compress import ViewCompression
+from heinzel.heads.web._compress import MAX_BODY, ViewCompression
 from heinzel.kernel import ModuleRecord, Origin, boot
 from heinzel.testing.heads import OperationNotExposedError, operate
 
@@ -244,7 +244,7 @@ def test_the_rest_head_keeps_its_set_and_its_lack_of_a_token(kernel):
         operate("api", kernel, "notes.private")
 
 
-# Gzip and an ETag for a view's assets and its source's answer, and nothing else (ADR 0094).
+# Gzip for a view's assets and its source's answer, an ETag with 304 for the assets only, and nothing else (ADR 0094).
 GZIP = {"Accept-Encoding": "gzip"}
 ROWS = [{"name": f"picture {index}", "caption": "a quiet harbour at dawn " * 3} for index in range(60)]
 
@@ -263,16 +263,29 @@ def view_served(tmp_path: Path) -> tuple[TestClient, dict[str, str]]:
         """The pictures for the view."""
         return ROWS
 
+    @module.operation(read_only=True)
+    def broken() -> int:
+        """A source that fails."""
+        problem = "not today"
+        raise HeinzelError(problem)
+
     module.view(bundle, abi=1, name="inspector", source="read", title="Inspector", fallback="Use the CLI.")
+    module.view(bundle, abi=1, name="failing", source="broken", title="Failing", fallback="Use the CLI.")
     origin = Origin(distribution="heinzel-served", version="1.0.0", builtin=False)
     kernel = Kernel(records=[*boot().modules, ModuleRecord(qualname="served", module=module, origin=origin)])
     client = TestClient(web.build(kernel, port=8000, token=TOKEN, static=None), base_url="http://127.0.0.1:8000")
-    entry = next(e for e in client.get("/api/system/ui/views", headers=AUTH).json() if e["id"] == "served:inspector")
+    entries = {e["id"]: e for e in client.get("/api/system/ui/views", headers=AUTH).json()}
+    entry = entries["served:inspector"]
     base = entry["bundle"].rsplit("/", 1)[0]
-    return client, {"source": "/api" + entry["source"]["path"], "asset": entry["bundle"], "base": base}
+    return client, {
+        "source": "/api" + entry["source"]["path"],
+        "broken": "/api" + entries["served:failing"]["source"]["path"],
+        "asset": entry["bundle"],
+        "base": base,
+    }
 
 
-def test_a_view_source_is_gzipped_tagged_private_and_answers_304_when_unchanged(
+def test_a_view_source_is_gzipped_and_keeps_no_store_without_an_etag(
     view_served: tuple[TestClient, dict[str, str]],
 ) -> None:
     client, urls = view_served
@@ -280,38 +293,52 @@ def test_a_view_source_is_gzipped_tagged_private_and_answers_304_when_unchanged(
     assert answer.status_code == 200
     assert answer.json() == ROWS
     assert answer.headers["content-encoding"] == "gzip"
-    assert answer.headers["cache-control"] == "private, no-cache"  # an authenticated read: never a shared cache
+    assert int(answer.headers["content-length"]) < len(answer.content)
+    assert answer.headers["cache-control"] == "no-store"  # an authenticated read is never written to disk (ADR 0039)
+    assert "etag" not in answer.headers
     assert "Accept-Encoding" in answer.headers["vary"]
-    tag = answer.headers["etag"]
-    again = client.get(urls["source"], headers=AUTH | GZIP | {"If-None-Match": tag})
-    assert again.status_code == 304
-    assert again.content == b""
-    assert again.headers["etag"] == tag
     plain = client.get(urls["source"], headers=AUTH | {"Accept-Encoding": "identity"})
     assert "content-encoding" not in plain.headers
-    assert client.get(urls["source"], headers=AUTH | {"If-None-Match": tag}).status_code == 304  # same content
+    refused = client.get(urls["source"], headers=AUTH | {"Accept-Encoding": "gzip;q=0"})
+    assert "content-encoding" not in refused.headers
+    assert client.get(urls["source"], headers=AUTH | {"If-None-Match": "*"}).status_code == 200
 
 
-def test_without_the_token_or_with_a_query_nothing_is_tagged(view_served: tuple[TestClient, dict[str, str]]) -> None:
+def test_other_api_answers_a_query_a_failure_or_no_token_are_untouched(
+    view_served: tuple[TestClient, dict[str, str]],
+) -> None:
     client, urls = view_served
     refused = client.get(urls["source"], headers=GZIP)
     assert refused.status_code == 401
-    assert "etag" not in refused.headers
+    assert "content-encoding" not in refused.headers
     reflected = client.get(urls["source"] + "?echo=x", headers=AUTH | GZIP)  # input beside the answer: BREACH
-    assert "etag" not in reflected.headers
     assert "content-encoding" not in reflected.headers
     listed = client.get("/api/system/ui/views", headers=AUTH | GZIP)  # not a view source
-    assert "etag" not in listed.headers
+    assert "content-encoding" not in listed.headers
+    assert listed.headers["cache-control"] == "no-store"
+    failed = client.get(urls["broken"], headers=AUTH | GZIP)
+    assert failed.status_code != 200
+    assert "content-encoding" not in failed.headers
+    assert client.head(urls["source"], headers=AUTH | GZIP).status_code == 405  # HEAD is not routed today
 
 
-def test_view_assets_are_gzipped_above_a_kilobyte_and_pictures_never(
+def test_view_assets_get_an_etag_and_a_304_and_gzip_above_a_kilobyte(
     view_served: tuple[TestClient, dict[str, str]],
 ) -> None:
     client, urls = view_served
     script = client.get(urls["asset"], headers=GZIP)
     assert script.headers["content-encoding"] == "gzip"
     assert int(script.headers["content-length"]) < len(script.content)
-    assert client.get(urls["asset"], headers=GZIP | {"If-None-Match": script.headers["etag"]}).status_code == 304
+    zipped = script.headers["etag"]
+    plain = client.get(urls["asset"], headers={"Accept-Encoding": "identity"}).headers["etag"]
+    assert zipped != plain
+    for named in (zipped, f"W/{zipped}", f'"other", {zipped}', "*"):
+        again = client.get(urls["asset"], headers=GZIP | {"If-None-Match": named})
+        assert again.status_code == 304
+        assert again.content == b""
+    # A client that stored the identity answer and now asks with gzip: the 304 carries the tag that matched.
+    assert client.get(urls["asset"], headers=GZIP | {"If-None-Match": plain}).headers["etag"] == plain
+    assert client.get(urls["asset"], headers=GZIP | {"If-None-Match": '"other"'}).status_code == 200
     tiny = client.get(urls["base"] + "/tiny.css", headers=GZIP)
     assert "content-encoding" not in tiny.headers
     assert "etag" in tiny.headers
@@ -322,7 +349,7 @@ def test_view_assets_are_gzipped_above_a_kilobyte_and_pictures_never(
     assert "content-encoding" not in ranged.headers
 
 
-def test_an_event_stream_passes_through_unbuffered() -> None:
+def test_a_large_body_and_an_event_stream_pass_through_unbuffered() -> None:
     app = FastAPI()
     sent: list[str] = []
 
@@ -331,13 +358,21 @@ def test_an_event_stream_passes_through_unbuffered() -> None:
             sent.append(f"event {index}")
             yield f"data: {'x' * 2048}\n\n"
 
-    @app.get("/plugin-assets/stream")
+    @app.get("/api/feed")
     def stream() -> StreamingResponse:
         return StreamingResponse(events(), media_type="text/event-stream")
 
-    app.add_middleware(ViewCompression, sources=frozenset)
-    with TestClient(app).stream("GET", "/plugin-assets/stream", headers=GZIP) as answer:
+    @app.get("/plugin-assets/big.js")
+    def big() -> Response:
+        return Response(b"x" * (MAX_BODY + 1), media_type="text/javascript")
+
+    app.add_middleware(ViewCompression, sources=lambda: frozenset({"/api/feed"}))
+    client = TestClient(app)
+    with client.stream("GET", "/api/feed", headers=GZIP) as answer:
         first = next(answer.iter_raw())
         assert "content-encoding" not in answer.headers
         assert len(sent) < 3  # the first event arrived before the last was made
         assert first.startswith(b"data: ")
+    large = client.get("/plugin-assets/big.js", headers=GZIP)
+    assert "content-encoding" not in large.headers
+    assert "etag" not in large.headers
