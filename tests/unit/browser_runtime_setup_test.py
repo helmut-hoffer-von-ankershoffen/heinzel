@@ -76,6 +76,7 @@ def test_ci_browser_dependencies_use_the_verified_primary_archive_before_install
     assert archive["if"] == (
         "env.SELECTED == 'true' && "
         "(matrix.os == 'ubuntu-24.04' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web')))"
+        " && env.CI_BROWSER_IMAGE == ''"  # the browser image has the packages (bead 08jv0)
     )
     assert archive["run"] == verified["run"]
     assert "continue-on-error" not in archive
@@ -104,6 +105,7 @@ def test_candidate_ubuntu_browser_lanes_use_the_docs_verified_mirror():
     assert alternate["if"] == (
         "env.SELECTED == 'true' && (github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && "
         "matrix.os == 'ubuntu-24.04' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web')))"
+        " && env.CI_BROWSER_IMAGE == ''"
     )
     assert "continue-on-error" not in alternate
     assert steps.index(primary) < steps.index(alternate) < steps.index(installer)
@@ -228,7 +230,7 @@ def test_ubuntu_browser_packages_come_from_main_s_cache_and_a_stuck_install_fail
     assert "continue-on-error" not in install
     # Warm: 6 minutes; cold or partial: 11, inside the unchanged job limit, so a stuck install fails by name.
     assert install["timeout-minutes"] == (
-        "${{ steps.apt-restore.outputs.cache-matched-key != '' && "
+        "${{ env.CI_BROWSER_IMAGE != '' && 3 || steps.apt-restore.outputs.cache-matched-key != '' && "
         "!contains(steps.apt-restore.outputs.cache-matched-key, '-partial-') && 6 || 11 }}"
     )
     assert job["timeout-minutes"] == "${{ contains(matrix.os, 'macos') && 18 || 15 }}"
