@@ -34,7 +34,13 @@ from heinzel import HeinzelError, __version__
 from heinzel.kernel import host_maintenance_gate
 from heinzel.kernel._lifecycle_repair import RepairFinding
 from heinzel.modules.system.daemon._abandoned_handover import recover_abandoned_handover
-from heinzel.modules.system.daemon._abandoned_mutation import needs_reinstall
+from heinzel.modules.system.daemon._abandoned_mutation import (
+    RECOVER,
+    RETIRE,
+    archive_plan,
+    needs_reinstall,
+    retire_orphan,
+)
 from heinzel.modules.system.daemon._manager_commands import (
     LAUNCHCTL,
     launchd_disabled,
@@ -49,7 +55,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from heinzel.kernel import Installation
-    from heinzel.modules.system.daemon._abandoned_mutation import Orphan
+    from heinzel.modules.system.daemon._abandoned_mutation import Evidence, Orphan
     from heinzel.modules.system.daemon._models import Restarted
     from heinzel.modules.system.daemon._ownership import ManagerState
 
@@ -89,6 +95,7 @@ class LifecycleRepair:
         def _unit_files(self, executable: Path, minutes: int, mode: str | None = None) -> dict[Path, str]: ...
         def _capture_install_files(self) -> dict[Path, bytes | None]: ...
         def _orphaned_mutation(self) -> Orphan | None: ...
+        def _orphan_evidence(self) -> Evidence: ...
         def _recover_abandoned_mutation(self) -> Path | None: ...
         def _recover_abandoned_mutation_locked(self) -> Path | None: ...
         def _read_state(self, name: str) -> dict[str, str | int]: ...
@@ -161,13 +168,16 @@ class LifecycleRepair:
 
         The marker and an unverified tool fence each other: the marker is archived only beside a verified tool, and
         the tool is recorded again only when no gate exists. Under the lifecycle lock (no live mutation scope exists
-        and no tick runs), with the owner proven ended, `prove` checks the tool and records it while tolerating just
-        this marker and the tool's own unfinished marker, which the record supersedes; then the usual recovery archives
-        the marker. `prove` gets the tolerated paths and returns whether it recorded the tool, and why not.
+        and no tick runs), with the owner proven ended and the archive decided first (`archive_plan`), `prove` checks
+        the tool and records it while tolerating just this marker and the tool's own unfinished marker, which the
+        record supersedes; then the marker is archived as decided. Should the archive not follow (a crash), the next
+        repair finishes it (`_recover_mutation`). `prove` gets the tolerated paths and returns whether it recorded the
+        tool, and why not.
 
         Raises:
-            HeinzelError: If the lock is held, the owner is not proven ended, the tool is not proven, or the marker
-                changed; the marker is kept in each case.
+            HeinzelError: If the lock is held, the owner is not proven ended, the marker could not be archived, the
+                tool is not proven, or the marker changed; the marker is kept in each case, and nothing is recorded
+                unless only the archive failed.
         """
         installation = self._quiescence_installation
         marker = self.state_dir / "mutation-pending.json"
@@ -182,20 +192,62 @@ class LifecycleRepair:
                     "Let a running `hz system update` finish, or run `hz system doctor fix` again."
                 )
                 raise HeinzelError(msg)
+            try:
+                plan = archive_plan(self.state_dir.parent, orphan)
+            except HeinzelError as exc:
+                msg = f"mutation-pending.json was kept and the tool was not recorded: {exc}"
+                raise HeinzelError(msg) from exc
             adopted, reason = prove(frozenset({marker, installation.prefix / STARTUP_PENDING}))
             if not adopted:
                 msg = f"mutation-pending.json was kept: {reason}"
                 raise HeinzelError(msg)
-            current = self._orphaned_mutation()
-            receipt = (
-                self._recover_abandoned_mutation_locked()
-                if current is not None and current.marker == orphan.marker
-                else None
-            )
-        if receipt is None:
-            msg = "The tool was recorded again, but mutation-pending.json changed and was kept; run the repair again."
-            raise HeinzelError(msg)
+            receipt = self._archive_proven(installation, orphan, plan)
         return f"recorded the proven tool again and archived mutation-pending.json (receipt: {receipt.name})"
+
+    def _archive_proven(self, installation: "Installation", orphan: "Orphan", plan: str) -> Path:
+        """Archive a dead owner's marker beside a recorded tool as `plan` says; the lifecycle lock is held.
+
+        Raises:
+            HeinzelError: If the marker, its request or the tool changed; the marker is kept.
+        """
+        if plan == RECOVER:
+            receipt = self._recover_abandoned_mutation_locked()
+        else:
+            with lock(self.state_dir / "tick.lock") as acquired:
+                receipt = (
+                    retire_orphan(
+                        self.state_dir.parent,
+                        installation,
+                        orphan,
+                        self._orphan_evidence,
+                        self._clock,
+                        by="doctor-proof",
+                    )
+                    if acquired
+                    else None
+                )
+        if receipt is None:
+            msg = "The tool is recorded, but mutation-pending.json changed and was kept; run the repair again."
+            raise HeinzelError(msg)
+        return receipt
+
+    def _retire_after_proof(self) -> Path | None:
+        """Finish a proof whose archive did not follow: a dead owner's marker, its own newer request, a recorded tool.
+
+        The usual recovery can't archive that pair (the request is bound to the generation the ended change meant),
+        so without this the repair would ask for itself again for good.
+        """
+        installation = self._quiescence_installation
+        with lock(self.state_dir / "lifecycle.lock") as acquired:
+            if not acquired or installation is None or not installation.startup_state_matches():
+                return None
+            orphan = self._orphaned_mutation()
+            try:
+                if orphan is None or archive_plan(self.state_dir.parent, orphan) != RETIRE:
+                    return None
+                return self._archive_proven(installation, orphan, RETIRE)
+            except (HeinzelError, OSError):
+                return None
 
     def replaceable_mutation(self) -> bool:
         """Whether only a standard reinstall can retire the pending marker: owner ended, tool not verified."""
@@ -283,7 +335,7 @@ class LifecycleRepair:
         return "the lifecycle lock was let go"
 
     def _recover_mutation(self) -> str:
-        if self._recover_abandoned_mutation() is None:
+        if self._recover_abandoned_mutation() is None and self._retire_after_proof() is None:
             msg = (
                 "mutation-pending.json was kept: its owner may still run, or the installed tool is not a verified "
                 "generation. Let a running `hz system update` finish, or run `hz system doctor fix` again."

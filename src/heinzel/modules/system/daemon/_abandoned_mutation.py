@@ -407,14 +407,67 @@ def recover_abandoned_mutation(
     return receipt
 
 
-def retire_orphan(
+RECOVER, RETIRE = "recover", "retire"
+"""How a dead owner's marker is archived once its tool is recorded: alone (an older handover request stays, as at
+every recovery), or together with the newer request its own change wrote (as the standard reinstall does)."""
+_HEX = re.compile(r"[a-f0-9]{64}")
+
+
+def _own_request(content: bytes) -> bool:
+    """Whether `content` is the exact form of a request a mutation scope writes: bound to its change."""
+    try:
+        parsed: object = json.loads(content)
+    except ValueError:
+        return False
+    if not isinstance(parsed, dict) or content != (json.dumps(parsed, indent=2) + "\n").encode():
+        return False
+    value = cast("dict[str, object]", parsed)
+    request_id, binding = value.get("request_id"), value.get("mutation_binding")
+    return (
+        isinstance(request_id, str)
+        and _HEX.fullmatch(request_id) is not None
+        and isinstance(binding, str)
+        and _HEX.fullmatch(binding) is not None
+    )
+
+
+def archive_plan(state: Path, orphan: Orphan) -> str:
+    """How `orphan` will be archived once its tool is recorded: `RECOVER` or `RETIRE`, decided before anything is.
+
+    No request, or one older than the marker, leaves the usual recovery. A newer one can only be the dead change's
+    own: while a marker exists, every other writer of a request refuses (`request_handover`, the re-arm of a tick),
+    and the scope that owns the marker binds its request to itself. It is archived with the marker. Any other newer
+    request is not explained, so nothing is recorded.
+
+    Raises:
+        HeinzelError: If the marker could not be archived after a proof; then nothing may be recorded.
+    """
+    archive, _, request_archive = _archive_paths(state / "daemon", orphan.marker)
+    if not path_absent(archive) or not path_absent(request_archive):
+        msg = "An archive of this exact marker already exists, so it can't be archived again."
+        raise HeinzelError(msg)
+    request = orphan.handover
+    if request is None or request.modified_ns < orphan.marker.modified_ns:
+        return RECOVER
+    if _own_request(request.content):
+        return RETIRE
+    msg = (
+        "handover-request.json is newer than the marker and is not the request the ended change wrote, so nothing "
+        "proves who it belongs to."
+    )
+    raise HeinzelError(msg)
+
+
+def retire_orphan(  # noqa: PLR0913 - the change's evidence and who retires it
     state: Path,
     installation: Installation,
     orphan: Orphan,
     observe: Callable[[], Evidence],
     clock: Callable[[], datetime],
+    *,
+    by: str = "standard-install",
 ) -> Path:
-    """Archive `orphan` after a standard reinstall recorded the tool it installed; returns the receipt.
+    """Archive `orphan` after a standard reinstall (or the doctor's proof, `by`) recorded the tool; returns the receipt.
 
     The caller must hold the daemon lifecycle lock and the tick lock. An older handover request is moved first, so an
     interruption leaves the marker in place and the next reinstall finishes the job.
@@ -436,7 +489,7 @@ def retire_orphan(
     ):
         msg = "The installation or the pending marker changed during the reinstall; the marker was kept."
         raise HeinzelError(msg)
-    facts = _facts(current, installation, generation, clock, archive) | {"recovered_by": "standard-install"}
+    facts = _facts(current, installation, generation, clock, archive) | {"recovered_by": by}
     if current.handover is not None:
         facts["retired_handover_request"] = current.handover.facts() | {"archive": str(request_archive)}
     _write_receipt(receipt, facts, "archiving")
