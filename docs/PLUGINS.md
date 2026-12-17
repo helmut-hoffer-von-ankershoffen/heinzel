@@ -241,6 +241,7 @@ def save_choices(choices: Annotated[str, Field(description="The choices, as JSON
     """Save your choices."""
     ...
 
+
 module.view(..., actions={"save": RunOperation(operation="save-choices", inputs=("choices",), confirm="Save")})
 ```
 
