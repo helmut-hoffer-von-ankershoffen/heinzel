@@ -2059,3 +2059,156 @@ def test_the_recovery_inventory_still_refuses_a_missing_origin():
         chain.recovery_tail_running(reader(routes(tails=[tail_run("0.9.54")])), "0.9.54", 99)
     with pytest.raises(chain.ChainError, match=r"inventory for v0\.9\.54"):
         chain.recovery_tail_running(reader({}), "0.9.54", 3)
+
+
+# ------------------------------------------------------------------ a release candidate never reaches stable (9z155)
+
+RC = "0.9.55rc1"
+RC_SNAP = {"version": RC, "wheel_sha256": WHEEL, "profile_sha256": PROFILE}
+
+
+def rc_receipt(os_name, *, version=RC, mode="candidate"):
+    data = receipt(os_name)
+    identity = data.pop("published")
+    identity.update(expect_version=version, expect_app_version=version)
+    if mode == "candidate":
+        data.update(verdict="CANDIDATE_ACCEPTED_EXCEPT_UNPROVABLE", public_path_proof=False)
+        identity["wheel_url"] = (
+            f"https://github.com/{chain.REPOSITORY}/releases/download/v{version}/heinzel-{version}-py3-none-any.whl"
+        )
+        identity["profile_url"] = f"https://github.com/{chain.PLUGINS}/releases/download/app-v{version}/standard.json"
+        data["candidate_release"] = identity
+    else:
+        data["published"] = identity
+    return data
+
+
+def test_an_rc_is_proved_only_by_the_candidate_proof_of_its_own_release_assets():
+    assert chain.receipt_ok(rc_receipt("Linux"), RC_SNAP, "5", "1", "Linux") is None
+    # A public-path ACCEPTED receipt is no proof of an rc: the public path selects only finals.
+    assert "verdict" in chain.receipt_ok(rc_receipt("Linux", mode="public"), RC_SNAP, "5", "1", "Linux")
+    # A candidate proof is never a final's proof.
+    assert "public path" in chain.receipt_ok(rc_receipt("Linux", version="0.9.54"), SNAP, "5", "1", "Linux")
+    other = rc_receipt("Linux")
+    other["candidate_release"]["wheel_url"] = other["candidate_release"]["wheel_url"].replace("/v0.9.55rc1/", "/edge-v")
+    assert "candidate assets" in chain.receipt_ok(other, RC_SNAP, "5", "1", "Linux")
+    other = rc_receipt("Linux")
+    other["candidate_release"]["profile_url"] = other["candidate_release"]["profile_url"].replace("rc1", "rc2")
+    assert "candidate assets" in chain.receipt_ok(other, RC_SNAP, "5", "1", "Linux")
+    public = rc_receipt("Linux")
+    public["public_path_proof"] = True  # a candidate receipt claiming the public path is no proof of an rc
+    assert "public path" in chain.receipt_ok(public, RC_SNAP, "5", "1", "Linux")
+    with pytest.raises(chain.ChainError, match=r"X\.Y\.ZrcN"):
+        chain.receipt_ok(rc_receipt("Linux"), {**RC_SNAP, "version": "0.9.55rc0"}, "5", "1", "Linux")
+
+
+def test_the_rc_snapshot_needs_core_and_app_flagged_pre_release(monkeypatch):
+    content = profile(RC)
+    app = {**app_release(RC, content), "prerelease": True}
+    monkeypatch.setattr(chain, "pypi_wheel_digest", lambda _: WHEEL)
+    read = reader({f"releases/tags/v{RC}": release(RC, marker=False, prerelease=True), f"commits/v{RC}": {"sha": TIP}})
+    snap = chain.snapshot(read, lambda _: app, RC, lambda _: content)
+    assert (snap["version"], snap["wheel_sha256"]) == (RC, WHEEL)
+    unflagged = reader({f"releases/tags/v{RC}": release(RC, marker=False), f"commits/v{RC}": {"sha": TIP}})
+    with pytest.raises(chain.ChainError, match="without the pre-release flag"):
+        chain.snapshot(unflagged, lambda _: app, RC, lambda _: content)
+    with pytest.raises(chain.ChainError, match="without the pre-release flag"):
+        chain.snapshot(read, lambda _: {**app, "prerelease": False}, RC, lambda _: content)
+    with pytest.raises(chain.Wait, match="pre-release yet"):
+        chain.snapshot(read, lambda _: {**app, "draft": True}, RC, lambda _: content)
+    for bad in ("0.9.55rc0", "0.9.55-rc1", "0.9.55rc"):
+        with pytest.raises(chain.ChainError):
+            chain.published_core_wheel(read, bad)
+
+
+def test_promote_never_marks_an_rc_latest_even_with_an_accepted_marker(monkeypatch):
+    monkeypatch.setattr(chain, "run", lambda *_a, **_kw: pytest.fail("an rc must never be marked Latest"))
+    read = reader({f"releases/tags/v{RC}": release(RC, prerelease=True), "releases/latest": {"tag_name": "v0.9.54"}})
+    for dry in (False, True):
+        with pytest.raises(chain.ChainError, match="never Latest"):
+            chain.promote(read, RC, RC_SNAP, dry=dry)
+
+
+@pytest.mark.parametrize("resume", [False, True])
+def test_the_rc_verdict_writes_its_marker_and_never_touches_latest(tmp_path, monkeypatch, resume):
+    for os_name, artifact in chain.RECEIPTS.items():
+        (tmp_path / artifact).mkdir(parents=True)
+        (tmp_path / artifact / "result.json").write_text(json.dumps(rc_receipt(os_name)))
+    effects = []
+    monkeypatch.setattr(chain, "snapshot", lambda *_: RC_SNAP)
+    monkeypatch.setattr(chain, "older_open", lambda *_: None)
+    monkeypatch.setattr(chain, "latest_stays_final", lambda *_: effects.append("latest final"))
+    monkeypatch.setattr(chain, "release_of", lambda *_: release(RC, marker=resume, prerelease=True))
+    monkeypatch.setattr(chain, "resume_marker", lambda *_: effects.append("authenticated"))
+    monkeypatch.setattr(chain, "publish_marker", lambda _r, _v, data: effects.append(("marker", data["accepted"])))
+    monkeypatch.setattr(chain, "run", lambda *_a, **_kw: pytest.fail("an rc verdict must never run gh release edit"))
+    monkeypatch.setattr(chain, "promote", lambda *_a, **_kw: pytest.fail("an rc verdict must never promote"))
+    args = SimpleNamespace(
+        receipts=tmp_path,
+        dry_run=False,
+        run_id="5",
+        attempt="1",
+        version=RC,
+        wheel_sha256=WHEEL,
+        profile_sha256=PROFILE,
+    )
+    assert chain.cmd_verdict(args) == 0
+    assert effects == ["latest final", "authenticated" if resume else ("marker", True)]
+    assert chain.cmd_verdict(SimpleNamespace(**{**vars(args), "dry_run": True})) == 0
+
+
+@pytest.mark.parametrize(
+    ("core", "app", "refusal"),
+    [
+        ("v0.9.54", "app-v0.9.54", None),
+        ("v0.9.55rc1", "app-v0.9.54", "Core Latest"),
+        ("v0.9.54", "app-v0.9.55rc1", "app Latest"),
+        (None, "app-v0.9.54", "Core Latest"),
+        ("v0.9.54", None, "app Latest"),
+        ("app-v0.9.54", "app-v0.9.54", "Core Latest"),
+        ("v0.9.54", "v0.9.54", "app Latest"),
+    ],
+)
+def test_an_rc_gets_its_marker_only_while_core_and_app_latest_are_finals(core, app, refusal):
+    def answer(tag):
+        return reader({"releases/latest": {"tag_name": tag}} if tag else {})
+
+    if refusal is None:
+        chain.latest_stays_final(RC, answer(core), answer(app))
+    else:
+        with pytest.raises(chain.ChainError, match=refusal):
+            chain.latest_stays_final(RC, answer(core), answer(app))
+    chain.latest_stays_final("0.9.54", answer("v0.9.55rc1"), answer("app-v0.9.55rc1"))  # a final is not judged here
+
+
+def test_the_rc_verdict_writes_no_marker_when_latest_is_an_rc(tmp_path, monkeypatch):
+    for os_name, artifact in chain.RECEIPTS.items():
+        (tmp_path / artifact).mkdir(parents=True)
+        (tmp_path / artifact / "result.json").write_text(json.dumps(rc_receipt(os_name)))
+    monkeypatch.setattr(chain, "snapshot", lambda *_: RC_SNAP)
+    monkeypatch.setattr(chain, "older_open", lambda *_: None)
+    rc_latest = reader({"releases/latest": {"tag_name": f"v{RC}"}})
+    monkeypatch.setattr(chain, "get", lambda path, repo=chain.REPOSITORY: rc_latest(path))
+    monkeypatch.setattr(chain, "publish_marker", lambda *_: pytest.fail("no marker while an rc is Latest"))
+    monkeypatch.setattr(chain, "resume_marker", lambda *_: pytest.fail("no resume while an rc is Latest"))
+    args = SimpleNamespace(
+        receipts=tmp_path,
+        dry_run=False,
+        run_id="5",
+        attempt="1",
+        version=RC,
+        wheel_sha256=WHEEL,
+        profile_sha256=PROFILE,
+    )
+    with pytest.raises(chain.ChainError, match="Core Latest"):
+        chain.cmd_verdict(args)
+
+
+def test_the_snapshot_step_names_the_app_profile_an_rc_candidate_run_binds(monkeypatch, tmp_path):
+    monkeypatch.setattr(chain, "snapshot", lambda *_: {"version": RC, "wheel_sha256": WHEEL, "profile_sha256": PROFILE})
+    output = tmp_path / "step-output"
+    monkeypatch.setenv(chain.RUN_OUTPUT, str(output))
+    assert chain.main(["snapshot", "--version", RC, "--wait=-1"]) == 0
+    lines = output.read_text().splitlines()
+    assert f"profile_url=https://github.com/{chain.PLUGINS}/releases/download/app-v{RC}/standard.json" in lines
+    assert f"wheel_sha256={WHEEL}" in lines

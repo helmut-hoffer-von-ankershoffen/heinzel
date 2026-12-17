@@ -35,7 +35,8 @@ WORKFLOW = ".github/workflows/ci.yml"
 RECORDER = "scripts/release_candidate.py"
 ARTIFACT = "release-candidate-source"
 PROOF_FILE = "release-candidate.json"
-VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
+VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:rc[1-9][0-9]*)?")
+"""A release PR's version: the final X.Y.Z or its release candidate X.Y.ZrcN (N from 1, no leading zero)."""
 SHA = re.compile(r"[0-9a-f]{40}")
 DIGEST = re.compile(r"[0-9a-f]{64}")
 MAX_JOBS = 1000

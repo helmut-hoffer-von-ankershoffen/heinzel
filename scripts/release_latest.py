@@ -31,9 +31,8 @@ chain = importlib.util.module_from_spec(CHAIN_SPEC)
 sys.modules[CHAIN_SPEC.name] = chain
 CHAIN_SPEC.loader.exec_module(chain)
 DEFER_LATEST_TRAILER, REPOSITORY, SHA = chain.DEFER_LATEST_TRAILER, chain.REPOSITORY, chain.SHA
-VERSION = chain.FINAL
-"""Final tags only, for now: Release tag runs this before it pushes a tag, so a release candidate commit on main gets
-no tag, no signing and no publication until publish.yml marks a candidate as a pre-release (PR 2 of the rc build)."""
+VERSION = chain.VERSION
+"""A final tag or a release candidate's: publish.yml makes a vX.Y.ZrcN a GitHub pre-release that is never Latest."""
 ChainError, get, run = chain.ChainError, chain.get, chain.run
 
 RECEIPT = "release-defer-latest"

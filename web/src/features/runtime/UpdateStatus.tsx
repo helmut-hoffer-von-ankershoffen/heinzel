@@ -35,6 +35,7 @@ import { type Mode, target } from "@/features/runtime/updates/updateTarget";
 import { reloadHeld, saveOpenWork, workOnScreen } from "@/features/runtime/updates/work";
 import { t } from "@/i18n";
 import { type Phase, requestDrivenOperation, startOperation, useOperationRun } from "@/lib/operationRun";
+import { HEARTBEAT } from "@/lib/refreshFeedback";
 import { cn } from "@/lib/utils";
 import { zoneDateTime } from "@/lib/zoneTime";
 
@@ -96,6 +97,7 @@ export function UpdateStatus() {
     refetchInterval: watchDesktop ? 2_000 : 60_000,
     refetchIntervalInBackground: watchDesktop,
     retry: false,
+    meta: HEARTBEAT,
   });
   const queryClient = useQueryClient();
   const operation = useOperationRun();

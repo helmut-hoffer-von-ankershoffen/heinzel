@@ -19,6 +19,8 @@ from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[1]
 FINAL = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", re.ASCII)
+CURRENT = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:rc[1-9]\d*)?", re.ASCII)
+"""Main's version: a final X.Y.Z, or a release candidate X.Y.ZrcN counted as its X.Y.Z (edge goes above both)."""
 EDGE = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)\.dev([1-9]\d*)", re.ASCII)
 COMMIT = re.compile(r"[0-9a-f]{40}")
 TAG_PREFIX = "edge-v"
@@ -44,10 +46,10 @@ def _non_shipping(path: str) -> bool:
     return path in NON_SHIPPING_FILES or path.endswith(".md")
 
 
-def _final(version: str) -> tuple[int, int, int]:
-    match = FINAL.fullmatch(version)
+def _final(version: str, pattern: re.Pattern[str] = FINAL) -> tuple[int, int, int]:
+    match = pattern.fullmatch(version)
     if match is None:
-        msg = f"{version!r} is not a final version"
+        msg = f"{version!r} is not a final version" + (" or release candidate" if pattern is CURRENT else "")
         raise ChannelError(msg)
     major, minor, patch = match.groups()
     return int(major), int(minor), int(patch)
@@ -56,10 +58,12 @@ def _final(version: str) -> tuple[int, int, int]:
 def edge_version(current: str, suggested: str, count: int, newest: str | None = None) -> str | None:
     """`<next>.dev<count>`, above the current stable and every earlier edge; None if a newer edge already exists.
 
+    While main reads a release candidate X.Y.ZrcN, `<next>` is above X.Y.Z, so the edge stays above the rc too.
+
     Raises:
         ChannelError: If a version or the commit count is invalid.
     """
-    base, proposal = _final(current), _final(suggested)
+    base, proposal = _final(current, CURRENT), _final(suggested)
     if count < 1:
         msg = "The commit count must be positive"
         raise ChannelError(msg)

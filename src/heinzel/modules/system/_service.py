@@ -132,11 +132,12 @@ class GitHubReleases(ReleaseSource):
             return self.edge_release(timeout).version, None
         try:  # first from github.com's redirect, which costs none of the anonymous REST API's hourly quota
             url = _github.latest_release_url(self.repository, timeout)
-            return str(Version(url.rsplit("/", 1)[1].removeprefix("v"))), _github_link(url)
+            return str(_stable(url.rsplit("/", 1)[1], prerelease=False)), _github_link(url)
         except (OSError, ValueError):
             pass  # whatever is wrong there, the REST API answers or says why not
         answer = _github.get_json(self.latest_url, None, timeout)
-        return str(Version(str(answer["tag_name"]).removeprefix("v"))), _github_link(answer["html_url"])
+        version = _stable(answer["tag_name"], prerelease=bool(answer.get("prerelease")))
+        return str(version), _github_link(answer["html_url"])
 
     @override
     def latest_version(self, timeout: float) -> str:
@@ -379,6 +380,22 @@ def _edge_release(releases: list[object]) -> EdgeRelease:
             )
     msg = f"release {version} has no wheel with a digest to install on edge"
     raise ValueError(msg)
+
+
+def _stable(tag: object, *, prerelease: bool) -> Version:
+    """The final version a stable installation may take from a Latest answer.
+
+    Belt and braces: Latest is never a pre-release, but if GitHub ever names one (a release candidate marked Latest
+    by mistake, a `.dev` edge tag), stable refuses it by its tag, and by GitHub's own flag when the answer has one.
+
+    Raises:
+        ValueError: The tag is no version (`InvalidVersion`), or a pre-release, dev, or flagged pre-release one.
+    """
+    version = Version(str(tag).removeprefix("v"))
+    if prerelease or version.is_prerelease or version.is_devrelease:
+        msg = f"the latest release {version} is a pre-release; the stable channel takes final releases only"
+        raise ValueError(msg)
+    return version
 
 
 def _published_version(item: object, *, prereleases: bool) -> Version | None:

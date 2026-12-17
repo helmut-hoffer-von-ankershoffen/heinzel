@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useConfig } from "@/api/queries";
 import { token } from "@/api/token";
+import { HEARTBEAT } from "@/lib/refreshFeedback";
 
 export type AutoUpdateStatus = {
   enabled: boolean;
@@ -112,6 +113,7 @@ export function useAutoUpdateStatus(poll = false) {
     queryFn: ({ signal }) => call("GET", "", signal),
     refetchInterval: poll ? 2_000 : false,
     refetchIntervalInBackground: true,
+    meta: HEARTBEAT,
     retry: false,
   });
 }
