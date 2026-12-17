@@ -590,3 +590,32 @@ caption="Harbor in the app"
     assert shown.exit_code == 0, shown.output
     assert json.loads(shown.output)["screenshots"] == response.json()["screenshots"]
     assert kernel.runs == []
+
+
+def test_views_sharing_a_bundle_share_one_address_per_file(make_kernel, tmp_path):
+    # The address follows the content: a module loaded by two routes is fetched and evaluated once (ADR 0094).
+    bundle = tmp_path / "views"
+    bundle.mkdir()
+    (bundle / "index.js").write_text("export default sdk => () => null;")
+    (bundle / "style.css").write_text(".wall { color: inherit; }")
+    module = Module("gallery", "A picture-rich plugin.")
+
+    @module.operation
+    def read() -> int:
+        """Read the gallery's value."""
+        return 7
+
+    module.view(bundle, abi=1, name="grid", source="read", title="Grid", fallback="Use the CLI.")
+    module.view(bundle, abi=1, name="wall", source="read", title="Wall", fallback="Use the CLI.")
+    kernel = make_kernel(builtins=True, gallery=module)
+    client = TestClient(web.build(kernel, port=8000, token=TOKEN, static=None), base_url=BASE)
+    grid, wall = sorted(
+        (e for e in client.get("/api/system/ui/views", headers=AUTH).json() if e["module"] == "gallery"),
+        key=lambda e: e["id"],
+    )
+    assert grid["bundle"] == wall["bundle"]  # one module address, not one per view
+    assert grid["styles"] == wall["styles"]
+    for url in (grid["bundle"], grid["styles"][0]):
+        assert client.get(url).status_code == 200
+    other = grid["bundle"].replace("/gallery/", "/system/")
+    assert client.get(other).status_code == 404  # the owner is still part of the address

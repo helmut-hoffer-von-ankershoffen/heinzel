@@ -173,16 +173,19 @@ def add_views(app: FastAPI, kernel: HeadKernel) -> None:
         content = files("heinzel.kernel").joinpath("assets", "plugin-sdk", "v1", f"{name}.js").read_bytes()
         return Response(content, media_type="text/javascript", headers={"Cache-Control": "no-cache"})
 
-    @app.get("/plugin-assets/{owner}/{name}/{fingerprint}/{asset:path}", include_in_schema=False)
-    def plugin_asset(owner: str, name: str, fingerprint: str, asset: str) -> Response:
+    @app.get("/plugin-assets/{owner}/{fingerprint}/{asset:path}", include_in_schema=False)
+    def plugin_asset(owner: str, fingerprint: str, asset: str) -> Response:
         # Module requests cannot carry bearer headers. Only active, fingerprinted installed assets are served;
-        # the existing exact-origin middleware still guards this same-origin script endpoint.
+        # the existing exact-origin middleware still guards this same-origin script endpoint. The address names the
+        # owner and the bundle's content, not a view: views sharing a directory share each module's one address.
         for record, declaration in kernel.lets(web.ViewLet):
+            if record.qualname != owner:
+                continue
             try:
                 view = declaration.prepared()
             except (OSError, ValueError):
                 continue
-            if record.qualname == owner and view.name == name and view.fingerprint == fingerprint:
+            if view.fingerprint and view.fingerprint == fingerprint:
                 try:
                     content = web.read_view_asset(view, asset)
                 except (OSError, ValueError):

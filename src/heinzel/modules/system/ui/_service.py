@@ -428,13 +428,11 @@ class UiService:
                     abi=let.abi,
                     section=let.section,
                     route=let.route,
-                    bundle=None
-                    if problem
-                    else f"/plugin-assets/{record.qualname}/{let.name}/{let.fingerprint}/{let.entry}",
+                    bundle=None if problem else f"/plugin-assets/{record.qualname}/{let.fingerprint}/{let.entry}",
                     styles=[]
                     if problem
                     else [
-                        f"/plugin-assets/{record.qualname}/{let.name}/{let.fingerprint}/{name}"
+                        f"/plugin-assets/{record.qualname}/{let.fingerprint}/{name}"
                         for name, _ in let.files
                         if name.endswith(".css")
                     ],
