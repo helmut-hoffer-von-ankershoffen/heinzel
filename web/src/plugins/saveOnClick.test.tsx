@@ -102,7 +102,15 @@ function entryWith(consent: "click" | "offer" | null): ViewEntry {
     route: null,
     bundle: `/plugin-assets/example/desk/${consent ?? "none"}/index.js`,
     styles: [],
-    actions: { save: { kind: "operation", operation: "save-note", inputs: ["note"], call: { ...call, consent } } },
+    actions: {
+      save: {
+        kind: "operation",
+        operation: "save-note",
+        inputs: ["note"],
+        show_command: true,
+        call: { ...call, consent },
+      },
+    },
     source: null,
     problem: null,
   } as ViewEntry;
