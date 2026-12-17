@@ -101,7 +101,6 @@ INTRO_ITEMS = 4
 INTRO_LIMIT = 600
 PAGE = 100
 POLL = 20
-COMPOSE_GRACE = 300  # seconds a successful compose run gets for its app release to become readable
 COMMAND_TIMEOUT = 300  # seconds for one gh, git or curl call
 READ_RETRY_PAUSES = (5, 20, 60)  # seconds between tries of a GitHub read answered with a server error
 SERVER_ERROR = re.compile(r"HTTP 50[0234]\b|Server Error", re.IGNORECASE)
@@ -2274,11 +2273,7 @@ def parser() -> argparse.ArgumentParser:
         ),
         "probe": (("--repo", {"type": Path, "default": Path()}),),
         "core-published": (("--version", {"required": True}), ("--wait", {"type": float, "default": 300})),
-        "snapshot": (
-            ("--version", {"required": True}),
-            ("--wait", {"type": float, "default": 3600}),
-            ("--compose-run", {"default": ""}),
-        ),
+        "snapshot": (("--version", {"required": True}), ("--wait", {"type": float, "default": 3600})),
         "wait-older": (("--version", {"required": True}), ("--wait", {"type": float, "default": 13800})),
         "newest-accepted": (),
         "verdict": (
@@ -2421,69 +2416,9 @@ def cmd_core_published(args: argparse.Namespace) -> int:
     return 0
 
 
-def compose_failure(read_plugins: Callable[[str], Any], run_id: str) -> str:
-    """The failed jobs and steps of one plugins compose run, as one line ("" when none is named)."""
-    jobs = (read_plugins(f"actions/runs/{run_id}/jobs") or {}).get("jobs") or []
-    failed = []
-    for job in jobs:
-        if job.get("conclusion") not in {"failure", "timed_out", "cancelled"}:
-            continue
-        steps = [s.get("name", "") for s in job.get("steps") or [] if s.get("conclusion") == "failure"]
-        failed.append(f"{job.get('name', '?')}: {', '.join(steps)}" if steps else str(job.get("name", "?")))
-    return "; ".join(failed)
-
-
-def watched_snapshot(  # noqa: PLR0913 - the snapshot inputs, the compose run it watches and a clock
-    read: Callable[[str], Any],
-    read_app: Callable[[str], dict[str, Any] | None],
-    read_plugins: Callable[[str], Any],
-    version: str,
-    *,
-    fetch: Callable[[str], bytes],
-    compose_run: str,
-    clock: Callable[[], float] = time.monotonic,
-) -> Callable[[], dict[str, str]]:
-    """The snapshot step, failing fast with the named cause when the compose run this tail dispatched cannot deliver.
-
-    A compose run that ended without success never publishes app-vX.Y.Z(rcN): waiting for it is a silent hour
-    (v0.9.99rc1). A successful run gets COMPOSE_GRACE seconds for its release to become readable.
-    """
-    succeeded: list[float] = []
-
-    def step() -> dict[str, str]:
-        try:
-            return snapshot(read, read_app, version, fetch)
-        except Wait as exc:
-            if not compose_run or "composed" not in str(exc):
-                raise
-            url = f"https://github.com/{PLUGINS}/actions/runs/{compose_run}"
-            state = read_plugins(f"actions/runs/{compose_run}") or {}
-            if state.get("status") != "completed":
-                msg = f"{exc}; compose run {url} is {state.get('status') or 'not readable'}"
-                raise Wait(msg) from exc
-            if state.get("conclusion") != "success":
-                cause = compose_failure(read_plugins, compose_run)
-                msg = (
-                    f"compose of v{version} ended {state.get('conclusion')} ({cause or 'no failed step named'}): "
-                    f"app-v{version} will not be published by this tail. Read {url}, fix the composition, then "
-                    "dispatch the tail again"
-                )
-                raise ChainError(msg) from exc
-            succeeded.append(clock())
-            if succeeded[-1] - succeeded[0] > COMPOSE_GRACE:
-                msg = f"compose run {url} succeeded but {exc} after {COMPOSE_GRACE} s: the compose published no app"
-                raise ChainError(msg) from exc
-            raise
-
-    return step
-
-
 def cmd_snapshot(args: argparse.Namespace) -> int:
     """Wait for and bind the published bytes; the profile's URL is the one an rc's candidate acceptance binds."""
-    step = watched_snapshot(
-        get, get_app, lambda path: get(path, repo=PLUGINS), args.version, fetch=fetch, compose_run=args.compose_run
-    )
-    bound = poll("release bytes", step, args.wait)
+    bound = poll("release bytes", lambda: snapshot(get, get_app, args.version, fetch), args.wait)
     output(
         {**bound, "profile_url": f"https://github.com/{PLUGINS}/releases/download/app-v{args.version}/standard.json"}
     )
