@@ -16,11 +16,11 @@ export const HELP_URLS = Object.freeze({
   imprint: `${SITE}/imprint/`,
 });
 
-/** About has two destinations. Release versions cannot add a path, query or fragment. */
+/** About has two destinations. Release versions (X.Y.Z, a release candidate X.Y.ZrcN, or a semver suffix) cannot add a path, query or fragment. */
 export function aboutLinkUrl(action, version) {
   if (action === "repository") return REPOSITORY;
   if (action !== "release" || typeof version !== "string" || version.length > 80 ||
-      !/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(version)) return null;
+      !/^\d+\.\d+\.\d+(?:rc[1-9]\d*|[-+][0-9A-Za-z.-]+)?$/.test(version)) return null;
   return `${REPOSITORY}/releases/tag/v${version}`;
 }
 
