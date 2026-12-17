@@ -2212,3 +2212,99 @@ def test_the_snapshot_step_names_the_app_profile_an_rc_candidate_run_binds(monke
     lines = output.read_text().splitlines()
     assert f"profile_url=https://github.com/{chain.PLUGINS}/releases/download/app-v{RC}/standard.json" in lines
     assert f"wheel_sha256={WHEEL}" in lines
+
+
+def compose_reader(status, conclusion=None, jobs=()):
+    return reader(
+        {"actions/runs/77": {"status": status, "conclusion": conclusion}, "actions/runs/77/jobs": {"jobs": list(jobs)}}
+    )
+
+
+def rc_published(monkeypatch):
+    monkeypatch.setattr(chain, "pypi_wheel_digest", lambda _: WHEEL)
+    return reader({f"releases/tags/v{RC}": release(RC, marker=False, prerelease=True), f"commits/v{RC}": {"sha": TIP}})
+
+
+def test_a_failed_compose_run_fails_the_snapshot_at_once_with_its_job_and_step(monkeypatch):
+    jobs = [
+        {"name": "select", "conclusion": "success", "steps": []},
+        {
+            "name": "compose",
+            "conclusion": "failure",
+            "steps": [{"name": "Build and verify the locally enrolled standard profile", "conclusion": "failure"}],
+        },
+    ]
+    step = chain.watched_snapshot(
+        rc_published(monkeypatch),
+        lambda _: None,
+        compose_reader("completed", "failure", jobs),
+        RC,
+        fetch=bytes,
+        compose_run="77",
+    )
+    with pytest.raises(chain.ChainError) as caught:
+        step()
+    assert not isinstance(caught.value, chain.Wait)
+    text = str(caught.value)
+    assert "ended failure (compose: Build and verify the locally enrolled standard profile)" in text
+    assert f"https://github.com/{chain.PLUGINS}/actions/runs/77" in text
+    assert f"app-v{RC} will not be published" in text
+
+
+def test_the_snapshot_waits_while_its_compose_run_runs_and_says_so(monkeypatch):
+    step = chain.watched_snapshot(
+        rc_published(monkeypatch), lambda _: None, compose_reader("in_progress"), RC, fetch=bytes, compose_run="77"
+    )
+    with pytest.raises(chain.Wait, match=r"pre-release yet; compose run .*/actions/runs/77 is in_progress"):
+        step()
+
+
+def test_a_successful_compose_without_an_app_fails_after_the_grace(monkeypatch):
+    now = [0.0]
+    step = chain.watched_snapshot(
+        rc_published(monkeypatch),
+        lambda _: None,
+        compose_reader("completed", "success"),
+        RC,
+        fetch=bytes,
+        compose_run="77",
+        clock=lambda: now[0],
+    )
+    with pytest.raises(chain.Wait):
+        step()
+    now[0] = chain.COMPOSE_GRACE + 1
+    with pytest.raises(chain.ChainError, match="the compose published no app") as caught:
+        step()
+    assert not isinstance(caught.value, chain.Wait)
+
+
+def test_without_a_compose_run_and_on_other_waits_the_snapshot_only_waits(monkeypatch):
+    never = lambda _: pytest.fail("no compose run to read")  # noqa: E731
+    step = chain.watched_snapshot(rc_published(monkeypatch), lambda _: None, never, RC, fetch=bytes, compose_run="")
+    with pytest.raises(chain.Wait, match="pre-release yet"):
+        step()
+    monkeypatch.setattr(chain, "pypi_wheel_digest", lambda _: None)
+    step = chain.watched_snapshot(rc_published(monkeypatch), lambda _: None, never, RC, fetch=bytes, compose_run="77")
+    monkeypatch.setattr(chain, "pypi_wheel_digest", lambda _: None)
+    with pytest.raises(chain.Wait, match="PyPI"):
+        step()
+
+
+def test_the_snapshot_command_refuses_a_failed_compose_without_the_full_wait(monkeypatch, capsys):
+    monkeypatch.setattr(chain, "snapshot", lambda *_: (_ for _ in ()).throw(chain.Wait(f"app-v{RC} is not composed")))
+    runs = compose_reader("completed", "cancelled")
+    monkeypatch.setattr(chain, "get", lambda path, repo=chain.REPOSITORY: runs(path) if repo == chain.PLUGINS else None)
+    monkeypatch.setattr(chain.time, "sleep", lambda _: pytest.fail("a failed compose must not be waited for"))
+    assert chain.main(["snapshot", "--version", RC, "--compose-run", "77", "--wait", "3600"]) == 1
+    assert "ended cancelled (no failed step named)" in capsys.readouterr().out
+
+
+def test_the_tail_hands_the_dispatched_compose_run_to_the_snapshot():
+    workflow = (ROOT / ".github/workflows/release-tail.yml").read_text()
+    publish = workflow[workflow.index("\n  publish:") : workflow.index("\n  acceptance:")]
+    compose = publish[publish.index("id: compose") : publish.index("id: snapshot")]
+    assert 'echo "run=$run" >> "$GITHUB_OUTPUT"' in compose
+    assert "named no run" in compose
+    snap = publish[publish.index("id: snapshot") :]
+    assert "COMPOSE_RUN: ${{ steps.compose.outputs.run }}" in snap
+    assert '--compose-run "$COMPOSE_RUN"' in snap
