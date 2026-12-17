@@ -506,7 +506,7 @@ def test_web_views_resolve_view_lets_per_request(monkeypatch):
     from heinzel.heads import web
 
     view = SimpleNamespace(name="v", fingerprint="f1")
-    declaration = SimpleNamespace(prepared=lambda: view)
+    declaration = SimpleNamespace(name="v", prepared=lambda: view)
     kernel = SimpleNamespace(
         lets=lambda kind: [(SimpleNamespace(qualname="owner"), declaration)] if kind == "L" else []
     )

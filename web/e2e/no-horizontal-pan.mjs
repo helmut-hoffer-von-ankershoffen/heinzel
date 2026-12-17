@@ -12,7 +12,7 @@ const viewports = [
   { name: "iphone-375", width: 375, height: 812 },
   { name: "iphone-390", width: 390, height: 844 },
 ];
-const wideBundle = `/plugin-assets/specimen/forecast/${"b".repeat(64)}/index.js`;
+const wideBundle = `/plugin-assets/specimen/${"b".repeat(64)}/index.js`;
 
 // A contributed page panel shaped like a forecast: a header with icon actions, a wide grid and a long word.
 async function contributeForecast(page) {

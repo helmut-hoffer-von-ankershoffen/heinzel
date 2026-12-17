@@ -231,7 +231,9 @@ are permitted. This is an interface boundary; installed JavaScript is trusted co
 A view's files are served at `/plugin-assets/<module>/<fingerprint>/<file>`, where the fingerprint is the SHA-256
 over the bundle directory's files. The address follows the content, not the view: several views declared on one
 directory share each file's one address, so a module they import is fetched and evaluated once, whichever route
-loads it first.
+loads it first. Keep per-view state in the component, not at module level. The former per-view address
+(`/plugin-assets/<module>/<view>/<fingerprint>/<file>`) still answers for one release, so an open tab survives a Core
+update.
 
 `make preview` uses isolated configuration/state. Restart its backend after rebuilding already-loaded view assets.
 `make check` tests this plugin against an installed compatible core; `make build` packages only this plugin. The

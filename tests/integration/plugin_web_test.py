@@ -619,3 +619,39 @@ def test_views_sharing_a_bundle_share_one_address_per_file(make_kernel, tmp_path
         assert client.get(url).status_code == 200
     other = grid["bundle"].replace("/gallery/", "/system/")
     assert client.get(other).status_code == 404  # the owner is still part of the address
+    fingerprint = grid["bundle"].split("/")[-2]
+    # The former per-view address still answers for one release; a wrong view name or fingerprint does not.
+    assert client.get(f"/plugin-assets/gallery/grid/{fingerprint}/index.js").status_code == 200
+    assert client.get(f"/plugin-assets/gallery/nope/{fingerprint}/index.js").status_code == 404
+    for refused in (
+        grid["bundle"].replace(fingerprint, "0" * 64),
+        "/plugin-assets/gallery//index.js",
+        f"/plugin-assets/gallery/{fingerprint}/..%2F..%2Fpyproject.toml",
+        f"/plugin-assets/gallery/{fingerprint}/missing.js",
+    ):
+        assert client.get(refused).status_code == 404
+
+
+def test_a_shared_address_never_serves_a_file_of_another_bundle(make_kernel, tmp_path):
+    first, second = tmp_path / "first", tmp_path / "second"
+    for bundle in (first, second):
+        bundle.mkdir()
+        (bundle / "index.js").write_text("export default sdk => () => null;")
+    (second / "only-second.js").write_text("export const x = 1;")
+    module = Module("gallery", "A picture-rich plugin.")
+
+    @module.operation
+    def read() -> int:
+        """Read the gallery's value."""
+        return 7
+
+    module.view(first, abi=1, name="grid", source="read", title="Grid", fallback="Use the CLI.")
+    module.view(second, abi=1, name="wall", source="read", title="Wall", fallback="Use the CLI.")
+    client = TestClient(
+        web.build(make_kernel(builtins=True, gallery=module), port=8000, token=TOKEN, static=None), base_url=BASE
+    )
+    views = {e["id"]: e for e in client.get("/api/system/ui/views", headers=AUTH).json()}
+    grid, wall = views["gallery:grid"]["bundle"], views["gallery:wall"]["bundle"]
+    assert grid != wall
+    assert client.get(wall.replace("index.js", "only-second.js")).status_code == 200
+    assert client.get(grid.replace("index.js", "only-second.js")).status_code == 404
