@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version X.Y.Z whose tag and GitHub release exist"
+        description: "Version X.Y.Z or release candidate X.Y.ZrcN whose tag and GitHub release exist"
         type: string
         required: true
 
@@ -40,7 +40,9 @@ jobs:
     outputs:
       wheel: ${{ steps.snapshot.outputs.wheel_sha256 }}
       profile: ${{ steps.snapshot.outputs.profile_sha256 }}
+      profile_url: ${{ steps.snapshot.outputs.profile_url }}
       commit: ${{ steps.commit.outputs.commit }}
+      rc: ${{ steps.commit.outputs.rc }}
       wheel_url: ${{ steps.core-published.outputs.wheel_url }}
     env:
       GH_TOKEN: ${{ github.token }}
@@ -54,8 +56,11 @@ jobs:
           enable-cache: false
       - id: commit
         name: Resolve the release commit the tail's statuses live on
+        # rc=true for a release candidate X.Y.ZrcN: acceptance proves its bytes as a candidate (never the public path,
+        # which must not select it), the verdict writes its marker but never Latest, and plugins are not told.
         run: |
-          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(rc[1-9][0-9]*)?$ ]] || { echo "error: $VERSION is no X.Y.Z or X.Y.ZrcN" >&2; exit 1; }
+          if [[ "$VERSION" == *rc* ]]; then echo "rc=true" >> "$GITHUB_OUTPUT"; else echo "rc=false" >> "$GITHUB_OUTPUT"; fi
           echo "commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/v$VERSION" --jq .sha)" >> "$GITHUB_OUTPUT"
       - name: Hold gate (tail)
         env:
@@ -66,7 +71,7 @@ jobs:
         env:
           REF: ${{ github.ref }}
         run: |
-          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "error: $VERSION is no X.Y.Z" >&2; exit 1; }
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(rc[1-9][0-9]*)?$ ]] || { echo "error: $VERSION is no X.Y.Z or X.Y.ZrcN" >&2; exit 1; }
           test "$REF" = refs/heads/main || { echo "error: the tail runs only from main (this run is on $REF)" >&2; exit 1; }
           gh release view "v$VERSION" -R "$GITHUB_REPOSITORY" --json isDraft,assets --jq 'select(.isDraft == false) | .assets[].name' | grep -qx artifact-manifest.json \
             || { echo "error: v$VERSION has no published release with its producer manifest" >&2; exit 1; }
@@ -167,6 +172,11 @@ jobs:
       expected_wheel_sha256: ${{ needs.publish.outputs.wheel }}
       expected_profile_sha256: ${{ needs.publish.outputs.profile }}
       release_attempt: release-tail-${{ github.run_id }}
+      # A release candidate is proved as a candidate of its published bytes: the same thirteen cases, but the public
+      # path (which selects only finals) is no proof of it. A final keeps the public run (these stay empty).
+      candidate_wheel_url: ${{ needs.publish.outputs.rc == 'true' && needs.publish.outputs.wheel_url || '' }}
+      candidate_wheel_sha256: ${{ needs.publish.outputs.rc == 'true' && needs.publish.outputs.wheel || '' }}
+      candidate_profile_url: ${{ needs.publish.outputs.rc == 'true' && needs.publish.outputs.profile_url || '' }}
 
   record-acceptance:
     name: Record release/acceptance
@@ -196,7 +206,8 @@ jobs:
   # failed TestFlight run is an alarm, never an un-publish, and Apple's processing never delays or withholds Latest.
   ios:
     name: Start iOS TestFlight v${{ inputs.version }}
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.HEINZEL_IOS_TESTFLIGHT == 'true'
+    # A release candidate's iOS build is `sm release ios` on the Mini, not this job.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.HEINZEL_IOS_TESTFLIGHT == 'true' && !contains(inputs.version, 'rc')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -210,7 +221,7 @@ jobs:
         env:
           REF: ${{ github.ref }}
         run: |
-          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "error: $VERSION is no X.Y.Z" >&2; exit 1; }
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(rc[1-9][0-9]*)?$ ]] || { echo "error: $VERSION is no X.Y.Z or X.Y.ZrcN" >&2; exit 1; }
           test "$REF" = refs/heads/main || { echo "error: the tail runs only from main (this run is on $REF)" >&2; exit 1; }
           gh release view "v$VERSION" -R "$GITHUB_REPOSITORY" --json isDraft,assets --jq 'select(.isDraft == false) | .assets[].name' | grep -qx artifact-manifest.json \
             || { echo "error: v$VERSION has no published release with its producer manifest" >&2; exit 1; }
@@ -304,8 +315,9 @@ jobs:
           gh release upload "v$VERSION" "$RUNNER_TEMP/release-record.json" -R "$GITHUB_REPOSITORY" --clobber
       # After the marker and Latest: the plugins' gallery-refresh.yml recaptures against this Core (lesson 15). A
       # missing token or a failed dispatch is logged and posted as release/plugins; it never fails the release.
+      # Never for a release candidate: a plugin floor on an rc would make uv resolve the rc for stable installs.
       - name: Tell the plugins repository that v${{ inputs.version }} is accepted (core-released)
-        if: ${{ !cancelled() && steps.verdict.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.verdict.outcome == 'success' && needs.publish.outputs.rc == 'false' }}
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}

@@ -67,6 +67,8 @@ READ_ONLY_MANAGER = {
 ANNOUNCE = re.compile(r"(http://[^\s/]+)/#token=([A-Za-z0-9_-]+)")
 SYSTEMD_UNITS = ("hz-daemon.service", "hz-daemon.timer")
 FINAL_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
+RC_VERSION = re.compile(r"(?P<final>[0-9]+\.[0-9]+\.[0-9]+)rc[1-9][0-9]*")
+"""A release candidate X.Y.ZrcN: a GitHub pre-release, proved only as an explicit candidate, never on the public path."""
 FETCH_HOSTS = {"github.com", "heinzel.team", "astral.sh", "pypi.org", "files.pythonhosted.org", "api.github.com"}
 # The plugin both plugin cases install unpinned; its expected version is bound from the index in each run.
 EXAMPLE_PLUGIN = "heinzel-example"
@@ -117,13 +119,14 @@ PROFILE_FIXTURE = {
 }
 RELEASE_WHEEL_URL = re.compile(
     r"https://github\.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download/"
-    r"(?:v(?=[0-9.]+/)|edge-v(?=[0-9.]+\.dev))(?P<version>[0-9]+\.[0-9]+\.[0-9]+(?:\.dev[0-9]+)?)"
+    r"(?:v(?=[0-9.]+(?:rc[1-9][0-9]*)?/)|edge-v(?=[0-9.]+\.dev))"
+    r"(?P<version>[0-9]+\.[0-9]+\.[0-9]+(?:\.dev[0-9]+|rc[1-9][0-9]*)?)"
     r"/heinzel-(?P=version)-py3-none-any\.whl"
 )
-CANDIDATE_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:\.dev[0-9]+)?")
+CANDIDATE_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:\.dev[0-9]+|rc[1-9][0-9]*)?")
 RELEASE_PROFILE_URL = re.compile(
     r"https://github\.com/helmut-hoffer-von-ankershoffen/heinzel-plugins/releases/download/"
-    r"app-v(?P<version>[0-9]+\.[0-9]+\.[0-9]+(?:\.dev[0-9]+)?)/standard\.json"
+    r"app-v(?P<version>[0-9]+\.[0-9]+\.[0-9]+(?:\.dev[0-9]+|rc[1-9][0-9]*)?)/standard\.json"
 )
 PHASE_DEADLINE = 600
 READY_DEADLINE = 600
@@ -226,11 +229,12 @@ def check(condition, message):
 
 
 EDGE_CANDIDATE = None
-"""The one edge version an explicit candidate run accepts as Core; None on every public run, so no default can."""
+"""The one edge or release-candidate version an explicit candidate run accepts as Core; None on every public run, so
+no default can."""
 
 
 def is_accepted_core(version):
-    """A final version, or exactly the edge release this run was asked to prove."""
+    """A final version, or exactly the edge release or release candidate this run was asked to prove."""
     return is_final_version(version) or (EDGE_CANDIDATE is not None and version == EDGE_CANDIDATE)
 
 
@@ -2954,7 +2958,10 @@ def ci_record():
 
 
 def release_key(version):
-    return tuple(int(part) for part in version.split("."))
+    """Sort key of a release version; a release candidate X.Y.ZrcN sorts below its X.Y.Z (PEP 440)."""
+    if rc := RC_VERSION.fullmatch(version):
+        return (*(int(part) for part in rc["final"].split(".")), 0, int(version.rpartition("rc")[2]))
+    return (*(int(part) for part in version.split(".")), 1, 0)
 
 
 def bind_old_app(version, dest):
@@ -3019,11 +3026,15 @@ def candidate_app(candidate, profile, accepted, parent):
 def bind_release_candidate(args, parent):
     """Bind a held release's wheel (URL plus sha256) and the app profile that selects it. Executes nothing.
 
-    Only final and edge versions on this project's release pages are accepted. The wheel and every profile artifact are
-    downloaded, hashed and bound before any case runs; PyPI is not consulted, because the bytes are not published yet.
+    Only final, release-candidate (vX.Y.ZrcN) and edge versions on this project's release pages are accepted. The
+    wheel and every profile artifact are downloaded, hashed and bound before any case runs; PyPI is not consulted,
+    because the bytes may not be published there yet.
     """
     version, app = args.expect_version, args.expect_app_version
-    check(version == app and CANDIDATE_VERSION.fullmatch(version), "A candidate names one final or edge version")
+    check(
+        version == app and CANDIDATE_VERSION.fullmatch(version),
+        "A candidate names one final, release-candidate or edge version",
+    )
     if not is_final_version(version):
         global EDGE_CANDIDATE  # noqa: PLW0603 - set once, before any case runs, for this explicit run only
         EDGE_CANDIDATE = version
@@ -3035,7 +3046,7 @@ def bind_release_candidate(args, parent):
     check(profile_match, "--candidate-profile-url must be a final app release's standard.json")
     check(profile_match["version"] == app, "The candidate profile's app version differs from --expect-app-version")
     # From here on, only the validated parts go on the wire, never the given strings.
-    tag = f"v{version}" if is_final_version(version) else f"edge-v{version}"
+    tag = f"v{version}" if is_final_version(version) or RC_VERSION.fullmatch(version) else f"edge-v{version}"
     wheel_url = f"{CORE_REPOSITORY}/releases/download/{tag}/heinzel-{version}-py3-none-any.whl"
     profile_url = f"{COLLECTION}/releases/download/app-v{app}/standard.json"
     wanted = args.candidate_wheel_sha256 or ""
