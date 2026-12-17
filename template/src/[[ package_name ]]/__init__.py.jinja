@@ -4,9 +4,22 @@ A Heinzelmännchen plugin, discovered through the `heinzel.modules` entry point 
 below it that declares `module = Module(...)` becomes a submodule (see `hello/`).
 """
 
+import inspect
 from pathlib import Path
+from typing import Annotated, Any
 
-from heinzel import ConfigEditor, MetricWidget, Module, Navigate, NoticeKind, Notifications, Prompter, StatusItem
+from heinzel import (
+    ConfigEditor,
+    MetricWidget,
+    Module,
+    Navigate,
+    NoticeKind,
+    Notifications,
+    Prompter,
+    RunOperation,
+    StatusItem,
+)
+from pydantic import Field
 
 from [[ package_name ]]._models import [[ class_prefix ]]About, [[ class_prefix ]]Settings
 from [[ package_name ]]._service import [[ class_prefix ]]Service
@@ -36,7 +49,7 @@ def setup(settings: [[ class_prefix ]]Settings, prompter: Prompter, editor: Conf
     prompter.say(f"Saved to {path}.")
 
 
-__all__ = ["[[ class_prefix ]]About", "[[ class_prefix ]]Service", "[[ class_prefix ]]Settings", "module"]
+__all__ = ["[[ class_prefix ]]About", "[[ class_prefix ]]Service", "[[ class_prefix ]]Settings", "module", "set_greeting"]
 
 
 @module.status(source="info", order=500, slots={"footer": True, "sidebar": True})
@@ -60,6 +73,24 @@ def notify(notifications: Notifications) -> str:
     return notice.title if notice else "Notifications are off"
 
 
+# A small private change the person can undo may save on their click, without a dialog (ADR 0186). An older Heinzel
+# refuses `reversible` and `consent`, so only they are passed where `Module.operation` takes them; there it asks first.
+# `agents="never"` is always passed: no Heinzel lets an agent call this write.
+SAVES_ON_CLICK: dict[str, Any] = (
+    {"reversible": True, "consent": "click"} if "consent" in inspect.signature(Module.operation).parameters else {}
+)
+
+
+@module.operation(name="set-greeting", read_only=False, private=True, agents="never", **SAVES_ON_CLICK)
+def set_greeting(
+    greeting: Annotated[str, Field(description="How `hello` greets.", min_length=1, max_length=40)],
+    editor: ConfigEditor,
+) -> str:
+    """Change how `hello` greets; set it back the same way."""
+    editor.write("[[ plugin_name ]].greeting", greeting)  # validated like `hz system config set`, user scope
+    return greeting
+
+
 module.action("inspect", label="[[ plugin_name ]]", icon="star", effect=Navigate(path="/?panel=[[ plugin_name ]]:inspector"), order=500)
 module.nav(title="[[ plugin_name ]]", icon="star", sidebar=Navigate(path="/?panel=[[ plugin_name ]]:inspector"), order=500)
 module.view(
@@ -69,4 +100,5 @@ module.view(
     source="info",
     title="[[ plugin_name ]]",
     fallback="Run hz [[ plugin_name ]] info.",
+    actions={"greeting": RunOperation(operation="set-greeting", inputs=("greeting",), confirm="Greet with {greeting}")},
 )

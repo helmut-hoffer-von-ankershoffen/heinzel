@@ -50,7 +50,7 @@ describe("installed view SDK", () => {
   it("refuses incompatible ABI and remote code before any module can execute", async () => {
     const entry = {
       abi: 999,
-      bundle: "/plugin-assets/arbitrary/view/digest/index.js",
+      bundle: "/plugin-assets/arbitrary/digest/index.js",
       fallback: "Use the CLI.",
       problem: null,
     } as ViewEntry;
@@ -73,7 +73,7 @@ describe("an installed view", () => {
       abi: 1,
       section: null,
       route: null,
-      bundle: "/plugin-assets/example/view/missing/index.js",
+      bundle: "/plugin-assets/example/missing/index.js",
       styles: [],
       actions: {},
       source: null,
@@ -93,7 +93,7 @@ describe("an installed view", () => {
 });
 
 let styledRenders = 0;
-const STYLED_SHEET = "/plugin-assets/example/view/styled/style.css";
+const STYLED_SHEET = "/plugin-assets/example/styled/style.css";
 const Styled = ({ data }: { data: unknown }) => {
   styledRenders += 1;
   return <p>Styled view {String(data ?? "waiting")}</p>;
@@ -116,7 +116,7 @@ describe("a view's stylesheet", () => {
       abi: 1,
       section: null,
       route: null,
-      bundle: "/plugin-assets/example/view/styled/index.js",
+      bundle: "/plugin-assets/example/styled/index.js",
       styles: [STYLED_SHEET],
       actions: {},
       source: null,
@@ -142,7 +142,7 @@ describe("a view's stylesheet", () => {
     vi.useFakeTimers();
     try {
       let done = false;
-      void viewStyles(["/plugin-assets/example/view/slow/style.css"]).then(() => {
+      void viewStyles(["/plugin-assets/example/slow/style.css"]).then(() => {
         done = true;
       });
       await vi.advanceTimersByTimeAsync(STYLE_WAIT_MS - 1);
@@ -151,10 +151,10 @@ describe("a view's stylesheet", () => {
       expect(done).toBe(true);
 
       let failed = false;
-      void viewStyles(["/plugin-assets/example/view/broken/style.css"]).then(() => {
+      void viewStyles(["/plugin-assets/example/broken/style.css"]).then(() => {
         failed = true;
       });
-      sheet("/plugin-assets/example/view/broken/style.css")?.dispatchEvent(new Event("error"));
+      sheet("/plugin-assets/example/broken/style.css")?.dispatchEvent(new Event("error"));
       await vi.advanceTimersByTimeAsync(0);
       expect(failed).toBe(true);
     } finally {
@@ -223,6 +223,7 @@ describe("a view's form", () => {
     expect(long.confirm_detail?.endsWith("…")).toBe(true);
     expect(withSummary(report.call, { summary: "  " })).toBe(report.call);
     expect(viewSDK.features).toContain("confirm-summary");
+    expect(viewSDK.features).toContain("save-on-click");
   });
   it("asks first and fails when the person cancels", async () => {
     const pending = confirmOperation(formCall(report, { text: "x" }));

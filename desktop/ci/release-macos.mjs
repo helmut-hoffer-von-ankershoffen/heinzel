@@ -46,7 +46,7 @@ async function inspectTree(root, directory = root) {
 
 const [tag, commit, output] = process.argv.slice(2);
 if (process.platform !== platform || process.arch !== arch || process.argv.length !== 5 ||
-    !/^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/.test(tag) || !/^[a-f0-9]{40}$/.test(commit)) {
+    !/^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(rc[1-9][0-9]*)?$/.test(tag) || !/^[a-f0-9]{40}$/.test(commit)) {
   throw new Error("Expected macOS ARM64 and arguments <version tag> <source commit> <new output directory>.");
 }
 const version = tag.slice(1);

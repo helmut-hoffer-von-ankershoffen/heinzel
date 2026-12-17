@@ -166,7 +166,7 @@ def _update_is_current(record: _Receipt, executable: Path, version: str, selecte
     if record.executable != str(executable):
         _reject("The app belongs to a different Heinzel executable.")
     if not VERSION.fullmatch(version):
-        _reject("This Heinzel version is not a stable desktop release.")
+        _reject("This Heinzel version is not a published desktop release.")
     return _version_parts(record.release) > _version_parts(version) or (
         record.release == version and selected == DesktopFlavor(record.flavor)
     )

@@ -125,6 +125,27 @@ export const restartOutcomeUnconfirmed = (run: OperationRun): boolean =>
 
 const outcomeUnconfirmed = () => restartOutcomeUnconfirmed(current);
 
+// A plugin view's write asks in plain words (ADR 0186): its values labelled, the exact command folded away. The mark
+// lives beside the call, not in it, so the server-built call stays as the server built it.
+const plainCalls = new WeakSet<SchemaOperationCall>();
+const saveOnClick = new WeakMap<SchemaOperationCall, boolean>();
+
+/** Mark `call` as a plugin view's write; one the server offers to save on click starts with that box checked. */
+export function plainCall<T extends SchemaOperationCall>(call: T): T {
+  plainCalls.add(call);
+  if (call.consent === "offer" && !saveOnClick.has(call)) saveOnClick.set(call, true);
+  return call;
+}
+
+export const isPlainCall = (call: SchemaOperationCall): boolean => plainCalls.has(call);
+
+/** Whether the person kept "Save on click from now on" checked when they confirmed `call`. */
+export const saveOnClickChosen = (call: SchemaOperationCall): boolean => saveOnClick.get(call) === true;
+
+export function chooseSaveOnClick(call: SchemaOperationCall, chosen: boolean): void {
+  if (call.consent === "offer") saveOnClick.set(call, chosen);
+}
+
 /** A typed string longer than this is shortened in the confirmation, where "Show all" reveals it in full. */
 export const LONG_FORM_VALUE = 2000;
 

@@ -57,7 +57,8 @@ def platform_flavor(asked: DesktopFlavor | None, system: str | None = None) -> D
 
 
 REPOSITORY = "helmut-hoffer-von-ankershoffen/heinzel"
-VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
+# A published release: a final X.Y.Z or a release candidate X.Y.ZrcN (a GitHub pre-release with its own desktop assets).
+VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:rc[1-9][0-9]*)?")
 MANIFEST_NAME = "desktop-artifact-manifest.json"
 CORE_MANIFEST_NAME = "artifact-manifest.json"
 PROOF_NAME = "provenance.sigstore.json"
@@ -411,7 +412,7 @@ def fetch_archive(
         HeinzelError: If the official release is unavailable or any identity check fails.
     """
     if not VERSION.fullmatch(version):
-        msg = "Desktop installation requires a published stable Heinzel version."
+        msg = "Desktop installation requires a published Heinzel release version."
         raise HeinzelError(msg)
     gh = shutil.which("gh")
     if gh is None:
@@ -473,5 +474,6 @@ def fetch_archive(
 
 
 def version_parts(version: str) -> tuple[int, ...]:
-    """Split a stable release version into its numeric ordering parts."""
-    return tuple(int(part) for part in version.split("."))
+    """The ordering of a release version: X.Y.ZrcN sorts after X.Y.Z(rc N-1) and before the final X.Y.Z."""
+    final, _, candidate = version.partition("rc")
+    return (*(int(part) for part in final.split(".")), 0 if candidate else 1, int(candidate or 0))
