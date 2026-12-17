@@ -289,16 +289,23 @@ def test_assets_answer_without_the_token_and_the_views_list_does_not(view_served
     assert client.get("/api/system/ui/views").status_code == 401  # what the views are stays behind the token
     assert client.get(url).status_code == 200  # an asset is read without sign-in: never put private data in one
     assert client.get(url, headers={"Origin": "https://elsewhere.example"}).status_code == 403
+    assert client.get(url, headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
 
 
 def test_a_fingerprinted_asset_is_kept_for_good_and_a_miss_is_not(view_served: tuple[TestClient, str, Path]) -> None:
     client, url, bundle = view_served
     answer = client.get(url)
-    assert answer.headers["cache-control"] == "public, max-age=31536000, immutable"
-    missing = client.get(url.replace("index.js", "other.js"))
-    assert missing.status_code == 404
-    assert "immutable" not in missing.headers.get("cache-control", "")
+    assert answer.headers["cache-control"] == "private, max-age=31536000, immutable"  # never a shared cache
+    fingerprint = url.split("/")[-2]
+    for refused in (
+        url.replace("index.js", "other.js"),  # a name the bundle doesn't hold
+        url.replace(fingerprint, "0" * 64),  # another content's address
+    ):
+        missing = client.get(refused)
+        assert missing.status_code == 404
+        assert missing.headers["cache-control"] == "no-store"
+    assert client.get(url.replace(f"/{fingerprint}/", "//")).status_code == 404  # no fingerprint: no route
     (bundle / "index.js").write_text("export default 2;", encoding="utf-8")
     changed = client.get(url)  # the address names the content it was made for: a changed file is never served
     assert changed.status_code == 404
-    assert "immutable" not in changed.headers.get("cache-control", "")
+    assert changed.headers["cache-control"] == "no-store"

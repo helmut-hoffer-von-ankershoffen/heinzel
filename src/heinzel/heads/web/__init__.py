@@ -60,6 +60,7 @@ from heinzel.heads.web import _terminal as _terminal
 from heinzel.heads.web._assets import FONT_FILE as FONT_FILE
 from heinzel.heads.web._assets import FONT_THEME as FONT_THEME
 from heinzel.heads.web._assets import IMMUTABLE as IMMUTABLE
+from heinzel.heads.web._assets import IMMUTABLE_PRIVATE as IMMUTABLE_PRIVATE
 from heinzel.heads.web._assets import LOGO_FILE as LOGO_FILE
 from heinzel.heads.web._assets import NOT_FOUND as NOT_FOUND
 from heinzel.heads.web._assets import SOUND_FILE as SOUND_FILE

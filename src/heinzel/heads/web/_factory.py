@@ -178,7 +178,8 @@ def add_views(app: FastAPI, kernel: HeadKernel) -> None:
         # Module requests cannot carry bearer headers. Only active, fingerprinted installed assets are served;
         # the existing exact-origin middleware still guards this same-origin script endpoint. Without a token, what
         # it serves is public to whoever reaches the server, and the address names the content (an asset whose file
-        # no longer has its declared digest is a 404), so a browser keeps it for good.
+        # no longer has its declared digest is a 404), so the browser keeps it for good; `private`: no shared cache in
+        # front may answer for it past the origin's checks or after the plugin is gone.
         for record, declaration in kernel.lets(web.ViewLet):
             try:
                 view = declaration.prepared()
@@ -196,8 +197,8 @@ def add_views(app: FastAPI, kernel: HeadKernel) -> None:
                     if asset.endswith(".css")
                     else "application/octet-stream"
                 )
-                return Response(content, media_type=media, headers={"Cache-Control": web.IMMUTABLE})
-        return Response(status_code=404)
+                return Response(content, media_type=media, headers={"Cache-Control": web.IMMUTABLE_PRIVATE})
+        return Response(status_code=404, headers={"Cache-Control": "no-store"})
 
 
 def build(  # noqa: PLR0913 - all but the kernel by keyword
