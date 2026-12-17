@@ -170,6 +170,7 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0183](0183-send-to-heinzel-a-share-extension-writes-into-a-heinzels-inbox-with-the-action-key.md) Send to Heinzel: a share extension writes into a Heinzel's inbox with the device action key | proposed · 5 Dec<br>partial |  |
 | [0184](0184-the-process-shows-where-its-time-goes.md) The process shows where its time goes | proposed · 6 Dec<br>partial |  |
 | [0185](0185-extending-a-meeting-tells-the-next-one-and-moves-your-own.md) Extending a meeting tells the next one and moves your own | proposed · 8 Dec<br>built |  |
+| [0188](0188-a-view-refetches-when-its-source-says-it-changed.md) A view refetches when its source says it changed | proposed · 17 Dec<br>planned |  |
 
 </div>
 <!-- adr-index:end -->
