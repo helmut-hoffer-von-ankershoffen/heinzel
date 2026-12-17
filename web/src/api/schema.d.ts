@@ -4813,6 +4813,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/ui/save-on-click": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Turn saving on your click on or off for a plugin's actions, or allow one of them.
+         * @description Turn saving on your click on or off for a plugin's actions, or allow one of them.
+         *
+         *     Raises:
+         *         HeinzelError: If the plugin marks no such action, the action isn't one of its, or the user file's table isn't
+         *             valid.
+         */
+        post: operations["system_ui_save_on_click"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/ui/saves-on-click": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the plugin actions that may save on your click, whether each does, and each plugin's switch (ADR 0186).
+         * @description List the plugin actions that may save on your click, whether each does, and each plugin's switch (ADR 0186).
+         */
+        get: operations["system_ui_saves_on_click"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/ui/select": {
         parameters: {
             query?: never;
@@ -7917,6 +7961,53 @@ export interface components {
              * @description Files and directories left alone.
              */
             skipped: number;
+        };
+        /**
+         * ClickAction
+         * @description An action a plugin marks as saving on click, and whether it does for this person now.
+         */
+        ClickAction: {
+            /**
+             * Command
+             * @description The command it runs, e.g. `hz example save-note`.
+             */
+            command: string;
+            /**
+             * Id
+             * @description `<module>:<operation>`, e.g. `example:save-note`.
+             */
+            id: string;
+            /**
+             * Saves
+             * @description True: it saves on your click. False: it asks first (once, or always when off).
+             */
+            saves: boolean;
+            /**
+             * Title
+             * @description What it does: the first line of the operation's docstring.
+             */
+            title: string;
+        };
+        /**
+         * ClickSaving
+         * @description One plugin's actions that may save on click, and the person's switch for them (ADR 0186).
+         */
+        ClickSaving: {
+            /**
+             * Actions
+             * @description Each action it marks as saving on click.
+             */
+            actions: components["schemas"]["ClickAction"][];
+            /**
+             * On
+             * @description Whether saving on click is on for this plugin; off, every action asks again.
+             */
+            on: boolean;
+            /**
+             * Plugin
+             * @description The plugin, e.g. `heinzel-example`; `hz` for a built-in module.
+             */
+            plugin: string;
         };
         /**
          * ColourDoc
@@ -12785,6 +12876,21 @@ export interface components {
              * @description From the effect: one line under the headline.
              */
             confirm_detail?: string | null;
+            /**
+             * Consent
+             * @description How the app asks (ADR 0186), set only by the server for a plugin view's action that may save on click: `click`, it saves on the person's genuine click; `offer`, a dialog that offers to save on click from then on. None: the dialog, as for every other write.
+             */
+            consent?: ("click" | "offer") | null;
+            /**
+             * Consent Operation
+             * @description The operation as `<module>:<operation>` when it may save on click, for `offer` and Settings.
+             */
+            consent_operation?: string | null;
+            /**
+             * Consent Plugin
+             * @description Whose switch it follows: its plugin, or `hz` for a built-in module.
+             */
+            consent_plugin?: string | null;
             /**
              * Method
              * @description `GET` for a read-only operation, `POST` for one that writes.
@@ -20997,6 +21103,25 @@ export interface components {
         system_state_push_Input: Record<string, never>;
         /** system_state_reset_Input */
         system_state_reset_Input: Record<string, never>;
+        /** system_ui_save_on_click_Input */
+        system_ui_save_on_click_Input: {
+            /**
+             * Operation
+             * @description Allow only this action, as `<module>:<operation>` from `hz system ui saves-on-click`.
+             */
+            operation?: string | null;
+            /**
+             * Plugin
+             * @description The plugin, e.g. `heinzel-example`; `hz` for a built-in module.
+             */
+            plugin: string;
+            /**
+             * State
+             * @description `on`: its listed actions save on your click. `off`: each asks in a dialog again.
+             * @enum {string}
+             */
+            state: "on" | "off";
+        };
         /** ui_browser_cookie_import_Input */
         ui_browser_cookie_import_Input: {
             /**
@@ -21104,6 +21229,8 @@ export type SchemaChromeProfileInfo = components['schemas']['ChromeProfileInfo']
 export type SchemaChromeProfiles = components['schemas']['ChromeProfiles'];
 export type SchemaClaudeScan = components['schemas']['ClaudeScan'];
 export type SchemaClaudeSummary = components['schemas']['ClaudeSummary'];
+export type SchemaClickAction = components['schemas']['ClickAction'];
+export type SchemaClickSaving = components['schemas']['ClickSaving'];
 export type SchemaColourDoc = components['schemas']['ColourDoc'];
 export type SchemaCompiledContract = components['schemas']['CompiledContract'];
 export type SchemaComputeBreakdown = components['schemas']['ComputeBreakdown'];
@@ -21501,6 +21628,7 @@ export type SchemaSystemNotifyPushRegisterInput = components['schemas']['system_
 export type SchemaSystemRunnerChatProposeReleaseDraftShareInput = components['schemas']['system_runner_chat_propose_release_draft_share_Input'];
 export type SchemaSystemStatePushInput = components['schemas']['system_state_push_Input'];
 export type SchemaSystemStateResetInput = components['schemas']['system_state_reset_Input'];
+export type SchemaSystemUiSaveOnClickInput = components['schemas']['system_ui_save_on_click_Input'];
 export type SchemaUiBrowserCookieImportInput = components['schemas']['ui_browser_cookie_import_Input'];
 export type SchemaUiBrowserCookieRemoveInput = components['schemas']['ui_browser_cookie_remove_Input'];
 export type $defs = Record<string, never>;
@@ -28545,6 +28673,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    system_ui_save_on_click: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["system_ui_save_on_click_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClickSaving"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    system_ui_saves_on_click: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClickSaving"][];
                 };
             };
         };

@@ -58,9 +58,14 @@ class SaveOnClickChoices:
         """`call` with how the app asks before it: unchanged unless the operation declares `consent="click"`."""
         if operation.consent != "click":
             return call
-        key = f"{record.qualname}:{operation.name}"
+        key, owner = f"{record.qualname}:{operation.name}", click_owner(record)
+        consent = consent_of(key, choices.get(owner))
         return call.model_copy(
-            update={"consent": consent_of(key, choices.get(click_owner(record))), "consent_operation": key}
+            update={
+                "consent": None if consent == "confirm" else consent,
+                "consent_operation": key,
+                "consent_plugin": owner,
+            }
         )
 
     def choices(self) -> dict[str, SaveOnClick]:

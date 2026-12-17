@@ -13,14 +13,17 @@ import { Button } from "@/components/ui/button";
 import { type MessageKey, t } from "@/i18n";
 import { daemonRestartResult } from "@/lib/daemonRestart";
 import {
+  chooseSaveOnClick,
   dismissOperation,
   getRun,
   isOperationProgressHidden,
+  isPlainCall,
   LONG_FORM_VALUE,
   type OperationRun,
   type Phase,
   type PhaseState,
   recoverOperation,
+  saveOnClickChosen,
   setOperationProgressHidden,
   startOperation,
   useOperationRun,
@@ -183,6 +186,82 @@ function Command({ run }: Readonly<{ run: Exclude<OperationRun, { stage: "idle" 
   );
 }
 
+/** A parameter's name in words: `dry_run` is "Dry run". */
+const labelOf = (name: string) => {
+  const words = name.replaceAll("_", " ").replaceAll("-", " ").trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+const VALUE_LENGTH = 80;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: a value is shown on one line, without them
+const CONTROL = /[\u0000-\u001f\u007f-\u009f]/g;
+
+/** A value as the person reads it: a short line, yes or no, or how many items a list holds; never JSON. */
+function shownValue(value: unknown): string {
+  if (value === null || value === undefined || value === "") return t("save.empty");
+  if (typeof value === "boolean") return t(value ? "save.yes" : "save.no");
+  if (typeof value === "number") return value.toLocaleString("en");
+  if (Array.isArray(value)) return value.length === 1 ? t("save.item") : t("save.items", { count: value.length });
+  if (typeof value === "object") return t("save.fields", { count: Object.keys(value).length });
+  const line = String(value).replace(CONTROL, " ").split(/\s+/).filter(Boolean).join(" ");
+  return line.length > VALUE_LENGTH ? `${line.slice(0, VALUE_LENGTH - 1)}…` : line;
+}
+
+/** What a plugin view's write sends, as labelled rows built from the body (or query) that will be sent. */
+function Values({ run }: Readonly<{ run: Exclude<OperationRun, { stage: "idle" }> }>) {
+  const values = Object.entries(run.call.body ?? run.call.query ?? {});
+  if (!values.length) return null;
+  return (
+    <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs" data-testid="operation-values">
+      {values.map(([name, value]) => (
+        <div key={name} className="contents">
+          <dt className="text-muted-foreground">{labelOf(name)}</dt>
+          <dd className="min-w-0 break-words">{shownValue(value)}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** The exact command, JSON and all, one click away behind a closed disclosure; long values behind Show all. */
+function ExactCommand({ run }: Readonly<{ run: Exclude<OperationRun, { stage: "idle" }> }>) {
+  return (
+    <details className="mt-2">
+      <summary className="cursor-pointer text-xs text-muted-foreground">{t("save.exactCommand")}</summary>
+      <code className="mt-2 block rounded bg-muted px-2 py-1 font-mono text-xs break-all">{run.call.command}</code>
+      <ShowAll values={shortenedValues(run)} />
+    </details>
+  );
+}
+
+/** "Save on click from now on", checked: offered once for an action the server says may save on click. */
+function SaveOnClickOffer({ run }: Readonly<{ run: Exclude<OperationRun, { stage: "idle" }> }>) {
+  const id = useId();
+  const [checked, setChecked] = useState(() => saveOnClickChosen(run.call));
+  return (
+    <div className="mt-3 flex items-start gap-2 text-xs">
+      <input
+        id={id}
+        type="checkbox"
+        checked={checked}
+        aria-describedby={`${id}-hint`}
+        onChange={(event) => {
+          setChecked(event.target.checked);
+          chooseSaveOnClick(run.call, event.target.checked);
+        }}
+        className="mt-0.5 size-4 shrink-0 accent-[var(--color-switch,currentColor)]"
+      />
+      <span className="min-w-0">
+        <label htmlFor={id} className="font-medium">
+          {t("save.offer")}
+        </label>
+        <span id={`${id}-hint`} className="block text-muted-foreground">
+          {t("save.offerHint")}
+        </span>
+      </span>
+    </div>
+  );
+}
+
 /** "Step 4 of 6: Waiting for hz to come back": what the live region says when a step starts. */
 function stepText(phases: Phase[]): string {
   const index = phases.findIndex((phase) => phase.state === "running" || phase.state === "warn");
@@ -295,6 +374,7 @@ export function OperationDialog() {
   const plainAction = PLAIN[run.call.path];
   // The action asks in words: its question as the title, what it does below, the exact command folded away.
   const worded = run.call.show_command === false;
+  const plainView = isPlainCall(run.call);
   const persistent = PERSISTENT.has(run.call.path);
   const copy = copyOf(run.call.path);
   const plain = (kind: "running" | "failed") => t(`op.daemon.restart.${kind}` as MessageKey);
@@ -377,7 +457,24 @@ export function OperationDialog() {
           </PaneActions>
         </>
       )}
-      {run.stage === "confirm" && !run.driven && (
+      {run.stage === "confirm" && !run.driven && plainView && (
+        <>
+          {/* A plugin view's write asks in plain words; the exact command stays one click away (ADR 0186). */}
+          {detailOf(run) && <p className="mt-1 text-muted-foreground">{detailOf(run)}</p>}
+          <Values run={run} />
+          <ExactCommand run={run} />
+          {run.call.consent === "offer" && <SaveOnClickOffer key={run.call.command} run={run} />}
+          <PaneActions align="end" words="all">
+            <PaneAction key="cancel" ref={preferredFocus} icon={X} autoFocus onClick={close}>
+              {t("contrib.cancel")}
+            </PaneAction>
+            <PaneAction key="go" icon={Play} primary onClick={go}>
+              {run.call.confirm ?? t("contrib.run")}
+            </PaneAction>
+          </PaneActions>
+        </>
+      )}
+      {run.stage === "confirm" && !run.driven && !plainView && (
         <>
           {detailOf(run) && <p className="mt-1 text-muted-foreground">{detailOf(run)}</p>}
           {!worded && (

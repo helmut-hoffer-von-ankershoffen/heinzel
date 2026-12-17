@@ -139,8 +139,9 @@ def test_an_operation_effect_carries_the_call_the_server_built(service):
         "confirm_detail": None,
         "show_command": True,
         # A status item's write always asks in the dialog (ADR 0186).
-        "consent": "confirm",
+        "consent": None,
         "consent_operation": None,
+        "consent_plugin": None,
     }
 
 

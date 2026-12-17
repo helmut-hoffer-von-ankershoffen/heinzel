@@ -103,10 +103,10 @@ def test_a_view_action_asks_once_then_saves_on_click_once_allowed(make_kernel, t
     actions = ui.views()[0].actions
     save, send = actions["save"].call, actions["send"].call
     assert (save.consent, save.consent_operation) == ("offer", "notes:save")
-    assert (send.consent, send.consent_operation) == ("confirm", None)
+    assert (send.consent, send.consent_operation) == (None, None)
     # A status item's, header action's or widget's write always asks in the dialog.
     (header,) = [entry for entry in ui.actions() if entry.module == "notes"]
-    assert header.effect.call.consent == "confirm"
+    assert header.effect.call.consent is None
     owner = click_owner(next(record for record in kernel.modules if record.qualname == "notes"))
     listed = ui.clicks.write(owner, on=True, operation="notes:save")
     assert [(a.id, a.saves) for a in listed[0].actions] == [("notes:save", True)]
@@ -121,7 +121,7 @@ def test_the_switch_turns_every_action_of_a_plugin_back_into_a_dialog(make_kerne
     assert ui.views()[0].actions["save"].call.consent == "click"
     off = ui.clicks.write(owner, on=False)
     assert (off[0].on, [a.saves for a in off[0].actions]) == (False, [False])
-    assert ui.views()[0].actions["save"].call.consent == "confirm"
+    assert ui.views()[0].actions["save"].call.consent is None
     # Turning it on again allows only what is listed then, and an action allowed while off isn't kept.
     assert ui.clicks.write(owner, on=True)[0].actions[0].saves is True
 
@@ -144,7 +144,7 @@ def test_a_broken_table_saves_nothing_on_click_and_is_not_overwritten(make_kerne
     path = user_config_dir() / "config.toml"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text('[system.ui.save_on_click."x"]\non = "maybe"\n')
-    assert ui.views()[0].actions["save"].call.consent == "confirm"
+    assert ui.views()[0].actions["save"].call.consent is None
     with pytest.raises(HeinzelError, match="isn't valid"):
         ui.clicks.write(owner, on=True)
     assert 'on = "maybe"' in path.read_text()

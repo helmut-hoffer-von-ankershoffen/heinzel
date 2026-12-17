@@ -4852,6 +4852,69 @@
         "title": "ClaudeSummary",
         "type": "object"
       },
+      "ClickAction": {
+        "description": "An action a plugin marks as saving on click, and whether it does for this person now.",
+        "properties": {
+          "command": {
+            "description": "The command it runs, e.g. `hz example save-note`.",
+            "title": "Command",
+            "type": "string"
+          },
+          "id": {
+            "description": "`<module>:<operation>`, e.g. `example:save-note`.",
+            "title": "Id",
+            "type": "string"
+          },
+          "saves": {
+            "description": "True: it saves on your click. False: it asks first (once, or always when off).",
+            "title": "Saves",
+            "type": "boolean"
+          },
+          "title": {
+            "description": "What it does: the first line of the operation's docstring.",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "command",
+          "saves"
+        ],
+        "title": "ClickAction",
+        "type": "object"
+      },
+      "ClickSaving": {
+        "description": "One plugin's actions that may save on click, and the person's switch for them (ADR 0186).",
+        "properties": {
+          "actions": {
+            "description": "Each action it marks as saving on click.",
+            "items": {
+              "$ref": "#/components/schemas/ClickAction"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "on": {
+            "description": "Whether saving on click is on for this plugin; off, every action asks again.",
+            "title": "On",
+            "type": "boolean"
+          },
+          "plugin": {
+            "description": "The plugin, e.g. `heinzel-example`; `hz` for a built-in module.",
+            "title": "Plugin",
+            "type": "string"
+          }
+        },
+        "required": [
+          "plugin",
+          "on",
+          "actions"
+        ],
+        "title": "ClickSaving",
+        "type": "object"
+      },
       "ColourDoc": {
         "description": "One colour token of a theme, in both modes.",
         "properties": {
@@ -13508,6 +13571,46 @@
             ],
             "description": "From the effect: one line under the headline.",
             "title": "Confirm Detail"
+          },
+          "consent": {
+            "anyOf": [
+              {
+                "enum": [
+                  "click",
+                  "offer"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How the app asks (ADR 0186), set only by the server for a plugin view's action that may save on click: `click`, it saves on the person's genuine click; `offer`, a dialog that offers to save on click from then on. None: the dialog, as for every other write.",
+            "title": "Consent"
+          },
+          "consent_operation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The operation as `<module>:<operation>` when it may save on click, for `offer` and Settings.",
+            "title": "Consent Operation"
+          },
+          "consent_plugin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whose switch it follows: its plugin, or `hz` for a built-in module.",
+            "title": "Consent Plugin"
           },
           "method": {
             "description": "`GET` for a read-only operation, `POST` for one that writes.",
@@ -27867,6 +27970,43 @@
         "title": "system_state_reset_Input",
         "type": "object"
       },
+      "system_ui_save_on_click_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "operation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Allow only this action, as `<module>:<operation>` from `hz system ui saves-on-click`.",
+            "title": "Operation"
+          },
+          "plugin": {
+            "description": "The plugin, e.g. `heinzel-example`; `hz` for a built-in module.",
+            "title": "Plugin",
+            "type": "string"
+          },
+          "state": {
+            "description": "`on`: its listed actions save on your click. `off`: each asks in a dialog again.",
+            "enum": [
+              "on",
+              "off"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "plugin",
+          "state"
+        ],
+        "title": "system_ui_save_on_click_Input",
+        "type": "object"
+      },
       "ui_browser_cookie_import_Input": {
         "additionalProperties": false,
         "properties": {
@@ -38789,6 +38929,78 @@
           }
         },
         "summary": "Bring back every contribution you hid from a slot, such as the widgets hidden from Today.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/ui/save-on-click": {
+      "post": {
+        "description": "Turn saving on your click on or off for a plugin's actions, or allow one of them.\n\nRaises:\n    HeinzelError: If the plugin marks no such action, the action isn't one of its, or the user file's table isn't\n        valid.",
+        "operationId": "system_ui_save_on_click",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/system_ui_save_on_click_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ClickSaving"
+                  },
+                  "title": "Response System Ui Save On Click",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Turn saving on your click on or off for a plugin's actions, or allow one of them.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/ui/saves-on-click": {
+      "get": {
+        "description": "List the plugin actions that may save on your click, whether each does, and each plugin's switch (ADR 0186).",
+        "operationId": "system_ui_saves_on_click",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ClickSaving"
+                  },
+                  "title": "Response System Ui Saves On Click",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List the plugin actions that may save on your click, whether each does, and each plugin's switch (ADR 0186).",
         "tags": [
           "system"
         ]
