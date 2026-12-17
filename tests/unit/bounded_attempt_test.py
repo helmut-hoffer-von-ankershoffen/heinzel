@@ -71,7 +71,7 @@ def test_a_deadline_that_finds_dpkg_running_lets_the_attempt_finish(tmp_path, mo
 
 def test_a_stop_waits_until_no_dpkg_is_left(monkeypatch):
     """dpkg that started just after the check finishes before the retry's dpkg --configure -a."""
-    answers = iter([False, True, True, False])
+    answers = iter([False, False, False, True, True, False])  # the check, two passes, then the wait
     monkeypatch.setattr(bounded, "_dpkg_running", lambda: next(answers))
     monkeypatch.setattr(bounded, "POLL", 0.01)
     assert bounded.run(0.3, ("sleep", "30"), grace=scaled(5)) == bounded.TIMED_OUT
@@ -79,26 +79,88 @@ def test_a_stop_waits_until_no_dpkg_is_left(monkeypatch):
 
 
 def test_members_the_user_may_not_signal_are_stopped_through_sudo(monkeypatch):
-    """Root's apt-get under sudo refuses the user's signal; non-interactive sudo kill reaches the whole group."""
+    """Root's apt-get under sudo refuses the user's signal; non-interactive sudo kill reaches it."""
     calls = []
 
-    def killpg(group, number):
-        calls.append(("killpg", group, number))
+    def kill(pid, number):
+        calls.append(("kill", pid, number))
         raise PermissionError
 
-    monkeypatch.setattr(bounded.os, "killpg", killpg)
+    monkeypatch.setattr(bounded.os, "kill", kill)
     monkeypatch.setattr(bounded.subprocess, "run", lambda argv, **_: calls.append(("run", argv)))
-    bounded._stop(4321, signal.SIGTERM)
-    assert ("run", ["sudo", "-n", "kill", "-s", "TERM", "--", "-4321"]) in calls
+    bounded._signal_all({4321: "apt-get", 4322: "http"}, signal.SIGKILL)
+    assert ("run", ["sudo", "-n", "kill", "-s", "KILL", "--", "4321", "4322"]) in calls
 
 
-def test_a_group_already_gone_needs_no_sudo(monkeypatch):
-    def killpg(group, number):
+def test_a_member_already_gone_needs_no_sudo(monkeypatch):
+    def kill(pid, number):
         raise ProcessLookupError
 
-    monkeypatch.setattr(bounded.os, "killpg", killpg)
-    monkeypatch.setattr(bounded.subprocess, "run", lambda *_a, **_k: pytest.fail("sudo for a finished group"))
-    bounded._stop(4321, signal.SIGTERM)
+    monkeypatch.setattr(bounded.os, "kill", kill)
+    monkeypatch.setattr(bounded.subprocess, "run", lambda *_a, **_k: pytest.fail("sudo for a finished member"))
+    bounded._signal_all({4321: "apt-get"}, signal.SIGTERM)
+
+
+def test_a_process_of_another_user_still_exists(monkeypatch):
+    """EPERM on signal 0 means root's apt-get is there, not gone."""
+
+    def kill(pid, number):
+        raise PermissionError
+
+    monkeypatch.setattr(bounded.os, "kill", kill)
+    assert bounded._exists(4321)
+
+
+def test_the_locks_are_the_four_apt_and_dpkg_ones():
+    assert bounded.LOCK_FILES == (
+        "/var/lib/dpkg/lock-frontend",
+        "/var/lib/dpkg/lock",
+        "/var/lib/apt/lists/lock",
+        "/var/cache/apt/archives/lock",
+    )
+
+
+def test_a_member_that_ignores_sigterm_in_a_session_of_its_own_gets_sigkill(tmp_path):
+    pid_file = tmp_path / "stubborn-own-session"
+    stubborn = f'trap "" TERM; echo $$ > "{pid_file}"; while :; do sleep 0.1; done'
+    spawn = f"import subprocess; subprocess.Popen(['sh', '-c', {stubborn!r}], start_new_session=True).wait()"
+    assert bounded.run(1.0, (sys.executable, "-c", spawn), grace=1.0, lock_wait=scaled(10)) == bounded.TIMED_OUT
+    assert _gone(int(pid_file.read_text()))
+
+
+def test_a_stop_waits_for_members_that_are_still_there(monkeypatch, capsys):
+    monkeypatch.setattr(bounded, "_lock_holders", dict)
+    monkeypatch.setattr(bounded, "_dpkg_running", lambda: False)
+    monkeypatch.setattr(bounded, "POLL", 0.01)
+    assert bounded._settle({os.getpid(): "pytest"}, 0.2) == bounded.LOCKED
+    assert f"(process {os.getpid()})" in capsys.readouterr().err
+
+
+def test_a_dpkg_that_started_after_the_check_is_not_stopped_with_its_parent(monkeypatch):
+    """apt-get holds dpkg's pty: killing it leaves a configuring dpkg half-configured (PR 1304 F2)."""
+    answers = iter([False, True])
+    monkeypatch.setattr(bounded, "_dpkg_running", lambda: next(answers, True))
+    monkeypatch.setattr(bounded, "_unprotected", lambda members: {})  # the scan found dpkg below the members
+    monkeypatch.setattr(bounded, "_settle", lambda *_a: pytest.fail("the attempt goes on"))
+    assert bounded.run(0.3, ("sh", "-c", "sleep 1; exit 5"), grace=scaled(5)) == 5
+
+
+def test_the_parent_of_a_dpkg_is_never_signalled(tmp_path, monkeypatch):
+    name = "hzdpkg" + secrets.token_hex(4)
+    sleeper = shutil.which("sleep")
+    assert sleeper
+    (tmp_path / name).symlink_to(sleeper)
+    monkeypatch.setattr(bounded, "DPKG", name)
+    with subprocess.Popen(["sh", "-c", f'"{tmp_path / name}" 30; :'], start_new_session=True) as parent:
+        try:
+            deadline = time.monotonic() + scaled(10)
+            while time.monotonic() < deadline and len(bounded._tree(parent.pid)) < 2:
+                time.sleep(scaled(0.05))
+            members = bounded._tree(parent.pid)
+            assert name in members.values()
+            assert bounded._unprotected(members) == {}  # dpkg, and the sh above it
+        finally:
+            os.killpg(parent.pid, signal.SIGKILL)
 
 
 @pytest.mark.parametrize("arguments", [[], ["0"], ["-5"], ["nan"], ["inf"], ["soon"], ["240", "true"]])
@@ -121,27 +183,6 @@ def test_a_member_in_a_session_of_its_own_is_stopped_too(tmp_path):
     )
     assert bounded.run(1.0, (sys.executable, "-c", spawn), grace=scaled(10), lock_wait=scaled(10)) == bounded.TIMED_OUT
     assert _gone(int(pid_file.read_text()))
-
-
-def test_the_tree_leaves_out_dpkg_and_its_children(tmp_path, monkeypatch):
-    """A dpkg that is configuring is never stopped, nor are its maintainer scripts."""
-    name = "hzdpkg" + secrets.token_hex(4)
-    sleeper = shutil.which("sleep")
-    assert sleeper
-    (tmp_path / name).symlink_to(sleeper)
-    monkeypatch.setattr(bounded, "DPKG", name)
-    script = f'sleep 30 & "{tmp_path / name}" 30 & wait'
-    with subprocess.Popen(["sh", "-c", script], start_new_session=True) as parent:
-        try:
-            deadline = time.monotonic() + scaled(10)
-            while time.monotonic() < deadline and len(bounded._tree(parent.pid)) < 2:
-                time.sleep(scaled(0.05))
-            members = bounded._tree(parent.pid)
-            assert parent.pid in members
-            assert "sleep" in members.values()
-            assert name not in members.values()
-        finally:
-            os.killpg(parent.pid, signal.SIGKILL)  # our own group only
 
 
 def test_a_lock_still_held_after_the_stop_fails_and_names_the_holder(monkeypatch, capsys):
@@ -169,7 +210,6 @@ def test_lock_holders_come_from_the_kernel_lock_table(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(bounded, "LOCK_FILES", (str(lock), str(tmp_path / "absent")))
     monkeypatch.setattr(bounded, "PROC_LOCKS", str(table))
-    holders = bounded._lock_holders()
-    assert list(holders) == [os.getpid()] or sys.platform != "linux"
+    assert list(bounded._lock_holders()) == [os.getpid()]
     monkeypatch.setattr(bounded, "PROC_LOCKS", str(tmp_path / "missing"))
     assert bounded._lock_holders() == {}
