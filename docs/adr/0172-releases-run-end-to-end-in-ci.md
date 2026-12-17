@@ -165,7 +165,7 @@ attempt and must take the rerun evidence of `release_candidate.py` (#1007, on ma
 with fault injection, a plugins-compat compose of the candidate wheel and a Developer-ID-shaped entitlement build in
 the candidate.
 
-### Amendment (December 2026): a rejection may be superseded once its cause is fixed
+Amendment (December 2026), a rejection may be superseded once its cause is fixed:
 
 A rejected `acceptance.json` was terminal for its version, also when the rejection came from a harness bug fixed
 since (v0.9.99rc1, rejected before Core 1318). The verdict now replaces a rejected marker only when all hold: this
