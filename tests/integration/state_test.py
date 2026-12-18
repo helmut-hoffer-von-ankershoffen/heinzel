@@ -48,6 +48,14 @@ def remote(tmp_path, monkeypatch) -> Path:
     for who in ("AUTHOR", "COMMITTER"):
         monkeypatch.setenv(f"GIT_{who}_NAME", "Mira Example")
         monkeypatch.setenv(f"GIT_{who}_EMAIL", "mira.example@acme.example")
+    frozen = datetime.now().astimezone()
+
+    class _Today(datetime):  # one local day for the whole test: presence is one line per day, and CI can cross midnight
+        @classmethod
+        def now(cls, tz=None):
+            return frozen.astimezone(tz)
+
+    monkeypatch.setattr(_service, "datetime", _Today)
     monkeypatch.setattr(_service, "JITTER", 0)  # the daemon's random wait, so a tick doesn't take a minute
     bare = tmp_path / "heinzel-state-mira.git"
     git("init", "-q", "--bare", bare)
