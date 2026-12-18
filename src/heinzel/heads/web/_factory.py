@@ -298,7 +298,7 @@ def build(  # noqa: PLR0913 - all but the kernel by keyword
     web.add_attention(app, paired, kernel)
     web.add_share(kernel)
     web.add_device_actions(app, lambda: kernel.resolve(Notifications) if kernel.provides(Notifications) else None)
-    web.add_public_workspace_version(app)  # before the mount: the version alone, without the token
+    web.add_public_workspace_version(app, kernel)  # before the mount: release and channel, without the token
     app.state.auto_update = web.AutoUpdater(kernel, restart=restart, activity=activity)
     web.add_update_routes(endpoints, kernel, static, app.state.auto_update, restartable=restart is not None)
     web.add_stream(endpoints, kernel, stopping)  # behind the same middleware: Host, Origin and the token
