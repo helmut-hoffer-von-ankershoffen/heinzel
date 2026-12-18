@@ -226,9 +226,10 @@ def updater(  # noqa: PLR0913 - one option per condition
     restart=True,
     pin="release",
     checks=True,
-    hours=6,
+    hours: int | None = 6,
 ):
-    settings = Settings(state_dir=tmp_path / "state", cache_dir=tmp_path / "cache", auto_update_min_age_hours=hours)
+    aged = {} if hours is None else {"auto_update_min_age_hours": hours}  # None: the default, as nobody set it
+    settings = Settings(state_dir=tmp_path / "state", cache_dir=tmp_path / "cache", **aged)
     kernel = make_kernel(builtins=True, settings_=settings)
     kernel.bind(
         Installation, Receipt(CorePin(pin, "heinzel", ref="v0.1.0", git="https://github.com/org/heinzel"), tmp_path)

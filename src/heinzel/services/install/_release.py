@@ -58,8 +58,9 @@ class PluginRelease:
     commit: str | None = None
     """For a plugin pinned to a GitHub commit: the commit its release tag named when it was asked (ADR 0137)."""
     attested_until: datetime | None = None
-    """For an attested release that installs at once (edge): the upload time of the last file the check verified. The
-    install resolves nothing uploaded later, so a file added to the version after the check is never installed."""
+    """For a first-party index release that installs at once (edge): the upload time of the last file the check
+    verified against its GitHub Release. The install resolves nothing uploaded later, so a file added to the version
+    after the check is never installed. The name is historical: no build attestation is asked since 18 Dec."""
 
 
 @dataclass(frozen=True)
