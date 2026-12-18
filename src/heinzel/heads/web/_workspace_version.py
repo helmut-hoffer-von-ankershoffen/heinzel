@@ -7,20 +7,23 @@ from typing import TYPE_CHECKING
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 
-from heinzel import __version__
-
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
 
 from heinzel.modules.system import client as _client
-from heinzel.modules.system.client import WorkspaceVersion, observe_workspace_version
+from heinzel.modules.system.client import (
+    WorkspacePublicVersion,
+    WorkspaceVersion,
+    observe_public_workspace_version,
+    observe_workspace_version,
+)
 
 SlowWorkspaceFacts = _client.SlowWorkspaceFacts
 """The cache of the slow facts. Read at call time, so setting it here (a test's `monkeypatch`) applies."""
 
 _MAX_PORT = 65_535
 PUBLIC_VERSION_ROUTE = "/api/workspace-version/public"
-"""The running version without a sign-in, for the apps' workspace list (a listed workspace not signed in yet)."""
+"""The running and installed release and the channel without a sign-in, for the apps' workspace list."""
 
 
 def _backend_ip(server: object) -> str | None:
@@ -51,13 +54,16 @@ def add_workspace_version(app: FastAPI, kernel: "_head_view.HeadKernel") -> None
         return result
 
 
-def add_public_workspace_version(app: FastAPI) -> None:
-    """Answer only the running version, without the token; register on the outer app before `/api` is mounted.
+def add_public_workspace_version(app: FastAPI, kernel: "_head_view.HeadKernel") -> None:
+    """Answer the release this Mac runs and has installed and its channel, without the token.
 
-    The outer app's Host and Origin checks still apply. Nothing else of the handshake (installed version, daemon,
-    socket address) is public: those stay behind `/api/workspace-version`.
+    Register on the outer app before `/api` is mounted. The outer app's Host and Origin checks still apply. Nothing
+    else of the handshake (install source, daemon, socket address, machine) is public: those stay behind
+    `/api/workspace-version`. The installed version comes from the same off-request check as the handshake's.
     """
+    facts = SlowWorkspaceFacts(kernel)
 
     @app.get(PUBLIC_VERSION_ROUTE, include_in_schema=False)
     def public_version() -> JSONResponse:
-        return JSONResponse({"version": __version__}, headers={"Cache-Control": "no-store"})
+        answer: WorkspacePublicVersion = observe_public_workspace_version(kernel, facts)
+        return JSONResponse(answer.model_dump(mode="json"), headers={"Cache-Control": "no-store"})
