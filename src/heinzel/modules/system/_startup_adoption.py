@@ -41,9 +41,17 @@ from heinzel.services.install._startup_adoption import (
     CORE,
     AdoptionDeferredError,
     AdoptionRefusedError,
+    CoreRelease,
     StartupTrust,
 )
-from heinzel.services.install._trusted_profile import core_release, local_profile, local_wheel, published_core
+from heinzel.services.install._trusted_profile import (
+    core_release,
+    local_profile,
+    local_wheel,
+    published_core,
+    release_wheel,
+    release_wheel_url,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +68,37 @@ RETRY_HOLD, LONG_HOLD, QUICK_RETRIES = timedelta(hours=1), timedelta(hours=24), 
 KILLED_WALKS = 2
 """Walks of one state that ended without a word (a kill) before it is held for a day."""
 Published = Callable[[str], tuple[str, bytes] | None]
+Edge = Callable[[str], CoreRelease | None]
+EDGE_TIMEOUT = 15.0
+"""Seconds for asking GitHub which digest the release wheel of an edge core has."""
+
+
+def edge_core(version: str) -> CoreRelease | None:
+    """The release's own wheel of hz `version`, held to the digest GitHub names for it; None when there is none.
+
+    What the edge channel installed the core from (ADR 0114): no standard-app profile names a release candidate, so
+    the digest GitHub computed for the release asset is the one the proof holds the installed core to.
+
+    Raises:
+        AdoptionDeferredError: If GitHub or the release server can't be asked now (its rate limit, no network).
+    """
+    from heinzel.modules.system._service import DEFAULT_REPOSITORY, GitHubReleases  # noqa: PLC0415 - only on edge
+
+    try:
+        found = GitHubReleases(DEFAULT_REPOSITORY).edge_wheel(version, EDGE_TIMEOUT)
+    except OSError as exc:
+        msg = f"GitHub could not be asked for the release of hz {version} ({exc})"
+        raise AdoptionDeferredError(msg) from exc
+    except (TypeError, ValueError):
+        return None
+    if found.wheel != release_wheel_url(version):
+        return None
+    try:
+        return release_wheel(version, found.sha256)
+    except AdoptionDeferredError:
+        raise
+    except HeinzelError:
+        return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,17 +170,22 @@ def _history(path: Path) -> dict[str, str]:
     return recorded
 
 
-def trust(data: Path, version: str, published: Published = published_core) -> StartupTrust:
+def trust(data: Path, version: str, published: Published = published_core, edge: Edge | None = None) -> StartupTrust:
     """What this installation already trusts for a core of `version`: its profile, the release wheel, the history.
 
     The wheel is the verified one in `app-artifacts` when the installed profile names this version and it is there;
     otherwise the published one of exactly this release, which must carry the digest the installed profile names
-    when that names this version too.
+    when that names this version too. A core the edge channel installed from its release's own wheel (`edge`, given
+    only then) is held to that wheel instead.
 
     Raises:
         AdoptionDeferredError: If the release server can't be asked now.
     """
     profile = local_profile(data / PROFILE)
+    if edge is not None:
+        return StartupTrust(
+            core=edge(version), artifacts=data / ARTIFACTS, profile=profile, history=_history(data / HISTORY)
+        )
     local = profile.get(CORE)
     digest = local[1] if local is not None and local[0] == version else None
     wheel = None if digest is None else local_wheel(data / ARTIFACTS, digest, version)
@@ -173,6 +217,7 @@ def adopt(  # noqa: PLR0913 - the tool, its folders, and the proof's knobs, all 
     published: Published = published_core,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
     tolerated: frozenset[Path] = frozenset(),
+    edge: Edge = edge_core,
 ) -> Adoption:
     """Record the tool's startup state again if, and only if, the whole proof holds; never raises.
 
@@ -181,7 +226,7 @@ def adopt(  # noqa: PLR0913 - the tool, its folders, and the proof's knobs, all 
     pending marker of a change whose owner provably ended); every other gate still refuses.
     """
     try:
-        return _adopt(installation, state, data, published=published, now=now, tolerated=tolerated)
+        return _adopt(installation, state, data, published=published, now=now, tolerated=tolerated, edge=edge)
     except Exception as exc:  # noqa: BLE001 - whatever it is, nothing is adopted and the update goes on to refuse
         return _refused(f"the tool could not be checked ({type(exc).__name__}: {exc})")
 
@@ -273,10 +318,14 @@ def _record(
     return "the record did not match after it was written", False
 
 
-def _trusted(installation: Installation, data: Path, published: Published) -> StartupTrust | str:
+def _trusted(installation: Installation, data: Path, published: Published, edge: Edge) -> StartupTrust | str:
     """What is trusted for the installed core, or why it can't be asked now."""
+    pin = installation.core_pin()
+    on_edge = (
+        pin is not None and pin.kind == "url" and pin.ref == release_wheel_url(installation.installed_core_version())
+    )
     try:
-        return trust(data, installation.installed_core_version(), published)
+        return trust(data, installation.installed_core_version(), published, edge if on_edge else None)
     except AdoptionDeferredError as exc:
         return f"the tool could not be checked now ({exc})"
 
@@ -309,6 +358,7 @@ def _adopt(  # noqa: PLR0913 - what `adopt` takes
     published: Published,
     now: Callable[[], datetime],
     tolerated: frozenset[Path] = frozenset(),
+    edge: Edge = edge_core,
 ) -> Adoption:
     blocked = _blocked(installation, state, tolerated)
     if blocked is not None:
@@ -320,7 +370,7 @@ def _adopt(  # noqa: PLR0913 - what `adopt` takes
     if held is not None:
         return _refused(held)
     facts = _facts(installation, fingerprint, earlier, moment)
-    trusted = _trusted(installation, data, published)  # before any lock: the release may have to be fetched
+    trusted = _trusted(installation, data, published, edge)  # before any lock: the release may have to be fetched
     if isinstance(trusted, str):
         return _refused(trusted)
     if trusted.core is None:

@@ -19,9 +19,10 @@ import heinzel.modules.system
 from heinzel import Config, Kernel, Module, ModuleRecord, Settings
 from heinzel.kernel import Origin, _desktop_app, discover
 from heinzel.modules.org import _discovery as discovery
-from heinzel.modules.system import _github
+from heinzel.modules.system import _github, _release_index
 from heinzel.modules.system.plugin import _feed
 from heinzel.modules.system.prerequisite._host import ToolHost
+from heinzel.modules.system.updater import _adapter_tags
 from heinzel.testing import CATEGORIES, OWN_DIRECTORIES, account_home, isolate_home, reaching_home
 
 TEST_ORIGIN = Origin(distribution="heinzel-test", version="9.9.9", builtin=False)
@@ -114,6 +115,30 @@ def _release_redirect_offline(monkeypatch: pytest.MonkeyPatch) -> None:
         raise OSError(msg)
 
     monkeypatch.setattr(_github, "_head", offline)
+
+
+@pytest.fixture(autouse=True)
+def _release_index_offline(monkeypatch: pytest.MonkeyPatch) -> None:
+    """PyPI's list of hz releases is a network call too: no test reaches it unless it fakes it."""
+
+    def offline(url: str, etag: str | None, timeout: float) -> tuple[int, str | None, bytes]:
+        del etag, timeout
+        msg = f"the suite stays offline: {url}"
+        raise OSError(msg)
+
+    monkeypatch.setattr(_release_index, "_get", offline)
+
+
+@pytest.fixture(autouse=True)
+def _plugin_tags_offline(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test lists a plugin repository's tags with git; tests about it give their own answer."""
+
+    def offline(owner: str, repository: str, pattern: str, timeout: float) -> list[tuple[str, str]]:
+        del pattern, timeout
+        msg = f"the suite stays offline: {owner}/{repository}"
+        raise OSError(msg)
+
+    monkeypatch.setattr(_adapter_tags, "ls_remote", offline)
 
 
 @pytest.fixture(autouse=True)

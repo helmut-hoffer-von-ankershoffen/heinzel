@@ -233,16 +233,52 @@ def test_workspace_version_is_authenticated_and_refreshes_installed_facts(make_k
     assert unavailable_response.json()["web"]["observed_since"] == result["web"]["observed_since"]
 
 
-def test_public_version_answers_without_a_token_and_keeps_the_handshake_private(make_kernel):
+def test_public_version_answers_without_a_token_and_keeps_the_handshake_private(make_kernel, monkeypatch):
+    monkeypatch.setattr(subject, "_daemon", lambda _kernel, _now: subject.WorkspaceDaemonVersion(loaded=True))
+    monkeypatch.setattr(
+        subject,
+        "_installed",
+        lambda _kernel: subject.WorkspaceInstalledVersion(version="0.9.99rc7", source="local", channel="edge"),
+    )
     token = "t" * 43
     app = web.build(make_kernel(builtins=True), port=8000, token=token, static=None)
     client = TestClient(app, base_url="http://127.0.0.1:8000")
     response = client.get(web.PUBLIC_VERSION_ROUTE)
     assert response.status_code == 200
-    assert response.json() == {"version": __version__}
+    # The exact release with its pre-release suffix and the channel; no source, daemon or machine facts.
+    assert response.json() == {"version": __version__, "installed": "0.9.99rc7", "channel": "edge"}
     assert response.headers["cache-control"] == "no-store"
     assert client.get("/api/workspace-version").status_code == 401
     assert client.get(web.PUBLIC_VERSION_ROUTE, headers={"Host": "evil.example:8000"}).status_code == 403
+
+
+def test_public_version_follows_an_update_within_the_refresh_window(make_kernel, monkeypatch):
+    """A Mac that installs a new release says so on the next read, not only once the web server restarts."""
+    monkeypatch.setattr(route, "SlowWorkspaceFacts", partial(subject.SlowWorkspaceFacts, ttl=0))
+    current = ["0.9.98"]
+    monkeypatch.setattr(
+        subject,
+        "_installed",
+        lambda _kernel: subject.WorkspaceInstalledVersion(version=current[0], channel="edge"),
+    )
+    monkeypatch.setattr(subject, "_daemon", lambda _kernel, _now: subject.WorkspaceDaemonVersion())
+    app = web.build(make_kernel(builtins=True), port=8000, token="t" * 43, static=None)
+    client = TestClient(app, base_url="http://127.0.0.1:8000")
+    assert client.get(web.PUBLIC_VERSION_ROUTE).json()["installed"] == "0.9.98"
+    current[0] = "0.9.99rc7"
+    refreshed = _until(
+        lambda: client.get(web.PUBLIC_VERSION_ROUTE),
+        lambda reply: reply.json()["installed"] == "0.9.99rc7",
+    )
+    assert refreshed.json() == {"version": __version__, "installed": "0.9.99rc7", "channel": "edge"}
+
+
+def test_public_version_leaves_an_unknown_installation_unknown(make_kernel, monkeypatch):
+    monkeypatch.setattr(subject, "_installed", lambda _kernel: subject.WorkspaceInstalledVersion())
+    monkeypatch.setattr(subject, "_daemon", lambda _kernel, _now: subject.WorkspaceDaemonVersion())
+    app = web.build(make_kernel(builtins=True), port=8000, token="t" * 43, static=None)
+    client = TestClient(app, base_url="http://127.0.0.1:8000")
+    assert client.get(web.PUBLIC_VERSION_ROUTE).json() == {"version": __version__, "installed": None, "channel": None}
 
 
 @pytest.mark.parametrize(
