@@ -72,6 +72,9 @@ class Daemon(LifecycleRepair):
         (self.state_dir / "mutation-pending.json").unlink()
         return self.state_dir.parent / "archived"
 
+    def _retire_after_proof(self) -> Path | None:
+        return None  # no proof ran here: covered in daemon_abandoned_mutation_test
+
     def _recover_abandoned_handover(self) -> Path | None:
         if not self.recovers:
             return None

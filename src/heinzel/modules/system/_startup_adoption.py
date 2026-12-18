@@ -12,7 +12,11 @@ background service is unhealthy. The trusted release is read, and its wheel fetc
 any lock is taken.
 
 It never runs while a lifecycle gate exists; the gates are looked at before the walk, after it under the writer lock,
-and again right before the record. One tool state that is definitely not proven is walked once: it leaves
+and again right before the record. One exception, for `hz system doctor fix` only: the pending marker of a change
+whose owner provably ended, which the repair holds the daemon lifecycle lock over; only a proven tool lets the repair
+archive it (otherwise the marker and the tool fence each other's repair for good).
+
+One tool state that is definitely not proven is walked once: it leaves
 `daemon/startup-state-attempt-<fingerprint>.json` with the reason and is not walked again. Nothing else is
 remembered for good: a release without a published profile is asked again after a day, a walk that could not finish
 (an unreadable file, a full disk, a kill) is tried again after an hour, after a day from the fifth time, and a busy
@@ -88,8 +92,10 @@ def gates(installation: Installation, state: Path) -> tuple[Path, ...]:
     )
 
 
-def _present(paths: tuple[Path, ...]) -> Path | None:
+def _present(paths: tuple[Path, ...], tolerated: frozenset[Path] = frozenset()) -> Path | None:
     for path in paths:
+        if path in tolerated:
+            continue
         try:
             path.lstat()
         except FileNotFoundError:
@@ -159,26 +165,30 @@ def _write(path: Path, facts: dict[str, object], status: str) -> None:
     private_write(path, json.dumps(facts | {"status": status}, indent=2, sort_keys=True) + "\n")
 
 
-def adopt(
+def adopt(  # noqa: PLR0913 - the tool, its folders, and the proof's knobs, all keyword-only
     installation: Installation,
     state: Path,
     data: Path,
     *,
     published: Published = published_core,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    tolerated: frozenset[Path] = frozenset(),
 ) -> Adoption:
     """Record the tool's startup state again if, and only if, the whole proof holds; never raises.
 
     The caller holds the update or repair it runs in (`adopt_locked` for one that holds nothing); this is never
-    called from a web request.
+    called from a web request. `tolerated` names gates the caller proved abandoned and holds the lock of (the
+    pending marker of a change whose owner provably ended); every other gate still refuses.
     """
     try:
-        return _adopt(installation, state, data, published, now)
+        return _adopt(installation, state, data, published=published, now=now, tolerated=tolerated)
     except Exception as exc:  # noqa: BLE001 - whatever it is, nothing is adopted and the update goes on to refuse
         return _refused(f"the tool could not be checked ({type(exc).__name__}: {exc})")
 
 
-def adopt_locked(installation: Installation, state: Path, data: Path) -> Adoption:
+def adopt_locked(
+    installation: Installation, state: Path, data: Path, tolerated: frozenset[Path] = frozenset()
+) -> Adoption:
     """`adopt` for a caller that holds no lock (the doctor): under the host maintenance and web lifecycle locks.
 
     A cooperating change (an update, a plugin change, an install) that runs now holds one of them: nothing is
@@ -186,7 +196,7 @@ def adopt_locked(installation: Installation, state: Path, data: Path) -> Adoptio
     """
     try:
         with MaintenanceLocks((host_maintenance_lock(installation.prefix), state / "ui/lifecycle.lock")):
-            return adopt(installation, state, data)
+            return adopt(installation, state, data, tolerated=tolerated)
     except (HeinzelError, OSError) as exc:
         return _refused(f"another installation change holds the tool ({exc})")
 
@@ -196,11 +206,11 @@ def _refused(reason: str) -> Adoption:
     return Adoption(adopted=False, reason=f"{reason}. Run `{FIX}`.")
 
 
-def _blocked(installation: Installation, state: Path) -> Adoption | None:
+def _blocked(installation: Installation, state: Path, tolerated: frozenset[Path]) -> Adoption | None:
     """Why no proof is attempted at all: no tool, a gate, or nothing to adopt; None when one may be."""
     if not installation.is_tool or not callable(getattr(installation, "prove_startup_state", None)):
         return _refused("hz does not run from a uv tool of this release")
-    gate = _present(gates(installation, state))
+    gate = _present(gates(installation, state), tolerated)
     if gate is not None:
         return _refused(f"an installation change is unfinished ({gate.name})")
     if installation.startup_state_matches():
@@ -245,9 +255,11 @@ def _held(note: dict[str, object], moment: datetime) -> str | None:
     return None
 
 
-def _record(installation: Installation, state: Path, fingerprint: str) -> tuple[str, bool] | None:
+def _record(
+    installation: Installation, state: Path, fingerprint: str, tolerated: frozenset[Path]
+) -> tuple[str, bool] | None:
     """Record exactly `fingerprint` unless a gate exists now; else why not, and whether that may pass by itself."""
-    gate = _present(gates(installation, state))
+    gate = _present(gates(installation, state), tolerated)
     if gate is not None:
         return f"an installation change started while the tool was checked ({gate.name})", True
     try:
@@ -289,14 +301,16 @@ def _later(attempt: Path, facts: dict[str, object], reason: str, hold: timedelta
     return _refused(f"{reason}; hz looks again later")
 
 
-def _adopt(
+def _adopt(  # noqa: PLR0913 - what `adopt` takes
     installation: Installation,
     state: Path,
     data: Path,
+    *,
     published: Published,
     now: Callable[[], datetime],
+    tolerated: frozenset[Path] = frozenset(),
 ) -> Adoption:
-    blocked = _blocked(installation, state)
+    blocked = _blocked(installation, state, tolerated)
     if blocked is not None:
         return blocked
     fingerprint = installation.startup_fingerprint()
@@ -312,10 +326,16 @@ def _adopt(
     if trusted.core is None:
         _write(attempt, facts | {"until": (moment + UNKNOWN_RELEASE_HOLD).isoformat()}, "refused")
         return _refused("the installed heinzel is no release whose wheel a verified profile names")
-    return _walk(installation, state, trusted, facts)
+    return _walk(installation, state, trusted, facts, tolerated)
 
 
-def _walk(installation: Installation, state: Path, trusted: StartupTrust, facts: dict[str, object]) -> Adoption:
+def _walk(
+    installation: Installation,
+    state: Path,
+    trusted: StartupTrust,
+    facts: dict[str, object],
+    tolerated: frozenset[Path] = frozenset(),
+) -> Adoption:
     """Prove the state `facts` names and record it; every way out leaves the note and the receipt that say which."""
     fingerprint = cast("str", facts["fingerprint"])
     attempt, receipt = attempt_path(state, fingerprint), receipt_path(state, fingerprint)
@@ -324,7 +344,7 @@ def _walk(installation: Installation, state: Path, trusted: StartupTrust, facts:
         proven = installation.prove_startup_state(
             trusted,
             expected=fingerprint,
-            gate=lambda: found.name if (found := _present(gates(installation, state))) else None,
+            gate=lambda: found.name if (found := _present(gates(installation, state), tolerated)) else None,
         )
     except AdoptionDeferredError as exc:
         attempt.unlink()
@@ -338,7 +358,7 @@ def _walk(installation: Installation, state: Path, trusted: StartupTrust, facts:
     facts = facts | {"proven": proven}
     # The receipt exists before the record, so no adopted record is ever without one; it says whether it landed.
     _write(receipt, facts, "proven")
-    failure = _record(installation, state, fingerprint)
+    failure = _record(installation, state, fingerprint, tolerated)
     if failure is None:
         _write(receipt, facts, "adopted")
         with suppress(OSError):  # the tool is adopted and its receipt says so; a note that stays is only read again
