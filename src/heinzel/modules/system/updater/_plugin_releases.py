@@ -17,6 +17,8 @@ __lazy_modules__ = [
 ]
 
 import re
+import shutil
+import subprocess
 import urllib.parse
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
@@ -29,7 +31,15 @@ from packaging.specifiers import SpecifierSet
 from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion, Version
 
-from heinzel.kernel import CorePin, Installation, Kernel, PluginNews, PluginRelease, PluginReleases
+from heinzel.kernel import (
+    CorePin,
+    Installation,
+    Kernel,
+    PluginNews,
+    PluginRelease,
+    PluginReleases,
+    subprocess_environment,
+)
 from heinzel.modules.system._pypi import PYPI
 from heinzel.modules.system._pypi import fetch as _fetch
 from heinzel.modules.system.plugin._sources import JsonGetter, PluginSource, github_getter, github_project_at
@@ -50,6 +60,17 @@ FIRST_PARTY = frozenset(
 system submodule may not import."""
 UNRELEASED = "its release tag has no published GitHub Release"
 """Why a tagged plugin release waits: only a published GitHub Release dates a tag (ADR 0137)."""
+
+LS_REMOTE_SECONDS = 20
+"""How long one anonymous `git ls-remote` of a plugin repository may take."""
+ANONYMOUS_GIT = {
+    "GIT_CONFIG_GLOBAL": "/dev/null",
+    "GIT_CONFIG_NOSYSTEM": "1",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_ASKPASS": "",
+    "SSH_ASKPASS": "",
+}
+"""git without the user's configuration, credential helpers, URL rewrites or prompts: a public repository only."""
 
 type Fetch = Callable[[str, float], Any]
 type Requires = Callable[[str], list[str]]
@@ -350,8 +371,15 @@ class PyPIPluginReleases(PluginReleases):
         return self._tagged(base, name, str(version), tags[version])
 
     def _tags(self, base: str, name: str) -> dict[Version, dict[str, Any]]:
-        """The stable release tags `<name>/vX.Y.Z` of a repository, by version, with the git object each names."""
-        listing: object = self._get()(f"{base}/git/matching-refs/tags/{urllib.parse.quote(name)}/v")
+        """The stable release tags `<name>/vX.Y.Z` of a repository, by version, with the git object each names.
+
+        Listed first by an anonymous `git ls-remote` over github.com's git smart HTTP, which has no per-address hourly
+        limit like the REST API's; a repository it can't read (a private one, no git) is asked through the REST API.
+        """
+        try:
+            listing: object = _listed(_ls_remote(*_repository(base), f"refs/tags/{name}/v*", LS_REMOTE_SECONDS))
+        except OSError:
+            listing = self._get()(f"{base}/git/matching-refs/tags/{urllib.parse.quote(name)}/v")
         if not isinstance(listing, list):
             return {}
         prefix = f"refs/tags/{name}/v"
@@ -432,6 +460,11 @@ class PyPIPluginReleases(PluginReleases):
             if repository is None or canonicalize_name(Requirement(pin.requirement).name) != name:
                 continue
             base = _base(repository)
+            ref_name = f"refs/tags/{name}/v{version}"
+            try:  # anonymous git first: no REST API request for a public repository
+                return _named(_ls_remote(*repository, ref_name, LS_REMOTE_SECONDS), ref_name)
+            except OSError:
+                pass
             try:
                 ref = self._get()(f"{base}/git/ref/tags/{urllib.parse.quote(name)}/v{urllib.parse.quote(version)}")
                 named = self._target(base, cast("dict[str, Any]", ref).get("object") or {})
@@ -713,6 +746,64 @@ def _edges(lines: Iterable[str], plugins: set[str]) -> dict[str, SpecifierSet]:
         if name in plugins:
             edges[name] = edges.get(name, SpecifierSet()) & requirement.specifier
     return edges
+
+
+def _ls_remote(owner: str, repository: str, pattern: str, timeout: float) -> list[tuple[str, str]]:
+    """The refs matching `pattern` of a public github.com repository with their objects, `^{}` lines included.
+
+    Asked anonymously: no token, no credential helper, no configuration of the user's that could add one. The seam
+    tests fake.
+
+    Raises:
+        OSError: If git is missing, the repository can't be read anonymously, or it takes too long.
+    """
+    git = shutil.which("git")
+    if git is None:
+        msg = "git is not installed"
+        raise OSError(msg)
+    url = f"https://github.com/{urllib.parse.quote(owner)}/{urllib.parse.quote(repository)}.git"
+    try:
+        result = subprocess.run(  # noqa: S603 - resolved git, fixed arguments, no shell
+            [git, "-c", "credential.helper=", "ls-remote", "--tags", "--", url, pattern],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=timeout,
+            env=subprocess_environment() | ANONYMOUS_GIT,
+        )
+    except subprocess.TimeoutExpired as exc:
+        msg = f"git ls-remote {url} timed out"
+        raise OSError(msg) from exc
+    if result.returncode != 0:
+        raise OSError(result.stderr.strip() or f"git ls-remote {url} failed")
+    pairs: list[tuple[str, str]] = []
+    for line in result.stdout.splitlines():
+        sha, _, ref = line.partition("\t")
+        if COMMIT.fullmatch(sha) and ref:
+            pairs.append((ref, sha))
+    return pairs
+
+
+def _listed(pairs: list[tuple[str, str]]) -> list[dict[str, Any]]:
+    """`git ls-remote` pairs in the REST API's `matching-refs` shape: an annotated tag names its tag object."""
+    peeled = {ref.removesuffix("^{}") for ref, _ in pairs if ref.endswith("^{}")}
+    return [
+        {"ref": ref, "object": {"type": "tag" if ref in peeled else "commit", "sha": sha}}
+        for ref, sha in sorted(pairs)
+        if not ref.endswith("^{}")
+    ]
+
+
+def _named(pairs: list[tuple[str, str]], ref: str) -> str | None:
+    """The commit `ref` names in `git ls-remote` pairs: the peeled one of an annotated tag; None without the tag."""
+    found = dict(pairs)
+    return found.get(f"{ref}^{{}}") or found.get(ref)
+
+
+def _repository(base: str) -> tuple[str, str]:
+    """Owner and repository of a GitHub API path made by `_base`."""
+    _, owner, repository = base.split("/")
+    return urllib.parse.unquote(owner), urllib.parse.unquote(repository)
 
 
 def _base(repository: tuple[str, str]) -> str:

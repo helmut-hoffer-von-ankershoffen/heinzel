@@ -2,14 +2,18 @@
 
 import base64
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 
 from heinzel.kernel import CorePin, Installation, PluginRelease
 from heinzel.modules.system.plugin._provenance import is_first_party
+from heinzel.modules.system.updater import _plugin_releases
 from heinzel.modules.system.updater._plugin_releases import FIRST_PARTY, PinnedPlugins, PyPIPluginReleases, closure
 from heinzel.modules.system.updater._schedule_policy import AgeGate
 from heinzel.modules.system.updater._update_rules import plugin_plan
+
+REAL_LS_REMOTE = _plugin_releases._ls_remote  # the suite's autouse fixture replaces it with an offline one
 
 pytestmark = pytest.mark.unit
 UPLOAD = {"upload_time_iso_8601": "2026-10-01T08:00:00.000000Z", "yanked": False}
@@ -309,6 +313,88 @@ def test_the_tag_is_asked_again_for_the_commit_it_names_now():
     assert releases.tag_commit("heinzel-weather", "0.4.1", 5.0) == "7" * 40  # moved: the caller refuses it
     assert releases.tag_commit("heinzel-weather", "0.9.9", 5.0) is None  # gone
     assert releases.tag_commit("heinzel-other", "0.4.1", 5.0) is None
+
+
+def ls_remote(tags, *, annotated=()):
+    """`git ls-remote --tags` of the plugin repository, as `_plugin_releases._ls_remote` returns it."""
+    asked = []
+
+    def listing(owner, repository, pattern, timeout):
+        asked.append((owner, repository, pattern))
+        prefix = pattern.removesuffix("*")
+        pairs = []
+        for ref, sha in tags.items():
+            if ref == pattern or (pattern.endswith("*") and ref.startswith(prefix)):
+                pairs.append((ref, "9" * 40 if ref in annotated else sha))
+                if ref in annotated:
+                    pairs.append((f"{ref}^{{}}", sha))
+        return pairs
+
+    listing.asked = asked
+    return listing
+
+
+def test_the_tags_of_a_public_repository_are_listed_by_git_while_the_rest_api_is_rate_limited(monkeypatch):
+    github = GitHub({"heinzel-weather": [("0.4.0", OLD), ("0.4.1", NEW["heinzel-weather"])]})
+    del github.answers[f"{API}/git/matching-refs/tags/heinzel-weather/v"]  # the listing would spend the API limit
+    listing = ls_remote(
+        {"refs/tags/heinzel-weather/v0.4.0": OLD, "refs/tags/heinzel-weather/v0.4.1": NEW["heinzel-weather"]}
+    )
+    monkeypatch.setattr(_plugin_releases, "_ls_remote", listing)
+    receipt = Receipt([tagged_pin("heinzel-weather")], {"heinzel-weather": "0.4.1"})
+    assert PyPIPluginReleases(receipt, github=github).newer_releases(5.0) == {}  # up to date: nothing else asked
+    assert github.asked == []
+    assert listing.asked == [("acme-example", "heinzel-plugins", "refs/tags/heinzel-weather/v*")]
+
+
+def test_an_annotated_tag_listed_by_git_still_names_its_tag_object_for_its_age(monkeypatch):
+    tags = {"refs/tags/heinzel-weather/v0.4.1": NEW["heinzel-weather"]}
+    monkeypatch.setattr(_plugin_releases, "_ls_remote", ls_remote(tags, annotated=tags))
+    github = GitHub({"heinzel-weather": [("0.4.1", NEW["heinzel-weather"])]})
+    later = TAGGED + timedelta(hours=3)
+    github.answers[f"{API}/git/tags/{'9' * 40}"] = {
+        "object": {"sha": NEW["heinzel-weather"], "type": "commit"},
+        "tagger": {"date": later.isoformat()},
+    }
+    receipt = Receipt([tagged_pin("heinzel-weather")], {"heinzel-weather": "0.4.0"})
+    found = PyPIPluginReleases(receipt, github=github).newer_releases(5.0)
+    assert found == {"heinzel-weather": PluginRelease("0.4.1", later, commit=NEW["heinzel-weather"])}
+
+
+def test_the_tag_commit_is_asked_of_git_first_and_of_the_api_when_git_cannot(monkeypatch):
+    tags = {"refs/tags/heinzel-weather/v0.4.1": NEW["heinzel-weather"]}
+    monkeypatch.setattr(_plugin_releases, "_ls_remote", ls_remote(tags, annotated=tags))
+    github = GitHub({})
+    releases = PyPIPluginReleases(Receipt([tagged_pin("heinzel-weather")], {}), github=github)
+    assert releases.tag_commit("heinzel-weather", "0.4.1", 5.0) == NEW["heinzel-weather"]  # the peeled commit
+    assert releases.tag_commit("heinzel-weather", "0.9.9", 5.0) is None  # gone
+    assert github.asked == []
+
+
+def test_git_is_asked_anonymously_without_the_users_configuration(monkeypatch):
+    seen = {}
+
+    def run(command, **kwargs):
+        seen["command"], seen["env"] = command, kwargs["env"]
+        return SimpleNamespace(returncode=0, stdout=f"{OLD}\trefs/tags/heinzel-weather/v0.4.0\n", stderr="")
+
+    monkeypatch.setattr(_plugin_releases.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(_plugin_releases.subprocess, "run", run)
+    assert REAL_LS_REMOTE("acme-example", "heinzel-plugins", "refs/tags/x/v*", 5) == [
+        ("refs/tags/heinzel-weather/v0.4.0", OLD)
+    ]
+    assert seen["command"] == [
+        "/usr/bin/git",
+        "-c",
+        "credential.helper=",
+        "ls-remote",
+        "--tags",
+        "--",
+        "https://github.com/acme-example/heinzel-plugins.git",
+        "refs/tags/x/v*",
+    ]
+    assert seen["env"]["GIT_CONFIG_GLOBAL"] == "/dev/null"
+    assert seen["env"]["GIT_TERMINAL_PROMPT"] == "0"
 
 
 # Plugins that need plugins --------------------------------------------------------------------------------------------
