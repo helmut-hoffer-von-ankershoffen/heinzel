@@ -19,9 +19,9 @@ from heinzel.heads.web import _terminal
 from heinzel.heads.web._auto_update import Activity, as_work, counts_as_work
 from heinzel.heads.web._chatgpt_signin import local_callback_navigation
 from heinzel.heads.web._compress import ViewCompression, view_sources
-from heinzel.heads.web._ranges import film_response
+from heinzel.heads.web._ranges import FILMS, film_response
 from heinzel.heads.web._shutdown import Stopping
-from heinzel.kernel import VIEW_FILMS, DaemonLifecycleWait, LocalWebRuntime, Notifications, Progress
+from heinzel.kernel import DaemonLifecycleWait, LocalWebRuntime, Notifications, Progress
 
 if TYPE_CHECKING:
     from heinzel.heads import web
@@ -42,7 +42,7 @@ VIEW_MEDIA = {
     ".jpeg": "image/jpeg",
     ".png": "image/png",
     ".webp": "image/webp",
-    **VIEW_FILMS,
+    **FILMS,
 }
 """The types a view's files are sent as; any other file is `application/octet-stream`. Films (mp4 only) take ranges."""
 
@@ -224,7 +224,7 @@ def add_views(app: FastAPI, kernel: HeadKernel) -> None:
         # Sent with `nosniff`, a file is only ever what its type says. No SVG: it can run script.
         suffix = PurePosixPath(asset).suffix.lower()
         media = VIEW_MEDIA.get(suffix, "application/octet-stream")
-        if suffix in VIEW_FILMS:  # a <video> seeks by byte ranges; every other file is sent whole
+        if suffix in FILMS:  # a <video> seeks by byte ranges; every other file is sent whole
             return film_response(content, media, request.headers.get("range"), request.headers.get("if-range"))
         return Response(content, media_type=media, headers={"Cache-Control": web.IMMUTABLE_PRIVATE})
 

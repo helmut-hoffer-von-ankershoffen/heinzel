@@ -20,6 +20,9 @@ from fastapi import Response
 
 from heinzel.heads.web._assets import IMMUTABLE_PRIVATE
 
+FILMS = {".mp4": "video/mp4", ".m4a": "audio/mp4"}
+"""A view's films by suffix (any case), with their type: mp4 only. The kernel's `VIEW_FILMS` bounds the same files;
+a test keeps the two equal. Kept here, not imported, so this head loads beside a kernel from before films."""
 PARTIAL = 206
 UNSATISFIABLE = 416
 _RANGE = re.compile(r"bytes=(\d{0,19})-(\d{0,19})")
