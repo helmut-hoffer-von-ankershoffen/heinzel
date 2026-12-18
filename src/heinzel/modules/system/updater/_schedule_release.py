@@ -140,7 +140,8 @@ def release_files_changed(kernel: UpdateKernel, news: dict[str, Any]) -> dict[st
         version = news["plugins"][name]
         try:
             now = kernel.resolve(PluginReleases).released_until(name, version, TIMEOUT)
-        except Exception as exc:  # noqa: BLE001 - offline: not now, and say so
+        # Offline or any failure: not now, and say so.
+        except Exception as exc:  # noqa: BLE001
             untrusted[name] = (f"{name} {version} waits: its release couldn't be asked ({error_reason(exc)}).", False)
             continue
         if now is None or now.isoformat() != cutoff:

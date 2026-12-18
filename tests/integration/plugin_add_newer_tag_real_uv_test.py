@@ -29,15 +29,11 @@ from tests.integration.kept_plugin_real_uv_test import BACKEND, repository
 pytestmark = [pytest.mark.integration, pytest.mark.timeout(120)]
 
 
-@pytest.fixture
-def case(tmp_path, monkeypatch, original_python):  # noqa: F811 - the imported fixture
-    """hz with heinzel-clock and heinzel-example 1.0.0 from a git commit, its receipt pinning both exactly."""
-    wheels = tmp_path / "wheels"
-    wheels.mkdir()
-    release(wheels, "1.0.0")
-    (tmp_path / "backend.py").write_text(BACKEND)
-    source = tmp_path / "example"
-    commit = repository(source)
+def uv_tool(tmp_path, monkeypatch, wheels, installed, pins):
+    """Run `uv tool install` of `installed` offline under `--constraints pins`, in tool folders of `tmp_path`.
+
+    Returns the `Installation` over that tool and its receipt; the receipt keeps the pins and no offline options.
+    """
     for variable, folder in [("UV_TOOL_DIR", "tools"), ("UV_TOOL_BIN_DIR", "bin"), ("UV_CACHE_DIR", "cache")]:
         monkeypatch.setenv(variable, str(tmp_path / folder))
     monkeypatch.setenv("UV_NO_CONFIG", "1")
@@ -54,16 +50,31 @@ def case(tmp_path, monkeypatch, original_python):  # noqa: F811 - the imported f
             receipt.write_text(text)
         return result
 
-    pins = tmp_path / "pins.txt"
-    pins.write_text("heinzel-clock==1.0.0\nheinzel-example==1.0.0\n")  # what an earlier change left in the receipt
-    spec = f"heinzel-example @ git+{source.as_uri()}@{commit}"
-    command = ["uv", "tool", "install", "--python", original_python, "heinzel", "--with", "heinzel-clock"]
-    first = runner([*command, "--with", spec, "--constraints", str(pins)])
+    constraints = tmp_path / "pins.txt"
+    constraints.write_text(pins)
+    first = runner([*installed, "--constraints", str(constraints)])
     assert first.returncode == 0, first.stderr
     receipt.write_text(receipt.read_text().replace("\n[tool.options]\n", "\n").rstrip("\n") + "\n")
     prefix = (tmp_path / "tools" / "heinzel").resolve()
     installation = Installation(Progress(), prefix=prefix, uv=shutil.which("uv"), runner=runner)
     installation.record_startup_state(expected=installation.startup_fingerprint())
+    return installation, receipt
+
+
+@pytest.fixture
+def case(tmp_path, monkeypatch, original_python):  # noqa: F811 - the imported fixture
+    """hz with heinzel-clock and heinzel-example 1.0.0 from a git commit, its receipt pinning both exactly."""
+    wheels = tmp_path / "wheels"
+    wheels.mkdir()
+    release(wheels, "1.0.0")
+    (tmp_path / "backend.py").write_text(BACKEND)
+    source = tmp_path / "example"
+    commit = repository(source)
+    spec = f"heinzel-example @ git+{source.as_uri()}@{commit}"
+    command = ["uv", "tool", "install", "--python", original_python, "heinzel", "--with", "heinzel-clock"]
+    pins = "heinzel-clock==1.0.0\nheinzel-example==1.0.0\n"  # what an earlier change left in the receipt
+    installation, receipt = uv_tool(tmp_path, monkeypatch, wheels, [*command, "--with", spec], pins)
+    prefix = installation.prefix
     project = source / "pyproject.toml"
     project.write_text(project.read_text().replace('version = "1.0.0"', 'version = "1.1.0"'))
     git(source, "commit", "-qam", "feat: 1.1.0")
@@ -122,35 +133,12 @@ def edge_mac(tmp_path, monkeypatch, original_python):  # noqa: F811 - the import
     wheels = tmp_path / "wheels"
     wheels.mkdir()
     wheel(wheels, "heinzel", "0.9.99rc8", script="hz")
-    core = (wheels / "heinzel-0.9.99rc8-py3-none-any.whl").as_uri()
     for version in ("0.3.61", "0.3.62"):
         wheel(wheels, "heinzel-hm", version, requires=("heinzel>=0.9.83,<0.10",))
-    for variable, folder in [("UV_TOOL_DIR", "tools"), ("UV_TOOL_BIN_DIR", "bin"), ("UV_CACHE_DIR", "cache")]:
-        monkeypatch.setenv(variable, str(tmp_path / folder))
-    monkeypatch.setenv("UV_NO_CONFIG", "1")
-    monkeypatch.delenv("UV_EXCLUDE_NEWER", raising=False)
-    offline = ["--no-index", "--find-links", str(wheels)]
-    receipt = tmp_path / "tools" / "heinzel" / "uv-receipt.toml"
-
-    def runner(command, environment=None):
-        result = _run([*command, *offline] if command[1:3] == ["tool", "install"] else command, environment)
-        if receipt.is_file():
-            text = receipt.read_text()
-            for line in ("no-index = true\n", f'find-links = ["{wheels.as_uri()}"]\n'):
-                text = text.replace(line, "")
-            receipt.write_text(text)
-        return result
-
-    pins = tmp_path / "pins.txt"
-    pins.write_text("heinzel-hm==0.3.61\n")
-    del core  # from the index, as the Mini installs it: uv takes the candidate, the only release there
+    # hz from the index, as the Mini installs it: uv takes the candidate, the only release there
     command = ["uv", "tool", "install", "--python", original_python, "heinzel", "--with", "heinzel-hm"]
-    first = runner([*command, "--constraints", str(pins)])
-    assert first.returncode == 0, first.stderr
-    receipt.write_text(receipt.read_text().replace("\n[tool.options]\n", "\n").rstrip("\n") + "\n")
-    prefix = (tmp_path / "tools" / "heinzel").resolve()
-    installation = Installation(Progress(), prefix=prefix, uv=shutil.which("uv"), runner=runner)
-    installation.record_startup_state(expected=installation.startup_fingerprint())
+    installation, receipt = uv_tool(tmp_path, monkeypatch, wheels, command, "heinzel-hm==0.3.61\n")
+    prefix = installation.prefix
     assert environment_versions(prefix)["heinzel-hm"] == "0.3.61"
     return SimpleNamespace(tmp=tmp_path, receipt=receipt, prefix=prefix, installation=installation)
 

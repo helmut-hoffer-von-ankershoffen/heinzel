@@ -512,6 +512,6 @@ suite, acceptance and fleet gate.
 minute, not every 5, and installs a new accepted release at that check: `auto_update_min_age_hours` is 0 on edge unless
 a settings file or variable sets it, and nothing soaks after an automatic install (the updater's 60-minute hold of the
 next candidate is gone; a plan saved with one loads and ignores it). Every integrity check stays: the acceptance
-marker bound to the wheel's digest, the digest first seen, the digest asked again just before installing, the trial
+marker bound to the wheel's digest, the digest first seen, the digest asked again before installing, the trial
 start and the rollback. The release is found through PyPI and github.com's download redirect (`_release_index`), so a
 check each minute spends no GitHub REST budget. Stable is unchanged: every 30 minutes, 6 hours, accepted releases only.
