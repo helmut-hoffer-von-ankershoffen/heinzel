@@ -18,6 +18,7 @@ import pytest
 from heinzel import HeinzelError, Progress
 from heinzel.kernel import Installation, ReleaseSource
 from heinzel.kernel.install._installation import _run
+from heinzel.modules.system.plugin._models import PluginSettings
 from heinzel.modules.system.plugin._service import PluginService, _PackageMutation
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
 from heinzel.modules.system.updater._announced import Announcement, environment_versions
@@ -62,7 +63,7 @@ def uv_tool(tmp_path, monkeypatch, wheels, installed, pins):
 
 
 @pytest.fixture
-def case(tmp_path, monkeypatch, original_python):  # noqa: F811 - the imported fixture
+def case(tmp_path, monkeypatch, original_python, make_kernel):  # noqa: F811 - the imported fixture
     """hz with heinzel-clock and heinzel-example 1.0.0 from a git commit, its receipt pinning both exactly."""
     wheels = tmp_path / "wheels"
     wheels.mkdir()
@@ -79,16 +80,15 @@ def case(tmp_path, monkeypatch, original_python):  # noqa: F811 - the imported f
     project.write_text(project.read_text().replace('version = "1.0.0"', 'version = "1.1.0"'))
     git(source, "commit", "-qam", "feat: 1.1.0")
     git(source, "tag", "heinzel-example/v1.1.0")
-    return SimpleNamespace(tmp=tmp_path, source=source, receipt=receipt, prefix=prefix, installation=installation)
+    kernel = make_kernel()
+    return SimpleNamespace(
+        tmp=tmp_path, source=source, receipt=receipt, prefix=prefix, installation=installation, kernel=kernel
+    )
 
 
 def added(case, spec):
     """What `hz system plugin add SPEC --confirm` runs to install, with its verification."""
-    service = PluginService(
-        SimpleNamespace(settings=SimpleNamespace(state_dir=case.tmp / "state")),  # type: ignore[arg-type]
-        case.installation,
-        SimpleNamespace(github_token=None),  # type: ignore[arg-type]
-    )
+    service = PluginService(case.kernel, case.installation, PluginSettings(github_token=None, catalog_sources=[]))
     service.probe = lambda url: None
     mutation = _PackageMutation(
         SimpleNamespace(record_added=lambda *_: None),  # type: ignore[arg-type]
