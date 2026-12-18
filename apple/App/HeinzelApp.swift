@@ -174,7 +174,9 @@ private struct WorkspaceVersionDetails: View {
         }
         var section = InformationSection(title: "Workspace", rows: [
             .plain("Name", name),
-            .plain("Heinzel version", live?.version),
+            .plain("Heinzel version", live.map {
+                WorkspaceReleaseText.label(version: $0.version, channel: $0.installedChannel, installed: $0.installedVersion)
+            }),
             .technical("Address", origin.absoluteString),
             connectionRow,
         ])
@@ -1564,40 +1566,34 @@ struct ConnectionView: View {
         defer { session.invalidateAndCancel() }
         deviceOnTailnet = WorkspaceTailnet.deviceConnected()
         directoryLedger.begin(probe.origins)
-        await WorkspaceReachabilityLedger.probeAll(probe.origins, prober: { origin in
+        // Every reachable workspace answers its release live, signed in or not (the public version route), right
+        // after its own probe; one that does not answer keeps its last-seen record.
+        let needsRead = Set(probe.origins.filter {
+            directoryLedger.needsVersionRead($0, now: .now, force: forceVersions)
+        })
+        await WorkspaceReachabilityLedger.checkAll(probe.origins, needsRead: needsRead, prober: { origin in
             await Endpoint.probeHost(at: origin, using: session)
-        }, isCurrent: { probe == directoryProbe }) { origin, result, at in
+        }, reader: { origin in
+            await Endpoint.readPublicVersion(at: origin, using: session)
+        }, isCurrent: { probe == directoryProbe }) { origin, result, release, at in
             directoryLedger.record(result, for: origin, at: at)
+            if let release {
+                directoryLedger.recordVersion(release, for: origin, at: at)
+                rememberSeenVersion(release, for: origin.absoluteString)
+            }
             directoryClock = at
             #if os(macOS)
             observeThisMac(origin, probe: result)
             #endif
         }
         directoryClock = .now
-        await readLiveVersions(probe.origins, using: session, force: forceVersions)
-        directoryClock = .now
         restartRecoveredWorkspaceIfReachable()
     }
 
-    /// Every reachable workspace answers its version live, signed in or not (the public version route). One that
-    /// does not answer keeps its last-seen record.
-    private func readLiveVersions(_ origins: [URL], using session: URLSession, force: Bool) async {
-        for origin in origins where directoryLedger.isReachable(origin, now: .now)
-            && directoryLedger.needsVersionRead(origin, now: .now, force: force) {
-            guard !Task.isCancelled else { return }
-            let version = await Endpoint.readPublicVersion(at: origin, using: session)
-            guard !Task.isCancelled else { return }
-            if let version {
-                directoryLedger.recordVersion(version, for: origin, at: .now)
-                rememberSeenVersion(version, for: origin.absoluteString)
-            }
-        }
-    }
-
-    /// A live read is the newest sighting: an unreachable row later says "last seen" with this version and time.
-    private func rememberSeenVersion(_ version: String, for address: String) {
+    /// A live read is the newest sighting: an unreachable row later says "last seen" with this release and time.
+    private func rememberSeenVersion(_ release: WorkspacePublicVersion, for address: String) {
         var versions = recordedVersions
-        guard WorkspaceVersionObservation.seen(version, origin: address, at: .now, into: &versions) else { return }
+        guard WorkspaceVersionObservation.seen(release, origin: address, at: .now, into: &versions) else { return }
         let newest = versions.sorted { $0.value.observedAt > $1.value.observedAt }.prefix(12)
         if let encoded = try? JSONEncoder().encode(Dictionary(uniqueKeysWithValues: newest.map { ($0.key, $0.value) })) {
             workspaceBackendVersions = encoded
@@ -2502,7 +2498,7 @@ struct ConnectionView: View {
                 selectedOrigin: self.endpoint?.origin.absoluteString ?? "", requestRevision: revision, currentRevision: loadRevision,
                 into: &versions) else { return }
             // The page just read it from this backend: a live version for the row while the probe sees it.
-            directoryLedger.recordVersion(observation.version, for: endpoint.origin, at: .now)
+            directoryLedger.recordVersion(observation.release, for: endpoint.origin, at: .now)
             let newest = versions.sorted { $0.value.observedAt > $1.value.observedAt }.prefix(12)
             if let encoded = try? JSONEncoder().encode(Dictionary(uniqueKeysWithValues: newest.map { ($0.key, $0.value) })) {
                 workspaceBackendVersions = encoded
@@ -3183,6 +3179,8 @@ struct ConnectionView: View {
         let row = WorkspaceDirectoryRow(name: Self.machineName ?? "This Mac", state: state,
             version: localBackend?.version ?? localVersion?.version,
             versionNote: localBackend == nil ? localVersion.map(WorkspaceVersionLabel.note) : nil,
+            channel: localVersion?.installedChannel,
+            installed: localBackend == nil ? localVersion?.installedVersion : nil,
             cloud: syncWorkspaceSignIn && !publishedWorkspaceOrigin.isEmpty,
             localBackend: remote == nil, thisMac: Self.machineName != nil, removable: false, busy: connecting, open: {
                 endConnectionAttempt(supersedeShortcut: true)
@@ -3232,7 +3230,7 @@ struct ConnectionView: View {
             let url = target.origin
             let state = entry.state
             let row = WorkspaceDirectoryRow(name: item.name, state: state,
-                version: entry.version, versionNote: entry.versionNote,
+                version: entry.version, versionNote: entry.versionNote, channel: entry.channel, installed: entry.installed,
                 cloud: item.source == .iCloud, address: entry.address, removable: isRemovable(item),
                 busy: connecting,
                 open: { openDirectoryRow(item, origin: url, state: state) },

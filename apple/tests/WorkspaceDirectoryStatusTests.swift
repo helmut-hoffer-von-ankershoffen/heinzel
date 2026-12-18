@@ -17,6 +17,15 @@ private final class FakeProber: @unchecked Sendable {
     }
 }
 
+/// A test clock the slow fake hosts move forward, as their real timeouts would.
+private final class TestClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Date
+    init(_ start: Date) { value = start }
+    var now: Date { lock.withLock { value } }
+    func advance(_ seconds: TimeInterval) { lock.withLock { value += seconds } }
+}
+
 @main struct WorkspaceDirectoryStatusTests {
     static func row(_ name: String, _ host: String) -> RecentWorkspace {
         RecentWorkspace(address: "https://\(host).example", hostName: name, lastUsed: .now, source: .iCloud)
@@ -328,6 +337,86 @@ private final class FakeProber: @unchecked Sendable {
         print("PASS: an online row shows the version read live without a sign-in, a record only as last seen")
     }
 
+    /// The owner's report (yusl3): the Pro ran 0.9.99rc7 and its row said "Online" with "v0.9.98 · last seen 1 hour
+    /// ago", the Air said "Checking…". The version was read only after the whole probe pass, and only for rows whose
+    /// probe was still under 30 s old; slow hosts (the Air, old addresses) aged the Pro's probe out first.
+    @MainActor static func verifyReleaseFollowsItsOwnProbe() async {
+        let pro = URL(string: "https://pro.tailnet.ts.net")!
+        let slow = (1...6).map { URL(string: "https://old\($0).tailnet.ts.net")! }
+        let origins = [pro] + slow
+        let clock = TestClock(Date(timeIntervalSince1970: 1_900_000_000))
+        let rc7 = WorkspacePublicVersion(version: "0.9.99rc7", installed: "0.9.99rc7", channel: "edge")
+        let prober: @Sendable (URL) async -> WorkspaceHostProbe = { origin in
+            if origin == pro { return WorkspaceHostProbe(.online, nil) }
+            try? await Task.sleep(for: .milliseconds(20))
+            clock.advance(12)  // A host that does not answer costs its timeout.
+            return WorkspaceHostProbe(.offline, .unavailable)
+        }
+        let reads = TestClock(.distantPast)
+        let reader: @Sendable (URL) async -> WorkspacePublicVersion? = { origin in
+            reads.advance(1)
+            return origin == pro ? rc7 : nil
+        }
+
+        // The old order: probe everything, then read the rows still reachable. The Pro is out of the window by then.
+        var before = WorkspaceReachabilityLedger()
+        before.begin(origins)
+        await WorkspaceReachabilityLedger.probeAll(origins, width: 3, now: { clock.now }, prober: prober,
+                                                   isCurrent: { true }) { origin, probe, at in
+            before.record(probe, for: origin, at: at)
+        }
+        precondition(!before.isReachable(pro, now: clock.now), "the race this test guards needs the Pro aged out")
+
+        // Now: each row's release is read right after its own probe, so it lands while the row is Online.
+        var ledger = WorkspaceReachabilityLedger()
+        var records: [String: WorkspaceVersionObservation] = [:]
+        var shownAtRecord: String?
+        ledger.begin(origins)
+        await WorkspaceReachabilityLedger.checkAll(origins, width: 3, now: { clock.now }, needsRead: Set(origins),
+                                                   prober: prober, reader: reader,
+                                                   isCurrent: { true }) { origin, probe, release, at in
+            ledger.record(probe, for: origin, at: at)
+            if let release {
+                ledger.recordVersion(release, for: origin, at: at)
+                _ = WorkspaceVersionObservation.seen(release, origin: origin.absoluteString, at: at, into: &records)
+            }
+            if origin == pro {
+                shownAtRecord = WorkspaceDirectoryEntry.list(
+                    [RecentWorkspace(address: pro.absoluteString, hostName: "Pro", lastUsed: at, source: .iCloud)],
+                    ledger: ledger, network: true, recorded: records, now: at, needsSignIn: { _, _ in false },
+                    session: { _ in nil }).first?.versionText
+            }
+        }
+        precondition(shownAtRecord == "v0.9.99rc7 · Edge", shownAtRecord ?? "-")
+        precondition(reads.now == Date.distantPast + 1, "only the online row is read")
+        precondition(records[pro.absoluteString]?.release == rc7, "the sighting keeps the channel and installed release")
+        // Later, out of reach: the recorded release, its channel, and an honest "last seen".
+        let later = clock.now + 3_600
+        let entry = WorkspaceDirectoryEntry.list(
+            [RecentWorkspace(address: pro.absoluteString, hostName: "Pro", lastUsed: later, source: .iCloud)],
+            ledger: ledger, network: true, recorded: records, now: later, needsSignIn: { _, _ in false },
+            session: { _ in nil }).first!
+        precondition(entry.versionText.hasPrefix("v0.9.99rc7 · Edge · last seen "), entry.versionText)
+        // A row that need not be read again this minute is not read.
+        let again = TestClock(.distantPast)
+        await WorkspaceReachabilityLedger.checkAll([pro], now: { clock.now }, needsRead: [],
+                                                   prober: prober, reader: { _ in again.advance(1); return nil },
+                                                   isCurrent: { true }) { _, _, _, _ in }
+        precondition(again.now == .distantPast)
+        print("PASS: a row's release is read right after its own probe, with its channel, never waiting for slow hosts")
+    }
+
+    static func verifyPublicRelease() {
+        let full = Endpoint.publicRelease(from: Data(#"{"version":"0.9.99rc7","installed":"0.9.99rc7","channel":"edge"}"#.utf8))
+        precondition(full == WorkspacePublicVersion(version: "0.9.99rc7", installed: "0.9.99rc7", channel: "edge"))
+        // An older Mac answers the version alone; an unknown channel is not shown.
+        precondition(Endpoint.publicRelease(from: Data(#"{"version":"0.9.98"}"#.utf8)) == WorkspacePublicVersion(version: "0.9.98"))
+        let odd = Endpoint.publicRelease(from: Data(#"{"version":"0.9.98","installed":null,"channel":"nightly"}"#.utf8))
+        precondition(odd == WorkspacePublicVersion(version: "0.9.98"))
+        precondition(Endpoint.publicVersion(from: Data(#"{"version":"0.9.99rc7","channel":"edge"}"#.utf8)) == "0.9.99rc7")
+        print("PASS: the public answer carries the exact release, the installed one and the channel")
+    }
+
     static func verifyConnectFlow() {
         // Recovery shows `detail(at:)`; the connect sheet shows it after the title.
         let tailnet = URL(string: "https://studio.example-net.ts.net")!
@@ -479,6 +568,8 @@ private final class FakeProber: @unchecked Sendable {
         verifyPauseAfterFailedFirstLoad()
         verifyVersionLabel()
         verifyOnlineRowReadsItsVersionLive()
+        await verifyReleaseFollowsItsOwnProbe()
+        verifyPublicRelease()
         verifyConnectFlow()
         await verifyRecoveryRestart()
     }
