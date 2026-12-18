@@ -29,6 +29,7 @@ from heinzel.kernel.install._installation import _run
 from heinzel.modules.system._render import render_kept
 from heinzel.modules.system.daemon import DaemonService, DaemonSettings
 from heinzel.modules.system.daemon._mutation_scope import MutationScope
+from heinzel.modules.system.plugin._models import PluginSettings
 from heinzel.modules.system.plugin._probe import classify
 from heinzel.modules.system.plugin._service import PluginService, _PackageMutation
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
@@ -496,7 +497,7 @@ def changed(case, *, adding=None, removing=None, lifecycle=None):
     service = PluginService(
         SimpleNamespace(settings=SimpleNamespace(state_dir=case.tmp / "state")),  # type: ignore[arg-type]
         case.installation,
-        SimpleNamespace(github_token=None),  # type: ignore[arg-type]
+        PluginSettings(github_token=None),  # the real settings: every limit at its default
         lifecycle=lifecycle,
     )
     if lifecycle is not None:
