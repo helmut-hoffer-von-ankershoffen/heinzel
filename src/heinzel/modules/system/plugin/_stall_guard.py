@@ -160,6 +160,7 @@ class StallGuard:
         progress: Callable[[], object] = child_progress,
         stop: Callable[[], list[int]] = stop_children,
         exit_process: Callable[[int], object] = os._exit,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         """Watch a change whose receipts live in `directory`; nothing runs until it is entered.
 
@@ -168,7 +169,7 @@ class StallGuard:
         self._directory = directory
         self._limit, self._grace, self._poll = limit, grace, poll
         self._command_given = command
-        self._progress, self._stop, self._exit = progress, stop, exit_process
+        self._progress, self._stop, self._exit, self._clock = progress, stop, exit_process, clock
         self._lock = threading.Lock()
         self._ended = threading.Event()
         self._command = False
@@ -220,10 +221,10 @@ class StallGuard:
         )
 
     def _watch(self) -> None:
-        start = last = time.monotonic()
+        start = last = self._clock()
         seen = self._progress() if self._command else None
         while not self._ended.wait(self._poll.total_seconds()):
-            now = time.monotonic()
+            now = self._clock()
             if self._command and (sample := self._progress()) != seen:
                 seen, last = sample, now
             if now - last >= self._limit.total_seconds() or now - start >= TOTAL_FACTOR * self._limit.total_seconds():

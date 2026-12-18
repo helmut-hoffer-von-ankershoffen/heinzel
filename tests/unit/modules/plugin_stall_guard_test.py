@@ -79,7 +79,12 @@ class _Recorder:
         self.exits.append(status)
 
     def guard(
-        self, limit: float, *, command: bool = False, progress: Callable[[], object] | None = None
+        self,
+        limit: float,
+        *,
+        command: bool = False,
+        progress: Callable[[], object] | None = None,
+        clock: Callable[[], float] = time.monotonic,
     ) -> Callable[[Path], StallGuard]:
         def make(directory: Path) -> StallGuard:
             return StallGuard(
@@ -91,9 +96,28 @@ class _Recorder:
                 progress=progress or (lambda: None),
                 stop=self.stop,
                 exit_process=self.exit,
+                clock=clock,
             )
 
         return make
+
+
+class _Clock:
+    """The guard's clock: one second further at each reading, standing still from `until` on.
+
+    The guard reads it once as it starts and once per poll, so the test decides how far a change gets, whatever the
+    machine's load or timeout scale.
+    """
+
+    def __init__(self, until: int) -> None:
+        self.now, self.until = -1, until
+        self.reached = threading.Event()
+
+    def __call__(self) -> float:
+        self.now = min(self.now + 1, self.until)
+        if self.now == self.until:
+            self.reached.set()
+        return float(self.now)
 
 
 @contextlib.contextmanager
@@ -180,8 +204,8 @@ def test_a_stalled_change_on_a_server_thread_is_interrupted_and_frees_the_lock_w
     recorder = _Recorder()
     outcome: list[str] = []
     others = iter(range(1_000_000))  # other sessions' children keep busy: not the change's progress
-    guard = recorder.guard(0.5, progress=lambda: next(others))  # four times that is the cap of a command
-    began = time.monotonic()
+    # The limit is 2 clock seconds and the clock stops at 3: only a change whose others' progress is ignored stalls.
+    guard = recorder.guard(2, progress=lambda: next(others), clock=_Clock(until=3))
 
     def change() -> None:
         try:
@@ -193,14 +217,11 @@ def test_a_stalled_change_on_a_server_thread_is_interrupted_and_frees_the_lock_w
                     outcome.append("rolled back")
         except StalledChangeError:
             outcome.append("stalled")
-            took.append(time.monotonic() - began)
 
-    took: list[float] = []
     worker = threading.Thread(target=change)
     worker.start()
     worker.join(scaled(5))
     assert outcome == ["rolled back", "stalled"]
-    assert took[0] < min(scaled(1.5), 1.9)  # stalled by the limit, never kept going by others' progress
     with PluginReceipts(tmp_path).installing():  # a later change goes ahead in the same process
         pass
     assert recorder.exits == []
@@ -249,8 +270,10 @@ def test_a_change_that_finished_is_never_stopped_even_when_its_limit_passes_at_t
 def test_progress_of_its_children_keeps_a_long_install_going(tmp_path: Path) -> None:
     recorder = _Recorder()
     ticks = iter(range(1_000_000))
-    with _change(PluginReceipts(tmp_path, guard=recorder.guard(0.2, command=True, progress=lambda: next(ticks)))):
-        time.sleep(scaled(0.6))  # three times the limit, never without progress
+    clock = _Clock(until=5)  # two and a half times the limit, a sample of new progress at every poll
+    guard = recorder.guard(2, command=True, progress=lambda: next(ticks), clock=clock)
+    with _change(PluginReceipts(tmp_path, guard=guard)):
+        assert clock.reached.wait(scaled(10))
     assert (recorder.stopped, recorder.exits) == (0, [])
 
 
