@@ -1,58 +1,86 @@
-"""The release tags of a public github.com repository, read anonymously by `git ls-remote` (ADR 0137).
+"""The release tags of the maintainer's github.com repositories, read anonymously by `git ls-remote` (ADR 0137).
 
 git's smart HTTP has no per-address hourly limit like the anonymous REST API's 60 requests, which every Mac behind one
-router shares. Asked without a token, a credential helper or any of the user's git configuration.
+router shares. git runs with nothing of the user's: an environment built from an allow-list (no `GIT_*` variable of the
+caller), a fresh empty home and working folder (no `.gitconfig`, `.netrc` or repository configuration), no system or
+global configuration, no credential helper, no prompt, and https as the only protocol. It asks only the https URL of a
+first-party repository, for release tag names only.
 """
 
+import os
+import re
 import shutil
 import subprocess
+import tempfile
 import urllib.parse
 from typing import Any
 
-from heinzel.kernel import subprocess_environment
+REPOSITORIES = frozenset(
+    {("helmut-hoffer-von-ankershoffen", "heinzel"), ("helmut-hoffer-von-ankershoffen", "heinzel-plugins")}
+)
+"""The only repositories git is asked about; the same as `_plugin_releases.FIRST_PARTY` (a test holds them equal)."""
+PATTERN = re.compile(r"refs/tags/[A-Za-z0-9][A-Za-z0-9_.-]*/v(\*|[0-9][0-9A-Za-z.+-]*)")
+"""A release tag pattern: `refs/tags/<distribution>/v*` or one exact `refs/tags/<distribution>/vX.Y.Z`."""
+REF = re.compile(r"refs/tags/[A-Za-z0-9][A-Za-z0-9_.-]*/v[0-9][0-9A-Za-z.+-]*(\^\{\})?")
+"""A release tag in git's answer, or its peeled line; anything else in the answer is dropped."""
+OBJECT = re.compile(r"[0-9a-f]{40}")
+PASSED = ("PATH", "LANG", "LC_ALL", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy")
+"""The only variables of the caller's environment git sees: where programs are, the language, the proxy."""
 
-ANONYMOUS_GIT = {
-    "GIT_CONFIG_GLOBAL": "/dev/null",
-    "GIT_CONFIG_NOSYSTEM": "1",
-    "GIT_TERMINAL_PROMPT": "0",
-    "GIT_ASKPASS": "",
-    "SSH_ASKPASS": "",
-}
-"""git without the user's configuration, credential helpers, URL rewrites or prompts: a public repository only."""
-_OBJECT_LENGTH = 40
+
+def environment(home: str) -> dict[str, str]:
+    """Git's whole environment: the `PASSED` variables, `home` for HOME, and no configuration, credentials or prompt."""
+    kept = {name: value for name in PASSED if (value := os.environ.get(name)) is not None}
+    return kept | {
+        "HOME": home,
+        "XDG_CONFIG_HOME": home,
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_SYSTEM": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CEILING_DIRECTORIES": home,
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_ALLOW_PROTOCOL": "https",
+    }
 
 
 def ls_remote(owner: str, repository: str, pattern: str, timeout: float) -> list[tuple[str, str]]:
-    """The refs matching `pattern` of a public github.com repository with their objects, `^{}` lines included.
+    """The release tags matching `pattern` of a first-party github.com repository with their objects, `^{}` included.
 
     The seam tests fake.
 
     Raises:
-        OSError: If git is missing, the repository can't be read anonymously, or it takes too long.
+        OSError: If the repository is no first-party one, the pattern no release tag pattern, git is missing, the
+            repository can't be read anonymously over https, or it takes too long.
     """
+    if (owner, repository) not in REPOSITORIES or not PATTERN.fullmatch(pattern):
+        msg = f"git is asked only for release tags of first-party repositories, not {owner}/{repository} {pattern}"
+        raise OSError(msg)
     git = shutil.which("git")
     if git is None:
         msg = "git is not installed"
         raise OSError(msg)
-    url = f"https://github.com/{urllib.parse.quote(owner)}/{urllib.parse.quote(repository)}.git"
-    try:
-        result = subprocess.run(  # noqa: S603 - resolved git, fixed arguments, no shell
-            [git, "-c", "credential.helper=", "ls-remote", "--tags", "--", url, pattern],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=timeout,
-            env=subprocess_environment() | ANONYMOUS_GIT,
-        )
-    except subprocess.TimeoutExpired as exc:
-        msg = f"git ls-remote {url} timed out"
-        raise OSError(msg) from exc
+    url = f"https://github.com/{urllib.parse.quote(owner, safe='')}/{urllib.parse.quote(repository, safe='')}.git"
+    command = [git, "-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "credential.helper="]
+    with tempfile.TemporaryDirectory(prefix="hz-git-") as home:
+        try:
+            result = subprocess.run(  # noqa: S603 - resolved git, fixed arguments, no shell
+                [*command, "ls-remote", "--tags", "--", url, pattern],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=timeout,
+                env=environment(home),
+                cwd=home,
+            )
+        except subprocess.TimeoutExpired as exc:
+            msg = f"git ls-remote {url} timed out"
+            raise OSError(msg) from exc
     if result.returncode != 0:
         raise OSError(result.stderr.strip() or f"git ls-remote {url} failed")
     pairs: list[tuple[str, str]] = []
     for line in result.stdout.splitlines():
         sha, _, ref = line.partition("\t")
-        if len(sha) == _OBJECT_LENGTH and all(c in "0123456789abcdef" for c in sha) and ref:
+        if OBJECT.fullmatch(sha) and REF.fullmatch(ref):
             pairs.append((ref, sha))
     return pairs
 

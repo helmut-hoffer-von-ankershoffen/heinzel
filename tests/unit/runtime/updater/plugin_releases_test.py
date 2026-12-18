@@ -1,8 +1,12 @@
 """Newer stable plugin releases from PyPI and GitHub release tags, for automatic updates (ADR 0116, ADR 0137)."""
 
 import base64
+import os
+import shutil
+import subprocess
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from unittest.mock import ANY
 
 import pytest
 
@@ -371,30 +375,117 @@ def test_the_tag_commit_is_asked_of_git_first_and_of_the_api_when_git_cannot(mon
     assert github.asked == []
 
 
-def test_git_is_asked_anonymously_without_the_users_configuration(monkeypatch):
+FIRST_PARTY_PLUGINS = ("helmut-hoffer-von-ankershoffen", "heinzel-plugins")
+
+
+def test_git_is_asked_only_about_first_party_repositories():
+    assert _adapter_tags.REPOSITORIES == FIRST_PARTY
+
+
+@pytest.mark.parametrize(
+    ("owner", "repository", "pattern"),
+    [
+        ("acme-example", "heinzel-plugins", "refs/tags/heinzel-weather/v*"),  # not first-party
+        ("helmut-hoffer-von-ankershoffen%2F..", "heinzel-plugins", "refs/tags/heinzel-weather/v*"),
+        (*FIRST_PARTY_PLUGINS, "refs/heads/*"),  # no release tag pattern
+        (*FIRST_PARTY_PLUGINS, "--upload-pack=touch /tmp/x"),
+        (*FIRST_PARTY_PLUGINS, "refs/tags/../v*"),
+    ],
+)
+def test_git_refuses_anything_but_release_tags_of_first_party_repositories(monkeypatch, owner, repository, pattern):
+    monkeypatch.setattr(_adapter_tags.subprocess, "run", lambda *a, **k: pytest.fail("git must not run"))
+    with pytest.raises(OSError, match="only for release tags"):
+        REAL_LS_REMOTE(owner, repository, pattern, 5)
+
+
+def test_git_runs_https_only_in_an_empty_home_with_none_of_the_callers_git_environment(monkeypatch):
     seen = {}
 
     def run(command, **kwargs):
-        seen["command"], seen["env"] = command, kwargs["env"]
-        return SimpleNamespace(returncode=0, stdout=f"{OLD}\trefs/tags/heinzel-weather/v0.4.0\n", stderr="")
+        seen["command"], seen["env"], seen["cwd"] = command, kwargs["env"], kwargs["cwd"]
+        lines = [f"{OLD}\trefs/tags/heinzel-weather/v0.4.0", f"{OLD}\trefs/heads/main", f"{OLD}\trefs/tags/x\ty"]
+        return SimpleNamespace(returncode=0, stdout="\n".join(lines), stderr="")
 
+    for name, value in {
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "url.file:///elsewhere.insteadOf",
+        "GIT_CONFIG_VALUE_0": "https://github.com/",
+        "GIT_CONFIG_PARAMETERS": "'http.sslverify'='false'",
+        "GIT_SSL_NO_VERIFY": "1",
+        "GIT_DIR": "/elsewhere",
+        "HOME": "/Users/someone",
+        "HZ_CREDENTIAL_GITHUB": "secret",
+    }.items():
+        monkeypatch.setenv(name, value)
     monkeypatch.setattr(_adapter_tags.shutil, "which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr(_adapter_tags.subprocess, "run", run)
-    assert REAL_LS_REMOTE("acme-example", "heinzel-plugins", "refs/tags/x/v*", 5) == [
+    assert REAL_LS_REMOTE(*FIRST_PARTY_PLUGINS, "refs/tags/heinzel-weather/v*", 5) == [
         ("refs/tags/heinzel-weather/v0.4.0", OLD)
     ]
     assert seen["command"] == [
         "/usr/bin/git",
-        "-c",
-        "credential.helper=",
-        "ls-remote",
-        "--tags",
-        "--",
-        "https://github.com/acme-example/heinzel-plugins.git",
-        "refs/tags/x/v*",
+        *("-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "credential.helper="),
+        *("ls-remote", "--tags", "--", "https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins.git"),
+        "refs/tags/heinzel-weather/v*",
     ]
-    assert seen["env"]["GIT_CONFIG_GLOBAL"] == "/dev/null"
-    assert seen["env"]["GIT_TERMINAL_PROMPT"] == "0"
+    env = seen["env"]
+    assert set(env) - set(_adapter_tags.PASSED) == {
+        "HOME",
+        "XDG_CONFIG_HOME",
+        "GIT_CONFIG_GLOBAL",
+        "GIT_CONFIG_SYSTEM",
+        "GIT_CONFIG_NOSYSTEM",
+        "GIT_CEILING_DIRECTORIES",
+        "GIT_TERMINAL_PROMPT",
+        "GIT_ALLOW_PROTOCOL",
+    }
+    assert env["HOME"] == seen["cwd"] != "/Users/someone"
+    assert (env["GIT_ALLOW_PROTOCOL"], env["GIT_TERMINAL_PROMPT"]) == ("https", "0")
+
+
+def test_a_git_environment_or_repository_that_redirects_the_remote_fails_closed(tmp_path, monkeypatch):
+    """With real git: a URL rewrite to a local repository, in the environment or the working folder, is never used."""
+    git = shutil.which("git")
+    if git is None:
+        pytest.skip("git is not installed")
+    elsewhere = tmp_path / "elsewhere"
+    url = "https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins.git"
+    for argv in (
+        ["init", "-q", str(elsewhere)],
+        [
+            "-C",
+            str(elsewhere),
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.invalid",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "x",
+        ],
+        ["-C", str(elsewhere), "tag", "heinzel-weather/v9.9.9"],
+        ["-C", str(elsewhere), "config", f"url.file://{elsewhere}.insteadOf", url],
+    ):
+        subprocess.run(
+            [git, *argv],
+            capture_output=True,
+            check=True,
+            env={"PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path)},
+        )
+    monkeypatch.chdir(elsewhere)
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", f"url.file://{elsewhere}.insteadOf")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", url)
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:9")  # github.com itself stays out of reach of the suite
+    monkeypatch.setenv("https_proxy", "http://127.0.0.1:9")
+    try:
+        found = REAL_LS_REMOTE(*FIRST_PARTY_PLUGINS, "refs/tags/heinzel-weather/v*", 10)
+    except OSError:
+        return  # failed closed: the redirected remote was never read
+    assert ("refs/tags/heinzel-weather/v9.9.9", ANY) not in found
+    assert all(ref != "refs/tags/heinzel-weather/v9.9.9" for ref, _ in found)
 
 
 # Plugins that need plugins --------------------------------------------------------------------------------------------
