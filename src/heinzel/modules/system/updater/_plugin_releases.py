@@ -12,7 +12,6 @@ one line, when one of them can't move. That never holds hz or an unrelated plugi
 
 __lazy_modules__ = [
     "heinzel.modules.system.plugin._sources",
-    "heinzel.modules.system.updater",
     "heinzel.modules.system.updater._announced",
     "heinzel.modules.system.updater._plugin_attestation",
 ]
@@ -30,18 +29,10 @@ from packaging.specifiers import SpecifierSet
 from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion, Version
 
-from heinzel.kernel import (
-    CorePin,
-    Installation,
-    Kernel,
-    PluginNews,
-    PluginRelease,
-    PluginReleases,
-)
+from heinzel.kernel import CorePin, Installation, Kernel, PluginNews, PluginRelease, PluginReleases
 from heinzel.modules.system._pypi import PYPI
 from heinzel.modules.system._pypi import fetch as _fetch
 from heinzel.modules.system.plugin._sources import JsonGetter, PluginSource, github_getter, github_project_at
-from heinzel.modules.system.updater import _adapter_tags
 from heinzel.modules.system.updater._announced import plugin_requires
 from heinzel.modules.system.updater._plugin_attestation import BASE as PLUGINS_REPOSITORY
 from heinzel.modules.system.updater._plugin_attestation import attested as _attested
@@ -59,9 +50,6 @@ FIRST_PARTY = frozenset(
 system submodule may not import."""
 UNRELEASED = "its release tag has no published GitHub Release"
 """Why a tagged plugin release waits: only a published GitHub Release dates a tag (ADR 0137)."""
-
-LS_REMOTE_SECONDS = 20
-"""How long one anonymous `git ls-remote` of a plugin repository may take."""
 
 type Fetch = Callable[[str, float], Any]
 type Requires = Callable[[str], list[str]]
@@ -362,17 +350,8 @@ class PyPIPluginReleases(PluginReleases):
         return self._tagged(base, name, str(version), tags[version])
 
     def _tags(self, base: str, name: str) -> dict[Version, dict[str, Any]]:
-        """The stable release tags `<name>/vX.Y.Z` of a repository, by version, with the git object each names.
-
-        Listed first by an anonymous `git ls-remote` over github.com's git smart HTTP, which has no per-address hourly
-        limit like the REST API's; a repository it can't read (a private one, no git) is asked through the REST API.
-        """
-        try:
-            listing: object = _adapter_tags.listed(
-                _adapter_tags.ls_remote(*_adapter_tags.repository(base), f"refs/tags/{name}/v*", LS_REMOTE_SECONDS)
-            )
-        except OSError:
-            listing = self._get()(f"{base}/git/matching-refs/tags/{urllib.parse.quote(name)}/v")
+        """The stable release tags `<name>/vX.Y.Z` of a repository, by version, with the git object each names."""
+        listing: object = self._get()(f"{base}/git/matching-refs/tags/{urllib.parse.quote(name)}/v")
         if not isinstance(listing, list):
             return {}
         prefix = f"refs/tags/{name}/v"
@@ -453,11 +432,6 @@ class PyPIPluginReleases(PluginReleases):
             if repository is None or canonicalize_name(Requirement(pin.requirement).name) != name:
                 continue
             base = _base(repository)
-            ref_name = f"refs/tags/{name}/v{version}"
-            try:  # anonymous git first: no REST API request for a public repository
-                return _adapter_tags.named(_adapter_tags.ls_remote(*repository, ref_name, LS_REMOTE_SECONDS), ref_name)
-            except OSError:
-                pass
             try:
                 ref = self._get()(f"{base}/git/ref/tags/{urllib.parse.quote(name)}/v{urllib.parse.quote(version)}")
                 named = self._target(base, cast("dict[str, Any]", ref).get("object") or {})

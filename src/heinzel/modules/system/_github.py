@@ -115,15 +115,6 @@ def _head(url: str, timeout: float) -> tuple[int, str]:
         raise OSError(exc) from exc
 
 
-def head(url: str, timeout: float) -> tuple[int, str]:
-    """HEAD `url` on github.com without following redirects: its status and `Location`, no token.
-
-    Raises:
-        OSError: If github.com cannot be reached or answers with an error other than a redirect.
-    """
-    return _head(url, timeout)
-
-
 def latest_release_url(repository: str, timeout: float) -> str:
     """The page of the repository's latest published release, from github.com's own redirect.
 

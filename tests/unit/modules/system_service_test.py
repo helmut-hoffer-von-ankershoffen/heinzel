@@ -353,7 +353,7 @@ def test_the_release_source_reads_the_repository_from_the_installation(tmp_path)
     assert (
         github_releases(
             Installation(Progress(), prefix=tmp_path, uv="uv"),
-            SimpleNamespace(fresh_settings=lambda: SimpleNamespace(update_channel="stable", cache_dir=tmp_path)),
+            SimpleNamespace(fresh_settings=lambda: SimpleNamespace(update_channel="stable")),
         ).repository
         == DEFAULT_REPOSITORY
     )
