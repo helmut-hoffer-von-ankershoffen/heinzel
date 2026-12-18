@@ -472,6 +472,7 @@ def test_a_git_environment_or_repository_that_redirects_the_remote_fails_closed(
             [git, *argv],
             capture_output=True,
             check=True,
+            timeout=60,
             env={"PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path)},
         )
     monkeypatch.chdir(elsewhere)
