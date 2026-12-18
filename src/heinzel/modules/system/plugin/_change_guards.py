@@ -127,13 +127,13 @@ def held_while_changing(
 
 
 @contextlib.contextmanager
-def replacing_pins(installation: Installation, names: Collection[str]) -> Generator[None]:
+def replacing_pins(installation: Installation, names: Collection[str], kept: Collection[str] = ()) -> Generator[None]:
     """Install without the receipt's exact pins (`name==old`) of `names`: what a person or an update moves (n3qo4).
 
     An earlier change can leave `name==old` among the receipt's constraints; adding or updating that plugin then can't
     resolve, and an update read uv's refusal as "it does not allow the new hz". For this install those pins are left
     out (`Installation.releasing`), so uv records the receipt without them once it succeeds; a failure restores the
-    whole old policy. Every other constraint stays, a range such as `name<2` too.
+    whole old policy. Every other constraint stays, a range such as `name<2` too, and so do the pins of `kept`.
 
     Yields:
         While the installation's constraint policy leaves those pins out.
@@ -141,7 +141,7 @@ def replacing_pins(installation: Installation, names: Collection[str]) -> Genera
     Raises:
         HeinzelError: If the receipt's constraints can't be read.
     """
-    wanted = {canonicalize_name(name) for name in names}
+    wanted = {canonicalize_name(name) for name in names} - {canonicalize_name(name) for name in kept}
     pins: list[str] = []
     if wanted and installation.is_tool:
         try:

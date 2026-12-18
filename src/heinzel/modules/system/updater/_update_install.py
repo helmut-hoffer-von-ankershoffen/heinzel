@@ -2,7 +2,6 @@
 
 __lazy_modules__ = [
     "heinzel.modules.system._models",
-    "heinzel.modules.system.plugin._change_guards",
     "heinzel.modules.system.plugin._sources",
     "heinzel.modules.system.updater._announced",
     "heinzel.modules.system.updater._update_agreed",
@@ -30,7 +29,6 @@ from heinzel.kernel import (
     subprocess_environment,
 )
 from heinzel.modules.system._models import UpdateResult
-from heinzel.modules.system.plugin._change_guards import replacing_pins
 from heinzel.modules.system.plugin._sources import dependents, git_credentials, required_by
 from heinzel.modules.system.updater._announced import (
     Announcement,
@@ -204,14 +202,11 @@ class UpdateInstall(UpdateSkip):
         with (
             bound_release(core, self._read_release_wheel),
             self._interpreter_for(self._target_release(pin, current, latest, target)),
+            self.replacing_pins(plugins),
             self._mutation() as scope,
         ):
             plan = scope.capture() if scope is not None else None
-            held = self.held_names(plugins)
-            moving = [canonicalize_name(p.name) for p in plugins if canonicalize_name(p.name) not in held]
-            # An exact pin an earlier change left in the receipt (`name==old`) would hold a plugin the update moves,
-            # and uv's conflict would read as "it does not allow the new hz" (n3qo4): the update replaces it.
-            with self._installation.tool_transaction(), replacing_pins(self._installation, moving):
+            with self._installation.tool_transaction():
                 self._verify_selection(pin, plugins, scope)
                 if automatic:
                     self._verify_automatic_generation(current, generation, scope)

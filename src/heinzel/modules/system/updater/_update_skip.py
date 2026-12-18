@@ -1,6 +1,7 @@
 """Holding plugins at their installed files: skipped until readable, or kept until undone."""
 
 __lazy_modules__ = [
+    "heinzel.modules.system.plugin._change_guards",
     "heinzel.modules.system.updater._announced",
     "heinzel.modules.system.updater._repack",
     "heinzel.modules.system.updater._unreadable",
@@ -20,6 +21,7 @@ from heinzel.kernel import CorePin, private_directory, private_write
 from heinzel.kernel._install_source import KEPT_FOLDER, PLUGIN_CHANGE, missing_kept_copies
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.modules.system._models import PluginUpdate
+from heinzel.modules.system.plugin._change_guards import replacing_pins
 from heinzel.modules.system.updater._announced import (
     ToolSnapshot,
     allows_core,
@@ -63,6 +65,13 @@ class UpdateSkip(UpdateReport, ScheduledPlugins):
     def held_names(self, plugins: Sequence[CorePin]) -> frozenset[str]:
         """The plugins installed from their kept wheels: never moved, never taken out."""
         return frozenset(self.kept_plugins().active(list(plugins)))
+
+    def replacing_pins(self, plugins: Sequence[CorePin]) -> AbstractContextManager[None]:
+        """The update replaces an exact pin an earlier change left in the receipt (n3qo4), but not of a held plugin.
+
+        uv would refuse the plugin's new release against `name==old`, which read as "it does not allow the new hz".
+        """
+        return replacing_pins(self._installation, [pin.name for pin in plugins], self.held_names(plugins))
 
     def kept_names(self, plugins: Sequence[CorePin]) -> frozenset[str]:
         """The held plugins kept by choice."""
