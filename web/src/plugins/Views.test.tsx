@@ -86,7 +86,7 @@ describe("an installed view", () => {
         </MemoryRouter>
       </Providers>,
     );
-    expect(screen.getByRole("status")).toHaveTextContent("Loading");
+    expect(screen.getByRole("status")).toHaveTextContent(`Opening ${entry.title}…`);
     expect(screen.queryByText(entry.fallback)).not.toBeInTheDocument();
     expect(await screen.findByText(entry.fallback)).toBeInTheDocument();
   });
