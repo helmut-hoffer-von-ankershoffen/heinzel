@@ -147,8 +147,8 @@ class Settings(ModuleSettings):
         le=24 * 30,
         title="Wait before installing a new plugin",
         description="How old a plugin's release must be before automatic updates install it, so a broken or "
-        "hijacked release can be withdrawn first. On the edge channel a plugin you follow from its git tags, or one "
-        "of Heinzel's own, installs at once.",
+        "hijacked release can be withdrawn first. On the edge channel a plugin you follow from its git tags, or a "
+        "plugin Heinzel publishes itself, installs at once.",
         json_schema_extra={"x-unit": "hours", "x-expert": True, "x-live": True},
     )
     update_channel: Annotated[Literal["stable", "edge", "main"], BeforeValidator(_update_channel)] = Field(
