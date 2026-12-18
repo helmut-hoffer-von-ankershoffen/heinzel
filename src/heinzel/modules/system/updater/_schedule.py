@@ -99,6 +99,7 @@ from heinzel.modules.system.updater._schedule_policy import (
 )
 from heinzel.modules.system.updater._schedule_policy import core_candidates as _core_candidates
 from heinzel.modules.system.updater._schedule_policy import old_enough as _old_enough
+from heinzel.modules.system.updater._schedule_retry import ScheduleRetry
 from heinzel.modules.system.updater._schedule_state import StateFiles
 from heinzel.modules.system.updater._schedule_state import locked as _locked
 from heinzel.modules.system.updater._schedule_state import try_lock as _try_lock
@@ -156,7 +157,7 @@ log = logging.getLogger("heinzel.heads.web._auto_update")
 events = get_logger("web.auto_update")
 
 
-class Schedule(SchedulePluginNews, ScheduleBusy):
+class Schedule(SchedulePluginNews, ScheduleRetry, ScheduleBusy):
     """Run the web server update plan, retaining its countdown, deferral and restart outcome."""
 
     files: ClassVar[StateFiles]
@@ -322,6 +323,7 @@ class Schedule(SchedulePluginNews, ScheduleBusy):
             every, jitter = (EDGE_CHECK_EVERY, EDGE_JITTER) if edge else (CHECK_EVERY, JITTER)
             self._next_check = now + every + self._between(timedelta(0), jitter)
             checking = self.check(now)  # False once this process restarts into an hz installed under it
+            self._after_check(now, every)
         waiting = self.waiting_for()
         if waiting != self._waited:  # what holds the countdown off, in the log once per change
             self._waited = waiting
@@ -400,6 +402,7 @@ class Schedule(SchedulePluginNews, ScheduleBusy):
         """
         if self._load_installed(now):
             return False
+        self._clear_repaired(now)
         self._release_skipped()
         settings = self._read_settings()
         core_ok = plugins_ok = True
@@ -606,15 +609,10 @@ class Schedule(SchedulePluginNews, ScheduleBusy):
             )
         return True
 
-    def _with_reason(self, message: str | None) -> str | None:
-        """The plan's failure message with why it failed, when this process saw the failure; the stored words stay."""
-        if message is not None and self._error and message == failure_message(self._version):
-            return f"{message} Reason: {self._error}"
-        return message
-
     def _fail(self, message: str, *, reason: str | None = None) -> None:
         with self._editing() as plan:
             failed(plan, message, self._clock(), self._version, reason)
+        self._note_failure()
         log_event(events, "update.auto.failed", level=logging.WARNING, outcome="error", reason=self.plan.failed_reason)
         _unlock(self._applying)
         self._applying = None

@@ -45,6 +45,10 @@ class ScheduleBusy:
         """Record a failure."""
         raise NotImplementedError
 
+    def _note_failure(self, *, gate: bool = False) -> None:
+        """Keep what the failure just recorded was about (`ScheduleRetry`)."""
+        raise NotImplementedError
+
     def _forget_history(self, now: datetime) -> None:
         """Drop a failure that is history (its retry time passed, or an older version ran) from the latest plan."""
         with self._editing() as plan:
@@ -105,6 +109,7 @@ class ScheduleBusy:
             self._busy_since = None
             self._error = error_reason(exc)
             self._fail(failure_message(self._version), reason=self._error)
+            self._note_failure(gate=True)  # once a doctor fix or a reinstall removed the gate, the next check retries
             return
         log_event(log, "update.auto.busy", reason=str(exc), retry_in_minutes=round(BUSY_RETRY.total_seconds() / 60))
         with self._editing() as plan:
