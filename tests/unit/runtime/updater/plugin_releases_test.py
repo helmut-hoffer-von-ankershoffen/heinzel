@@ -447,8 +447,7 @@ def test_git_runs_https_only_in_an_empty_home_with_none_of_the_callers_git_envir
 def test_a_git_environment_or_repository_that_redirects_the_remote_fails_closed(tmp_path, monkeypatch):
     """With real git: a URL rewrite to a local repository, in the environment or the working folder, is never used."""
     git = shutil.which("git")
-    if git is None:
-        pytest.skip("git is not installed")
+    assert git is not None, "this test needs git, as hz's own tag listing does"
     elsewhere = tmp_path / "elsewhere"
     url = "https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins.git"
     for argv in (
