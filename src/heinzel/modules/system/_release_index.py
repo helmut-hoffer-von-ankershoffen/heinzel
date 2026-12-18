@@ -173,6 +173,7 @@ def public(url: str, timeout: float) -> bool:
     except OSError as exc:
         cause = exc.args[0] if exc.args else None
         if isinstance(cause, urllib.error.HTTPError) and cause.code == http.HTTPStatus.NOT_FOUND:
+            cause.close()
             return False
         raise
     return status in _github.REDIRECTS and _github.asset_host(location) and location != url
