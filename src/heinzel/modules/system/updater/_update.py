@@ -18,6 +18,7 @@ version it has if that still resolves, and otherwise taken out of the installati
 __lazy_modules__ = [
     "heinzel.modules.system._models",
     "heinzel.modules.system._service",
+    "heinzel.modules.system.plugin._change_guards",
     "heinzel.modules.system.updater._announced",
     "heinzel.modules.system.updater._plugin_releases",
     "heinzel.modules.system.updater._recovery_staging",
@@ -56,6 +57,7 @@ from heinzel.modules.system._models import (
     UpdateResult,
 )
 from heinzel.modules.system._service import RELEASE_TIMEOUT, RELEASE_WHEELS
+from heinzel.modules.system.plugin._change_guards import replacing_pins
 from heinzel.modules.system.updater._announced import (
     Announcement,
     ToolSnapshot,
@@ -201,7 +203,7 @@ class UpdateService(UpdateChannels):
         ):
             plan = scope.capture() if scope is not None else None
             # The announced plugins replace an exact pin an earlier change left in the receipt (n3qo4).
-            with self._installation.tool_transaction(), self._installation.replacing_pins(announced.plugins):
+            with self._installation.tool_transaction(), replacing_pins(self._installation, announced.plugins):
                 expected, guards, policy = self._prepare_announced(
                     (pin, plugin_pins, names), announced.plugins, current, target, scope
                 )

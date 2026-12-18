@@ -7,6 +7,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.plugin._probe",
     "heinzel.modules.system.updater._adapter_state",
     "heinzel.modules.system.updater._announced",
+    "heinzel.modules.system.updater._schedule_edge",
 ]
 
 import os

@@ -2,7 +2,7 @@
 
 import pytest
 
-from heinzel.services.install._installation import _exact_pin_of
+from heinzel.modules.system.plugin._change_guards import exact_pin
 
 pytestmark = pytest.mark.unit
 NAMES = frozenset({"heinzel-hm"})
@@ -24,4 +24,4 @@ NAMES = frozenset({"heinzel-hm"})
     ],
 )
 def test_only_an_exact_pin_of_a_named_plugin_is_replaced(entry, replaced):
-    assert _exact_pin_of(entry, NAMES) is replaced
+    assert exact_pin(entry, NAMES) is replaced

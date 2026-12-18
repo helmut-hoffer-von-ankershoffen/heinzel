@@ -8,7 +8,6 @@ with one more `--with`, and updating Heinzelmännchen means reinstalling it with
 environment (a development checkout) packages are installed with `uv pip install` instead.
 """
 
-import json
 import os
 import shlex
 import subprocess
@@ -21,7 +20,7 @@ from contextvars import ContextVar
 from dataclasses import field as _field
 from pathlib import Path
 from types import ModuleType as _ModuleType
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from heinzel.services.install._offline_remover import VerifiedUV
@@ -94,17 +93,6 @@ COMMAND_TIMEOUT = _tool_commands.COMMAND_TIMEOUT
 HZ_TIMEOUT = _tool_commands.HZ_TIMEOUT
 _read_tool_receipt = _tool_commands.read_tool_receipt
 _read_tool_receipt_bytes = _tool_commands.read_tool_receipt_bytes
-
-
-def _exact_pin_of(entry: object, names: Collection[str]) -> bool:
-    """Whether a receipt constraint entry is exactly `name==version` for one of `names`, and nothing else."""
-    if not isinstance(entry, dict) or set(entry) != {"name", "specifier"}:
-        return False
-    name, specifier = entry.get("name"), entry.get("specifier")
-    if not isinstance(name, str) or not isinstance(specifier, str):
-        return False
-    exact = specifier.startswith("==") and not specifier.startswith("===")
-    return exact and "," not in specifier and "*" not in specifier and canonicalize_name(name) in names
 
 
 def _run(command: Sequence[str], environment: Mapping[str, str] | None = None) -> subprocess.CompletedProcess[str]:
@@ -226,9 +214,8 @@ class Installation(_tool_commands.ToolCommands):
         """
         before = self.startup_fingerprint()
         try:
-            data = _read_tool_receipt(self.prefix)
-            released = {"constraints": (self._released.get() or {}).get("constraints")}
-            result = _constraint_policy(_released_view(data, released))
+            released = {"constraints": (self._released.get() or {}).get("constraints")}  # what this change replaces
+            result = _constraint_policy(_released_view(_read_tool_receipt(self.prefix), released))
         except (OSError, ValueError, TypeError, KeyError, tomllib.TOMLDecodeError) as exc:
             msg = f"{_CONSTRAINT_ERROR} (cannot capture existing constraint policy)"
             raise HeinzelError(msg) from exc
@@ -443,42 +430,6 @@ class Installation(_tool_commands.ToolCommands):
             yield
         finally:
             self._released.reset(token)
-
-    @contextmanager
-    def replacing_pins(self, names: Collection[str]) -> Generator[None]:
-        """Install without the receipt's exact version constraints of `names`: what a person asked to change.
-
-        An earlier change can leave `name==old` in the receipt's constraints; adding the same plugin at a newer release
-        then can't resolve. For this install the old pin is left out (`releasing`), so uv records the receipt without
-        it once it succeeds; a failure restores the whole old policy (`recovering`). Other constraints stay as they
-        are, and a range such as `name<2` is no exact pin and stays too.
-
-        Yields:
-            While `tool_constraints` and `capture_tool_constraint_policy` leave those pins out.
-
-        Raises:
-            HeinzelError: If the receipt's constraints can't be read.
-        """
-        wanted = {canonicalize_name(name) for name in names}
-        if not wanted or not self.is_tool:
-            yield
-            return
-        try:
-            entries = _read_tool_receipt(self.prefix.resolve(strict=True))["tool"].get("constraints", [])
-        except (OSError, ValueError, TypeError, KeyError, tomllib.TOMLDecodeError) as exc:
-            msg = f"{_CONSTRAINT_ERROR} (cannot read the existing constraints)"
-            raise HeinzelError(msg) from exc
-        pins = [
-            json.dumps(entry, sort_keys=True, separators=(",", ":"))
-            for entry in entries
-            if _exact_pin_of(entry, wanted)
-        ]
-        left: dict[str, object] = dict(self._released.get() or {})
-        if pins:
-            earlier = left.get("constraints")
-            left["constraints"] = [*(cast("list[object]", earlier) if isinstance(earlier, list) else []), *pins]
-        with self.releasing(left or None):
-            yield
 
     @contextmanager
     def recovering(self) -> Generator[None]:
