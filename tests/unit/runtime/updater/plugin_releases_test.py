@@ -16,6 +16,7 @@ from heinzel.modules.system.updater import _adapter_tags
 from heinzel.modules.system.updater._plugin_releases import FIRST_PARTY, PinnedPlugins, PyPIPluginReleases, closure
 from heinzel.modules.system.updater._schedule_policy import AgeGate
 from heinzel.modules.system.updater._update_rules import plugin_plan
+from heinzel.testing import scaled
 
 REAL_LS_REMOTE = _adapter_tags.ls_remote  # the suite's autouse fixture replaces it with an offline one
 
@@ -472,7 +473,7 @@ def test_a_git_environment_or_repository_that_redirects_the_remote_fails_closed(
             [git, *argv],
             capture_output=True,
             check=True,
-            timeout=60,
+            timeout=scaled(60),
             env={"PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path)},
         )
     monkeypatch.chdir(elsewhere)
