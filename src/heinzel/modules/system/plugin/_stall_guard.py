@@ -4,8 +4,9 @@ Every step of a plugin change has its own time limit (uv 15 minutes, git and Git
 had none: a process that hung anyway (Pro 18 Dec: `hz system plugin add ... --confirm` for 2 days 8 hours) held the
 plugin installer lock and its mutation marker until someone killed it by hand, and every update waited.
 
-The guard runs beside the installer lock (`PluginReceipts.installing`), with the limit
-`[system.plugin] change_stall_minutes` (30 by default).
+The guard runs inside each change's mutation scope (`PluginReceipts.guarding`), with the limit
+`[system.plugin] change_stall_minutes` (30 by default). It ends before the scope's rollback starts, so nothing it does
+ever lands in a rollback.
 
 In a person's `hz` command every child process is the change's own. The change stalls once none of them started,
 ended or used CPU for the limit (or after four times the limit in all). Then, each step only while the change still
@@ -21,11 +22,12 @@ runs:
    (`uvx --from heinzel@latest hz-install`) retires it.
 
 In a server or the daemon, other sessions run children too, so none is stopped and none counts as progress: the
-change stalls once it ran for the limit. The guard interrupts it on its thread (an asynchronous exception, step 2),
-which a change waiting on uv or git receives once that step returns, as each does within its own limit. A change
-blocked in a call that never returns keeps the lock: the guard marks it abandoned in the receipt and logs an error,
-and leaves the process running, since ending it would end every other session. The next restart of that server or
-the daemon, or `hz-install`, frees it.
+change stalls once its scope ran for the limit in all (each uv step in it has its own 15-minute limit, and a uv retry
+can take another 15, so the limit should stay above 30 minutes there). The guard interrupts it on its thread (an
+asynchronous exception, step 2), which a change waiting on uv or git receives once that step returns. A change blocked
+in a call that never returns keeps the lock until its worker returns or the service restarts: the guard only marks it
+abandoned in the receipt and logs an error, and leaves the process running, since ending it would end every other
+session; the standard reinstall frees it too.
 
 A change that finished is never ended: its exit marks it ended first, and every step decides under the lock that exit
 then takes.
@@ -172,6 +174,7 @@ class StallGuard:
         self._command = False
         self._thread = threading.current_thread()
         self._previous: Any = None
+        self._watcher: threading.Thread | None = None
         self._signalled = False
         self._started = datetime.now(UTC)
         self.receipt: Path | None = None
@@ -186,7 +189,8 @@ class StallGuard:
             self._previous = signal.signal(_SIGNAL, self._on_signal)
             self._signalled = True
         self._prune()
-        threading.Thread(target=self._watch, name="hz-plugin-stall-guard", daemon=True).start()
+        self._watcher = threading.Thread(target=self._watch, name="hz-plugin-stall-guard", daemon=True)
+        self._watcher.start()
         return self
 
     def __exit__(
@@ -198,9 +202,11 @@ class StallGuard:
             if not self._signalled:
                 _async_raise(self._thread, None)
         if self._signalled:
-            # The guard's own signal can no longer come; one that still does is ignored rather than end the process.
-            keep = self._previous not in {None, signal.SIG_DFL}
-            signal.signal(_SIGNAL, self._previous if keep else signal.SIG_IGN)
+            # A signal the guard sent was sent under that lock, so its handler has run by now; once the watch ended no
+            # other can come. The handler before the change comes back, never an ignored signal children would inherit.
+            if self._watcher is not None:
+                self._watcher.join(STOP_SECONDS)
+            signal.signal(_SIGNAL, signal.SIG_DFL if self._previous is None else self._previous)
 
     def _on_signal(self, _number: int, _frame: FrameType | None) -> None:
         if not self._ended.is_set():

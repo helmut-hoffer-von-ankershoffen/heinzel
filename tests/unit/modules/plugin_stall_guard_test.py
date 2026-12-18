@@ -1,13 +1,13 @@
 """A plugin change that stalls is ended, rolled back where it can be, and releases the installer lock (raf0m)."""
 
+import contextlib
 import json
-import os
 import signal
 import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -18,6 +18,7 @@ import pytest
 from heinzel import HeinzelError
 from heinzel.kernel import Caller
 from heinzel.kernel.ai._agent_writes import calling
+from heinzel.modules.system.plugin import _stall_guard
 from heinzel.modules.system.plugin._models import PluginSettings
 from heinzel.modules.system.plugin._receipts import PluginReceipts
 from heinzel.modules.system.plugin._stall_guard import (
@@ -46,7 +47,8 @@ if sys.argv[2] == "deaf":  # a hang the interrupt can't reach either, as in a bl
 step = timedelta(seconds=0.5)
 guard = partial(StallGuard, limit=step, grace=step, poll=timedelta(seconds=0.1), command=True)
 try:
-    with PluginReceipts(Path(sys.argv[1]), guard=guard).installing():
+    receipts = PluginReceipts(Path(sys.argv[1]), guard=guard)
+    with receipts.installing(), receipts.guarding():
         deaf = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(120)"
         child = subprocess.Popen([sys.executable, "-c", deaf])
         print(child.pid, flush=True)
@@ -92,6 +94,13 @@ class _Recorder:
             )
 
         return make
+
+
+@contextlib.contextmanager
+def _change(receipts: PluginReceipts) -> Iterator[None]:
+    """One plugin change as the service runs it: the installer lock, and the guard inside it."""
+    with receipts.installing(), receipts.guarding():
+        yield
 
 
 def _gone(pid: int) -> bool:
@@ -176,7 +185,7 @@ def test_a_stalled_change_on_a_server_thread_is_interrupted_and_frees_the_lock_w
 
     def change() -> None:
         try:
-            with PluginReceipts(tmp_path, guard=guard).installing():
+            with _change(PluginReceipts(tmp_path, guard=guard)):
                 try:
                     for _ in range(400):  # Python keeps running here: the interrupt reaches it
                         time.sleep(scaled(0.01))
@@ -207,7 +216,7 @@ def test_children_stopped_are_recorded_even_when_the_change_then_fails_by_itself
     recorder.on_stop = killed.set
 
     def change() -> None:
-        with PluginReceipts(tmp_path, guard=recorder.guard(0.2, command=True)).installing():
+        with _change(PluginReceipts(tmp_path, guard=recorder.guard(0.2, command=True))):
             killed.wait(scaled(5))
             msg = "uv failed: killed"  # what a change blocked on a child sees once it is stopped
             raise HeinzelError(msg)
@@ -221,7 +230,7 @@ def test_children_stopped_are_recorded_even_when_the_change_then_fails_by_itself
 
 def test_a_change_that_ends_in_time_leaves_no_receipt_and_stops_nothing(tmp_path: Path) -> None:
     recorder = _Recorder()
-    with PluginReceipts(tmp_path, guard=recorder.guard(5)).installing():
+    with _change(PluginReceipts(tmp_path, guard=recorder.guard(5))):
         pass
     time.sleep(scaled(0.1))
     assert (recorder.stopped, recorder.exits) == (0, [])
@@ -240,7 +249,7 @@ def test_a_change_that_finished_is_never_stopped_even_when_its_limit_passes_at_t
 def test_progress_of_its_children_keeps_a_long_install_going(tmp_path: Path) -> None:
     recorder = _Recorder()
     ticks = iter(range(1_000_000))
-    with PluginReceipts(tmp_path, guard=recorder.guard(0.2, command=True, progress=lambda: next(ticks))).installing():
+    with _change(PluginReceipts(tmp_path, guard=recorder.guard(0.2, command=True, progress=lambda: next(ticks)))):
         time.sleep(scaled(0.6))  # three times the limit, never without progress
     assert (recorder.stopped, recorder.exits) == (0, [])
 
@@ -264,7 +273,7 @@ def test_old_abandoned_change_receipts_are_pruned(tmp_path: Path) -> None:
     for number in range(KEEP_RECEIPTS + 5):
         (folder / f"{ABANDONED_PREFIX}2026010{number:02d}.json").write_text("{}")
     (folder / "operation.json").write_text("{}")
-    with PluginReceipts(tmp_path, guard=_Recorder().guard(60)).installing():
+    with _change(PluginReceipts(tmp_path, guard=_Recorder().guard(60))):
         pass
     kept = _abandoned(tmp_path)
     assert len(kept) == KEEP_RECEIPTS
@@ -283,7 +292,7 @@ def test_a_server_change_the_interrupt_cant_reach_is_marked_abandoned_and_the_se
 
     def change() -> None:
         try:
-            with PluginReceipts(tmp_path, guard=recorder.guard(0.2)).installing():
+            with _change(PluginReceipts(tmp_path, guard=recorder.guard(0.2))):
                 entered.set()
                 release.wait(scaled(10))  # blocked in a call that doesn't return to Python meanwhile
         except StalledChangeError:
@@ -306,13 +315,36 @@ def _custom(_number: int, _frame: object) -> None:
 
 
 @pytest.mark.parametrize("before", ["custom", "default"])
-def test_the_signal_handler_is_restored_and_a_late_signal_does_not_end_the_process(before: str) -> None:
-    previous = signal.signal(signal.SIGUSR2, _custom if before == "custom" else signal.SIG_DFL)
+def test_the_signal_handler_before_the_change_comes_back_and_no_child_inherits_an_ignored_signal(before: str) -> None:
+    handler = _custom if before == "custom" else signal.SIG_DFL
+    previous = signal.signal(signal.SIGUSR2, handler)
     try:
         with StallGuard(Path("/nonexistent"), limit=timedelta(hours=1), command=True):
             assert signal.getsignal(signal.SIGUSR2) not in {_custom, signal.SIG_DFL}
-        assert signal.getsignal(signal.SIGUSR2) == (_custom if before == "custom" else signal.SIG_IGN)
-        os.kill(os.getpid(), signal.SIGUSR2)  # late: this process keeps running
-        time.sleep(scaled(0.05))
+        assert signal.getsignal(signal.SIGUSR2) == handler
+        seen = subprocess.run(
+            [sys.executable, "-c", "import signal; print(signal.getsignal(signal.SIGUSR2).name)"],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=scaled(20),
+        )
+        assert seen.stdout.strip() == "SIG_DFL"  # a later child starts with the default, never an ignored signal
     finally:
         signal.signal(signal.SIGUSR2, previous)
+
+
+def test_an_interrupt_posted_just_before_the_change_ended_is_taken_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    posted: list[object] = []
+    monkeypatch.setattr(_stall_guard, "_async_raise", lambda _thread, error: posted.append(error))
+    guard = StallGuard(
+        tmp_path, limit=timedelta(hours=1), grace=timedelta(hours=1), command=False, exit_process=lambda _: None
+    )
+    with guard:
+        watcher = threading.Thread(target=guard._stalled)  # the watch decides to interrupt while the change ends
+        watcher.start()
+        _wait(lambda: posted == [StalledChangeError])
+    watcher.join(scaled(5))
+    assert posted == [StalledChangeError, None]  # posted, then taken back by the change's exit

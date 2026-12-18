@@ -123,9 +123,6 @@ class PluginReceipts:
     def installing(self) -> Generator[None]:
         """Serialize environment replacement across processes; fail fast instead of starting a second installer.
 
-        A change that holds the lock longer than its deadline is ended (`StallGuard`), so a hung one can't hold every
-        later change and update off for good.
-
         Raises:
             HeinzelError: If another process already holds the installer lock.
         """
@@ -139,10 +136,16 @@ class PluginReceipts:
                 msg = "Another plugin installation is running; check its operation receipt."
                 raise HeinzelError(msg) from exc
             try:
-                with self._guard(self.directory):
-                    yield
+                yield
             finally:
                 fcntl.flock(handle, fcntl.LOCK_UN)
+
+    def guarding(self) -> StallGuard:
+        """The stall guard of one installation change (`StallGuard`).
+
+        The change's mutation scope holds it, so a stalled change is ended before its rollback runs, never during it.
+        """
+        return self._guard(self.directory)
 
     def _path(self, operation_id: str) -> Path:
         if not RECEIPT_ID.fullmatch(operation_id):

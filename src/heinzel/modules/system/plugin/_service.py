@@ -2139,7 +2139,7 @@ class PluginService(_refresh_service.RefreshesPlugins, _restore.RecordedSet):
         ) as scope:
             plan = scope.capture()
             try:
-                with self._installation.tool_transaction():
+                with self._installation.tool_transaction(), self._receipts.guarding():
                     mutation = _PackageMutation(scope, self._installation.startup_fingerprint())
                     yield mutation
                     self._complete_mutation(mutation)

@@ -61,9 +61,11 @@ class PluginSettings(ModuleSettings):
         ge=5,
         le=24 * 60,
         title="Stalled plugin change limit",
-        description="How long a plugin add, update, repair or restore may run without progress (no install step "
-        "started, ended or used CPU) before it is stopped and rolled back, so a hung one never holds later changes "
-        "and automatic updates off. A change also ends after four times this long in all.",
+        description="How long one install step of a plugin add, update, repair or restore may take before it is "
+        "stopped and rolled back, so a hung one never holds later changes and automatic updates off. In an hz "
+        "command it counts time without progress (no child process started, ended or used CPU), up to four times "
+        "this long in all; in the web server and the daemon it counts the step's total time, and a step that never "
+        "returns there is only marked abandoned until the service restarts.",
         json_schema_extra={"x-unit": "minutes", "x-expert": True},
     )
 
