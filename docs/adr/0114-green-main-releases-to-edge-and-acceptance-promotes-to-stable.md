@@ -507,3 +507,11 @@ commit job. The first failing `main` run that covers a base withdraws its candid
 notarization, the iOS build with its TestFlight upload, the PyPI upload and the draft GitHub release run together; one
 commit job makes the candidate public only when all succeeded. Merges never pause for a release. Stable keeps its full
 suite, acceptance and fleet gate.
+
+**Amendment, 18 Dec (owner decision): on edge a new release installs at once.** An installation on edge checks every
+minute, not every 5, and installs a new accepted release at that check: `auto_update_min_age_hours` is 0 on edge unless
+a settings file or variable sets it, and nothing soaks after an automatic install (the updater's 60-minute hold of the
+next candidate is gone; a plan saved with one loads and ignores it). Every integrity check stays: the acceptance
+marker bound to the wheel's digest, the digest first seen, the digest asked again just before installing, the trial
+start and the rollback. The release is found through PyPI and github.com's download redirect (`_release_index`), so a
+check each minute spends no GitHub REST budget. Stable is unchanged: every 30 minutes, 6 hours, accepted releases only.

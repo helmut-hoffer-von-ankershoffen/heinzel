@@ -150,3 +150,13 @@ Release may be trusted that long.
 Also planned, an owner setting that is not applied here: immutable releases for
 `heinzel-plugins`, because a Release's assets can be changed today, which would let a changed asset pass the
 "PyPI's files are the Release's files" check. Planned besides: automatic updates of hz itself on edge (ADR 0114 step 8). The `stable` channel is unchanged.
+
+**Amendment, 18 Dec (owner decision): on edge, no wait for a new plugin release and no attestation.** On `edge` a new
+release of a plugin pinned to a GitHub commit whose repository tags its releases (the plugins the plan lists as
+followed) installs at the next check, from the commit its tag names; it still needs its published GitHub Release, a
+commit whose project says the tag's version, the tag asked again before installing, the metadata check after it and
+the rollback. A first-party release from PyPI installs at once when PyPI's files are exactly files of the published
+GitHub Release of `heinzel-plugins` on its tag; the build attestation is no longer asked. Its statement was never
+signature-checked, so it proved only write access to the repository, which the Release's own digests prove as well.
+Every other release, and every release on `stable`, waits `auto_update_plugin_min_age_hours` (24) as before. The check
+runs every minute on edge (ADR 0114, amended 18 Dec).
