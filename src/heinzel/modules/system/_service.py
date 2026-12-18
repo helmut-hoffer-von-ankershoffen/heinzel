@@ -32,7 +32,7 @@ from heinzel.kernel import EdgeRelease, Installation, ReleaseCache, ReleaseFacts
 from heinzel.kernel._desktop_app import desktop_app_here
 from heinzel.kernel._install_source import installed_from, source_record
 from heinzel.kernel._logging import log_event
-from heinzel.modules.system import _github
+from heinzel.modules.system import _github, _release_index
 from heinzel.modules.system._models import (
     InstalledPlugin,
     ModuleInfo,
@@ -107,12 +107,21 @@ class GitHubReleases(ReleaseSource):
 
     The release check (`latest`) never sends a token: unauthenticated GETs with only the `heinzel/<version>`
     User-Agent. `newer_than`, asked for by someone, sends their GitHub token if given one, to api.github.com only.
+
+    For the official repository the channels' newest release comes first from sources without a per-address request
+    limit (`_release_index`: PyPI, then github.com's download URL), and the anonymous REST API, 60 requests an hour per
+    address, only after them.
     """
 
-    def __init__(self, repository: str, channel: str = "stable") -> None:
-        """Ask the releases of `repository` (`owner/name`); on the edge channel the check asks for edge instead."""
+    def __init__(self, repository: str, channel: str = "stable", cache_dir: Path | None = None) -> None:
+        """Ask the releases of `repository` (`owner/name`); on the edge channel the check asks for edge instead.
+
+        `cache_dir` keeps PyPI's last answer with its ETag and the publication moments learned; None keeps nothing.
+        """
         self.repository = repository
         self.channel = channel
+        self.cache_dir = cache_dir
+        self._index = _release_index.Lookup(repository, RELEASE_WHEELS, cache_dir)
 
     @property
     def latest_url(self) -> str:
@@ -253,6 +262,9 @@ class GitHubReleases(ReleaseSource):
             ValueError: If the answer is too large or not JSON, or names no published release.
             TypeError: If the answer is no list.
         """
+        if self._indexed():
+            with contextlib.suppress(OSError, ValueError, TypeError):  # the REST API answers or says why not
+                return str(self._index.newest(timeout, prereleases=prereleases)[0].version)
         answer: object = _github.get_json(self.releases_url(1), None, timeout)
         if not isinstance(answer, list):
             msg = "the answer is no list of releases"
@@ -279,11 +291,19 @@ class GitHubReleases(ReleaseSource):
             TypeError: If the answer is no list.
             ValueError: If the answer is too large or not JSON, or the highest release has no wheel with a digest.
         """
+        if self._indexed():
+            try:
+                return self._index.edge(*self._index.newest(timeout, prereleases=True))
+            except (OSError, ValueError, TypeError):
+                pass  # the REST API answers or says why not
         answer: object = _github.get_json(self.releases_url(1), None, timeout)
         if not isinstance(answer, list):
             msg = "the answer is no list of releases"
             raise TypeError(msg)
-        return _edge_release(cast("list[object]", answer))
+        release = _edge_release(cast("list[object]", answer))
+        if release.published_at is not None:
+            self._index.moments.remember(self.repository, release.version, release.published_at)
+        return release
 
     @override
     def edge_wheel(self, version: str, timeout: float) -> EdgeRelease:
@@ -297,6 +317,9 @@ class GitHubReleases(ReleaseSource):
             ValueError: If the answer is too large or not JSON, names another or no published release, or has no
                 wheel of the official repository with a digest.
         """
+        if self._indexed():
+            with contextlib.suppress(_release_index.IndexUnavailableError):  # the REST API answers or says why not
+                return self._index.edge(*self._index.wheel(version, timeout))
         tag = urllib.parse.quote(f"v{version}", safe="")
         url = f"{_github.GITHUB_API}/repos/{self.repository}/releases/tags/{tag}"
         answer: object = _github.get_json(url, None, timeout)
@@ -308,6 +331,10 @@ class GitHubReleases(ReleaseSource):
             msg = f"GitHub answered release {release.version} when asked for {version}"
             raise ValueError(msg)
         return release
+
+    def _indexed(self) -> bool:
+        """Whether PyPI's `heinzel` is this repository's: only the official repository publishes there."""
+        return self.repository == DEFAULT_REPOSITORY
 
     def releases_url(self, page: int) -> str:
         """Where a page of releases, newest first, is asked for."""
@@ -514,14 +541,16 @@ def release_time(
 
 def github_releases(installation: Installation, kernel: Kernel) -> GitHubReleases:
     """The releases of the repository in the uv tool receipt, or of the default repository, on the chosen channel."""
-    channel = kernel.fresh_settings().update_channel  # saved without a restart
-    return installed_releases(installation, channel)
+    settings = kernel.fresh_settings()  # the channel is saved without a restart
+    return installed_releases(installation, settings.update_channel, settings.cache_dir)
 
 
-def installed_releases(installation: Installation, channel: str = "stable") -> GitHubReleases:
+def installed_releases(
+    installation: Installation, channel: str = "stable", cache_dir: Path | None = None
+) -> GitHubReleases:
     """The releases of the repository in the uv tool receipt, or of the default repository."""
     requirements = installation.requirements()
-    return GitHubReleases(repository_of(requirements[0] if requirements else None), channel)
+    return GitHubReleases(repository_of(requirements[0] if requirements else None), channel, cache_dir)
 
 
 def _installed_on(distribution: str) -> datetime | None:
