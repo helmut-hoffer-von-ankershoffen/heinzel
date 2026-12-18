@@ -214,6 +214,14 @@ class PluginReleases:
         del name, version, timeout
         return None
 
+    def released_until(self, name: str, version: str, timeout: float) -> datetime | None:
+        """When a first-party PyPI release's last file was uploaded, while they are its GitHub Release's; else None.
+
+        This base knows no Release, so it answers None: an at-once plugin then waits.
+        """
+        del name, version, timeout
+        return None
+
 
 @dataclass(frozen=True, slots=True)
 class ReleaseCache:

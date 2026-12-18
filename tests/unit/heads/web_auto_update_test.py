@@ -388,12 +388,19 @@ class EdgePlugins(Plugins):
     def __init__(self):
         super().__init__(uploaded=START - timedelta(minutes=3))
         self.gates = []
+        self.released = self.uploaded
 
     def announceable(self, timeout, old_enough):
         self.gates.append(old_enough)
         at_once = getattr(old_enough, "edge", False)
         release = PluginRelease("2.0.0", self.uploaded, attested_until=self.uploaded if at_once else None)
         return PluginNews({"heinzel-example": release} if at_once or old_enough(release) else {})
+
+    def released_until(self, name, version, timeout):
+        """Asked again just before installing: the checked upload while the files are still those of the Release."""
+        if isinstance(self.released, Exception):
+            raise self.released
+        return self.released
 
 
 @pytest.mark.parametrize("pin", ["release", "edge"])
@@ -1929,6 +1936,29 @@ def test_an_update_met_by_changes_for_longer_than_the_limit_is_a_failure(make_ke
     assert made.plan.failed_at is not None
     assert calls["update"] > 2  # minutes apart, not six hours apart, until the limit
     assert made.plan.retry_at == made.plan.failed_at + timedelta(hours=6)
+
+
+@pytest.mark.parametrize(
+    ("now", "words"),
+    [
+        (None, "its files are no longer the ones of its GitHub Release"),
+        (START + timedelta(minutes=1), "its files are no longer the ones of its GitHub Release"),
+        (OSError("offline"), "The automatic update didn't work"),  # as an unreadable tag: tried again later
+    ],
+)
+def test_an_at_once_plugin_whose_release_files_changed_before_installing_installs_nothing(
+    make_kernel, tmp_path, now, words
+):
+    made, clock, calls, kernel = updater(make_kernel, tmp_path, channel="edge")
+    plugins = EdgePlugins()
+    kernel.bind(PluginReleases, plugins)
+    advance(made, clock, 5 * 60)
+    assert made.plan.plugins == {"heinzel-example": "2.0.0"}
+    plugins.released = now  # a file added or a Release asset replaced after the check
+    advance(made, clock, 30)
+    assert calls["update"] == 0
+    said = [*made.plan.held_plugins, made.status().message or ""]
+    assert any(words in line for line in said), said
 
 
 def test_the_plan_keeps_the_cutoff_of_an_at_once_plugin_across_a_restart():

@@ -150,26 +150,64 @@ def test_a_plan_carries_the_cutoff_of_an_at_once_plugin_only(tmp_path):
     )  # no zone: dropped, closed
 
 
-def followed(*, edge, now=TAGGED + timedelta(minutes=1), version="0.4.1", released=True):
-    """A plugin pinned to a GitHub commit whose repository tagged 0.4.1 a minute ago: what the Pro saw on 18 Dec."""
+OWNER = "helmut-hoffer-von-ankershoffen"
+
+
+def own_pin(repository):
+    """`heinzel-weather` pinned to a commit of the maintainer's `repository`, as heinzel-hm and heinzel-acme are."""
+    pin = tagged_pin(NAME)
+    url = f"https://github.com/{OWNER}/{repository}"
+    return CorePin(
+        "commit",
+        pin.requirement.replace(pin.git, url),
+        ref=pin.ref,
+        name=NAME,
+        git=url,
+        subdirectory=pin.subdirectory,
+    )
+
+
+def followed(*, edge, now=TAGGED + timedelta(minutes=1), version="0.4.1", released=True, repository="heinzel-media"):
+    """A plugin pinned to a GitHub commit whose repository tagged 0.4.1 a minute ago: what the Pro saw on 18 Dec.
+
+    `repository` is the maintainer's repository it comes from; None: a third party's (`acme-example`).
+    """
     github = TaggedGitHub({NAME: [("0.4.1", NEW[NAME])]}, weather(version=version))
     if not released:
         del github.answers[f"{TAG_API}/releases/tags/{NAME}/v0.4.1"]
-    receipt = TaggedReceipt([tagged_pin(NAME)], {NAME: "0.4.0"})
+    pin = tagged_pin(NAME)
+    if repository is not None:
+        own = f"repos/{OWNER}/{repository}"
+        github.answers = {key.replace(TAG_API, own): answer for key, answer in github.answers.items()}
+        pin = own_pin(repository)
+    receipt = TaggedReceipt([pin], {NAME: "0.4.0"})
     releases = PyPIPluginReleases(receipt, github=github, requires=lambda name: [])
     return releases.announceable(5.0, AgeGate(24, now, edge=edge))
 
 
-def test_on_edge_a_new_release_of_a_followed_plugin_installs_at_once_from_its_tags_commit():
-    found = followed(edge=True)
+WAITS = f"{NAME} 0.4.1 is not accepted yet: automatic updates install it from 2026-10-21 08:00 UTC."
+
+
+@pytest.mark.parametrize("repository", ["heinzel-media", "heinzel-acme", "heinzel-plugins", "Heinzel-Media"])
+def test_on_edge_a_new_release_of_a_plugin_from_the_maintainers_repositories_installs_at_once(repository):
+    found = followed(edge=True, repository=repository)
     assert found.releases == {NAME: PluginRelease("0.4.1", TAGGED, commit=NEW[NAME])}  # no cutoff: it is no index file
     assert (found.held, found.followed) == ([], [NAME])
+
+
+@pytest.mark.parametrize("repository", [None, "heinzel-media-fork", "heinzel-acme-x", "heinzel-med"])
+def test_on_edge_a_followed_plugin_from_any_other_repository_waits_its_24_hours(repository):
+    found = followed(edge=True, repository=repository)
+    assert found.releases == {}
+    assert found.held == [WAITS]
+    assert found.followed == [NAME]  # still followed: it updates once old enough
+    assert list(followed(edge=True, repository=repository, now=TAGGED + timedelta(hours=24)).releases) == [NAME]
 
 
 def test_on_stable_a_new_release_of_a_followed_plugin_waits_its_24_hours():
     found = followed(edge=False)
     assert found.releases == {}
-    assert found.held == [f"{NAME} 0.4.1 is not accepted yet: automatic updates install it from 2026-10-21 08:00 UTC."]
+    assert found.held == [WAITS]
     assert list(followed(edge=False, now=TAGGED + timedelta(hours=24)).releases) == [NAME]
 
 

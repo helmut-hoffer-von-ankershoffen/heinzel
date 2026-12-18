@@ -9,10 +9,11 @@ the whole old policy.
 import contextlib
 import json
 import tomllib
-from collections.abc import Collection, Generator
+from collections.abc import Collection, Generator, Mapping
 from typing import TYPE_CHECKING, cast
 
 from packaging.utils import canonicalize_name
+from packaging.version import InvalidVersion, Version
 
 from heinzel.spec._errors import HeinzelError
 
@@ -22,9 +23,10 @@ if TYPE_CHECKING:
 
 @contextlib.contextmanager
 def replacing_pins(installation: "Installation", names: Collection[str], kept: Collection[str] = ()) -> Generator[None]:
-    """Install without the receipt's exact pins (`name==old`) of `names`: what a person or an update moves.
+    """Install without the receipt's exact pins of `names` at their installed version: what a person or an update moves.
 
-    Every other constraint stays, a range such as `name<2` too, and so do the pins of `kept`.
+    Only `name==installed` goes: the pin an earlier change left of what is there now. Every other constraint stays: a
+    range such as `name<2`, a hold at another version (`name==older`, which a person set), and the pins of `kept`.
 
     Yields:
         While the installation's constraint policy leaves those pins out.
@@ -41,8 +43,12 @@ def replacing_pins(installation: "Installation", names: Collection[str], kept: C
             msg = "The uv receipt's constraints can't be read; nothing was changed."
             raise HeinzelError(msg) from exc
         listed = cast("list[object]", entries) if isinstance(entries, list) else []
+        hinted: dict[str, str] = dict.fromkeys(wanted, "")
+        pinned = [cast("dict[str, object]", e) for e in listed if exact_pin(e, hinted, any_version=True)]
+        named = {canonicalize_name(str(entry["name"])) for entry in pinned}
+        installed = installation.installed_versions(sorted(named)) if named else {}
         pins = [
-            json.dumps(entry, sort_keys=True, separators=(",", ":")) for entry in listed if exact_pin(entry, wanted)
+            json.dumps(entry, sort_keys=True, separators=(",", ":")) for entry in listed if exact_pin(entry, installed)
         ]
     if not pins:
         yield
@@ -51,8 +57,8 @@ def replacing_pins(installation: "Installation", names: Collection[str], kept: C
         yield
 
 
-def exact_pin(entry: object, names: Collection[str]) -> bool:
-    """Whether a receipt constraint entry is exactly `name==version` for one of `names`, and nothing else."""
+def exact_pin(entry: object, installed: Mapping[str, str], *, any_version: bool = False) -> bool:
+    """Whether a receipt constraint entry is exactly `name==version` of a plugin at its `installed` version, no more."""
     if not isinstance(entry, dict):
         return False
     fields = cast("dict[str, object]", entry)
@@ -60,4 +66,11 @@ def exact_pin(entry: object, names: Collection[str]) -> bool:
     if set(fields) != {"name", "specifier"} or not isinstance(name, str) or not isinstance(specifier, str):
         return False
     exact = specifier.startswith("==") and not specifier.startswith("===")
-    return exact and "," not in specifier and "*" not in specifier and canonicalize_name(name) in names
+    if not exact or "," in specifier or "*" in specifier or canonicalize_name(name) not in installed:
+        return False
+    if any_version:  # only which plugins have such a pin: their installed versions are read next
+        return True
+    try:
+        return Version(specifier[2:].strip()) == Version(installed[canonicalize_name(name)])
+    except InvalidVersion:
+        return False

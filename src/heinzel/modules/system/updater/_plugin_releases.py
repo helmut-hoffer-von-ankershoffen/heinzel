@@ -111,6 +111,8 @@ class PyPIPluginReleases(PluginReleases):
         self._followed: list[str] = []
         """The plugins pinned to a GitHub commit whose repository tags their releases, at the last look."""
         self._pinned_out: list[str] = []
+        self._repositories: dict[str, tuple[str, str]] = {}
+        """The GitHub repository of each plugin pinned to a commit, at the last look."""
         """One line for each exactly pinned index plugin with a newer stable release, at the last look."""
 
     def _installed_requires(self, name: str) -> list[str]:
@@ -154,6 +156,7 @@ class PyPIPluginReleases(PluginReleases):
                 indexed[name] = requirement
             elif (repository := _github(pin)) is not None:
                 tagged[name] = repository
+        self._repositories = tagged
         if not indexed and not tagged:
             return {}, []
         installed = self._installation.installed_versions([*indexed, *tagged])
@@ -526,8 +529,9 @@ class PyPIPluginReleases(PluginReleases):
 
         Only a gate that says `edge` asks (ADR 0137, amended 18 Dec: on edge nothing waits for a new release of a
         plugin the person follows or of a first-party one). A tagged release of a plugin pinned to a GitHub commit
-        (followed) installs from the commit its tag names, so it has no cutoff; it still needs its published GitHub
-        Release and a commit that says its version, checked as for every tagged release. A release from PyPI must be
+        (followed) installs from the commit its tag names, so it has no cutoff, but only from one of the
+        maintainer's repositories (`_adapter_tags.OWNER_REPOSITORIES`); it still needs its published GitHub Release and
+        a commit that says its version, checked as for every tagged release. A release from PyPI must be
         first-party (`released_until`); its cutoff is the upload time of its last file. Everything else, and every
         release on stable, keeps the minimum age.
         """
@@ -538,7 +542,8 @@ class PyPIPluginReleases(PluginReleases):
             if old_enough(release):
                 continue
             if release.commit is not None:
-                cutoffs[name] = None
+                if _adapter_tags.owned(self._repositories.get(name)):
+                    cutoffs[name] = None
             elif (until := self.released_until(name, release.version, timeout)) is not None:
                 cutoffs[name] = until
         return cutoffs
