@@ -18,7 +18,6 @@ version it has if that still resolves, and otherwise taken out of the installati
 __lazy_modules__ = [
     "heinzel.modules.system._models",
     "heinzel.modules.system._service",
-    "heinzel.modules.system.plugin._change_guards",
     "heinzel.modules.system.updater._announced",
     "heinzel.modules.system.updater._plugin_releases",
     "heinzel.modules.system.updater._recovery_staging",
@@ -57,7 +56,6 @@ from heinzel.modules.system._models import (
     UpdateResult,
 )
 from heinzel.modules.system._service import RELEASE_TIMEOUT, RELEASE_WHEELS
-from heinzel.modules.system.plugin._change_guards import replacing_pins
 from heinzel.modules.system.updater._announced import (
     Announcement,
     ToolSnapshot,
@@ -90,6 +88,7 @@ from heinzel.modules.system.updater._update_rules import (
 )
 from heinzel.modules.system.updater._update_skip import SKIP
 from heinzel.modules.system.updater._update_steps import Steps, own_rows
+from heinzel.services.install._stale_pins import replacing_pins
 from heinzel.services.install._trusted_profile import bound_release
 
 

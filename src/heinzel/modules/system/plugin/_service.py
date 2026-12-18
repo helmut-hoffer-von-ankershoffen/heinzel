@@ -75,7 +75,6 @@ from heinzel.modules.system.plugin import _documents, _refresh_service, _restore
 from heinzel.modules.system.plugin._change_guards import (
     distributions_in_spec,
     held_while_changing,
-    replacing_pins,
     require_kept_copies,
     require_settled,
     run_uv,
@@ -148,6 +147,7 @@ from heinzel.modules.system.plugin._sources import (
     required_by,
     siblings_from_github,
 )
+from heinzel.services.install._stale_pins import replacing_pins
 
 _dicts, _toml, _table = _documents.dicts, _documents.toml, _documents.table
 log = get_logger("plugin")

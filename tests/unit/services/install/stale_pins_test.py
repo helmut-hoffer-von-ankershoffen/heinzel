@@ -2,7 +2,7 @@
 
 import pytest
 
-from heinzel.modules.system.plugin._change_guards import exact_pin
+from heinzel.services.install._stale_pins import exact_pin
 
 pytestmark = pytest.mark.unit
 NAMES = frozenset({"heinzel-hm"})

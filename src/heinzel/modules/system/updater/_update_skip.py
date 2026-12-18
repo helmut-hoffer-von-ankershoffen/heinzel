@@ -1,7 +1,6 @@
 """Holding plugins at their installed files: skipped until readable, or kept until undone."""
 
 __lazy_modules__ = [
-    "heinzel.modules.system.plugin._change_guards",
     "heinzel.modules.system.updater._announced",
     "heinzel.modules.system.updater._repack",
     "heinzel.modules.system.updater._unreadable",
@@ -21,7 +20,6 @@ from heinzel.kernel import CorePin, private_directory, private_write
 from heinzel.kernel._install_source import KEPT_FOLDER, PLUGIN_CHANGE, missing_kept_copies
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.modules.system._models import PluginUpdate
-from heinzel.modules.system.plugin._change_guards import replacing_pins
 from heinzel.modules.system.updater._announced import (
     ToolSnapshot,
     allows_core,
@@ -40,6 +38,7 @@ from heinzel.modules.system.updater._unreadable import (
     unreadable,
 )
 from heinzel.modules.system.updater._update_report import NOT_REMOVED, UpdateReport
+from heinzel.services.install._stale_pins import replacing_pins
 
 log = get_logger("update")
 
