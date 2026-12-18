@@ -50,6 +50,9 @@ MAX_CANDIDATES = 5
 """Versions asked on github.com at most, newest first, before the index gives up and the REST API is asked."""
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 
+type Fields = dict[str, object]
+"""A JSON object as PyPI and GitHub answer it."""
+
 
 @dataclass(frozen=True)
 class IndexRelease:
@@ -71,9 +74,9 @@ def _get(url: str, etag: str | None, timeout: float) -> tuple[int, str | None, b
     headers = {"User-Agent": f"heinzel/{__version__}", "Accept": "application/json"}
     if etag:
         headers["If-None-Match"] = etag
-    request = urllib.request.Request(url, headers=headers)  # noqa: S310 - https, a constant
+    request = urllib.request.Request(url, headers=headers)  # noqa: S310 - a constant https URL
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - https, a constant
+        with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - a constant https URL
             body: bytes = response.read(MAX_BYTES + 1)
             return response.status, response.headers.get("ETag"), body
     except urllib.error.HTTPError as exc:
@@ -85,7 +88,7 @@ def _get(url: str, etag: str | None, timeout: float) -> tuple[int, str | None, b
         raise OSError(exc) from exc
 
 
-def _write(path: Path, data: dict[str, object]) -> None:
+def _write(path: Path, data: Fields) -> None:
     """Replace `path` at once; an unwritable cache only costs the next request."""
     partial = path.with_name(f".{path.name}.{os.getpid()}")
     with contextlib.suppress(OSError):
@@ -94,15 +97,15 @@ def _write(path: Path, data: dict[str, object]) -> None:
         partial.replace(path)
 
 
-def _read(path: Path) -> dict[str, object]:
+def _read(path: Path) -> Fields:
     try:
         data: object = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):  # missing or corrupt: a cache can always be lost
         return {}
-    return cast("dict[str, object]", data) if isinstance(data, dict) else {}
+    return cast("Fields", data) if isinstance(data, dict) else {}
 
 
-def project(timeout: float, cache_dir: Path | None) -> dict[str, object]:
+def project(timeout: float, cache_dir: Path | None) -> Fields:
     """PyPI's JSON document of hz, asked with the ETag of the copy on disk; the copy when PyPI says it is unchanged.
 
     Raises:
@@ -129,7 +132,7 @@ def project(timeout: float, cache_dir: Path | None) -> dict[str, object]:
         raise TypeError(msg)
     if path is not None and status != http.HTTPStatus.NOT_MODIFIED and new_etag:
         _write(path, {"etag": new_etag, "body": answer.decode()})
-    return cast("dict[str, object]", document)
+    return cast("Fields", document)
 
 
 def _moment(stamp: object) -> datetime | None:
@@ -142,35 +145,40 @@ def _moment(stamp: object) -> datetime | None:
     return moment.astimezone(UTC) if moment.tzinfo is not None else None
 
 
-def releases(document: dict[str, object]) -> list[IndexRelease]:
+def releases(document: Fields) -> list[IndexRelease]:
     """Each version in PyPI's document with an unyanked wheel and its digest, newest first; `.dev` ones never count."""
     found: list[IndexRelease] = []
     listed = document.get("releases")
-    for text, files in cast("dict[str, object]", listed).items() if isinstance(listed, dict) else ():
+    for text, files in cast("Fields", listed).items() if isinstance(listed, dict) else ():
         try:
             version = Version(text)
         except InvalidVersion:
             continue
-        if version.is_devrelease or version.local or not isinstance(files, list):
-            continue
-        wheel = f"{PROJECT}-{version}-py3-none-any.whl"
-        for item in cast("list[object]", files):
-            fields = cast("dict[str, object]", item) if isinstance(item, dict) else {}
-            digests = fields.get("digests")
-            digest = cast("dict[str, object]", digests).get("sha256") if isinstance(digests, dict) else None
-            if fields.get("filename") != wheel or fields.get("yanked") is not False:
-                continue
-            if isinstance(digest, str) and _SHA256.fullmatch(digest):
-                found.append(IndexRelease(version, digest, _moment(fields.get("upload_time_iso_8601"))))
-            break
+        if not (version.is_devrelease or version.local) and (release := _wheel_of(version, files)) is not None:
+            found.append(release)
     return sorted(found, key=lambda release: release.version, reverse=True)
 
 
-def wheel_digest(release: dict[str, object], version: Version) -> str | None:
+def _wheel_of(version: Version, files: object) -> IndexRelease | None:
+    """`version` with its wheel among PyPI's `files` when that wheel is unyanked and has a digest; None otherwise."""
+    wheel = f"{PROJECT}-{version}-py3-none-any.whl"
+    for item in cast("list[object]", files) if isinstance(files, list) else []:
+        fields = cast("Fields", item) if isinstance(item, dict) else {}
+        if fields.get("filename") != wheel:
+            continue
+        digests = fields.get("digests")
+        digest = cast("Fields", digests).get("sha256") if isinstance(digests, dict) else None
+        if fields.get("yanked") is not False or not isinstance(digest, str) or not _SHA256.fullmatch(digest):
+            return None
+        return IndexRelease(version, digest, _moment(fields.get("upload_time_iso_8601")))
+    return None
+
+
+def wheel_digest(release: Fields, version: Version) -> str | None:
     """The sha256 GitHub computed for a REST API release's wheel asset; None if it names none."""
     assets = release.get("assets")
     for asset in cast("list[object]", assets) if isinstance(assets, list) else []:
-        fields = cast("dict[str, object]", asset) if isinstance(asset, dict) else {}
+        fields = cast("Fields", asset) if isinstance(asset, dict) else {}
         digest = fields.get("digest")
         if fields.get("name") == f"{PROJECT}-{version}-py3-none-any.whl" and isinstance(digest, str):
             return digest.removeprefix("sha256:")
@@ -325,7 +333,7 @@ class Lookup:
             return False, None
         except (OSError, ValueError):
             return False, None
-        fields = cast("dict[str, object]", answer) if isinstance(answer, dict) else {}
+        fields = cast("Fields", answer) if isinstance(answer, dict) else {}
         try:
             named = Version(str(fields.get("tag_name", "")).removeprefix("v"))
         except InvalidVersion:

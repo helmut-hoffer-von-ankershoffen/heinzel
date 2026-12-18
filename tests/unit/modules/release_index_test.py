@@ -173,8 +173,9 @@ def test_when_the_api_answers_its_rules_still_hold(monkeypatch, pypi, web, tmp_p
         return []
 
     monkeypatch.setattr(_github, "get_json", get_json)
+    releases = GitHubReleases(DEFAULT_REPOSITORY, "edge", tmp_path)
     with pytest.raises(ValueError, match="no published release to follow"):
-        GitHubReleases(DEFAULT_REPOSITORY, "edge", tmp_path).edge_release(5)
+        releases.edge_release(5)
     assert lists  # it fell back to the REST API's list instead of trusting PyPI
 
 
@@ -190,8 +191,9 @@ def test_the_edge_wheel_is_asked_again_without_the_api_and_a_withdrawn_one_raise
 
 
 def test_another_repository_never_asks_pypi(api, pypi, web, tmp_path):
+    releases = GitHubReleases("someone/heinzel", cache_dir=tmp_path)
     with pytest.raises(_github.RateLimitedError):
-        GitHubReleases("someone/heinzel", cache_dir=tmp_path).highest_version(5)
+        releases.highest_version(5)
     assert pypi.requests == []
 
 
@@ -209,7 +211,9 @@ def test_an_unchanged_pypi_document_comes_from_disk(monkeypatch, tmp_path):
         return next(answers)
 
     monkeypatch.setattr(_release_index, "_get", get)
-    assert _release_index.project(5, tmp_path) == _release_index.project(5, tmp_path)
+    first = _release_index.project(5, tmp_path)
+    again = _release_index.project(5, tmp_path)
+    assert again == first
     assert seen == [None, '"a"']
 
 
@@ -219,14 +223,16 @@ def test_a_held_final_release_is_never_chosen_while_the_api_is_rate_limited(api,
     web.public.add("0.9.99")
     assert GitHubReleases(DEFAULT_REPOSITORY, cache_dir=tmp_path).highest_version(5) == "0.9.98"  # Latest
     assert GitHubReleases(DEFAULT_REPOSITORY, "edge", tmp_path).edge_release(5).version == "0.9.99rc7"
+    edge = GitHubReleases(DEFAULT_REPOSITORY, "edge", tmp_path)
     with pytest.raises(ValueError, match="can't be confirmed"):
-        GitHubReleases(DEFAULT_REPOSITORY, "edge", tmp_path).edge_wheel("0.9.99", 5)
+        edge.edge_wheel("0.9.99", 5)
 
 
 def test_without_latest_a_rate_limited_stable_lookup_fails_closed_and_says_why(api, pypi, web, tmp_path):
     web.latest = None  # github.com's redirect can't tell either
+    releases = GitHubReleases(DEFAULT_REPOSITORY, cache_dir=tmp_path)
     with pytest.raises(_github.RateLimitedError, match="request limit is used up"):
-        GitHubReleases(DEFAULT_REPOSITORY, cache_dir=tmp_path).highest_version(5)
+        releases.highest_version(5)
 
 
 def test_a_final_release_the_api_flags_as_held_is_passed_over(monkeypatch, pypi, web, tmp_path):

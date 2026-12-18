@@ -19,9 +19,9 @@ REPOSITORIES = frozenset(
     {("helmut-hoffer-von-ankershoffen", "heinzel"), ("helmut-hoffer-von-ankershoffen", "heinzel-plugins")}
 )
 """The only repositories git is asked about; the same as `_plugin_releases.FIRST_PARTY` (a test holds them equal)."""
-PATTERN = re.compile(r"refs/tags/[A-Za-z0-9][A-Za-z0-9_.-]*/v(\*|[0-9][0-9A-Za-z.+-]*)")
+PATTERN = re.compile(r"refs/tags/[A-Za-z0-9][A-Za-z0-9_.-]*/v(\*|\d[\dA-Za-z.+-]*)", re.ASCII)
 """A release tag pattern: `refs/tags/<distribution>/v*` or one exact `refs/tags/<distribution>/vX.Y.Z`."""
-REF = re.compile(r"refs/tags/[A-Za-z0-9][A-Za-z0-9_.-]*/v[0-9][0-9A-Za-z.+-]*(\^\{\})?")
+REF = re.compile(r"refs/tags/[A-Za-z0-9][A-Za-z0-9_.-]*/v\d[\dA-Za-z.+-]*(\^\{\})?", re.ASCII)
 """A release tag in git's answer, or its peeled line; anything else in the answer is dropped."""
 OBJECT = re.compile(r"[0-9a-f]{40}")
 PASSED = ("PATH", "LANG", "LC_ALL", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy")
@@ -63,7 +63,7 @@ def ls_remote(owner: str, repository: str, pattern: str, timeout: float) -> list
     command = [git, "-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "credential.helper="]
     with tempfile.TemporaryDirectory(prefix="hz-git-") as home:
         try:
-            result = subprocess.run(  # noqa: S603 - resolved git, fixed arguments, no shell
+            result = subprocess.run(  # noqa: S603 - resolved git with fixed arguments and no shell
                 [*command, "ls-remote", "--tags", "--", url, pattern],
                 capture_output=True,
                 text=True,
