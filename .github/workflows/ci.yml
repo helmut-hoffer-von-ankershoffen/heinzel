@@ -1596,7 +1596,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: helmut-hoffer-von-ankershoffen/heinzel-plugins
-          ref: 6cfcc42151acdbf639b429de20f6ea08805003c0 # heinzel-plugins main: heads_test accepts both bundle address shapes (#193)
+          ref: 5729727f2ed814c38be71f2897f922eb56c84f75 # heinzel-plugins main: slack thread test waits on the first poll, not a 0.3 s deadline (#194)
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -1633,7 +1633,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: helmut-hoffer-von-ankershoffen/heinzel-plugins
-          ref: 6cfcc42151acdbf639b429de20f6ea08805003c0 # heinzel-plugins main: heads_test accepts both bundle address shapes (#193)
+          ref: 5729727f2ed814c38be71f2897f922eb56c84f75 # heinzel-plugins main: slack thread test waits on the first poll, not a 0.3 s deadline (#194)
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
