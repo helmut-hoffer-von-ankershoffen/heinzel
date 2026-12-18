@@ -2635,3 +2635,25 @@ def test_an_update_refuses_with_the_launcher_command_when_the_change_cannot_fini
     with pytest.raises(HeinzelError, match=r"hz ui install --port 8737"):
         service.update(current="0.2.0")
     assert events == []  # nothing was installed or restarted
+
+
+def test_stable_to_edge_reads_the_release_wheel_before_uv_runs_and_a_wrong_one_installs_nothing(tmp_path):
+    uv = FakeUv("0.4.0")
+    uv.next_version = "0.5.0rc1"
+    service = UpdateService(installation(tmp_path, "", uv), FakeChannels())
+    read: list[tuple[str, str, int]] = []
+    service._read_release_wheel = lambda version, digest: read.append((version, digest, len(uv.commands)))
+    assert service.update(current="0.4.0", channel="edge").after == "0.5.0rc1"
+    assert read == [("0.5.0rc1", "a" * 64, 0)]  # uv checks no digest of a wheel URL: hz reads it first
+    assert uv.commands[0][uv.commands[0].index(PYTHON) + 1] == f"heinzel @ {EDGE_WHEEL}#sha256={'a' * 64}"
+
+    def wrong(version: str, digest: str) -> None:
+        msg = f"The release wheel of hz {version} is not the file its digest names; nothing was installed."
+        raise HeinzelError(msg)
+
+    uv.commands.clear()
+    uv.version, uv.next_version = "0.4.0", "0.5.0rc1"
+    service._read_release_wheel = wrong
+    with pytest.raises(HeinzelError, match="not the file its digest names"):
+        service.update(current="0.4.0", channel="edge")
+    assert uv.commands == []
