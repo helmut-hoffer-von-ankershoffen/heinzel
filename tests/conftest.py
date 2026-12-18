@@ -22,7 +22,7 @@ from heinzel.modules.org import _discovery as discovery
 from heinzel.modules.system import _github, _release_index
 from heinzel.modules.system.plugin import _feed
 from heinzel.modules.system.prerequisite._host import ToolHost
-from heinzel.modules.system.updater import _plugin_releases
+from heinzel.modules.system.updater import _adapter_tags
 from heinzel.testing import CATEGORIES, OWN_DIRECTORIES, account_home, isolate_home, reaching_home
 
 TEST_ORIGIN = Origin(distribution="heinzel-test", version="9.9.9", builtin=False)
@@ -138,7 +138,7 @@ def _plugin_tags_offline(monkeypatch: pytest.MonkeyPatch) -> None:
         msg = f"the suite stays offline: {owner}/{repository}"
         raise OSError(msg)
 
-    monkeypatch.setattr(_plugin_releases, "_ls_remote", offline)
+    monkeypatch.setattr(_adapter_tags, "ls_remote", offline)
 
 
 @pytest.fixture(autouse=True)

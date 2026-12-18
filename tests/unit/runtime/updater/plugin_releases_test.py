@@ -8,12 +8,12 @@ import pytest
 
 from heinzel.kernel import CorePin, Installation, PluginRelease
 from heinzel.modules.system.plugin._provenance import is_first_party
-from heinzel.modules.system.updater import _plugin_releases
+from heinzel.modules.system.updater import _adapter_tags
 from heinzel.modules.system.updater._plugin_releases import FIRST_PARTY, PinnedPlugins, PyPIPluginReleases, closure
 from heinzel.modules.system.updater._schedule_policy import AgeGate
 from heinzel.modules.system.updater._update_rules import plugin_plan
 
-REAL_LS_REMOTE = _plugin_releases._ls_remote  # the suite's autouse fixture replaces it with an offline one
+REAL_LS_REMOTE = _adapter_tags.ls_remote  # the suite's autouse fixture replaces it with an offline one
 
 pytestmark = pytest.mark.unit
 UPLOAD = {"upload_time_iso_8601": "2026-10-01T08:00:00.000000Z", "yanked": False}
@@ -316,7 +316,7 @@ def test_the_tag_is_asked_again_for_the_commit_it_names_now():
 
 
 def ls_remote(tags, *, annotated=()):
-    """`git ls-remote --tags` of the plugin repository, as `_plugin_releases._ls_remote` returns it."""
+    """`git ls-remote --tags` of the plugin repository, as `_adapter_tags.ls_remote` returns it."""
     asked = []
 
     def listing(owner, repository, pattern, timeout):
@@ -340,7 +340,7 @@ def test_the_tags_of_a_public_repository_are_listed_by_git_while_the_rest_api_is
     listing = ls_remote(
         {"refs/tags/heinzel-weather/v0.4.0": OLD, "refs/tags/heinzel-weather/v0.4.1": NEW["heinzel-weather"]}
     )
-    monkeypatch.setattr(_plugin_releases, "_ls_remote", listing)
+    monkeypatch.setattr(_adapter_tags, "ls_remote", listing)
     receipt = Receipt([tagged_pin("heinzel-weather")], {"heinzel-weather": "0.4.1"})
     assert PyPIPluginReleases(receipt, github=github).newer_releases(5.0) == {}  # up to date: nothing else asked
     assert github.asked == []
@@ -349,7 +349,7 @@ def test_the_tags_of_a_public_repository_are_listed_by_git_while_the_rest_api_is
 
 def test_an_annotated_tag_listed_by_git_still_names_its_tag_object_for_its_age(monkeypatch):
     tags = {"refs/tags/heinzel-weather/v0.4.1": NEW["heinzel-weather"]}
-    monkeypatch.setattr(_plugin_releases, "_ls_remote", ls_remote(tags, annotated=tags))
+    monkeypatch.setattr(_adapter_tags, "ls_remote", ls_remote(tags, annotated=tags))
     github = GitHub({"heinzel-weather": [("0.4.1", NEW["heinzel-weather"])]})
     later = TAGGED + timedelta(hours=3)
     github.answers[f"{API}/git/tags/{'9' * 40}"] = {
@@ -363,7 +363,7 @@ def test_an_annotated_tag_listed_by_git_still_names_its_tag_object_for_its_age(m
 
 def test_the_tag_commit_is_asked_of_git_first_and_of_the_api_when_git_cannot(monkeypatch):
     tags = {"refs/tags/heinzel-weather/v0.4.1": NEW["heinzel-weather"]}
-    monkeypatch.setattr(_plugin_releases, "_ls_remote", ls_remote(tags, annotated=tags))
+    monkeypatch.setattr(_adapter_tags, "ls_remote", ls_remote(tags, annotated=tags))
     github = GitHub({})
     releases = PyPIPluginReleases(Receipt([tagged_pin("heinzel-weather")], {}), github=github)
     assert releases.tag_commit("heinzel-weather", "0.4.1", 5.0) == NEW["heinzel-weather"]  # the peeled commit
@@ -378,8 +378,8 @@ def test_git_is_asked_anonymously_without_the_users_configuration(monkeypatch):
         seen["command"], seen["env"] = command, kwargs["env"]
         return SimpleNamespace(returncode=0, stdout=f"{OLD}\trefs/tags/heinzel-weather/v0.4.0\n", stderr="")
 
-    monkeypatch.setattr(_plugin_releases.shutil, "which", lambda name: f"/usr/bin/{name}")
-    monkeypatch.setattr(_plugin_releases.subprocess, "run", run)
+    monkeypatch.setattr(_adapter_tags.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(_adapter_tags.subprocess, "run", run)
     assert REAL_LS_REMOTE("acme-example", "heinzel-plugins", "refs/tags/x/v*", 5) == [
         ("refs/tags/heinzel-weather/v0.4.0", OLD)
     ]

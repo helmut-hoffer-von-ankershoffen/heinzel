@@ -17,6 +17,8 @@ until the hour resets. So the newest release is asked here first:
 Nothing here reads or sends a token or any other credential: only a `heinzel/<version>` User-Agent.
 """
 
+__lazy_modules__ = ["heinzel.modules.system"]
+
 import contextlib
 import hashlib
 import http.client
@@ -160,6 +162,17 @@ def releases(document: dict[str, object]) -> list[IndexRelease]:
     return sorted(found, key=lambda release: release.version, reverse=True)
 
 
+def wheel_digest(release: dict[str, object], version: Version) -> str | None:
+    """The sha256 GitHub computed for a REST API release's wheel asset; None if it names none."""
+    assets = release.get("assets")
+    for asset in cast("list[object]", assets) if isinstance(assets, list) else []:
+        fields = cast("dict[str, object]", asset) if isinstance(asset, dict) else {}
+        digest = fields.get("digest")
+        if fields.get("name") == f"{PROJECT}-{version}-py3-none-any.whl" and isinstance(digest, str):
+            return digest.removeprefix("sha256:")
+    return None
+
+
 def public(url: str, timeout: float) -> bool:
     """Whether the release asset at `url` on github.com is public: it redirects to GitHub's storage. Not followed.
 
@@ -169,7 +182,7 @@ def public(url: str, timeout: float) -> bool:
         OSError: If github.com can't be reached or answers with another error.
     """
     try:
-        status, location = _github._head(url, timeout)  # noqa: SLF001 - the module's own no-redirect HEAD
+        status, location = _github.head(url, timeout)
     except OSError as exc:
         cause = exc.args[0] if exc.args else None
         if isinstance(cause, urllib.error.HTTPError) and cause.code == http.HTTPStatus.NOT_FOUND:

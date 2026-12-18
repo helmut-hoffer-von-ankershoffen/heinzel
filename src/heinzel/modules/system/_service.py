@@ -4,7 +4,6 @@ __lazy_modules__ = [
     "heinzel.modules.system",
     "heinzel.modules.system._models",
     "heinzel.modules.system._pypi",
-    "heinzel.modules.system._release_index",
 ]
 
 import contextlib
@@ -398,7 +397,7 @@ class GitHubReleases(ReleaseSource):
         if _published_version(fields, prereleases=True) != release.version:  # a draft, held or another release
             msg = f"GitHub shows no published release {version}"
             raise ValueError(msg)
-        if (digest := _wheel_digest(fields, release.version)) is not None and digest != release.sha256:
+        if (digest := _release_index.wheel_digest(fields, release.version)) is not None and digest != release.sha256:
             msg = f"GitHub's wheel of {version} differs from PyPI's"
             raise ValueError(msg)
         moment = _moment(fields.get("published_at"))
@@ -494,17 +493,6 @@ def _edge_release(releases: list[object]) -> EdgeRelease:
             )
     msg = f"release {version} has no wheel with a digest to install on edge"
     raise ValueError(msg)
-
-
-def _wheel_digest(release: dict[str, object], version: Version) -> str | None:
-    """The sha256 GitHub computed for the release's wheel asset; None if it names none."""
-    assets = release.get("assets")
-    for asset in cast("list[object]", assets) if isinstance(assets, list) else []:
-        fields = cast("dict[str, object]", asset) if isinstance(asset, dict) else {}
-        digest = fields.get("digest")
-        if fields.get("name") == f"heinzel-{version}-py3-none-any.whl" and isinstance(digest, str):
-            return digest.removeprefix("sha256:")
-    return None
 
 
 def _stable(tag: object, *, prerelease: bool) -> Version:
