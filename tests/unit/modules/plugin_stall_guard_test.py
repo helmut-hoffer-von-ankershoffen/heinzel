@@ -16,6 +16,7 @@ import pytest
 from heinzel import HeinzelError
 from heinzel.modules.system.plugin._receipts import PluginReceipts
 from heinzel.modules.system.plugin._stall_guard import ABANDONED_PREFIX, STALLED_EXIT, StallGuard
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
 
@@ -25,6 +26,7 @@ from datetime import timedelta
 from functools import partial
 from pathlib import Path
 from heinzel.modules.system.plugin._receipts import PluginReceipts
+from heinzel.testing import scaled
 from heinzel.modules.system.plugin._stall_guard import StallGuard
 
 guard = partial(StallGuard, deadline=timedelta(seconds=1), grace=timedelta(seconds=1))
@@ -89,7 +91,7 @@ def test_a_stalled_plugin_add_is_ended_and_releases_the_installer_lock(tmp_path:
             PluginReceipts(tmp_path).installing(),
         ):
             pass
-        assert process.wait(timeout=20) == STALLED_EXIT
+        assert process.wait(timeout=scaled(20)) == STALLED_EXIT
     finally:
         if process.poll() is None:
             process.kill()
@@ -97,9 +99,9 @@ def test_a_stalled_plugin_add_is_ended_and_releases_the_installer_lock(tmp_path:
         process.stdout.close()
     with PluginReceipts(tmp_path).installing():  # the lock went with the process
         pass
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + scaled(10)
     while not _gone(child) and time.monotonic() < deadline:
-        time.sleep(0.1)
+        time.sleep(scaled(0.1))
     assert _gone(child)
     (receipt,) = _abandoned(tmp_path)
     facts = _facts(receipt)
@@ -113,7 +115,7 @@ def test_a_change_that_ends_in_time_leaves_no_receipt_and_stops_nothing(tmp_path
     recorder = _Recorder()
     with PluginReceipts(tmp_path, guard=recorder.guard(5)).installing():
         pass
-    time.sleep(0.1)
+    time.sleep(scaled(0.1))
     assert (recorder.stopped, recorder.exits) == (0, [])
     assert _abandoned(tmp_path) == []
 
@@ -124,15 +126,15 @@ def test_a_stalled_change_on_a_server_thread_is_reported_but_its_process_keeps_r
 
     def change() -> None:
         with PluginReceipts(tmp_path, guard=recorder.guard(0.2)).installing():
-            release.wait(10)
+            release.wait(scaled(10))
 
     worker = threading.Thread(target=change)
     worker.start()
-    deadline = time.monotonic() + 4
+    deadline = time.monotonic() + scaled(4)
     while not _abandoned(tmp_path) and time.monotonic() < deadline:
-        time.sleep(0.05)
+        time.sleep(scaled(0.05))
     release.set()
-    worker.join(5)
+    worker.join(scaled(5))
     (receipt,) = _abandoned(tmp_path)
     assert _facts(receipt)["ending"] == "kept-running"
     assert (recorder.stopped, recorder.exits) == (0, [])
