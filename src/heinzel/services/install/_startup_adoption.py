@@ -96,6 +96,9 @@ class CoreRelease:
     """The entry points an installer writes a script for in `bin`."""
     origin: str
     """Where the wheel's bytes came from: `app-artifacts` or `release`."""
+    url: str | None = None
+    """The release's own wheel URL when the bytes were read from it with the digest GitHub names (the edge channel,
+    ADR 0114): the receipt and the core's source record may name it. None for a wheel a verified profile names."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -389,9 +392,35 @@ def _core(distribution: _Distribution, trust: StartupTrust) -> CoreRelease:
     release = trust.core
     if release is None or release.version != distribution.version or not _DIGEST.fullmatch(release.wheel_sha256):
         _refuse(f"heinzel {distribution.version} is no release whose wheel a verified profile names")
-    if distribution.direct is not None and _artifact_digest(distribution, trust.artifacts) != release.wheel_sha256:
+    direct = distribution.direct
+    if (
+        direct is not None
+        and not release_source(direct, release)
+        and _artifact_digest(distribution, trust.artifacts) != release.wheel_sha256
+    ):
         _refuse(f"heinzel {distribution.version} is not installed from its release wheel")
     return release
+
+
+def release_source(direct: Mapping[str, object], release: CoreRelease) -> bool:
+    """Whether a source record names the release's own wheel URL, with no digest or exactly the release's one.
+
+    uv records a wheel installed from a URL without the `#sha256=` fragment it was given and with an empty
+    `archive_info`, and does not check that digest either. So the record proves only where the bytes came from; the
+    caller proves the bytes themselves against the release wheel (`prove_release_wheel`, the walk of `prove`).
+    """
+    url, archive = direct.get("url"), direct.get("archive_info")
+    if release.url is None or set(direct) != {"url", "archive_info"} or not isinstance(url, str):
+        return False
+    if not isinstance(archive, dict):
+        return False
+    source = urlsplit(url)
+    if url.split("#", 1)[0] != release.url or source.query:
+        return False
+    archive = cast("dict[str, object]", archive)
+    if not source.fragment and not ({"hash", "hashes"} & set(archive)):
+        return True
+    return archive_hash_matches(release.wheel_sha256, source.fragment, dict(direct))
 
 
 _INSTALLER_FILES = frozenset({"RECORD", "INSTALLER", "REQUESTED", "direct_url.json", "uv_cache.json"})
@@ -464,7 +493,8 @@ def _distributions(site: Path, budget: list[int]) -> dict[str, _Distribution]:
 
 
 _ENTRY_KEYS = frozenset({"name", "extras", "specifier", "git"})
-"""What a requirement in the receipt may say: an index requirement, or a git source the source rules then check."""
+"""What a requirement in the receipt may say: an index requirement, or a git source the source rules then check. The
+core may also name a URL, and `prove` holds it to its release's own wheel (the edge channel, ADR 0114)."""
 
 
 def _requirements(receipt: Mapping[str, object]) -> list[Requirement]:
@@ -479,7 +509,9 @@ def _requirements(receipt: Mapping[str, object]) -> list[Requirement]:
         raw: object = tool["requirements"]
         items = cast("list[object]", raw) if isinstance(raw, list) else [None]
         entries = [cast("dict[str, object]", item) for item in items if isinstance(item, dict) and "name" in item]
-        if len(entries) == len(items) and not any(set(entry) - _ENTRY_KEYS for entry in entries):
+        if len(entries) == len(items) and not any(
+            set(entry) - _ENTRY_KEYS - ({"url"} if entry["name"] == CORE else set()) for entry in entries
+        ):
             return [Requirement(requirement_from_receipt(entry)) for entry in entries]
     except (KeyError, TypeError, ValueError) as exc:
         _refuse(f"the receipt's resolver policy is not the one hz writes ({exc})", exc)
@@ -529,9 +561,9 @@ def prove(prefix: Path, receipt: Mapping[str, object], trust: StartupTrust) -> d
     core = distributions.get(CORE)
     if core is None or CORE not in by_name or len(by_name) != len(roots):
         _refuse("the receipt and the installed core do not name one heinzel")
-    if by_name[CORE].url is not None:
-        _refuse("the receipt names a source of its own for heinzel")
     release = _core(core, trust)
+    if by_name[CORE].url is not None and (release.url is None or by_name[CORE].url != release.url):
+        _refuse("the receipt names a source of its own for heinzel")
     proven = [
         {
             "name": name,
@@ -561,6 +593,42 @@ def prove(prefix: Path, receipt: Mapping[str, object], trust: StartupTrust) -> d
         "bytes": budget[1],
         "python": {"path": python, "sha256": python_digest},
     }
+
+
+def prove_release_wheel(prefix: Path, release: CoreRelease) -> None:
+    """Prove the installed core is the bytes of `release`: its `RECORD` lists exactly the wheel's files, each hashes so.
+
+    The check after an install from the release's own wheel URL (the edge channel, ADR 0114), where neither uv's
+    source record nor uv itself binds the bytes to the digest. Only the core is read; nothing is started or written.
+
+    Raises:
+        AdoptionRefusedError: If the core is missing, from another source, or any of its files differs.
+        HeinzelError: If the tool can't be inspected safely.
+        OSError: If a file can't be read.
+    """
+    sites = list(prefix.glob("lib/python*/site-packages"))
+    if len(sites) != 1:
+        _refuse("the tool has no single site-packages folder")
+    site, budget = sites[0], [0, 0]
+    core = _distributions(site, budget).get(CORE)
+    if core is None or core.version != release.version:
+        _refuse(f"the installed core is not heinzel {release.version}")
+    _core(core, StartupTrust(core=release))
+    mine = _listed(site, prefix, core.folder, budget, {})
+    _require_release_bytes(release, mine, site, prefix, core.folder)
+    for key, row in mine.items():
+        if row is None:
+            continue
+        fd = os.open(prefix / key, FLAGS)
+        try:
+            info = os.fstat(fd)
+            content = _Content()
+            regular(fd, content, budget)
+        finally:
+            os.close(fd)
+        found = "sha256=" + urlsafe_b64encode(content.digest.digest()).rstrip(b"=").decode("ascii")
+        if row != (found, info.st_size):
+            _refuse(f"{key} is not the file the release wheel of heinzel {release.version} has")
 
 
 def proven(  # noqa: PLR0913 - the tool, its authority and receipt, the trust, the gate look, the generation
