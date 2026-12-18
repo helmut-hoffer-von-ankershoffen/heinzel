@@ -1,29 +1,28 @@
-"""`hz system channel --to ... --yes` through the CLI head in an isolated HZ home, one fresh boot per command.
+"""`hz system channel --to ... --yes` as a real process in an isolated HZ home (the setting is `hz.update_channel`).
 
-The setting is `hz.update_channel`; a bare `update_channel` is refused as unknown (bead vdyxb).
+A bare `update_channel` was refused as unknown (bead vdyxb). Each command is its own process, as for a user.
 """
 
 import json
+import subprocess
+import sys
 
 import pytest
-from typer.testing import CliRunner
 
-from heinzel.heads.cli import build
-from heinzel.kernel import boot
-from heinzel.modules.system._service import GitHubReleases
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.integration
 
 
-@pytest.fixture(autouse=True)
-def _offline(monkeypatch):
-    monkeypatch.setattr(GitHubReleases, "edge_today", lambda *_a, **_k: ("0.9.98rc1", True), raising=False)
-
-
-def hz(*args: str):
-    """Run one command as its own process would: a fresh kernel reads the saved settings."""
-    result = CliRunner().invoke(build(boot()), [*args, "--json"])
-    return result.exit_code, json.loads(result.output)
+def hz(*args: str) -> tuple[int, dict]:
+    done = subprocess.run(
+        [sys.executable, "-m", "heinzel", *args, "--json"],
+        capture_output=True,
+        text=True,
+        timeout=scaled(120),
+        check=False,
+    )
+    return done.returncode, json.loads(done.stdout)
 
 
 def test_the_channel_switches_both_ways_through_the_command_and_stays():
