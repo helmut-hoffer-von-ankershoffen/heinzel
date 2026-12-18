@@ -88,13 +88,14 @@ from heinzel.modules.system.updater._update_rules import (
 )
 from heinzel.modules.system.updater._update_skip import SKIP
 from heinzel.modules.system.updater._update_steps import Steps, own_rows
+from heinzel.services.install._trusted_profile import bound_release
 
 
 def edge_requirement(pin: CorePin, version: str, digest: str) -> str:
     """Hz `version` as edge installs it: its release's own wheel at the official URL, bound by `digest` (ADR 0114).
 
     uv neither checks nor records that digest: the update reads the wheel and proves the installed core against it
-    (`UpdateInstall._bound_release`), as `hz system update` on edge does.
+    (`bound_release`), as `hz system update` on edge does.
     """
     return f"{pin.name} @ {RELEASE_WHEELS}{version}/heinzel-{version}-py3-none-any.whl#sha256={digest}"
 
@@ -194,7 +195,7 @@ class UpdateService(UpdateChannels):
         pin, core_requirement, plugin_pins, names = selection.pin, selection.core, selection.plugins, selection.names
         prefix = self._installation.prefix.resolve(strict=True)
         with (
-            self._bound_release(core_requirement),
+            bound_release(core_requirement, self._read_release_wheel),
             supervised_recovery(
                 self._installation, folder, getattr(self._web, "recovery_ready", None), data=self._data
             ),

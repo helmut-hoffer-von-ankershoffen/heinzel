@@ -15,7 +15,7 @@ import re
 import stat
 import time
 import zipfile
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from email.message import Message
@@ -333,6 +333,24 @@ def trusting(release: CoreRelease | None) -> Generator[None]:
         yield
     finally:
         _RELEASE_WHEEL.reset(token)
+
+
+@contextmanager
+def bound_release(requirement: str, read: Callable[[str, str], CoreRelease | None]) -> Generator[None]:
+    """Read and check the release wheel `requirement` binds by digest (`read`), then trust it inside (ADR 0114).
+
+    uv neither checks nor records the `#sha256=` of a wheel URL, so the bytes are read before anything changes, and
+    every metadata check inside proves the installed core against them. Any other requirement reads nothing.
+
+    Yields:
+        Nothing; the install happens inside.
+
+    Raises:
+        HeinzelError: If the wheel can't be read, or is not the file its digest names; nothing was installed.
+    """
+    bound = bound_release_wheel(requirement)
+    with trusting(None if bound is None else read(bound[0], bound[2])):
+        yield
 
 
 def trusted_release() -> CoreRelease | None:
