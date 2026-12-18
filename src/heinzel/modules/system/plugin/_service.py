@@ -2174,6 +2174,27 @@ class PluginService(_refresh_service.RefreshesPlugins, _restore.RecordedSet):
             HeinzelError: If installation or the host inspection fails.
         """
         require_kept_copies(self._installation, command)
+        if adding is None or not self._installation.is_tool:
+            return self._change_packages(command, (failure, activity), environment, context, (adding, alongside))
+        # The plugins asked for replace their old exact pins, as an update does (n3qo4): `==old` would hold them.
+        with self._installation.replacing_pins(distributions_in_spec(adding) | alongside):
+            return self._change_packages(command, (failure, activity), environment, context, (adding, alongside))
+
+    def _change_packages(
+        self,
+        command: list[str],
+        messages: tuple[str, str],
+        environment: Mapping[str, str] | None,
+        context: tuple[_PackageMutation | None, tuple[str, ...]],
+        asked: tuple[str | None, frozenset[str]],
+    ) -> str | None:
+        """`_run_package_change` once the pins of what is added are left out.
+
+        Raises:
+            HeinzelError: If installation or the host inspection fails.
+        """
+        failure, activity = messages
+        adding, alongside = asked
         # A genuine SDK tool is not necessarily the standard app. Only its verified installer may seed continuity.
         mutation, forbidden = context
         managed = self._installation.is_tool and self._installation.startup_state_matches()
