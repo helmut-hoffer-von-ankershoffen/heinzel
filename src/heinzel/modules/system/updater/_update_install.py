@@ -197,7 +197,11 @@ class UpdateInstall(UpdateSkip):
         self.require_readable(plugins)
         with self._interpreter_for(self._target_release(pin, current, latest, target)), self._mutation() as scope:
             plan = scope.capture() if scope is not None else None
-            with self._installation.tool_transaction():
+            held = self.held_names(plugins)
+            moving = [canonicalize_name(p.name) for p in plugins if canonicalize_name(p.name) not in held]
+            # An exact pin an earlier change left in the receipt (`name==old`) would hold a plugin the update moves,
+            # and uv's conflict would read as "it does not allow the new hz" (n3qo4): the update replaces it.
+            with self._installation.tool_transaction(), self._installation.replacing_pins(moving):
                 self._verify_selection(pin, plugins, scope)
                 if automatic:
                     self._verify_automatic_generation(current, generation, scope)

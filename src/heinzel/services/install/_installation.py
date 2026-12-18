@@ -460,6 +460,9 @@ class Installation(_tool_commands.ToolCommands):
             HeinzelError: If the receipt's constraints can't be read.
         """
         wanted = {canonicalize_name(name) for name in names}
+        if not wanted or not self.is_tool:
+            yield
+            return
         try:
             entries = _read_tool_receipt(self.prefix.resolve(strict=True))["tool"].get("constraints", [])
         except (OSError, ValueError, TypeError, KeyError, tomllib.TOMLDecodeError) as exc:

@@ -200,7 +200,8 @@ class UpdateService(UpdateChannels):
             self._mutation() as scope,
         ):
             plan = scope.capture() if scope is not None else None
-            with self._installation.tool_transaction():
+            # The announced plugins replace an exact pin an earlier change left in the receipt (n3qo4).
+            with self._installation.tool_transaction(), self._installation.replacing_pins(announced.plugins):
                 expected, guards, policy = self._prepare_announced(
                     (pin, plugin_pins, names), announced.plugins, current, target, scope
                 )
