@@ -5018,7 +5018,8 @@ export interface paths {
          *     Why it is not always automatic: automatic updates (setting `auto_update`, `hz system config set auto_update true`)
          *     run in the web server. About every 30 minutes it looks for the newest published stable release (not a draft or
          *     prerelease) and installs it once it is `auto_update_min_age_hours` old (plugins:
-         *     `auto_update_plugin_min_age_hours`); this command installs that same release now, without the wait. The output
+         *     `auto_update_plugin_min_age_hours`); this command installs that same release now, without the wait. On the edge
+         *     channel it looks every minute and a new release installs at once, unless a minimum age is set by hand. The output
          *     names the web server's next automatic check and each release it holds back, as the running server says them.
          *
          *     Each step shows as it runs, on stderr: the checklist on a terminal, a line per step otherwise. With `--json`
