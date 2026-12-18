@@ -14,7 +14,7 @@ import tomllib
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from functools import partial
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from http.server import SimpleHTTPRequestHandler
 from pathlib import Path
 
 import pytest
@@ -26,6 +26,7 @@ from heinzel.modules.system.updater._announced import Announcement, environment_
 from heinzel.modules.system.updater._update import UpdateService
 from heinzel.services.install import _startup_adoption as proof
 from heinzel.services.install import _trusted_profile
+from tests.fixtures.local_http import LoopbackThreadingHTTPServer
 from tests.integration.auto_update_real_uv_test import needs_uv, original_python, tool, wheel  # noqa: F401 - fixtures
 
 pytestmark = [pytest.mark.integration, pytest.mark.timeout(90)]
@@ -48,7 +49,7 @@ def releases(installed, tmp_path, monkeypatch) -> Iterator[Path]:
     root = tmp_path / "releases"
     (root / "v2.0.0").mkdir(parents=True)
     wheel(root / "v2.0.0", "heinzel", "2.0.0", requires=("fakedep>=1",), script="hz")
-    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(_Quiet, directory=str(root)))
+    server = LoopbackThreadingHTTPServer(("127.0.0.1", 0), partial(_Quiet, directory=str(root)))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     prefix = f"http://127.0.0.1:{server.server_address[1]}/v"
