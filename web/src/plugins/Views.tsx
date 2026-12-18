@@ -12,11 +12,11 @@ import { type Effect, useEffectRunner } from "@/components/Contributions";
 import { PaneAction, PaneActions, PaneTitle } from "@/components/PaneActions";
 import { SettingsShortcut } from "@/components/SettingsShortcut";
 import { Button } from "@/components/ui/button";
-import { t } from "@/i18n";
 import { openLink } from "@/lib/openLink";
 import { confirmOperation, LONG_FORM_VALUE, plainCall, saveOnClickChosen } from "@/lib/operationRun";
 import { NotFound } from "@/pages/Profile";
 import { runOnClick, SaveToast, type Saving, useGesture } from "./saveOnClick";
+import { ViewPlaceholder } from "./ViewPlaceholder";
 
 export type ViewEntry = {
   id: string;
@@ -335,9 +335,23 @@ export function InstalledView({
     return result;
   };
   const Component = component.data;
-  if (entry.problem || component.error || data.error) return <p role="status">{entry.problem ?? entry.fallback}</p>;
+  if (entry.problem || component.error || data.error)
+    return (
+      <ViewPlaceholder
+        failed
+        message={entry.problem ?? entry.fallback}
+        onRetry={
+          entry.problem
+            ? undefined
+            : () => {
+                if (component.error) void component.refetch();
+                if (data.error) void data.refetch();
+              }
+        }
+      />
+    );
   // The fallback says the view cannot be shown, so it is not said while the view is still loading.
-  if (!Component) return <p role="status">{t("state.loading")}</p>;
+  if (!Component) return <ViewPlaceholder title={entry.title} onRetry={() => void component.refetch()} />;
   return (
     <ViewBoundary key={entry.bundle} fallback={entry.fallback}>
       {/* Only the person's own press of a control in the view counts as asking for one write (ADR 0186). */}
@@ -399,6 +413,6 @@ export function InstalledPage() {
   const views = useViews();
   const location = useLocation();
   const entry = views.data?.find((view) => view.slot === "page" && view.route === location.pathname);
-  if (!entry) return views.isLoading ? <p role="status">Loading installed views…</p> : <NotFound />;
+  if (!entry) return views.isLoading ? <ViewPlaceholder onRetry={() => void views.refetch()} /> : <NotFound />;
   return <InstalledView entry={entry} onClose={() => window.history.back()} flowing />;
 }
