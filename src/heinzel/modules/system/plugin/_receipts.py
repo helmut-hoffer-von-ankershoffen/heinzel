@@ -8,7 +8,7 @@ import fcntl
 import os
 import re
 import secrets
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Literal
@@ -17,6 +17,7 @@ from pydantic import BaseModel, ValidationError
 
 from heinzel import HeinzelError
 from heinzel.modules.system.plugin._models import PluginCandidate, PluginChange, PluginOperation
+from heinzel.modules.system.plugin._stall_guard import StallGuard
 
 PRIVATE_DIR = 0o700
 PRIVATE_FILE = 0o600
@@ -42,8 +43,10 @@ class _Record(BaseModel):
 class PluginReceipts:
     """Receipts shared by every hz process using the same state folder."""
 
-    def __init__(self, directory: Path) -> None:
+    def __init__(self, directory: Path, guard: Callable[[Path], StallGuard] = StallGuard) -> None:
         self.directory = directory / "plugin-operations"
+        self._guard = guard
+        """Ends a change that holds the installer lock too long (raf0m); tests pass a short deadline."""
 
     def create(self, candidate: PluginCandidate) -> PluginOperation:
         operation_id = secrets.token_urlsafe(32)
@@ -116,6 +119,9 @@ class PluginReceipts:
     def installing(self) -> Generator[None]:
         """Serialize environment replacement across processes; fail fast instead of starting a second installer.
 
+        A change that holds the lock longer than its deadline is ended (`StallGuard`), so a hung one can't hold every
+        later change and update off for good.
+
         Raises:
             HeinzelError: If another process already holds the installer lock.
         """
@@ -129,7 +135,8 @@ class PluginReceipts:
                 msg = "Another plugin installation is running; check its operation receipt."
                 raise HeinzelError(msg) from exc
             try:
-                yield
+                with self._guard(self.directory):
+                    yield
             finally:
                 fcntl.flock(handle, fcntl.LOCK_UN)
 
