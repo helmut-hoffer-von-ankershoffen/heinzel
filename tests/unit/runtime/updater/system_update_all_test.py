@@ -1075,7 +1075,7 @@ def test_the_channel_is_shown_described_and_switched_only_with_yes():
     described = system.channel(channels, channels, KERNEL, "edge")  # type: ignore[arg-type]
     assert (described.changed, described.statement, channels.saved) == (False, "From stable to edge.", [])
     switched = system.channel(channels, channels, KERNEL, "edge", yes=True)  # type: ignore[arg-type]
-    assert (switched.channel, switched.changed, channels.saved) == ("edge", True, [("update_channel", "edge")])
+    assert (switched.channel, switched.changed, channels.saved) == ("edge", True, [("hz.update_channel", "edge")])
     assert system.render_channel(switched).plain == "From stable to edge.\nSwitched to edge."
     assert system.render_channel(described).plain == "From stable to edge."
 
