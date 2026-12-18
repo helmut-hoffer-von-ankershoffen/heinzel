@@ -194,6 +194,7 @@ does not inherit it.
 | --- | --- | --- | --- |
 | `catalog_sources` | `HZ_SYSTEM_PLUGIN__CATALOG_SOURCES` | `['helmut-hoffer-von-ankershoffen/heinzel-plugins', 'helmut-hoffer-von-ankershoffen/heinzel']` | GitHub repositories scanned for plugin projects, in addition to topic discovery. |
 | `catalog_feed` | `HZ_SYSTEM_PLUGIN__CATALOG_FEED` | `'https://heinzel.team/catalog.json'` | The static catalog of first-party plugins, read before GitHub so that Discover and screenshot previews need no GitHub API request. HTTPS on heinzel.team or raw.githubusercontent.com only; no credentials or redirects. Empty turns it off. Never read from a project's hz.toml. |
+| `change_stall_minutes` | `HZ_SYSTEM_PLUGIN__CHANGE_STALL_MINUTES` | `30` | How long a plugin add, update, repair or restore may run without progress (no install step started, ended or used CPU) before it is stopped and rolled back, so a hung one never holds later changes and automatic updates off. A change also ends after four times this long in all. |
 | `github_token` | `HZ_SYSTEM_PLUGIN__GITHUB_TOKEN` | `None` | A GitHub token for searching plugins and reading a repository before adding a plugin from it, when the GitHub CLI isn't installed; both work without one at a lower rate limit. Also read from GH_TOKEN or GITHUB_TOKEN, and used with GitHub only. Never read from a project's hz.toml. |
 
 ## `[system.runner]`

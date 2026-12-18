@@ -10,6 +10,8 @@ import re
 import secrets
 from collections.abc import Callable, Generator
 from contextlib import contextmanager, suppress
+from datetime import timedelta
+from functools import partial
 from pathlib import Path
 from typing import Literal
 
@@ -43,10 +45,12 @@ class _Record(BaseModel):
 class PluginReceipts:
     """Receipts shared by every hz process using the same state folder."""
 
-    def __init__(self, directory: Path, guard: Callable[[Path], StallGuard] = StallGuard) -> None:
+    def __init__(
+        self, directory: Path, stall_minutes: int = 30, *, guard: Callable[[Path], StallGuard] | None = None
+    ) -> None:
         self.directory = directory / "plugin-operations"
-        self._guard = guard
-        """Ends a change that holds the installer lock too long (raf0m); tests pass a short deadline."""
+        self._guard = guard or partial(StallGuard, limit=timedelta(minutes=stall_minutes))
+        """Ends a change that holds the installer lock without progress for `stall_minutes` (raf0m)."""
 
     def create(self, candidate: PluginCandidate) -> PluginOperation:
         operation_id = secrets.token_urlsafe(32)

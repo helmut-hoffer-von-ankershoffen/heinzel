@@ -56,6 +56,17 @@ class PluginSettings(ModuleSettings):
         json_schema_extra={"x-expert": True},
     )
 
+    change_stall_minutes: int = Field(
+        default=30,
+        ge=5,
+        le=24 * 60,
+        title="Stalled plugin change limit",
+        description="How long a plugin add, update, repair or restore may run without progress (no install step "
+        "started, ended or used CPU) before it is stopped and rolled back, so a hung one never holds later changes "
+        "and automatic updates off. A change also ends after four times this long in all.",
+        json_schema_extra={"x-unit": "minutes", "x-expert": True},
+    )
+
     github_token: SecretStr | None = Field(
         default=None,
         validation_alias=AliasChoices("HZ_SYSTEM_PLUGIN__GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"),

@@ -217,7 +217,7 @@ class PluginService(_refresh_service.RefreshesPlugins, _restore.RecordedSet):
         self._lifecycle = lifecycle
         self._web = web
         self._changing = threading.Lock()
-        self._receipts = PluginReceipts(kernel.settings.state_dir)
+        self._receipts = PluginReceipts(kernel.settings.state_dir, settings.change_stall_minutes)
         self.probe: Callable[[str], str | None] = probe_github
         """Why a plugin's repository can't be read, asked after a failed change; tests replace it."""
         self.github_api: JsonGetter = github_getter(settings.github_token)
