@@ -417,7 +417,7 @@ from heinzel.kernel.look._themes import (
     ThemeVariant,
     font_stack_problem,
 )
-from heinzel.kernel.look._views import ViewLet, ViewSlot, read_view_asset
+from heinzel.kernel.look._views import VIEW_FILMS, ViewLet, ViewSlot, read_view_asset
 from heinzel.kernel.session._chat import ActionGate, ProposedCall
 from heinzel.kernel.session._chat_services import (
     FOUND_MODULE,
@@ -488,6 +488,7 @@ __all__ = [
     "SOUND_ROUTE",
     "STREAM_PROVIDERS",
     "VERBS",
+    "VIEW_FILMS",
     "WEATHERS",
     "WINDOW_PATTERN",
     "AccessStatus",
