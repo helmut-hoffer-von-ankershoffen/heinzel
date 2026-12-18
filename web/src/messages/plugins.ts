@@ -5,7 +5,7 @@ export const plugins = {
   "view.stillOpening": "Still opening. This is taking longer than usual.",
   "view.retry": "Retry",
   "view.failed.title": "This view could not open",
-  "view.failed.body": "Heinzel could not load it just now. Check the connection and try again.",
+  "view.failed.body": "Heinzel could not load it. Check the connection and try again.",
   "contrib.toggle.turningOn": "Turning on…",
   "contrib.toggle.turningOff": "Turning off…",
   "contrib.toggle.on": "On",
