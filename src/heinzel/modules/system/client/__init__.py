@@ -27,13 +27,8 @@ from heinzel.modules.system.client._recent import RecentClient, RecentUse, recen
 from heinzel.modules.system.client._state_directory import open_updater_file, private_directory
 from heinzel.modules.system.client._widget_fence import FenceConflictError
 from heinzel.modules.system.client._widget_fence import Request as FenceRequest
-from heinzel.modules.system.client._workspace_version import (
-    SlowWorkspaceFacts,
-    WorkspacePublicVersion,
-    WorkspaceVersion,
-)
+from heinzel.modules.system.client._workspace_version import SlowWorkspaceFacts, WorkspaceVersion
 from heinzel.modules.system.client._workspace_version import observe as observe_workspace_version
-from heinzel.modules.system.client._workspace_version import observe_public as observe_public_workspace_version
 
 __all__ = [
     "READ",
@@ -47,9 +42,7 @@ __all__ = [
     "RecentClient",
     "RecentUse",
     "SlowWorkspaceFacts",
-    "WorkspacePublicVersion",
     "WorkspaceVersion",
-    "observe_public_workspace_version",
     "observe_workspace_version",
     "open_updater_file",
     "private_directory",

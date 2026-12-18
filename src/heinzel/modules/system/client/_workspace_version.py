@@ -335,30 +335,6 @@ class SlowWorkspaceFacts:
         done.set()
 
 
-class WorkspacePublicVersion(BaseModel):
-    """What a listed workspace says without a sign-in: the release it runs, the one installed and its channel.
-
-    The apps' workspace list reads this every minute while a Mac is reachable, so a row names the exact release
-    (`0.9.99rc7`, never a cut `0.9.99`) and the channel next to it. Nothing private: no source, path or daemon facts.
-    """
-
-    version: str = Field(description="Core version loaded by the answering web server, pre-release suffix included.")
-    installed: str | None = Field(
-        default=None, description="Verified installed Core version from the last background check; null if unknown."
-    )
-    channel: Literal["stable", "edge", "main"] | None = Field(
-        default=None, description="The update channel this installation follows; null if unknown."
-    )
-
-
-def observe_public(kernel: "_head_view.OperationKernel", facts: SlowWorkspaceFacts) -> WorkspacePublicVersion:
-    """The public subset of the handshake, read now: the running version, and installed and channel from `facts`."""
-    installed, _daemon = facts.read()
-    return WorkspacePublicVersion(
-        version=__version__, installed=installed.version, channel=installed.channel or _channel(kernel)
-    )
-
-
 def observe(
     kernel: "_head_view.OperationKernel", initialized: datetime, facts: SlowWorkspaceFacts | None = None
 ) -> WorkspaceVersion:

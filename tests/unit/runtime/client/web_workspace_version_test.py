@@ -273,13 +273,12 @@ def test_public_version_follows_an_update_within_the_refresh_window(make_kernel,
     assert refreshed.json() == {"version": __version__, "installed": "0.9.99rc7", "channel": "edge"}
 
 
-def test_public_channel_comes_from_settings_when_the_installation_is_unknown(make_kernel, monkeypatch):
+def test_public_version_leaves_an_unknown_installation_unknown(make_kernel, monkeypatch):
     monkeypatch.setattr(subject, "_installed", lambda _kernel: subject.WorkspaceInstalledVersion())
     monkeypatch.setattr(subject, "_daemon", lambda _kernel, _now: subject.WorkspaceDaemonVersion())
-    kernel = SimpleNamespace(settings=SimpleNamespace(update_channel="stable"))
-    facts = subject.SlowWorkspaceFacts(kernel)  # type: ignore[arg-type]
-    answer = subject.observe_public(kernel, facts)  # type: ignore[arg-type]
-    assert answer.model_dump() == {"version": __version__, "installed": None, "channel": "stable"}
+    app = web.build(make_kernel(builtins=True), port=8000, token="t" * 43, static=None)
+    client = TestClient(app, base_url="http://127.0.0.1:8000")
+    assert client.get(web.PUBLIC_VERSION_ROUTE).json() == {"version": __version__, "installed": None, "channel": None}
 
 
 @pytest.mark.parametrize(

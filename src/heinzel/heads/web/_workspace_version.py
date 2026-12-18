@@ -7,16 +7,13 @@ from typing import TYPE_CHECKING
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 
+from heinzel import __version__
+
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
 
 from heinzel.modules.system import client as _client
-from heinzel.modules.system.client import (
-    WorkspacePublicVersion,
-    WorkspaceVersion,
-    observe_public_workspace_version,
-    observe_workspace_version,
-)
+from heinzel.modules.system.client import WorkspaceVersion, observe_workspace_version
 
 SlowWorkspaceFacts = _client.SlowWorkspaceFacts
 """The cache of the slow facts. Read at call time, so setting it here (a test's `monkeypatch`) applies."""
@@ -59,11 +56,16 @@ def add_public_workspace_version(app: FastAPI, kernel: "_head_view.HeadKernel") 
 
     Register on the outer app before `/api` is mounted. The outer app's Host and Origin checks still apply. Nothing
     else of the handshake (install source, daemon, socket address, machine) is public: those stay behind
-    `/api/workspace-version`. The installed version comes from the same off-request check as the handshake's.
+    `/api/workspace-version`. The installed version and channel come from the same off-request check as the
+    handshake's, so a Mac that installed a release says so within that check's refresh, not only after a restart.
+
+    Only names a published release already exports are used here: an older process that loads this file fresh
+    during its update must still find them (tests/unit/cross_version_imports_test.py).
     """
     facts = SlowWorkspaceFacts(kernel)
 
     @app.get(PUBLIC_VERSION_ROUTE, include_in_schema=False)
     def public_version() -> JSONResponse:
-        answer: WorkspacePublicVersion = observe_public_workspace_version(kernel, facts)
-        return JSONResponse(answer.model_dump(mode="json"), headers={"Cache-Control": "no-store"})
+        installed, _daemon = facts.read()
+        answer = {"version": __version__, "installed": installed.version, "channel": installed.channel}
+        return JSONResponse(answer, headers={"Cache-Control": "no-store"})
