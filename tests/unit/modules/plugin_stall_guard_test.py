@@ -1,6 +1,8 @@
 """A plugin change that stalls is ended, rolled back where it can be, and releases the installer lock (raf0m)."""
 
 import json
+import os
+import signal
 import subprocess
 import sys
 import threading
@@ -66,7 +68,7 @@ class _Recorder:
         self.exits: list[int] = []
         self.on_stop: Callable[[], None] = lambda: None
 
-    def stop(self, _since: float | None) -> list[int]:
+    def stop(self) -> list[int]:
         self.stopped += 1
         self.on_stop()
         return [4242]
@@ -75,7 +77,7 @@ class _Recorder:
         self.exits.append(status)
 
     def guard(
-        self, limit: float, *, command: bool = False, progress: Callable[[float | None], object] | None = None
+        self, limit: float, *, command: bool = False, progress: Callable[[], object] | None = None
     ) -> Callable[[Path], StallGuard]:
         def make(directory: Path) -> StallGuard:
             return StallGuard(
@@ -84,7 +86,7 @@ class _Recorder:
                 grace=timedelta(seconds=0.3),
                 poll=timedelta(seconds=0.05),
                 command=command,
-                progress=progress or (lambda _since: None),
+                progress=progress or (lambda: None),
                 stop=self.stop,
                 exit_process=self.exit,
             )
@@ -168,10 +170,13 @@ def test_a_stalled_change_on_a_server_thread_is_interrupted_and_frees_the_lock_w
 ) -> None:
     recorder = _Recorder()
     outcome: list[str] = []
+    others = iter(range(1_000_000))  # other sessions' children keep busy: not the change's progress
+    guard = recorder.guard(0.5, progress=lambda: next(others))  # four times that is the cap of a command
+    began = time.monotonic()
 
     def change() -> None:
         try:
-            with PluginReceipts(tmp_path, guard=recorder.guard(0.2)).installing():
+            with PluginReceipts(tmp_path, guard=guard).installing():
                 try:
                     for _ in range(400):  # Python keeps running here: the interrupt reaches it
                         time.sleep(scaled(0.01))
@@ -179,17 +184,21 @@ def test_a_stalled_change_on_a_server_thread_is_interrupted_and_frees_the_lock_w
                     outcome.append("rolled back")
         except StalledChangeError:
             outcome.append("stalled")
+            took.append(time.monotonic() - began)
 
+    took: list[float] = []
     worker = threading.Thread(target=change)
     worker.start()
     worker.join(scaled(5))
     assert outcome == ["rolled back", "stalled"]
+    assert took[0] < min(scaled(1.5), 1.9)  # stalled by the limit, never kept going by others' progress
     with PluginReceipts(tmp_path).installing():  # a later change goes ahead in the same process
         pass
     assert recorder.exits == []
     (receipt,) = _abandoned(tmp_path)
     facts = _facts(receipt)
-    assert (facts["mode"], facts["ending"], facts["stopped_children"]) == ("server", "interrupted", [4242])
+    assert (facts["mode"], facts["ending"]) == ("server", "interrupted")
+    assert recorder.stopped == 0  # other sessions' children are never the change's to stop
 
 
 def test_children_stopped_are_recorded_even_when_the_change_then_fails_by_itself(tmp_path: Path) -> None:
@@ -198,7 +207,7 @@ def test_children_stopped_are_recorded_even_when_the_change_then_fails_by_itself
     recorder.on_stop = killed.set
 
     def change() -> None:
-        with PluginReceipts(tmp_path, guard=recorder.guard(0.2)).installing():
+        with PluginReceipts(tmp_path, guard=recorder.guard(0.2, command=True)).installing():
             killed.wait(scaled(5))
             msg = "uv failed: killed"  # what a change blocked on a child sees once it is stopped
             raise HeinzelError(msg)
@@ -231,7 +240,7 @@ def test_a_change_that_finished_is_never_stopped_even_when_its_limit_passes_at_t
 def test_progress_of_its_children_keeps_a_long_install_going(tmp_path: Path) -> None:
     recorder = _Recorder()
     ticks = iter(range(1_000_000))
-    with PluginReceipts(tmp_path, guard=recorder.guard(0.2, progress=lambda _since: next(ticks))).installing():
+    with PluginReceipts(tmp_path, guard=recorder.guard(0.2, command=True, progress=lambda: next(ticks))).installing():
         time.sleep(scaled(0.6))  # three times the limit, never without progress
     assert (recorder.stopped, recorder.exits) == (0, [])
 
@@ -261,3 +270,49 @@ def test_old_abandoned_change_receipts_are_pruned(tmp_path: Path) -> None:
     assert len(kept) == KEEP_RECEIPTS
     assert kept[0].name == f"{ABANDONED_PREFIX}202601005.json"
     assert (folder / "operation.json").exists()
+
+
+def test_a_server_change_the_interrupt_cant_reach_is_marked_abandoned_and_the_server_keeps_running(
+    tmp_path: Path,
+) -> None:
+    recorder = _Recorder()
+    release = threading.Event()
+    entered = threading.Event()
+
+    outcome: list[str] = []
+
+    def change() -> None:
+        try:
+            with PluginReceipts(tmp_path, guard=recorder.guard(0.2)).installing():
+                entered.set()
+                release.wait(scaled(10))  # blocked in a call that doesn't return to Python meanwhile
+        except StalledChangeError:
+            outcome.append("stalled")  # once it returns, the interrupt still ends it the usual way
+
+    worker = threading.Thread(target=change)
+    worker.start()
+    entered.wait(scaled(5))
+    _wait(lambda: bool(_abandoned(tmp_path)) and _facts(_abandoned(tmp_path)[0])["ending"] == "abandoned")
+    (receipt,) = _abandoned(tmp_path)
+    assert _facts(receipt)["ending"] == "abandoned"
+    assert recorder.exits == []  # never the process of other sessions
+    release.set()
+    worker.join(scaled(5))
+    assert outcome == ["stalled"]
+
+
+def _custom(_number: int, _frame: object) -> None:
+    """A handler the process had before the change."""
+
+
+@pytest.mark.parametrize("before", ["custom", "default"])
+def test_the_signal_handler_is_restored_and_a_late_signal_does_not_end_the_process(before: str) -> None:
+    previous = signal.signal(signal.SIGUSR2, _custom if before == "custom" else signal.SIG_DFL)
+    try:
+        with StallGuard(Path("/nonexistent"), limit=timedelta(hours=1), command=True):
+            assert signal.getsignal(signal.SIGUSR2) not in {_custom, signal.SIG_DFL}
+        assert signal.getsignal(signal.SIGUSR2) == (_custom if before == "custom" else signal.SIG_IGN)
+        os.kill(os.getpid(), signal.SIGUSR2)  # late: this process keeps running
+        time.sleep(scaled(0.05))
+    finally:
+        signal.signal(signal.SIGUSR2, previous)
