@@ -6,6 +6,7 @@ GitHub's release-asset hosts.
 """
 
 import configparser
+import dataclasses
 import hashlib
 import io
 import json
@@ -14,6 +15,9 @@ import re
 import stat
 import time
 import zipfile
+from collections.abc import Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from email.message import Message
 from pathlib import Path
 from typing import IO, cast, override
@@ -21,8 +25,11 @@ from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+from packaging.requirements import InvalidRequirement, Requirement
+from packaging.utils import InvalidWheelFilename, parse_wheel_filename
 from packaging.version import InvalidVersion, Version
 
+from heinzel.services.install._receipt_pins import RELEASE_WHEEL_PREFIX
 from heinzel.services.install._startup_adoption import CORE, AdoptionDeferredError, CoreRelease, record_rows
 from heinzel.spec._errors import HeinzelError
 
@@ -252,3 +259,82 @@ def core_release(wheel: bytes, version: str, digest: str, origin: str) -> CoreRe
     if not rows:
         return None
     return CoreRelease(version, digest, rows, frozenset(scripts), origin)
+
+
+_RELEASE_WHEEL: ContextVar[CoreRelease | None] = ContextVar("release_wheel", default=None)
+
+
+def release_wheel_url(version: str) -> str:
+    """The release's own wheel of hz `version` on GitHub: where the edge channel installs it from (ADR 0114)."""
+    return f"{RELEASE_WHEEL_PREFIX}{version}/{CORE}-{version}-py3-none-any.whl"
+
+
+def bound_release_wheel(requirement: str) -> tuple[str, str, str] | None:
+    """Version, URL and digest when `requirement` is a release's own core wheel bound by `#sha256=`; else None."""
+    try:
+        parsed = Requirement(requirement)
+    except InvalidRequirement:
+        return None
+    base, _, fragment = (parsed.url or "").partition("#")
+    try:
+        name, version, _, _ = parse_wheel_filename(base.rsplit("/", 1)[-1])
+    except InvalidWheelFilename:
+        return None
+    digest = fragment.removeprefix("sha256=")
+    if (
+        parsed.name != CORE
+        or parsed.extras
+        or parsed.specifier
+        or parsed.marker is not None
+        or name != CORE
+        or base != release_wheel_url(str(version))
+        or not fragment.startswith("sha256=")
+        or len(digest) != _DIGEST_LENGTH
+        or not set(digest) <= _HEX
+    ):
+        return None
+    return str(version), base, digest
+
+
+def release_wheel(version: str, digest: str, seconds: float = DEADLINE) -> CoreRelease:
+    """The release's own wheel of hz `version`, read from GitHub and held to `digest`, which GitHub names for it.
+
+    uv does not check the `#sha256=` digest of a wheel URL, nor record it (`direct_url.json` then names the URL
+    alone): hz reads the bytes itself, before anything is installed, and proves the installed core against them.
+
+    Raises:
+        AdoptionDeferredError: If the release server can't be asked now, or does not answer in time.
+        HeinzelError: If there is no such wheel, or its bytes are not the ones `digest` names.
+    """
+    url = release_wheel_url(version)
+    wheel = _fetch(url, MAX_WHEEL, time.monotonic() + seconds)
+    if wheel is None:
+        msg = f"The release wheel of hz {version} could not be read from {url}; nothing was installed."
+        raise HeinzelError(msg)
+    if hashlib.sha256(wheel).hexdigest() != digest:
+        msg = f"The release wheel of hz {version} is not the file its digest names; nothing was installed."
+        raise HeinzelError(msg)
+    release = core_release(wheel, version, digest, "release")
+    if release is None:
+        msg = f"The release wheel of hz {version} is no wheel hz can check; nothing was installed."
+        raise HeinzelError(msg)
+    return dataclasses.replace(release, url=url)
+
+
+@contextmanager
+def trusting(release: CoreRelease | None) -> Generator[None]:
+    """Inside, a metadata check of a requirement bound to `release` proves the installed core against its bytes.
+
+    Yields:
+        Nothing; the checks happen inside.
+    """
+    token = _RELEASE_WHEEL.set(release)
+    try:
+        yield
+    finally:
+        _RELEASE_WHEEL.reset(token)
+
+
+def trusted_release() -> CoreRelease | None:
+    """The release wheel `trusting` holds now; None outside it."""
+    return _RELEASE_WHEEL.get()

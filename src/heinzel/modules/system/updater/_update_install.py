@@ -56,6 +56,7 @@ from heinzel.modules.system.updater._update_rules import (
     with_summary,
 )
 from heinzel.modules.system.updater._update_skip import UpdateSkip
+from heinzel.services.install._trusted_profile import bound_release_wheel, release_wheel, trusting
 
 
 class UpdateInstall(UpdateSkip):
@@ -63,6 +64,26 @@ class UpdateInstall(UpdateSkip):
 
     _lookup_failure: str | None = None
     """Why the last release lookup found nothing, when a person can act on it (GitHub's rate limit); else None."""
+
+    _read_release_wheel = staticmethod(release_wheel)
+    """Reads a release's own wheel and holds it to its digest (`_trusted_profile.release_wheel`)."""
+
+    @contextmanager
+    def _bound_release(self, requirement: str) -> Generator[None]:
+        """Read and check the release wheel `requirement` binds by digest, before anything changes (ADR 0114).
+
+        uv neither checks nor records the `#sha256=` of a wheel URL, so the bytes are read here first, and every
+        metadata check inside proves the installed core against them. Any other requirement reads nothing.
+
+        Yields:
+            Nothing; the install happens inside.
+
+        Raises:
+            HeinzelError: If the wheel can't be read, or is not the file its digest names; nothing was installed.
+        """
+        bound = bound_release_wheel(requirement)
+        with trusting(None if bound is None else self._read_release_wheel(bound[0], bound[2])):
+            yield
 
     @contextmanager
     def _changing(self) -> Generator[None]:
@@ -195,7 +216,11 @@ class UpdateInstall(UpdateSkip):
         exact_core: str | None = None,
     ) -> UpdateResult:
         self.require_readable(plugins)
-        with self._interpreter_for(self._target_release(pin, current, latest, target)), self._mutation() as scope:
+        with (
+            self._bound_release(core),
+            self._interpreter_for(self._target_release(pin, current, latest, target)),
+            self._mutation() as scope,
+        ):
             plan = scope.capture() if scope is not None else None
             with self._installation.tool_transaction():
                 self._verify_selection(pin, plugins, scope)
