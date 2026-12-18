@@ -10,6 +10,7 @@ A part of `_schedule.Schedule`, which it extends.
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.system.updater._busy",
     "heinzel.modules.system.updater._schedule_plan",
 ]
 
