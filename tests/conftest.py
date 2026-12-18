@@ -19,7 +19,7 @@ import heinzel.modules.system
 from heinzel import Config, Kernel, Module, ModuleRecord, Settings
 from heinzel.kernel import Origin, _desktop_app, discover
 from heinzel.modules.org import _discovery as discovery
-from heinzel.modules.system import _github
+from heinzel.modules.system import _github, _release_index
 from heinzel.modules.system.plugin import _feed
 from heinzel.modules.system.prerequisite._host import ToolHost
 from heinzel.testing import CATEGORIES, OWN_DIRECTORIES, account_home, isolate_home, reaching_home
@@ -114,6 +114,18 @@ def _release_redirect_offline(monkeypatch: pytest.MonkeyPatch) -> None:
         raise OSError(msg)
 
     monkeypatch.setattr(_github, "_head", offline)
+
+
+@pytest.fixture(autouse=True)
+def _release_index_offline(monkeypatch: pytest.MonkeyPatch) -> None:
+    """PyPI's list of hz releases is a network call too: no test reaches it unless it fakes it."""
+
+    def offline(url: str, etag: str | None, timeout: float) -> tuple[int, str | None, bytes]:
+        del etag, timeout
+        msg = f"the suite stays offline: {url}"
+        raise OSError(msg)
+
+    monkeypatch.setattr(_release_index, "_get", offline)
 
 
 @pytest.fixture(autouse=True)
