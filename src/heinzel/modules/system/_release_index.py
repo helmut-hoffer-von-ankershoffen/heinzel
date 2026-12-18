@@ -9,10 +9,12 @@ until the hour resets. So the newest release is asked here first:
    The answer is kept on disk with its ETag, so asking again when nothing changed costs one `304 Not Modified`.
 2. github.com's release download URL of that wheel (a HEAD, not followed): a public release redirects to GitHub's
    storage, a draft or a deleted one answers 404. Only a public release counts, as the REST API's list said.
-3. When the REST API answers, it still names the moment GitHub published a release, which the edge channel's age gate
-   (`auto_update_min_age_hours`) measures from. That moment never changes, so it is asked once per version and kept on
-   disk; while the limit is used up an unknown moment counts as too new, which holds an automatic update and never a
-   `hz system update`.
+3. The REST API, once per version, confirms what PyPI can't say: that a final version is not held for acceptance
+   (flagged pre-release, ADR 0114), and the moment GitHub published it, which the edge channel's age gate
+   (`auto_update_min_age_hours`) measures from. Both never change, so a confirmed release is kept on disk. While the
+   limit is used up, a final version is confirmed only by being Latest (github.com's redirect, never a pre-release);
+   any other final version is never chosen. An unknown moment counts as too new, which holds an automatic update and
+   never a `hz system update`.
 
 Nothing here reads or sends a token or any other credential: only a `heinzel/<version>` User-Agent.
 """
@@ -26,6 +28,7 @@ import json
 import os
 import re
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -35,6 +38,7 @@ from typing import cast
 from packaging.version import InvalidVersion, Version
 
 from heinzel import __version__
+from heinzel.kernel import EdgeRelease
 from heinzel.modules.system import _github
 from heinzel.modules.system._pypi import MAX_BYTES, PYPI
 
@@ -218,3 +222,129 @@ class PublishedMoments:
     @staticmethod
     def _key(repository: str, version: str) -> str:
         return f"{hashlib.sha256(repository.encode()).hexdigest()[:16]}:{version}"
+
+
+class IndexUnavailableError(OSError):
+    """PyPI could not be asked or gave no usable answer: the REST API is asked instead."""
+
+
+class Lookup:
+    """hz's newest release of `repository` from PyPI and github.com, confirmed the way the REST API's list decides.
+
+    A final version GitHub could still hold for acceptance (flagged pre-release, ADR 0114) is never chosen unless that
+    flag is known to be clear: it is Latest (github.com's own redirect), or the REST API said so. While the API's limit
+    is used up, such a version is passed over, as the REST API's list would pass over a held one; with none left the
+    lookup fails and the caller asks the REST API, which says that its limit is used up.
+    """
+
+    def __init__(self, repository: str, wheels: str, cache_dir: Path | None) -> None:
+        """Ask about `repository`, whose wheels are at `wheels` + `<version>/<file>`; keep answers in `cache_dir`."""
+        self.repository, self.wheels, self.cache_dir = repository, wheels, cache_dir
+        self.moments = PublishedMoments(cache_dir)
+
+    def wheel_url(self, version: Version) -> str:
+        """Where GitHub serves the wheel of `version`."""
+        return f"{self.wheels}{version}/{PROJECT}-{version}-py3-none-any.whl"
+
+    def edge(self, release: IndexRelease, published_at: datetime | None) -> EdgeRelease:
+        """`release` as the edge channel installs it: GitHub's wheel URL, bound by PyPI's digest of the same bytes."""
+        return EdgeRelease(str(release.version), self.wheel_url(release.version), release.sha256, published_at)
+
+    def newest(self, timeout: float, *, prereleases: bool) -> tuple[IndexRelease, datetime | None]:
+        """The highest public, published version on PyPI (with `prereleases`, candidates too) and when it was published.
+
+        Raises:
+            OSError: If PyPI or github.com can't be reached.
+            ValueError: If none of the newest `MAX_CANDIDATES` versions is confirmed, or PyPI's answer is unusable.
+            TypeError: If PyPI's answer is no JSON object.
+        """
+        found = [r for r in releases(project(timeout, self.cache_dir)) if prereleases or not r.version.is_prerelease]
+        latest: list[Version | None] = []
+        for release in found[:MAX_CANDIDATES]:
+            if not public(self.wheel_url(release.version), timeout):
+                continue  # a draft or a withdrawn release not yet yanked
+            try:
+                confirmed, moment = self.confirm(release, timeout)
+            except ValueError:
+                continue  # a draft, held or differing release, as the REST API says
+            if not confirmed and not release.version.is_prerelease:
+                if not latest:
+                    latest.append(self._latest(timeout))
+                confirmed = latest[0] == release.version  # Latest is never a pre-release
+            if confirmed or release.version.is_prerelease:
+                return release, moment
+        msg = "no release on PyPI is confirmed as a published GitHub release while GitHub's request limit is used up"
+        raise ValueError(msg)
+
+    def wheel(self, version: str, timeout: float) -> tuple[IndexRelease, datetime | None]:
+        """Release `version` from PyPI, public on GitHub now, confirmed as `newest` confirms it.
+
+        Raises:
+            IndexUnavailableError: If PyPI can't be asked.
+            OSError: If github.com can't be reached.
+            ValueError: If PyPI has no unyanked wheel of it (withdrawn), GitHub doesn't show it, or it is a final
+                version whose pre-release flag can't be read.
+        """
+        try:
+            document = project(timeout, self.cache_dir)
+        except (OSError, ValueError, TypeError) as exc:
+            raise IndexUnavailableError(exc) from exc
+        wanted = Version(version)
+        match = next((r for r in releases(document) if r.version == wanted), None)
+        if match is None or not public(self.wheel_url(wanted), timeout):
+            msg = f"release {version} is not published: withdrawn, or not public on GitHub"
+            raise ValueError(msg)
+        moment = self.moments.known(self.repository, version)
+        confirmed = moment is not None or wanted.is_prerelease or self._latest(timeout) == wanted
+        if not confirmed and not self.confirm(match, timeout)[0]:  # a final version: held unless confirmed
+            msg = f"release {version} can't be confirmed as published while GitHub's request limit is used up"
+            raise ValueError(msg)
+        return match, moment
+
+    def confirm(self, release: IndexRelease, timeout: float) -> tuple[bool, datetime | None]:
+        """Whether the REST API confirmed `release` as published (now or before, kept on disk), and when it was.
+
+        `(False, None)` when the API can't be asked (its limit is used up, GitHub unreachable).
+
+        Raises:
+            ValueError: If the REST API says it is a draft, held for acceptance, another release, or its wheel differs.
+        """
+        version = str(release.version)
+        if (known := self.moments.known(self.repository, version)) is not None:
+            return True, known  # only a confirmed release's moment is ever kept
+        tag = urllib.parse.quote(f"v{version}", safe="")
+        try:
+            answer: object = _github.get_json(
+                f"{_github.GITHUB_API}/repos/{self.repository}/releases/tags/{tag}", None, timeout
+            )
+        except urllib.error.HTTPError as exc:
+            exc.close()
+            if exc.code == http.HTTPStatus.NOT_FOUND:
+                msg = f"GitHub shows no published release {version}"
+                raise ValueError(msg) from None
+            return False, None
+        except (OSError, ValueError):
+            return False, None
+        fields = cast("dict[str, object]", answer) if isinstance(answer, dict) else {}
+        try:
+            named = Version(str(fields.get("tag_name", "")).removeprefix("v"))
+        except InvalidVersion:
+            named = None
+        held = bool(fields.get("prerelease")) and not release.version.is_prerelease
+        if fields.get("draft") or held or named != release.version:
+            msg = f"GitHub shows no published release {version}"
+            raise ValueError(msg)
+        if (digest := wheel_digest(fields, release.version)) is not None and digest != release.sha256:
+            msg = f"GitHub's wheel of {version} differs from PyPI's"
+            raise ValueError(msg)
+        moment = _moment(fields.get("published_at"))
+        if moment is not None:
+            self.moments.remember(self.repository, version, moment)
+        return True, moment
+
+    def _latest(self, timeout: float) -> Version | None:
+        """The version github.com's Latest redirect names, which is never a pre-release; None if it can't tell."""
+        try:
+            return Version(_github.latest_release_url(self.repository, timeout).rsplit("/", 1)[1].removeprefix("v"))
+        except (OSError, ValueError):  # InvalidVersion is a ValueError
+            return None

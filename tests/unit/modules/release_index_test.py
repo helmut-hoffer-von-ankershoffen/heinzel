@@ -53,18 +53,23 @@ class FakePyPI:
 
 
 class FakeGitHubCom:
-    """github.com's release downloads: a public release's wheel redirects to storage, any other answers 404."""
+    """github.com: a public release's wheel redirects to storage, Latest to its tag page, anything else answers 404."""
 
-    def __init__(self, *public: str) -> None:
+    def __init__(self, *public: str, latest: str | None = "0.9.98") -> None:
         self.public = set(public)
+        self.latest = latest
         self.heads: list[str] = []
 
     def head(self, url: str, timeout: float) -> tuple[int, str]:
         self.heads.append(url)
+        if url == f"https://github.com/{DEFAULT_REPOSITORY}/releases/latest" and self.latest is not None:
+            return 302, f"https://github.com/{DEFAULT_REPOSITORY}/releases/tag/v{self.latest}"
         version = url.removeprefix(RELEASE_WHEELS).split("/", 1)[0]
         if version in self.public:
             return 302, STORAGE
-        raise OSError(urllib.error.HTTPError(url, 404, "Not Found", email.message.Message(), io.BytesIO()))
+        error = urllib.error.HTTPError(url, 404, "Not Found", email.message.Message(), io.BytesIO())
+        error.close()  # as `_github._head` closes it
+        raise OSError(error)
 
 
 class RateLimitedApi:
@@ -206,3 +211,31 @@ def test_an_unchanged_pypi_document_comes_from_disk(monkeypatch, tmp_path):
     monkeypatch.setattr(_release_index, "_get", get)
     assert _release_index.project(5, tmp_path) == _release_index.project(5, tmp_path)
     assert seen == [None, '"a"']
+
+
+def test_a_held_final_release_is_never_chosen_while_the_api_is_rate_limited(api, pypi, web, tmp_path):
+    """0.9.99 is on PyPI and public, but GitHub may flag it pre-release (held for acceptance): only Latest counts."""
+    pypi.answer = document("0.9.98", "0.9.99rc7", "0.9.99")
+    web.public.add("0.9.99")
+    assert GitHubReleases(DEFAULT_REPOSITORY, cache_dir=tmp_path).highest_version(5) == "0.9.98"  # Latest
+    assert GitHubReleases(DEFAULT_REPOSITORY, "edge", tmp_path).edge_release(5).version == "0.9.99rc7"
+    with pytest.raises(ValueError, match="can't be confirmed"):
+        GitHubReleases(DEFAULT_REPOSITORY, "edge", tmp_path).edge_wheel("0.9.99", 5)
+
+
+def test_without_latest_a_rate_limited_stable_lookup_fails_closed_and_says_why(api, pypi, web, tmp_path):
+    web.latest = None  # github.com's redirect can't tell either
+    with pytest.raises(_github.RateLimitedError, match="request limit is used up"):
+        GitHubReleases(DEFAULT_REPOSITORY, cache_dir=tmp_path).highest_version(5)
+
+
+def test_a_final_release_the_api_flags_as_held_is_passed_over(monkeypatch, pypi, web, tmp_path):
+    pypi.answer = document("0.9.98", "0.9.99")
+    web.public.add("0.9.99")
+
+    def get_json(url, token, timeout):
+        version = url.rsplit("/v", 1)[1]
+        return {"tag_name": f"v{version}", "draft": False, "prerelease": version == "0.9.99"}
+
+    monkeypatch.setattr(_github, "get_json", get_json)
+    assert GitHubReleases(DEFAULT_REPOSITORY, cache_dir=tmp_path).highest_version(5) == "0.9.98"

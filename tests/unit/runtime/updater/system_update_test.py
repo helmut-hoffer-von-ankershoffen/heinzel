@@ -393,7 +393,15 @@ def test_a_used_up_github_api_limit_still_finds_and_installs_the_newest_release_
     }
     monkeypatch.setattr(_github.urllib.request, "build_opener", rate_limited)
     monkeypatch.setattr(_release_index, "_get", lambda url, etag, timeout: (200, None, json.dumps(index).encode()))
-    monkeypatch.setattr(_github, "_head", lambda url, timeout: (302, "https://release-assets.githubusercontent.com/w"))
+    tag_page = f"https://github.com/{DEFAULT_REPOSITORY}/releases/tag/v0.4.0"  # Latest: never held for acceptance
+    monkeypatch.setattr(
+        _github,
+        "_head",
+        lambda url, timeout: (
+            302,
+            tag_page if url.endswith("/latest") else "https://release-assets.githubusercontent.com/w",
+        ),
+    )
     _github._CONDITIONAL.clear()
     uv = FakeUv("0.2.0")
     releases = GitHubReleases(DEFAULT_REPOSITORY, cache_dir=tmp_path / "cache")

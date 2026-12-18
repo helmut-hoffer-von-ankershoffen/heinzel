@@ -121,7 +121,7 @@ class GitHubReleases(ReleaseSource):
         self.repository = repository
         self.channel = channel
         self.cache_dir = cache_dir
-        self._moments = _release_index.PublishedMoments(cache_dir)
+        self._index = _release_index.Lookup(repository, RELEASE_WHEELS, cache_dir)
 
     @property
     def latest_url(self) -> str:
@@ -264,9 +264,7 @@ class GitHubReleases(ReleaseSource):
         """
         if self._indexed():
             with contextlib.suppress(OSError, ValueError, TypeError):  # the REST API answers or says why not
-                found = self._from_index(timeout, prereleases=prereleases)
-                self._released(found, timeout)  # a draft or held release raises
-                return str(found.version)
+                return str(self._index.newest(timeout, prereleases=prereleases)[0].version)
         answer: object = _github.get_json(self.releases_url(1), None, timeout)
         if not isinstance(answer, list):
             msg = "the answer is no list of releases"
@@ -295,8 +293,7 @@ class GitHubReleases(ReleaseSource):
         """
         if self._indexed():
             try:
-                found = self._from_index(timeout, prereleases=True)
-                return self._edge_of(found, self._released(found, timeout))
+                return self._index.edge(*self._index.newest(timeout, prereleases=True))
             except (OSError, ValueError, TypeError):
                 pass  # the REST API answers or says why not
         answer: object = _github.get_json(self.releases_url(1), None, timeout)
@@ -305,7 +302,7 @@ class GitHubReleases(ReleaseSource):
             raise TypeError(msg)
         release = _edge_release(cast("list[object]", answer))
         if release.published_at is not None:
-            self._moments.remember(self.repository, release.version, release.published_at)
+            self._index.moments.remember(self.repository, release.version, release.published_at)
         return release
 
     @override
@@ -321,12 +318,8 @@ class GitHubReleases(ReleaseSource):
                 wheel of the official repository with a digest.
         """
         if self._indexed():
-            try:
-                document = _release_index.project(timeout, self.cache_dir)
-            except (OSError, ValueError, TypeError):
-                pass  # PyPI can't be reached: the REST API answers or says why not
-            else:
-                return self._index_wheel(version, document, timeout)
+            with contextlib.suppress(_release_index.IndexUnavailableError):  # the REST API answers or says why not
+                return self._index.edge(*self._index.wheel(version, timeout))
         tag = urllib.parse.quote(f"v{version}", safe="")
         url = f"{_github.GITHUB_API}/repos/{self.repository}/releases/tags/{tag}"
         answer: object = _github.get_json(url, None, timeout)
@@ -342,85 +335,6 @@ class GitHubReleases(ReleaseSource):
     def _indexed(self) -> bool:
         """Whether PyPI's `heinzel` is this repository's: only the official repository publishes there."""
         return self.repository == DEFAULT_REPOSITORY
-
-    def _wheel_url(self, version: Version) -> str:
-        return f"{RELEASE_WHEELS}{version}/heinzel-{version}-py3-none-any.whl"
-
-    def _from_index(self, timeout: float, *, prereleases: bool) -> _release_index.IndexRelease:
-        """The highest version on PyPI with an unyanked wheel whose GitHub release is public, with no REST request.
-
-        Stable takes final versions only; edge release candidates too. A version PyPI has but GitHub does not show
-        (a candidate before its commit point, a withdrawn release not yet yanked) is passed over for the next one.
-
-        Raises:
-            OSError: If PyPI or github.com can't be reached.
-            ValueError: If none of the newest `MAX_CANDIDATES` versions counts, or PyPI's answer is unusable.
-            TypeError: If PyPI's answer is no JSON object.
-        """
-        document = _release_index.project(timeout, self.cache_dir)
-        found = [r for r in _release_index.releases(document) if prereleases or not r.version.is_prerelease]
-        for release in found[: _release_index.MAX_CANDIDATES]:
-            if _release_index.public(self._wheel_url(release.version), timeout):
-                return release
-        msg = "no release on PyPI is a public GitHub release"
-        raise ValueError(msg)
-
-    def _released(self, release: _release_index.IndexRelease, timeout: float) -> datetime | None:
-        """When GitHub published `release`: kept on disk, else asked once of the REST API; None if it can't tell.
-
-        When the REST API answers, its rules still hold: a draft, a final version flagged pre-release (held for
-        acceptance) or a wheel with another digest than PyPI's is no release to follow. A used-up limit only leaves the
-        moment unknown, which the age gate counts as too new.
-
-        Raises:
-            ValueError: If the REST API says the release is no published one, or its wheel differs.
-        """
-        version = str(release.version)
-        if (known := self._moments.known(self.repository, version)) is not None:
-            return known
-        tag = urllib.parse.quote(f"v{version}", safe="")
-        try:
-            answer: object = _github.get_json(
-                f"{_github.GITHUB_API}/repos/{self.repository}/releases/tags/{tag}", None, timeout
-            )
-        except urllib.error.HTTPError as exc:
-            exc.close()
-            if exc.code == 404:  # noqa: PLR2004 - not found: a draft or gone
-                msg = f"GitHub shows no published release {version}"
-                raise ValueError(msg) from None
-            return None
-        except (OSError, ValueError):  # the limit is used up or GitHub can't be reached: the moment stays unknown
-            return None
-        if not isinstance(answer, dict):
-            return None
-        fields = cast("dict[str, object]", answer)
-        if _published_version(fields, prereleases=True) != release.version:  # a draft, held or another release
-            msg = f"GitHub shows no published release {version}"
-            raise ValueError(msg)
-        if (digest := _release_index.wheel_digest(fields, release.version)) is not None and digest != release.sha256:
-            msg = f"GitHub's wheel of {version} differs from PyPI's"
-            raise ValueError(msg)
-        moment = _moment(fields.get("published_at"))
-        if moment is not None:
-            self._moments.remember(self.repository, version, moment)
-        return moment
-
-    def _edge_of(self, release: _release_index.IndexRelease, published_at: datetime | None) -> EdgeRelease:
-        return EdgeRelease(str(release.version), self._wheel_url(release.version), release.sha256, published_at)
-
-    def _index_wheel(self, version: str, document: dict[str, object], timeout: float) -> EdgeRelease:
-        """Release `version` from PyPI's `document`, public on GitHub now: no REST request (see `edge_wheel`).
-
-        Raises:
-            OSError: If github.com can't be reached.
-            ValueError: If PyPI has no unyanked wheel of it (withdrawn) or GitHub doesn't show it.
-        """
-        wanted = Version(version)
-        match = next((r for r in _release_index.releases(document) if r.version == wanted), None)
-        if match is None or not _release_index.public(self._wheel_url(wanted), timeout):
-            msg = f"release {version} is not published: withdrawn, or not public on GitHub"
-            raise ValueError(msg)
-        return self._edge_of(match, self._moments.known(self.repository, str(wanted)))
 
     def releases_url(self, page: int) -> str:
         """Where a page of releases, newest first, is asked for."""
