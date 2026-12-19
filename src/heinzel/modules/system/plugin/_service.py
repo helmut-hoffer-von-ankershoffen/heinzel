@@ -74,6 +74,7 @@ from heinzel.modules.system._github import GITHUB_API, RateLimitedError
 from heinzel.modules.system.plugin import _documents, _refresh_service, _restore
 from heinzel.modules.system.plugin._change_guards import (
     distributions_in_spec,
+    held_while_changing,
     require_kept_copies,
     require_settled,
     run_uv,
@@ -146,6 +147,7 @@ from heinzel.modules.system.plugin._sources import (
     required_by,
     siblings_from_github,
 )
+from heinzel.services.install._stale_pins import replacing_pins
 
 _dicts, _toml, _table = _documents.dicts, _documents.toml, _documents.table
 log = get_logger("plugin")
@@ -2174,72 +2176,56 @@ class PluginService(_refresh_service.RefreshesPlugins, _restore.RecordedSet):
             HeinzelError: If installation or the host inspection fails.
         """
         require_kept_copies(self._installation, command)
-        # A genuine SDK tool is not necessarily the standard app. Only its verified installer may seed continuity.
-        mutation, forbidden = context
-        managed = self._installation.is_tool and self._installation.startup_state_matches()
-        holds = self._holds(command, adding, alongside)
-        if mutation is None:
-            if not holds:
-                run_uv(self._installation, self.probe, command, failure, activity, environment)
-                return self._installation.startup_fingerprint() if managed else None
+        # The plugins asked for replace their old exact pins, as an update does (n3qo4): `==old` would hold them.
+        with replacing_pins(self._installation, distributions_in_spec(adding) | alongside if adding else ()):
+            # A genuine SDK tool is not necessarily the standard app. Only its verified installer may seed continuity.
+            mutation, forbidden = context
+            managed = self._installation.is_tool and self._installation.startup_state_matches()
+            holds = self._holds(command, adding, alongside)
+            if mutation is None:
+                if not holds:
+                    run_uv(self._installation, self.probe, command, failure, activity, environment)
+                    return self._installation.startup_fingerprint() if managed else None
+                policy = self._installation.capture_tool_constraint_policy()
+                run_uv(self._installation, self.probe, command, failure, activity, environment, holds)
+                generation = self._installation.remove_transient_tool_constraint(
+                    expected=self._installation.startup_fingerprint(), original=policy, added=holds
+                )
+                return generation if managed else None
             policy = self._installation.capture_tool_constraint_policy()
-            run_uv(self._installation, self.probe, command, failure, activity, environment, holds)
-            generation = self._installation.remove_transient_tool_constraint(
-                expected=self._installation.startup_fingerprint(), original=policy, added=holds
+            version = self._installation.installed_core_version()
+            python = command.index("--python")
+            selected = [
+                command[python + 2],
+                *(command[index + 1] for index, part in enumerate(command) if part == "--with"),
+            ]
+            changing = (distributions_in_spec(adding) if adding else set(forbidden)) | alongside
+            sources = self._installation.unchanged_wheel_sources(selected, changing)
+            transient = (f"heinzel=={version}", *holds, *sources)
+            constraints = (*self._installation.tool_constraints(), *transient)
+            self._installation.validate_install_constraints(selected, constraints)
+            if self._installation.startup_fingerprint() != mutation.initial:
+                msg = "The plugin installation changed before mutation; inspect and retry."
+                raise HeinzelError(msg)
+            mutation.scope.record_added(self._installation.added_constraint_entries(policy, transient), {})
+            run_uv(self._installation, self.probe, command, failure, activity, environment, transient)
+            generation = self._installation.startup_fingerprint()
+            self._installation.verify_installed_requirements(
+                selected, expected_version=version, forbidden=forbidden, constraints=constraints
             )
-            return generation if managed else None
-        policy = self._installation.capture_tool_constraint_policy()
-        version = self._installation.installed_core_version()
-        python = command.index("--python")
-        selected = [
-            command[python + 2],
-            *(command[index + 1] for index, part in enumerate(command) if part == "--with"),
-        ]
-        changing = (distributions_in_spec(adding) if adding else set(forbidden)) | alongside
-        sources = self._installation.unchanged_wheel_sources(selected, changing)
-        transient = (f"heinzel=={version}", *holds, *sources)
-        constraints = (*self._installation.tool_constraints(), *transient)
-        self._installation.validate_install_constraints(selected, constraints)
-        if self._installation.startup_fingerprint() != mutation.initial:
-            msg = "The plugin installation changed before mutation; inspect and retry."
-            raise HeinzelError(msg)
-        mutation.scope.record_added(self._installation.added_constraint_entries(policy, transient), {})
-        run_uv(self._installation, self.probe, command, failure, activity, environment, transient)
-        generation = self._installation.startup_fingerprint()
-        self._installation.verify_installed_requirements(
-            selected, expected_version=version, forbidden=forbidden, constraints=constraints
-        )
-        if self._installation.startup_fingerprint() != generation:
-            msg = "The plugin installation changed during verification; explicit recovery is required."
-            raise HeinzelError(msg)
-        mutation.generation = self._installation.remove_transient_tool_constraint(
-            expected=generation, original=policy, added=transient
-        )
-        return None
+            if self._installation.startup_fingerprint() != generation:
+                msg = "The plugin installation changed during verification; explicit recovery is required."
+                raise HeinzelError(msg)
+            mutation.generation = self._installation.remove_transient_tool_constraint(
+                expected=generation, original=policy, added=transient
+            )
+            return None
 
     def _holds(
         self, command: list[str], adding: str | None, alongside: frozenset[str] = frozenset()
     ) -> tuple[str, ...]:
-        """Keep the other index plugins at their installed versions while one plugin changes.
-
-        The receipt names them without a version, so a reinstall would upgrade each to the newest release as a side
-        effect. These are transient: `hz system update` still moves them. Whatever `adding` names is what the person
-        asked to change, so it stays free.
-        """
-        if not self._installation.is_tool or command[1:3] != ["tool", "install"]:
-            return ()
-        changing: set[str] = set(alongside)
-        if adding:
-            changing |= distributions_in_spec(adding)
-        names: list[str] = []
-        for index, part in enumerate(command):
-            if part == "--with":
-                requirement = Requirement(command[index + 1])
-                name = canonicalize_name(requirement.name)
-                if not requirement.url and not requirement.specifier and name not in changing:
-                    names.append(name)
-        versions = self._installation.installed_versions(names) if names else {}
-        return tuple(f"{name}=={versions[name]}" for name in names if name in versions)
+        """Keep the other index plugins at their installed versions while one plugin changes (`held_while_changing`)."""
+        return held_while_changing(self._installation, command, adding, alongside)
 
     def _remember_package_change(self, generation: str | None) -> None:
         """Bind only a successfully checked and recorded package change to its original observation.
