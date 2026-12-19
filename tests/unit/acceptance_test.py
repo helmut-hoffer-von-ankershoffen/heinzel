@@ -2336,3 +2336,60 @@ def test_called_acceptance_never_asks_for_more_than_its_callers_grant():
                         f"{caller_path.name} grants {scope}: {allowed}; acceptance.yml job {name} asks for {level}"
                     )
     assert callers >= 1  # release-tail.yml calls it
+
+
+@pytest.mark.parametrize("latest", ["0.9.98", "0.9.97", "0.9.99rc9", None])
+def test_candidate_on_drained_host_must_itself_find_the_real_latest(monkeypatch, tmp_path, latest):
+    calls = []
+    version = "0.9.99rc9"
+
+    def run(command, label, timeout):
+        calls.append(command)
+        return 0, json.dumps({"before": version, "after": version, "latest": latest, "previewed": True}), ""
+
+    case = SimpleNamespace(
+        ctx={"args": SimpleNamespace(release_quota_wait_seconds=900)},
+        notes={},
+        bin=tmp_path,
+        run=run,
+        infrastructure_sleep=0.0,
+    )
+    monkeypatch.setattr(harness, "_release_quota", lambda *_: (0, 0))
+    monkeypatch.setattr(harness, "latest_core_version", lambda: "0.9.98")
+    if latest == "0.9.98":
+        result = harness.wait_for_release_lookup(case, version, candidate=True)
+        assert result["remaining_after_probe"] == 0
+        assert result["verified_latest"] == latest
+        assert result["sleep_seconds"] == 0
+    else:
+        with pytest.raises(harness.StepFailed):
+            harness.wait_for_release_lookup(case, version, candidate=True)
+    assert calls == [[str(tmp_path / "hz"), "system", "update", "--preview", "--json"]]
+    with pytest.raises(harness.Refused):
+        harness.wait_for_release_lookup(case, "0.9.66")
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("location", "expected"),
+    [
+        (harness.CORE_REPOSITORY + "/releases/tag/v0.9.98", "0.9.98"),
+        (harness.CORE_REPOSITORY + "/releases/tag/v0.9.99rc9", None),
+        (harness.COLLECTION + "/releases/tag/v0.9.98", None),
+        ("https://example.invalid/releases/tag/v0.9.98", None),
+    ],
+)
+def test_candidate_readiness_binds_only_the_official_latest_final(monkeypatch, location, expected):
+    def redirect(request, timeout):
+        assert request.full_url == harness.CORE_REPOSITORY + "/releases/latest"
+        assert request.get_method() == "HEAD"
+        headers = Message()
+        headers["Location"] = location
+        raise urllib.error.HTTPError(request.full_url, 302, "Found", headers, None)
+
+    monkeypatch.setattr(harness.urllib.request, "build_opener", lambda *_: SimpleNamespace(open=redirect))
+    if expected is None:
+        with pytest.raises(harness.StepFailed):
+            harness.latest_core_version()
+    else:
+        assert harness.latest_core_version() == expected
