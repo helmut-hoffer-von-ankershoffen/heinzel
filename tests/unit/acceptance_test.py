@@ -2387,7 +2387,13 @@ def test_candidate_readiness_binds_only_the_official_latest_final(monkeypatch, l
         headers["Location"] = location
         raise urllib.error.HTTPError(request.full_url, 302, "Found", headers, None)
 
-    monkeypatch.setattr(harness.urllib.request, "build_opener", lambda *_: SimpleNamespace(open=redirect))
+    def direct(proxy, redirects):
+        assert isinstance(proxy, harness.urllib.request.ProxyHandler)
+        assert proxy.proxies == {}
+        assert isinstance(redirects, harness._NoRedirect)
+        return SimpleNamespace(open=redirect)
+
+    monkeypatch.setattr(harness.urllib.request, "build_opener", direct)
     if expected is None:
         with pytest.raises(harness.StepFailed):
             harness.latest_core_version()

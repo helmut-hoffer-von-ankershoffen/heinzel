@@ -511,7 +511,7 @@ def latest_app_version():
 
 
 def _latest_designation(repository, prefix, name):
-    opener = urllib.request.build_opener(_NoRedirect())
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
     try:
         opener.open(urllib.request.Request(f"{repository}/releases/latest", method="HEAD"), timeout=30)
     except urllib.error.HTTPError as error:
