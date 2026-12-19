@@ -1,7 +1,11 @@
+# /// script
+# requires-python = ">=3.15"
+# dependencies = []
+# ///
 """Write tests/integration/lane_costs.toml, the measured cost of every integration file that CI's lanes are cut by.
 
-    uv run --no-sync python scripts/lane_costs.py --platform linux JUNIT.xml [JUNIT.xml ...]
-    uv run --no-sync python scripts/lane_costs.py --check
+    uv run --script scripts/lane_costs.py --platform linux JUNIT.xml [JUNIT.xml ...]
+    uv run --script scripts/lane_costs.py --check
 
 A file's cost is the sum of its test cases' JUnit times (setup, call and teardown: the worker-seconds it takes from
 its lane). Pass the JUnit reports of one platform's whole integration level, for example every lane of one CI run
@@ -27,7 +31,7 @@ ROOT = integration_lanes.ROOT
 HEADER = """\
 # Worker-seconds of each integration file per platform: the sum of its test cases' JUnit times (setup, call, teardown).
 # CI cuts the integration level into lanes by these costs (tests/integration_lanes.py). Generated; do not edit by hand:
-#   uv run --no-sync python scripts/lane_costs.py --platform linux|macos JUNIT.xml [...]
+#   uv run --script scripts/lane_costs.py --platform linux|macos JUNIT.xml [...]
 # tests/integration/integration_halves_test.py fails when a file is missing here or the lanes come out uneven.
 """
 
@@ -102,7 +106,7 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
         for line in found:
             print(line, file=sys.stderr)
         if found:
-            fix = "uv run --no-sync python scripts/lane_costs.py --platform P JUNIT.xml"
+            fix = "uv run --script scripts/lane_costs.py --platform P JUNIT.xml"
             print(f"Regenerate it: {fix}", file=sys.stderr)
         return 1 if found else 0
     if not args.platform or not args.reports:
