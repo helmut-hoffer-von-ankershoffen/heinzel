@@ -37,8 +37,10 @@ env:
 # Release identity remains separate from workload selection. Forks stay read-only.
 jobs:
   admission:
+    # The main push and its macOS dispatch both wait for admission and changes. Keep this chain off the
+    # x64 test queue. PRs, scheduled checks and full dispatches keep their existing runners.
     name: Main batch admission
-    runs-on: ubuntu-24.04
+    runs-on: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.lane == 'macos')) && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 4
     permissions:
       contents: read
@@ -94,7 +96,7 @@ jobs:
     needs: admission
     if: github.event_name != 'push' || needs.admission.outputs.full != 'false'
     name: Changed paths
-    runs-on: ubuntu-24.04
+    runs-on: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.lane == 'macos')) && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 3
     outputs:
       batch_base: ${{ needs.admission.outputs.base }}
@@ -356,7 +358,7 @@ jobs:
     name: Dispatch the coalesced macOS main run
     needs: changes
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.lane == 'linux' && needs.changes.outputs.homepage_only != 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 2
     steps:
       - name: Queue lane macos on main in group ci-main-macos (it replaces an older pending run)
