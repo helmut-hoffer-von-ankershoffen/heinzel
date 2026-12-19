@@ -29,13 +29,14 @@ PLUGINS = ("heinzel_acme", "heinzel_sound_demo")
 ACME = ("heinzel_acme", "heinzel_acme_payments", "heinzel_acme_lisbon", "heinzel_acme_payments_checkout")
 TOKEN = "s3ssion-token-for-tests"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
-FRAMED = f"{web.CSP}; frame-src https://www.youtube-nocookie.com https://www.youtube.com"
+FRAMES = f"{web.STRICT}; frame-src https://www.youtube-nocookie.com https://www.youtube.com"
+FRAMED = f"{FRAMES}; {web.MEDIA_SELF}"
 STREAM = {"kind": "stream", "stream": {"provider": "youtube", "video": "abcdefghijk"}}
 TRACKS = [
     {"title": "One", "url": "https://media.heinzel.team/both/one.mp3", "type": "audio/mpeg", "duration_seconds": 61},
     {"title": "Two", "url": "https://media.heinzel.team/both/two.m4a", "type": "audio/mp4", "duration_seconds": 62},
 ]
-MEDIA = "media-src https://media.heinzel.team"
+MEDIA = f"{web.MEDIA_SELF} https://media.heinzel.team"
 
 
 @pytest.fixture
@@ -427,8 +428,8 @@ def test_a_stale_native_audio_entry_in_features_is_ignored_without_error(kernel,
         ("off", web.CSP),
         ("demo", web.CSP),
         ("fixture-radio", FRAMED),
-        ("fixture-album", f"{web.CSP}; {MEDIA}"),
-        ("both", f"{FRAMED}; {MEDIA}"),
+        ("fixture-album", f"{web.STRICT}; {MEDIA}"),
+        ("both", f"{FRAMES}; {MEDIA}"),
     ],
 )
 def test_the_page_admits_only_the_media_origin_of_the_tracks_in_effect(kernel, static, name, policy):
@@ -492,7 +493,7 @@ def test_a_media_origin_is_matched_whole_never_as_a_prefix(kernel, static, monke
     monkeypatch.setattr("heinzel.modules.system.sound._service.MEDIA_ORIGINS", origins)
     configure('[system.sound]\nname = "fixture-album"\n')
     policy = client(kernel("heinzel_sound_demo"), static).get("/").headers["content-security-policy"]
-    assert policy == f"{web.CSP}; {MEDIA}"
+    assert policy == f"{web.STRICT}; {MEDIA}"
 
 
 def test_the_list_names_tracks_in_words(kernel, monkeypatch):
@@ -532,7 +533,7 @@ def test_desktop_album_policy_only_admits_the_fixed_film_locations(kernel, stati
     digest = "306c4b7f00c9f89aa80b624f7dcaeace22c52a14ece3b3f7a1e9b107d6c0f126"
     policy = browser.get("/", headers=header).headers["content-security-policy"]
     assert (
-        policy == f"{web.CSP}; media-src https://latent-heinzels.heinzel.team/media/sha256/{digest}.mp4 "
+        policy == f"{web.CSP} https://latent-heinzels.heinzel.team/media/sha256/{digest}.mp4 "
         f"https://latentheinzels.heinzel.team/media/sha256/{digest}.mp4 "
         f"https://latent-heinzels.com/media/sha256/{digest}.mp4 "
         f"https://hard-felt.com/media/sha256/{digest}.mp4 heinzel-album://film/{digest}.mp4"

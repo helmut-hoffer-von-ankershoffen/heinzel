@@ -171,6 +171,7 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0184](0184-the-process-shows-where-its-time-goes.md) The process shows where its time goes | proposed · 6 Dec<br>partial |  |
 | [0185](0185-extending-a-meeting-tells-the-next-one-and-moves-your-own.md) Extending a meeting tells the next one and moves your own | proposed · 8 Dec<br>built |  |
 | [0186](0186-a-small-private-write-may-save-on-the-click-that-asked-for-it.md) A small private write may save on the click that asked for it | proposed · 17 Dec<br>built | [#1302](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1302) |
+| [0187](0187-a-plugin-view-may-ask-a-read-by-key.md) A plugin view may ask a declared read by key | proposed · 17 Dec<br>planned |  |
 
 </div>
 <!-- adr-index:end -->

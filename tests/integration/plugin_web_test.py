@@ -527,7 +527,10 @@ def test_page_csp_only_admits_the_fixed_known_stream_provider(provider):
     kernel.resolve.return_value.stream_provider.return_value = provider
     policy = web.page_csp(kernel)
     if provider == "youtube":
-        assert policy == web.CSP + "; frame-src https://www.youtube-nocookie.com https://www.youtube.com"
+        assert (
+            policy
+            == f"{web.STRICT}; frame-src https://www.youtube-nocookie.com https://www.youtube.com; {web.MEDIA_SELF}"
+        )
     else:
         assert policy == web.CSP
 
