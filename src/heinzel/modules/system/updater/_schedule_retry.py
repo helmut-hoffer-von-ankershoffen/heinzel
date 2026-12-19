@@ -32,6 +32,19 @@ CHECK_RETRY = timedelta(minutes=2)
 """How soon a check that wasn't answered is asked again; each failure in a row doubles it, up to the cadence."""
 
 
+def _retry_record(plan: Plan) -> tuple[object, ...]:
+    """The failure and repair evidence a check applies to, independent of message dismissals."""
+    return (
+        plan.retry_at,
+        plan.failed_at,
+        plan.failed_on,
+        plan.failed_target,
+        plan.failed_reason,
+        plan.failed_tool,
+        plan.failed_gate,
+    )
+
+
 class ScheduleRetry:
     """The retry side of the schedule; what it needs of the rest is declared here."""
 
@@ -96,6 +109,7 @@ class ScheduleRetry:
         plan = self.plan
         if plan.retry_at is None or plan.retry_at <= now or not (plan.failed_gate or plan.failed_tool):
             return
+        record = _retry_record(plan)
         why: str | None = None
         if plan.failed_gate and self._gate_gone():
             why = "the installation change that held the update is gone"
@@ -104,7 +118,9 @@ class ScheduleRetry:
         if why is None:
             return
         with self._editing() as edited:
-            # Another window can postpone the update while we check the installation.
+            # Another window can record a new failure or postpone while we check the installation.
+            if _retry_record(edited) != record:
+                return
             if edited.postponements or edited.refused or edited.blocked or edited.applying:
                 return
             log_event(log, "update.auto.retry_cleared", reason=why, retry_at=plan.retry_at.isoformat())

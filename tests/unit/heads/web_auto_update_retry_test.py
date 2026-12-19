@@ -7,6 +7,7 @@ import pytest
 
 from heinzel.kernel import ReleaseSource
 from heinzel.modules.system.updater import _busy as busy_rules
+from heinzel.modules.system.updater._schedule_plan import failed
 from heinzel.modules.system.updater._schedule_retry import CHECK_RETRY
 from tests.unit.heads.web_auto_update_test import (
     Receipt,
@@ -206,3 +207,27 @@ def test_a_reinstall_respects_a_postponement_saved_by_another_window(make_kernel
     advance(made, clock, 0)
     advance(made, clock, 30)
     assert calls["update"] == 2
+
+
+@pytest.mark.parametrize(("target", "delay"), [("9.9.10", 0), ("9.9.9", 60)])
+def test_a_repair_proof_cannot_clear_a_replacement_failure(make_kernel, tmp_path, monkeypatch, target, delay):
+    monkeypatch.setattr(Receipt, "startup_fingerprint", lambda _self: "generation-1")
+    made, clock, _, _ = updater(make_kernel, tmp_path, outcome=RuntimeError("uv failed"))
+    advance(made, clock, 5 * 60)
+    advance(made, clock, 30)
+    assert made.plan.failed_target == "9.9.9"
+    other, _, _, _ = updater(make_kernel, tmp_path)
+
+    def repaired():
+        # A second server records a failure between the first server's read and its locked edit.
+        with other._editing() as plan:
+            plan.core = target
+            failed(plan, "uv failed", clock.now + timedelta(seconds=delay), "1.0.0")
+            plan.failed_tool = "generation-1"
+        return "generation-2"
+
+    monkeypatch.setattr(made, "_tool", repaired)
+    made._clear_repaired(clock.now + timedelta(minutes=5))
+    assert made.plan.failed_target == target
+    assert made.plan.retry_at == clock.now + timedelta(hours=6, seconds=delay)
+    assert made.plan.window_at == made.plan.retry_at
