@@ -88,6 +88,7 @@ from heinzel.modules.system.updater._update_rules import (
 )
 from heinzel.modules.system.updater._update_skip import SKIP
 from heinzel.modules.system.updater._update_steps import Steps, own_rows
+from heinzel.services.install._stale_pins import replacing_pins
 from heinzel.services.install._trusted_profile import bound_release
 
 
@@ -203,7 +204,8 @@ class UpdateService(UpdateChannels):
             self._mutation() as scope,
         ):
             plan = scope.capture() if scope is not None else None
-            with self._installation.tool_transaction():
+            # The announced plugins replace an exact pin an earlier change left in the receipt (n3qo4).
+            with self._installation.tool_transaction(), replacing_pins(self._installation, announced.plugins):
                 expected, guards, policy = self._prepare_announced(
                     (pin, plugin_pins, names), announced.plugins, current, target, scope
                 )
