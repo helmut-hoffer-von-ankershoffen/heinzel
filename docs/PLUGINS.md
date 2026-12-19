@@ -244,7 +244,13 @@ keep one. The fingerprint covers every file's name and digest.
 
 A view bundle holds at most 400 files and 24 MiB, each file at most 4 MiB. The host sends `.js` as JavaScript, `.css`
 as CSS, `.jpg`/`.jpeg`, `.png` and `.webp` as pictures, and everything else as `application/octet-stream`, always with
-`X-Content-Type-Options: nosniff`. SVG is not served as a picture, since it can carry script: draw icons with
+`X-Content-Type-Options: nosniff`. Films are mp4 only: `.mp4` goes out as `video/mp4` and `.m4a` as `audio/mp4`, each
+at most 32 MiB, all of a bundle's films together at most 128 MiB (apart from the 24 MiB); a larger one refuses the
+bundle and names the file. A film carries `Accept-Ranges: bytes` and answers one byte range with a 206 (416 past its
+end), so a `<video>` can seek; it is cached like the other files. The page's CSP has `media-src 'self'` for them and
+widens nothing else. Like every view file, a film is answered without the session token, behind the exact-origin
+guard and `Cross-Origin-Resource-Policy: same-origin`: no other site can load it, but it is no secret on the machine.
+Other video and audio containers (WebM, MOV, Ogg, MP3) stay `application/octet-stream` and get no ranges. SVG is not served as a picture, since it can carry script: draw icons with
 `plugin_icon`, which the host checks first. A refused bundle (over a limit, at most 400 folders too) is read again only
 after an entry of its top directory changes; a fix deeper down needs a change at the top or a restart.
 
