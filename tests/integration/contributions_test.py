@@ -255,8 +255,12 @@ def test_the_web_head_serves_a_plugin_icon_by_its_content_and_runs_nothing(
         assert answer.headers["x-content-type-options"] == "nosniff"
         assert answer.headers["cache-control"] == "private, max-age=31536000, immutable"
         for other in (url.replace("/media/", "/other/"), url.replace("/served/", "/system/")):
-            assert client.get(other).status_code == 404
-        assert client.get("/plugin-icons/served/media/" + "0" * 64 + ".svg").status_code == 404
+            miss = client.get(other)
+            assert miss.status_code == 404
+            assert miss.headers["cache-control"] == "no-store"
+        wrong_digest = client.get("/plugin-icons/served/media/" + "0" * 64 + ".svg")
+        assert wrong_digest.status_code == 404
+        assert wrong_digest.headers["cache-control"] == "no-store"
         assert client.get("/plugin-icons/served/..%2Fmedia/" + "0" * 64 + ".svg").status_code == 404
         (package / "icons" / "media.svg").write_bytes(svg.replace(b'"16"/>', b'"8"/>'))
         assert client.get(url).status_code == 404  # the URL names the content it was made for

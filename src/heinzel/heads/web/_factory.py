@@ -169,7 +169,7 @@ def _add_plugin_icons(app: FastAPI, kernel: HeadKernel) -> None:
             if content is not None and web.plugin_icons.icon_digest(content) == digest:
                 headers = {"Cache-Control": web.IMMUTABLE_PRIVATE}
                 return Response(content, media_type="image/svg+xml", headers=headers)
-        return Response(status_code=404)
+        return Response(status_code=404, headers={"Cache-Control": "no-store"})
 
 
 def _view_asset(kernel: HeadKernel, owner: str, view_name: str | None, fingerprint: str, asset: str) -> bytes | None:
