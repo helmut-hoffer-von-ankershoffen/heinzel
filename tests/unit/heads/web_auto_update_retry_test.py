@@ -64,6 +64,25 @@ def test_a_check_that_timed_out_is_asked_again_within_minutes_then_less_often(ma
     assert source.asked == 4  # answered: back to the usual half hour
 
 
+def test_a_long_outage_stays_at_the_cadence_until_a_success_resets_the_retry(make_kernel, tmp_path):
+    made, clock, _, _ = updater(make_kernel, tmp_path)
+    for _ in range(64):
+        made._looked = (clock.now, False, False)
+        made._next_check = clock.now + CADENCE
+        made._after_check(clock.now, CADENCE)
+        clock.now = made._next_check
+    made._looked = (clock.now, False, False)
+    made._next_check = clock.now + CADENCE
+    made._after_check(clock.now, CADENCE)
+    assert made._next_check == clock.now + CADENCE
+
+    made._looked = (clock.now, True, True)
+    made._after_check(clock.now, CADENCE)
+    made._looked = (clock.now, False, False)
+    made._after_check(clock.now, CADENCE)
+    assert made._next_check == clock.now + CHECK_RETRY
+
+
 def _gate(tmp_path: Path) -> Path:
     gate = tmp_path / "state" / "daemon" / "mutation-pending.json"
     gate.parent.mkdir(parents=True)

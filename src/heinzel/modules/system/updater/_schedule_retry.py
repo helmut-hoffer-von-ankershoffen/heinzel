@@ -44,7 +44,7 @@ class ScheduleRetry:
     plan: Plan
 
     _failed_checks: int = 0
-    """How many checks in a row GitHub or PyPI didn't answer; this process only."""
+    """Consecutive unanswered checks, capped once the retry reaches the usual cadence; this process only."""
 
     def _editing(self) -> Any:  # noqa: ANN401 - the plan's context manager, declared by `Schedule`
         """The saved plan, to change and save."""
@@ -64,7 +64,8 @@ class ScheduleRetry:
             self._failed_checks = 0
             return
         retry = min(CHECK_RETRY * 2**self._failed_checks, every)
-        self._failed_checks += 1
+        if retry < every:
+            self._failed_checks += 1
         self._next_check = min(self._next_check, now + retry)
         log_event(log, "update.auto.check_retry", retry_in_seconds=round(retry.total_seconds()))
 
