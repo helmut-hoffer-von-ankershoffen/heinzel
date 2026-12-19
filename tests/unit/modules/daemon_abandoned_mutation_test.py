@@ -720,7 +720,9 @@ def _orphan_proof(service, monkeypatch, tmp_path, *, proven: bool):
         return {"core": "1.2.3"}
 
     monkeypatch.setattr(Installation, "prove_startup_state", prove)
-    monkeypatch.setattr(_startup_adoption, "_trusted", lambda *args: StartupTrust(core=object()))  # type: ignore[arg-type]
+    monkeypatch.setattr(Installation, "installed_core_version", lambda self: "1.2.3")
+    monkeypatch.setattr(Installation, "core_pin", lambda self: None)
+    monkeypatch.setattr(_startup_adoption, "_lookup", lambda *args: StartupTrust(core=object()))  # type: ignore[arg-type]
     state = service.state_dir.parent
     tool = service._quiescence_installation
     return OrphanProof(

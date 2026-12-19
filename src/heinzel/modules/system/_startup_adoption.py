@@ -18,7 +18,7 @@ archive it (otherwise the marker and the tool fence each other's repair for good
 
 One tool state that is definitely not proven is walked once: it leaves
 `daemon/startup-state-attempt-<fingerprint>.json` with the reason and is not walked again. Nothing else is
-remembered for good: a release without a published profile is asked again after a day, a walk that could not finish
+remembered for good: a missing profile or Edge wheel is asked for again after a day, a walk that could not finish
 (an unreadable file, a full disk, a kill) is tried again after an hour, after a day from the fifth time, and a busy
 lock, a gate or an unreachable release server leaves no note at all.
 """
@@ -285,7 +285,7 @@ def _time(value: object) -> datetime | None:
         return None
 
 
-def _held(note: dict[str, object], moment: datetime) -> str | None:
+def _held(note: dict[str, object], moment: datetime, *, on_edge: bool) -> str | None:
     """Why a state with this note is not walked now; None when it may be."""
     status, until, count = note.get("status"), _time(note.get("until")), note.get("count")
     if status == "walking":  # a walk that ended without a word: the process was stopped
@@ -295,6 +295,9 @@ def _held(note: dict[str, object], moment: datetime) -> str | None:
         status = "deferred" if killed else None
     if status == "refused" and until is None:
         return "this state of the tool was checked before and is not proven"
+    # An unlabelled timed miss can be from a doctor that looked only for a standard-app profile.
+    if status == "refused" and on_edge and "source" not in note and "reason" not in note:
+        return None
     if status in {"refused", "deferred"} and until is not None and until > moment:
         return f"this state of the tool was checked before and is looked at again after {until.isoformat()}"
     return None
@@ -318,14 +321,16 @@ def _record(
     return "the record did not match after it was written", False
 
 
-def _trusted(installation: Installation, data: Path, published: Published, edge: Edge) -> StartupTrust | str:
-    """What is trusted for the installed core, or why it can't be asked now."""
+def _on_edge(installation: Installation, version: str) -> bool:
+    """Whether the installed core is pinned to its release's own wheel."""
     pin = installation.core_pin()
-    on_edge = (
-        pin is not None and pin.kind == "url" and pin.ref == release_wheel_url(installation.installed_core_version())
-    )
+    return pin is not None and pin.kind == "url" and pin.ref == release_wheel_url(version)
+
+
+def _lookup(version: str, data: Path, published: Published, edge: Edge | None) -> StartupTrust | str:
+    """What is trusted for the installed core, or why it can't be asked now."""
     try:
-        return trust(data, installation.installed_core_version(), published, edge if on_edge else None)
+        return trust(data, version, published, edge)
     except AdoptionDeferredError as exc:
         return f"the tool could not be checked now ({exc})"
 
@@ -366,15 +371,20 @@ def _adopt(  # noqa: PLR0913 - what `adopt` takes
     fingerprint = installation.startup_fingerprint()
     attempt = attempt_path(state, fingerprint)
     earlier, moment = _note(attempt), now()
-    held = _held(earlier, moment)
+    version = installation.installed_core_version()
+    on_edge = _on_edge(installation, version)
+    held = _held(earlier, moment, on_edge=on_edge)
     if held is not None:
         return _refused(held)
     facts = _facts(installation, fingerprint, earlier, moment)
-    trusted = _trusted(installation, data, published, edge)  # before any lock: the release may have to be fetched
+    trusted = _lookup(version, data, published, edge if on_edge else None)
     if isinstance(trusted, str):
         return _refused(trusted)
     if trusted.core is None:
-        _write(attempt, facts | {"until": (moment + UNKNOWN_RELEASE_HOLD).isoformat()}, "refused")
+        miss = {"source": "edge" if on_edge else "profile", "until": (moment + UNKNOWN_RELEASE_HOLD).isoformat()}
+        _write(attempt, facts | miss, "refused")
+        if on_edge:
+            return _refused(f"no verified Edge wheel is available for heinzel {version}")
         return _refused("the installed heinzel is no release whose wheel a verified profile names")
     return _walk(installation, state, trusted, facts, tolerated)
 

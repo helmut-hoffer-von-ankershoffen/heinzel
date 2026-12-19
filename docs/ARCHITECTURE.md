@@ -106,7 +106,7 @@ identity and default API credentials use user-scope settings, so a project canno
 The **web head** (`hz ui serve`, `heinzel.heads.web`) serves a
 React app (`web/`, built into the package) at `/` and the API head's endpoints for head `web` under `/api`, on
 localhost only, behind a token made per process and sent as `Authorization: Bearer`; every response carries a strict
-CSP. Operations hidden from the unauthenticated REST head because they read your profile or your systems list `web`
+CSP (only this origin; media too, `media-src 'self'`, for a plugin view's mp4 films, `docs/PLUGINS.md`). Operations hidden from the unauthenticated REST head because they read your profile or your systems list `web`
 in `heads=`; nothing that spends money is exposed but `hz system runner ask` and the chat (`hz chat send`), which have
 their own caps (ADR 0039, "a web head: a React app served by the API head", proposed). The web head also streams any of
 its operations as server-sent events at `/api/stream/<path>` (`heinzel.heads._stream`): what the operation emits

@@ -2469,6 +2469,7 @@ def parser() -> argparse.ArgumentParser:
             ("--compose-run", {"default": ""}),
         ),
         "wait-older": (("--version", {"required": True}), ("--wait", {"type": float, "default": 13800})),
+        "tail-retry": (("--version", {"required": True}),),
         "newest-accepted": (),
         "verdict": (
             ("--version", {"required": True}),
@@ -2686,6 +2687,36 @@ def cmd_wait_older(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_tail_retry(args: argparse.Namespace) -> int:
+    """Permit a fresh tail after a transient failure, never to supersede a rejection (ADR 0172).
+
+    Raises:
+        ChainError: The version, published release, asset list or marker could not be verified.
+    """
+    version = args.version
+    if not VERSION.fullmatch(version):
+        msg = "invalid release version"
+        raise ChainError(msg)
+    release = release_of(get, version)
+    assets = release and release.get("assets")
+    if (
+        not release
+        or not isinstance(assets, list)
+        or not assets
+        or not all(isinstance(asset, dict) and isinstance(asset.get("name"), str) and asset["name"] for asset in assets)
+    ):
+        msg = f"cannot read the published assets of v{version}; refusing automatic retry"
+        raise ChainError(msg)
+    found = marker_of(release)
+    if found is not None and not found["accepted"]:
+        say(f"v{version} was rejected; only a person can supersede its rejection after main advances")
+        output({"retry": "false"})
+    else:
+        # No marker yet, or an accepted release whose remaining bookkeeping failed.
+        output({"retry": "true"})
+    return 0
+
+
 def cmd_newest_accepted(_: argparse.Namespace) -> int:
     """Name the newest accepted release and its acceptance run, read-only."""
     version, run_id, lines = newest_accepted(get)
@@ -2789,6 +2820,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "snapshot": cmd_snapshot,
     "wait-older": cmd_wait_older,
     "probe": cmd_probe,
+    "tail-retry": cmd_tail_retry,
     "newest-accepted": cmd_newest_accepted,
     "verdict": cmd_verdict,
 }

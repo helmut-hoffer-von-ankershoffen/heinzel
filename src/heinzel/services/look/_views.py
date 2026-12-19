@@ -13,6 +13,13 @@ MAX_VIEW_FILE = 4 * 1024 * 1024
 MAX_VIEW_FILES = 400
 """Room for a picture-rich view: its modules and a few hundred pictures."""
 MAX_VIEW_TOTAL = 24 * 1024 * 1024
+"""What a bundle's files but its films may hold in all."""
+VIEW_FILMS = {".mp4": "video/mp4", ".m4a": "audio/mp4"}
+"""The one container a view may play, by file suffix (any case), with the type it is sent as: mp4 only."""
+MAX_VIEW_FILM = 32 * 1024 * 1024
+"""What one film of a view may hold (a portrait 1080p minute is a few MiB); a larger one refuses the bundle."""
+MAX_VIEW_FILMS_TOTAL = 128 * 1024 * 1024
+"""What a bundle's films may hold in all, apart from `MAX_VIEW_TOTAL`."""
 _ASSET = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,240}$")
 
 
@@ -40,6 +47,8 @@ class ViewAssetSource(Protocol):
     MAX_VIEW_FILE: int
     MAX_VIEW_FILES: int
     MAX_VIEW_TOTAL: int
+    MAX_VIEW_FILM: int
+    MAX_VIEW_FILMS_TOTAL: int
 
     def read_bundle_file(self, root: Path, name: str) -> bytes: ...
 
@@ -57,8 +66,14 @@ def initialize_asset_source(source: ViewAssetSource) -> None:
     _source.source = source
 
 
+def is_film(name: str) -> bool:
+    """Whether `name` is a film by its last suffix (`VIEW_FILMS`): read up to `MAX_VIEW_FILM`, served with ranges."""
+    return PurePosixPath(name).suffix.lower() in VIEW_FILMS
+
+
 def _read(root: Path, name: str) -> bytes:
-    limit = _source.source.MAX_VIEW_FILE
+    film = is_film(name)
+    limit = _source.source.MAX_VIEW_FILM if film else _source.source.MAX_VIEW_FILE
     parts = _parts(name)
     directory = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
@@ -73,7 +88,8 @@ def _read(root: Path, name: str) -> bytes:
                 raise ValueError(msg)
             content = handle.read(limit + 1)
         if len(content) > limit:
-            msg = "A view asset exceeds four MiB"
+            kind = "film" if film else "asset"
+            msg = f"A view {kind} exceeds {limit // (1024 * 1024)} MiB: {name}"
             raise ValueError(msg)
         return content
     finally:
@@ -82,7 +98,7 @@ def _read(root: Path, name: str) -> bytes:
 
 def _bundle(directory: Path, entry: str) -> tuple[tuple[tuple[str, str], ...], str]:
     files: list[tuple[str, str]] = []
-    total = 0
+    total = films = 0
     digest = hashlib.sha256()
     try:
         listed: list[Path] = []
@@ -103,8 +119,15 @@ def _bundle(directory: Path, entry: str) -> tuple[tuple[tuple[str, str], ...], s
                 continue
             name = path.relative_to(directory).as_posix()
             content = _source.source.read_bundle_file(directory, name)
-            total += len(content)
-            if total > _source.source.MAX_VIEW_TOTAL or len(files) >= _source.source.MAX_VIEW_FILES:
+            if is_film(name):
+                films += len(content)
+            else:
+                total += len(content)
+            if (
+                total > _source.source.MAX_VIEW_TOTAL
+                or films > _source.source.MAX_VIEW_FILMS_TOTAL
+                or len(files) >= _source.source.MAX_VIEW_FILES
+            ):
                 msg = "View bundle exceeds its file or total size limit"
                 raise ValueError(msg)
             file_digest = hashlib.sha256(content).hexdigest()
@@ -140,6 +163,7 @@ def read_view_asset(view: ViewAssets, name: str) -> bytes:
 
 
 _parts.__module__ = "heinzel.kernel.look._views"
+is_film.__module__ = "heinzel.kernel.look._views"
 _read.__module__ = "heinzel.kernel.look._views"
 _bundle.__module__ = "heinzel.kernel.look._views"
 read_view_asset.__module__ = "heinzel.kernel.look._views"
@@ -149,7 +173,10 @@ read_view_asset.__module__ = "heinzel.kernel.look._views"
 __all__ = [
     "MAX_VIEW_FILE",
     "MAX_VIEW_FILES",
+    "MAX_VIEW_FILM",
+    "MAX_VIEW_FILMS_TOTAL",
     "MAX_VIEW_TOTAL",
+    "VIEW_FILMS",
     "_ASSET",
     "Path",
     "Protocol",
@@ -162,6 +189,7 @@ __all__ = [
     "_source",
     "cast",
     "hashlib",
+    "is_film",
     "os",
     "re",
     "read_view_asset",

@@ -62,8 +62,12 @@ def page_csp(kernel: HeadKernel, *, desktop_album: bool = False) -> str:
             )
         )
     csp = web.CSP
-    policy = f"{csp}; frame-src {' '.join(dict.fromkeys(origins))}" if origins else csp
-    return f"{policy}; media-src {' '.join(admitted)}" if admitted else policy
+    if not origins and not admitted:
+        return csp
+    strict = csp.removesuffix(f"; {web.MEDIA_SELF}")
+    policy = f"{strict}; frame-src {' '.join(dict.fromkeys(origins))}" if origins else strict
+    # One media directive, always this origin's first: a second `media-src` would be ignored by the browser.
+    return f"{policy}; {' '.join((web.MEDIA_SELF, *admitted))}"
 
 
 def secure(response: Response, path: str) -> None:
