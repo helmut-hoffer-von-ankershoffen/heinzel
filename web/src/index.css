@@ -631,3 +631,19 @@ html[data-sidebar-resizing] :is(iframe, canvas, .xterm) {
   min-width: 44px;
   min-height: 44px;
 }
+
+/* ViewPlaceholder's progress bar (only without reduced motion): a short bar slides along the track. */
+@keyframes hz-view-progress {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hz-view-progress {
+    animation: hz-view-progress 1.4s ease-in-out infinite;
+  }
+}

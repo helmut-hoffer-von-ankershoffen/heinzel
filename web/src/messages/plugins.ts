@@ -1,5 +1,11 @@
 // Messages of the plugins area; assembled in ../i18n.ts (ADR 0039).
 export const plugins = {
+  "view.opening": "Opening {title}…",
+  "view.openingPage": "Opening installed views…",
+  "view.stillOpening": "Still opening. This is taking longer than usual.",
+  "view.retry": "Retry",
+  "view.failed.title": "This view could not open",
+  "view.failed.body": "Heinzel could not load it. Check the connection and try again.",
   "contrib.toggle.turningOn": "Turning on…",
   "contrib.toggle.turningOff": "Turning off…",
   "contrib.toggle.on": "On",
