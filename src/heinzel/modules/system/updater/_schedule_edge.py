@@ -1,10 +1,11 @@
 """hz itself on the edge channel: which release automatic updates take, which they hold, and why (ADR 0114 step 8).
 
 Edge follows the newest published release, a release candidate or stable (`ReleaseSource.edge_release`). Automatic
-updates install it only when it is newer than the running hz, old enough (`auto_update_min_age_hours`, 0 allowed),
-accepted (its acceptance marker says so, for exactly the wheel's digest GitHub names), the hz installed last is no
-longer being tried out (`SOAK`), and its wheel is the one first seen for that version: a wheel replaced under the same
-tag holds that version for good. Anything unknown holds it; `hz system update` installs it by hand without asking.
+updates install it at the first check after it is published (18 Dec: no wait on edge) when it is newer than the running
+hz, accepted (its acceptance marker says so, for exactly the wheel's digest GitHub names), and its wheel is the one
+first seen for that version: a wheel replaced under the same tag holds that version for good. Only a minimum age set
+by hand (`auto_update_min_age_hours` in a settings file or variable; on edge its default is 0) makes it wait; nothing
+soaks after an install. Anything unknown holds it; `hz system update` installs it by hand without asking.
 
 Residual: whoever can write the releases can replace a wheel and its marker together before any Mac saw either; only
 verifying the wheel's attestation closes that, on stable too.
@@ -23,8 +24,6 @@ from heinzel.modules.system.updater._schedule_kernel import UpdateKernel
 from heinzel.modules.system.updater._schedule_plan import ACCEPTANCE_EVENT, TIMEOUT, Plan
 from heinzel.modules.system.updater._schedule_plan import done as _done
 
-SOAK = timedelta(minutes=60)
-"""How long an hz that automatic updates installed on edge is tried out before the next one installs."""
 _SHA256_LENGTH = 64
 
 
@@ -66,17 +65,25 @@ class CoreCheck:
             plan.edge_seen, plan.edge_seen_digest = self.seen
 
 
-def done(plan: Plan, message: str, version: str, now: datetime) -> None:
-    """Forget what an update that worked brought (`done`), keeping a soak still running and edge's first digest.
+def done(plan: Plan, message: str) -> None:
+    """Forget what an update that worked brought (`done`), keeping edge's first digest of its newest release.
 
-    hz from edge's wheel then soaks for `SOAK` (ADR 0114); a plugin-only restart during it never ends it.
+    Nothing soaks after an install on edge (18 Dec): the next release installs at the next check.
     """
-    soaks = plan.core == version and plan.digest is not None
-    kept = plan.soak_until if plan.soak_until is not None and plan.soak_until > now else None
     seen = (plan.edge_seen, plan.edge_seen_digest)
     _done(plan, message)
-    plan.soak_until = now + SOAK if soaks else kept
     plan.edge_seen, plan.edge_seen_digest = seen
+
+
+def core_min_age_hours(settings: Settings) -> int:
+    """The minimum age of a new hz automatic updates wait for: on edge 0, unless a file or variable sets one.
+
+    Stable always waits `auto_update_min_age_hours` (default 6). Edge installs a release at the first check after it is
+    published (owner, 18 Dec); a value set by hand still holds it, so a person can choose a wait on edge too.
+    """
+    if settings.update_channel == "edge" and "auto_update_min_age_hours" not in settings.model_fields_set:
+        return 0
+    return settings.auto_update_min_age_hours
 
 
 def _what(version: str) -> str:
@@ -93,7 +100,6 @@ def edge_core(  # noqa: PLR0913 - each fact the decision rests on, by keyword
     running: str,
     hours: int,
     now: datetime,
-    soak_until: datetime | None,
     seen: tuple[str | None, str | None],
     accepted: Callable[[str], str | None],
 ) -> CoreCheck:
@@ -107,11 +113,7 @@ def edge_core(  # noqa: PLR0913 - each fact the decision rests on, by keyword
     first = seen[1] if seen[0] == version and seen[1] is not None else release.sha256
     if Version(version) <= Version(running) or Version(version).is_devrelease:
         return CoreCheck(seen=(version, first))
-    why = (
-        _replaced(release, first)
-        or _too_soon(release, running, hours, now, soak_until)
-        or _untrusted(release, accepted)
-    )
+    why = _replaced(release, first) or _too_soon(release, hours, now) or _untrusted(release, accepted)
     if why is not None:
         return CoreCheck(held=version, reason=f"{_what(version)} {version} waits: {why}", seen=(version, first))
     return CoreCheck(core=version, digest=release.sha256, seen=(version, first))
@@ -124,10 +126,8 @@ def _replaced(release: EdgeRelease, first: str) -> str | None:
     return "its wheel was replaced after it was published, so it never installs by itself; a newer one will."
 
 
-def _too_soon(release: EdgeRelease, running: str, hours: int, now: datetime, soak_until: datetime | None) -> str | None:
-    """Why `release` waits for time to pass: the running hz is still tried out, or the release is too new."""
-    if soak_until is not None and now < soak_until:
-        return f"this Mac is still trying out hz {running}, until {_at(soak_until)}."
+def _too_soon(release: EdgeRelease, hours: int, now: datetime) -> str | None:
+    """Why `release` waits for time to pass: it is younger than a minimum age set by hand."""
     if hours <= 0:
         return None
     if release.published_at is None:
@@ -171,9 +171,8 @@ def check_edge_core(  # noqa: PLR0913, PLR0917 - the kernel, the plan and the fa
     return edge_core(
         release,
         running=running,
-        hours=settings.auto_update_min_age_hours,
+        hours=core_min_age_hours(settings),
         now=now,
-        soak_until=plan.soak_until,
         seen=(plan.edge_seen, plan.edge_seen_digest),
         accepted=accepted,
     )
