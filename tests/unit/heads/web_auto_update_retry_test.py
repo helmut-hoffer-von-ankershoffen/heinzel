@@ -119,6 +119,7 @@ def test_a_failure_from_a_stale_gate_is_retried_at_the_next_check_once_a_repair_
     assert calls == {"restart": 1, "update": 2}
     assert clock.now - failed_at < timedelta(hours=2)
     assert made.plan.retry_at is None
+    assert made.plan.failed_target is None
 
 
 @pytest.mark.parametrize("repair", ["reinstall", "gate", "unchanged"])

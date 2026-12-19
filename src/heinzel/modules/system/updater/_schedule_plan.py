@@ -80,6 +80,8 @@ class Plan:
     """News that was installed but didn't start, and was put back: never applied again; newer news is."""
     failed_on: str | None = None
     """The hz version that was running when `message` reported a failure; another version makes it history."""
+    failed_target: str | None = None
+    """The failed core target, retained even if a later release check temporarily holds it."""
     plugin_commits: dict[str, str] = field(default_factory=dict[str, str])
     """For announced plugins pinned to a GitHub commit: the commit their release tag named when announced."""
     plugin_cutoffs: dict[str, str] = field(default_factory=dict[str, str])
@@ -130,8 +132,13 @@ class Plan:
         """
         if not self.expired(running, now):
             return False
-        self.retry_at = self.message = self.failed_on = None
+        self.clear_retry()
         return True
+
+    def clear_retry(self) -> None:
+        """End the failure wait while keeping its time and reason for the Updates pane."""
+        self.retry_at = self.message = self.failed_on = self.failed_target = None
+        self.failed_gate, self.failed_tool = False, None
 
     def to_json(self) -> dict[str, Any]:
         """The plan as JSON for the state file."""
@@ -151,6 +158,7 @@ class Plan:
             "refused": self.refused,
             "commit": self.commit,
             "failed_on": self.failed_on,
+            "failed_target": self.failed_target,
             "plugin_commits": self.plugin_commits,
             "plugin_cutoffs": self.plugin_cutoffs,
             "followed": self.followed,
@@ -223,6 +231,7 @@ class Plan:
             refused=_news(values.get("refused")),
             commit=text("commit"),
             failed_on=text("failed_on"),
+            failed_target=text("failed_target"),
             plugin_commits=commits,
             plugin_cutoffs=cutoffs,
             followed=texts("followed"),
@@ -330,6 +339,7 @@ def failed(plan: Plan, message: str, now: datetime, running: str | None = None, 
     plan.failed_at = now
     plan.failed_reason = failure_reason(reason or message)
     plan.failed_on = running
+    plan.failed_target = plan.core or running
     plan.applying = False
     plan.apply_at = None
     plan.restarting_to = None
@@ -377,7 +387,7 @@ def settle(plan: Plan, running: str, now: datetime) -> None:
     stale = plan.failed_on is not None and _older(plan.failed_on, running)
     legacy = plan.failed_on is None and (done_news or not plan.pending)  # older files; no news left to retry
     if plan.retry_at is not None and (stale or legacy):
-        plan.retry_at = plan.message = plan.failed_on = None  # only a failure sets `retry_at`, with its message
+        plan.clear_retry()
         if plan.pending:  # other news, e.g. a plugin, waits only for its own window again
             plan.window_at = now
     elif stale:

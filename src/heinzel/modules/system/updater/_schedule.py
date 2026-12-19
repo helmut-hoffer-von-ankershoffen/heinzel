@@ -429,8 +429,7 @@ class Schedule(SchedulePluginNews, ScheduleRetry, ScheduleBusy):
         plugins = dict(self.plan.plugins) if news is None else {n: r.version for n, r in news.releases.items()}
         with self._editing() as plan:
             before = (plan.core, dict(plan.plugins))
-            found(plan, core.core, plugins, now)
-            core.record(plan)
+            core.record(plan, plugins, now)
             if news is not None:
                 commits = {n: r.commit for n, r in news.releases.items() if r.commit is not None}
                 plan.plugin_commits = {n: c for n, c in commits.items() if n in plan.plugins}

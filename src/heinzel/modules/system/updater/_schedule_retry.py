@@ -105,7 +105,6 @@ class ScheduleRetry:
             return
         log_event(log, "update.auto.retry_cleared", reason=why, retry_at=plan.retry_at.isoformat())
         with self._editing() as edited:
-            edited.retry_at = edited.message = edited.failed_on = None
-            edited.failed_gate, edited.failed_tool = False, None
+            edited.clear_retry()
             if edited.pending:
                 edited.window_at = now
