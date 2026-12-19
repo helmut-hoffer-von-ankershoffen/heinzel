@@ -8,6 +8,7 @@ import { PlanChanged, readUpdatePlan, startUpdate, updateDesktopApp } from "@/fe
 import { type Phase, type PhaseState, resetOperationRun } from "@/lib/operationRun";
 import { zoneDateTime } from "@/lib/zoneTime";
 import { shell } from "@/test/fixtures";
+import { stubMediaMatches } from "@/test/mediaQuery";
 import { expectPane, expectReadmeRow } from "@/test/pane";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
@@ -213,8 +214,7 @@ it("does not call a deliberately pinned install up to date", async () => {
 });
 
 it("opens details before updating with a fine pointer too", async () => {
-  const original = window.matchMedia;
-  const match = vi.spyOn(window, "matchMedia").mockImplementation((query) => ({ ...original(query), matches: true }));
+  stubMediaMatches(() => true);
   mockApi({ ...shell, "/api/update-status": status });
   const user = userEvent.setup();
   renderAt("/");
@@ -224,7 +224,6 @@ it("opens details before updating with a fine pointer too", async () => {
   expect(startUpdate).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button", { name: "Update to 0.2.0" }));
   await waitFor(() => expect(startUpdate).toHaveBeenCalledTimes(1));
-  match.mockRestore();
 });
 
 const autoUpdate = {

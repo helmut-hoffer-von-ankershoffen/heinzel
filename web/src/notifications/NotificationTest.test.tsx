@@ -5,6 +5,7 @@ import type { SchemaChannel, SchemaTested } from "@/api/client";
 import { OPEN_TERMINAL } from "@/lib/terminal";
 import * as registration from "@/pwa/register";
 import { base } from "@/test/chat";
+import { stubMediaMatches } from "@/test/mediaQuery";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 
@@ -73,12 +74,7 @@ describe("The notification test", () => {
 
   it.each([true, false])("checks actual browser delivery in an installed iPhone app (shown: %s)", async (works) => {
     vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (iPhone) AppleWebKit/605.1.15");
-    const media = window.matchMedia("(display-mode: standalone)");
-    vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
-      ...media,
-      media: query,
-      matches: query === "(display-mode: standalone)",
-    }));
+    stubMediaMatches((query) => query === "(display-mode: standalone)");
     vi.stubGlobal("Notification", { permission: "granted" });
     localStorage.setItem("hz.notifications", "on");
     const showNotification = vi.fn(async () => {
