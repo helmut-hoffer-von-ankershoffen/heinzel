@@ -121,6 +121,36 @@ def test_a_failure_from_a_stale_gate_is_retried_at_the_next_check_once_a_repair_
     assert made.plan.retry_at is None
 
 
+@pytest.mark.parametrize("repair", ["reinstall", "gate", "unchanged"])
+def test_restart_into_the_old_version_remembers_what_a_repair_can_change(make_kernel, tmp_path, monkeypatch, repair):
+    tool = ["generation-1"]
+    monkeypatch.setattr(Receipt, "startup_fingerprint", lambda _self: tool[0])
+    made, clock, _, _ = updater(make_kernel, tmp_path)
+    advance(made, clock, 5 * 60)
+    advance(made, clock, 30)
+    assert made.plan.restarting_to == "9.9.9"
+    made._applying.close()  # the previous process exited for the restart, releasing its apply lock
+    gate = _gate(tmp_path) if repair == "gate" else None
+    old, _, _, _ = updater(make_kernel, tmp_path)
+    assert old.plan.failed_tool == "generation-1"
+    assert old.plan.failed_gate == (gate is not None)
+    deadline = old.plan.retry_at
+    assert deadline == old.plan.failed_at + timedelta(hours=6)
+
+    if gate is not None:
+        gate.unlink()
+    elif repair == "reinstall":
+        tool[0] = "generation-2"
+    again, clock, calls, _ = updater(make_kernel, tmp_path)
+    _until(again, clock, int(CADENCE.total_seconds()) + 120, lambda: calls["update"] == 1)
+    if repair == "unchanged":
+        assert calls["update"] == 0
+        assert again.plan.retry_at == deadline
+    else:
+        assert calls["update"] == 1
+        assert again.plan.retry_at is None
+
+
 @pytest.mark.parametrize("reinstalled", [True, False])
 def test_a_failure_waits_six_hours_unless_the_tool_was_reinstalled_since(
     make_kernel, tmp_path, monkeypatch, reinstalled

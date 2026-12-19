@@ -223,6 +223,7 @@ class Schedule(SchedulePluginNews, ScheduleRetry, ScheduleBusy):
                     _schedule_edge.done(plan, success_message(version), version, now)
                 elif plan.restarting_to is not None:
                     failed(plan, failure_message(version), now, version)
+                    plan.failed_tool, plan.failed_gate = self._tool(), not self._gate_gone()
         with self._editing() as plan:
             self._forget_installed_plugins(plan)
             settle(plan, version, now)
