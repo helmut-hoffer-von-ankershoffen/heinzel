@@ -5197,6 +5197,8 @@ $ hz system ui [OPTIONS] COMMAND [ARGS]...
 * `list`: (expert) List every contribution to the...
 * `navigation`: (expert) List active providers&#x27; navigation...
 * `restore`: (expert) Bring back every contribution you...
+* `save-on-click`: (expert) Turn saving on your click on or...
+* `saves-on-click`: (expert) List the plugin actions that may...
 * `select`: (expert) Choose which view a Today card...
 * `show`: (expert) Show a contribution in a slot of...
 * `status`: (expert) List the status items modules add...
@@ -5286,6 +5288,44 @@ $ hz system ui restore [OPTIONS]
 **Options**:
 
 * `--slot <footer|sidebar|header|today>`: Where to bring hidden items back: `today` (default), `footer`, `sidebar` or `header`.  [default: today]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system ui save-on-click`
+
+(expert) Turn saving on your click on or off for a plugin&#x27;s actions, or allow one of them.
+
+**Usage**:
+
+```console
+$ hz system ui save-on-click [OPTIONS] {plugin} {state}
+```
+
+**Arguments**:
+
+* `plugin <str>`: The plugin, e.g. `heinzel-example`; `hz` for a built-in module.  [required]
+* `state <on|off>`: `on`: its listed actions save on your click. `off`: each asks in a dialog again.  [required]
+
+**Options**:
+
+* `--operation <str>`: Allow only this action, as `&lt;module&gt;:&lt;operation&gt;` from `hz system ui saves-on-click`.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system ui saves-on-click`
+
+(expert) List the plugin actions that may save on your click, whether each does, and each plugin&#x27;s switch.
+
+**Usage**:
+
+```console
+$ hz system ui saves-on-click [OPTIONS]
+```
+
+**Options**:
+
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

@@ -4,7 +4,11 @@ cd "$(dirname "$0")/.."
 # The app's marketing version is Heinzel's version in pyproject.toml; an explicit argument must equal it.
 heinzel_version=$(sed -n 's/^version = "\(.*\)"$/\1/p' ../pyproject.toml | head -1)
 version=${1:-$heinzel_version}
-[[ $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+# A final X.Y.Z or a release candidate X.Y.ZrcN; an explicit test, since bash 3.2 ignores a failed [[ ]] under set -e.
+if ! [[ $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(rc[1-9][0-9]*)?$ ]]; then
+    printf 'Version %s is not a release version (X.Y.Z or X.Y.ZrcN).\n' "$version" >&2
+    exit 2
+fi
 if [[ "$version" != "$heinzel_version" ]]; then
     printf 'Version %s differs from pyproject.toml (%s).\n' "$version" "$heinzel_version" >&2
     exit 2

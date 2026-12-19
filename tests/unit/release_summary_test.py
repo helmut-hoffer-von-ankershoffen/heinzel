@@ -1,6 +1,7 @@
 """Release entry points refuse missing summaries before doing release work."""
 
 import os
+import re
 import runpy
 import shutil
 import subprocess
@@ -350,27 +351,72 @@ def test_a_final_changelog_section_spans_its_release_candidates(tag: str, bounda
     assert bool(re.search(_bump_config()["git-cliff"]["git"]["tag_pattern"], tag)) is boundary
 
 
-def test_the_foreground_contract_still_stops_a_release_candidate():
-    """The stop before publication (release.sh and publish.yml): PR 2 of the rc build order lifts it on purpose."""
-    result = subprocess.run(
-        [
-            sys.executable,
-            "-I",
-            str(REPO / "scripts/acceptance/run_acceptance.py"),
-            "--check-foreground-ui",
-            "0.9.99rc1",
-        ],
+def _check_foreground_ui(harness: Path, version: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-I", str(harness), "--check-foreground-ui", version],
         capture_output=True,
         text=True,
         check=False,
         timeout=scaled(30),
     )
-    assert result.returncode == 1
-    assert "No reviewed foreground UI command" in result.stdout + result.stderr
 
 
-def test_a_candidate_bump_keeps_copier_at_the_last_final_and_the_final_bumps_it(tmp_path: Path):
-    """The sm release driver checks exactly this: rc1 and rc2 leave copier.yml at 0.9.98, the final 0.9.99 bumps it."""
+def _unregistered_candidate(harness: Path) -> str:
+    """An rc above every registered version: the release tooling registers only the version it cuts, never this one."""
+    from packaging.version import Version
+
+    highest = max(map(Version, runpy.run_path(str(harness))["FOREGROUND_UI"]))
+    major, minor, micro = highest.release
+    return f"{major}.{minor}.{micro + 1}rc1"
+
+
+@pytest.mark.parametrize("live", [None, "0.9.99rc1"], ids=["main", "rc-release-pr"])
+def test_the_foreground_contract_stops_an_unregistered_release_candidate_and_passes_a_registered_one(
+    tmp_path: Path, live: str | None
+):
+    """The stop before publication (release.sh and publish.yml) refuses every rc without its reviewed row.
+
+    The rc release PR itself adds its row (`prepare_release_ui.py`), so the refused rc is derived from the table, never
+    the version being released, and the registered rc passes: the sentinel must not block its own release PR.
+    """
+    harness = tmp_path / "run_acceptance.py"
+    shutil.copyfile(REPO / "scripts/acceptance/run_acceptance.py", harness)
+    if live is not None and live not in runpy.run_path(str(harness))["FOREGROUND_UI"]:
+        harness.write_text(_with_row(harness, live))  # the rc release PR's own row, as on its branch
+    unregistered = _unregistered_candidate(harness)
+    refused = _check_foreground_ui(harness, unregistered)
+    assert refused.returncode == 1
+    assert "No reviewed foreground UI command" in refused.stdout + refused.stderr
+    registered = live or unregistered
+    if registered not in runpy.run_path(str(harness))["FOREGROUND_UI"]:
+        harness.write_text(_with_row(harness, registered))
+    assert _check_foreground_ui(harness, registered).returncode == 0
+    assert _check_foreground_ui(harness, _unregistered_candidate(harness)).returncode == 1
+
+
+def _with_row(harness: Path, version: str) -> str:
+    """The harness with exactly the row the release PR adds for `version`, as `prepare_release_ui.py` plans it."""
+    source = harness.read_text()
+    before, opening, remainder = source.partition("FOREGROUND_UI = {\n")
+    table, closing, after = remainder.partition("}\n")
+    assert opening
+    assert closing
+    assert UI_PLANNER["policy_patch"](harness, version)
+    return before + opening + table + f'    "{version}": ("ui", "serve"),\n' + closing + after
+
+
+@pytest.mark.parametrize(
+    ("start", "steps"),
+    [("0.9.98", ("0.9.99rc1", "0.9.99rc2", "0.9.99")), ("0.9.99rc1", ("0.9.99rc2", "0.9.99"))],
+    ids=["from-a-final", "from-a-candidate"],
+)
+def test_a_candidate_bump_keeps_copier_at_the_last_final_and_the_final_bumps_it(
+    tmp_path: Path, start: str, steps: tuple[str, ...]
+):
+    """The sm release driver checks exactly this: rc1 and rc2 leave copier.yml at 0.9.98, the final 0.9.99 bumps it.
+
+    The fixture starts from `start`, not from the live version, so main and an rc release PR run the same test.
+    """
     script = (REPO / "scripts/release.sh").read_text(encoding="utf-8")
     keep = 'if [[ "$next" == *rc* && -f copier.yml ]]; then git checkout --quiet -- copier.yml; fi'
     assert script.index("bump-my-version bump") < script.index(keep) < script.index("make --no-print-directory fix")
@@ -378,6 +424,17 @@ def test_a_candidate_bump_keeps_copier_at_the_last_final_and_the_final_bumps_it(
     for name in ("pyproject.toml", "copier.yml", "agent-skills/.claude-plugin/plugin.json"):
         shutil.copyfile(REPO / name, tmp_path / name)
     current = _bump_config()["bumpversion"]["current_version"]
+    for name in ("pyproject.toml", "agent-skills/.claude-plugin/plugin.json"):
+        text = (tmp_path / name).read_text()
+        assert f'"{current}"' in text
+        (tmp_path / name).write_text(text.replace(f'"{current}"', f'"{start}"'))
+    last_final = "0.9.98"
+    copier_line = re.compile(r'default: "[^"]*" # bumped by the release process')
+    copier_text = (tmp_path / "copier.yml").read_text()
+    assert copier_line.search(copier_text)
+    (tmp_path / "copier.yml").write_text(
+        copier_line.sub(f'default: "{last_final}" # bumped by the release process', copier_text)
+    )
     git = ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid"]
 
     # The real bump-my-version of the `test` group; no user or system git configuration reaches the fixture.
@@ -392,9 +449,8 @@ def test_a_candidate_bump_keeps_copier_at_the_last_final_and_the_final_bumps_it(
     run("git", "init", "-q")
     run(*git, "add", "-A")
     run(*git, "commit", "-qm", "base")
-    major, minor, patch = (int(part) for part in current.split("."))
-    final = f"{major}.{minor}.{patch + 1}"
-    for version, copier in ((f"{final}rc1", current), (f"{final}rc2", current), (final, final)):
+    for version in steps:
+        copier = last_final if "rc" in version else version
         run(
             sys.executable,
             "-m",

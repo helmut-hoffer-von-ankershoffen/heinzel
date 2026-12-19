@@ -33,6 +33,23 @@ RECORDED_SHA256 = "c8637b27567b03b7aa1851c3b49f4e63157bba9b708fc0da5b19b3ed8da80
 """The workflow the recorded runs ran (c51a98c6): evidence is replayed only against its own exact source."""
 
 
+RECORDED_CONSUMERS = (
+    "atlassian",
+    "clock",
+    "example",
+    "github",
+    "google",
+    "issues",
+    "resource",
+    "slack",
+    "tailscale",
+    "theme",
+    "weather",
+    "zoom",
+)
+"""The Consumer matrix of the recorded runs: the plugins plan at the pin of c51a98c6 (12 plugins, before heinzel-sm)."""
+
+
 def recorded(policy):
     """The contract of the workflow the recorded schedule and split runs ran, not of today's ci.yml."""
     import tempfile
@@ -41,7 +58,12 @@ def recorded(policy):
     path = root / policy.WORKFLOW
     path.parent.mkdir(parents=True)
     path.write_bytes((FIXTURES / "ci-c51a98c6.yml").read_bytes())
-    contract = policy.policy(root)
+    current = policy.CONSUMERS
+    policy.CONSUMERS = RECORDED_CONSUMERS  # the plugins pin of c51a98c6 planned these; heinzel-sm came later (#1311)
+    try:
+        contract = policy.policy(root)
+    finally:
+        policy.CONSUMERS = current
     assert contract["workflow_sha256"] == RECORDED_SHA256
     return contract
 

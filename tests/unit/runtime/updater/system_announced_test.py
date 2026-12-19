@@ -536,13 +536,18 @@ def test_an_edge_release_installs_its_own_wheel_bound_by_the_announced_digest(tm
         wheel = f"{RELEASE_WHEEL_PREFIX}0.9.90rc1/heinzel-0.9.90rc1-py3-none-any.whl"
         monkeypatch.setattr(tool, "core_pin", lambda: CorePin("url", f"heinzel @ {wheel}", ref=wheel))
     edge = replace(news("9.9.10rc1"), digest="d" * 64)
+    read: list[tuple[str, str, int]] = []
+    monkeypatch.setattr(
+        update, "_read_release_wheel", lambda version, digest: read.append((version, digest, len(runs)))
+    )
     result = update.apply_announced(edge, current="1.0.0", folder=tmp_path / "state", trial=lambda v: True)
     assert (result.updated, result.after) == (True, "9.9.10rc1")
+    assert read == [("9.9.10rc1", "d" * 64, 0)]  # uv checks no digest: hz reads the wheel first, before uv runs
     command, constraints = runs[0]
     assert command[3] == (
         "heinzel @ https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download/v9.9.10rc1/"
         f"heinzel-9.9.10rc1-py3-none-any.whl#sha256={'d' * 64}"
-    )  # uv refuses bytes that don't match
+    )
     assert "heinzel==9.9.10rc1" in constraints
     assert update.retagged == []  # no tag names this installation any more
 

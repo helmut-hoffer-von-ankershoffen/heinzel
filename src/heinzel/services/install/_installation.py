@@ -40,6 +40,7 @@ from heinzel.services.install import (
     _tool_commands,
     _tool_links,
     _tool_python,
+    _trusted_profile,
 )
 from heinzel.services.install import _receipt_policy as _policy
 from heinzel.services.install._receipt_overrides import OVERRIDE_ERROR, without_verified_overrides
@@ -481,13 +482,35 @@ class Installation(_tool_commands.ToolCommands):
     ) -> dict[str, str]:
         """Inspect selected metadata under a stable local generation without starting the installed tool.
 
+        A requirement bound to the release wheel the caller read and checked (`_trusted_profile.trusting`) is held to
+        that wheel's bytes: uv records such a wheel URL without its digest, so the installed core is proven first.
+
         Raises:
             HeinzelError: If the selected sources, versions or local generation cannot be established.
         """
         self._current_tool_target()
         before = self.startup_fingerprint()
+        proven: frozenset[tuple[str, str]] = frozenset()
+        release = _trusted_profile.trusted_release()
+        if (
+            release is not None
+            and release.url is not None
+            and any(
+                _trusted_profile.bound_release_wheel(item) == (release.version, release.url, release.wheel_sha256)
+                for item in requirements
+            )
+        ):
+            try:
+                _startup_adoption.prove_release_wheel(self.prefix, release)
+            except (HeinzelError, OSError, ValueError) as exc:
+                msg = (
+                    f"The installed hz is not the release wheel of hz {release.version} ({exc}); "
+                    "no installed code was started."
+                )
+                raise HeinzelError(msg) from exc
+            proven = frozenset({(release.url, release.wheel_sha256)})
         result = _installed_metadata.inspect_requirements(
-            self.prefix, requirements, expected_version, forbidden=forbidden, constraints=constraints
+            self.prefix, requirements, expected_version, forbidden=forbidden, constraints=constraints, proven=proven
         )
         if self.startup_fingerprint() != before:
             msg = "The installed tool changed during metadata inspection; no installed code was started."

@@ -19,6 +19,7 @@ from heinzel.heads.cli import build
 from heinzel.modules.system import _github
 from heinzel.modules.system.lifecycle._service import WebService
 from heinzel.modules.system.lifecycle._web_models import SCHEDULE_UNAVAILABLE, UpdateSchedule
+from tests._versions import stable_latest
 
 pytestmark = [pytest.mark.integration, pytest.mark.real_system]
 
@@ -240,7 +241,7 @@ def test_json_carries_before_after_latest_and_the_pin(app, env, monkeypatch):
 
 
 def test_the_latest_release_installed_is_said_not_silent(app, env, monkeypatch):
-    github_releases(monkeypatch, f"v{__version__}")
+    github_releases(monkeypatch, f"v{stable_latest(__version__)}")  # an rc is never its own Latest (ADR 0114)
     result = runner.invoke(app, ["system", "update"], env={"COLUMNS": "200"})
     assert result.exit_code == 0, result.output
     assert result.stdout.rstrip().splitlines() == [
@@ -252,7 +253,7 @@ def test_the_latest_release_installed_is_said_not_silent(app, env, monkeypatch):
 
 def test_the_output_names_the_next_automatic_check_and_what_it_holds_back(make_kernel, env, monkeypatch):
     """The web server's real next check and the releases its age gate holds back, in text and JSON (0ttc.1, 0ttc.2)."""
-    github_releases(monkeypatch, f"v{__version__}")
+    github_releases(monkeypatch, f"v{stable_latest(__version__)}")  # an rc is never its own Latest (ADR 0114)
     at = datetime(2026, 11, 28, 21, 30, tzinfo=UTC)
     line = "heinzel-acme 1.1.0 is not accepted yet: automatic updates install it from 2026-11-29 08:00 UTC."
     kernel = make_kernel(builtins=True)

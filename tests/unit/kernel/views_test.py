@@ -131,3 +131,18 @@ def test_page_routes_and_actions_are_explicit_and_bounded(view):
         replace(view, actions={f"action-{index}": Navigate(path="/") for index in range(9)})
     page = replace(view, slot="page", route="/provider", actions={"home": Navigate(path="/")})
     assert page.route == "/provider"
+
+
+def test_the_fingerprint_names_exactly_one_set_of_names_and_contents(tmp_path):
+    # Without framing, {index.js: "X" + "lib.js\0Y"} and {index.js: "X", lib.js: "Y"} hashed alike:
+    # one address, two contents.
+    one, two = tmp_path / "one", tmp_path / "two"
+    one.mkdir()
+    two.mkdir()
+    (one / "index.js").write_bytes(b"Xlib.js\0Y")
+    (two / "index.js").write_bytes(b"X")
+    (two / "lib.js").write_bytes(b"Y")
+    first = ViewLet(name="v", directory=one, source="read", title="V", fallback="Use the CLI.")
+    second = ViewLet(name="v", directory=two, source="read", title="V", fallback="Use the CLI.")
+    assert first.fingerprint
+    assert first.fingerprint != second.fingerprint

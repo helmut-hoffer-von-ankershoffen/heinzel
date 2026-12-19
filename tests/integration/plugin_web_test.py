@@ -590,3 +590,71 @@ caption="Harbor in the app"
     assert shown.exit_code == 0, shown.output
     assert json.loads(shown.output)["screenshots"] == response.json()["screenshots"]
     assert kernel.runs == []
+
+
+def test_views_sharing_a_bundle_share_one_address_per_file(make_kernel, tmp_path):
+    # The address follows the content: a module loaded by two routes is fetched and evaluated once (ADR 0094).
+    bundle = tmp_path / "views"
+    bundle.mkdir()
+    (bundle / "index.js").write_text("export default sdk => () => null;")
+    (bundle / "style.css").write_text(".wall { color: inherit; }")
+    module = Module("gallery", "A picture-rich plugin.")
+
+    @module.operation
+    def read() -> int:
+        """Read the gallery's value."""
+        return 7
+
+    module.view(bundle, abi=1, name="grid", source="read", title="Grid", fallback="Use the CLI.")
+    module.view(bundle, abi=1, name="wall", source="read", title="Wall", fallback="Use the CLI.")
+    kernel = make_kernel(builtins=True, gallery=module)
+    client = TestClient(web.build(kernel, port=8000, token=TOKEN, static=None), base_url=BASE)
+    grid, wall = sorted(
+        (e for e in client.get("/api/system/ui/views", headers=AUTH).json() if e["module"] == "gallery"),
+        key=lambda e: e["id"],
+    )
+    assert grid["bundle"] == wall["bundle"]  # one module address, not one per view
+    assert grid["styles"] == wall["styles"]
+    for url in (grid["bundle"], grid["styles"][0]):
+        assert client.get(url).status_code == 200
+    other = grid["bundle"].replace("/gallery/", "/system/")
+    assert client.get(other).status_code == 404  # the owner is still part of the address
+    fingerprint = grid["bundle"].split("/")[-2]
+    # The former per-view address still answers for one release; a wrong view name or fingerprint does not.
+    legacy = client.get(f"/plugin-assets/gallery/grid/{fingerprint}/index.js")
+    assert legacy.status_code == 200
+    assert legacy.headers["cache-control"] == "private, max-age=31536000, immutable"  # it names the fingerprint too
+    assert legacy.headers["content-type"].startswith("text/javascript")  # typed after the rebind
+    assert client.get(f"/plugin-assets/gallery/nope/{fingerprint}/index.js").status_code == 404
+    for refused in (
+        grid["bundle"].replace(fingerprint, "0" * 64),
+        "/plugin-assets/gallery//index.js",
+        f"/plugin-assets/gallery/{fingerprint}/..%2F..%2Fpyproject.toml",
+        f"/plugin-assets/gallery/{fingerprint}/missing.js",
+    ):
+        assert client.get(refused).status_code == 404
+
+
+def test_a_shared_address_never_serves_a_file_of_another_bundle(make_kernel, tmp_path):
+    first, second = tmp_path / "first", tmp_path / "second"
+    for bundle in (first, second):
+        bundle.mkdir()
+        (bundle / "index.js").write_text("export default sdk => () => null;")
+    (second / "only-second.js").write_text("export const x = 1;")
+    module = Module("gallery", "A picture-rich plugin.")
+
+    @module.operation
+    def read() -> int:
+        """Read the gallery's value."""
+        return 7
+
+    module.view(first, abi=1, name="grid", source="read", title="Grid", fallback="Use the CLI.")
+    module.view(second, abi=1, name="wall", source="read", title="Wall", fallback="Use the CLI.")
+    client = TestClient(
+        web.build(make_kernel(builtins=True, gallery=module), port=8000, token=TOKEN, static=None), base_url=BASE
+    )
+    views = {e["id"]: e for e in client.get("/api/system/ui/views", headers=AUTH).json()}
+    grid, wall = views["gallery:grid"]["bundle"], views["gallery:wall"]["bundle"]
+    assert grid != wall
+    assert client.get(wall.replace("index.js", "only-second.js")).status_code == 200
+    assert client.get(grid.replace("index.js", "only-second.js")).status_code == 404

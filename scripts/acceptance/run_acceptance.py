@@ -109,6 +109,15 @@ FOREGROUND_UI = {
     "0.9.96": ("ui", "serve"),
     "0.9.97": ("ui", "serve"),
     "0.9.98": ("ui", "serve"),
+    "0.9.99rc1": ("ui", "serve"),
+    "0.9.99rc2": ("ui", "serve"),
+    "0.9.99rc3": ("ui", "serve"),
+    "0.9.99rc4": ("ui", "serve"),
+    "0.9.99rc5": ("ui", "serve"),
+    "0.9.99rc6": ("ui", "serve"),
+    "0.9.99rc7": ("ui", "serve"),
+    "0.9.99rc8": ("ui", "serve"),
+    "0.9.99rc9": ("ui", "serve"),
 }
 PROFILE_FIXTURE = {
     "HZ_ORG__NAME": "Mira Example",
@@ -1940,10 +1949,25 @@ def case_update(case):
     def update():
         before = plugin_map(case, "plugins-before-update")
         result = run_update(case, "hz-system-update", previous=old["version"])
-        verify_user_plugin_pin_move(case, result, before, UPDATE_FIXTURE_PLUGIN.split("==")[1], plugin_target)
+        pinned = UPDATE_FIXTURE_PLUGIN.split("==")[1]
+        if target["mode"] == "candidate":
+            verify_user_plugin_pin_kept(case, result, before, pinned)
+        else:
+            verify_user_plugin_pin_move(case, result, before, pinned, plugin_target)
         return _summarize(result)
 
     case.step("the update the user runs", update)
+    if target["mode"] == "candidate":
+        # `--source` installs exactly what it names and moves no pin. The candidate's own first plain update then
+        # does what a final's single update does (plugins to PyPI, the pin moved), so every later step is the same.
+        case.step(
+            "anonymous GitHub quota for the candidate CLI's release lookup",
+            lambda: wait_for_release_lookup(case, target["version"]),
+        )
+        case.step(
+            "the candidate's first plain update moves the user plugin's pin",
+            lambda: candidate_plain_update(case, target, plugin_target, UPDATE_FIXTURE_PLUGIN.split("==")[1]),
+        )
 
     def after():
         case.expect_version, case.core_wheel_override = target["version"], target["wheel"]
@@ -1958,10 +1982,9 @@ def case_update(case):
         evidence["receipt_matches_installed_core"] = receipt["core_version"] == target["version"]
         evidence["interpreter"] = verify_update_interpreter(case, supported="3.15")
         check(snapshot_files(case.root / "config_home") == case.notes["config_before"], "Configuration changed")
-        if target["mode"] == "published":
-            for name, entry in case.plugins_expected.items():
-                if name != EXAMPLE_PLUGIN:
-                    entry["version"] = None  # PyPI may be ahead of the app profile; versions are recorded, not compared
+        for name, entry in case.plugins_expected.items():
+            if name != EXAMPLE_PLUGIN:
+                entry["version"] = None  # PyPI may be ahead of the app profile; versions are recorded, not compared
         evidence.update(verify_state(case, "after"))
         evidence["plugin_versions_after"] = {p: v["version"] for p, v in plugin_map(case, "versions-after").items()}
         prefix = case.prefix.resolve(strict=True)
@@ -2029,6 +2052,49 @@ def verify_user_plugin_pin_move(case, result, before, pinned, plugin_target):
     check(row.get("pinned") is None and row.get("checked") is True,
           "The user plugin did not make the documented checked pin transition")
     expect_plugins(case, **{EXAMPLE_PLUGIN: {"enabled": True, "version": latest}})
+
+
+def verify_user_plugin_pin_kept(case, result, before, pinned):
+    """A candidate update names its wheel with `--source`, which installs exactly what it names and moves no pin
+    (every updater since 0.9.66). The user plugin stays at its pin, installed and enabled, and nothing fails or drops;
+    the current updater's reconciliation afterwards proves the pin move.
+    """
+    check(before.get(EXAMPLE_PLUGIN, {}).get("version") == pinned, f"The user plugin was not at {pinned} before")
+    rows = {row["distribution"]: row for row in result.get("plugins", [])}
+    check(len(rows) == len(result.get("plugins", [])) and set(rows) == set(before), "The update changed the plugin set")
+    for name, row in rows.items():
+        check(row.get("disabled") is False and row.get("reason") is None, f"The update failed or disabled {name}")
+    row = rows[EXAMPLE_PLUGIN]
+    check(
+        row["status"] == "unchanged" and row["before"] == row["after"] == pinned,
+        f"The --source update moved {EXAMPLE_PLUGIN} {row['before']} -> {row['after']}, expected it kept at {pinned}",
+    )
+    check(row.get("pinned") is not None, "The --source update dropped the user plugin's pin")
+    expect_plugins(case, **{EXAMPLE_PLUGIN: {"enabled": True, "version": pinned}})
+
+
+def candidate_plain_update(case, target, plugin_target, pinned):
+    """The candidate CLI's first `hz system update`: Core stays the candidate, the user plugin's pin moves.
+
+    Checked exactly as a final's single update (`verify_user_plugin_pin_move`, which also requires the fixture to be
+    older than the bound release); the default plugins may move to PyPI here, as they do in a final's update.
+    """
+    before = plugin_map(case, "plugins-before-candidate-plain-update")
+    _, out, _ = case.run(
+        [str(case.bin / "hz"), "system", "update", "--json"], "hz-system-update-candidate-plain", PHASE_DEADLINE * 2
+    )
+    result = json.loads(out)
+    check(
+        result["updated"] is True,
+        f"The candidate's plain update reported updated={result['updated']}: {result.get('message')}",
+    )
+    check(
+        result["before"] == result["after"] == target["version"],
+        f"The candidate's plain update moved Core {result['before']} -> {result['after']}, expected it to stay "
+        f"{target['version']} (newest release it found: {result.get('latest')}): {result.get('message')}",
+    )
+    verify_user_plugin_pin_move(case, result, before, pinned, plugin_target)
+    return _summarize(result)
 
 
 def historical_plugin_target(case):

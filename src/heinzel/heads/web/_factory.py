@@ -5,7 +5,7 @@ Concrete dependencies live here; public policy callbacks are supplied by the fac
 
 import sys
 from collections.abc import Awaitable, Callable
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
 from fastapi import FastAPI, Request, Response
@@ -18,6 +18,7 @@ from heinzel.heads._stream import StreamProgress
 from heinzel.heads.web import _terminal
 from heinzel.heads.web._auto_update import Activity, as_work, counts_as_work
 from heinzel.heads.web._chatgpt_signin import local_callback_navigation
+from heinzel.heads.web._compress import ViewCompression, view_sources
 from heinzel.heads.web._shutdown import Stopping
 from heinzel.kernel import DaemonLifecycleWait, LocalWebRuntime, Notifications, Progress
 
@@ -31,6 +32,17 @@ else:
 
     # The facade is already initializing; retain its live bindings without importing it back.
     web = sys.modules[__package__]
+
+
+VIEW_MEDIA = {
+    ".js": "text/javascript",
+    ".css": "text/css",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+}
+"""The types a view's files are sent as; any other file is `application/octet-stream`."""
 
 
 def lifecycle(
@@ -158,6 +170,23 @@ def _add_plugin_icons(app: FastAPI, kernel: HeadKernel) -> None:
         return Response(status_code=404)
 
 
+def _view_asset(kernel: HeadKernel, owner: str, view_name: str | None, fingerprint: str, asset: str) -> bytes | None:
+    """The declared, unchanged file `asset` of an active view of `owner` with `fingerprint` (and `view_name`)."""
+    for record, declaration in kernel.lets(web.ViewLet):
+        if record.qualname != owner or (view_name is not None and declaration.name != view_name):
+            continue
+        try:
+            view = declaration.prepared()
+        except (OSError, ValueError):
+            continue
+        if view.fingerprint and view.fingerprint == fingerprint:
+            try:
+                return web.read_view_asset(view, asset)
+            except (OSError, ValueError):
+                return None
+    return None
+
+
 def add_views(app: FastAPI, kernel: HeadKernel) -> None:
     """Serve only bounded immutable assets of active provider declarations."""
     _add_plugin_icons(app, kernel)
@@ -173,29 +202,26 @@ def add_views(app: FastAPI, kernel: HeadKernel) -> None:
         content = files("heinzel.kernel").joinpath("assets", "plugin-sdk", "v1", f"{name}.js").read_bytes()
         return Response(content, media_type="text/javascript", headers={"Cache-Control": "no-cache"})
 
-    @app.get("/plugin-assets/{owner}/{name}/{fingerprint}/{asset:path}", include_in_schema=False)
-    def plugin_asset(owner: str, name: str, fingerprint: str, asset: str) -> Response:
+    @app.get("/plugin-assets/{owner}/{fingerprint}/{asset:path}", include_in_schema=False)
+    def plugin_asset(owner: str, fingerprint: str, asset: str) -> Response:
         # Module requests cannot carry bearer headers. Only active, fingerprinted installed assets are served;
-        # the existing exact-origin middleware still guards this same-origin script endpoint.
-        for record, declaration in kernel.lets(web.ViewLet):
-            try:
-                view = declaration.prepared()
-            except (OSError, ValueError):
-                continue
-            if record.qualname == owner and view.name == name and view.fingerprint == fingerprint:
-                try:
-                    content = web.read_view_asset(view, asset)
-                except (OSError, ValueError):
-                    break
-                media = (
-                    "text/javascript"
-                    if asset.endswith(".js")
-                    else "text/css"
-                    if asset.endswith(".css")
-                    else "application/octet-stream"
-                )
-                return Response(content, media_type=media, headers={"Cache-Control": "no-cache"})
-        return Response(status_code=404)
+        # the existing exact-origin middleware still guards this same-origin script endpoint. The address names the
+        # owner and the bundle's content, not a view: views sharing a directory share each module's one address.
+        # Without a token, what it serves is public to whoever reaches the server, and the address names the content
+        # (an asset whose file no longer has its declared digest is a 404), so the browser keeps it for good;
+        # `private`: no shared cache in front may answer for it past the origin's checks or after the plugin is gone.
+        content = _view_asset(kernel, owner, None, fingerprint, asset)
+        if content is None and "/" in asset:
+            # The former per-view address `<owner>/<view>/<fingerprint>/<file>`, kept for one release so a tab left
+            # open across a Core update still loads its chunks. Remove after the next release.
+            legacy_fingerprint, legacy_asset = asset.split("/", 1)
+            content = _view_asset(kernel, owner, fingerprint, legacy_fingerprint, legacy_asset)
+            asset = legacy_asset
+        if content is None:
+            return Response(status_code=404, headers={"Cache-Control": "no-store"})
+        # Sent with `nosniff`, a file is only ever what its type says. No SVG: it can run script.
+        media = VIEW_MEDIA.get(PurePosixPath(asset).suffix.lower(), "application/octet-stream")
+        return Response(content, media_type=media, headers={"Cache-Control": web.IMMUTABLE_PRIVATE})
 
 
 def build(  # noqa: PLR0913 - all but the kernel by keyword
@@ -234,6 +260,7 @@ def build(  # noqa: PLR0913 - all but the kernel by keyword
     app = serialize_routes(web.FastAPI(docs_url=None, redoc_url=None, openapi_url=None))  # one route build at a time
     terminal_sessions, runtime, activity = lifecycle(kernel, port, web.WEB_LIFECYCLE_WAIT_SECONDS)
     middleware(app, port, runtime, activity, web.secure)
+    app.add_middleware(ViewCompression, sources=view_sources(kernel))  # outermost: sees the final answer
 
     paired = devices or web.devices_for_user()
     stopping = stopping or web.Stopping()
@@ -271,7 +298,7 @@ def build(  # noqa: PLR0913 - all but the kernel by keyword
     web.add_attention(app, paired, kernel)
     web.add_share(kernel)
     web.add_device_actions(app, lambda: kernel.resolve(Notifications) if kernel.provides(Notifications) else None)
-    web.add_public_workspace_version(app)  # before the mount: the version alone, without the token
+    web.add_public_workspace_version(app, kernel)  # before the mount: release and channel, without the token
     app.state.auto_update = web.AutoUpdater(kernel, restart=restart, activity=activity)
     web.add_update_routes(endpoints, kernel, static, app.state.auto_update, restartable=restart is not None)
     web.add_stream(endpoints, kernel, stopping)  # behind the same middleware: Host, Origin and the token

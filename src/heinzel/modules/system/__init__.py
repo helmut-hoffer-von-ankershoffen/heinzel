@@ -586,7 +586,7 @@ def channel(
     statement = service.channel_statement(selected, to)
     if to == selected or not yes:
         return report(selected, False, statement)  # noqa: FBT003
-    config.set("update_channel", to)
+    config.set("hz.update_channel", to)
     return report(to, True, statement)  # noqa: FBT003
 
 

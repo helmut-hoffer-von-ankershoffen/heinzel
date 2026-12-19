@@ -20,7 +20,7 @@ SlowWorkspaceFacts = _client.SlowWorkspaceFacts
 
 _MAX_PORT = 65_535
 PUBLIC_VERSION_ROUTE = "/api/workspace-version/public"
-"""The running version without a sign-in, for the apps' workspace list (a listed workspace not signed in yet)."""
+"""The running and installed release and the channel without a sign-in, for the apps' workspace list."""
 
 
 def _backend_ip(server: object) -> str | None:
@@ -51,13 +51,21 @@ def add_workspace_version(app: FastAPI, kernel: "_head_view.HeadKernel") -> None
         return result
 
 
-def add_public_workspace_version(app: FastAPI) -> None:
-    """Answer only the running version, without the token; register on the outer app before `/api` is mounted.
+def add_public_workspace_version(app: FastAPI, kernel: "_head_view.HeadKernel") -> None:
+    """Answer the release this Mac runs and has installed and its channel, without the token.
 
-    The outer app's Host and Origin checks still apply. Nothing else of the handshake (installed version, daemon,
-    socket address) is public: those stay behind `/api/workspace-version`.
+    Register on the outer app before `/api` is mounted. The outer app's Host and Origin checks still apply. Nothing
+    else of the handshake (install source, daemon, socket address, machine) is public: those stay behind
+    `/api/workspace-version`. The installed version and channel come from the same off-request check as the
+    handshake's, so a Mac that installed a release says so within that check's refresh, not only after a restart.
+
+    Only names a published release already exports are used here: an older process that loads this file fresh
+    during its update must still find them (tests/unit/cross_version_imports_test.py).
     """
+    facts = SlowWorkspaceFacts(kernel)
 
     @app.get(PUBLIC_VERSION_ROUTE, include_in_schema=False)
     def public_version() -> JSONResponse:
-        return JSONResponse({"version": __version__}, headers={"Cache-Control": "no-store"})
+        installed, _daemon = facts.read()
+        answer = {"version": __version__, "installed": installed.version, "channel": installed.channel}
+        return JSONResponse(answer, headers={"Cache-Control": "no-store"})
