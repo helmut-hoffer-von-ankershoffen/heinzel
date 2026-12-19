@@ -69,7 +69,9 @@ respect the person's current installation without inventing publisher trust or e
   state (`adopted-startup-state-<fingerprint>.json`: what was proven, which wheel the core was compared with, the
   previous record, the time, and whether the record landed). Anything else keeps the old record and names
   `hz system doctor fix`. Only a definite refusal is remembered for good: that state of the tool is not walked again.
-  A release without a published profile is asked again after a day; a walk that could not finish (an unreadable
+  A missing profile or Edge wheel is asked for again after a day. An older timed miss without a recorded
+  source does not delay a lookup of the installed core's own Edge wheel, since the earlier lookup may have
+  asked only for a profile. A walk that could not finish (an unreadable
   file, a full disk, a kill) is tried again after an hour and, from the fifth time, after a day; a busy lock, a gate
   or an unreachable release server leaves no note. It runs in the automatic updater before recovery is staged, in
   `hz system doctor fix` before the guided reinstall, and in `hz system doctor heal`, which the web service's watcher
