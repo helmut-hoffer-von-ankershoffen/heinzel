@@ -115,6 +115,20 @@ def test_doctor_records_a_tool_on_its_release_wheel_again_once_its_bytes_are_pro
     assert installed.startup_state_matches()
 
 
+def test_a_profile_miss_does_not_delay_proof_against_the_release_wheel(installed, tmp_path, releases):
+    digest = hashlib.sha256(releases.read_bytes()).hexdigest()
+    assert announce(installed, tmp_path, digest).updated
+    fingerprint = installed.startup_fingerprint()
+    attempt = _startup_adoption.attempt_path(tmp_path / "adoption-state", fingerprint)
+    # A doctor that knew only standard-app profiles could not find this release.
+    until = datetime.now(UTC) + timedelta(days=1)
+    _startup_adoption._write(attempt, {"fingerprint": fingerprint, "until": until.isoformat()}, "refused")
+
+    result = adopt(installed, tmp_path, lambda version: _trusted_profile.release_wheel(version, digest))
+    assert result.adopted, result.reason
+    assert installed.startup_state_matches()
+
+
 def test_a_tool_whose_core_is_not_the_bytes_of_its_release_wheel_is_not_recorded(installed, tmp_path, releases):
     digest = hashlib.sha256(releases.read_bytes()).hexdigest()
     assert announce(installed, tmp_path, digest).updated
@@ -124,6 +138,9 @@ def test_a_tool_whose_core_is_not_the_bytes_of_its_release_wheel_is_not_recorded
     assert not result.adopted
     assert "heinzel/__init__.py" in result.reason
     assert not installed.startup_state_matches()
+    retry = adopt(installed, tmp_path, lambda _version: pytest.fail("the altered tool was already checked"))
+    assert not retry.adopted
+    assert "was checked before and is not proven" in retry.reason
 
 
 def test_without_a_release_wheel_to_hold_it_to_an_edge_core_is_not_recorded(installed, tmp_path, releases):
@@ -131,7 +148,10 @@ def test_without_a_release_wheel_to_hold_it_to_an_edge_core_is_not_recorded(inst
     assert announce(installed, tmp_path, digest).updated
     result = adopt(installed, tmp_path, lambda _version: None)
     assert not result.adopted
-    assert "no release whose wheel" in result.reason
+    assert "no verified Edge wheel is available for heinzel 2.0.0" in result.reason
+    retry = adopt(installed, tmp_path, lambda _version: pytest.fail("the wheel was already asked for"))
+    assert not retry.adopted
+    assert "looked at again after" in retry.reason
 
 
 def test_the_check_after_the_install_refuses_a_core_that_is_not_the_bytes_of_the_release_wheel(

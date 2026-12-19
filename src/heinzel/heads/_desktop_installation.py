@@ -2,7 +2,6 @@
 
 import ctypes
 import fcntl
-import json
 import os
 import platform
 import shutil
@@ -28,6 +27,7 @@ from heinzel.heads._desktop_archive import BUNDLE_NAME, extract_bundle
 from heinzel.heads._desktop_bundle import check_bundle
 from heinzel.heads._desktop_lifecycle import QUIT_SECONDS, bundle_in_use, is_open, quit_app
 from heinzel.heads._desktop_log import step
+from heinzel.heads._desktop_receipt import Receipt as _Receipt
 from heinzel.heads._desktop_release import VERSION, DesktopFlavor, fetch_archive
 from heinzel.heads._desktop_release import version_parts as _version_parts
 from heinzel.heads._desktop_report import SILENT, Reporter
@@ -94,21 +94,6 @@ class DesktopInstallationError(HeinzelError):
 
 class LeftoverInstallError(DesktopInstallationError):
     """An earlier install is recorded but its app is gone; `forget=True` sets the record aside and continues."""
-
-
-class _Receipt(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-
-    schema_version: Literal[1] = 1
-    release: str
-    flavor: Literal["electron", "swift"] = "electron"  # "swift" is how a record names the native app
-    device: int
-    inode: int
-    birth_time: int | None
-    executable: str
-
-    def binding(self) -> bytes:
-        return json.dumps({"version": 1, "executable": self.executable}, ensure_ascii=False).encode()
 
 
 type _Identity = tuple[int, int, int | None]
@@ -366,8 +351,7 @@ def _owned_installation(bundle: Path, config: Path) -> _Receipt | None:
     if (
         not stat.S_ISDIR(info.st_mode)
         or info.st_uid != os.getuid()
-        or (info.st_dev, info.st_ino) != (record.device, record.inode)
-        or getattr(info, "st_birthtime_ns", None) != record.birth_time
+        or not record.matches(bundle, info)
         or not VERSION.fullmatch(record.release)
         or not Path(record.executable).is_absolute()
         or "\0" in record.executable
@@ -1022,16 +1006,8 @@ def _install_release(  # noqa: PLR0913, PLR0917 - the transaction needs each of 
             _prepare_for_gatekeeper(candidate, keep_quarantine=keep_quarantine)
         candidate.rename(staging / BUNDLE_NAME)
         with reporter.phase(say.WRITE_RECEIPT):
-            info = (staging / BUNDLE_NAME).lstat()
-            record = _Receipt(
-                release=version,
-                flavor="swift" if flavor == DesktopFlavor.NATIVE else "electron",
-                device=info.st_dev,
-                inode=info.st_ino,
-                birth_time=getattr(info, "st_birthtime_ns", None),
-                executable=str(executable),
-            )
-            metadata = record.model_dump_json(exclude={"flavor"} if record.flavor == "electron" else None).encode()
+            record = _Receipt.create(staging / BUNDLE_NAME, version, executable, native=flavor == DesktopFlavor.NATIVE)
+            metadata = record.metadata()
             binding = record.binding()
             if max(len(metadata), len(binding)) > _MAX_METADATA_BYTES:
                 msg = "The desktop installation metadata exceeds the allowed size."

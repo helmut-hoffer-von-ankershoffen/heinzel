@@ -19,6 +19,7 @@ from heinzel.heads.web import _terminal
 from heinzel.heads.web._auto_update import Activity, as_work, counts_as_work
 from heinzel.heads.web._chatgpt_signin import local_callback_navigation
 from heinzel.heads.web._compress import ViewCompression, view_sources
+from heinzel.heads.web._ranges import FILMS, film_response
 from heinzel.heads.web._shutdown import Stopping
 from heinzel.kernel import DaemonLifecycleWait, LocalWebRuntime, Notifications, Progress
 
@@ -41,8 +42,9 @@ VIEW_MEDIA = {
     ".jpeg": "image/jpeg",
     ".png": "image/png",
     ".webp": "image/webp",
+    **FILMS,
 }
-"""The types a view's files are sent as; any other file is `application/octet-stream`."""
+"""The types a view's files are sent as; any other file is `application/octet-stream`. Films (mp4 only) take ranges."""
 
 
 def lifecycle(
@@ -203,7 +205,7 @@ def add_views(app: FastAPI, kernel: HeadKernel) -> None:
         return Response(content, media_type="text/javascript", headers={"Cache-Control": "no-cache"})
 
     @app.get("/plugin-assets/{owner}/{fingerprint}/{asset:path}", include_in_schema=False)
-    def plugin_asset(owner: str, fingerprint: str, asset: str) -> Response:
+    def plugin_asset(owner: str, fingerprint: str, asset: str, request: Request) -> Response:
         # Module requests cannot carry bearer headers. Only active, fingerprinted installed assets are served;
         # the existing exact-origin middleware still guards this same-origin script endpoint. The address names the
         # owner and the bundle's content, not a view: views sharing a directory share each module's one address.
@@ -220,7 +222,10 @@ def add_views(app: FastAPI, kernel: HeadKernel) -> None:
         if content is None:
             return Response(status_code=404, headers={"Cache-Control": "no-store"})
         # Sent with `nosniff`, a file is only ever what its type says. No SVG: it can run script.
-        media = VIEW_MEDIA.get(PurePosixPath(asset).suffix.lower(), "application/octet-stream")
+        suffix = PurePosixPath(asset).suffix.lower()
+        media = VIEW_MEDIA.get(suffix, "application/octet-stream")
+        if suffix in FILMS:  # a <video> seeks by byte ranges; every other file is sent whole
+            return film_response(content, media, request.headers.get("range"), request.headers.get("if-range"))
         return Response(content, media_type=media, headers={"Cache-Control": web.IMMUTABLE_PRIVATE})
 
 
