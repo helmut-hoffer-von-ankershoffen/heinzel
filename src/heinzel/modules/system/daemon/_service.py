@@ -72,10 +72,12 @@ from heinzel.kernel import (
     tick_interval,
 )
 from heinzel.kernel._logging import log_event
-from heinzel.modules.system.daemon import _abandoned_mutation, _process_birth
+from heinzel.modules.system.daemon import _process_birth
 from heinzel.modules.system.daemon import _schedule as schedule
+from heinzel.modules.system.daemon._abandoned_mutation import host_boot, mutation_record
 from heinzel.modules.system.daemon._alarming import alarming_jobs
 from heinzel.modules.system.daemon._handover_files import handover_absolute_path as _handover_absolute_path
+from heinzel.modules.system.daemon._handover_files import handover_pending as _files_pending
 from heinzel.modules.system.daemon._handover_files import invalid_handover as _invalid_handover
 from heinzel.modules.system.daemon._handover_files import safely_absent as _safely_absent
 from heinzel.modules.system.daemon._handover_files import verified_handover_file as _open_verified_handover_file
@@ -266,7 +268,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
         self._linux_manager_identity = linux_manager_identity or _linux_user_manager_identity
         self._continuity_fingerprint = continuity_fingerprint
         self._boot_identity = boot_identity or (lambda: _platform_boot_identity(self._platform, self._runner))
-        self._host_boot = host_boot_evidence or (lambda: _abandoned_mutation.host_boot(self._platform))
+        self._host_boot = host_boot_evidence or (lambda: host_boot(self._platform))
         self._birth_fence = birth_fence or (lambda: _process_birth.request_fence(self._platform))
         self._process_birth = process_birth or (lambda: _process_birth.current_birth(self._platform))
         self._kernel = kernel
@@ -773,8 +775,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
                 raise HeinzelError(msg)
             token = secrets.token_hex(32)
             self._write_state(
-                "mutation-pending.json",
-                _abandoned_mutation.mutation_record(token, os.getpid(), self._host_boot_evidence()[0]),
+                "mutation-pending.json", mutation_record(token, os.getpid(), self._host_boot_evidence()[0])
             )
             authority = _MutationAuthority(
                 self.state_dir / "mutation-pending.json",
@@ -958,16 +959,20 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
         """
         if self._quiescence_installation is None or _safely_absent(self.state_dir / "mutation-pending.json"):
             return None
+        from heinzel.modules.system.daemon._abandoned_mutation import (  # noqa: PLC0415 - recovery only
+            Evidence,
+            recover_abandoned_mutation,
+        )
 
-        def evidence() -> _abandoned_mutation.Evidence:
+        def evidence() -> Evidence:
             held_at = round(self._clock().timestamp() * 1_000_000_000)  # under the held lifecycle lock (see above)
-            return _abandoned_mutation.Evidence(*self._host_boot_evidence(), lifecycle_held_at_ns=held_at)
+            return Evidence(*self._host_boot_evidence(), lifecycle_held_at_ns=held_at)
 
         with lock(self.state_dir / "tick.lock") as acquired:
             if not acquired:
                 return None
             try:
-                return _abandoned_mutation.recover_abandoned_mutation(
+                return recover_abandoned_mutation(
                     self.state_dir.parent,
                     self._quiescence_installation,
                     evidence,
@@ -983,15 +988,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
             host_maintenance_gate(self._quiescence_installation.prefix)
         ):
             return True
-        for name in ("handover-pending.json", "mutation-pending.json", "standard-install-pending.json"):
-            try:
-                (self.state_dir / name).lstat()
-            except FileNotFoundError:
-                continue
-            except OSError:
-                return True
-            return True
-        return False
+        return _files_pending(self.state_dir)
 
     def _handover_marker_valid(self, recorded: dict[str, str | int]) -> bool:
         handover_id = recorded.get("handover_id")
