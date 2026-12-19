@@ -1,0 +1,110 @@
+"""When the automatic update schedule asks again: soon after a failed check, at once after a repair (ADR 0116).
+
+A part of `_schedule.Schedule`, which it extends.
+
+- A check that GitHub or PyPI didn't answer (a Mac that just woke, a slow `gh api`) is asked again after
+  `CHECK_RETRY`, doubling up to the usual cadence, instead of only at the next half hour (f2h7w).
+- A failed update waits six hours (`RETRY_AFTER_FAILURE`). That wait is for the update itself, not for what blocked
+  it: once another installation change's gate is gone, or the installed tool is no longer the one the update failed on
+  (a doctor fix, the standard reinstall), the next check tries again (4d0pr).
+"""
+
+__lazy_modules__ = [
+    "heinzel.modules.system.updater._busy",
+    "heinzel.modules.system.updater._schedule_plan",
+]
+
+import logging
+from collections.abc import Callable
+from datetime import datetime, timedelta
+from typing import Any
+
+from heinzel.kernel import Installation
+from heinzel.kernel._logging import log_event
+from heinzel.modules.system.updater._busy import gate_present
+from heinzel.modules.system.updater._schedule_kernel import UpdateKernel
+from heinzel.modules.system.updater._schedule_plan import Plan, failure_message
+
+log = logging.getLogger("heinzel.heads.web._auto_update")
+"""The logger the web head's updater always had: log names stay as they were before the plan moved here."""
+
+CHECK_RETRY = timedelta(minutes=2)
+"""How soon a check that wasn't answered is asked again; each failure in a row doubles it, up to the cadence."""
+
+
+class ScheduleRetry:
+    """The retry side of the schedule; what it needs of the rest is declared here."""
+
+    _kernel: UpdateKernel
+    _version: str
+    _error: str | None
+    _clock: Callable[[], datetime]
+    _next_check: datetime
+    _looked: tuple[datetime, bool, bool] | None
+    plan: Plan
+
+    _failed_checks: int = 0
+    """How many checks in a row GitHub or PyPI didn't answer; this process only."""
+
+    def _editing(self) -> Any:  # noqa: ANN401 - the plan's context manager, declared by `Schedule`
+        """The saved plan, to change and save."""
+        raise NotImplementedError
+
+    def _with_reason(self, message: str | None) -> str | None:
+        """The plan's failure message with why it failed, when this process saw the failure; the stored words stay."""
+        if message is not None and self._error and message == failure_message(self._version):
+            return f"{message} Reason: {self._error}"
+        return message
+
+    def _after_check(self, now: datetime, every: timedelta) -> None:
+        """Ask again within minutes when the check at `now` wasn't answered; an answered one resets the count."""
+        if self._looked is None or self._looked[0] != now:
+            return  # nothing was asked: this process restarts into another hz
+        if self._looked[1] and self._looked[2]:
+            self._failed_checks = 0
+            return
+        retry = min(CHECK_RETRY * 2**self._failed_checks, every)
+        self._failed_checks += 1
+        self._next_check = min(self._next_check, now + retry)
+        log_event(log, "update.auto.check_retry", retry_in_seconds=round(retry.total_seconds()))
+
+    def _tool(self) -> str | None:
+        """The installed tool's startup fingerprint; None when it can't be read (doubt clears nothing)."""
+        try:
+            return self._kernel.resolve(Installation).startup_fingerprint()
+        except Exception:
+            log.debug("the installed tool's fingerprint couldn't be read", exc_info=True)
+            return None
+
+    def _gate_gone(self) -> bool:
+        """Whether no installation change gate is there now; doubt counts as there."""
+        try:
+            return not gate_present(self._kernel.resolve(Installation).prefix, self._kernel.settings.state_dir)
+        except Exception:  # noqa: BLE001 - unreadable gates keep the failure as it is
+            return False
+
+    def _note_failure(self, *, gate: bool = False) -> None:
+        """Keep, beside the failure just recorded, the tool it failed on and whether a stale gate caused it."""
+        tool = self._tool()
+        with self._editing() as plan:
+            plan.failed_tool = tool
+            plan.failed_gate = gate or plan.failed_gate
+
+    def _clear_repaired(self, now: datetime) -> None:
+        """Drop the six-hour wait of a failure whose cause was repaired since; the news waits only for its window."""
+        plan = self.plan
+        if plan.retry_at is None or plan.retry_at <= now or not (plan.failed_gate or plan.failed_tool):
+            return
+        why: str | None = None
+        if plan.failed_gate and self._gate_gone():
+            why = "the installation change that held the update is gone"
+        elif plan.failed_tool is not None and (tool := self._tool()) is not None and tool != plan.failed_tool:
+            why = "the installation was repaired or reinstalled since the update failed"
+        if why is None:
+            return
+        log_event(log, "update.auto.retry_cleared", reason=why, retry_at=plan.retry_at.isoformat())
+        with self._editing() as edited:
+            edited.retry_at = edited.message = edited.failed_on = None
+            edited.failed_gate, edited.failed_tool = False, None
+            if edited.pending:
+                edited.window_at = now

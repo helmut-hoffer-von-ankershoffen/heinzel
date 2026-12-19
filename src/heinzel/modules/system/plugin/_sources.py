@@ -660,8 +660,7 @@ def github_getter(token: SecretStr | None) -> JsonGetter:
                 env=subprocess_environment(),
             )
         except subprocess.TimeoutExpired as exc:
-            msg = f"gh api {path} timed out"
-            raise OSError(msg) from exc
+            return gh_errors.after_slow_gh(path, through_https, exc)
         if result.returncode != 0:
             problem = result.stderr.strip() or f"gh api {path} failed"
             if "gh auth login" in problem or "not logged" in problem.lower():

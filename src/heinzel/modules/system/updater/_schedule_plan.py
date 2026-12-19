@@ -105,6 +105,12 @@ class Plan:
     """Why it failed, one short sentence without paths (`failure_reason`)."""
     blocked: str | None = None
     """Why the pending news waits for the person's choice about a plugin: said once, and nothing counts down."""
+    failed_gate: bool = False
+    """The failure was another installation change's gate that stayed past `BUSY_LIMIT`: once it is gone (a doctor
+    fix or a reinstall archived it), the six hours no longer apply (4d0pr)."""
+    failed_tool: str | None = None
+    """The installed tool's startup fingerprint when the update failed: a different one later (a reinstall, a repair)
+    means the failure was about another tool, so the six hours no longer apply (4d0pr)."""
 
     @property
     def pending(self) -> bool:
@@ -158,6 +164,8 @@ class Plan:
             "failed_at": stamp(self.failed_at),
             "failed_reason": self.failed_reason,
             "blocked": self.blocked,
+            "failed_gate": self.failed_gate,
+            "failed_tool": self.failed_tool,
         }
 
     @classmethod
@@ -223,6 +231,8 @@ class Plan:
             failed_at=when("failed_at"),
             failed_reason=text("failed_reason"),
             blocked=text("blocked"),
+            failed_gate=values.get("failed_gate") is True,
+            failed_tool=text("failed_tool"),
             core_held=text("core_held"),
             core_held_reason=text("core_held_reason"),
             digest=text("digest"),
@@ -328,6 +338,7 @@ def failed(plan: Plan, message: str, now: datetime, running: str | None = None, 
     plan.retry_at = now + RETRY_AFTER_FAILURE
     plan.window_at = plan.retry_at
     plan.message = message
+    plan.failed_gate, plan.failed_tool = False, None  # the schedule notes them, where it knows them
 
 
 _SUCCESS = "hz is up to date: {version}, updated automatically."

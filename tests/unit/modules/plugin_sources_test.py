@@ -261,14 +261,31 @@ def test_gh_reads_the_api_with_your_login(monkeypatch):
         get("repos/o/broken")
 
 
-def test_gh_timing_out_is_unreachable(monkeypatch):
+def _slow_gh(monkeypatch):
     def run(command, **kwargs):
         raise subprocess.TimeoutExpired(command, 10)
 
     monkeypatch.setattr(_sources.shutil, "which", lambda name: "/opt/bin/gh")
     monkeypatch.setattr(_sources.subprocess, "run", run)
-    with pytest.raises(OSError, match="timed out"):
+
+
+def test_gh_timing_out_where_https_cant_answer_either_is_unreachable(monkeypatch):
+    _slow_gh(monkeypatch)
+
+    def private(url, token, timeout):
+        raise urllib.error.HTTPError(url, 404, "Not Found", {}, io.BytesIO())  # type: ignore[arg-type]
+
+    monkeypatch.setattr(_sources, "get_json", private)
+    with pytest.raises(OSError, match="gh api repos/o/x timed out"):
         _sources.github_getter(None)("repos/o/x")
+
+
+def test_a_slow_gh_falls_back_to_one_direct_request(monkeypatch):
+    _slow_gh(monkeypatch)
+    requests = []
+    monkeypatch.setattr(_sources, "get_json", lambda url, *_: requests.append(url) or {"tags": True})
+    assert _sources.github_getter(None)("repos/o/x/git/matching-refs/tags/x/v") == {"tags": True}
+    assert requests == ["https://api.github.com/repos/o/x/git/matching-refs/tags/x/v"]
 
 
 def test_an_installed_but_unsigned_gh_falls_back_to_public_https(monkeypatch):

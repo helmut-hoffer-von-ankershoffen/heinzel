@@ -1,0 +1,132 @@
+"""When automatic updates ask again: within minutes after a check failed, at once after a repair (f2h7w, 4d0pr)."""
+
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+
+from heinzel.kernel import ReleaseSource
+from heinzel.modules.system.updater import _busy as busy_rules
+from heinzel.modules.system.updater._schedule_retry import CHECK_RETRY
+from tests.unit.heads.web_auto_update_test import (
+    Receipt,
+    Releases,
+    Result,
+    _isolate_desktop_installation,  # noqa: F401 - the autouse fixture, for these tests too
+    advance,
+    updater,
+)
+
+pytestmark = pytest.mark.unit
+CADENCE = timedelta(minutes=35)
+"""The longest a check takes to come round: 30 minutes and at most 5 of jitter."""
+
+
+class Flaky(Releases):
+    """GitHub as a Mac that just woke sees it: the first `failures` asks time out."""
+
+    def __init__(self, failures: int) -> None:
+        super().__init__()
+        self.failures, self.asked = failures, 0
+
+    def latest_version(self, timeout):
+        self.asked += 1
+        if self.asked <= self.failures:
+            msg = "gh api repos/org/heinzel/releases timed out"
+            raise OSError(msg)
+        return super().latest_version(timeout)
+
+
+def _until(made, clock, seconds: int, done) -> None:
+    """Tick once a minute for `seconds`, or until `done()`."""
+    for _ in range(seconds // 60):
+        if done():
+            return
+        advance(made, clock, 60)
+
+
+def test_a_check_that_timed_out_is_asked_again_within_minutes_then_less_often(make_kernel, tmp_path):
+    made, clock, _, kernel = updater(make_kernel, tmp_path)
+    source = Flaky(failures=3)
+    kernel.bind(ReleaseSource, source)
+    _until(made, clock, 6 * 60, lambda: source.asked == 1)
+    assert source.asked == 1
+    asked_at = clock.now
+    _until(made, clock, 10 * 60, lambda: source.asked == 2)
+    assert clock.now - asked_at <= CHECK_RETRY + timedelta(minutes=1)
+    asked_at = clock.now
+    _until(made, clock, 10 * 60, lambda: source.asked == 3)
+    assert CHECK_RETRY * 2 <= clock.now - asked_at <= CHECK_RETRY * 2 + timedelta(minutes=1)
+    _until(made, clock, 20 * 60, lambda: source.asked == 4)
+    assert source.asked == 4
+    assert made.plan.core == "9.9.9"  # it answered: the news is there
+    _until(made, clock, 20 * 60, lambda: source.asked == 5)
+    assert source.asked == 4  # answered: back to the usual half hour
+
+
+def _gate(tmp_path: Path) -> Path:
+    gate = tmp_path / "state" / "daemon" / "mutation-pending.json"
+    gate.parent.mkdir(parents=True)
+    gate.write_text("{}")
+    return gate
+
+
+def test_a_failure_from_a_stale_gate_is_retried_at_the_next_check_once_a_repair_removed_it(make_kernel, tmp_path):
+    busy = busy_rules.InstallationBusyError("Another installation change requires recovery before an automatic update.")
+    outcomes: list[object] = [busy]
+    made, clock, calls, _ = updater(make_kernel, tmp_path)
+
+    def update(news):
+        calls["update"] += 1
+        outcome = outcomes.pop(0) if outcomes else Result(updated=True, after="9.9.9")
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    made._run_update = update
+    gate = _gate(tmp_path)
+    advance(made, clock, 5 * 60)
+    clock.now += busy_rules.BUSY_LIMIT
+    advance(made, clock, 1)
+    advance(made, clock, 30)
+    assert calls == {"restart": 0, "update": 1}
+    failed_at = made.plan.failed_at
+    assert made.plan.retry_at == failed_at + timedelta(hours=6)
+    assert made.plan.failed_gate
+    advance(made, clock, int(CADENCE.total_seconds()))  # the gate is still there: the six hours stand
+    assert made.plan.retry_at == failed_at + timedelta(hours=6)
+    gate.unlink()  # `hz system doctor fix` archived it
+    _until(made, clock, int(CADENCE.total_seconds()) + 120, lambda: calls["update"] == 2)
+    assert calls == {"restart": 1, "update": 2}
+    assert clock.now - failed_at < timedelta(hours=2)
+    assert made.plan.retry_at is None
+
+
+@pytest.mark.parametrize("reinstalled", [True, False])
+def test_a_failure_waits_six_hours_unless_the_tool_was_reinstalled_since(
+    make_kernel, tmp_path, monkeypatch, reinstalled
+):
+    tool = ["generation-1"]
+    monkeypatch.setattr(Receipt, "startup_fingerprint", lambda _self: tool[0], raising=False)
+    outcomes = [Result(updated=False, after="1.0.0", message="The new hz didn't start.")]
+    made, clock, calls, _ = updater(make_kernel, tmp_path)
+
+    def update(news):
+        calls["update"] += 1
+        return outcomes.pop(0) if outcomes else Result(updated=True, after="9.9.9")
+
+    made._run_update = update
+    advance(made, clock, 5 * 60)
+    advance(made, clock, 30)
+    assert calls["update"] == 1
+    failed_at = made.plan.failed_at
+    assert made.plan.failed_tool == "generation-1"
+    if reinstalled:
+        tool[0] = "generation-2"  # `uvx --from heinzel@latest hz-install` laid the tool down again
+    _until(made, clock, int(CADENCE.total_seconds()) + 120, lambda: calls["update"] == 2)
+    if reinstalled:
+        assert calls["update"] == 2
+        assert clock.now - failed_at < timedelta(hours=1)
+    else:
+        assert calls["update"] == 1
+        assert made.plan.retry_at == failed_at + timedelta(hours=6)
