@@ -253,7 +253,7 @@ def test_the_web_head_serves_a_plugin_icon_by_its_content_and_runs_nothing(
         assert answer.headers["content-type"] == "image/svg+xml"
         assert answer.headers["content-security-policy"] == plugin_icons.ICON_CSP
         assert answer.headers["x-content-type-options"] == "nosniff"
-        assert "immutable" in answer.headers["cache-control"]
+        assert answer.headers["cache-control"] == "private, max-age=31536000, immutable"
         for other in (url.replace("/media/", "/other/"), url.replace("/served/", "/system/")):
             assert client.get(other).status_code == 404
         assert client.get("/plugin-icons/served/media/" + "0" * 64 + ".svg").status_code == 404

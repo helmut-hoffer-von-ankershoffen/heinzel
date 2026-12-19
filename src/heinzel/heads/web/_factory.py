@@ -165,7 +165,7 @@ def _add_plugin_icons(app: FastAPI, kernel: HeadKernel) -> None:
             except ValueError:
                 content = None
             if content is not None and web.plugin_icons.icon_digest(content) == digest:
-                headers = {"Cache-Control": "public, max-age=31536000, immutable"}
+                headers = {"Cache-Control": web.IMMUTABLE_PRIVATE}
                 return Response(content, media_type="image/svg+xml", headers=headers)
         return Response(status_code=404)
 
