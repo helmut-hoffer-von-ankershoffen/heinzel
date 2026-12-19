@@ -95,7 +95,7 @@ def test_menu_bar_panel_is_readable_and_opaque(tmp_path: Path) -> None:
     binary = tmp_path / "menu-bar-panel"
     sources = [f"apple/{name}.swift" for name in SOURCES]
     subprocess.run(
-        ["xcrun", "swiftc", "-parse-as-library", "-swift-version", "6", *sources, "-o", str(binary)],
+        ["xcrun", "swiftc", "-wmo", "-Onone", "-parse-as-library", "-swift-version", "6", *sources, "-o", str(binary)],
         cwd=ROOT,
         check=True,
         timeout=scaled(180),

@@ -1,14 +1,17 @@
 """Automatic updates of hz itself on edge: accepted release candidates only, held with a reason, failing closed.
 
-ADR 0114 step 8. Stable never sees a release candidate; edge installs the newest published, accepted one once old
-enough and the hz installed last has soaked, from its wheel bound by the digest GitHub names, asked again just before.
+ADR 0114 step 8, amended 18 Dec. Stable never sees a release candidate; edge installs the newest published, accepted
+one at the first check after it is published (no minimum age unless set by hand, no soak after an install), from its
+wheel bound by the digest GitHub names, asked again just before.
 """
 
+import json
 from dataclasses import replace
 from datetime import timedelta
 
 import pytest
 
+from heinzel import Settings
 from heinzel.heads.web._auto_update import AutoUpdater
 from heinzel.kernel import EdgeRelease, ReleaseSource
 from heinzel.modules.system.updater import _schedule_edge
@@ -171,43 +174,75 @@ def test_a_wheel_replaced_under_its_tag_stays_held_for_good_also_after_the_retry
     assert made.plan.core == "9.9.10rc2"
 
 
-def test_after_an_edge_install_the_next_release_candidate_waits_for_the_soak(make_kernel, tmp_path):
+def test_after_an_edge_install_the_next_release_candidate_installs_at_the_next_check(make_kernel, tmp_path):
     made, clock, _, kernel = on_edge(make_kernel, tmp_path, Edge(), outcome=Result(updated=True, after=RC))
     advance(made, clock, 5 * 60)
     advance(made, clock, 30)
     after = AutoUpdater(
         kernel, restart=lambda: None, development=None, clock=clock, version=RC, settings=made._read_settings
     )
-    assert after.plan.soak_until == clock.now + _schedule_edge.SOAK
     kernel.bind(ReleaseSource, Edge("9.9.10rc2"))
-    after.check(clock.now)
-    assert (after.plan.core, after.plan.core_held) == (None, "9.9.10rc2")
-    assert f"still trying out hz {RC}" in (after.plan.core_held_reason or "")
-    clock.now += _schedule_edge.SOAK
+    after.check(clock.now)  # no soak after an edge install (owner, 18 Dec)
+    assert (after.plan.core, after.plan.core_held, after.plan.core_held_reason) == ("9.9.10rc2", None, None)
+
+
+def test_a_plan_saved_with_a_soak_loads_and_the_soak_holds_nothing(make_kernel, tmp_path):
+    made, clock, _, kernel = on_edge(make_kernel, tmp_path, Edge(), outcome=Result(updated=True, after=RC))
+    advance(made, clock, 5 * 60)
+    advance(made, clock, 30)
+    saved = json.loads(made._path.read_text())
+    saved["soak_until"] = (clock.now + timedelta(hours=1)).isoformat()  # what an hz before 18 Dec wrote
+    made._path.write_text(json.dumps(saved))
+    after = AutoUpdater(
+        kernel, restart=lambda: None, development=None, clock=clock, version=RC, settings=made._read_settings
+    )
+    kernel.bind(ReleaseSource, Edge("9.9.10rc2"))
     after.check(clock.now)
     assert (after.plan.core, after.plan.core_held) == ("9.9.10rc2", None)
 
 
-def test_a_plugin_only_restart_during_the_soak_keeps_it(make_kernel, tmp_path):
-    made, clock, _, kernel = on_edge(make_kernel, tmp_path, Edge(), outcome=Result(updated=True, after=RC))
+def test_on_edge_a_release_candidate_published_a_minute_ago_installs_without_a_minimum_age(make_kernel, tmp_path):
+    source = Edge(published=START)
+    made, clock, calls, _ = on_edge(make_kernel, tmp_path, source, hours=None)  # nobody set a minimum age
     advance(made, clock, 5 * 60)
+    assert (made.plan.core, made.plan.core_held) == (RC, None)
     advance(made, clock, 30)
-    settings = made._read_settings
-    after = AutoUpdater(kernel, restart=lambda: None, development=None, clock=clock, version=RC, settings=settings)
-    soak = after.plan.soak_until
-    clock.now += timedelta(minutes=10)
-    with after._editing() as plan:  # a plugin-only update restarts into the same hz
-        plan.plugins, plan.restarting_to = {"heinzel-example": "2.0.0"}, RC
-    again = AutoUpdater(kernel, restart=lambda: None, development=None, clock=clock, version=RC, settings=settings)
-    assert again.plan.soak_until == soak
-    kernel.bind(ReleaseSource, Edge("9.9.10rc2"))
-    again.check(clock.now)
-    assert (again.plan.core, again.plan.core_held) == (None, "9.9.10rc2")
-    clock.now = soak
-    with again._editing() as plan:  # an expired soak is not kept by a later restart
-        plan.restarting_to = RC
-    last = AutoUpdater(kernel, restart=lambda: None, development=None, clock=clock, version=RC, settings=settings)
-    assert last.plan.soak_until is None
+    assert calls["update"] == 1
+
+
+def test_a_minimum_age_set_by_hand_still_holds_a_release_candidate_on_edge(make_kernel, tmp_path):
+    made, clock, _, _ = on_edge(make_kernel, tmp_path, Edge(published=START), hours=6)
+    advance(made, clock, 5 * 60)
+    assert (made.plan.core, made.plan.core_held) == (None, RC)
+
+
+@pytest.mark.parametrize(
+    ("channel", "aged", "hours"),
+    [
+        ("edge", {}, 0),
+        ("edge", {"auto_update_min_age_hours": 6}, 6),
+        ("edge", {"auto_update_min_age_hours": 2}, 2),
+        ("stable", {}, 6),
+        ("stable", {"auto_update_min_age_hours": 0}, 0),
+    ],
+)
+def test_the_minimum_age_of_hz_is_0_on_edge_unless_set_and_6_hours_on_stable(channel, aged, hours):
+    settings = Settings(update_channel=channel, **aged)
+    assert _schedule_edge.core_min_age_hours(settings) == hours
+    changed = Settings(**aged).model_copy(update={"update_channel": channel})  # as the web server reads it again
+    assert _schedule_edge.core_min_age_hours(changed) == hours
+
+
+def test_edge_checks_every_minute_and_stable_every_half_hour(make_kernel, tmp_path):
+    made, clock, _, _ = on_edge(make_kernel, tmp_path, Edge())
+    advance(made, clock, 5 * 60)
+    first = made._next_check
+    advance(made, clock, (first - clock.now).total_seconds())
+    assert timedelta(minutes=1) <= made._next_check - clock.now <= timedelta(minutes=1, seconds=15)
+    stable, stable_clock, _, _ = updater(make_kernel, tmp_path / "stable")
+    advance(stable, stable_clock, 5 * 60)
+    advance(stable, stable_clock, (stable._next_check - stable_clock.now).total_seconds())
+    assert stable._next_check - stable_clock.now >= timedelta(minutes=30)
 
 
 @pytest.mark.parametrize(
@@ -223,7 +258,7 @@ def test_a_plugin_only_restart_during_the_soak_keeps_it(make_kernel, tmp_path):
 def test_only_a_newer_edge_release_is_news(running, edge, news):
     release = EdgeRelease(edge, "https://example.invalid/w.whl", DIGEST, START)
     found = _schedule_edge.edge_core(
-        release, running=running, hours=0, now=START, soak_until=None, seen=(None, None), accepted=lambda _: DIGEST
+        release, running=running, hours=0, now=START, seen=(None, None), accepted=lambda _: DIGEST
     )
     assert (found.core == edge) is news
     assert found.held is None

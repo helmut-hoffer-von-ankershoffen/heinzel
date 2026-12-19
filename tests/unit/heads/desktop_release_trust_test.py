@@ -56,6 +56,27 @@ def test_release_assets_refuse_ambiguous_or_unpublished_identity(monkeypatch, ch
         release._release_assets(TAG, names)
 
 
+@pytest.mark.parametrize("flagged", [True, False])
+def test_a_release_candidate_published_as_a_pre_release_provides_its_own_desktop_assets(monkeypatch, flagged):
+    """The edge channel installs the candidate's desktop app (18 Dec): `hz app install` refused it as not stable."""
+    candidate = "v1.2.3rc4"
+    payload = {"tag_name": candidate, "draft": False, "prerelease": flagged, "assets": [_asset()]}
+    monkeypatch.setattr(release, "_api", lambda *_: payload)
+    assert release._release_assets(candidate, {"one"}) == {"one": release._AssetIdentity(candidate, 42, "b" * 64)}
+
+
+@pytest.mark.parametrize("flagged", [None, "true", 1])
+def test_a_release_candidate_needs_a_published_release_with_a_real_flag(monkeypatch, flagged):
+    candidate = "v1.2.3rc4"
+    for payload in (
+        {"tag_name": candidate, "draft": True, "prerelease": True, "assets": [_asset()]},
+        {"tag_name": candidate, "draft": False, "prerelease": flagged, "assets": [_asset()]},
+    ):
+        monkeypatch.setattr(release, "_api", lambda *_, answer=payload: answer)
+        with pytest.raises(release.HeinzelError, match="candidate is not published"):
+            release._release_assets(candidate, {"one"})
+
+
 def _core(source="refs/heads/main", workflow=".github/workflows/release-tag.yml"):
     return release._CoreManifest(
         version="1.2.3",
