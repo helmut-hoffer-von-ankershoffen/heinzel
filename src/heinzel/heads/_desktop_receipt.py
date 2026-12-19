@@ -3,8 +3,8 @@
 import ctypes
 import json
 import os
+import platform
 import struct
-import sys
 from pathlib import Path
 from typing import Literal, Self
 
@@ -18,7 +18,7 @@ _NOFOLLOW = 1
 
 def _volume_uuid(bundle: Path) -> str | None:
     """Read the containing volume UUID from the bundle itself, without following a symbolic link."""
-    if sys.platform != "darwin":
+    if platform.system() != "Darwin":
         return None
     read = ctypes.CDLL("/usr/lib/libSystem.B.dylib").getattrlist
     read.argtypes = (ctypes.c_char_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_ulong)

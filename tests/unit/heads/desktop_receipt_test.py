@@ -36,12 +36,14 @@ def test_legacy_record_still_requires_device(tmp_path, monkeypatch, native):
     assert not saved.model_copy(update={"device": info.st_dev + 1}).matches(tmp_path, info)
 
 
-@pytest.mark.skipif(sys.platform != "darwin", reason="Darwin volume attributes")
 def test_volume_survives_rename(tmp_path):
     staging = tmp_path / "staging"
     staging.mkdir()
     original = receipt.Receipt.create(staging, "1.0.0", tmp_path / "hz", native=True)
-    assert original.volume_uuid
+    if sys.platform == "darwin":
+        assert original.volume_uuid
+    else:
+        assert original.volume_uuid is None
     app = staging.rename(tmp_path / "app")
     assert original.matches(app, app.lstat())
     assert receipt._volume_uuid(staging) is None
