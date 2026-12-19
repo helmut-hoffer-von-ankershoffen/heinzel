@@ -27,6 +27,7 @@ from heinzel.kernel import Installation, ReleaseSource
 from heinzel.kernel.install import _installation_continuity
 from heinzel.kernel.install._installation import _run
 from heinzel.modules.system.updater._announced import Announcement, environment_versions
+from heinzel.modules.system.updater._plugin_releases import PyPIPluginReleases
 from heinzel.modules.system.updater._update import UpdateService
 from heinzel.testing import TIMEOUTS, scaled
 
@@ -530,6 +531,7 @@ def standard_app(tool, tmp_path, original_python):
     tool.record_startup_state(expected=generation)
     receipt = (tool.prefix / "uv-receipt.toml").read_text()
     assert "overrides" not in receipt
+    assert [pin.kind for pin in tool.plugin_pins()] == ["index"]
     assert clock.as_uri() not in receipt  # the receipt names heinzel-clock bare, as an index requirement
     return tool
 
@@ -543,6 +545,14 @@ def test_real_uv_announced_core_only_update_keeps_standard_app_wheels(standard_a
     service = UpdateService(standard_app, None)  # type: ignore[arg-type] - no release source is asked
     result = service.apply_announced(announced, current="1.0.0", folder=tmp_path / "state", trial=lambda v: True)
     assert result.updated, result.message
+    assert [pin.kind for pin in standard_app.plugin_pins()] == ["index"]
+
+    def index(url, timeout):
+        assert "/heinzel-clock/" in url
+        return {"releases": {"2.0.0": [{"upload_time_iso_8601": now.isoformat(), "yanked": False}]}}
+
+    assert PyPIPluginReleases(standard_app, index).newer(5.0) == {"heinzel-clock": "2.0.0"}
+
     versions = environment_versions(standard_app.prefix)
     assert versions["heinzel"] == "2.0.0"
     assert versions["heinzel-clock"] == "1.5.0"  # still the verified wheel, though 1.0.0 and 2.0.0 are in the index
