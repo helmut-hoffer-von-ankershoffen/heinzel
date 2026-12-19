@@ -972,7 +972,11 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
                 return None
             try:
                 return recover_abandoned_mutation(
-                    self.state_dir.parent, self._quiescence_installation, evidence, self._clock
+                    self.state_dir.parent,
+                    self._quiescence_installation,
+                    evidence,
+                    self._clock,
+                    completed_before=self._completed_before_mutation,
                 )
             except (OSError, HeinzelError):
                 logger.warning("An abandoned installation mutation could not be archived; it stays pending.")

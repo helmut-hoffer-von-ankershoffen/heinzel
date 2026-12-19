@@ -908,3 +908,83 @@ def test_a_proof_while_another_change_holds_the_tool_records_nothing(service, mo
     assert not result.adopted
     assert "another installation change holds the tool" in result.reason
     assert not tool.startup_state_matches()
+
+
+def _completed_request(service, monkeypatch):
+    service.install(timedelta(minutes=5), notifier=False)
+    request = {
+        "request_id": "d" * 64,
+        "unit_signature": service._handover_signature(),
+        "boot": BOOT_BEFORE,
+        "birth_ticks": 1,
+        "birth_hz": 0,
+        "birth_ns_dev": 0,
+        "birth_ns_ino": 0,
+    }
+    service._write_state("handover-request.json", request)
+    monkeypatch.setattr(service, "_service_manager_pid", os.getpid)
+    fingerprint = service._continuity_fingerprint()
+    service._commit_handover_marker(request, request["request_id"], fingerprint, [], service._clock())
+    recorded = service._read_state("install.json")
+    service._write_state("heartbeat.json", {"last_tick": service._clock().isoformat(), "version": recorded["version"]})
+    assert service._handover_marker_valid(recorded)
+    return service.state_dir / "handover-request.json", fingerprint
+
+
+def test_doctor_archives_completed_request_of_old_tool_and_restart_succeeds(service, monkeypatch, tmp_path):
+    request, generation = _completed_request(service, monkeypatch)
+    original = request.read_bytes()
+    tool = service._quiescence_installation
+    service._write_state("mutation-pending.json", {"token": TOKEN, "pid": _dead_pid(), "boot": BOOT_BEFORE})
+    (tool.prefix / "bin/hz").write_text("the interrupted update left a new tool")
+    assert not tool.startup_state_matches()
+    step = _walk_gates(service, _orphan_proof(service, monkeypatch, tmp_path, proven=True))
+    assert step.outcome == "fixed", step
+    assert tool.startup_state_matches()
+    assert service.restart().restarted
+    (receipt,) = _receipts(service)
+    retired = receipt["retired_handover_request"]
+    assert retired["fingerprint"] == generation != receipt["verified_generation"]
+    assert Path(retired["archive"]).read_bytes() == original
+    assert not request.exists()
+
+
+@pytest.mark.parametrize("changed", ["same-tool", "unit", "heartbeat", "observation", "wrong-id", "unverified"])
+def test_uncertain_or_current_completed_request_stays(service, monkeypatch, tmp_path, changed):
+    request, _ = _completed_request(service, monkeypatch)
+    tool = service._quiescence_installation
+    if changed == "unit":
+        service._unit_paths()[0].write_text("other unit")
+    elif changed == "heartbeat":
+        service._write_state("heartbeat.json", {})
+    elif changed == "observation":
+        (service.state_dir / "handover-observation.json").chmod(0o644)
+    elif changed == "wrong-id":
+        service._write_state(request.name, service._read_state(request.name) | {"request_id": "e" * 64})
+    original = request.read_bytes()
+    service._write_state("mutation-pending.json", {"token": TOKEN, "pid": _dead_pid(), "boot": BOOT_BEFORE})
+    if changed != "same-tool":
+        (tool.prefix / "bin/hz").write_text("the interrupted update left a new tool")
+    _walk_gates(service, _orphan_proof(service, monkeypatch, tmp_path, proven=changed != "unverified"))
+    assert request.read_bytes() == original
+    assert _marker(service).exists() is (changed == "unverified")
+
+
+def test_completed_handover_is_rechecked_after_writing_the_recovery_receipt(service, monkeypatch):
+    request, _ = _completed_request(service, monkeypatch)
+    original = request.read_bytes()
+    service._write_state("mutation-pending.json", {"token": TOKEN, "pid": _dead_pid(), "boot": BOOT_BEFORE})
+    tool = service._quiescence_installation
+    (tool.prefix / "bin/hz").write_text("a recorded replacement tool")
+    tool.record_startup_state(expected=tool.startup_fingerprint())
+    write = abandoned._write_receipt
+
+    def change(receipt, facts, status):
+        write(receipt, facts, status)
+        service._write_state("heartbeat.json", {})
+
+    monkeypatch.setattr(abandoned, "_write_receipt", change)
+    assert service._recover_abandoned_mutation() is None
+    assert _marker(service).exists()
+    assert request.read_bytes() == original
+    assert _receipts(service)[0]["status"] == "archiving"
