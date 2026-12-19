@@ -7,7 +7,7 @@ from heinzel import __version__
 
 TAGLINE = "Durable agents accelerating product teams, like the little elves from Cologne."
 ATTRIBUTION = "🐻 built with AI in Berlin"
-MIN_GAP = 2
+MIN_GAP = 1
 
 
 def footer(width: int) -> str:

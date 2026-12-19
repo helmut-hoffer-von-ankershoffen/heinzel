@@ -10,6 +10,7 @@ from rich.padding import Padding
 from rich.text import Text
 
 from heinzel import __version__
+from heinzel.heads.cli import _branding
 from heinzel.heads.cli._branding import ATTRIBUTION, TAGLINE, footer
 
 pytestmark = pytest.mark.unit
@@ -43,3 +44,20 @@ def test_footer_keeps_version_and_right_aligned_credits_within_terminal(width):
     if width >= 40:
         assert len(lines) == 1
         assert ATTRIBUTION in lines[0]
+
+
+@pytest.mark.parametrize("version", ["0.9.99rc9", "0.9.99rc10", "0.9.99rc99", "0.9.99rc100", "10.10.100rc123"])
+def test_footer_uses_the_last_separating_cell_without_joining_the_words(monkeypatch, version):
+    monkeypatch.setattr(_branding, "__version__", version)
+    expected = f"v{version} {ATTRIBUTION}"
+    width = Text(expected).cell_len + 2
+    assert Text.from_markup(footer(width)).plain == expected
+    assert Text.from_markup(footer(width - 1)).plain.splitlines() == [
+        f"v{version}",
+        " " * Text(f"v{version}").cell_len + ATTRIBUTION,
+    ]
+
+
+def test_two_digit_release_candidate_fits_40_columns(monkeypatch):
+    monkeypatch.setattr(_branding, "__version__", "0.9.99rc10")
+    assert Text.from_markup(footer(40)).plain == f"v0.9.99rc10 {ATTRIBUTION}"
