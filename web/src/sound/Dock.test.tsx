@@ -186,9 +186,10 @@ describe("the mini-player docked in the sidebar", () => {
     // The right border drags too; the keyboard alternative steps and clamps to the minimum.
     const edge = card.querySelector<HTMLElement>('[data-player-resize="x"]');
     expect(edge).not.toBeNull();
-    fireEvent.pointerDown(edge as HTMLElement, { clientX: 100, clientY: 0, pointerId: 2 });
-    fireEvent.pointerMove(edge as HTMLElement, { clientX: 120, clientY: 0, pointerId: 2 });
-    fireEvent.pointerUp(edge as HTMLElement, { pointerId: 2 });
+    // The same mouse resizes both handles. jsdom only has one active pointer (mouse id 1).
+    fireEvent.pointerDown(edge as HTMLElement, { clientX: 100, clientY: 0, pointerId: 1 });
+    fireEvent.pointerMove(edge as HTMLElement, { clientX: 120, clientY: 0, pointerId: 1 });
+    fireEvent.pointerUp(edge as HTMLElement, { pointerId: 1 });
     expect(card.style.width).toBe("382px");
     fireEvent.keyDown(corner, { key: "Home" });
     expect(card.style.width).toBe("202px");
@@ -282,8 +283,11 @@ describe("the mini-player docked in the sidebar", () => {
     const handle = within(card).getByRole("button", { name: "Move the player (arrow keys)" });
     const icon = handle.querySelector("svg") as SVGElement;
     const header = card.querySelector("header") as HTMLElement;
+    // Synthetic touch events never register active fingers in jsdom. Check capture on this header only.
+    header.setPointerCapture = vi.fn();
     const before = localStorage.getItem("hz.sound.player");
     fireEvent.pointerDown(icon, { clientX: 110, clientY: 110, pointerId: 2, pointerType: "touch" });
+    expect(header.setPointerCapture).toHaveBeenLastCalledWith(2);
     fireEvent.pointerMove(header, { clientX: 160, clientY: 150, pointerId: 2, pointerType: "touch" });
     expect(card.style.top).not.toBe("0px");
     fireEvent.pointerCancel(header, { pointerId: 2, pointerType: "touch" });
@@ -292,6 +296,7 @@ describe("the mini-player docked in the sidebar", () => {
     fireEvent.pointerUp(header, { clientX: 900, clientY: 900, pointerId: 2, pointerType: "touch" });
     expect(localStorage.getItem("hz.sound.player")).toBe(before);
     fireEvent.pointerDown(icon, { clientX: 110, clientY: 110, pointerId: 3, pointerType: "touch" });
+    expect(header.setPointerCapture).toHaveBeenLastCalledWith(3);
     fireEvent.pointerMove(header, { clientX: 5000, clientY: 5000, pointerId: 3, pointerType: "touch" });
     fireEvent.pointerUp(header, { clientX: 5000, clientY: 5000, pointerId: 3, pointerType: "touch" });
     const expected = clampToWindow(4990, 4990, { width: 288, height: 190 });
