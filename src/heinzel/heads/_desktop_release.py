@@ -198,8 +198,20 @@ def _release_assets(tag: str, names: set[str], reporter: Reporter = SILENT) -> d
     except _NotFoundError as exc:
         msg = f"No desktop app is published for hz {tag.removeprefix('v')} yet: GitHub has no release {tag}. {LATER}"
         raise HeinzelError(msg) from exc
-    if release.get("tag_name") != tag or release.get("draft") is not False or release.get("prerelease") is not False:
-        msg = "The requested desktop release is not published as stable."
+    # A release candidate (`vX.Y.ZrcN`, the edge channel's) is published as a GitHub pre-release and carries its own
+    # desktop assets, verified like stable's (ADR 0114). A final version flagged pre-release is held for acceptance.
+    candidate = "rc" in tag
+    flagged = release.get("prerelease")
+    if (
+        release.get("tag_name") != tag
+        or release.get("draft") is not False
+        or not (flagged is False or (candidate and flagged is True))
+    ):
+        msg = (
+            "The requested desktop release candidate is not published."
+            if candidate
+            else "The requested desktop release is not published as stable."
+        )
         raise HeinzelError(msg)
     assets: dict[str, _AssetIdentity] = {}
     for asset in release["assets"]:
@@ -406,7 +418,7 @@ def _run_gh(gh: str, asset: Path, proof: Path, core: _CoreManifest) -> subproces
 def fetch_archive(
     version: str, directory: Path, reporter: Reporter = SILENT, *, flavor: DesktopFlavor = DesktopFlavor.ELECTRON
 ) -> Path:
-    """Download the exact stable version and authenticate both desktop artifacts.
+    """Download the exact published version, stable or a release candidate, and authenticate both desktop artifacts.
 
     Raises:
         HeinzelError: If the official release is unavailable or any identity check fails.

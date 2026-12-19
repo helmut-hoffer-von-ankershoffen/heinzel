@@ -124,6 +124,31 @@ def plugin_tag_moved(kernel: UpdateKernel, news: dict[str, Any]) -> dict[str, tu
                 f"{name} {version} waits: its tag names another commit than when it was announced.",
                 True,
             )
+    untrusted.update(release_files_changed(kernel, news))
+    return untrusted
+
+
+def release_files_changed(kernel: UpdateKernel, news: dict[str, Any]) -> dict[str, tuple[str, bool]]:
+    """Each plugin installing at once from PyPI on edge whose files are not, now, the ones checked when announced.
+
+    Its PyPI files must still be exactly files of its first-party GitHub Release, the last uploaded at the cutoff the
+    plan keeps (`PluginReleases.released_until`, asked again just before installing); else it waits, as a moved tag.
+    """
+    untrusted: dict[str, tuple[str, bool]] = {}
+    cutoffs: dict[str, str] = news.get("plugin_cutoffs") or {}
+    for name, cutoff in cutoffs.items():
+        version = news["plugins"][name]
+        try:
+            now = kernel.resolve(PluginReleases).released_until(name, version, TIMEOUT)
+        # Offline or any failure: not now, and say so.
+        except Exception as exc:  # noqa: BLE001
+            untrusted[name] = (f"{name} {version} waits: its release couldn't be asked ({error_reason(exc)}).", False)
+            continue
+        if now is None or now.isoformat() != cutoff:
+            line = (
+                f"{name} {version} waits: its files are no longer the ones of its GitHub Release when it was announced."
+            )
+            untrusted[name] = (line, True)
     return untrusted
 
 
@@ -149,9 +174,11 @@ def hold_moved_plugins(
     order, waiting = closure(installed, requires, moving, needs, dict(plugins))
     lines = [line for line, _ in untrusted.values()] + waiting
     if news["core"] is None and not order:
-        name, (_, moved) = next(iter(untrusted.items()))
+        name, (line, moved) = next(iter(untrusted.items()))
         if not moved:
             return failure_message(version)
+        if name not in commits:  # an at-once plugin from PyPI whose files changed
+            return f"{line} Nothing was installed and hz {version} keeps running. It will look again in 6 hours."
         return (
             f"The tag of {name} {plugins[name]} names another commit than when it was announced, so nothing was "
             f"installed and hz {version} keeps running. It will look again in 6 hours."
