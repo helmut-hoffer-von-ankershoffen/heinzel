@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from heinzel.testing import scaled
 from tests import integration_lanes
 
 pytestmark = pytest.mark.unit
@@ -90,6 +91,6 @@ def test_the_committed_table_is_current_and_the_script_runs_from_the_shell():
         cwd=ROOT,
         capture_output=True,
         text=True,
-        timeout=60,
+        timeout=scaled(60),
     )
     assert result.returncode == 0, result.stderr
