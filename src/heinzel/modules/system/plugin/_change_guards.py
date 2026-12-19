@@ -96,3 +96,28 @@ def _keep_hint(installation: Installation, probe: Callable[[str], str | None], c
         keep = " && ".join(f"hz system keep {name}" for name in names)
         lines.append(f"To keep it as installed and go on, first run: {keep}")
     return "\n".join(lines) or None
+
+
+def held_while_changing(
+    installation: Installation, command: list[str], adding: str | None, alongside: frozenset[str] = frozenset()
+) -> tuple[str, ...]:
+    """Keep the other index plugins at their installed versions while one plugin changes.
+
+    The receipt names them without a version, so a reinstall would upgrade each to the newest release as a side
+    effect. These are transient: `hz system update` still moves them. Whatever `adding` names is what the person
+    asked to change, so it stays free.
+    """
+    if not installation.is_tool or command[1:3] != ["tool", "install"]:
+        return ()
+    changing: set[str] = set(alongside)
+    if adding:
+        changing |= distributions_in_spec(adding)
+    names: list[str] = []
+    for index, part in enumerate(command):
+        if part == "--with":
+            requirement = Requirement(command[index + 1])
+            name = canonicalize_name(requirement.name)
+            if not requirement.url and not requirement.specifier and name not in changing:
+                names.append(name)
+    versions = installation.installed_versions(names) if names else {}
+    return tuple(f"{name}=={versions[name]}" for name in names if name in versions)

@@ -118,6 +118,8 @@ FOREGROUND_UI = {
     "0.9.99rc7": ("ui", "serve"),
     "0.9.99rc8": ("ui", "serve"),
     "0.9.99rc9": ("ui", "serve"),
+    "0.9.99rc10": ("ui", "serve"),
+    "0.9.99rc11": ("ui", "serve"),
 }
 PROFILE_FIXTURE = {
     "HZ_ORG__NAME": "Mira Example",
@@ -378,8 +380,8 @@ def _release_quota_headers(headers):
     return int(remaining), int(reset)
 
 
-def verify_release_lookup_readiness(version, wait_seconds=RELEASE_QUOTA_WAIT, *, evidence=None, credit_sleep=None):
-    """Wait for real anonymous quota; never supply credentials or a response to the updater.
+def verify_release_lookup_readiness(version, wait_seconds=RELEASE_QUOTA_WAIT, *, evidence=None, credit_sleep=None, prove_lookup=None):
+    """Require anonymous quota or direct proof from a candidate preview. Never supply credentials or answers.
 
     Every wait is announced (`waiting for GitHub quota until T (N min)`) and capped at RELEASE_QUOTA_WAIT_MAX; a reset
     beyond the budget refuses at once, naming the address's quota as the cause.
@@ -403,6 +405,11 @@ def verify_release_lookup_readiness(version, wait_seconds=RELEASE_QUOTA_WAIT, *,
             if time.monotonic() >= deadline:
                 break
             if remaining >= RELEASE_QUOTA_REQUIRED:
+                return evidence
+            # The installed candidate can use PyPI and github.com even at zero REST quota. Prove its actual
+            # answer against GitHub Latest. No token, synthetic answer or time credit for running the CLI.
+            if prove_lookup is not None:
+                evidence["verified_latest"] = prove_lookup()
                 return evidence
             # Wake just after the server reset; stale or out-of-budget resets must not spin.
             delay = reset - time.time() + 1
@@ -466,7 +473,7 @@ def release_quota_host(version="0.9.66"):
     return 0
 
 
-def wait_for_release_lookup(case, version):
+def wait_for_release_lookup(case, version, *, candidate=False):
     evidence = case.notes["release_lookup_quota"] = {}
 
     def credit_sleep(seconds):
@@ -474,24 +481,51 @@ def wait_for_release_lookup(case, version):
         case.infrastructure_sleep += seconds
 
     return verify_release_lookup_readiness(
-        version, case.ctx["args"].release_quota_wait_seconds, evidence=evidence, credit_sleep=credit_sleep
+        version,
+        case.ctx["args"].release_quota_wait_seconds,
+        evidence=evidence,
+        credit_sleep=credit_sleep,
+        prove_lookup=(lambda: prove_candidate_lookup(case, version)) if candidate else None,
     )
 
 
+def prove_candidate_lookup(case, version):
+    """Only the candidate installed by --source: prove a real preview finds the current stable release."""
+    latest = latest_core_version()
+    _, out, _ = case.run(
+        [str(case.bin / "hz"), "system", "update", "--preview", "--json"], "candidate-release-preview", PHASE_DEADLINE
+    )
+    result = json.loads(out)
+    check(
+        result.get("previewed") is True and result.get("before") == result.get("after") == version,
+        "Release lookup preview did not preserve the installed candidate",
+    )
+    check(result.get("latest") == latest, f"Candidate preview did not find GitHub Latest {latest}")
+    return latest
+
+
+def latest_core_version():
+    return _latest_designation(CORE_REPOSITORY, "v", "Core")
+
+
 def latest_app_version():
-    opener = urllib.request.build_opener(_NoRedirect())
+    return _latest_designation(COLLECTION, "app-v", "app")
+
+
+def _latest_designation(repository, prefix, name):
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
     try:
-        opener.open(urllib.request.Request(f"{COLLECTION}/releases/latest", method="HEAD"), timeout=30)
+        opener.open(urllib.request.Request(f"{repository}/releases/latest", method="HEAD"), timeout=30)
     except urllib.error.HTTPError as error:
         location = error.headers.get("Location", "")
         error.close()
-        match = re.fullmatch(re.escape(COLLECTION) + r"/releases/tag/app-v([0-9A-Za-z.]+)", location)
+        match = re.fullmatch(re.escape(f"{repository}/releases/tag/{prefix}") + r"([0-9A-Za-z.]+)", location)
         if error.code in (301, 302, 307, 308) and match:
             check(
-                is_final_version(match.group(1)), f"The latest app designation is not a final version: {match.group(1)}"
+                is_final_version(match.group(1)), f"The latest {name} designation is not a final version: {match.group(1)}"
             )
             return match.group(1)
-    fail("The governed latest app designation could not be read")
+    fail(f"The governed latest {name} designation could not be read")
     return None
 
 
@@ -1962,7 +1996,7 @@ def case_update(case):
         # does what a final's single update does (plugins to PyPI, the pin moved), so every later step is the same.
         case.step(
             "anonymous GitHub quota for the candidate CLI's release lookup",
-            lambda: wait_for_release_lookup(case, target["version"]),
+            lambda: wait_for_release_lookup(case, target["version"], candidate=True),
         )
         case.step(
             "the candidate's first plain update moves the user plugin's pin",

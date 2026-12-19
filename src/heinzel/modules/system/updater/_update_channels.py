@@ -38,7 +38,7 @@ _edge_today: dict[str, tuple[float, str, bool]] = {}
 class UpdateChannels(UpdateInstall):
     """Moves the installation within or between the update channels."""
 
-    def _asked_latest(self, current: str) -> str | None:
+    def _asked_latest(self, current: str, channel: UpdateChannel = "stable") -> str | None:
         """Hz's newest release: the one an agreed plan asked, else asked now; None if it can't be asked.
 
         A rate-limited lookup is remembered in `_lookup_failure`, so the update says so instead of only staying.
@@ -47,6 +47,8 @@ class UpdateChannels(UpdateInstall):
         if (agreed := AGREED.get()).planned and agreed.core is not None:
             return agreed.core
         try:
+            if channel == "edge":
+                return self._releases.edge_release(RELEASE_TIMEOUT).version
             return self._latest(current)
         except RateLimitedError as exc:
             self._lookup_failure = rate_limited_lookup(exc.reset)
