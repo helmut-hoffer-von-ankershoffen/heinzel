@@ -14,7 +14,6 @@ __lazy_modules__ = [
     "heinzel.modules.system.plugin._sources",
     "heinzel.modules.system.updater",
     "heinzel.modules.system.updater._announced",
-    "heinzel.modules.system.updater._plugin_attestation",
 ]
 
 import re
@@ -43,8 +42,6 @@ from heinzel.modules.system._pypi import fetch as _fetch
 from heinzel.modules.system.plugin._sources import JsonGetter, PluginSource, github_getter, github_project_at
 from heinzel.modules.system.updater import _adapter_tags
 from heinzel.modules.system.updater._announced import plugin_requires
-from heinzel.modules.system.updater._plugin_attestation import BASE as PLUGINS_REPOSITORY
-from heinzel.modules.system.updater._plugin_attestation import attested as _attested
 
 MAX_TAGS = 1000
 """At most this many release tags of one plugin are read; a repository with more is read only that far."""
@@ -57,6 +54,8 @@ FIRST_PARTY = frozenset(
 )
 """The maintainer's repositories, as GitHub owner and name; the same as `plugin._provenance.is_first_party`, which a
 system submodule may not import."""
+PLUGINS_REPOSITORY = "repos/helmut-hoffer-von-ankershoffen/heinzel-plugins"
+"""The GitHub API path of the first-party plugin repository, whose release workflow publishes to PyPI."""
 UNRELEASED = "its release tag has no published GitHub Release"
 """Why a tagged plugin release waits: only a published GitHub Release dates a tag (ADR 0137)."""
 
@@ -117,6 +116,8 @@ class PyPIPluginReleases(PluginReleases):
         self._followed: list[str] = []
         """The plugins pinned to a GitHub commit whose repository tags their releases, at the last look."""
         self._pinned_out: list[str] = []
+        self._repositories: dict[str, tuple[str, str]] = {}
+        """The GitHub repository of each plugin pinned to a commit, at the last look."""
         """One line for each exactly pinned index plugin with a newer stable release, at the last look."""
 
     def _installed_requires(self, name: str) -> list[str]:
@@ -161,6 +162,7 @@ class PyPIPluginReleases(PluginReleases):
                 indexed[name] = requirement
             elif (repository := _github(pin)) is not None:
                 tagged[name] = repository
+        self._repositories = tagged
         if not indexed and not tagged:
             return {}, []
         installed = self._installation.installed_versions([*indexed, *tagged])
@@ -485,7 +487,7 @@ class PyPIPluginReleases(PluginReleases):
         followed = list(self._followed)
         at_once = self._at_once(found, old_enough, timeout)
         moving = {
-            name: replace(release, attested_until=at_once[name]) if name in at_once else release
+            name: replace(release, attested_until=at_once[name]) if at_once.get(name) is not None else release
             for name, release in found.items()
             if name in at_once or old_enough(release)
         }
@@ -527,49 +529,45 @@ class PyPIPluginReleases(PluginReleases):
 
     def _at_once(
         self, found: dict[str, PluginRelease], old_enough: Callable[[PluginRelease], bool], timeout: float
-    ) -> dict[str, datetime]:
-        """The releases too new for the gate that install at once, each with its cutoff.
+    ) -> dict[str, datetime | None]:
+        """The releases too new for the gate that install at once on edge, each with its cutoff (None: no index file).
 
-        On edge, first-party ones whose files are attested; the cutoff is the upload time of the last file verified.
-
-        Only a gate that says `edge` asks; a release from PyPI only (a tagged one installs from its commit, which no
-        attestation covers); and only when `attested_until` proves it. Everything else keeps the minimum age.
+        Only a gate that says `edge` asks (ADR 0137, amended 18 Dec: on edge nothing waits for a new release of a
+        plugin the person follows or of a first-party one). A tagged release of a plugin pinned to a GitHub commit
+        (followed) installs from the commit its tag names, so it has no cutoff, but only from one of the
+        maintainer's repositories (`_adapter_tags.OWNER_REPOSITORIES`); it still needs its published GitHub Release and
+        a commit that says its version, checked as for every tagged release. A release from PyPI must be
+        first-party (`released_until`); its cutoff is the upload time of its last file. Everything else, and every
+        release on stable, keeps the minimum age.
         """
         if not getattr(old_enough, "edge", False):
             return {}
-        cutoffs: dict[str, datetime] = {}
+        cutoffs: dict[str, datetime | None] = {}
         for name, release in found.items():
-            if release.commit is None and not old_enough(release):
-                until = self.attested_until(name, release.version, timeout)
-                if until is not None:
-                    cutoffs[name] = until
+            if old_enough(release):
+                continue
+            if release.commit is not None:
+                if _adapter_tags.owned(self._repositories.get(name)):
+                    cutoffs[name] = None
+            elif (until := self.released_until(name, release.version, timeout)) is not None:
+                cutoffs[name] = until
         return cutoffs
 
-    def attested(self, name: str, version: str, timeout: float) -> bool:
-        """Whether every file of release `version` of `name` on PyPI passes `attested_until`."""
-        return self.attested_until(name, version, timeout) is not None
-
-    def attested_until(self, name: str, version: str, timeout: float) -> datetime | None:
-        """The upload time of the last file of release `version` of `name`, when every file passes the gate; else None.
+    def released_until(self, name: str, version: str, timeout: float) -> datetime | None:
+        """The upload time of the last file of release `version` of `name`, when it is a first-party release; else None.
 
         The release must be a published GitHub Release (no draft, no pre-release) of the first-party plugin repository
-        on the tag `<name>/v<version>`, PyPI's files must be exactly files of it (the same SHA-256, none yanked), and
-        each one must carry a statement of the release workflow's build provenance (`_plugin_attestation`: the
-        signature is not verified, so this is what the statement's writer says, not proof the workflow built it).
-        Fail closed: anything that can't be read or doesn't match is None. The install must resolve nothing uploaded
-        after this time: files added to the version later are never installed.
+        on the tag `<name>/v<version>`, and PyPI's files must be exactly files of it (the same SHA-256, none yanked):
+        only someone who can publish that repository's Releases can make both agree. Fail closed: anything that can't
+        be read or doesn't match is None. The install must resolve nothing uploaded after this time: files added to
+        the version later are never installed.
         """
         try:
             files, last = self._index_files(name, version, timeout)
             released = self._release_digests(PLUGINS_REPOSITORY, name, version)
         except (OSError, ValueError, LookupError):
             return None
-        github = self._get()
-        return (
-            last
-            if last is not None and files and files <= released and all(_attested(github, d) for d in files)
-            else None
-        )
+        return last if last is not None and files and files <= released else None
 
     def release_requires(self, name: str, release: PluginRelease, timeout: float) -> list[str] | None:
         """What a new release needs, from its metadata (PyPI, or its tag's commit); None when it says another version.

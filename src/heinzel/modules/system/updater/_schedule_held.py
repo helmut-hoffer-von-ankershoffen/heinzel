@@ -45,8 +45,9 @@ class SchedulePluginNews:
     def _check_plugins(self, settings: Settings, now: datetime) -> PluginNews:
         """Newer plugin releases old enough to install that can move with what they need, dependencies first.
 
-        On edge, a first-party release whose files carry its release workflow's attestation is old enough at once
-        (ADR 0137, amended 13 Dec); every other release, and every one on stable, waits the minimum age.
+        On edge, a release of a plugin pinned to a commit of one of the maintainer's repositories (by its release tag)
+        or a first-party one from PyPI is old enough at once (ADR 0137, amended 18 Dec); every other release, and every
+        one on stable, waits the minimum age.
         """
         if not self._kernel.provides(PluginReleases):
             return PluginNews({})

@@ -208,14 +208,15 @@ class Installation(_tool_commands.ToolCommands):
         )
 
     def capture_tool_constraint_policy(self) -> ToolConstraintPolicy:
-        """Capture validated receipt constraints before a trusted tool mutation.
+        """Capture validated receipt constraints before a trusted tool mutation, without those it is `releasing`.
 
         Raises:
             HeinzelError: If the installation or policy changes during inspection.
         """
         before = self.startup_fingerprint()
         try:
-            result = _constraint_policy(_read_tool_receipt(self.prefix))
+            released = {"constraints": (self._released.get() or {}).get("constraints")}  # what this change replaces
+            result = _constraint_policy(_released_view(_read_tool_receipt(self.prefix), released))
         except (OSError, ValueError, TypeError, KeyError, tomllib.TOMLDecodeError) as exc:
             msg = f"{_CONSTRAINT_ERROR} (cannot capture existing constraint policy)"
             raise HeinzelError(msg) from exc

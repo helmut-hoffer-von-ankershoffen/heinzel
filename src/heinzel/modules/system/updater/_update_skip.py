@@ -38,6 +38,7 @@ from heinzel.modules.system.updater._unreadable import (
     unreadable,
 )
 from heinzel.modules.system.updater._update_report import NOT_REMOVED, UpdateReport
+from heinzel.services.install._stale_pins import replacing_pins
 
 log = get_logger("update")
 
@@ -63,6 +64,13 @@ class UpdateSkip(UpdateReport, ScheduledPlugins):
     def held_names(self, plugins: Sequence[CorePin]) -> frozenset[str]:
         """The plugins installed from their kept wheels: never moved, never taken out."""
         return frozenset(self.kept_plugins().active(list(plugins)))
+
+    def replacing_pins(self, plugins: Sequence[CorePin]) -> AbstractContextManager[None]:
+        """The update replaces an exact pin an earlier change left in the receipt (n3qo4), but not of a held plugin.
+
+        uv would refuse the plugin's new release against `name==old`, which read as "it does not allow the new hz".
+        """
+        return replacing_pins(self._installation, [pin.name for pin in plugins], self.held_names(plugins))
 
     def kept_names(self, plugins: Sequence[CorePin]) -> frozenset[str]:
         """The held plugins kept by choice."""
