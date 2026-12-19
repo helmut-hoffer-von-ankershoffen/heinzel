@@ -4,6 +4,7 @@ ADR 0114 step 8. Stable never sees a release candidate; edge installs the newest
 enough and the hz installed last has soaked, from its wheel bound by the digest GitHub names, asked again just before.
 """
 
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
@@ -11,6 +12,7 @@ import pytest
 from heinzel.heads.web._auto_update import AutoUpdater
 from heinzel.kernel import EdgeRelease, ReleaseSource
 from heinzel.modules.system.updater import _schedule_edge
+from heinzel.modules.system.updater._schedule_plan import Plan
 from tests.unit.heads.web_auto_update_test import (
     START,
     Releases,
@@ -225,3 +227,60 @@ def test_only_a_newer_edge_release_is_news(running, edge, news):
     )
     assert (found.core == edge) is news
     assert found.held is None
+
+
+def test_only_a_newer_accepted_edge_target_gets_a_fresh_attempt_after_a_failure(make_kernel, tmp_path):
+    source = Edge()
+    made, clock, calls, _ = on_edge(make_kernel, tmp_path, source, outcome=RuntimeError("uv failed"))
+    advance(made, clock, 5 * 60)
+    advance(made, clock, 30)
+    retry = made.plan.retry_at
+    assert retry is not None
+    assert calls["update"] == 1
+    advance(made, clock, 30 * 60)
+    assert made.plan.retry_at == retry
+    source.edge = Edge("9.9.10rc2").edge
+    source.marker = "b" * 64
+    advance(made, clock, 30 * 60)
+    assert made.plan.retry_at == retry
+    assert made.plan.core is None
+    source.marker = DIGEST
+    advance(made, clock, 30 * 60)
+    assert made.plan.retry_at is None
+    assert made.plan.failed_reason == "uv failed"
+    assert made.status().phase == "countdown"
+    advance(made, clock, 30)
+    assert calls["update"] == 2
+    assert made.applied[-1]["core"] == "9.9.10rc2"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"postponements": 1},
+        {"refused": {"core": RC, "plugins": {}}},
+        {"blocked": "plugin choice"},
+        {"applying": True},
+        {"failed_target": RC},
+        {"failed_target": "invalid"},
+        {"failed_on": None},
+    ],
+)
+def test_a_new_edge_check_respects_existing_safety_and_user_holds(change):
+    retry = START + timedelta(hours=6)
+    plan = Plan(retry_at=retry, window_at=retry, failed_on="9.9.9", failed_target="9.9.9")
+    plan = replace(Plan.from_json(plan.to_json()), **change)
+    check = _schedule_edge.CoreCheck(core=RC, digest=DIGEST, seen=(RC, DIGEST))
+    check.retry_new_edge(plan, START)
+    assert plan.retry_at == plan.window_at == retry
+
+
+def test_a_legacy_edge_failure_can_retry_only_a_newer_target():
+    retry = START + timedelta(hours=6)
+    plan = Plan(retry_at=retry, window_at=retry, failed_on="9.9.9", edge_seen=RC)
+    _schedule_edge.CoreCheck(core=RC, digest=DIGEST, seen=(RC, DIGEST)).retry_new_edge(plan, START)
+    assert plan.retry_at == retry
+    newer = "9.9.10rc2"
+    _schedule_edge.CoreCheck(core=newer, digest=DIGEST, seen=(newer, DIGEST)).retry_new_edge(plan, START)
+    assert plan.retry_at is None
+    assert plan.window_at == START

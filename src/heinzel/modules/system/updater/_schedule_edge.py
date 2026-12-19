@@ -15,7 +15,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from packaging.version import Version
+from packaging.version import InvalidVersion, Version
 
 from heinzel.kernel import EdgeRelease, ReleaseCache, ReleaseSource, Settings
 from heinzel.kernel._logging import step as log_step
@@ -56,6 +56,24 @@ class CoreCheck:
         if self.held is None:
             return None
         return self.reason or f"automatic update holds hz {self.held} back: its release is not accepted yet"
+
+    def retry_new_edge(self, plan: Plan, now: datetime) -> None:
+        """A fresh, accepted Edge wheel gets its own attempt. Never shorten a postponement or retry a refusal."""
+        if plan.retry_at is None or plan.postponements or plan.refused or plan.blocked or plan.applying:
+            return
+        if self.seen is None or self.core is None or self.digest is None:
+            return
+        # Older state files only knew the last seen version and any still-pending core.
+        target = plan.failed_target or plan.core or plan.edge_seen
+        if target is None or plan.failed_on is None:
+            return
+        try:
+            if Version(self.core) <= max(Version(target), Version(plan.failed_on)):
+                return
+        except InvalidVersion:
+            return
+        plan.clear_retry()
+        plan.window_at = now
 
     def record(self, plan: Plan) -> None:
         """Keep what this look found in `plan` after `found`: the commit or digest of the same news, the held one."""

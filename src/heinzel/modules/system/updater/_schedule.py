@@ -425,6 +425,7 @@ class Schedule(SchedulePluginNews, ScheduleBusy):
         plugins = dict(self.plan.plugins) if news is None else {n: r.version for n, r in news.releases.items()}
         with self._editing() as plan:
             before = (plan.core, dict(plan.plugins))
+            core.retry_new_edge(plan, now)
             found(plan, core.core, plugins, now)
             core.record(plan)
             if news is not None:
