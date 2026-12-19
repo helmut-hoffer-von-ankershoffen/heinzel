@@ -56,6 +56,27 @@ def test_release_assets_refuse_ambiguous_or_unpublished_identity(monkeypatch, ch
         release._release_assets(TAG, names)
 
 
+@pytest.mark.parametrize("flagged", [True, False])
+def test_a_release_candidate_published_as_a_pre_release_provides_its_own_desktop_assets(monkeypatch, flagged):
+    """The edge channel installs the candidate's desktop app (18 Dec): `hz app install` refused it as not stable."""
+    candidate = "v1.2.3rc4"
+    payload = {"tag_name": candidate, "draft": False, "prerelease": flagged, "assets": [_asset()]}
+    monkeypatch.setattr(release, "_api", lambda *_: payload)
+    assert release._release_assets(candidate, {"one"}) == {"one": release._AssetIdentity(candidate, 42, "b" * 64)}
+
+
+@pytest.mark.parametrize("flagged", [None, "true", 1])
+def test_a_release_candidate_needs_a_published_release_with_a_real_flag(monkeypatch, flagged):
+    candidate = "v1.2.3rc4"
+    for payload in (
+        {"tag_name": candidate, "draft": True, "prerelease": True, "assets": [_asset()]},
+        {"tag_name": candidate, "draft": False, "prerelease": flagged, "assets": [_asset()]},
+    ):
+        monkeypatch.setattr(release, "_api", lambda *_, answer=payload: answer)
+        with pytest.raises(release.HeinzelError, match="candidate is not published"):
+            release._release_assets(candidate, {"one"})
+
+
 def _core(source="refs/heads/main", workflow=".github/workflows/release-tag.yml"):
     return release._CoreManifest(
         version="1.2.3",
@@ -164,6 +185,7 @@ def _branch_records():
     records[f"commits/{TAG}"].update(parents=[{"sha": PARENT}], files=files, stats={"total": 2})
     records[f"compare/{COMMIT}...main?per_page=1"]["status"] = "diverged"
     records[f"compare/{PARENT}...main?per_page=1"] = {"status": "ahead"}
+    records[f"branches/release/{TAG}"] = {"name": f"release/{TAG}", "commit": {"sha": COMMIT}}
     return records
 
 
@@ -203,6 +225,34 @@ def test_producer_refuses_a_stamp_that_hides_code_in_a_release_file(monkeypatch)
     records[f"git/blobs/{sha}"] = blob
     monkeypatch.setattr(release, "_api", lambda path, *_: records[path])
     with pytest.raises(release.HeinzelError, match="more than the version"):
+        release._check_producer(_tag_core(), TAG)
+
+
+def _api_or_missing(records):
+    def read(path, *_):
+        if path not in records:
+            raise release._NotFoundError(path)
+        return records[path]
+
+    return read
+
+
+@pytest.mark.parametrize(
+    "branch",
+    [
+        None,
+        {"name": f"release/{TAG}", "commit": {"sha": PARENT}},
+        {"name": f"release/{TAG}-x", "commit": {"sha": COMMIT}},
+    ],
+)
+def test_producer_refuses_a_stamp_without_its_release_branch_at_the_tag(monkeypatch, branch):
+    records = _branch_records()
+    if branch is None:
+        del records[f"branches/release/{TAG}"]
+    else:
+        records[f"branches/release/{TAG}"] = branch
+    monkeypatch.setattr(release, "_api", _api_or_missing(records))
+    with pytest.raises(release.HeinzelError, match=f"release/{TAG} does not point at the tagged commit"):
         release._check_producer(_tag_core(), TAG)
 
 
@@ -260,8 +310,8 @@ def test_verifier_requires_both_invocation_bindings(monkeypatch, tmp_path):
 
 
 @pytest.fixture
-def fictional_archive(monkeypatch):
-    version = "1.2.3"
+def fictional_archive(monkeypatch, request):
+    version = getattr(request, "param", "1.2.3")
     archive = f"heinzel-desktop-{version}-darwin-arm64.tar.gz"
     body = b"fictional archive bytes"
     core = json.dumps(
@@ -310,9 +360,12 @@ def fictional_archive(monkeypatch):
     return contents, assets, calls
 
 
+@pytest.mark.parametrize("fictional_archive", ["1.2.3", "1.2.4rc1"], indirect=True, ids=["final", "candidate"])
 def test_fetch_archive_verifies_before_and_after_archive_download(fictional_archive, tmp_path):
     contents, _, calls = fictional_archive
-    result = release.fetch_archive("1.2.3", tmp_path)
+    version = json.loads(contents[release.CORE_MANIFEST_NAME])["version"]
+    result = release.fetch_archive(version, tmp_path)
+    assert result.name == f"heinzel-desktop-{version}-darwin-arm64.tar.gz"
     assert result.read_bytes() == contents[result.name]
     assert calls == [
         ("download", release.MANIFEST_NAME),
@@ -358,7 +411,7 @@ def test_swift_fetch_selects_and_verifies_only_swift_assets(fictional_archive, m
 
 
 def test_fetch_archive_rejects_bad_version_and_missing_verifier(monkeypatch, tmp_path):
-    with pytest.raises(release.HeinzelError, match="published stable"):
+    with pytest.raises(release.HeinzelError, match="published Heinzel release"):
         release.fetch_archive("v1.2.3", tmp_path)
     monkeypatch.setattr(release.shutil, "which", lambda _: None)
     with pytest.raises(release.HeinzelError, match="Install GitHub CLI"):
@@ -382,3 +435,18 @@ def test_fetch_archive_rejects_mismatched_artifact(fictional_archive, monkeypatc
         release.fetch_archive("1.2.3", tmp_path)
     if failure != "identity-change":
         assert ("verify", name) not in calls
+
+
+@pytest.mark.parametrize(
+    "version", ["0.9.99rc0", "0.9.99RC1", "0.9.99rc01", "0.9.99rc", "0.9.99.dev1", "v0.9.99", "0.9"]
+)
+def test_desktop_release_versions_are_finals_and_candidates_only(version):
+    assert release.VERSION.fullmatch("0.9.99")
+    assert release.VERSION.fullmatch("0.9.99rc1")
+    assert not release.VERSION.fullmatch(version)
+
+
+def test_a_candidate_sorts_between_the_previous_final_and_its_own_final():
+    ordered = ["0.9.98", "0.9.99rc1", "0.9.99rc2", "0.9.99rc10", "0.9.99", "0.9.100rc1", "0.10.0"]
+    assert sorted(ordered, key=release.version_parts) == ordered
+    assert len({release.version_parts(version) for version in ordered}) == len(ordered)

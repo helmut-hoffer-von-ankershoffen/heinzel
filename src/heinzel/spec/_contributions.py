@@ -1,4 +1,4 @@
-"""Pure contribution text, fixed argument values, links and effects (ADR 0056).
+"""Pure contribution text, fixed argument values and links (ADR 0056); the effects are in `_effects`.
 
 `heinzel.kernel.look._contributions` stays the published path: every class and function here keeps it as its
 `__module__`, and a process that holds a class there keeps its own after a wheel swap.
@@ -27,7 +27,7 @@ from pydantic import (
     model_validator,
 )
 
-from heinzel.spec._lets import NAME_PATTERN, host_of
+from heinzel.spec._lets import host_of
 from heinzel.spec._text import clean_text
 
 MAX_ARGUMENT_DEPTH = 8
@@ -716,60 +716,6 @@ class OpenUrl(_Data):
     url: Annotated[str, AfterValidator(_url)] = Field(description="An https link without user information.")
 
 
-@_published_data
-class OperationCall(_Data):
-    """How the app runs an `operation` effect, built by `system.ui` from the operation itself, never by a plugin."""
-
-    method: Literal["GET", "POST"] = Field(description="`GET` for a read-only operation, `POST` for one that writes.")
-    path: str = Field(description="The operation's path under `/api`, e.g. `/clock`.")
-    query: dict[str, Scalar] = Field(description="Validated query arguments; empty for private mutations.")
-    body: dict[str, JsonArgument] | None = Field(
-        default=None, description="Validated flat JSON arguments for a private mutation; never a query fallback."
-    )
-    command: str = Field(description="The same call as a person reads it, e.g. `hz clock`.")
-    summary: str = Field(description="What the operation does: the first line of its docstring.")
-    read_only: bool = Field(description="Whether it only reads; the app asks before running one that doesn't.")
-
-
-@_published_data
-class RunOperation(_Data):
-    """Run an operation of the contributing module with fixed arguments; one that writes only after confirmation."""
-
-    kind: Literal["operation"] = Field(default="operation", description="Run an operation of the module.")
-    operation: str = Field(pattern=NAME_PATTERN.pattern, description="The operation's name in its module, e.g. `sync`.")
-    arguments: dict[Annotated[str, Field(pattern=r"^[a-z_][a-z0-9_]*$")], JsonArgument] = Field(
-        default_factory=dict[str, JsonArgument],
-        max_length=32,
-        description="Fixed JSON arguments by parameter name; structured values require a private mutation.",
-    )
-    inputs: tuple[Annotated[str, Field(pattern=r"^[a-z_][a-z0-9_]*$")], ...] = Field(
-        default=(),
-        max_length=8,
-        description="Parameters the person fills in, in a view's form, e.g. `text`; only for a private mutation, "
-        "and still confirmed before it runs.",
-    )
-    call: OperationCall | None = Field(
-        default=None, description="Filled in by `system.ui`; whatever a plugin sets here is replaced."
-    )
-
-
-@_published_data
-class RunCommand(_Data):
-    """Open the terminal with an `hz` command."""
-
-    kind: Literal["command"] = Field(default="command", description="Open the terminal with an `hz` command.")
-    command: Annotated[str, AfterValidator(_command)] = Field(description="e.g. `hz clock`.")
-    runs: bool = Field(
-        default=False,
-        description="Filled in by `system.ui`: whether it names a read-only operation, so the terminal may press "
-        "Enter; otherwise the person does.",
-    )
-
-
-Effect = Annotated[Navigate | OpenUrl | RunOperation | RunCommand, Field(discriminator="kind")]
-"""What a click does: exactly one of navigate, open, operation and command."""
-
-
 for _function in (link_problem, _https_problem, _link, _url, _path, _zone, _command):
     _function.__module__ = "heinzel.kernel.look._contributions"
 
@@ -780,13 +726,9 @@ __all__ += [
     "_QUERY",
     "_SEGMENT",
     "_UNSAFE",
-    "Effect",
     "Link",
     "Navigate",
     "OpenUrl",
-    "OperationCall",
-    "RunCommand",
-    "RunOperation",
     "Scalar",
     "_command",
     "_https_problem",

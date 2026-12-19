@@ -70,6 +70,10 @@ private let ink = Color(red: 0.149, green: 0.231, blue: 0.196)
         (.checkAddress, "exclamationmark.triangle.fill", "Check address", .bad, .remove, nil),
         (.certificateProblem, "exclamationmark.triangle.fill", "Certificate problem", .bad, .remove, nil),
         (.noNetwork, "wifi.slash", "No network", .muted, .remove, nil),
+        (.tailscaleOff, "network.slash", "Waiting for Tailscale", .muted, .remove, nil),
+        (.notOnTailnet, "network.slash", "Name not found on your tailnet", .muted, .remove, nil),
+        (.asleep, "circle", "Asleep or offline", .muted, .remove, nil),
+        (.heinzelNotRunning, "exclamationmark.circle", "Heinzel not running", .warn, .remove, nil),
         (.connecting, "progress.indicator", "Connecting…", .muted, nil, nil),
         (.localNotRunning, "circle", "Not running", .muted, nil, nil),
         (.localRunning, "circle.fill", "Running", .ok, nil, nil),
@@ -163,6 +167,39 @@ private let ink = Color(red: 0.149, green: 0.231, blue: 0.196)
         print("PASS: this Mac's row is marked after the machine name and says so to VoiceOver")
     }
 
+    /// The owner's report: a row said "v0.9.98" while the Mac ran 0.9.99rc7 on edge. The row names the exact release
+    /// with its pre-release suffix and the channel, the installed one when it waits for a restart, and "last seen"
+    /// only for a recorded version.
+    @MainActor static func verifyReleaseText() {
+        func row(_ version: String?, channel: String? = nil, installed: String? = nil,
+                 note: String? = nil) -> WorkspaceDirectoryRow {
+            WorkspaceDirectoryRow(name: "Studio Mac", state: .online, version: version, versionNote: note,
+                                  channel: channel, installed: installed, busy: false, open: ignoreOpen,
+                                  perform: ignoreAction)
+        }
+        let live = row("0.9.99rc7", channel: "edge", installed: "0.9.99rc7")
+        precondition(live.versionText == "v0.9.99rc7 · Edge", live.versionText)
+        precondition(live.accessibilityValue.hasSuffix("Server version 0.9.99rc7, Edge channel"), live.accessibilityValue)
+        precondition(row("0.9.98", channel: "stable").versionText == "v0.9.98 · Stable")
+        precondition(row("0.9.99", channel: "main").versionText == "v0.9.99 · Main")
+        let pending = row("0.9.98", channel: "edge", installed: "0.9.99rc7")
+        precondition(pending.versionText == "v0.9.98 · Edge · v0.9.99rc7 installed", pending.versionText)
+        precondition(pending.accessibilityValue.hasSuffix("Server version 0.9.98, Edge channel, version 0.9.99rc7 installed"))
+        let recorded = row("0.9.99rc6", channel: "edge", note: "last seen 1 hour ago")
+        precondition(recorded.versionText == "v0.9.99rc6 · Edge · last seen 1 hour ago", recorded.versionText)
+        // An older Mac answers no channel: nothing is guessed.
+        precondition(row("0.9.98").versionText == "v0.9.98")
+        precondition(row("0.9.98", channel: "nightly").versionText == "v0.9.98")
+        precondition(row(nil, channel: "edge").versionText == "Version unknown")
+        precondition(render(live) != render(row("0.9.99rc7")), "The channel did not render")
+        print("PASS: a row names the exact release with its rc suffix, the channel and a pending install")
+    }
+
+    @MainActor static func render(_ row: WorkspaceDirectoryRow) -> [UInt8] {
+        raster(row.frame(width: 390, height: 80).foregroundStyle(.black).background(.white)
+            .environment(\.colorScheme, .light)).rgba
+    }
+
     /// The one list as the Mac shows it: this Mac first, then every other machine by name.
     @MainActor static func renderList(to path: String) throws {
         func row(_ name: String, _ state: WorkspaceRowState, cloud: Bool, thisMac: Bool = false) -> WorkspaceDirectoryRow {
@@ -194,7 +231,8 @@ private let ink = Color(red: 0.149, green: 0.231, blue: 0.196)
             ("The workspace you're in", [("Studio Mac", .connected, true), ("Studio Mac", .reconnecting, true),
                                           ("Studio Mac", .paused, true), ("Studio Mac", .waitingForNetwork, true)]),
             ("Another machine", [WorkspaceRowState.checking, .online, .onlineSignIn, .notReachable, .serviceUnavailable,
-                        .accessDenied, .checkAddress, .certificateProblem, .noNetwork, .connecting].map { ("Attic Mini", $0, true) }),
+                        .accessDenied, .checkAddress, .certificateProblem, .noNetwork, .connecting, .tailscaleOff, .notOnTailnet,
+                        .asleep, .heinzelNotRunning].map { ("Attic Mini", $0, true) }),
             ("Added by a link", [("Lab Server", .online, false), ("Lab Server", .notReachable, false), ("Lab Server", .connected, false)]),
             ("This Mac (Mac app only)", [("This Mac", .localNotRunning, false), ("This Mac", .localRunning, false)]),
         ]
@@ -241,6 +279,7 @@ private let ink = Color(red: 0.149, green: 0.231, blue: 0.196)
         }
         verifyStates()
         verifyThisMacMarker()
+        verifyReleaseText()
         verifyCloudGlyph()
         verifySelectedTint()
         var ivyPositions: [Int] = []

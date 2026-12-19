@@ -56,6 +56,7 @@ from heinzel.modules.system.updater._update_rules import (
     with_summary,
 )
 from heinzel.modules.system.updater._update_skip import UpdateSkip
+from heinzel.services.install._trusted_profile import bound_release, release_wheel
 
 
 class UpdateInstall(UpdateSkip):
@@ -63,6 +64,9 @@ class UpdateInstall(UpdateSkip):
 
     _lookup_failure: str | None = None
     """Why the last release lookup found nothing, when a person can act on it (GitHub's rate limit); else None."""
+
+    _read_release_wheel = staticmethod(release_wheel)
+    """Reads a release's own wheel and holds it to its digest, before anything is installed (`bound_release`)."""
 
     @contextmanager
     def _changing(self) -> Generator[None]:
@@ -146,6 +150,8 @@ class UpdateInstall(UpdateSkip):
             command += ["--exclude-newer", stamp(announced.exclude_newer)]
         if announced.exclude_newer_core is not None:
             command += ["--exclude-newer-package", f"heinzel={stamp(announced.exclude_newer_core)}"]
+        for name, moment in sorted(announced.exclude_newer_plugins.items()):
+            command += ["--exclude-newer-package", f"{name}={stamp(moment)}"]
         # uv records both in the receipt (`[tool.options]`); `added_options` names them so they are taken out again.
         self._installation.run(
             command,
@@ -193,7 +199,12 @@ class UpdateInstall(UpdateSkip):
         exact_core: str | None = None,
     ) -> UpdateResult:
         self.require_readable(plugins)
-        with self._interpreter_for(self._target_release(pin, current, latest, target)), self._mutation() as scope:
+        with (
+            bound_release(core, self._read_release_wheel),
+            self._interpreter_for(self._target_release(pin, current, latest, target)),
+            self.replacing_pins(plugins),
+            self._mutation() as scope,
+        ):
             plan = scope.capture() if scope is not None else None
             with self._installation.tool_transaction():
                 self._verify_selection(pin, plugins, scope)

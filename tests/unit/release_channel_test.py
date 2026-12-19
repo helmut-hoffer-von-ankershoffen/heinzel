@@ -59,6 +59,18 @@ def test_edge_base_never_moves_back():
     assert channel.edge_version("0.9.9", "0.9.10", 58, "0.10.0.dev57") == "0.10.0.dev58"
 
 
+def test_an_rc_on_main_still_publishes_an_edge_above_the_rc_and_its_final():
+    assert channel.edge_version("0.9.99rc1", "0.9.99", 57) == "0.9.100.dev57"
+    assert channel.edge_version("0.9.99rc12", "0.10.0", 57) == "0.10.0.dev57"
+    assert channel.edge_version("0.9.99rc1", "0.9.99", 57, "0.9.100.dev57") is None
+
+
+@pytest.mark.parametrize("current", ["0.9.99rc0", "0.9.99rc01", "0.9.99rc", "0.9.99-rc1", "0.9.99RC1", "0.9.99a1"])
+def test_a_malformed_rc_on_main_is_refused(current):
+    with pytest.raises(channel.ChannelError):
+        channel.edge_version(current, "0.9.99", 57)
+
+
 @pytest.mark.parametrize(
     ("current", "suggested", "count"), [("0.9", "0.9.10", 1), ("0.9.9", "0.9.10rc1", 1), ("0.9.9", "0.9.10", 0)]
 )

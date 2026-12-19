@@ -18,12 +18,30 @@ struct InformationCopyText: PreferenceKey {
 }
 
 /// Keep the heading visible when the directory outgrows the space between the brand and device checks.
+/// Space above the start screen's logo and title, below the safe area (status bar, notch, window title bar).
+enum WorkspaceStartMetrics {
+    /// A phone in portrait gets 24 points, an iPad 48; a short window (phone landscape, the Mac) keeps the old 8.
+    static func brandTop(regularWidth: Bool, compactHeight: Bool) -> CGFloat {
+        if compactHeight { return 8 }
+        return regularWidth ? 48 : 24
+    }
+}
+
 struct WorkspaceStartLayout<Brand: View, Heading: View, Rows: View, Footer: View>: View {
     @ViewBuilder var brand: () -> Brand
     @ViewBuilder var heading: () -> Heading
     @ViewBuilder var rows: () -> Rows
     @ViewBuilder var footer: () -> Footer
     @State private var contentHeight: CGFloat?
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var widthClass
+    @Environment(\.verticalSizeClass) private var heightClass
+    private var brandTop: CGFloat {
+        WorkspaceStartMetrics.brandTop(regularWidth: widthClass == .regular, compactHeight: heightClass == .compact)
+    }
+    #else
+    private let brandTop = WorkspaceStartMetrics.brandTop(regularWidth: true, compactHeight: true)
+    #endif
 
     var body: some View {
         #if os(iOS)
@@ -40,7 +58,7 @@ struct WorkspaceStartLayout<Brand: View, Heading: View, Rows: View, Footer: View
     private var page: some View {
         VStack(spacing: 0) {
             brand()
-                .frame(maxWidth: 440).padding(.horizontal, 16).padding(.vertical, 8)
+                .frame(maxWidth: 440).padding(.horizontal, 16).padding(.top, brandTop).padding(.bottom, 8)
             VStack(alignment: .leading, spacing: 6) {
                 heading().fixedSize(horizontal: false, vertical: true)
                 ScrollView {

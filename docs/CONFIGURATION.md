@@ -26,8 +26,8 @@ does not inherit it.
 | `plugins_enabled` | `HZ_PLUGINS_ENABLED` | `True` | Load the modules that installed plugins bring. Turn it off only to find a broken plugin. |
 | `update_check` | `HZ_UPDATE_CHECK` | `True` | Look for a newer release at most once an hour and mention it after a command's output. The check uses no personal data, and never runs in CI or in JSON, MCP or REST output. Never read from a project's hz.toml. |
 | `auto_update` | `HZ_AUTO_UPDATE` | `True` | Installs new versions of hz and its plugins by itself, after a 30-second warning you can postpone; never during a chat answer or a running job. Never read from a project's hz.toml. |
-| `auto_update_min_age_hours` | `HZ_AUTO_UPDATE_MIN_AGE_HOURS` | `6` | How old a release of hz must be before automatic updates install it, so a broken release can be withdrawn first. Never read from a project's hz.toml. |
-| `auto_update_plugin_min_age_hours` | `HZ_AUTO_UPDATE_PLUGIN_MIN_AGE_HOURS` | `24` | How old a plugin's release must be before automatic updates install it, so a broken or hijacked release can be withdrawn first. Never read from a project's hz.toml. |
+| `auto_update_min_age_hours` | `HZ_AUTO_UPDATE_MIN_AGE_HOURS` | `6` | How old a release of hz must be before automatic updates install it, so a broken release can be withdrawn first. On the edge channel it is 0 unless you set it: a new release installs at once. Never read from a project's hz.toml. |
+| `auto_update_plugin_min_age_hours` | `HZ_AUTO_UPDATE_PLUGIN_MIN_AGE_HOURS` | `24` | How old a plugin's release must be before automatic updates install it, so a broken or hijacked release can be withdrawn first. On the edge channel a plugin from Heinzel's own repositories installs at once. Never read from a project's hz.toml. |
 | `update_channel` | `HZ_UPDATE_CHANNEL` | `'stable'` | What updating moves to. Stable has passed the full tests. Edge is the newest release candidate, sooner and less tested, or stable when that is newer. Choosing a channel installs nothing until you update. Going back to stable never downgrades: edge stays installed until stable is as new, and your data stays as it is. Choices: stable, edge, main. |
 | `features` | `HZ_FEATURES` | `frozenset()` | Unfinished work to switch on by name; it may change or break. In the environment, separate them with commas. |
 | `disabled_modules` | `HZ_DISABLED_MODULES` | `frozenset()` | Modules Heinzelmännchen doesn't load, with their submodules. In the environment, separate them with commas. |
@@ -194,6 +194,7 @@ does not inherit it.
 | --- | --- | --- | --- |
 | `catalog_sources` | `HZ_SYSTEM_PLUGIN__CATALOG_SOURCES` | `['helmut-hoffer-von-ankershoffen/heinzel-plugins', 'helmut-hoffer-von-ankershoffen/heinzel']` | GitHub repositories scanned for plugin projects, in addition to topic discovery. |
 | `catalog_feed` | `HZ_SYSTEM_PLUGIN__CATALOG_FEED` | `'https://heinzel.team/catalog.json'` | The static catalog of first-party plugins, read before GitHub so that Discover and screenshot previews need no GitHub API request. HTTPS on heinzel.team or raw.githubusercontent.com only; no credentials or redirects. Empty turns it off. Never read from a project's hz.toml. |
+| `change_stall_minutes` | `HZ_SYSTEM_PLUGIN__CHANGE_STALL_MINUTES` | `30` | How long a plugin add, update, repair or restore may stall before it is stopped and rolled back, so a hung one never holds later changes and automatic updates off. In the web server and the daemon it is the change's total time. |
 | `github_token` | `HZ_SYSTEM_PLUGIN__GITHUB_TOKEN` | `None` | A GitHub token for searching plugins and reading a repository before adding a plugin from it, when the GitHub CLI isn't installed; both work without one at a lower rate limit. Also read from GH_TOKEN or GITHUB_TOKEN, and used with GitHub only. Never read from a project's hz.toml. |
 
 ## `[system.runner]`
@@ -261,6 +262,7 @@ does not inherit it.
 | --- | --- | --- | --- |
 | `contributions` | `HZ_SYSTEM_UI__CONTRIBUTIONS` | platform-specific | Which status items, actions and widgets show in which place of the app; anything you leave out keeps the place its module chose. Never read from a project's hz.toml. |
 | `views` | `HZ_SYSTEM_UI__VIEWS` | platform-specific | Which view each Today card with several views shows, as you last left it. Never read from a project's hz.toml. |
+| `save_on_click` | `HZ_SYSTEM_UI__SAVE_ON_CLICK` | platform-specific | Per plugin, whether the actions it marks as small private writes save when you click them, and which ones you allowed; set it on the plugin's page in Settings. Never read from a project's hz.toml. |
 | `audio_visualizer` | `HZ_SYSTEM_UI__AUDIO_VISUALIZER` | `True` | Show the audio visualizer at the right edge of the app. On by default; the sounds Heinzel plays itself need no permission, and nothing is captured from other audio until you share a tab or use the microphone. Styles are chosen in Appearance. Never read from a project's hz.toml. |
 
 ## `[team]`

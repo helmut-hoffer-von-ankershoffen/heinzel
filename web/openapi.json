@@ -3446,6 +3446,36 @@
             "title": "Channel",
             "type": "string"
           },
+          "edge": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The release the edge channel takes today, as the updater asks for it; none when it can't be asked now.",
+            "title": "Edge"
+          },
+          "edge_candidate": {
+            "default": false,
+            "description": "Whether that release is a release candidate; false when edge is stable today.",
+            "title": "Edge Candidate",
+            "type": "boolean"
+          },
+          "installed": {
+            "default": "",
+            "description": "The hz version running here.",
+            "title": "Installed",
+            "type": "string"
+          },
+          "installed_candidate": {
+            "default": false,
+            "description": "Whether that version is a release candidate: on stable it stays until stable is as new, never downgraded.",
+            "title": "Installed Candidate",
+            "type": "boolean"
+          },
           "statement": {
             "description": "What the switch changes; said before anything happens.",
             "title": "Statement",
@@ -4820,6 +4850,69 @@
           "skipped"
         ],
         "title": "ClaudeSummary",
+        "type": "object"
+      },
+      "ClickAction": {
+        "description": "An action a plugin marks as saving on click, and whether it does for this person now.",
+        "properties": {
+          "command": {
+            "description": "The command it runs, e.g. `hz example save-note`.",
+            "title": "Command",
+            "type": "string"
+          },
+          "id": {
+            "description": "`<module>:<operation>`, e.g. `example:save-note`.",
+            "title": "Id",
+            "type": "string"
+          },
+          "saves": {
+            "description": "True: it saves on your click. False: it asks first (once, or always when off).",
+            "title": "Saves",
+            "type": "boolean"
+          },
+          "title": {
+            "description": "What it does: the first line of the operation's docstring.",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "command",
+          "saves"
+        ],
+        "title": "ClickAction",
+        "type": "object"
+      },
+      "ClickSaving": {
+        "description": "One plugin's actions that may save on click, and the person's switch for them (ADR 0186).",
+        "properties": {
+          "actions": {
+            "description": "Each action it marks as saving on click.",
+            "items": {
+              "$ref": "#/components/schemas/ClickAction"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "on": {
+            "description": "Whether saving on click is on for this plugin; off, every action asks again.",
+            "title": "On",
+            "type": "boolean"
+          },
+          "plugin": {
+            "description": "The plugin, e.g. `heinzel-example`; `hz` for a built-in module.",
+            "title": "Plugin",
+            "type": "string"
+          }
+        },
+        "required": [
+          "plugin",
+          "on",
+          "actions"
+        ],
+        "title": "ClickSaving",
         "type": "object"
       },
       "ColourDoc": {
@@ -13455,6 +13548,70 @@
             "title": "Command",
             "type": "string"
           },
+          "confirm": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "From the effect: the confirmation's headline and button; else `summary`.",
+            "title": "Confirm"
+          },
+          "confirm_detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "From the effect: one line under the headline.",
+            "title": "Confirm Detail"
+          },
+          "consent": {
+            "anyOf": [
+              {
+                "enum": [
+                  "click",
+                  "offer"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How the app asks (ADR 0186), set only by the server for a plugin view's action that may save on click: `click`, it saves on the person's genuine click; `offer`, a dialog that offers to save on click from then on. None: the dialog, as for every other write.",
+            "title": "Consent"
+          },
+          "consent_operation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The operation as `<module>:<operation>` when it may save on click, for `offer` and Settings.",
+            "title": "Consent Operation"
+          },
+          "consent_plugin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whose switch it follows: its plugin, or `hz` for a built-in module.",
+            "title": "Consent Plugin"
+          },
           "method": {
             "description": "`GET` for a read-only operation, `POST` for one that writes.",
             "enum": [
@@ -13494,6 +13651,12 @@
           "read_only": {
             "description": "Whether it only reads; the app asks before running one that doesn't.",
             "title": "Read Only",
+            "type": "boolean"
+          },
+          "show_command": {
+            "default": true,
+            "description": "From the effect: false folds the exact command behind *Show details*.",
+            "title": "Show Command",
             "type": "boolean"
           },
           "summary": {
@@ -17952,6 +18115,34 @@
             ],
             "description": "Filled in by `system.ui`; whatever a plugin sets here is replaced."
           },
+          "confirm": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The confirmation's headline and its button in the person's words, e.g. `Save {count} verdicts`; `{name}` stands for what the person typed into the input `name`. Default: the first line of the operation's docstring as the headline, *Run it* as the button.",
+            "title": "Confirm"
+          },
+          "confirm_detail": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "One line under the headline, e.g. `Your verdicts go to the shared sheet.`; may use `{name}` like `confirm`. Default: the first line of the operation's docstring, when `confirm` is set.",
+            "title": "Confirm Detail"
+          },
           "inputs": {
             "default": [],
             "description": "Parameters the person fills in, in a view's form, e.g. `text`; only for a private mutation, and still confirmed before it runs.",
@@ -17975,6 +18166,12 @@
             "pattern": "^[a-z][a-z0-9-]*$",
             "title": "Operation",
             "type": "string"
+          },
+          "show_command": {
+            "default": true,
+            "description": "Whether the confirmation shows the exact `hz` command; false folds it and every long value behind *Show details*, so the dialog asks in words and the inputs stay out of sight.",
+            "title": "Show Command",
+            "type": "boolean"
           }
         },
         "required": [
@@ -27773,6 +27970,43 @@
         "title": "system_state_reset_Input",
         "type": "object"
       },
+      "system_ui_save_on_click_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "operation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Allow only this action, as `<module>:<operation>` from `hz system ui saves-on-click`.",
+            "title": "Operation"
+          },
+          "plugin": {
+            "description": "The plugin, e.g. `heinzel-example`; `hz` for a built-in module.",
+            "title": "Plugin",
+            "type": "string"
+          },
+          "state": {
+            "description": "`on`: its listed actions save on your click. `off`: each asks in a dialog again.",
+            "enum": [
+              "on",
+              "off"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "plugin",
+          "state"
+        ],
+        "title": "system_ui_save_on_click_Input",
+        "type": "object"
+      },
       "ui_browser_cookie_import_Input": {
         "additionalProperties": false,
         "properties": {
@@ -33463,7 +33697,7 @@
     },
     "/system/channel": {
       "post": {
-        "description": "Show the update channel, or say what switching changes and, with `--yes`, switch.\n\nDefault is stable. Switching installs nothing until `hz system update`, and survives updates. Going from edge to\nstable never downgrades: edge stays until stable is as new.",
+        "description": "Show the update channel, or say what switching changes and, with `--yes`, switch.\n\nDefault is stable. Switching installs nothing until `hz system update`, and survives updates. Going from edge to\nstable never downgrades: edge stays until stable is as new. The report also names the release edge takes today\n(`edge`), and whether it is a release candidate, so the choice is clear before one exists.",
         "operationId": "system_channel",
         "parameters": [
           {
@@ -38700,6 +38934,78 @@
         ]
       }
     },
+    "/system/ui/save-on-click": {
+      "post": {
+        "description": "Turn saving on your click on or off for a plugin's actions, or allow one of them.\n\nRaises:\n    HeinzelError: If the plugin marks no such action, the action isn't one of its, or the user file's table isn't\n        valid.",
+        "operationId": "system_ui_save_on_click",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/system_ui_save_on_click_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ClickSaving"
+                  },
+                  "title": "Response System Ui Save On Click",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Turn saving on your click on or off for a plugin's actions, or allow one of them.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/ui/saves-on-click": {
+      "get": {
+        "description": "List the plugin actions that may save on your click, whether each does, and each plugin's switch.",
+        "operationId": "system_ui_saves_on_click",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ClickSaving"
+                  },
+                  "title": "Response System Ui Saves On Click",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List the plugin actions that may save on your click, whether each does, and each plugin's switch.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
     "/system/ui/select": {
       "post": {
         "description": "Choose which view a Today card with several views shows; the web app remembers it the same way.\n\nRaises:\n    HeinzelError: If no widget has that id, or `view` is no view's name.",
@@ -38967,7 +39273,7 @@
     },
     "/system/update": {
       "post": {
-        "description": "Update Heinzelmännchen, every plugin and the desktop app in one pass, without asking anything.\n\nSee what the releases bring with `hz system changelog --newer`. The output is one checklist: hz, each plugin that\nchanged (the ones that did not are one row), the daemon and web server, and the desktop app. `--preview` shows\nthe plan and installs nothing. Pins move by default: a plugin that `hz system plugin add` pinned to the exact\nversion or GitHub commit it installed moves to the newest release on the package index, which it follows from\nthen on, or to the commit of its newest release tag (`<distribution>/vX.Y.Z`). A plugin from a branch, a folder,\na URL, or a commit of a repository that tags no releases stays as it is, as does every pin with `--keep-pins`.\nThe terminal, `--json`, the REST API and MCP all run these defaults and never ask; `--yes` is accepted and does\nnothing.\n\nInstalled from a release tag (`@vX.Y.Z`), it moves to the tag of the highest release in SemVer order (pre-releases\nonly if a pre-release is installed): one unauthenticated GET to the GitHub releases API, as `hz system release`\nmakes. With `--channel main` (or the setting\n`update_channel`) it updates to the newest commit of `main`. Pinned to another branch, a commit or a local source,\nit changes nothing and says which `--source` moves it. It never moves or suggests a release older than the\ninstalled version.\n\nPlugins are updated in the same run, each from the install spec it was added with (a git spec pinned to `@main`\ngets its newest commit). A plugin that doesn't allow the new hz is kept at its version if that still works, else\ntaken out with the command that brings it back; a skipped or kept one is never taken out (below). The result\nreports each plugin.\nFollowing a repository's default branch or the package index, uv upgrades it. If a plugin doesn't allow the new\nversion, the error names it and the previous version stays installed.\n\nThe daemon and the web server restart onto the new version when hz or a plugin changed, or when the daemon runs\nolder code than is installed (`--no-daemon` leaves them). The desktop app is replaced with `hz app install`; an open\napp is quit and reopened (`--no-desktop-app-restart`: it installs when you quit it, `--no-desktop-app`: left alone).\n\nA plugin whose GitHub repository can't be read (private, deleted, no access, no network) stops the update before\nanything changes and is named with why. `--skip NAME` updates everything else and keeps that plugin as installed;\n`hz system keep NAME` does so in every update, automatic ones too. A skipped or kept plugin is never taken out: when\nit doesn't allow the new hz, the update is refused, naming it and the two ways out (let it update again, or remove\nit yourself).\n\nWhy it is not always automatic: automatic updates (setting `auto_update`, `hz system config set auto_update true`)\nrun in the web server. About every 30 minutes it looks for the newest published stable release (not a draft or\nprerelease) and installs it once it is `auto_update_min_age_hours` old (plugins:\n`auto_update_plugin_min_age_hours`); this command installs that same release now, without the wait. The output\nnames the web server's next automatic check and each release it holds back, as the running server says them.\n\nEach step shows as it runs, on stderr: the checklist on a terminal, a line per step otherwise. With `--json`\nstdout holds only the result and each step goes to stderr as one JSON object per line; with `2>&1` the steps are\nleft out so the output still parses.\n\nRaises:\n    HeinzelError: If Heinzelmännchen wasn't installed with `uv tool install`, or the update fails.",
+        "description": "Update Heinzelmännchen, every plugin and the desktop app in one pass, without asking anything.\n\nSee what the releases bring with `hz system changelog --newer`. The output is one checklist: hz, each plugin that\nchanged (the ones that did not are one row), the daemon and web server, and the desktop app. `--preview` shows\nthe plan and installs nothing. Pins move by default: a plugin that `hz system plugin add` pinned to the exact\nversion or GitHub commit it installed moves to the newest release on the package index, which it follows from\nthen on, or to the commit of its newest release tag (`<distribution>/vX.Y.Z`). A plugin from a branch, a folder,\na URL, or a commit of a repository that tags no releases stays as it is, as does every pin with `--keep-pins`.\nThe terminal, `--json`, the REST API and MCP all run these defaults and never ask; `--yes` is accepted and does\nnothing.\n\nInstalled from a release tag (`@vX.Y.Z`), it moves to the tag of the highest release in SemVer order (pre-releases\nonly if a pre-release is installed): one unauthenticated GET to the GitHub releases API, as `hz system release`\nmakes. With `--channel main` (or the setting\n`update_channel`) it updates to the newest commit of `main`. Pinned to another branch, a commit or a local source,\nit changes nothing and says which `--source` moves it. It never moves or suggests a release older than the\ninstalled version.\n\nPlugins are updated in the same run, each from the install spec it was added with (a git spec pinned to `@main`\ngets its newest commit). A plugin that doesn't allow the new hz is kept at its version if that still works, else\ntaken out with the command that brings it back; a skipped or kept one is never taken out (below). The result\nreports each plugin.\nFollowing a repository's default branch or the package index, uv upgrades it. If a plugin doesn't allow the new\nversion, the error names it and the previous version stays installed.\n\nThe daemon and the web server restart onto the new version when hz or a plugin changed, or when the daemon runs\nolder code than is installed (`--no-daemon` leaves them). The desktop app is replaced with `hz app install`; an open\napp is quit and reopened (`--no-desktop-app-restart`: it installs when you quit it, `--no-desktop-app`: left alone).\n\nA plugin whose GitHub repository can't be read (private, deleted, no access, no network) stops the update before\nanything changes and is named with why. `--skip NAME` updates everything else and keeps that plugin as installed;\n`hz system keep NAME` does so in every update, automatic ones too. A skipped or kept plugin is never taken out: when\nit doesn't allow the new hz, the update is refused, naming it and the two ways out (let it update again, or remove\nit yourself).\n\nWhy it is not always automatic: automatic updates (setting `auto_update`, `hz system config set auto_update true`)\nrun in the web server. About every 30 minutes it looks for the newest published stable release (not a draft or\nprerelease) and installs it once it is `auto_update_min_age_hours` old (plugins:\n`auto_update_plugin_min_age_hours`); this command installs that same release now, without the wait. On the edge\nchannel it looks every minute and a new release installs at once, unless a minimum age is set by hand. The output\nnames the web server's next automatic check and each release it holds back, as the running server says them.\n\nEach step shows as it runs, on stderr: the checklist on a terminal, a line per step otherwise. With `--json`\nstdout holds only the result and each step goes to stderr as one JSON object per line; with `2>&1` the steps are\nleft out so the output still parses.\n\nRaises:\n    HeinzelError: If Heinzelmännchen wasn't installed with `uv tool install`, or the update fails.",
         "operationId": "system_update",
         "parameters": [
           {

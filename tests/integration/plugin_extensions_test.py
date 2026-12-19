@@ -289,3 +289,107 @@ def test_missing_or_disabled_contract_only_removes_dependent_operations(make_ker
     if not present:
         with pytest.raises(HeinzelError, match="No module provides ReadingContract"):
             kernel.call(dependent)
+
+
+def _picture_view(make_kernel, tmp_path, files):
+    module = Module("gallery", "A picture-rich plugin.")
+
+    @module.operation
+    def read() -> int:
+        """Read the gallery's value."""
+        return 7
+
+    bundle = tmp_path / "gallery"
+    bundle.mkdir(parents=True)
+    (bundle / "index.js").write_text("export default sdk => () => null;")
+    for name, content in files.items():
+        (bundle / name).write_bytes(content)
+    view = module.view(bundle, abi=1, name="wall", source="read", title="Wall", fallback="Use the CLI.")
+    return make_kernel(builtins=True, gallery=module), view
+
+
+@pytest.mark.parametrize(
+    ("name", "media"),
+    [
+        ("a.jpg", "image/jpeg"),
+        ("b.JPEG", "image/jpeg"),
+        ("c.png", "image/png"),
+        ("d.webp", "image/webp"),
+        ("e.svg", "application/octet-stream"),  # an SVG can run script: never a picture here
+        ("f.html", "application/octet-stream"),
+        ("g.svg.jpg", "image/jpeg"),  # the last suffix alone counts: never parsed as SVG
+        ("h.jpg.svg", "application/octet-stream"),
+        ("i.html.png.txt", "application/octet-stream"),
+        ("J.JS", "text/javascript"),
+    ],
+)
+def test_view_pictures_are_sent_as_their_type_and_never_sniffed(make_kernel, tmp_path, name, media):
+    kernel, view = _picture_view(make_kernel, tmp_path, {name: b"\x00picture bytes"})
+    client = TestClient(web.build(kernel, port=8000, token=TOKEN, static=None), base_url="http://127.0.0.1:8000")
+    entry = next(e for e in client.get("/api/system/ui/views", headers=AUTH).json() if e["id"] == "gallery:wall")
+    answer = client.get(entry["bundle"].removesuffix("index.js") + name)
+    assert answer.status_code == 200
+    assert answer.headers["content-type"].partition(";")[0] == media
+    assert answer.headers["x-content-type-options"] == "nosniff"
+    assert view.fingerprint in entry["bundle"]
+
+
+def test_a_picture_rich_view_fits_400_files_and_24_mib_and_no_more(make_kernel, tmp_path):
+    picture = b"\xff\xd8" + b"\x00" * 61_000  # 399 of them and the entry: 400 files, about 23.2 MiB
+    kernel, view = _picture_view(make_kernel, tmp_path, {f"p{index:03}.jpg": picture for index in range(399)})
+    assert view.diagnostic is None
+    assert len(view.files) == 400
+    entry = kernel.resolve(UiService).views()[0]
+    assert entry.problem is None
+    over, _ = _picture_view(make_kernel, tmp_path / "more", {f"p{index:03}.jpg": b"x" for index in range(400)})
+    assert over.resolve(UiService).views()[0].problem is not None  # 401 files
+    big = b"\x00" * (4 * 1024 * 1024)  # 7 files of 4 MiB: 28 MiB
+    heavy, _ = _picture_view(make_kernel, tmp_path / "heavy", {f"h{index}.png": big for index in range(7)})
+    assert heavy.resolve(UiService).views()[0].problem is not None
+
+
+def test_the_total_limit_is_24_mib_to_the_byte(make_kernel, tmp_path):
+    entry = len(b"export default sdk => () => null;")
+    room = 24 * 1024 * 1024 - entry
+    files = {f"p{index}.png": b"\x00" * (4 * 1024 * 1024) for index in range(5)}
+    files["last.png"] = b"\x00" * (room - 5 * 4 * 1024 * 1024)
+    _, view = _picture_view(make_kernel, tmp_path / "exact", files)
+    assert view.diagnostic is None
+    files["last.png"] += b"\x00"
+    _, over = _picture_view(make_kernel, tmp_path / "over", files)
+    assert over.diagnostic is not None
+
+
+def test_a_refused_bundle_is_never_read_for_a_request(make_kernel, tmp_path, monkeypatch):
+    from heinzel.kernel.look import _views
+
+    monkeypatch.setattr(_views, "MAX_VIEW_TOTAL", 64)  # over the total: refused only after reading files
+    kernel, refused = _picture_view(make_kernel, tmp_path, {"p.jpg": b"x" * 64})
+    assert refused.diagnostic is not None
+    reads: list[str] = []
+    real = _views.read_bundle_file
+    monkeypatch.setattr(_views, "read_bundle_file", lambda root, name: reads.append(name) or real(root, name))
+    client = TestClient(web.build(kernel, port=8000, token=TOKEN, static=None), base_url="http://127.0.0.1:8000")
+    for path in ("/plugin-assets/gallery/wall/" + "0" * 64 + "/index.js", "/plugin-assets/other/view/f/index.js"):
+        assert client.get(path).status_code == 404
+    assert reads == []  # neither the asking request nor another view's re-reads the refused bundle
+    assert refused.prepared() is refused
+    (refused.directory / "q.jpg").write_bytes(b"y" * 64)  # the folder changes, the bundle stays refused
+    for _ in range(3):
+        assert client.get("/plugin-assets/gallery/wall/" + "0" * 64 + "/index.js").status_code == 404
+    assert len(reads) <= 3  # read again once after the change, not on every request
+    reads.clear()
+    assert client.get("/plugin-assets/gallery/wall/" + "0" * 64 + "/index.js").status_code == 404
+    assert reads == []
+
+
+def test_a_tree_of_many_folders_is_refused_while_walking(tmp_path):
+    from heinzel import ViewLet
+
+    bundle = tmp_path / "crowded"
+    bundle.mkdir()
+    (bundle / "index.js").write_text("export default sdk => () => null;")
+    for index in range(401):
+        (bundle / f"d{index:03}").mkdir()
+    view = ViewLet(name="wall", directory=bundle, source="read", title="Wall", fallback="Use the CLI.")
+    assert view.diagnostic is not None

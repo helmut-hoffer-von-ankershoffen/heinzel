@@ -40,7 +40,18 @@ def test_apple_countdown_probe(tmp_path: Path, name: str) -> None:
     sources, passed = PROBES[name]
     probe = tmp_path / name
     files = [str(ROOT / f"apple/{source}.swift") for source in sources]
-    command = ["xcrun", "swiftc", "-parse-as-library", "-swift-version", "6", *files, "-o", str(probe)]
+    command = [
+        "xcrun",
+        "swiftc",
+        "-wmo",
+        "-Onone",
+        "-parse-as-library",
+        "-swift-version",
+        "6",
+        *files,
+        "-o",
+        str(probe),
+    ]
     subprocess.run(command, check=True, timeout=scaled(150))
     arguments = [str(probe)] if name == "panel" else [str(probe), str(ROOT / "apple/tests/fixtures")]
     environment = os.environ.copy()

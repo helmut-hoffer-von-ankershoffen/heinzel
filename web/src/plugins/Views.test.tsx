@@ -1,10 +1,22 @@
 import { render, screen } from "@testing-library/react";
 import { forwardRef, memo } from "react";
 import { MemoryRouter } from "react-router";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Providers, queryClient } from "@/app/providers";
 import { confirmOperation, dismissOperation, getRun, resetOperationRun } from "@/lib/operationRun";
-import { formCall, InstalledView, LONG_FORM_VALUE, loadView, type ViewEntry, viewComponent, viewSDK } from "./Views";
+import {
+  formCall,
+  InstalledView,
+  LONG_FORM_VALUE,
+  loadView,
+  STYLE_WAIT_MS,
+  SUMMARY_LENGTH,
+  type ViewEntry,
+  viewComponent,
+  viewSDK,
+  viewStyles,
+  withSummary,
+} from "./Views";
 
 const props = {
   data: 42,
@@ -38,7 +50,7 @@ describe("installed view SDK", () => {
   it("refuses incompatible ABI and remote code before any module can execute", async () => {
     const entry = {
       abi: 999,
-      bundle: "/plugin-assets/arbitrary/view/digest/index.js",
+      bundle: "/plugin-assets/arbitrary/digest/index.js",
       fallback: "Use the CLI.",
       problem: null,
     } as ViewEntry;
@@ -61,7 +73,7 @@ describe("an installed view", () => {
       abi: 1,
       section: null,
       route: null,
-      bundle: "/plugin-assets/example/view/missing/index.js",
+      bundle: "/plugin-assets/example/missing/index.js",
       styles: [],
       actions: {},
       source: null,
@@ -74,9 +86,80 @@ describe("an installed view", () => {
         </MemoryRouter>
       </Providers>,
     );
-    expect(screen.getByRole("status")).toHaveTextContent("Loading");
+    expect(screen.getByRole("status")).toHaveTextContent(`Opening ${entry.title}…`);
     expect(screen.queryByText(entry.fallback)).not.toBeInTheDocument();
     expect(await screen.findByText(entry.fallback)).toBeInTheDocument();
+  });
+});
+
+let styledRenders = 0;
+const STYLED_SHEET = "/plugin-assets/example/styled/style.css";
+const Styled = ({ data }: { data: unknown }) => {
+  styledRenders += 1;
+  return <p>Styled view {String(data ?? "waiting")}</p>;
+};
+
+describe("a view's stylesheet", () => {
+  const sheet = (href: string) =>
+    document.head.querySelector<HTMLLinkElement>(
+      `link[rel="stylesheet"][href="${new URL(href, location.origin).href}"]`,
+    );
+
+  it("never holds back the panel's paint while it is still loading (kmc9s)", async () => {
+    const entry: ViewEntry = {
+      id: "example:styled",
+      title: "Styled",
+      fallback: "Styled is unavailable; use the CLI.",
+      slot: "panel",
+      order: 0,
+      refresh: 60,
+      abi: 1,
+      section: null,
+      route: null,
+      bundle: "/plugin-assets/example/styled/index.js",
+      styles: [STYLED_SHEET],
+      actions: {},
+      source: null,
+      problem: null,
+    };
+    const client = queryClient();
+    client.setQueryData(["view-factory", entry.id, entry.bundle], () => Styled);
+    render(
+      <Providers client={client}>
+        <MemoryRouter>
+          <InstalledView entry={entry} onClose={() => undefined} />
+        </MemoryRouter>
+      </Providers>,
+    );
+    // jsdom never loads the sheet, so it stays pending for the whole test, like a sheet a busy page cannot finish.
+    expect(await screen.findByText("Styled view waiting", undefined, { timeout: 1000 })).toBeInTheDocument();
+    expect(sheet(STYLED_SHEET)).not.toBeNull();
+    expect(document.querySelectorAll(`link[href$="styled/style.css"]`)).toHaveLength(1);
+    expect(styledRenders).toBeLessThan(10);
+  });
+
+  it("waits for a sheet only until it loaded, failed or the budget ran out", async () => {
+    vi.useFakeTimers();
+    try {
+      let done = false;
+      void viewStyles(["/plugin-assets/example/slow/style.css"]).then(() => {
+        done = true;
+      });
+      await vi.advanceTimersByTimeAsync(STYLE_WAIT_MS - 1);
+      expect(done).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(done).toBe(true);
+
+      let failed = false;
+      void viewStyles(["/plugin-assets/example/broken/style.css"]).then(() => {
+        failed = true;
+      });
+      sheet("/plugin-assets/example/broken/style.css")?.dispatchEvent(new Event("error"));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(failed).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -85,6 +168,7 @@ const report = {
   operation: "submit",
   arguments: {},
   inputs: ["text"],
+  show_command: true,
   call: {
     method: "POST" as const,
     path: "/issues/submit",
@@ -93,6 +177,7 @@ const report = {
     command: "hz issues submit",
     summary: "Report a problem or request something.",
     read_only: false,
+    show_command: true,
   },
 };
 
@@ -120,6 +205,25 @@ describe("a view's form", () => {
     expect(viewSDK.features).toContain("settings-diagnostics");
     expect(viewSDK.features).toContain("open-link");
     expect(viewSDK.openLink).toBeTypeOf("function");
+  });
+  it("fills the declared words with what was typed and takes the page's summary as one plain line", () => {
+    const worded = {
+      ...report,
+      show_command: false,
+      call: { ...report.call, show_command: false, confirm: "Report {text}", confirm_detail: "Sends {text} now" },
+    };
+    const call = formCall(worded, { text: "a\nbroken\u0007 printer" });
+    expect(call.confirm).toBe("Report a broken printer");
+    expect(call.confirm_detail).toBe("Sends a broken printer now");
+    expect(call.body).toEqual({ text: "a\nbroken\u0007 printer" });
+    const counted = formCall(worded, { text: "x" }, { summary: "Save 10 verdicts:\n7 approved, <b>2</b> rejected" });
+    expect(counted.confirm_detail).toBe("Save 10 verdicts: 7 approved, <b>2</b> rejected");
+    const long = withSummary(report.call, { summary: "y".repeat(SUMMARY_LENGTH + 50) });
+    expect(long.confirm_detail).toHaveLength(SUMMARY_LENGTH);
+    expect(long.confirm_detail?.endsWith("…")).toBe(true);
+    expect(withSummary(report.call, { summary: "  " })).toBe(report.call);
+    expect(viewSDK.features).toContain("confirm-summary");
+    expect(viewSDK.features).toContain("save-on-click");
   });
   it("asks first and fails when the person cancels", async () => {
     const pending = confirmOperation(formCall(report, { text: "x" }));

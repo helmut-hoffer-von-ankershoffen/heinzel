@@ -44,7 +44,6 @@ const NOT_CONVERTED: Record<string, { sites: number; reason: string }> = {
   "heinzel/useNoticeLook.ts": { sites: 1, reason: "slice 3: heinzel" },
   "layout/AiAccessSetting.tsx": { sites: 2, reason: "slice 3: layout" },
   "layout/CalendarSummary.tsx": { sites: 1, reason: "slice 3: layout" },
-  "layout/ChannelStatement.tsx": { sites: 1, reason: "slice 3: layout" },
   "layout/ConnectorSignIn.tsx": { sites: 6, reason: "slice 3: layout" },
   "layout/DurableHeinzelStatus.tsx": { sites: 1, reason: "slice 3: layout" },
   "layout/FromClaudeSection.tsx": { sites: 3, reason: "slice 3: layout" },

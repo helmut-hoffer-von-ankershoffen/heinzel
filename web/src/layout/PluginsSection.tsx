@@ -105,6 +105,7 @@ function callOf(pending: Pending) {
     command,
     summary: t(`plugins.dialog.${pending.action}` as MessageKey, { name }),
     read_only: false,
+    show_command: true,
   };
 }
 
@@ -112,6 +113,8 @@ function callOf(pending: Pending) {
 function consentOf(pending: Pending): string[] {
   return [
     t(`plugins.consent.${pending.action}` as MessageKey),
+    // A plugin may mark small changes as saving on click; the host can't read that before its code loads (ADR 0186).
+    ...(pending.action === "add" || pending.action === "enable" ? [t("plugins.consent.saveOnClick")] : []),
     t("plugins.consent.restart"),
     ...(pending.action === "remove" ? [] : [t("plugins.consent.kept")]),
   ];

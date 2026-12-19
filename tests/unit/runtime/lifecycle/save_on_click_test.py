@@ -1,0 +1,217 @@
+"""A small private write may save on the click that asked for it, never by the page's own say (ADR 0186)."""
+
+from typing import Annotated
+
+import pytest
+from pydantic import Field
+
+from heinzel import ByArguments, HeinzelError, Module, RunOperation
+from heinzel.kernel import user_config_dir
+from heinzel.modules.system.ui import UiService
+from heinzel.modules.system.ui import save_on_click as save_on_click_operation
+from heinzel.modules.system.ui import saves_on_click as saves_on_click_operation
+from heinzel.modules.system.ui._click import click_owner
+
+pytestmark = pytest.mark.unit
+
+Note = Annotated[str, Field(description="The note.")]
+
+
+def notes(tmp_path, name: str = "notes") -> Module:
+    """A module whose view saves a note on click and sends one after a dialog."""
+    module = Module(name, "Notes.")
+
+    @module.operation
+    def read() -> int:
+        """Read the notes."""
+        return 1
+
+    @module.operation(read_only=False, private=True, agents="never", reversible=True, consent="click")
+    def save(note: Note) -> str:
+        """Save a note."""
+        return note
+
+    @module.operation(read_only=False, private=True, agents="never", reversible=True)
+    def send(note: Note) -> str:
+        """Send a note."""
+        return note
+
+    bundle = tmp_path / name
+    bundle.mkdir()
+    (bundle / "index.js").write_text("export default sdk => () => null;")
+    module.view(
+        bundle,
+        abi=1,
+        name="desk",
+        source="read",
+        title="Desk",
+        fallback="Use the CLI.",
+        actions={
+            "save": RunOperation(operation="save", inputs=("note",)),
+            "send": RunOperation(operation="send", inputs=("note",)),
+        },
+    )
+    module.action("save", label="Save", icon="zap", effect=RunOperation(operation="save", arguments={"note": "x"}))
+    return module
+
+
+def test_click_needs_a_private_reversible_write_no_agent_calls():
+    module = Module("strict", "Strict.")
+    with pytest.raises(ValueError, match=r"it only reads"):
+
+        @module.operation(consent="click")
+        def look() -> int:
+            """Look."""
+            return 1
+
+    for options, why in [
+        ({"private": False}, "it isn't private=True"),
+        ({"agents": "direct"}, 'agents="never"'),
+        (
+            {"agents": ByArguments(base="approve", stricter="never", when=bool, reason="when it is big")},
+            'agents="never"',
+        ),
+        ({"reversible": False}, "reversible=True"),
+        ({"destructive": True}, "destructive=True"),
+        ({"requires": ["mail:write"]}, r"it writes mail:write"),
+        ({"requires": ["chat:write"]}, r"it writes chat:write"),
+        ({"requires": ["calendar:write"]}, r"it writes calendar:write"),
+        ({"requires": ["documents:read,write"]}, r"it writes documents:read,write"),
+    ]:
+        declared = {"private": True, "agents": "never", "reversible": True} | options
+        with pytest.raises(ValueError, match=why):
+            module.operation(read_only=False, consent="click", **declared)(_keep)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "delete-note",
+        "note-delete",
+        "clear-all",
+        "reset",
+        "trash",
+        "revoke-key",
+        "overwrite",
+        "send-mail",
+        "publish",
+        "pay",
+    ],
+)
+def test_a_write_named_like_a_removal_or_a_send_never_saves_on_click(name):
+    module = Module("strict", "Strict.")
+    with pytest.raises(ValueError, match="removes or sends something"):
+        module.operation(name=name, read_only=False, private=True, agents="never", reversible=True, consent="click")(
+            _keep
+        )
+
+
+def test_a_write_reading_a_capability_may_still_save_on_click():
+    module = Module("strict", "Strict.")
+    module.operation(
+        name="keep-pick",
+        read_only=False,
+        private=True,
+        agents="never",
+        reversible=True,
+        consent="click",
+        requires=["calendar:read"],
+    )(_keep)
+    module.operation(name="resettle", read_only=False, private=True, agents="never", reversible=True, consent="click")(
+        _keep
+    )
+
+
+def test_an_unknown_consent_is_refused():
+    with pytest.raises(ValueError, match="use one of click, confirm"):
+        Module("strict", "Strict.").operation(read_only=False, consent="silent")(_keep)  # type: ignore[arg-type]
+
+
+def _keep() -> str:
+    """Keep."""
+    return "kept"
+
+
+def test_a_view_action_asks_once_then_saves_on_click_once_allowed(make_kernel, tmp_path):
+    kernel = make_kernel(builtins=True, notes=notes(tmp_path))
+    ui = kernel.resolve(UiService)
+    actions = ui.views()[0].actions
+    save, send = actions["save"].call, actions["send"].call
+    assert (save.consent, save.consent_operation) == ("offer", "notes:save")
+    assert (send.consent, send.consent_operation) == (None, None)
+    # A status item's, header action's or widget's write always asks in the dialog.
+    (header,) = [entry for entry in ui.actions() if entry.module == "notes"]
+    assert header.effect.call.consent is None
+    owner = click_owner(next(record for record in kernel.modules if record.qualname == "notes"))
+    listed = ui.clicks.write(owner, on=True, operation="notes:save")
+    assert [(a.id, a.saves) for a in listed[0].actions] == [("notes:save", True)]
+    assert kernel.resolve(UiService).views()[0].actions["save"].call.consent == "click"
+
+
+def test_the_switch_turns_every_action_of_a_plugin_back_into_a_dialog(make_kernel, tmp_path):
+    kernel = make_kernel(builtins=True, notes=notes(tmp_path))
+    ui = kernel.resolve(UiService)
+    owner = ui.clicks.listing()[0].plugin
+    ui.clicks.write(owner, on=True)
+    assert ui.views()[0].actions["save"].call.consent == "click"
+    off = ui.clicks.write(owner, on=False)
+    assert (off[0].on, [a.saves for a in off[0].actions]) == (False, [False])
+    assert ui.views()[0].actions["save"].call.consent is None
+    # Turning it on again allows only what is listed then, and an action allowed while off isn't kept.
+    assert ui.clicks.write(owner, on=True)[0].actions[0].saves is True
+
+
+def test_a_write_names_a_known_plugin_and_one_of_its_actions(make_kernel, tmp_path):
+    ui = make_kernel(builtins=True, notes=notes(tmp_path)).resolve(UiService)
+    owner = ui.clicks.listing()[0].plugin
+    with pytest.raises(HeinzelError, match="marks no action as saving on click"):
+        ui.clicks.write("someone-else", on=True)
+    with pytest.raises(HeinzelError, match="isn't an action of"):
+        ui.clicks.write(owner, on=True, operation="notes:send")
+    with pytest.raises(HeinzelError, match="--operation goes with on"):
+        ui.clicks.write(owner, on=False, operation="notes:save")
+
+
+def test_allowing_one_action_never_undoes_the_person_s_off(make_kernel, tmp_path):
+    ui = make_kernel(builtins=True, notes=notes(tmp_path)).resolve(UiService)
+    owner = ui.clicks.listing()[0].plugin
+    ui.clicks.write(owner, on=False)
+    with pytest.raises(HeinzelError, match="turn it on first"):
+        ui.clicks.write(owner, on=True, operation="notes:save")
+    assert ui.clicks.listing()[0].on is False
+
+
+def test_only_the_user_file_allows_a_click(make_kernel, tmp_path, monkeypatch):
+    ui = make_kernel(builtins=True, notes=notes(tmp_path)).resolve(UiService)
+    owner = ui.clicks.listing()[0].plugin
+    monkeypatch.setenv("HZ_SYSTEM_UI__SAVE_ON_CLICK", f'{{"{owner}": {{"on": true, "allowed": ["notes:save"]}}}}')
+    assert ui.views()[0].actions["save"].call.consent == "offer"
+
+
+def test_a_broken_table_saves_nothing_on_click_and_is_not_overwritten(make_kernel, tmp_path):
+    kernel = make_kernel(builtins=True, notes=notes(tmp_path))
+    ui = kernel.resolve(UiService)
+    owner = ui.clicks.listing()[0].plugin
+    path = user_config_dir() / "config.toml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('[system.ui.save_on_click."x"]\non = "maybe"\n')
+    assert ui.views()[0].actions["save"].call.consent is None
+    with pytest.raises(HeinzelError, match="isn't valid"):
+        ui.clicks.write(owner, on=True)
+    assert 'on = "maybe"' in path.read_text()
+
+
+def test_the_operations_list_and_write_the_choice(make_kernel, tmp_path):
+    kernel = make_kernel(builtins=True, notes=notes(tmp_path))
+    listed = kernel.call(saves_on_click_operation)
+    assert [(p.on, [a.title for a in p.actions]) for p in listed] == [(True, ["Save a note."])]
+    after = kernel.call(save_on_click_operation, plugin=listed[0].plugin, state="off")
+    assert after[0].on is False
+    let = next(let for let in save_on_click_operation_lets() if let.name == "save-on-click")
+    assert (let.agents, let.private, let.read_only) == ("never", True, False)
+
+
+def save_on_click_operation_lets():
+    from heinzel.modules.system.ui import module
+
+    return [let for let in module.lets if hasattr(let, "agents")]

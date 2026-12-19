@@ -56,8 +56,14 @@ def _size(source: Path) -> int:
 def _prepare(installation: Installation, state: Path) -> None:
     prefix = installation.prefix
     selected = list(prefix.glob("lib/python*/site-packages"))
-    if len(selected) != 1 or not installation.startup_state_matches():
-        msg = "The running tool cannot be verified for automatic recovery."
+    if len(selected) != 1:
+        msg = f"The running tool has {len(selected)} Python library folders, so automatic recovery can't stage it."
+        raise HeinzelError(msg)
+    if not installation.startup_state_matches():
+        msg = (
+            "hz can't confirm the installed tool is the one it last verified, so an automatic update can't stage its "
+            "recovery. Run `hz system doctor fix`: it names the repair; automatic updates resume after it."
+        )
         raise HeinzelError(msg)
     source = selected[0]
     owned_path(source)
@@ -92,6 +98,19 @@ def _prepare(installation: Installation, state: Path) -> None:
     sync_directory(state)
 
 
+def _adopt_proven(installation: Installation, state: Path, data: Path) -> None:
+    """Record a proven tool again (ADR 0108); a refusal changes nothing and `_prepare` then refuses as before.
+
+    A process of an older release that finishes its update on these files holds modules without the proof: it
+    adopts nothing, and the next process does.
+    """
+    try:
+        from heinzel.modules.system._startup_adoption import adopt  # noqa: PLC0415 - see above: may not load
+    except ImportError:
+        return
+    adopt(installation, state, data)
+
+
 def _size_for_snapshot(prefix: Path) -> int:
     return sum(info.st_size for path in prefix.rglob("*") if stat.S_ISREG((info := path.lstat()).st_mode))
 
@@ -107,9 +126,18 @@ def retire_staged_recovery(state: Path) -> None:
 
 @contextmanager
 def supervised_recovery(
-    installation: Installation, folder: Path, launcher_ready: Callable[[Path], bool] | None
+    installation: Installation,
+    folder: Path,
+    launcher_ready: Callable[[Path], bool] | None,
+    *,
+    data: Path | None = None,
 ) -> Generator[None]:
-    """Prepare a durable worker before the first mutation marker, then retire it once all fences are absent."""
+    """Prepare a durable worker before the first mutation marker, then retire it once all fences are absent.
+
+    A tool that differs from its verified record is first recorded again if it is proven (`_startup_adoption`,
+    ADR 0108); `data` is the data folder that proof reads the installed profile and plugin history from, the state
+    folder when None. A tool that is not proven is refused as before.
+    """
     if folder.name != "auto-update":
         yield
         return
@@ -121,6 +149,9 @@ def supervised_recovery(
             return
         _require_clear(installation, state)
         retire_staged_recovery(state)
+        if not installation.startup_state_matches():
+            # Only here: under the update's locks, with every gate absent, before anything is staged or changed.
+            _adopt_proven(installation, state, data or state)
         try:
             _prepare(installation, state)
             yield

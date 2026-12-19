@@ -3,6 +3,7 @@
 import math
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -223,7 +224,7 @@ def startup_diagnostics(prefix, directory):
     phases.touch(mode=0o600, exist_ok=False)
     crash_prefix = str(directory / "startup-crash-")
     source = (
-        "import faulthandler, os, sys\n"
+        "import faulthandler, os, signal, sys\n"
         # Observe both the initial shebang interpreter and the isolated exec. -I ignores environment flags.
         "faulthandler.enable()\n"
         f"_hz_phases = os.open({str(phases)!r}, os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW)\n"
@@ -233,8 +234,11 @@ def startup_diagnostics(prefix, directory):
         "finally:\n"
         "    os.close(_hz_phases)\n"
         "if sys.flags.isolated:\n"
-        f"    _hz_stacks = os.open({str(destination)!r}, os.O_WRONLY | os.O_TRUNC | os.O_NOFOLLOW)\n"
-        "    faulthandler.dump_traceback_later(4, repeat=False, file=_hz_stacks)\n"
+        f"    _hz_stacks = os.open({str(destination)!r}, os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW)\n"
+        # Only on demand, in the signalled thread: a timed dump walks running threads' frames from faulthandler's
+        # watchdog thread, which blocks every signal, so a freed frame chunk killed the child with a silent SIGSEGV.
+        # SIGURG is ignored by default, so a process without this hook (or before it runs) is not changed.
+        "    faulthandler.register(signal.SIGURG, file=_hz_stacks, all_threads=False)\n"
         # A fatal signal writes its trace to this private file, not only to a stderr the server may have replaced.
         f"    _hz_crash = os.open({crash_prefix!r} + str(os.getpid()) + '.txt', "
         "os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)\n"
@@ -355,9 +359,7 @@ class RunningService:
                 f"wait channel={self.wait_channel() if process is not None else 'not launched'}, "
                 f"control failure={self.control_failure}, failed status calls={self.control_failure_count}, "
                 f"port holders={port_holders(port, process)}, "
-                f"publication evidence={
-                    self.publication_evidence(initial=len(self.processes) == 1) if process is not None else None
-                }."
+                f"publication evidence={self.publication_evidence() if process is not None else None}."
             )
 
     def ready(self, previous=None):
@@ -397,7 +399,7 @@ class RunningService:
             f"last status={status.model_dump_json() if status is not None else 'not sampled'}, "
             f"owned process exit={self.processes[-1].poll()}, wait channel={self.wait_channel()}, "
             f"control failure={self.control_failure}, failed status calls={self.control_failure_count}, "
-            f"publication evidence={self.publication_evidence(initial=previous is None and len(self.processes) == 1)}."
+            f"publication evidence={self.publication_evidence()}."
         )
 
     def startup_phase(self):
@@ -461,13 +463,13 @@ class RunningService:
             "errno": number if number is not None and 1 <= number <= 4095 else None,
         }
 
-    def publication_evidence(self, *, initial):
+    def publication_evidence(self):
         """Observe only after the readiness deadline has already failed."""
         cpu = self.startup_cpu()
         pending = list(islice(self.service.directory.glob(".runtime.json.*"), 4))
         result = {"cpu": cpu, "runtime_present": self.service.runtime.exists(), "pending_writes": len(pending)}
-        # A real tool replacement removes the fixture-only startup hook; never attribute its old stack to an exec.
-        result["startup"] = self.startup_metadata() if initial else "not-initial-startup"
+        # Only the live owned child answers; a replaced tool without the fixture hook ignores the request.
+        result["startup"] = self.startup_metadata()
         result["native"] = self.native_state()
         result["runtime_after_sample"] = self.service.runtime.exists()
         return result
@@ -506,13 +508,31 @@ class RunningService:
         return result
 
     def startup_metadata(self):
-        """Publish only fixed source labels and line numbers from bounded, fixture-private Python snapshots."""
+        """Ask the still-owned child for one Python stack now; publish only fixed source labels and line numbers."""
+        process = self.processes[-1] if self.processes else None
+        pid = getattr(process, "pid", None)
+        stacks = self.service.directory / "startup-stacks.txt"
+        # An unreaped child keeps its pid, so the signal cannot reach a reused one; SIGURG is ignored without the hook.
+        if type(pid) is not int or pid <= 0 or process.poll() is not None:
+            return []
         try:
-            with (self.service.directory / "startup-stacks.txt").open("rb") as handle:
-                report = handle.read(64 * 1024).decode("utf-8", errors="replace")
+            offset = stacks.stat().st_size
+            os.kill(pid, signal.SIGURG)
         except OSError:
             return []
-        return self.startup_frames(report)
+        report, deadline = b"", time.monotonic() + scaled(1)
+        while time.monotonic() < deadline:
+            time.sleep(0.05)
+            try:
+                with stacks.open("rb") as handle:
+                    handle.seek(offset)
+                    current = handle.read(64 * 1024)
+            except OSError:
+                return []
+            if current and current == report:
+                break
+            report = current
+        return self.startup_frames(report.decode("utf-8", errors="replace"))
 
     @staticmethod
     def startup_frames(report):
@@ -520,7 +540,7 @@ class RunningService:
         snapshots = []
         frames = None
         for line in report.splitlines():
-            if line.startswith("Timeout ("):
+            if line.startswith("Stack (most recent call first):"):
                 if len(snapshots) == 3:
                     break
                 frames = []

@@ -30,6 +30,68 @@ struct WidgetRosterColumns {
     }
 }
 
+/// The chat column of the large Music and chat widget: whom to talk to, the Heinzels waiting for you first.
+/// The extension reaches only the bounded status snapshot, never message text, so each row opens that chat.
+struct WidgetChatPanel: Equatable {
+    enum State: Equatable { case signedOut, refresh, empty, chats }
+
+    let state: State
+    let rows: [WidgetHeinzel]
+    let remaining: Int
+
+    /// The column's words, in one place so the render probe can hold them.
+    enum Copy {
+        static let title = "Chats"
+        static let newChat = "New"
+        static let openChats = "Open chats"
+        static let emptyTitle = "No chats yet"
+        static let emptyDetail = "Write a prompt to start one."
+        static let signedOutTitle = "Sign in to see your chats"
+        static let signedOutDetail = "Open Heinzel and connect your workspace."
+        static func more(_ count: Int) -> String { "+\(count) more" }
+    }
+
+    /// What VoiceOver reads for one row: name, status and the open asks the badge shows.
+    static func accessibilityLabel(_ item: WidgetHeinzel, fresh: Bool) -> String {
+        var label = "\(item.name), \(fresh ? item.status : "last known: " + item.status)"
+        if let asks = item.asks, asks > 0 { label += asks == 1 ? ", 1 open ask" : ", \(asks) open asks" }
+        return label
+    }
+
+    /// Rows that fit beside the player (extra large) or below it (large).
+    static func rowLimit(wide: Bool) -> Int { wide ? 5 : 3 }
+
+    /// Waiting Heinzels first; the server's order is kept within each priority so rows do not shuffle.
+    static func prioritized(_ roster: [WidgetHeinzel]) -> [WidgetHeinzel] {
+        roster.enumerated().sorted {
+            if $0.element.widgetPriority != $1.element.widgetPriority {
+                return $0.element.widgetPriority < $1.element.widgetPriority
+            }
+            return $0.offset < $1.offset
+        }.map(\.element)
+    }
+
+    init(snapshot: ActivityWidgetData?, fresh: Bool, signedOut: Bool, limit: Int) {
+        guard let snapshot else {
+            state = signedOut ? .signedOut : .refresh
+            rows = []
+            remaining = 0
+            return
+        }
+        let ordered = Self.prioritized(snapshot.roster)
+        guard !ordered.isEmpty else {
+            state = fresh && snapshot.heinzels != nil ? .empty : .refresh
+            rows = []
+            remaining = 0
+            return
+        }
+        state = .chats
+        rows = Array(ordered.prefix(min(8, max(1, limit))))
+        remaining = WidgetRosterOverflow(deliveredCount: ordered.count, totalCount: snapshot.rosterCount,
+                                         visibleCount: rows.count).remaining
+    }
+}
+
 struct WidgetHeinzel: Codable, Identifiable, Equatable, Sendable {
     let id: String
     let name: String
@@ -100,9 +162,22 @@ extension CatalogHeinzel {
 struct ActivityWidgetData: Codable, Equatable {
     static let changed = Notification.Name("HeinzelWidgetSnapshotChanged")
     static let clearFailed = Notification.Name("HeinzelWidgetClearFailed")
+    static let clearFailureReason = "reason"
+    static let clearFailureRetryable = "retryable"
+
+    /// A real failure to clear, with what failed. `retryable` only for a failure of the unscoped workspace-switch
+    /// clear (`clearShared()` without a token): repeating that clear is what failed, so the app may do it once
+    /// without asking. A scoped failure (an enrollment's cleanup, one activation) is never retried with the unscoped
+    /// clear, which would revoke a sign-in installed since.
+    static func reportClearFailure(_ reason: String, retryable: Bool = false) {
+        NSLog("Heinzel widget information could not be cleared: %@", reason)
+        NotificationCenter.default.post(name: clearFailed, object: nil,
+                                        userInfo: [clearFailureReason: reason, clearFailureRetryable: retryable])
+    }
     static let kind = "HeinzelActivity"
     static let pinnedKind = "HeinzelPinned"
     static let rosterKind = "HeinzelRoster"
+    static let musicChatKind = "HeinzelMusicChat"
     static let freshness: TimeInterval = 300
     @MainActor private(set) static var invalidation = 0
     private static var group: String? {
@@ -179,7 +254,7 @@ struct ActivityWidgetData: Codable, Equatable {
 
     static func reload() {
         NotificationCenter.default.post(name: changed, object: nil)
-        for kind in [kind, pinnedKind, rosterKind] { WidgetCenter.shared.reloadTimelines(ofKind: kind) }
+        for kind in [kind, pinnedKind, rosterKind, musicChatKind] { WidgetCenter.shared.reloadTimelines(ofKind: kind) }
     }
 
     static func requestedDetails(scope: String) -> [String] {
@@ -222,9 +297,10 @@ struct ActivityWidgetData: Codable, Equatable {
 
     @discardableResult
     @MainActor static func clear(expectedToken: Data? = nil) -> Bool {
+        // A missing shared container is a missing entitlement, not an empty install: a retryable warning
+        // (WidgetCredentialStore.clearShared).
         guard let catalogURL else {
-            NSLog("Heinzel widget catalog could not be invalidated: shared container unavailable")
-            NotificationCenter.default.post(name: clearFailed, object: nil)
+            reportClearFailure("the shared widget storage is not available", retryable: expectedToken == nil)
             return false
         }
         let result = ActivityCatalog.clear(url: catalogURL, expectedToken: expectedToken)
@@ -232,7 +308,7 @@ struct ActivityWidgetData: Codable, Equatable {
         didInvalidate()
         if !result.complete {
             NSLog("Heinzel widget catalog cleanup incomplete; revoked=%d purged=%d", result.revoked ? 1 : 0, result.purged ? 1 : 0)
-            NotificationCenter.default.post(name: clearFailed, object: nil)
+            reportClearFailure("the widget data on this device could not be deleted", retryable: expectedToken == nil)
         }
         return result.complete
     }
@@ -354,3 +430,26 @@ enum MacMenuStatus: String {
     static let scheduler = MacHostRefresh()
 }
 #endif
+
+/// A failed unscoped clear is retried once without the person; a second failure soon after, or any scoped failure,
+/// is shown with its reason and never cleared again without the person.
+struct WidgetClearRetry: Equatable {
+    static let window: TimeInterval = 30
+    enum Step: Equatable { case retrySilently, show }
+    private var retriedAt: Date?
+
+    mutating func failed(at now: Date, retryable: Bool) -> Step {
+        guard retryable else { return .show }
+        if let retriedAt, now >= retriedAt, now.timeIntervalSince(retriedAt) < Self.window {
+            self.retriedAt = nil
+            return .show
+        }
+        retriedAt = now
+        return .retrySilently
+    }
+
+    static func message(reason: String?) -> String {
+        "Widgets may still display information from the previous workspace"
+            + (reason.map { ": " + $0 } ?? "") + ". Retry clearing it from this device."
+    }
+}

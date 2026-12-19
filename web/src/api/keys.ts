@@ -103,6 +103,8 @@ export const keys = {
   system: {
     bookmark: { list: ["system", "bookmark", "list"] },
     capability: { list: ["system", "capability", "list"] },
+    /** `hz system channel`: the channel's statement and what edge takes today, for the channel it was asked for. */
+    channel: (value: unknown) => ["system", "channel", value] as const,
     changelog: (newer: boolean) => ["system", "changelog", newer] as const,
     config: { show: ["system", "config", "show"] },
     connector: {
@@ -167,10 +169,12 @@ export const keys = {
       profiles: ["ui", "browser", "cookie", "profiles"],
     },
     navigation: ["ui", "navigation"],
+    savesOnClick: ["ui", "saves-on-click"],
     status: ["ui", "status"],
     widget: (id: string) => ["ui", "widgets", id] as const,
     widgets: ["ui", "widgets"],
   },
+  "view-data": (id: string) => ["view-data", id] as const,
   web: {
     autoUpdate: ["web", "auto-update"],
     autoUpdateLog: ["web", "auto-update", "log"],

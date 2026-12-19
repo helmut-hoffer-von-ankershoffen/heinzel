@@ -11,6 +11,11 @@ stopped, though the tool matches its record again) is removed. No record, an uns
 are reported with their next step. Only a real difference (the tool was changed outside hz) is repaired, by the person:
 the standard installer refuses while the daemon is loaded, so the guided step names the commands in their order and
 looks again once the person is done.
+
+A dead change's marker beside a tool that differs from its record fenced both repairs at once: the marker is archived
+only beside a verified tool, and the tool is recorded again only while no gate exists. The gates step proves the tool
+first, with only that marker tolerated, under the daemon lifecycle lock (`OrphanProof`); the guided reinstall is left
+for a tool that is not proven.
 """
 
 __lazy_modules__ = [
@@ -27,6 +32,7 @@ from pathlib import Path
 from heinzel import HeinzelError, Kernel, __version__
 from heinzel.kernel import Installation
 from heinzel.kernel._lifecycle_repair import LifecycleRepair, PersonAction, RepairFinding
+from heinzel.modules.system._startup_adoption import Adoption, adopt_locked
 from heinzel.modules.system.daemon._service import DaemonService
 from heinzel.modules.system.lifecycle._service import WebService
 
@@ -58,15 +64,54 @@ def _guided(commands: list[str]) -> PersonAction:
     return PersonAction(f"In another terminal, run in this order: {steps}.")
 
 
-def _replace_finding(web_port: int | None, platform: str = sys.platform) -> RepairFinding:
-    """A dead change's marker beside a tool hz never verified: only the standard installer can retire it."""
+ORPHAN = (
+    "mutation-pending.json remained from an installation change that ended without finishing, and the installed tool "
+    "differs from the state hz last verified, so every daemon change refuses."
+)
+
+
+def _replace_finding(web_port: int | None, platform: str = sys.platform, unproven: str = "") -> RepairFinding:
+    """A dead change's marker beside a tool hz could not prove: only the standard installer can retire it."""
     return RepairFinding(
         check=GATES,
-        problem="mutation-pending.json remained from an installation change that ended without finishing, and the "
-        "installed tool differs from the state hz last verified, so every daemon change refuses.",
+        problem=ORPHAN + (f" hz could not prove the tool itself: {unproven}" if unproven else ""),
         action="Reinstall the standard app; it verifies the new tool and archives the marker with a receipt",
         person=_guided(reinstall_commands(platform, web_port)),
     )
+
+
+class OrphanProof:
+    """The repair of a dead change's marker beside an unverified tool: prove the tool once, else the reinstall."""
+
+    def __init__(self, daemon: Callable[[], DaemonService], prove: Callable[[frozenset[Path]], Adoption]) -> None:
+        """`prove` records the tool again by proof (ADR 0108), tolerating the gates it is given."""
+        self.daemon, self.prove = daemon, prove
+        self.unproven: str | None = None
+        """Why the proof failed, once it was tried in this walk."""
+
+    def finding(self, web_port: int | None) -> RepairFinding:
+        """The proof while it was not tried; after a failed one, the guided reinstall with its reason."""
+        if self.unproven is not None:
+            return _replace_finding(web_port, unproven=self.unproven)
+        return RepairFinding(
+            check=GATES,
+            problem=ORPHAN,
+            action="Check every installed file against its release and record the tool again if all of it is "
+            "proven, then archive the marker with a receipt; nothing is installed",
+            apply=self._apply,
+            automatic=True,
+        )
+
+    def _apply(self) -> str:
+        def prove(tolerated: frozenset[Path]) -> tuple[bool, str]:
+            result = self.prove(tolerated)
+            return result.adopted, result.reason
+
+        try:
+            return self.daemon().recover_mutation_by_proof(prove)
+        except HeinzelError as exc:
+            self.unproven = str(exc)
+            return f"kept the marker: {exc}"
 
 
 class Continuity:
@@ -78,10 +123,18 @@ class Continuity:
         *,
         platform: str = sys.platform,
         web_port: Callable[[], int | None] = lambda: None,
+        adoption: Callable[[], Adoption] | None = None,
     ) -> None:
-        """Check `installation`; `web_port` is the port of an owned web launcher, which the reinstall restores."""
+        """Check `installation`; `web_port` is the port of an owned web launcher, which the reinstall restores.
+
+        `adoption` records a changed tool again when it is proven (ADR 0108); it is tried once, before the guided
+        reinstall. None: there is no such step.
+        """
         self.installation, self.platform, self.web_port = installation, platform, web_port
+        self.adoption = adoption
         self.cleared = False
+        self.unproven: str | None = None
+        """Why the tool could not be recorded again by proof, once that was tried."""
 
     def finding(self) -> RepairFinding | None:
         """What keeps the installation from matching its verified record now, with its fix; None when it matches.
@@ -112,13 +165,33 @@ class Continuity:
                 "such as Homebrew, can cause this.",
                 action=f"Nothing hz may do automatically. Install the standard app again: `{REINSTALL}`",
             )
+        problem = (
+            f"The installed tool in {prefix} differs from the state hz last verified (it was changed outside "
+            "hz, for example by `uv tool` by hand), so hz refuses to change its services."
+        )
+        if self.adoption is not None and self.unproven is None:
+            return RepairFinding(
+                check=CONTINUITY,
+                problem=problem,
+                action="Check every installed file against its package's own list and record the tool again if all "
+                "of it is proven; nothing is installed or changed",
+                apply=self._adopt,
+                automatic=True,
+            )
         return RepairFinding(
             check=CONTINUITY,
-            problem=f"The installed tool in {prefix} differs from the state hz last verified (it was changed outside "
-            "hz, for example by `uv tool` by hand), so hz refuses to change its services.",
+            problem=problem + (f" hz could not prove it itself: {self.unproven}" if self.unproven else ""),
             action="Reinstall the standard app; your plugins, settings and data are kept",
             person=_guided(reinstall_commands(self.platform, self.web_port())),
         )
+
+    def _adopt(self) -> str:
+        result = self.adoption() if self.adoption is not None else Adoption(adopted=False)
+        if result.adopted:
+            receipt = f" (receipt: {result.receipt})" if result.receipt else ""
+            return f"recorded the proven tool again{receipt}"
+        self.unproven = result.reason
+        return f"kept the old record: {result.reason}"
 
     def _pending(self, prefix: Path) -> RepairFinding:
         if self.cleared:
@@ -163,7 +236,7 @@ def lifecycle_repair(kernel: Kernel) -> LifecycleRepair:
     def gates() -> RepairFinding | None:
         daemon = kernel.resolve(DaemonService)
         if daemon.replaceable_mutation():
-            return _replace_finding(web_port())
+            return orphan.finding(web_port())
         return daemon.gate_finding()
 
     def load() -> RepairFinding | None:
@@ -189,7 +262,17 @@ def lifecycle_repair(kernel: Kernel) -> LifecycleRepair:
         found.extend(journals(state))
         return found
 
-    continuity = Continuity(kernel.resolve(Installation), web_port=web_port)
+    installation = kernel.resolve(Installation)
+    state, data = kernel.settings.state_dir, kernel.settings.data_dir
+    orphan = OrphanProof(
+        lambda: kernel.resolve(DaemonService),
+        lambda tolerated: adopt_locked(installation, state, data, tolerated),
+    )
+    continuity = Continuity(
+        installation,
+        web_port=web_port,
+        adoption=lambda: adopt_locked(installation, kernel.settings.state_dir, kernel.settings.data_dir),
+    )
     return LifecycleRepair(
         checks=((GATES, gates), (CONTINUITY, continuity.finding), (DAEMON, load), (WEB, web)),
         needs={CONTINUITY: (GATES,), DAEMON: (GATES, CONTINUITY), WEB: (CONTINUITY,)},

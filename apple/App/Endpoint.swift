@@ -6,6 +6,25 @@ import CFNetwork
 import UIKit
 #endif
 
+/// The release version this app shows and reports. Apple's CFBundleShortVersionString takes only X.Y.Z, so a release
+/// candidate X.Y.ZrcN is archived as X.Y.Z with a higher build number and carries its full version in the Info.plist key
+/// `HeinzelReleaseVersion` (`HEINZEL_RELEASE_VERSION` at archive time). Without it (a local build): the marketing version.
+enum ReleaseVersion {
+    static let key = "HeinzelReleaseVersion"
+
+    static func shown(release: String?, marketing: String?) -> String? {
+        // Unset ("" or the unexpanded "$(...)"), malformed, or of another X.Y.Z: the marketing version.
+        guard let release, release.wholeMatch(of: /[0-9]+\.[0-9]+\.[0-9]+(rc[1-9][0-9]*)?/) != nil else { return marketing }
+        guard let marketing else { return release }
+        return release == marketing || release.hasPrefix(marketing + "rc") ? release : marketing
+    }
+
+    static func of(_ bundle: Bundle) -> String? {
+        shown(release: bundle.object(forInfoDictionaryKey: key) as? String,
+              marketing: bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
+    }
+}
+
 enum ClientIdentity {
     private final class Backend: @unchecked Sendable {
         private let lock = NSLock()
@@ -41,7 +60,7 @@ enum ClientIdentity {
 
     /// This app's header for its workspace requests, on every platform: one place, shared by all request paths.
     @MainActor static func current() -> String {
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        let version = ReleaseVersion.of(.main)
         #if os(macOS)
         return header(appVersion: version, backendVersion: backendVersion, machine: ProcessInfo.processInfo.hostName)
         #elseif canImport(UIKit)
@@ -177,25 +196,37 @@ struct Endpoint: Equatable {
         return URLSession(configuration: configuration, delegate: RefuseRedirects(), delegateQueue: nil)
     }
 
-    /// The route that answers the running version without a sign-in.
+    /// The route that answers the running and installed release and the channel without a sign-in.
     static let publicVersionRoute = "api/workspace-version/public"
 
-    /// The version the workspace runs now, read without a credential, so a listed row that is not signed in shows it.
-    static func readPublicVersion(at origin: URL, using session: URLSession) async -> String? {
+    /// The release the workspace runs now, read without a credential, so a listed row that is not signed in shows it.
+    static func readPublicVersion(at origin: URL, using session: URLSession) async -> WorkspacePublicVersion? {
         var request = URLRequest(url: origin.appending(path: publicVersionRoute),
                                  cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         guard let reply = try? await session.data(for: request, delegate: RefuseRedirects()),
               (reply.1 as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-        return publicVersion(from: reply.0)
+        return publicRelease(from: reply.0)
     }
 
-    static func publicVersion(from data: Data) -> String? {
-        struct Answer: Decodable { let version: String }
-        guard let version = (try? JSONDecoder().decode(Answer.self, from: data))?.version
-            .trimmingCharacters(in: .whitespacesAndNewlines),
-            !version.isEmpty, version.count <= 64 else { return nil }
-        return version
+    static func publicVersion(from data: Data) -> String? { publicRelease(from: data)?.version }
+
+    /// The answer of the public route. An older Mac answers only `version`; installed and channel then stay unknown.
+    static func publicRelease(from data: Data) -> WorkspacePublicVersion? {
+        struct Answer: Decodable {
+            let version: String
+            let installed: String?
+            let channel: String?
+        }
+        func text(_ value: String?) -> String? {
+            guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty,
+                  value.count <= 64, value.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
+            return value
+        }
+        guard let answer = try? JSONDecoder().decode(Answer.self, from: data), let version = text(answer.version)
+        else { return nil }
+        return WorkspacePublicVersion(version: version, installed: text(answer.installed),
+                                      channel: text(answer.channel).flatMap { ["stable", "edge", "main"].contains($0) ? $0 : nil })
     }
 
     static func connectionIssue(at origin: URL, using existingSession: URLSession? = nil) async -> WorkspaceProblem? {
@@ -218,7 +249,10 @@ struct Endpoint: Equatable {
             case 200..<300: break
             case 403: return WorkspaceHostProbe(.online, .denied, address: path.backend, clientAddress: path.client)
             case 404, 410: return WorkspaceHostProbe(.unknown, .wrongAddress, address: path.backend, clientAddress: path.client)
-            default: return WorkspaceHostProbe(.online, .serviceUnavailable, address: path.backend, clientAddress: path.client)
+            default:
+                var probe = WorkspaceHostProbe(.online, .serviceUnavailable, address: path.backend, clientAddress: path.client)
+                probe.failure = WorkspaceProbeFailure(status: response.statusCode)
+                return probe
             }
             guard response.mimeType == "application/manifest+json",
                   let manifest = try? JSONDecoder().decode(WorkspaceManifest.self, from: data),
@@ -381,12 +415,22 @@ struct Endpoint: Equatable {
     }
 }
 
+/// What a listed workspace answers without a sign-in: the release it runs (pre-release suffix included), the one
+/// installed when the Mac knows it, and the update channel (`stable`, `edge` or `main`).
+struct WorkspacePublicVersion: Codable, Equatable, Sendable {
+    let version: String
+    var installed: String? = nil
+    var channel: String? = nil
+}
+
 struct WorkspaceHostProbe {
     enum Reachability: String { case online = "Online", offline = "Offline", unknown = "Unknown" }
     let reachability: Reachability
     let issue: WorkspaceProblem?
     let address: String?
     let clientAddress: String?
+    /// How the probe failed, for the row's reason; nil when it answered normally or failed in an unknown way.
+    var failure: WorkspaceProbeFailure?
 
     init(_ reachability: Reachability, _ issue: WorkspaceProblem?, address: String? = nil, clientAddress: String? = nil) {
         self.reachability = reachability
@@ -406,6 +450,7 @@ struct WorkspaceHostProbe {
             reachability = .unknown
         }
         issue = WorkspaceProblem(navigationError: error)
+        failure = WorkspaceProbeFailure(error: error)
     }
 
     /// Results are discarded when the network is lost. A response on this path is stronger
@@ -524,6 +569,28 @@ enum WorkspaceProblem {
     func failureText(at origin: URL) -> String {
         let advice = detail(at: origin)
         return advice == detail ? title : title + ". " + advice
+    }
+
+    /// `detail(at:)`, or the reason the probe found when it knows one: this device off Tailscale, the host asleep,
+    /// Heinzel not running there.
+    func detail(at origin: URL, probe: WorkspaceHostProbe?, deviceOnTailnet: Bool?,
+                device: String) -> String {
+        reasonAdvice(at: origin, probe: probe, deviceOnTailnet: deviceOnTailnet, device: device) ?? detail(at: origin)
+    }
+
+    func failureText(at origin: URL, probe: WorkspaceHostProbe?, deviceOnTailnet: Bool?,
+                     device: String) -> String {
+        guard let advice = reasonAdvice(at: origin, probe: probe, deviceOnTailnet: deviceOnTailnet, device: device)
+        else { return failureText(at: origin) }
+        return title + ". " + advice
+    }
+
+    private func reasonAdvice(at origin: URL, probe: WorkspaceHostProbe?, deviceOnTailnet: Bool?,
+                              device: String) -> String? {
+        guard canReconnectAutomatically, self != .offline else { return nil }
+        if self == .serviceUnavailable && probe?.failure != .badGateway { return nil }
+        return WorkspaceUnreachableReason.classify(host: origin.host(), failure: probe?.failure,
+                                                   deviceOnTailnet: deviceOnTailnet).advice(device: device)
     }
 
     var icon: String {
@@ -661,6 +728,84 @@ enum CloudSharingPlan {
             guard let origin, let target = Endpoint(origin), target.token == nil,
                   target.origin.scheme == "https" else { return previous }
             return target.origin.absoluteString
+        }
+    }
+}
+
+/// How a probe failed, read from the error alone. Which of these means what depends on whether this device is on the
+/// tailnet at all, so the row's words come from `WorkspaceUnreachableReason`.
+enum WorkspaceProbeFailure: Equatable {
+    /// The name did not resolve. Tailscale's MagicDNS answers for every device of the tailnet, asleep or not.
+    case nameNotFound
+    /// The name resolved but nothing answered in time: the host is asleep, offline or off the tailnet.
+    case noAnswer
+    /// The host answered and refused the connection: nothing listens there.
+    case refused
+    /// A proxy in front of the workspace (Tailscale Serve) answered that its backend is down.
+    case badGateway
+
+    init?(error: Error) {
+        guard let error = error as? URLError else { return nil }
+        switch error.code {
+        case .cannotFindHost, .dnsLookupFailed: self = .nameNotFound
+        case .timedOut, .networkConnectionLost: self = .noAnswer
+        case .cannotConnectToHost: self = Self.isRefusal(error as NSError) ? .refused : .noAnswer
+        default: return nil
+        }
+    }
+
+    init?(status: Int) {
+        guard status == 502 || status == 504 else { return nil }
+        self = .badGateway
+    }
+
+    /// ECONNREFUSED, as CFNetwork reports it in the error or the error beneath it.
+    static func isRefusal(_ error: NSError) -> Bool {
+        if error.domain == NSPOSIXErrorDomain && error.code == Int(ECONNREFUSED) { return true }
+        if error.userInfo["_kCFStreamErrorDomainKey"] as? Int == 1,
+           error.userInfo["_kCFStreamErrorCodeKey"] as? Int == Int(ECONNREFUSED) { return true }
+        return (error.userInfo[NSUnderlyingErrorKey] as? NSError).map(isRefusal) ?? false
+    }
+}
+
+/// Why a listed workspace cannot be reached, as far as this device can tell.
+enum WorkspaceUnreachableReason: Equatable, CaseIterable {
+    /// This device has no tailnet route: every tailnet workspace is out of reach until Tailscale is on here.
+    case deviceOffTailnet
+    /// This device is on a tailnet, but the workspace's name did not resolve: renamed, removed, another tailnet, or a
+    /// passing DNS failure. One lookup cannot tell these apart, so the words stay soft.
+    case hostNotOnTailnet
+    /// The host did not answer: asleep or offline.
+    case hostAsleep
+    /// The host answered, but Heinzel does not run there.
+    case heinzelNotRunning
+    /// Anything else.
+    case unknown
+
+    static func isTailnetHost(_ host: String?) -> Bool {
+        host?.lowercased().hasSuffix(".ts.net") == true
+    }
+
+    static func classify(host: String?, failure: WorkspaceProbeFailure?, deviceOnTailnet: Bool?) -> Self {
+        let tailnet = isTailnetHost(host)
+        if tailnet && deviceOnTailnet == false { return .deviceOffTailnet }
+        switch failure {
+        case .nameNotFound: return tailnet ? (deviceOnTailnet == true ? .hostNotOnTailnet : .deviceOffTailnet) : .unknown
+        case .noAnswer: return .hostAsleep
+        case .refused, .badGateway: return .heinzelNotRunning
+        case nil: return .unknown
+        }
+    }
+
+    /// The sentence for the banner and the connect sheet; nil leaves the problem's own advice.
+    func advice(device: String) -> String? {
+        switch self {
+        case .deviceOffTailnet: "This " + device + " is not connected to Tailscale. Open the Tailscale app and sign in."
+        case .hostNotOnTailnet: "Its name was not found on your tailnet. If it stays that way, check that the computer "
+            + "is signed in to Tailscale with the same account. Heinzel will try again."
+        case .hostAsleep: "The host computer is asleep or offline. Wake it; Heinzel will try again."
+        case .heinzelNotRunning: "The host computer answers, but Heinzel is not running there. Start Heinzel on it."
+        case .unknown: nil
         }
     }
 }

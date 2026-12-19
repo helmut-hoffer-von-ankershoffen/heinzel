@@ -18,6 +18,7 @@
         "macOS smoke"
       ],
       "success": [
+        "Browser image",
         "Build",
         "CI OK",
         "Changed paths",
@@ -29,6 +30,7 @@
         "Consumer (heinzel-issues)",
         "Consumer (heinzel-resource)",
         "Consumer (heinzel-slack)",
+        "Consumer (heinzel-sm)",
         "Consumer (heinzel-tailscale)",
         "Consumer (heinzel-theme)",
         "Consumer (heinzel-weather)",
@@ -62,6 +64,7 @@
         "Test (ubuntu-24.04, Python 3.15, unit)",
         "Upgrade in place (published to candidate, Linux)",
         "macOS apps and CLI end-to-end",
+        "macOS supervised and web end-to-end",
         "macOS tests",
         "macOS web end-to-end",
         "make setup (ubuntu-24.04)",
@@ -88,6 +91,7 @@
         "macOS smoke"
       ],
       "success": [
+        "Browser image",
         "Build",
         "CI OK",
         "Changed paths",
@@ -99,6 +103,7 @@
         "Consumer (heinzel-issues)",
         "Consumer (heinzel-resource)",
         "Consumer (heinzel-slack)",
+        "Consumer (heinzel-sm)",
         "Consumer (heinzel-tailscale)",
         "Consumer (heinzel-theme)",
         "Consumer (heinzel-weather)",
@@ -129,6 +134,7 @@
         "Test (ubuntu-24.04, Python 3.15, unit)",
         "Upgrade in place (published to candidate, Linux)",
         "macOS apps and CLI end-to-end",
+        "macOS supervised and web end-to-end",
         "macOS tests",
         "macOS web end-to-end",
         "make setup (ubuntu-24.04)",

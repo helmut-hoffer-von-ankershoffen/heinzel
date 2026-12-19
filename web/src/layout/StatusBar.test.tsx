@@ -340,6 +340,10 @@ describe("Footer items are icons with a state and a pane", () => {
     const panel = await screen.findByRole("region", { name: "Calendar" });
     expect(screen.queryByRole("region", { name: "Calendar summary" })).not.toBeInTheDocument();
     expect(await within(panel).findByText("No calendar connected.")).toBeInTheDocument();
+    // The panel is on screen: the footer item floats no pane over it (and over its bottom bar).
+    await user.hover(calendar);
+    await user.click(calendar);
+    expect(screen.queryByRole("region", { name: "Calendar summary" })).not.toBeInTheDocument();
     expect(
       await within(panel).findByText("Meeting reminders need the background service on this computer."),
     ).toBeInTheDocument();

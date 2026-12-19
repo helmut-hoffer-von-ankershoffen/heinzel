@@ -1,0 +1,192 @@
+"""An update to a release's own wheel URL bound by its digest, against real uv (the edge channel, ADR 0114).
+
+Real uv neither checks the `#sha256=` digest of a wheel URL nor records it: `direct_url.json` names the URL alone,
+with an empty `archive_info`. The update reads the wheel itself, holds it to the digest before anything changes, and
+proves the installed core against its bytes. The wheels are served over a local HTTP server standing in for GitHub's
+release downloads; nothing reaches the network.
+"""
+
+import base64
+import hashlib
+import json
+import threading
+import tomllib
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from functools import partial
+from http.server import SimpleHTTPRequestHandler
+from pathlib import Path
+
+import pytest
+
+from heinzel import HeinzelError
+from heinzel.modules.system import _startup_adoption
+from heinzel.modules.system.updater import _update
+from heinzel.modules.system.updater._announced import Announcement, environment_versions
+from heinzel.modules.system.updater._update import UpdateService
+from heinzel.services.install import _startup_adoption as proof
+from heinzel.services.install import _trusted_profile
+from tests.fixtures.local_http import LoopbackThreadingHTTPServer
+from tests.integration.auto_update_real_uv_test import needs_uv, original_python, tool, wheel  # noqa: F401 - fixtures
+
+pytestmark = [pytest.mark.integration, pytest.mark.timeout(90)]
+
+
+@pytest.fixture
+def installed(tool):  # noqa: F811 - the imported fixture
+    """hz 1.0.0 from the index with a plugin, installed and recorded by real uv (`auto_update_real_uv_test.tool`)."""
+    return tool
+
+
+class _Quiet(SimpleHTTPRequestHandler):
+    def log_message(self, format: str, *args: object) -> None:  # noqa: A002 - the base class names it so
+        del format, args
+
+
+@pytest.fixture
+def releases(installed, tmp_path, monkeypatch) -> Iterator[Path]:
+    """GitHub's release downloads, `v<version>/heinzel-<version>-py3-none-any.whl`, served from a local folder."""
+    root = tmp_path / "releases"
+    (root / "v2.0.0").mkdir(parents=True)
+    wheel(root / "v2.0.0", "heinzel", "2.0.0", requires=("fakedep>=1",), script="hz")
+    server = LoopbackThreadingHTTPServer(("127.0.0.1", 0), partial(_Quiet, directory=str(root)))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    prefix = f"http://127.0.0.1:{server.server_address[1]}/v"
+    monkeypatch.setattr(_update, "RELEASE_WHEELS", prefix)
+    monkeypatch.setattr(_trusted_profile, "RELEASE_WHEEL_PREFIX", prefix)
+    try:
+        yield root / "v2.0.0" / "heinzel-2.0.0-py3-none-any.whl"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
+def announce(installed, tmp_path, digest: str):
+    now = datetime.now(UTC)
+    announced = Announcement(
+        "2.0.0", {}, digest=digest, exclude_newer=now + timedelta(days=1), exclude_newer_core=now + timedelta(days=1)
+    )
+    service = UpdateService(installed, None, home=tmp_path / "home")  # type: ignore[arg-type] - no release source is asked
+    return service.apply_announced(announced, current="1.0.0", folder=tmp_path / "state", trial=lambda _v: True)
+
+
+def test_real_uv_moves_to_the_release_wheel_url_and_its_digest_is_proven_from_the_installed_bytes(
+    installed, tmp_path, releases
+):
+    digest = hashlib.sha256(releases.read_bytes()).hexdigest()
+    result = announce(installed, tmp_path, digest)
+    assert result.updated, result.message
+    assert environment_versions(installed.prefix)["heinzel"] == "2.0.0"
+    record = next(installed.prefix.glob("lib/python*/site-packages/heinzel-2.0.0.dist-info")) / "direct_url.json"
+    url = _trusted_profile.release_wheel_url("2.0.0")
+    assert json.loads(record.read_text()) == {"url": url, "archive_info": {}}  # what real uv records: no digest
+    assert installed.core_pin().ref == url  # the receipt names the release wheel: the installation is on edge
+
+
+def test_a_release_wheel_whose_bytes_are_not_the_digest_installs_nothing(installed, tmp_path, releases):
+    before = (installed.prefix / "uv-receipt.toml").read_bytes()
+    with pytest.raises(HeinzelError, match="is not the file its digest names; nothing was installed"):
+        announce(installed, tmp_path, "0" * 64)
+    assert environment_versions(installed.prefix)["heinzel"] == "1.0.0"
+    assert (installed.prefix / "uv-receipt.toml").read_bytes() == before
+
+
+def unpublished(version: str) -> tuple[str, bytes] | None:
+    pytest.fail(f"a standard-app profile of {version} was asked, though the core is on its release wheel")
+
+
+def adopt(installed, tmp_path, edge):
+    state, data = tmp_path / "adoption-state", tmp_path / "adoption-data"
+    for folder in (state, data):
+        folder.mkdir(mode=0o700, exist_ok=True)
+    return _startup_adoption.adopt(installed, state, data, published=unpublished, edge=edge)
+
+
+def test_doctor_records_a_tool_on_its_release_wheel_again_once_its_bytes_are_proven(installed, tmp_path, releases):
+    digest = hashlib.sha256(releases.read_bytes()).hexdigest()
+    assert announce(installed, tmp_path, digest).updated
+    assert (
+        not installed.startup_state_matches()
+    )  # as on a machine whose edge update ended before it recorded the installed
+    result = adopt(installed, tmp_path, lambda version: _trusted_profile.release_wheel(version, digest))
+    assert result.adopted, result.reason
+    assert installed.startup_state_matches()
+
+
+def test_a_tool_whose_core_is_not_the_bytes_of_its_release_wheel_is_not_recorded(installed, tmp_path, releases):
+    digest = hashlib.sha256(releases.read_bytes()).hexdigest()
+    assert announce(installed, tmp_path, digest).updated
+    module = next(installed.prefix.glob("lib/python*/site-packages")) / "heinzel" / "__init__.py"
+    module.write_text(module.read_text().replace("2.0.0", "2.0.1"))  # same size, other bytes
+    result = adopt(installed, tmp_path, lambda version: _trusted_profile.release_wheel(version, digest))
+    assert not result.adopted
+    assert "heinzel/__init__.py" in result.reason
+    assert not installed.startup_state_matches()
+
+
+def test_without_a_release_wheel_to_hold_it_to_an_edge_core_is_not_recorded(installed, tmp_path, releases):
+    digest = hashlib.sha256(releases.read_bytes()).hexdigest()
+    assert announce(installed, tmp_path, digest).updated
+    result = adopt(installed, tmp_path, lambda _version: None)
+    assert not result.adopted
+    assert "no release whose wheel" in result.reason
+
+
+def test_the_check_after_the_install_refuses_a_core_that_is_not_the_bytes_of_the_release_wheel(
+    installed, tmp_path, releases
+):
+    digest = hashlib.sha256(releases.read_bytes()).hexdigest()
+    assert announce(installed, tmp_path, digest).updated
+    selected = [f"heinzel @ {_trusted_profile.release_wheel_url('2.0.0')}#sha256={digest}"]
+    release = _trusted_profile.release_wheel("2.0.0", digest)
+    with _trusted_profile.trusting(release):
+        assert installed.verify_installed_requirements(selected, expected_version="2.0.0") == {"heinzel": "2.0.0"}
+    with pytest.raises(HeinzelError, match="does not match the selected sources"):
+        installed.verify_installed_requirements(selected, expected_version="2.0.0")  # nothing proven: refused
+    module = next(installed.prefix.glob("lib/python*/site-packages")) / "heinzel" / "__init__.py"
+    module.write_text(module.read_text().replace("2.0.0", "2.0.1"))  # same size, other bytes
+    with (
+        _trusted_profile.trusting(release),
+        pytest.raises(HeinzelError, match=r"is not the release wheel of hz 2\.0\.0"),
+    ):
+        installed.verify_installed_requirements(selected, expected_version="2.0.0")
+
+
+def relist(installed, path: Path) -> None:
+    """List `path` in the core's RECORD with its real hash and size, as an installer of other bytes would have."""
+    site = next(installed.prefix.glob("lib/python*/site-packages"))
+    record = next(site.glob("heinzel-*.dist-info")) / "RECORD"
+    name = path.relative_to(site).as_posix()
+    data = path.read_bytes()
+    listed = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode()
+    rows = [row for row in record.read_text().splitlines() if not row.startswith(name + ",")]
+    record.write_text("\n".join([*rows, f"{name},sha256={listed},{len(data)}"]) + "\n")
+
+
+def test_a_core_changed_together_with_its_record_is_not_the_release_wheel_after_the_install(
+    installed, tmp_path, releases
+):
+    digest = hashlib.sha256(releases.read_bytes()).hexdigest()
+    assert announce(installed, tmp_path, digest).updated
+    module = next(installed.prefix.glob("lib/python*/site-packages")) / "heinzel" / "__init__.py"
+    module.write_text(module.read_text() + "# another build\n")
+    relist(installed, module)
+    selected = [f"heinzel @ {_trusted_profile.release_wheel_url('2.0.0')}#sha256={digest}"]
+    with (
+        _trusted_profile.trusting(_trusted_profile.release_wheel("2.0.0", digest)),
+        pytest.raises(HeinzelError, match="is not the file the release wheel"),
+    ):
+        installed.verify_installed_requirements(selected, expected_version="2.0.0")
+
+
+def test_a_receipt_that_names_another_url_for_an_edge_core_is_not_proven(installed, tmp_path, releases):
+    digest = hashlib.sha256(releases.read_bytes()).hexdigest()
+    assert announce(installed, tmp_path, digest).updated
+    url = _trusted_profile.release_wheel_url("2.0.0")
+    receipt = tomllib.loads((installed.prefix / "uv-receipt.toml").read_text())
+    receipt["tool"]["requirements"][0]["url"] = url.replace("v2.0.0/", "mirror/")
+    release = _trusted_profile.release_wheel("2.0.0", digest)
+    with pytest.raises(proof.AdoptionRefusedError, match="the receipt names a source of its own for heinzel"):
+        proof.prove(installed.prefix, receipt, proof.StartupTrust(core=release))

@@ -71,6 +71,31 @@ def test_the_candidate_apps_are_promoted_and_rebound_to_the_tag(tmp_path):
     assert (tmp_path / "out/notifier/notifier.tar.gz").is_file()
 
 
+def test_a_release_candidates_apps_are_promoted_by_its_exact_version(tmp_path):
+    get, download = fake(tmp_path, version="1.2.3rc1")
+    facts = apps.promote(
+        "v1.2.3rc1",
+        tmp_path / "out",
+        TAG_COMMIT,
+        TREE,
+        approved_run=7,
+        approved_checkout=BUILT,
+        get=get,
+        download=download,
+    )
+    assert facts["run"] == 7
+    assert (tmp_path / "out/desktop/heinzel-desktop-1.2.3rc1-darwin-arm64.tar.gz").is_file()
+
+
+@pytest.mark.parametrize("tag", ["v1.2.3rc0", "v1.2.3RC1", "v1.2.3rc01", "v1.2.3rc", "v1.2rc1", "v1.2.3.dev1"])
+def test_a_malformed_release_candidate_tag_is_refused(tmp_path, tag):
+    get, download = fake(tmp_path)
+    with pytest.raises(apps.NotPromotedError, match="Not an exact release tag"):
+        apps.promote(
+            tag, tmp_path / "out", TAG_COMMIT, TREE, approved_run=7, approved_checkout=BUILT, get=get, download=download
+        )
+
+
 @pytest.mark.parametrize(
     ("change", "reason"),
     [

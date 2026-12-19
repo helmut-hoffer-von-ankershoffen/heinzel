@@ -34,6 +34,7 @@ from heinzel.modules.system.updater import _schedule_plan as auto_plan
 from heinzel.modules.system.updater import _schedule_policy
 from heinzel.modules.system.updater._schedule import Plan
 from heinzel.modules.system.updater._schedule_plugins import ScheduledPlugins
+from heinzel.services.install._receipt_pins import RELEASE_WHEEL_PREFIX
 from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
@@ -225,8 +226,10 @@ def updater(  # noqa: PLR0913 - one option per condition
     restart=True,
     pin="release",
     checks=True,
+    hours: int | None = 6,
 ):
-    settings = Settings(state_dir=tmp_path / "state", cache_dir=tmp_path / "cache")
+    aged = {} if hours is None else {"auto_update_min_age_hours": hours}  # None: the default, as nobody set it
+    settings = Settings(state_dir=tmp_path / "state", cache_dir=tmp_path / "cache", **aged)
     kernel = make_kernel(builtins=True, settings_=settings)
     kernel.bind(
         Installation, Receipt(CorePin(pin, "heinzel", ref="v0.1.0", git="https://github.com/org/heinzel"), tmp_path)
@@ -299,6 +302,10 @@ def test_news_that_waits_for_the_person_is_said_once_and_resumes_when_the_cause_
     advance(made, clock, 30)
     assert calls == {"restart": 0, "update": 1}
     assert made.status().message == why[0]
+    assert made.status().blocked == why[0]
+    # Reading the message away does not unblock anything: the status keeps saying why nothing installs.
+    assert made.dismiss().message is None
+    assert made.status().blocked == why[0]
     for _ in range(4):  # days of checks: no countdown, no retry
         advance(made, clock, 24 * 60 * 60)
         advance(made, clock, 60)
@@ -363,7 +370,7 @@ def test_a_postpone_from_any_window_holds_for_every_window_and_a_reload(make_ker
 def test_nothing_happens_while_off_or_on_another_channel_or_pinned(make_kernel, tmp_path):
     for options, words in [
         ({"on": False}, "off"),
-        ({"channel": "edge"}, "stable channel only"),
+        ({"channel": "main"}, "stable and edge channels only"),
         ({"restart": False}, "can't restart"),
         ({"pin": "commit"}, "pinned"),
     ]:
@@ -373,6 +380,70 @@ def test_nothing_happens_while_off_or_on_another_channel_or_pinned(make_kernel, 
         assert status.phase == "off"
         assert words in (status.reason or "")
         assert calls["update"] == 0
+
+
+class EdgePlugins(Plugins):
+    """A first-party plugin release minutes old; the gate decides whether it moves."""
+
+    def __init__(self):
+        super().__init__(uploaded=START - timedelta(minutes=3))
+        self.gates = []
+        self.released = self.uploaded
+
+    def announceable(self, timeout, old_enough):
+        self.gates.append(old_enough)
+        at_once = getattr(old_enough, "edge", False)
+        release = PluginRelease("2.0.0", self.uploaded, attested_until=self.uploaded if at_once else None)
+        return PluginNews({"heinzel-example": release} if at_once or old_enough(release) else {})
+
+    def released_until(self, name, version, timeout):
+        """Asked again just before installing: the checked upload while the files are still those of the Release."""
+        if isinstance(self.released, Exception):
+            raise self.released
+        return self.released
+
+
+@pytest.mark.parametrize("pin", ["release", "edge"])
+def test_on_edge_plugins_update_by_themselves_every_few_minutes_even_when_hz_cant_be_asked(make_kernel, tmp_path, pin):
+    made, clock, calls, kernel = updater(make_kernel, tmp_path, channel="edge")
+    if pin == "edge":
+        wheel = f"{RELEASE_WHEEL_PREFIX}0.9.90rc1/heinzel-0.9.90rc1-py3-none-any.whl"
+        kernel.bind(Installation, Receipt(CorePin("url", f"heinzel @ {wheel}", ref=wheel), tmp_path))
+    plugins = EdgePlugins()
+    kernel.bind(PluginReleases, plugins)
+    advance(made, clock, 5 * 60)
+    assert made.status().phase != "off"
+    checked = clock.now
+    advance(made, clock, 30)
+    assert calls["update"] == 1
+    assert made.applied[0]["core"] is None  # this release source names no edge release: hz waits, the plugins don't
+    assert made.applied[0]["plugins"] == {"heinzel-example": "2.0.0"}
+    assert made.applied[0]["plugin_cutoffs"] == {
+        "heinzel-example": plugins.uploaded.isoformat()
+    }  # the checked upload, not the apply time
+    assert [gate.edge for gate in plugins.gates] == [True]
+    assert made._next_check - checked <= auto_plan.EDGE_CHECK_EVERY + auto_plan.EDGE_JITTER
+
+
+def test_on_stable_the_gate_never_asks_for_attestations_and_checks_stay_half_hourly(make_kernel, tmp_path):
+    made, clock, _, kernel = updater(make_kernel, tmp_path)
+    plugins = EdgePlugins()
+    kernel.bind(PluginReleases, plugins)
+    advance(made, clock, 5 * 60)
+    checked = clock.now
+    assert [gate.edge for gate in plugins.gates] == [False]
+    assert made._next_check - checked >= auto_plan.CHECK_EVERY
+
+
+def test_the_check_cadence_is_read_from_the_schedule_module_so_the_end_to_end_fake_can_speed_it_up(
+    make_kernel, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(auto, "CHECK_EVERY", timedelta(seconds=2))
+    monkeypatch.setattr(auto, "JITTER", timedelta(0))
+    made, clock, _, kernel = updater(make_kernel, tmp_path)
+    kernel.bind(PluginReleases, Plugins())
+    advance(made, clock, 5 * 60)
+    assert made._next_check - clock.now <= timedelta(seconds=2)
 
 
 def test_a_daemon_job_or_a_running_request_holds_off_the_countdown(make_kernel, tmp_path):
@@ -1018,7 +1089,7 @@ def _skips(caplog):
     [
         ({"on": False}, "Automatic updates are off."),
         ({"checks": False}, "check"),
-        ({"channel": "edge"}, "stable channel only"),
+        ({"channel": "main"}, "stable and edge channels only"),
         ({"restart": False}, "can't restart"),
         ({"pin": "commit"}, "pinned"),
     ],
@@ -1187,6 +1258,46 @@ def test_an_older_files_failure_with_news_still_pending_keeps_its_backoff(make_k
         kernel, restart=lambda: None, development=None, clock=clock, version="1.0.0", settings=made._read_settings
     )
     assert after.plan.retry_at == clock.now + timedelta(hours=6)
+
+
+def _restarted(made, clock, kernel, version="1.0.0"):
+    return AutoUpdater(
+        kernel, restart=lambda: None, development=None, clock=clock, version=version, settings=made._read_settings
+    )
+
+
+def test_a_failure_whose_retry_time_passed_on_the_running_version_is_cleared_at_start_and_on_each_read(
+    make_kernel, tmp_path
+):
+    """The Mini, 0.9.92: failed_on is the running version, retry_at in the past, message already read."""
+    made, clock, _, kernel = updater(make_kernel, tmp_path)
+    auto.failed(made.plan, auto.failure_message("1.0.0"), clock.now, "1.0.0")
+    made.plan.message = None
+    made._save()
+    clock.now += timedelta(hours=7)
+    after = _restarted(made, clock, kernel)
+    assert (after.plan.failed_on, after.plan.retry_at, after.status().message) == (None, None, None)
+    # a server already running when the time passes drops it on the next status read, and saves that
+    made, clock, _, kernel = updater(make_kernel, tmp_path / "running")
+    auto.failed(made.plan, auto.failure_message("1.0.0"), clock.now, "1.0.0")
+    made._save()
+    assert made.status().message == auto.failure_message("1.0.0")
+    clock.now += timedelta(hours=7)
+    assert made.status().message is None
+    assert (made.plan.failed_on, made.plan.retry_at) == (None, None)
+    assert made._read().retry_at is None
+
+
+def test_a_recent_failure_keeps_showing_even_when_it_names_a_newer_version_than_running(make_kernel, tmp_path):
+    made, clock, _, kernel = updater(make_kernel, tmp_path)
+    auto.failed(made.plan, auto.failure_message("1.0.0"), clock.now, "2.0.0")
+    made._save()
+    clock.now += timedelta(hours=1)
+    after = _restarted(made, clock, kernel)
+    assert after.status().message == auto.failure_message("1.0.0")
+    assert after.plan.retry_at is not None
+    clock.now += timedelta(hours=1)
+    assert after.status().message == auto.failure_message("1.0.0")
 
 
 # Plugins pinned to a tagged GitHub commit, and plugins that need plugins (ADR 0137) -----------------------------------
@@ -1527,10 +1638,17 @@ def test_announced_update_forwards_exact_versions_and_recovery_handles_failure(c
         "plugins": {"heinzel-example": "3.0"},
         "commit": "abc",
         "plugin_commits": {"heinzel-example": "def"},
+        "plugin_cutoffs": {"heinzel-example": "2026-12-13T09:00:00+00:00"},
     }
     assert made._update(news) == "installed"
     assert kernel.calls == [
-        {"core": "2.0", "plugins": ["heinzel-example==3.0"], "commit": "abc", "plugin_commits": ["heinzel-example@def"]}
+        {
+            "core": "2.0",
+            "plugins": ["heinzel-example==3.0"],
+            "commit": "abc",
+            "plugin_commits": ["heinzel-example@def"],
+            "plugin_cutoffs": ["heinzel-example@2026-12-13T09:00:00+00:00"],
+        }
     ]
     operation.name = auto.RECOVER_OPERATION
     kernel.broken = True
@@ -1818,3 +1936,32 @@ def test_an_update_met_by_changes_for_longer_than_the_limit_is_a_failure(make_ke
     assert made.plan.failed_at is not None
     assert calls["update"] > 2  # minutes apart, not six hours apart, until the limit
     assert made.plan.retry_at == made.plan.failed_at + timedelta(hours=6)
+
+
+@pytest.mark.parametrize(
+    ("now", "words"),
+    [
+        (None, "its files are no longer the ones of its GitHub Release"),
+        (START + timedelta(minutes=1), "its files are no longer the ones of its GitHub Release"),
+        (OSError("offline"), "The automatic update didn't work"),  # as an unreadable tag: tried again later
+    ],
+)
+def test_an_at_once_plugin_whose_release_files_changed_before_installing_installs_nothing(
+    make_kernel, tmp_path, now, words
+):
+    made, clock, calls, kernel = updater(make_kernel, tmp_path, channel="edge")
+    plugins = EdgePlugins()
+    kernel.bind(PluginReleases, plugins)
+    advance(made, clock, 5 * 60)
+    assert made.plan.plugins == {"heinzel-example": "2.0.0"}
+    plugins.released = now  # a file added or a Release asset replaced after the check
+    advance(made, clock, 30)
+    assert calls["update"] == 0
+    said = [*made.plan.held_plugins, made.status().message or ""]
+    assert any(words in line for line in said), said
+
+
+def test_the_plan_keeps_the_cutoff_of_an_at_once_plugin_across_a_restart():
+    plan = Plan(plugins={"heinzel-maps": "0.3.0"}, plugin_cutoffs={"heinzel-maps": "2026-12-13T09:00:00+00:00"})
+    again = Plan.from_json(json.loads(json.dumps(plan.to_json())), fresh=True)
+    assert again.plugin_cutoffs == plan.plugin_cutoffs

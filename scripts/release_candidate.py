@@ -21,7 +21,6 @@ import shutil
 import subprocess
 import sys
 import time
-import tomllib
 import zipfile
 from dataclasses import dataclass
 from datetime import datetime
@@ -36,7 +35,8 @@ WORKFLOW = ".github/workflows/ci.yml"
 RECORDER = "scripts/release_candidate.py"
 ARTIFACT = "release-candidate-source"
 PROOF_FILE = "release-candidate.json"
-VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
+VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:rc[1-9][0-9]*)?")
+"""A release PR's version: the final X.Y.Z or its release candidate X.Y.ZrcN (N from 1, no leading zero)."""
 SHA = re.compile(r"[0-9a-f]{40}")
 DIGEST = re.compile(r"[0-9a-f]{64}")
 MAX_JOBS = 1000
@@ -50,8 +50,13 @@ SOURCE_JOB = "Release candidate source"
 # The macOS apps Publish promotes, each bound to the job attempt that uploaded it (scripts/release_apps.py).
 MAC_APPS = "macOS apps and CLI end-to-end"
 APP_ARTIFACTS = {"notifier": MAC_APPS, "release-desktop-macos-arm64": MAC_APPS}
-MAC_JOBS = ("macOS tests", "macOS web end-to-end", MAC_APPS)
-"""The three self-hosted Mac jobs: unit, integration and macOS-only tests; web E2E; CLI E2E and the app builds."""
+MAC_SUPERVISED = "macOS supervised and web end-to-end"
+MAC_JOBS = ("macOS tests", "macOS web end-to-end", MAC_SUPERVISED, MAC_APPS)
+"""The four self-hosted Mac jobs: unit, integration and macOS-only tests; web E2E 1 and 3; supervised and web E2E 2
+and 4; CLI E2E and the app builds. The three end-to-end jobs run side by side, one VM each."""
+CONSUMERS_PLUGINS_REF = "5729727f2ed814c38be71f2897f922eb56c84f75"
+"""The heinzel-plugins commit whose `make plan` gives the Consumer matrix below: ci.yml's consumer-check checkout ref.
+Moving that pin can add or drop a plugin, so it moves here too, with CONSUMERS checked against that commit's plan."""
 CONSUMERS = (
     "atlassian",
     "clock",
@@ -61,6 +66,7 @@ CONSUMERS = (
     "issues",
     "resource",
     "slack",
+    "sm",
     "tailscale",
     "theme",
     "weather",
@@ -82,7 +88,7 @@ def require(condition: object, message: str) -> None:
         raise CandidateError(message)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class ExpectedCandidate:
     """The coordinator's exact run, open PR and reviewed source head to verify."""
 
@@ -246,6 +252,8 @@ def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 def record(root: Path) -> dict[str, Any]:
     """Record the checked-out tree and independently queried PR head tree before the full candidate is consumed."""
+    import tomllib  # noqa: PLC0415 - only here: the signing policy loads this module with a runner's older python3
+
     event, repository, ref, payload = context()
     version = release_version(event, repository, ref, payload)
     require(version, "not an owner-repository canonical release candidate")
@@ -284,7 +292,7 @@ COVERAGE_PARTS = ("unit", "integration-1", "integration-2")
 
 
 def expected_jobs(event: str) -> dict[str, str]:
-    """Name the complete reviewed full-candidate workload: two test cells, six E2E cells and three Mac jobs."""
+    """Name the complete reviewed full-candidate workload: two test cells, six E2E cells and four Mac jobs."""
     require(event in ("pull_request", "workflow_dispatch"), "unsupported candidate event")
     success = {
         "Main batch admission",
@@ -303,6 +311,7 @@ def expected_jobs(event: str) -> dict[str, str]:
         "Build",
         "Upgrade in place (published to candidate, Linux)",
         "Plugin template",
+        "Browser image",
         "Release candidate source",
         "CI OK",
         *[f"make setup ({runner})" for runner in ("ubuntu-24.04", "ubuntu-24.04-arm")],
@@ -478,7 +487,8 @@ def attempt_inventory(earlier: dict[str, dict[str, Any]], names: set[str]) -> di
 def moment(value: object) -> datetime:
     """Parse one GitHub timestamp, refusing a missing one."""
     require(isinstance(value, str), "candidate timestamp missing")
-    return datetime.fromisoformat(str(value))
+    text = str(value)  # Python before 3.11 reads no "Z": GitHub's UTC suffix as the offset it means
+    return datetime.fromisoformat(text[:-1] + "+00:00" if text.endswith("Z") else text)
 
 
 def same_execution(earlier: dict[str, Any], later: dict[str, Any]) -> bool:

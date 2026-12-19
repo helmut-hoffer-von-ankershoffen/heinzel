@@ -7,9 +7,11 @@ __lazy_modules__ = [
     "heinzel.modules.system.plugin._probe",
     "heinzel.modules.system.updater._adapter_state",
     "heinzel.modules.system.updater._announced",
+    "heinzel.modules.system.updater._schedule_edge",
 ]
 
 import os
+import re
 from datetime import UTC, datetime, timedelta
 from subprocess import SubprocessError
 from typing import Annotated, Literal
@@ -57,8 +59,9 @@ from heinzel.modules.system._uninstall import SystemOfflineUninstall
 from heinzel.modules.system.config._service import ConfigService
 from heinzel.modules.system.plugin._probe import probe_github
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
-from heinzel.modules.system.updater._announced import Announcement, trial_start
+from heinzel.modules.system.updater._announced import Announcement, cutoffs, trial_start
 from heinzel.modules.system.updater._plugin_releases import PyPIPluginReleases, plugin_releases
+from heinzel.modules.system.updater._schedule_edge import core_min_age_hours
 from heinzel.modules.system.updater._schedule_plugins import ScheduledPlugins
 from heinzel.modules.system.updater._update import UpdateService
 
@@ -123,6 +126,7 @@ def _update_service(installation: Installation, releases: ReleaseSource, kernel:
         daemon=daemon,
         state=FileInstallationState(kernel.settings.state_dir),
         probe=probe_github,
+        data=kernel.settings.data_dir,
     )
 
 
@@ -333,7 +337,8 @@ def update(  # noqa: PLR0913 - the service, where to install from, and each answ
     Why it is not always automatic: automatic updates (setting `auto_update`, `hz system config set auto_update true`)
     run in the web server. About every 30 minutes it looks for the newest published stable release (not a draft or
     prerelease) and installs it once it is `auto_update_min_age_hours` old (plugins:
-    `auto_update_plugin_min_age_hours`); this command installs that same release now, without the wait. The output
+    `auto_update_plugin_min_age_hours`); this command installs that same release now, without the wait. On the edge
+    channel it looks every minute and a new release installs at once, unless a minimum age is set by hand. The output
     names the web server's next automatic check and each release it holds back, as the running server says them.
 
     Each step shows as it runs, on stderr: the checklist on a terminal, a line per step otherwise. With `--json`
@@ -345,10 +350,11 @@ def update(  # noqa: PLR0913 - the service, where to install from, and each answ
     """
     del yes  # accepted for scripts that still pass it; nothing is asked
     settings = kernel.settings
+    edge = settings.update_channel == "edge"
     automatic = AutomaticUpdates(
         enabled=settings.auto_update,
-        check_every_minutes=AUTOMATIC_CHECK_MINUTES,
-        core_min_age_hours=settings.auto_update_min_age_hours,
+        check_every_minutes=EDGE_CHECK_MINUTES if edge else AUTOMATIC_CHECK_MINUTES,
+        core_min_age_hours=core_min_age_hours(settings),
         plugin_min_age_hours=settings.auto_update_plugin_min_age_hours,
     )
     chosen = channel or settings.update_channel
@@ -421,6 +427,8 @@ def render_plan(plan: UpdatePlan) -> RenderableType:
 
 AUTOMATIC_CHECK_MINUTES = 30
 """How often the web server checks for updates (`updater._schedule.CHECK_EVERY`; a test checks)."""
+EDGE_CHECK_MINUTES = 1
+"""How often it checks on the edge channel (`updater._schedule_plan.EDGE_CHECK_EVERY`; a test checks)."""
 
 
 def render_kept(report: KeptReport) -> RenderableType:
@@ -474,6 +482,16 @@ def uninstall(
     return uninstall_installation()
 
 
+def _exact_version(core: str | None) -> bool:
+    """Whether `core` is a version written exactly as PEP 440 normalizes it, so it goes into a wheel URL unchanged."""
+    from packaging.version import InvalidVersion, Version  # noqa: PLC0415 - only an edge announcement asks
+
+    try:
+        return core is not None and str(Version(core)) == core
+    except InvalidVersion:
+        return False
+
+
 @module.operation(private=True, read_only=False, heads={"auto-update"}, audience="everyday")
 def apply_announced(  # noqa: PLR0913, PLR0917 - the services and each part of the announcement
     service: UpdateService,
@@ -487,6 +505,14 @@ def apply_announced(  # noqa: PLR0913, PLR0917 - the services and each part of t
         list[str],
         Field(description="Each announced plugin pinned to a GitHub commit as `name@commit`, its tag's commit then."),
     ] = [],  # noqa: B006 - never changed
+    plugin_cutoffs: Annotated[
+        list[str],
+        Field(description="Each at-once plugin on edge as `name@time` (RFC 3339): nothing uploaded later resolves."),
+    ] = [],  # noqa: B006 - never changed
+    digest: Annotated[
+        str | None,
+        Field(description="On edge: the sha256 of the announced hz release's wheel, from its GitHub release."),
+    ] = None,
 ) -> AnnouncedUpdate:
     """Install exactly the announced versions for automatic updates, or put everything back.
 
@@ -499,13 +525,22 @@ def apply_announced(  # noqa: PLR0913, PLR0917 - the services and each part of t
     """
     now = datetime.now(UTC)
     settings = kernel.config.reread().settings(Settings, KERNEL_SECTION)
+    if digest is not None and (
+        settings.update_channel != "edge" or not _exact_version(core) or not re.fullmatch(r"[0-9a-f]{64}", digest)
+    ):
+        msg = "An edge release installs itself only on the edge channel, by its version and its wheel's digest."
+        raise HeinzelError(msg)
     announcement = Announcement(
         core=core,
         plugins=dict(item.split("==", 1) for item in plugins),
         commit=commit,
+        digest=digest,
         plugin_commits=dict(item.split("@", 1) for item in plugin_commits),
         exclude_newer=now - timedelta(hours=settings.auto_update_plugin_min_age_hours),
-        exclude_newer_core=now - timedelta(hours=settings.auto_update_min_age_hours),
+        exclude_newer_core=now - timedelta(hours=core_min_age_hours(settings)),
+        # On edge an attested first-party release may be minutes old: only such a plugin gets its own cutoff, the upload
+        # time the check verified (rounded up to the second, uv's resolution); every other plugin keeps the 24 h one.
+        exclude_newer_plugins=cutoffs(plugin_cutoffs, plugins) if settings.update_channel == "edge" else {},
     )
     return service.apply_announced(announcement, folder=kernel.settings.state_dir / "auto-update", trial=trial_start)
 
@@ -535,16 +570,30 @@ def channel(
     """Show the update channel, or say what switching changes and, with `--yes`, switch.
 
     Default is stable. Switching installs nothing until `hz system update`, and survives updates. Going from edge to
-    stable never downgrades: edge stays until stable is as new.
+    stable never downgrades: edge stays until stable is as new. The report also names the release edge takes today
+    (`edge`), and whether it is a release candidate, so the choice is clear before one exists.
     """
     selected = kernel.settings.update_channel
+    edge, candidate = service.edge_today()
+
+    def report(channel: str, changed: bool, statement: str) -> ChannelReport:
+        return ChannelReport(
+            channel=channel,
+            changed=changed,
+            statement=statement,
+            edge=edge,
+            edge_candidate=candidate,
+            installed=__version__,
+            installed_candidate=service.is_candidate(__version__),
+        )
+
     if to is None:
-        return ChannelReport(channel=selected, changed=False, statement=service.channel_summary(selected))
+        return report(selected, False, service.channel_summary(selected))  # noqa: FBT003
     statement = service.channel_statement(selected, to)
     if to == selected or not yes:
-        return ChannelReport(channel=selected, changed=False, statement=statement)
-    config.set("update_channel", to)
-    return ChannelReport(channel=to, changed=True, statement=statement)
+        return report(selected, False, statement)  # noqa: FBT003
+    config.set("hz.update_channel", to)
+    return report(to, True, statement)  # noqa: FBT003
 
 
 __all__ = [

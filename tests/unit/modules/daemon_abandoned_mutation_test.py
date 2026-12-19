@@ -5,9 +5,11 @@ import os
 import signal
 import subprocess
 import sys
+import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -584,3 +586,325 @@ def test_the_standard_install_first_recovers_a_marker_the_tool_vouches_for(servi
         assert not _marker(service).exists()
         _reinstall(tool)
     assert [receipt["evidence"] for receipt in _receipts(service)] == ["owner-exited"]
+
+
+UNCERTAIN = "The daemon manager request is uncertain; inspect its actual state before retrying."
+
+
+def _age(service: DaemonService, by: timedelta) -> None:
+    """Make the marker `by` older than the service's clock, as hours of a live server after a failed update do."""
+    stamp = round((service._clock() - by).timestamp() * 1_000_000_000)
+    os.utime(_marker(service), ns=(stamp, stamp))
+
+
+def _live_owner() -> subprocess.Popen[bytes]:
+    return subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+
+
+def _apply_failing_uncertain(service: DaemonService) -> None:
+    tool = service._quiescence_installation
+    with service.mutation_guard(tool.repaired_startup_state_matches, tool.rollback_identity) as scope:
+        scope.capture()
+        (tool.prefix / "bin/hz").write_text("the verified installed generation")
+        generation = tool.startup_fingerprint()
+        tool.record_startup_state(expected=generation)
+        scope.verified_complete(generation)
+        raise HeinzelError(UNCERTAIN)  # the handover's manager request failed after the tool was verified
+
+
+def test_an_update_that_failed_uncertain_in_a_live_server_no_longer_fences_the_next(service):
+    tool = service._quiescence_installation
+    with pytest.raises(HeinzelError, match="uncertain"):
+        _apply_failing_uncertain(service)
+    owner = parse_marker(_marker(service).read_bytes())
+    assert owner is not None
+    assert owner.pid == os.getpid()  # this process lives on, as the web server did
+    with pytest.raises(HeinzelError, match="requires recovery"), service.mutation_guard(lambda: True, lambda: "b" * 64):
+        pytest.fail("a scope that just failed may still be finishing")
+    _age(service, abandoned.SCOPE_RELEASED_AFTER)
+    with service.mutation_guard(tool.repaired_startup_state_matches, tool.rollback_identity) as scope:
+        scope.capture()
+        scope.abort_unchanged()
+    assert not _marker(service).exists()
+    (receipt,) = _receipts(service)
+    assert (receipt["evidence"], receipt["status"]) == ("scope-released", "archived")
+    assert receipt["recorded_pid"] == os.getpid()
+
+
+def test_a_live_owner_whose_scope_ended_long_ago_is_archived_by_another_process(service, monkeypatch):
+    # The service's clock is a fixed day in the past, so the child's real start says nothing about the marker.
+    monkeypatch.setattr(abandoned, "process_started_ns", lambda pid: None)
+    child = _live_owner()
+    try:
+        service._write_state("mutation-pending.json", {"token": TOKEN, "pid": child.pid, "boot": BOOT_BEFORE})
+        _age(service, abandoned.SCOPE_RELEASED_AFTER - timedelta(seconds=1))
+        assert service._recover_abandoned_mutation() is None  # younger than the bound: kept
+        assert _marker(service).exists()
+        _age(service, abandoned.SCOPE_RELEASED_AFTER + timedelta(hours=10))
+        receipt = service._recover_abandoned_mutation()  # the background repair's path
+        assert child.poll() is None
+    finally:
+        child.kill()
+        child.wait(timeout=scaled(10))
+    assert receipt is not None
+    assert json.loads(receipt.read_text())["evidence"] == "scope-released"
+    assert not _marker(service).exists()
+
+
+def test_a_live_owner_holding_the_lifecycle_lock_keeps_even_an_old_marker(service):
+    child = _live_owner()
+    try:
+        service._write_state("mutation-pending.json", {"token": TOKEN, "pid": child.pid, "boot": BOOT_BEFORE})
+        _age(service, timedelta(days=1))
+        with lock(service.state_dir / "lifecycle.lock") as acquired:
+            assert acquired  # a mutation scope holds this for its whole life
+            assert service._recover_abandoned_mutation() is None
+            assert service.tick().locked
+    finally:
+        child.kill()
+        child.wait(timeout=scaled(10))
+    assert _marker(service).exists()
+    assert not _receipts(service)
+
+
+@pytest.mark.parametrize(("boot", "started"), [(None, None), (BOOT_AFTER, 1)])
+def test_an_old_marker_with_unknown_or_contradictory_boot_evidence_stays(service, host, boot, started):
+    service._write_state("mutation-pending.json", {"token": TOKEN, "pid": os.getpid(), "boot": BOOT_BEFORE})
+    _age(service, timedelta(days=1))
+    host.boot, host.started = boot, started
+    assert service.tick().locked
+    assert _marker(service).exists()
+
+
+def test_scope_released_needs_the_lock_holders_clock():
+    marker = abandoned.RecoveryFile(path=Path("/nonexistent"), content=b"", identity=(0, 0))
+    owner = abandoned.MutationOwner(TOKEN, os.getpid(), BOOT_BEFORE)
+    later = abandoned.SCOPE_RELEASED_AFTER // timedelta(microseconds=1) * 1000
+    assert abandoned.owner_ended(owner, marker, abandoned.Evidence(BOOT_BEFORE, None)) is None
+    assert abandoned.owner_ended(owner, marker, abandoned.Evidence(BOOT_BEFORE, None, lifecycle_held_at_ns=later)) == (
+        "scope-released"
+    )
+    reboot = abandoned.Evidence(BOOT_AFTER, None, lifecycle_held_at_ns=later)
+    assert abandoned.owner_ended(owner, marker, reboot) == "previous-boot"
+
+
+def _plugin_install_interrupted(service: DaemonService) -> Installation:
+    """A plugin install died mid-change: its marker stays beside a tool that differs from its record.
+
+    An older handover request of a finished handover lies beside it, the boot is the same and the owner is gone.
+    """
+    service._write_state("handover-request.json", {"request_id": "d" * 64})
+    earlier = (service.state_dir / "handover-request.json").stat().st_mtime_ns - 60_000_000_000
+    os.utime(service.state_dir / "handover-request.json", ns=(earlier, earlier))
+    service._write_state("mutation-pending.json", {"token": TOKEN, "pid": _dead_pid(), "boot": BOOT_BEFORE})
+    tool = service._quiescence_installation
+    assert tool is not None
+    (tool.prefix / "lib").mkdir(exist_ok=True)
+    (tool.prefix / "lib/plugin.py").write_text("the plugin the interrupted install left")
+    assert (tool.prefix / ".heinzel-startup-state").exists()
+    assert not tool.startup_state_matches()
+    return tool
+
+
+def _orphan_proof(service, monkeypatch, tmp_path, *, proven: bool):
+    """The doctor's gates step for `service`, with a tool proof that holds (or not) against a stand-in release."""
+    from heinzel.modules.system import _startup_adoption
+    from heinzel.modules.system._repair import OrphanProof
+    from heinzel.services.install._startup_adoption import AdoptionRefusedError, StartupTrust
+
+    def prove(self, trust, *, expected, gate):
+        assert gate() is None  # only the dead owner's marker is tolerated
+        if not proven:
+            msg = "lib/plugin.py is in no package's file list"
+            raise AdoptionRefusedError(msg)
+        return {"core": "1.2.3"}
+
+    monkeypatch.setattr(Installation, "prove_startup_state", prove)
+    monkeypatch.setattr(_startup_adoption, "_trusted", lambda *args: StartupTrust(core=object()))  # type: ignore[arg-type]
+    state = service.state_dir.parent
+    tool = service._quiescence_installation
+    return OrphanProof(
+        lambda: service, lambda tolerated: _startup_adoption.adopt_locked(tool, state, tmp_path / "data", tolerated)
+    )
+
+
+def _walk_gates(service, orphan):
+    from heinzel.kernel import ScriptedPrompter
+    from heinzel.modules.system.doctor._repair_walk import Walk
+
+    def gates():
+        return orphan.finding(None) if service.replaceable_mutation() else service.gate_finding()
+
+    return Walk(ScriptedPrompter(), dry_run=False, guided=False).check("daemon gates", gates)
+
+
+def test_doctor_fix_proves_the_tool_beside_a_dead_owners_marker_then_archives_it(service, monkeypatch, tmp_path):
+    tool = _plugin_install_interrupted(service)
+    marker = _marker(service)
+    original = marker.read_bytes()
+    with pytest.raises(HeinzelError, match="requires recovery"):
+        service.restart()  # the deadlock: update and restart refuse, pointing to the doctor
+    assert service.replaceable_mutation()
+    step = _walk_gates(service, _orphan_proof(service, monkeypatch, tmp_path, proven=True))
+    assert step.outcome == "fixed", step
+    assert tool.startup_state_matches()  # the proven tool is recorded again
+    assert not marker.exists()
+    (receipt,) = _receipts(service)
+    assert receipt["status"] == "archived"
+    assert receipt["evidence"] == "owner-exited"
+    assert Path(receipt["archive"]).read_bytes() == original  # evidence is archived, never deleted
+    assert list(service.state_dir.glob("adopted-startup-state-*.json"))
+    assert not service.restart().restarted  # nothing installed; the point is that it no longer refuses
+
+
+def test_doctor_fix_records_the_proof_over_the_tools_own_unfinished_marker(service, monkeypatch, tmp_path):
+    tool = _plugin_install_interrupted(service)
+    (tool.prefix / ".heinzel-startup-pending").write_text("")
+    (tool.prefix / ".heinzel-startup-pending").chmod(0o600)
+    step = _walk_gates(service, _orphan_proof(service, monkeypatch, tmp_path, proven=True))
+    assert step.outcome == "fixed", step
+    assert tool.startup_state_matches()
+    assert not (tool.prefix / ".heinzel-startup-pending").exists()
+    assert not _marker(service).exists()
+
+
+def test_a_tool_that_is_not_proven_keeps_the_marker_and_names_the_reinstall(service, monkeypatch, tmp_path):
+    tool = _plugin_install_interrupted(service)
+    marker = _marker(service)
+    original = marker.read_bytes()
+    step = _walk_gates(service, _orphan_proof(service, monkeypatch, tmp_path, proven=False))
+    assert step.outcome == "needs-you"
+    assert "hz-install" in step.detail
+    assert "lib/plugin.py" in step.found
+    assert marker.read_bytes() == original
+    assert not tool.startup_state_matches()
+    assert not _receipts(service)
+
+
+def test_a_live_owner_blocks_the_proof_and_keeps_the_marker(service, monkeypatch, tmp_path):
+    tool = _plugin_install_interrupted(service)
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        service._write_state("mutation-pending.json", {"token": TOKEN, "pid": child.pid, "boot": BOOT_BEFORE})
+        original = _marker(service).read_bytes()
+        assert not service.replaceable_mutation()
+        orphan = _orphan_proof(service, monkeypatch, tmp_path, proven=True)
+        with pytest.raises(HeinzelError, match="nothing proves its owner ended"):
+            service.recover_mutation_by_proof(lambda tolerated: pytest.fail("the tool is never proven"))
+        step = _walk_gates(service, orphan)
+    finally:
+        child.kill()
+        child.wait(timeout=scaled(10))
+    assert step.outcome == "failed"
+    assert _marker(service).read_bytes() == original
+    assert not tool.startup_state_matches()
+    assert not _receipts(service)
+
+
+def test_a_held_lifecycle_lock_keeps_the_marker_from_the_proof(service):
+    _plugin_install_interrupted(service)
+    with lock(service.state_dir / "lifecycle.lock") as acquired:
+        assert acquired
+        with pytest.raises(HeinzelError, match="holds the daemon's lifecycle"):
+            service.recover_mutation_by_proof(lambda tolerated: pytest.fail("never proven under a held lock"))
+    assert _marker(service).exists()
+
+
+def test_a_reused_owner_pid_is_an_ended_owner_and_an_older_process_is_not():
+    owner = abandoned.MutationOwner(TOKEN, 4242, BOOT_BEFORE)
+    marker = SimpleNamespace(modified_ns=10_000_000_000)
+    later = marker.modified_ns + abandoned.PID_REUSE_MARGIN_NS
+
+    def evidence(started):
+        return abandoned.Evidence(BOOT_BEFORE, 1, exists=lambda pid: True, started_ns=lambda pid: started)
+
+    assert abandoned.owner_ended(owner, marker, evidence(later)) == "owner-pid-reused"
+    assert abandoned.owner_ended(owner, marker, evidence(later - 1)) is None  # a clock set back may explain it: kept
+    assert abandoned.owner_ended(owner, marker, evidence(marker.modified_ns + 1_000_000_000)) is None  # a second later
+    assert abandoned.owner_ended(owner, marker, evidence(9_000_000_000)) is None  # may be the writer: kept
+    assert abandoned.owner_ended(owner, marker, evidence(None)) is None  # unknown start: kept
+
+
+def test_the_start_of_a_process_is_read_and_a_missing_one_is_unknown():
+    assert abs(abandoned.process_started_ns(os.getpid()) - time.time_ns()) < 86_400 * 10**9 * 365
+    assert abandoned.process_started_ns(_dead_pid()) is None
+
+
+def _newer_request(service: DaemonService, request: dict) -> Path:
+    """A handover request written after the marker (the Mini's was older), as the ended change's scope writes it."""
+    path = service.state_dir / "handover-request.json"
+    service._write_state("handover-request.json", request)
+    later = _marker(service).stat().st_mtime_ns + 5_000_000_000
+    os.utime(path, ns=(later, later))
+    return path
+
+
+def test_the_ended_changes_own_newer_request_is_archived_with_the_marker(service, monkeypatch, tmp_path):
+    tool = _plugin_install_interrupted(service)
+    request = _newer_request(service, {"request_id": "e" * 64, "boot": BOOT_BEFORE, "mutation_binding": "f" * 64})
+    original = request.read_bytes()
+    step = _walk_gates(service, _orphan_proof(service, monkeypatch, tmp_path, proven=True))
+    assert step.outcome == "fixed", step
+    assert tool.startup_state_matches()
+    assert not _marker(service).exists()
+    assert not request.exists()
+    (receipt,) = _receipts(service)
+    assert receipt["recovered_by"] == "doctor-proof"
+    assert receipt["status"] == "archived"
+    assert Path(receipt["retired_handover_request"]["archive"]).read_bytes() == original
+
+
+def test_a_newer_request_of_unknown_origin_records_nothing_and_keeps_the_reinstall(service, monkeypatch, tmp_path):
+    tool = _plugin_install_interrupted(service)
+    _newer_request(service, {"request_id": "e" * 64, "boot": BOOT_BEFORE})  # not bound to any change
+    orphan = _orphan_proof(service, monkeypatch, tmp_path, proven=True)
+    monkeypatch.setattr(Installation, "prove_startup_state", lambda *args, **kwargs: pytest.fail("never proven"))
+    step = _walk_gates(service, orphan)
+    assert step.outcome == "needs-you"
+    assert "hz-install" in step.detail
+    assert "not the request the ended change wrote" in step.found
+    assert not tool.startup_state_matches()  # nothing was recorded
+    assert _marker(service).exists()
+    assert not _receipts(service)
+
+
+def test_a_proof_whose_archive_did_not_follow_is_finished_by_the_next_repair(service, tmp_path):
+    tool = _plugin_install_interrupted(service)
+    request = _newer_request(service, {"request_id": "e" * 64, "boot": BOOT_BEFORE, "mutation_binding": "f" * 64})
+    tool.record_startup_state(expected=tool.startup_fingerprint())  # the proof recorded it, then the process died
+    assert not service.replaceable_mutation()
+    finding = service.gate_finding()
+    assert finding is not None
+    assert finding.apply is not None
+    assert finding.apply() == "archived mutation-pending.json with its receipt"
+    assert not _marker(service).exists()
+    assert not request.exists()
+    assert service.gate_finding() is None
+
+
+def test_another_gate_still_refuses_a_proof_that_tolerates_the_marker(service, monkeypatch, tmp_path):
+    from heinzel.modules.system import _startup_adoption
+
+    tool = _plugin_install_interrupted(service)
+    _orphan_proof(service, monkeypatch, tmp_path, proven=True)
+    monkeypatch.setattr(Installation, "prove_startup_state", lambda *args, **kwargs: pytest.fail("never proven"))
+    service._write_state("standard-install-pending.json", {"token": TOKEN})
+    tolerated = frozenset({_marker(service), tool.prefix / ".heinzel-startup-pending"})
+    result = _startup_adoption.adopt(tool, service.state_dir.parent, tmp_path / "data", tolerated=tolerated)
+    assert not result.adopted
+    assert "standard-install-pending.json" in result.reason
+    assert not tool.startup_state_matches()
+
+
+def test_a_proof_while_another_change_holds_the_tool_records_nothing(service, monkeypatch, tmp_path):
+    from heinzel.kernel import MaintenanceLocks
+    from heinzel.modules.system import _startup_adoption
+
+    tool = _plugin_install_interrupted(service)
+    _orphan_proof(service, monkeypatch, tmp_path, proven=True)
+    state = service.state_dir.parent
+    with MaintenanceLocks((state / "ui/lifecycle.lock",)):
+        result = _startup_adoption.adopt_locked(tool, state, tmp_path / "data", frozenset({_marker(service)}))
+    assert not result.adopted
+    assert "another installation change holds the tool" in result.reason
+    assert not tool.startup_state_matches()

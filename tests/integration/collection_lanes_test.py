@@ -13,6 +13,12 @@ from heinzel.testing import scaled
 pytestmark = pytest.mark.integration
 
 
+# The nested pytest imports the harness and collects a lane: about 3 s idle, 12+ s on a loaded hosted runner (#1272).
+# The bound is a hang ceiling well above that, not a speed claim; a hung nested run still fails at it.
+NESTED_PYTEST_CEILING = 60
+
+
+@pytest.mark.timeout(NESTED_PYTEST_CEILING + 10)
 @pytest.mark.parametrize("full", [False, True])
 @pytest.mark.parametrize("invalid", [None, "wrong_lane", "unowned", "syntax"])
 def test_owned_lanes_preserve_cases_fixtures_and_errors(tmp_path, full, invalid):
@@ -64,7 +70,7 @@ def test_owned_lanes_preserve_cases_fixtures_and_errors(tmp_path, full, invalid)
         env={"HOME": str(tmp_path), "PATH": os.defpath, "LANG": "C", "PYTHONDONTWRITEBYTECODE": "1"},
         capture_output=True,
         text=True,
-        timeout=scaled(12),
+        timeout=scaled(NESTED_PYTEST_CEILING),
         check=False,
     )
     output = result.stdout + result.stderr

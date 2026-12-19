@@ -45,6 +45,11 @@ class ScheduleBusy:
         """Record a failure."""
         raise NotImplementedError
 
+    def _forget_history(self, now: datetime) -> None:
+        """Drop a failure that is history (its retry time passed, or an older version ran) from the latest plan."""
+        with self._editing() as plan:
+            plan.expire(self._version, now)
+
     _gate_since: datetime | None = None
     """Since when a gate of another installation change has been there without a break; this process only."""
     _busy_since: datetime | None = None

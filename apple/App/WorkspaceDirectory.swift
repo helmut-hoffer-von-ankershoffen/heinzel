@@ -4,6 +4,9 @@ import Foundation
 import Network
 import Security
 import WebKit
+#if os(iOS)
+import UIKit
+#endif
 
 enum WorkspaceFooterGeometry {
     /// Until the web slot is accepted, the native switcher and safe area sit outside the web view.
@@ -267,10 +270,25 @@ extension WorkspaceVersionObservation {
     /// Record a version read live from a listed workspace as its newest sighting. A repeat of the same version
     /// within a minute is not written again, so the list's minute-by-minute reads do not rewrite storage each time.
     static func seen(_ version: String, origin: String, at now: Date, into values: inout [String: Self]) -> Bool {
-        if let previous = values[origin], previous.version == version, now.timeIntervalSince(previous.observedAt) < 60,
+        seen(WorkspacePublicVersion(version: version), origin: origin, at: now, into: &values)
+    }
+
+    /// The same for the whole public answer: the channel and installed release are kept with the sighting, so an
+    /// unreachable row later says "v0.9.99rc7 · Edge · last seen …".
+    static func seen(_ release: WorkspacePublicVersion, origin: String, at now: Date,
+                     into values: inout [String: Self]) -> Bool {
+        if let previous = values[origin], previous.release == release, now.timeIntervalSince(previous.observedAt) < 60,
            previous.observedAt <= now { return false }
-        values[origin] = Self(version: version, observedAt: now)
+        var sighting = Self(version: release.version, observedAt: now)
+        sighting.installedVersion = release.installed
+        sighting.installedChannel = release.channel
+        values[origin] = sighting
         return true
+    }
+
+    /// What this observation says about the release, in the shape of the public answer.
+    var release: WorkspacePublicVersion {
+        WorkspacePublicVersion(version: version, installed: installedVersion, channel: installedChannel)
     }
 }
 
@@ -323,6 +341,16 @@ struct RecentWorkspace: Codable, Identifiable {
     var id: String { address }
 
     var isUserAdded: Bool { source == .pasted }
+
+    /// Where this row comes from, for its details: iCloud, a link added by hand, or the workspace this device last
+    /// opened (kept from earlier use of the app, without the iCloud mark).
+    var sourceLabel: String {
+        switch source {
+        case .iCloud: "iCloud"
+        case .pasted: "Added manually"
+        case nil: "Last opened on this device"
+        }
+    }
 
     var name: String { Self.displayName(for: address, hostName: hostName) }
 
@@ -639,31 +667,48 @@ struct WorkspaceDirectoryEntry: Identifiable, Equatable {
     /// Set for a recorded version, nil for a live read.
     let versionNote: String?
     let address: String?
+    /// The update channel and the installed release, from the same read as `version`.
+    var channel: String? = nil
+    var installed: String? = nil
     var id: String { workspace.address }
 
     static func == (a: Self, b: Self) -> Bool {
         a.id == b.id && a.workspace.name == b.workspace.name && a.state == b.state && a.version == b.version
-            && a.versionNote == b.versionNote && a.address == b.address
+            && a.versionNote == b.versionNote && a.address == b.address && a.channel == b.channel
+            && a.installed == b.installed
+    }
+
+    /// The words beside the name, exactly as the row draws them.
+    var versionText: String {
+        WorkspaceReleaseText.label(version: version, channel: channel, installed: installed, note: versionNote)
     }
 
     /// `session` answers for the workspace you are in or connecting to; every other row follows the live probes.
+    /// Rows of one machine are merged first (WorkspaceDirectoryMerge); the shown row carries the newest recorded
+    /// sighting of any of them.
     static func list(_ rows: [RecentWorkspace], ledger: WorkspaceReachabilityLedger, network: Bool?,
                      recorded: [String: WorkspaceVersionObservation], taken: String? = nil, now: Date,
+                     deviceOnTailnet: Bool? = nil, pinned: Set<String> = [],
                      needsSignIn: (RecentWorkspace, URL) -> Bool,
                      session: (URL) -> WorkspaceRowState?) -> [Self] {
-        let addresses = RecentWorkspace.disambiguatingAddresses(for: rows, probes: ledger.freshResults(now: now),
-                                                                taken: taken)
+        let probes = ledger.freshResults(now: now)
+        let merged = WorkspaceDirectoryMerge.merge(rows, ledger: ledger, now: now, recorded: recorded, pinned: pinned)
+        let rows = merged.rows
+        let addresses = RecentWorkspace.disambiguatingAddresses(for: rows, probes: probes, taken: taken)
         return rows.compactMap { item in
             guard let origin = Endpoint(item.address)?.origin else { return nil }
-            let live = ledger.liveVersion(origin, now: now)
-            let seen = recorded[item.address]
+            let live = ledger.liveRelease(origin, now: now)
+            let seen = (merged.members[item.address] ?? [item.address]).compactMap { recorded[$0] }
+                .max { $0.observedAt < $1.observedAt }
+            let shown = live ?? seen?.release
             return Self(workspace: item,
                         state: session(origin) ?? WorkspaceRowStatus.state(
                             network: network, fresh: ledger.fresh(origin, now: now),
-                            needsSignIn: needsSignIn(item, origin)),
-                        version: live ?? seen?.version,
+                            needsSignIn: needsSignIn(item, origin), host: origin.host(),
+                            deviceOnTailnet: deviceOnTailnet),
+                        version: shown?.version,
                         versionNote: live == nil ? seen.map { WorkspaceVersionLabel.note($0, now: now) } : nil,
-                        address: addresses[item.address])
+                        address: addresses[item.address], channel: shown?.channel, installed: shown?.installed)
         }
     }
 }
@@ -683,7 +728,7 @@ struct WorkspaceReachabilityLedger {
 
     private(set) var entries: [URL: Entry] = [:]
     private(set) var probing: Set<URL> = []
-    private(set) var liveVersions: [URL: (version: String, at: Date)] = [:]
+    private(set) var liveVersions: [URL: (release: WorkspacePublicVersion, at: Date)] = [:]
 
     mutating func begin(_ origins: [URL]) { probing.formUnion(origins) }
 
@@ -694,7 +739,11 @@ struct WorkspaceReachabilityLedger {
     }
 
     mutating func recordVersion(_ version: String, for origin: URL, at now: Date) {
-        liveVersions[origin] = (version, now)
+        recordVersion(WorkspacePublicVersion(version: version), for: origin, at: now)
+    }
+
+    mutating func recordVersion(_ release: WorkspacePublicVersion, for origin: URL, at now: Date) {
+        liveVersions[origin] = (release, now)
     }
 
     mutating func forget(_ origin: URL) {
@@ -724,10 +773,13 @@ struct WorkspaceReachabilityLedger {
     }
 
     /// A version read live from the backend while it is reachable; `nil` means only a recorded one may be shown.
-    func liveVersion(_ origin: URL, now: Date) -> String? {
+    func liveVersion(_ origin: URL, now: Date) -> String? { liveRelease(origin, now: now)?.version }
+
+    /// The whole live answer: version, installed release and channel.
+    func liveRelease(_ origin: URL, now: Date) -> WorkspacePublicVersion? {
         guard isReachable(origin, now: now), let live = liveVersions[origin],
               now.timeIntervalSince(live.at) <= 10 * 60 else { return nil }
-        return live.version
+        return live.release
     }
 
     /// How often a listed, reachable workspace is asked for its version while the list stays visible.
@@ -739,14 +791,33 @@ struct WorkspaceReachabilityLedger {
         return now.timeIntervalSince(live.at) >= Self.versionInterval
     }
 
+    /// One pass over the listed workspaces: probe each and, in the same task, read the release of every one that
+    /// answers online and is in `needsRead`, so the read follows its own probe and never waits for the slowest host.
+    ///
+    /// Reading only after the whole pass let a slow or asleep Mac (5 s per timeout, three at a time) age a fast
+    /// Mac's 30-second probe out before its read; that Mac stayed Online with only an hour-old "last seen" version.
+    @MainActor
+    static func checkAll(_ origins: [URL], width: Int = 3, now: @escaping () -> Date = Date.init,
+                         needsRead: Set<URL>,
+                         prober: @escaping @Sendable (URL) async -> WorkspaceHostProbe,
+                         reader: @escaping @Sendable (URL) async -> WorkspacePublicVersion?,
+                         isCurrent: () -> Bool,
+                         record: (URL, WorkspaceHostProbe, WorkspacePublicVersion?, Date) -> Void) async {
+        await probeAll(origins, width: width, now: now, prober: { origin -> (WorkspaceHostProbe, WorkspacePublicVersion?) in
+            let probe = await prober(origin)
+            guard probe.reachability == .online, probe.issue == nil, needsRead.contains(origin) else { return (probe, nil) }
+            return (probe, await reader(origin))
+        }, isCurrent: isCurrent) { origin, answer, at in record(origin, answer.0, answer.1, at) }
+    }
+
     /// Probe every listed workspace, at most `width` at a time, through `prober`.
     @MainActor
-    static func probeAll(_ origins: [URL], width: Int = 3, now: @escaping () -> Date = Date.init,
-                         prober: @escaping @Sendable (URL) async -> WorkspaceHostProbe,
-                         isCurrent: () -> Bool,
-                         record: (URL, WorkspaceHostProbe, Date) -> Void) async {
+    static func probeAll<Answer: Sendable>(_ origins: [URL], width: Int = 3, now: @escaping () -> Date = Date.init,
+                                           prober: @escaping @Sendable (URL) async -> Answer,
+                                           isCurrent: () -> Bool,
+                                           record: (URL, Answer, Date) -> Void) async {
         var pending = origins.makeIterator()
-        await withTaskGroup(of: (URL, WorkspaceHostProbe).self) { group in
+        await withTaskGroup(of: (URL, Answer).self) { group in
             func enqueue(_ origin: URL) {
                 group.addTask { (origin, await prober(origin)) }
             }
@@ -763,11 +834,17 @@ struct WorkspaceReachabilityLedger {
 /// The state of a directory row: the session of the workspace you are in, or live reachability and the one problem
 /// to act on. A host that answered never reads as "Not reachable".
 enum WorkspaceRowStatus {
-    static func state(network: Bool?, fresh: WorkspaceHostProbe?, needsSignIn: Bool) -> WorkspaceRowState {
+    /// `host` and `deviceOnTailnet` turn a failed probe into its reason: this device off Tailscale, the host asleep,
+    /// Heinzel not running there; without them it stays "Not reachable".
+    static func state(network: Bool?, fresh: WorkspaceHostProbe?, needsSignIn: Bool,
+                      host: String? = nil, deviceOnTailnet: Bool? = nil) -> WorkspaceRowState {
         if network == false { return .noNetwork }
         guard let fresh else { return .checking }
         if fresh.reachability == .online && fresh.issue == nil { return needsSignIn ? .onlineSignIn : .online }
-        return fresh.issue.map(problem) ?? .notReachable
+        let state = fresh.issue.map(problem) ?? .notReachable
+        guard state == .notReachable || (state == .serviceUnavailable && fresh.failure == .badGateway) else { return state }
+        return WorkspaceUnreachableReason.classify(host: host, failure: fresh.failure,
+                                                   deviceOnTailnet: deviceOnTailnet).rowState
     }
 
     static func text(network: Bool?, fresh: WorkspaceHostProbe?, needsSignIn: Bool) -> String {
@@ -852,7 +929,8 @@ enum WorkspaceVersionLabel {
     static func text(live: String?, recorded: WorkspaceVersionObservation?, now: Date) -> String {
         if let live { return "v" + live }
         guard let recorded else { return "Version unknown" }
-        return "v" + recorded.version + " · " + note(recorded, now: now)
+        return WorkspaceReleaseText.label(version: recorded.version, channel: recorded.installedChannel,
+                                          installed: recorded.installedVersion, note: note(recorded, now: now))
     }
 
     /// The suffix of a recorded version, shown after it: how long ago this device last saw that version.
@@ -1057,4 +1135,178 @@ enum MachineGallery {
         card["rows"] = list(value["rows"], ["label", "value", "detail", "tone"], most: 6)
         return card
     }
+}
+
+/// Whether this device itself is on a Tailscale network, from its own interface addresses: Tailscale gives every
+/// device an address in fd7a:115c:a1e0::/48 and one in 100.64.0.0/10 on a tunnel interface. A carrier's 100.64/10
+/// address on a cellular interface does not count.
+enum WorkspaceTailnet {
+    static func isTailnetHost(_ host: String?) -> Bool { WorkspaceUnreachableReason.isTailnetHost(host) }
+
+    static func deviceConnected(_ interfaces: [(name: String, address: String)]) -> Bool {
+        let addresses = interfaces.map { ($0.name, ThisMacIdentity.normalized($0.address)) }
+        if addresses.contains(where: { $0.1.hasPrefix("fd7a:115c:a1e0:") }) { return true }
+        // Without Tailscale's IPv6 address (on by default), a tunnel's 100.64/10 address counts, except 100.96/12,
+        // which other VPNs (Cloudflare WARP) use: an IPv4-only tailnet address there reads as off, never the reverse.
+        return addresses.contains { name, address in
+            guard name.hasPrefix("utun"), let bytes = IPv4Address(address)?.rawValue, bytes.count == 4 else { return false }
+            return bytes[0] == 100 && (bytes[1] & 0xC0) == 64 && (bytes[1] & 0xF0) != 96
+        }
+    }
+
+    /// This device's interfaces with their numeric addresses, loopback left out.
+    static func interfaces() -> [(name: String, address: String)] {
+        var first: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&first) == 0 else { return [] }
+        defer { freeifaddrs(first) }
+        var result: [(name: String, address: String)] = []
+        for entry in sequence(first: first, next: { $0?.pointee.ifa_next }) {
+            guard let interface = entry?.pointee, let address = interface.ifa_addr,
+                  interface.ifa_flags & UInt32(IFF_LOOPBACK) == 0,
+                  [AF_INET, AF_INET6].contains(Int32(address.pointee.sa_family)) else { continue }
+            var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            guard getnameinfo(address, socklen_t(address.pointee.sa_len), &host, socklen_t(host.count),
+                              nil, 0, NI_NUMERICHOST) == 0 else { continue }
+            result.append((String(cString: interface.ifa_name),
+                           String(decoding: host.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)))
+        }
+        return result
+    }
+
+    static func deviceConnected() -> Bool { deviceConnected(interfaces()) }
+
+    /// "iPad", "iPhone" or "Mac": the word for this device in advice.
+    @MainActor static var deviceWord: String {
+        #if os(iOS)
+        ProcessInfo.processInfo.isiOSAppOnMac ? "Mac"
+            : (UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone")
+        #else
+        "Mac"
+        #endif
+    }
+}
+
+extension WorkspaceUnreachableReason {
+    var rowState: WorkspaceRowState {
+        switch self {
+        case .deviceOffTailnet: .tailscaleOff
+        case .hostNotOnTailnet: .notOnTailnet
+        case .hostAsleep: .asleep
+        case .heinzelNotRunning: .heinzelNotRunning
+        case .unknown: .notReachable
+        }
+    }
+}
+
+/// One row per machine. The directory joins the iCloud items each Mac publishes and the addresses this device opened
+/// or was given (its history and its last opened workspace), keyed by address. An older address of a Mac (another
+/// port, another tailnet name) stays behind in that history as a second row without the iCloud mark. No record
+/// carries a machine identity, so rows are one machine when they share a host name, or a name once case,
+/// apostrophes, spaces and punctuation are ignored. A group stays apart when that could hide a live workspace: two
+/// iCloud items (each Mac publishes one, and two Macs may share a name) or two rows that both answer (one host may
+/// serve two workspaces). A reachable row wins, then an iCloud one, then the newest sighting.
+enum WorkspaceDirectoryMerge {
+    struct Result {
+        var rows: [RecentWorkspace]
+        /// For each shown row, the addresses it stands for, itself first.
+        var members: [String: [String]]
+    }
+
+    static func nameKey(_ name: String) -> String {
+        String(String.UnicodeScalarView(
+            name.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+                .unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }))
+    }
+
+    static func hostKey(_ row: RecentWorkspace) -> String {
+        URL(string: row.address)?.host()?.lowercased() ?? row.address
+    }
+
+    /// The tailnet of a MagicDNS host ("tail0.ts.net" of "air.tail0.ts.net"); nil for any other host.
+    static func tailnet(_ row: RecentWorkspace) -> String? {
+        let host = hostKey(row)
+        guard WorkspaceTailnet.isTailnetHost(host), let dot = host.firstIndex(of: ".") else { return nil }
+        return String(host[host.index(after: dot)...])
+    }
+
+    /// Whether two rows name one machine. The host is the identity; a matching name counts only between two hosts of
+    /// one tailnet, where MagicDNS gives each device its own host name, so a name can only repeat for one Mac's old
+    /// and new address. Two Macs called "Mac mini" in different places stay two.
+    static func sameMachine(_ a: RecentWorkspace, _ b: RecentWorkspace) -> Bool {
+        if hostKey(a) == hostKey(b) { return true }
+        guard let tailnet = tailnet(a), tailnet == self.tailnet(b) else { return false }
+        return nameKey(a.name) == nameKey(b.name)
+    }
+
+    /// The rows of the directory as the list draws them: probes decide which rows answer, and the workspace you are in
+    /// or connecting to (`pinned`) always keeps its own row.
+    static func merge(_ rows: [RecentWorkspace], ledger: WorkspaceReachabilityLedger, now: Date,
+                      recorded: [String: WorkspaceVersionObservation], pinned: Set<String> = []) -> Result {
+        let reachable = Set(rows.filter { Endpoint($0.address).map { ledger.isReachable($0.origin, now: now) } ?? false }
+            .map(\.address))
+        return merge(rows, reachable: reachable, seen: recorded.mapValues(\.observedAt), pinned: pinned)
+    }
+
+    /// What removing the shown row `address` removes: every address it stands for, iCloud ones included, so no
+    /// hidden twin comes back; a row that stands alone removes only itself.
+    static func removal(of address: String, in result: Result) -> [String] {
+        result.members[address] ?? [address]
+    }
+
+    /// `reachable`: rows whose fresh probe answered. `seen`: when this device last saw each row's version.
+    /// `pinned`: rows never merged into another.
+    static func merge(_ rows: [RecentWorkspace], reachable: Set<String>, seen: [String: Date] = [:],
+                      pinned: Set<String> = []) -> Result {
+        var parent = Array(rows.indices)
+        func root(_ i: Int) -> Int {
+            var i = i
+            while parent[i] != i { parent[i] = parent[parent[i]]; i = parent[i] }
+            return i
+        }
+        for i in rows.indices {
+            for j in rows.indices where j > i && !pinned.contains(rows[i].address) && !pinned.contains(rows[j].address)
+                && sameMachine(rows[i], rows[j]) {
+                let (a, b) = (root(i), root(j))
+                if a != b { parent[b] = a }
+            }
+        }
+        var groups: [[RecentWorkspace]] = []
+        for group in Dictionary(grouping: rows.indices, by: root).values.map({ $0.map { rows[$0] } }) {
+            let ambiguous = group.filter { $0.source == .iCloud }.count > 1
+                || group.filter { reachable.contains($0.address) }.count > 1
+            groups += ambiguous ? group.map { [$0] } : [group]
+        }
+
+        func rank(_ row: RecentWorkspace) -> (Int, Int, Date, Date) {
+            (reachable.contains(row.address) ? 1 : 0, row.source == .iCloud ? 1 : 0,
+             seen[row.address] ?? .distantPast, row.lastUsed)
+        }
+        var shown: [RecentWorkspace] = []
+        var members: [String: [String]] = [:]
+        for group in groups {
+            let ordered = group.sorted { a, b in
+                let (ra, rb) = (rank(a), rank(b))
+                return ra != rb ? ra > rb : a.address < b.address
+            }
+            shown.append(ordered[0])
+            members[ordered[0].address] = ordered.map(\.address)
+        }
+        let order = Dictionary(uniqueKeysWithValues: rows.enumerated().map { ($1.address, $0) })
+        shown.sort { (order[$0.address] ?? 0) < (order[$1.address] ?? 0) }
+        return Result(rows: shown, members: members)
+    }
+}
+
+/// The card above the list while this device has no tailnet route: one cause, one next step. Rows then wait for
+/// Tailscale instead of each saying "Not reachable"; per-host reasons appear once Tailscale is up.
+enum WorkspaceTailnetCard {
+    /// The Tailscale app in the App Store; it shows Open when the app is installed.
+    static let appStore = URL(string: "https://apps.apple.com/app/id1470499037")!
+
+    static func shows(_ states: [WorkspaceRowState]) -> Bool { states.contains(.tailscaleOff) }
+
+    static func title(device: String) -> String { "This " + device + " is not connected to Tailscale" }
+
+    static let detail = "Your workspaces are on your private Tailscale network. Open or install Tailscale and sign in "
+        + "with the same account as your Macs. Heinzel will try again."
 }

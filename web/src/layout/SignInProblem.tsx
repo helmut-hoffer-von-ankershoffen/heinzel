@@ -1,11 +1,13 @@
 import { useConnectorReport } from "@/api/queries";
+import { CopyCommand } from "@/components/common";
 import { t } from "@/i18n";
+import { isLocalServer } from "@/lib/browser";
 import { ConnectorSignIn } from "./ConnectorSignIn";
 
 const SIGN_IN_COMMAND = /\bhz (?:setup|system connector connect) ([a-z][a-z0-9-]*)\b/;
 
 /** Whether a connector's message reports a missing or expired sign-in, and which connector its command names. */
-function expiredSignIn(text: string): { named: string } | null {
+export function expiredSignIn(text: string): { named: string } | null {
   const command = SIGN_IN_COMMAND.exec(text);
   if (!command?.[1] || !/sign(ed)?[ -]?in|expired|invalid_grant/i.test(text)) return null;
   return { named: command[1] };
@@ -35,17 +37,34 @@ export function useSignInConnector(
   );
 }
 
-/** A sign-in button for an expired sign-in, the original text under Details; otherwise the text. Calendar
- * surfaces use it, so the calendar's connector signs in when the message names none hz knows. */
+/** Whether a calendar message reports a missing or expired connector sign-in (the panel folds its consequences in). */
+export const isExpiredSignIn = (text: string | null | undefined) => !!text && expiredSignIn(text) !== null;
+
+const titleOf = (name: string) => `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+
+/**
+ * An expired sign-in, said once: on the computer running Heinzel a sign-in button, anywhere else one plain sentence
+ * with the command to run there (copyable). The connector's own error text sits once under Details.
+ */
 export function SignInProblem({
   problem,
   capability = "calendar",
 }: Readonly<{ problem: string; capability?: string | null }>) {
   const connector = useSignInConnector(problem, { capability: capability ?? undefined });
-  if (!connector) return <p>{problem}</p>;
+  const expired = expiredSignIn(problem);
+  if (!expired) return <p>{problem}</p>;
+  const local = isLocalServer();
+  const title = connector?.title ?? titleOf(expired.named);
   return (
     <div className="space-y-2">
-      <ConnectorSignIn name={connector.name} title={connector.title} />
+      {connector && local ? (
+        <ConnectorSignIn name={connector.name} title={connector.title} />
+      ) : (
+        <>
+          <p>{t("calendar.signInExpired", { title })}</p>
+          <CopyCommand command={`hz setup ${expired.named}`} />
+        </>
+      )}
       <details className="text-[13px] text-muted-foreground">
         <summary className="cursor-pointer">{t("calendar.signInDetails")}</summary>
         <p className="mt-1 break-words">{problem}</p>

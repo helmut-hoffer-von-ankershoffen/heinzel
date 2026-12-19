@@ -81,6 +81,29 @@ def test_legacy_release_uses_the_default_even_without_the_chain_workflow(latest)
     assert not latest.defer_latest(TAG, MERGE, TITLE + " (#9)\n", lineage(marked=False).get, forbidden)
 
 
+@pytest.mark.parametrize("tag", ["v0.9.56rc0", "v0.9.56RC1", "v0.9.56rc01", "v0.9.56rc", "v0.9rc1", "v0.9.56.dev1"])
+def test_a_malformed_release_candidate_tag_is_never_bound(latest, tag):
+    with pytest.raises(latest.ChainError, match="invalid release tag"):
+        latest.merged_release_head(tag, MERGE, lambda path: pytest.fail("read"))
+
+
+@pytest.mark.parametrize("tag", ["v0.9.56rc1", "v0.9.56rc12"])
+def test_a_release_candidate_tag_is_bound_like_a_final_now_that_publish_makes_it_a_pre_release(latest, tag):
+    """publish.yml makes vX.Y.ZrcN a pre-release, never Latest (9z155 PR 2), so its tag binds its release PR."""
+    asked = []
+    with pytest.raises(latest.ChainError, match="release PR"):
+        latest.merged_release_head(tag, MERGE, lambda path: asked.append(path) or [])
+    assert asked == [f"commits/{MERGE}/pulls?per_page=100"]
+
+
+def test_release_tag_checks_the_release_before_it_pushes_the_tag():
+    workflow = yaml.safe_load((ROOT / ".github/workflows/release-tag.yml").read_text())
+    step = next(s for s in workflow["jobs"]["tag"]["steps"] if s.get("id") == "tag")["run"]
+    check = step.index("scripts/release_latest.py")
+    assert check < step.index("git tag -a")
+    assert check < step.index("git push")
+
+
 def test_isolated_launcher_loads_only_the_checked_out_chain(tmp_path):
     (tmp_path / "release_chain.py").write_text('raise AssertionError("untrusted chain module")\n', encoding="utf-8")
     gh = tmp_path / "gh"

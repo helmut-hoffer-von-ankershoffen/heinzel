@@ -3,6 +3,7 @@
 import hashlib
 import importlib.util
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -132,13 +133,74 @@ def routes(*, prs=(), rels=None, runs=None, commits=None, tails=()):
 
 
 def test_bump_kind_takes_only_the_next_patch_minor_or_major():
-    assert chain.bump_kind("0.9.53", "0.9.54") == "patch"
-    assert chain.bump_kind("0.9.53", "0.10.0") == "minor"
-    assert chain.bump_kind("0.9.53", "1.0.0") == "major"
+    assert chain.bump_kind("0.9.53", "0.9.54") == "0.9.54"
+    assert chain.bump_kind("0.9.53", "0.10.0") == "0.10.0"
+    assert chain.bump_kind("0.9.53", "1.0.0") == "1.0.0"
     with pytest.raises(chain.ChainError):
         chain.bump_kind("0.9.53", "0.9.56")
     with pytest.raises(chain.ChainError):
         chain.bump_kind("0.9.53", "v0.9.54")
+
+
+MALFORMED = ["0.9.99rc0", "0.9.99RC1", "0.9.99rc01", "0.9.99rc", "1.0rc1", "0.9.99.dev1", "0.9.99-rc1", "0.9.99rc1 "]
+
+
+@pytest.mark.parametrize("wanted", ["0.9.54rc1", "0.9.54rc12", "0.10.0rc1", "1.0.0rc3"])
+def test_bump_kind_takes_a_release_candidate_of_the_next_version_exactly(wanted):
+    assert chain.bump_kind("0.9.53", wanted) == wanted
+
+
+@pytest.mark.parametrize("wanted", [*MALFORMED, "0.9.56rc1", "0.9.53rc1", "0.9.52rc1"])
+def test_bump_kind_refuses_a_malformed_or_skipping_release_candidate(wanted):
+    with pytest.raises(chain.ChainError):
+        chain.bump_kind("0.9.53", wanted)
+
+
+def test_bump_kind_counts_only_from_a_final():
+    with pytest.raises(chain.ChainError, match="no final version"):
+        chain.bump_kind("0.9.54rc1", "0.9.54")
+
+
+@pytest.mark.parametrize(
+    "versions",
+    [
+        ["0.9.99rc1", "0.9.99"],
+        ["0.9.98", "0.9.99rc1", "0.9.99rc2", "0.9.99rc10", "0.9.99", "0.9.100rc1", "0.10.0rc1", "0.10.0", "1.0.0rc1"],
+    ],
+)
+def test_vkey_orders_like_pep_440(versions):
+    from packaging.version import Version
+
+    assert sorted(versions, key=chain.vkey) == sorted(versions, key=Version) == versions
+    assert chain.vkey("0.9.99rc1") < chain.vkey("0.9.99")
+    assert chain.vkey("0.9.99rc9") < chain.vkey("0.9.99rc10")
+
+
+@pytest.mark.parametrize("version", MALFORMED)
+def test_vkey_refuses_a_malformed_suffix(version):
+    with pytest.raises(chain.ChainError):
+        chain.vkey(version)
+
+
+def test_a_release_candidate_is_never_a_final_release_even_if_unflagged():
+    """Fail closed: an rc tag that GitHub wrongly shows as no pre-release is still no final, Latest or tail."""
+    rels = [release("0.9.99rc1", prerelease=False, marker=False), release("0.9.98")]
+    read = reader({"releases": rels, "releases/latest": {"tag_name": "v0.9.99rc1"}})
+    assert [r["tag_name"] for r in chain.final_releases(read)] == ["v0.9.98"]
+    assert chain.newest_final(read) == "0.9.98"
+    assert chain.final_below(read, "0.9.100") == "0.9.98"
+    assert chain.in_tail(read) == []
+    with pytest.raises(chain.ChainError, match="Latest release is unverified"):
+        chain.latest_final_version(read)
+
+
+def test_the_latest_final_is_read_only_from_a_final_tag():
+    assert chain.latest_final_version(reader({"releases/latest": {"tag_name": "v0.9.99"}})) == "0.9.99"
+
+
+def test_a_release_candidate_pr_is_a_release_pr():
+    assert chain.open_release_prs(reader({"pulls": [pr(5, "release/v0.9.99rc1")]})) == [pr(5, "release/v0.9.99rc1")]
+    assert chain.open_release_prs(reader({"pulls": [pr(5, "release/v0.9.99rc01")]})) == []
 
 
 @pytest.mark.parametrize(
@@ -222,8 +284,12 @@ def test_main_refuses_incomplete_or_nonexecuting_jobs(damage):
     [
         (9, "macOS apps and CLI end-to-end", "Real launches leave no process behind (ADR 0043)"),
         (9, "Build", "Check the wheel ships Heinzel Notifier"),
-        *[(9, "macOS web end-to-end", f"Run make test-e2e SUITE=web-{n}") for n in (1, 2, 3, 4)],
-        *[(9, "macOS apps and CLI end-to-end", f"Run make test-e2e SUITE={s}") for s in ("cli", "supervised")],
+        *[(9, "macOS web end-to-end", f"Run make test-e2e SUITE=web-{n}") for n in (1, 3)],
+        *[
+            (9, "macOS supervised and web end-to-end", f"Run make test-e2e SUITE={s}")
+            for s in ("supervised", "web-2", "web-4")
+        ],
+        (9, "macOS apps and CLI end-to-end", "Run make test-e2e SUITE=cli"),
         (9, "macOS apps and CLI end-to-end", "macOS Electron native window smoke test"),
         (9, "macOS tests", "Unit tests (4 workers, stop at the first failure)"),
         (9, "macOS tests", "Integration tests, sessions 1 to 4 (4 workers, stop at the first failure)"),
@@ -322,7 +388,7 @@ def test_plan_cuts_the_next_patch_from_a_green_tip_with_an_intro():
     result = chain.plan(reader(routes()), "", auto=False, tip=TIP)
     assert result["phase"] == "cut"
     assert result["version"] == "0.9.54"
-    assert result["bump"] == "patch"
+    assert result["bump"] == "0.9.54"  # release.sh takes the exact version, also while main reads a candidate
     assert result["base"] == TIP
     assert result["intro"] == "A."
 
@@ -1179,6 +1245,7 @@ def test_retry_rechecks_acceptance_before_resuming_latest(tmp_path, monkeypatch,
     monkeypatch.setattr(chain, "older_open", lambda *_: None)
     monkeypatch.setattr(chain, "release_of", lambda *_: release("0.9.54"))
     monkeypatch.setattr(chain, "resume_marker", lambda *_: effects.append("authenticated"))
+    monkeypatch.setattr(chain, "existing_marker", lambda *_: ({"accepted": True}, b"", ""))
     monkeypatch.setattr(chain, "promote", lambda *_: effects.append("latest"))
     args = SimpleNamespace(
         receipts=tmp_path,
@@ -1442,6 +1509,55 @@ def test_plan_refuses_a_second_cut_after_an_unpublished_merge(variant, expected)
         assert expected in result["reason"]
         if variant == "exact":
             assert TIP in result["reason"]
+
+
+def test_an_unpublished_release_candidate_merge_blocks_a_cut_too():
+    data = routes()
+    data[f"compare/v0.9.53...{TIP}"] = {
+        "total_commits": 1,
+        "commits": [{"commit": {"message": "chore(release): v0.9.54rc1"}}],
+    }
+    result, _ = chain.dry_plan(reader(data), "", tip=TIP, pinned=False)
+    assert result["phase"] == "refused"
+    assert "ambiguous unpublished" in result["reason"]
+
+
+def test_the_chain_cuts_rc1_rc2_and_the_final_after_them():
+    """Main reads 0.9.54rc1, then rc2: each next cut is the exact version, and a published candidate blocks nothing."""
+    merged = []
+    for version in ("0.9.54rc1", "0.9.54rc2", "0.9.54"):
+        data = routes(commits=[*merged, "fix(web): a (#1)"])
+        for done in merged:
+            tag = done.split(": ")[1].split(" ")[0]
+            data[f"releases/tags/{tag}"] = release(tag[1:], prerelease=True, marker=False)
+        result = chain.plan(reader(data), version, auto=False, tip=TIP)
+        assert (result["phase"], result["version"], result["bump"], result["previous"]) == (
+            "cut",
+            version,
+            version,
+            "0.9.53",
+        )
+        merged.append(f"chore(release): v{version} (#{len(merged) + 20})")
+
+
+def test_an_unpublished_release_candidate_merge_still_blocks_the_final():
+    data = routes()
+    data[f"compare/v0.9.53...{TIP}"] = {
+        "total_commits": 1,
+        "commits": [{"sha": TIP, "commit": {"message": "chore(release): v0.9.54rc1"}}],
+    }
+    with pytest.raises(chain.ChainError, match="ambiguous unpublished"):
+        chain.plan(reader(data), "0.9.54", auto=False, tip=TIP)
+
+
+def test_plan_cuts_a_release_candidate_by_its_exact_version():
+    result = chain.plan(reader(routes()), "0.9.54rc1", auto=False, tip=TIP)
+    assert (result["phase"], result["version"], result["bump"], result["previous"]) == (
+        "cut",
+        "0.9.54rc1",
+        "0.9.54rc1",
+        "0.9.53",
+    )
 
 
 def test_a_release_title_in_an_unrelated_commit_body_does_not_block_a_cut():
@@ -1839,3 +1955,631 @@ def test_the_dry_tail_job_reads_the_newest_accepted_release_not_latest():
     assert "scripts/release_chain.py newest-accepted" in script
     assert "releases/latest" not in script
     assert jobs["dry-tail"]["permissions"] == {"contents": "read", "actions": "read"}
+
+
+def failed_tail(version, run_id, **change):
+    row = {
+        "id": run_id,
+        "display_title": f"Release tail v{version}",
+        "status": "completed",
+        "conclusion": "failure",
+        "run_attempt": 1,
+        "event": "workflow_dispatch",
+        "head_branch": "main",
+        "path": ".github/workflows/release-tail.yml",
+        "repository": {"full_name": chain.REPOSITORY},
+        "head_repository": {"full_name": chain.REPOSITORY},
+    }
+    return {**row, **change}
+
+
+STUCK = [release("0.9.94", marker=False), release("0.9.93", marker=False), release("0.9.92")]
+
+
+def stuck(tails, rels=STUCK):
+    return reader(routes(rels=rels, tails=tails))
+
+
+def test_a_newer_tail_absorbs_an_older_release_whose_tail_failed_out(capsys):
+    """0.9.93's tail failed three times before acceptance: 0.9.94 goes ahead; 0.9.93 is never accepted or Latest."""
+    tails = [failed_tail("0.9.93", n) for n in (1, 2, 3)] + [tail_run("0.9.94") | {"id": 4}]
+    chain.older_open(stuck(tails), "0.9.94")
+    assert "v0.9.93: 3+ failed tail runs and none running; absorbed by v0.9.94" in capsys.readouterr().out
+    # absorbing writes nothing: 0.9.93 has no marker, so it stays pending and is never the newest accepted release
+    assert chain.in_tail(stuck(tails)) == ["0.9.93", "0.9.94"]
+    with pytest.raises(chain.ChainError, match="no acceptance marker"):
+        chain.promote(stuck(tails), "0.9.93", SNAP)
+
+
+@pytest.mark.parametrize(
+    "tails",
+    [
+        pytest.param([failed_tail("0.9.93", n) for n in (1, 2)], id="only-two-runs"),
+        pytest.param([*(failed_tail("0.9.93", n) for n in (1, 2, 3)), tail_run("0.9.93") | {"id": 4}], id="running"),
+        pytest.param(
+            [*(failed_tail("0.9.93", n) for n in (1, 2, 3)), failed_tail("0.9.93", 4, status="queued")], id="queued"
+        ),
+        pytest.param([*(failed_tail("0.9.93", n) for n in (1, 2)), failed_tail("0.9.93", 3, conclusion="cancelled")]),
+        pytest.param([*(failed_tail("0.9.93", n) for n in (1, 2)), failed_tail("0.9.93", 3, conclusion="success")]),
+        pytest.param([*(failed_tail("0.9.93", n) for n in (1, 2)), failed_tail("0.9.93", 3, run_attempt=2)]),
+        pytest.param([*(failed_tail("0.9.93", n) for n in (1, 2)), failed_tail("0.9.93", 3, event="push")]),
+        pytest.param([*(failed_tail("0.9.93", n) for n in (1, 2)), failed_tail("0.9.93", 3, head_branch="x")]),
+        pytest.param([*(failed_tail("0.9.93", n) for n in (1, 2)), failed_tail("0.9.93", 3, path="x.yml")]),
+        pytest.param(
+            [*(failed_tail("0.9.93", n) for n in (1, 2)), failed_tail("0.9.93", 3, repository={"full_name": "a/b"})]
+        ),
+        pytest.param(
+            [
+                *(failed_tail("0.9.93", n) for n in (1, 2)),
+                failed_tail("0.9.93", 3, head_repository={"full_name": "f/k"}),
+            ]
+        ),
+        pytest.param([*(failed_tail("0.9.93", n) for n in (1, 2)), failed_tail("0.9.930", 3)], id="other-title"),
+        pytest.param([failed_tail("0.9.93", 1)] * 3, id="duplicate-ids"),
+    ],
+)
+def test_an_older_tail_is_absorbed_only_when_it_failed_out(tails):
+    with pytest.raises(chain.Wait, match=r"v0\.9\.93 is still in its tail"):
+        chain.older_open(stuck(tails), "0.9.94")
+
+
+def test_absorbing_refuses_on_any_doubt_about_the_reads():
+    tails = [failed_tail("0.9.93", n) for n in (1, 2, 3)]
+    gaps = routes(rels=STUCK, tails=tails)
+    gaps["actions/workflows/release-tail.yml/runs"] = {"workflow_runs": tails, "total_count": 4}  # a page is missing
+    unreadable = routes(rels=STUCK, tails=tails)
+    del unreadable["actions/workflows/release-tail.yml/runs"]
+    prerelease = routes(rels=[release("0.9.94", marker=False, prerelease=True), *STUCK[1:]], tails=tails)
+    unpublished = routes(rels=STUCK[1:], tails=tails)
+    for data in (gaps, unreadable, prerelease, unpublished):
+        with pytest.raises(chain.Wait, match=r"v0\.9\.93"):
+            chain.older_open(reader(data), "0.9.94")
+
+    def failing(path):
+        if path.startswith("actions/"):
+            msg = "GitHub read failed"
+            raise chain.ChainError(msg)
+        return reader(routes(rels=STUCK, tails=tails))(path)
+
+    with pytest.raises(chain.Wait):
+        chain.older_open(failing, "0.9.94")
+
+
+def test_only_a_newer_release_absorbs_and_never_itself():
+    tails = [failed_tail("0.9.93", n) for n in (1, 2, 3)]
+    assert chain.absorbed(stuck(tails), ["0.9.93"], "0.9.93") == set()
+    assert chain.absorbed(stuck(tails), ["0.9.93"], "0.9.92") == set()
+    assert chain.absorbed(stuck(tails), ["0.9.93"], "0.9.94") == {"0.9.93"}
+    # two stuck older releases: one failed out, one still pending, so the newer one waits for the pending one only
+    rels = [release("0.9.95", marker=False), *STUCK]
+    with pytest.raises(chain.Wait, match=r"the older v0\.9\.94 is still in its tail"):
+        chain.older_open(stuck(tails, rels), "0.9.95")
+
+
+def test_the_recovery_inventory_still_refuses_a_missing_origin():
+    with pytest.raises(chain.ChainError, match=r"inventory for v0\.9\.54"):
+        chain.recovery_tail_running(reader(routes(tails=[tail_run("0.9.54")])), "0.9.54", 99)
+    with pytest.raises(chain.ChainError, match=r"inventory for v0\.9\.54"):
+        chain.recovery_tail_running(reader({}), "0.9.54", 3)
+
+
+# ------------------------------------------------------------------ a release candidate never reaches stable (9z155)
+
+RC = "0.9.55rc1"
+RC_SNAP = {"version": RC, "wheel_sha256": WHEEL, "profile_sha256": PROFILE}
+
+
+def rc_receipt(os_name, *, version=RC, mode="candidate"):
+    data = receipt(os_name)
+    identity = data.pop("published")
+    identity.update(expect_version=version, expect_app_version=version)
+    if mode == "candidate":
+        data.update(verdict="CANDIDATE_ACCEPTED_EXCEPT_UNPROVABLE", public_path_proof=False)
+        identity["wheel_url"] = (
+            f"https://github.com/{chain.REPOSITORY}/releases/download/v{version}/heinzel-{version}-py3-none-any.whl"
+        )
+        identity["profile_url"] = f"https://github.com/{chain.PLUGINS}/releases/download/app-v{version}/standard.json"
+        data["candidate_release"] = identity
+    else:
+        data["published"] = identity
+    return data
+
+
+def test_an_rc_is_proved_only_by_the_candidate_proof_of_its_own_release_assets():
+    assert chain.receipt_ok(rc_receipt("Linux"), RC_SNAP, "5", "1", "Linux") is None
+    # A public-path ACCEPTED receipt is no proof of an rc: the public path selects only finals.
+    assert "verdict" in chain.receipt_ok(rc_receipt("Linux", mode="public"), RC_SNAP, "5", "1", "Linux")
+    # A candidate proof is never a final's proof.
+    assert "public path" in chain.receipt_ok(rc_receipt("Linux", version="0.9.54"), SNAP, "5", "1", "Linux")
+    other = rc_receipt("Linux")
+    other["candidate_release"]["wheel_url"] = other["candidate_release"]["wheel_url"].replace("/v0.9.55rc1/", "/edge-v")
+    assert "candidate assets" in chain.receipt_ok(other, RC_SNAP, "5", "1", "Linux")
+    other = rc_receipt("Linux")
+    other["candidate_release"]["profile_url"] = other["candidate_release"]["profile_url"].replace("rc1", "rc2")
+    assert "candidate assets" in chain.receipt_ok(other, RC_SNAP, "5", "1", "Linux")
+    public = rc_receipt("Linux")
+    public["public_path_proof"] = True  # a candidate receipt claiming the public path is no proof of an rc
+    assert "public path" in chain.receipt_ok(public, RC_SNAP, "5", "1", "Linux")
+    with pytest.raises(chain.ChainError, match=r"X\.Y\.ZrcN"):
+        chain.receipt_ok(rc_receipt("Linux"), {**RC_SNAP, "version": "0.9.55rc0"}, "5", "1", "Linux")
+
+
+def test_the_rc_snapshot_needs_core_and_app_flagged_pre_release(monkeypatch):
+    content = profile(RC)
+    app = {**app_release(RC, content), "prerelease": True}
+    monkeypatch.setattr(chain, "pypi_wheel_digest", lambda _: WHEEL)
+    read = reader({f"releases/tags/v{RC}": release(RC, marker=False, prerelease=True), f"commits/v{RC}": {"sha": TIP}})
+    snap = chain.snapshot(read, lambda _: app, RC, lambda _: content)
+    assert (snap["version"], snap["wheel_sha256"]) == (RC, WHEEL)
+    unflagged = reader({f"releases/tags/v{RC}": release(RC, marker=False), f"commits/v{RC}": {"sha": TIP}})
+    with pytest.raises(chain.ChainError, match="without the pre-release flag"):
+        chain.snapshot(unflagged, lambda _: app, RC, lambda _: content)
+    with pytest.raises(chain.ChainError, match="without the pre-release flag"):
+        chain.snapshot(read, lambda _: {**app, "prerelease": False}, RC, lambda _: content)
+    with pytest.raises(chain.Wait, match="pre-release yet"):
+        chain.snapshot(read, lambda _: {**app, "draft": True}, RC, lambda _: content)
+    for bad in ("0.9.55rc0", "0.9.55-rc1", "0.9.55rc"):
+        with pytest.raises(chain.ChainError):
+            chain.published_core_wheel(read, bad)
+
+
+def test_promote_never_marks_an_rc_latest_even_with_an_accepted_marker(monkeypatch):
+    monkeypatch.setattr(chain, "run", lambda *_a, **_kw: pytest.fail("an rc must never be marked Latest"))
+    read = reader({f"releases/tags/v{RC}": release(RC, prerelease=True), "releases/latest": {"tag_name": "v0.9.54"}})
+    for dry in (False, True):
+        with pytest.raises(chain.ChainError, match="never Latest"):
+            chain.promote(read, RC, RC_SNAP, dry=dry)
+
+
+@pytest.mark.parametrize("resume", [False, True])
+def test_the_rc_verdict_writes_its_marker_and_never_touches_latest(tmp_path, monkeypatch, resume):
+    for os_name, artifact in chain.RECEIPTS.items():
+        (tmp_path / artifact).mkdir(parents=True)
+        (tmp_path / artifact / "result.json").write_text(json.dumps(rc_receipt(os_name)))
+    effects = []
+    monkeypatch.setattr(chain, "snapshot", lambda *_: RC_SNAP)
+    monkeypatch.setattr(chain, "older_open", lambda *_: None)
+    monkeypatch.setattr(chain, "latest_stays_final", lambda *_: effects.append("latest final"))
+    monkeypatch.setattr(chain, "release_of", lambda *_: release(RC, marker=resume, prerelease=True))
+    monkeypatch.setattr(chain, "resume_marker", lambda *_: effects.append("authenticated"))
+    monkeypatch.setattr(chain, "existing_marker", lambda *_: ({"accepted": True}, b"", ""))
+    monkeypatch.setattr(chain, "publish_marker", lambda _r, _v, data: effects.append(("marker", data["accepted"])))
+    monkeypatch.setattr(chain, "run", lambda *_a, **_kw: pytest.fail("an rc verdict must never run gh release edit"))
+    monkeypatch.setattr(chain, "promote", lambda *_a, **_kw: pytest.fail("an rc verdict must never promote"))
+    args = SimpleNamespace(
+        receipts=tmp_path,
+        dry_run=False,
+        run_id="5",
+        attempt="1",
+        version=RC,
+        wheel_sha256=WHEEL,
+        profile_sha256=PROFILE,
+    )
+    assert chain.cmd_verdict(args) == 0
+    assert effects == ["latest final", "authenticated" if resume else ("marker", True)]
+    assert chain.cmd_verdict(SimpleNamespace(**{**vars(args), "dry_run": True})) == 0
+
+
+@pytest.mark.parametrize(
+    ("core", "app", "refusal"),
+    [
+        ("v0.9.54", "app-v0.9.54", None),
+        ("v0.9.55rc1", "app-v0.9.54", "Core Latest"),
+        ("v0.9.54", "app-v0.9.55rc1", "app Latest"),
+        (None, "app-v0.9.54", "Core Latest"),
+        ("v0.9.54", None, "app Latest"),
+        ("app-v0.9.54", "app-v0.9.54", "Core Latest"),
+        ("v0.9.54", "v0.9.54", "app Latest"),
+    ],
+)
+def test_an_rc_gets_its_marker_only_while_core_and_app_latest_are_finals(core, app, refusal):
+    def answer(tag):
+        return reader({"releases/latest": {"tag_name": tag}} if tag else {})
+
+    if refusal is None:
+        chain.latest_stays_final(RC, answer(core), answer(app))
+    else:
+        with pytest.raises(chain.ChainError, match=refusal):
+            chain.latest_stays_final(RC, answer(core), answer(app))
+    chain.latest_stays_final("0.9.54", answer("v0.9.55rc1"), answer("app-v0.9.55rc1"))  # a final is not judged here
+
+
+def test_the_rc_verdict_writes_no_marker_when_latest_is_an_rc(tmp_path, monkeypatch):
+    for os_name, artifact in chain.RECEIPTS.items():
+        (tmp_path / artifact).mkdir(parents=True)
+        (tmp_path / artifact / "result.json").write_text(json.dumps(rc_receipt(os_name)))
+    monkeypatch.setattr(chain, "snapshot", lambda *_: RC_SNAP)
+    monkeypatch.setattr(chain, "older_open", lambda *_: None)
+    rc_latest = reader({"releases/latest": {"tag_name": f"v{RC}"}})
+    monkeypatch.setattr(chain, "get", lambda path, repo=chain.REPOSITORY: rc_latest(path))
+    monkeypatch.setattr(chain, "publish_marker", lambda *_: pytest.fail("no marker while an rc is Latest"))
+    monkeypatch.setattr(chain, "resume_marker", lambda *_: pytest.fail("no resume while an rc is Latest"))
+    args = SimpleNamespace(
+        receipts=tmp_path,
+        dry_run=False,
+        run_id="5",
+        attempt="1",
+        version=RC,
+        wheel_sha256=WHEEL,
+        profile_sha256=PROFILE,
+    )
+    with pytest.raises(chain.ChainError, match="Core Latest"):
+        chain.cmd_verdict(args)
+
+
+def test_the_snapshot_step_names_the_app_profile_an_rc_candidate_run_binds(monkeypatch, tmp_path):
+    monkeypatch.setattr(chain, "snapshot", lambda *_: {"version": RC, "wheel_sha256": WHEEL, "profile_sha256": PROFILE})
+    output = tmp_path / "step-output"
+    monkeypatch.setenv(chain.RUN_OUTPUT, str(output))
+    assert chain.main(["snapshot", "--version", RC, "--wait=-1"]) == 0
+    lines = output.read_text().splitlines()
+    assert f"profile_url=https://github.com/{chain.PLUGINS}/releases/download/app-v{RC}/standard.json" in lines
+    assert f"wheel_sha256={WHEEL}" in lines
+
+
+def compose_reader(status, conclusion=None, jobs=()):
+    return reader(
+        {"actions/runs/77": {"status": status, "conclusion": conclusion}, "actions/runs/77/jobs": {"jobs": list(jobs)}}
+    )
+
+
+def rc_published(monkeypatch):
+    monkeypatch.setattr(chain, "pypi_wheel_digest", lambda _: WHEEL)
+    return reader({f"releases/tags/v{RC}": release(RC, marker=False, prerelease=True), f"commits/v{RC}": {"sha": TIP}})
+
+
+def test_a_failed_compose_run_fails_the_snapshot_at_once_with_its_job_and_step(monkeypatch):
+    jobs = [
+        {"name": "select", "conclusion": "success", "steps": []},
+        {
+            "name": "compose",
+            "conclusion": "failure",
+            "steps": [{"name": "Build and verify the locally enrolled standard profile", "conclusion": "failure"}],
+        },
+    ]
+    step = chain.watched_snapshot(
+        rc_published(monkeypatch),
+        lambda _: None,
+        compose_reader("completed", "failure", jobs),
+        RC,
+        fetch=bytes,
+        compose_run="77",
+    )
+    with pytest.raises(chain.ChainError) as caught:
+        step()
+    assert not isinstance(caught.value, chain.Wait)
+    text = str(caught.value)
+    assert "ended failure (compose: Build and verify the locally enrolled standard profile)" in text
+    assert f"https://github.com/{chain.PLUGINS}/actions/runs/77" in text
+    assert f"app-v{RC} will not be published" in text
+
+
+def test_the_snapshot_waits_while_its_compose_run_runs_and_says_so(monkeypatch):
+    step = chain.watched_snapshot(
+        rc_published(monkeypatch), lambda _: None, compose_reader("in_progress"), RC, fetch=bytes, compose_run="77"
+    )
+    with pytest.raises(chain.Wait, match=r"pre-release yet; compose run .*/actions/runs/77 is in_progress"):
+        step()
+
+
+def test_a_successful_compose_without_an_app_fails_after_the_grace(monkeypatch):
+    now = [0.0]
+    step = chain.watched_snapshot(
+        rc_published(monkeypatch),
+        lambda _: None,
+        compose_reader("completed", "success"),
+        RC,
+        fetch=bytes,
+        compose_run="77",
+        clock=lambda: now[0],
+    )
+    with pytest.raises(chain.Wait):
+        step()
+    now[0] = chain.COMPOSE_GRACE + 1
+    with pytest.raises(chain.ChainError, match="the compose published no app") as caught:
+        step()
+    assert not isinstance(caught.value, chain.Wait)
+
+
+def test_without_a_compose_run_and_on_other_waits_the_snapshot_only_waits(monkeypatch):
+    never = lambda _: pytest.fail("no compose run to read")  # noqa: E731
+    step = chain.watched_snapshot(rc_published(monkeypatch), lambda _: None, never, RC, fetch=bytes, compose_run="")
+    with pytest.raises(chain.Wait, match="pre-release yet"):
+        step()
+    monkeypatch.setattr(chain, "pypi_wheel_digest", lambda _: None)
+    step = chain.watched_snapshot(rc_published(monkeypatch), lambda _: None, never, RC, fetch=bytes, compose_run="77")
+    monkeypatch.setattr(chain, "pypi_wheel_digest", lambda _: None)
+    with pytest.raises(chain.Wait, match="PyPI"):
+        step()
+
+
+def test_the_snapshot_command_refuses_a_failed_compose_without_the_full_wait(monkeypatch, capsys):
+    monkeypatch.setattr(chain, "snapshot", lambda *_: (_ for _ in ()).throw(chain.Wait(f"app-v{RC} is not composed")))
+    runs = compose_reader("completed", "cancelled")
+    monkeypatch.setattr(chain, "get", lambda path, repo=chain.REPOSITORY: runs(path) if repo == chain.PLUGINS else None)
+    monkeypatch.setattr(chain.time, "sleep", lambda _: pytest.fail("a failed compose must not be waited for"))
+    assert chain.main(["snapshot", "--version", RC, "--compose-run", "77", "--wait", "3600"]) == 1
+    assert "ended cancelled (no failed step named)" in capsys.readouterr().out
+
+
+def test_the_tail_hands_the_dispatched_compose_run_to_the_snapshot():
+    workflow = (ROOT / ".github/workflows/release-tail.yml").read_text()
+    publish = workflow[workflow.index("\n  publish:") : workflow.index("\n  acceptance:")]
+    compose = publish[publish.index("id: compose") : publish.index("id: snapshot")]
+    assert 'echo "run=$run" >> "$GITHUB_OUTPUT"' in compose
+    assert "named no run" in compose
+    snap = publish[publish.index("id: snapshot") :]
+    assert "COMPOSE_RUN: ${{ steps.compose.outputs.run }}" in snap
+    assert '--compose-run "$COMPOSE_RUN"' in snap
+
+
+OLD_RUN, NEW_RUN = 50117372721, 50135476532  # v0.9.99rc1: rejected before Core 1318, accepted after it
+OLD_MAIN, NEW_MAIN = "9fcb1fab" + "0" * 32, "7ee5c29d" + "0" * 32
+PERSON, BOT, APP = ("someone", "User"), ("github-actions[bot]", "Bot"), ("release-app", "Bot")
+
+
+def tail_dispatch(version, run_id, head, actor=PERSON, status="completed"):
+    row = run_row(event="workflow_dispatch", status=status, run_id=run_id)
+    row.update(
+        path=".github/workflows/release-tail.yml",
+        display_title=f"Release tail v{version}",
+        head_sha=head,
+        triggering_actor={"login": actor[0], "type": actor[1]},
+    )
+    return row
+
+
+class Assets:
+    """One release on GitHub: its assets with provider digests, the bytes behind each URL, its tail runs, Latest."""
+
+    def __init__(self, version, *, old=None, prerelease=True, latest="v0.9.54", tail=(NEW_MAIN, PERSON)):
+        head, actor = tail
+        self.version, self.latest, self.calls, self.drop = version, latest, [], None
+        self.rel = release(version, marker=False, prerelease=prerelease)
+        self.bytes = {}
+        self.runs = {NEW_RUN: tail_dispatch(version, NEW_RUN, head, actor, status="in_progress")}
+        if old is not None:
+            self.put(chain.MARKER, json.dumps(old).encode())
+            self.runs[old["acceptance_run"]] = tail_dispatch(version, old["acceptance_run"], OLD_MAIN)
+
+    def put(self, name, raw):
+        self.rel["assets"] = [a for a in self.rel["assets"] if a["name"] != name]
+        self.rel["assets"].append({"name": name, "digest": "sha256:" + hashlib.sha256(raw).hexdigest()})
+        self.bytes[name] = raw
+
+    def read(self, path, repo=chain.REPOSITORY):
+        if path == f"releases/tags/v{self.version}":
+            return self.rel
+        if path == "releases/latest":
+            return {"tag_name": self.latest if repo == chain.REPOSITORY else "app-v0.9.54"}
+        if path.startswith("actions/runs/"):
+            return self.runs.get(int(path.rsplit("/", 1)[1]))
+        return None
+
+    def run(self, argv, **_):
+        self.calls.append(argv)
+        if argv[:3] == ["gh", "release", "edit"]:
+            assert argv[3:5] == [f"v{self.version}", "--latest"], argv
+            self.latest = argv[3]
+            return ""
+        assert argv[:4] == ["gh", "release", "upload", f"v{self.version}"], argv
+        path = Path(argv[4])
+        if any(a["name"] == path.name for a in self.rel["assets"]):
+            assert path.name == chain.MARKER, "a kept verdict is never replaced"
+            assert "--clobber" in argv, "an asset is never replaced silently"
+        if path.name != self.drop:
+            self.put(path.name, path.read_bytes())
+        return ""
+
+    def fetch(self, url):
+        return self.bytes[url.rsplit("/", 1)[1]]
+
+
+def rejected(version, run_id=OLD_RUN, wheel=WHEEL, profile=PROFILE):
+    return chain.marker(version, str(run_id), good=False, snap={"wheel_sha256": wheel, "profile_sha256": profile})
+
+
+def superseding(tmp_path, monkeypatch, gh, *, accepted=True, run_id=str(NEW_RUN)):
+    version = gh.version
+    for os_name, artifact in chain.RECEIPTS.items():
+        (tmp_path / artifact).mkdir(parents=True, exist_ok=True)
+        data = rc_receipt(os_name, version=version) if chain.is_rc(version) else receipt(os_name)
+        data["ci"]["run_id"] = run_id
+        if not accepted:
+            data["verdict"] = "CANDIDATE_REJECTED" if chain.is_rc(version) else "REJECTED"
+        (tmp_path / artifact / "result.json").write_text(json.dumps(data))
+    monkeypatch.setattr(chain, "snapshot", lambda *_: {**SNAP, "version": version})
+    monkeypatch.setattr(chain, "older_open", lambda *_: None)
+    monkeypatch.setattr(chain, "get", gh.read)
+    monkeypatch.setattr(chain, "run", gh.run)
+    monkeypatch.setattr(chain, "fetch", gh.fetch)
+    return SimpleNamespace(
+        receipts=tmp_path,
+        dry_run=False,
+        run_id=run_id,
+        attempt="1",
+        version=version,
+        wheel_sha256=WHEEL,
+        profile_sha256=PROFILE,
+    )
+
+
+def kept_name(run_id=OLD_RUN):
+    return f"acceptance-run-{run_id}.json"
+
+
+def test_the_rc1_case_a_person_after_main_moved_supersedes_the_rejection_and_keeps_it(tmp_path, monkeypatch):
+    gh = Assets(RC, old=rejected(RC))
+    old_raw = gh.bytes[chain.MARKER]
+    assert chain.cmd_verdict(superseding(tmp_path, monkeypatch, gh)) == 0
+    assert gh.bytes[kept_name()] == old_raw, "the rejected verdict is kept byte for byte"
+    assert [Path(c[4]).name for c in gh.calls] == [kept_name(), chain.MARKER], "history first, then the new marker"
+    assert "--clobber" not in gh.calls[0]
+    new = json.loads(gh.bytes[chain.MARKER])
+    assert (new["accepted"], new["acceptance_run"], new["wheel_sha256"], new["profile_sha256"]) == (
+        True,
+        NEW_RUN,
+        WHEEL,
+        PROFILE,
+    )
+    assert new["supersedes"] == [
+        {"acceptance_run": OLD_RUN, "asset": kept_name(), "sha256": hashlib.sha256(old_raw).hexdigest()}
+    ]
+    assert chain.marker_of(gh.rel)["accepted"] is True, "the updater and newest-accepted read the new marker"
+    assert gh.latest == "v0.9.54", "a release candidate never goes Latest"
+
+
+def test_a_second_supersede_appends_to_the_history_in_run_order(tmp_path, monkeypatch):
+    gh = Assets(RC, old=rejected(RC, run_id=10))
+    gh.put(kept_name(9), json.dumps(rejected(RC, run_id=9)).encode())
+    first = gh.bytes[chain.MARKER]
+    assert chain.cmd_verdict(superseding(tmp_path, monkeypatch, gh)) == 0
+    assert [h["acceptance_run"] for h in json.loads(gh.bytes[chain.MARKER])["supersedes"]] == [9, 10]
+    assert gh.bytes[kept_name(10)] == first
+
+
+def test_a_stop_after_the_kept_copy_resumes_without_uploading_it_again(tmp_path, monkeypatch):
+    gh = Assets(RC, old=rejected(RC))
+    gh.put(kept_name(), gh.bytes[chain.MARKER])
+    assert chain.cmd_verdict(superseding(tmp_path, monkeypatch, gh)) == 0
+    assert [Path(c[4]).name for c in gh.calls] == [chain.MARKER]
+    assert json.loads(gh.bytes[chain.MARKER])["accepted"] is True
+
+
+def test_a_marker_lost_inside_the_replacement_is_rewritten_with_its_history(tmp_path, monkeypatch):
+    gh = Assets(RC)
+    gh.put(kept_name(), json.dumps(rejected(RC)).encode())
+    assert chain.cmd_verdict(superseding(tmp_path, monkeypatch, gh)) == 0
+    new = json.loads(gh.bytes[chain.MARKER])
+    assert new["accepted"] is True
+    assert [h["acceptance_run"] for h in new["supersedes"]] == [OLD_RUN]
+
+
+def test_a_superseded_final_goes_latest(tmp_path, monkeypatch):
+    gh = Assets("0.9.54", old=rejected("0.9.54"), prerelease=False, latest="v0.9.53")
+    assert chain.cmd_verdict(superseding(tmp_path, monkeypatch, gh)) == 0
+    assert json.loads(gh.bytes[chain.MARKER])["accepted"] is True
+    assert gh.latest == "v0.9.54"
+
+
+def test_a_release_candidate_is_superseded_while_a_newer_final_is_latest(tmp_path, monkeypatch):
+    gh = Assets(RC, old=rejected(RC), latest="v0.9.56")
+    assert chain.cmd_verdict(superseding(tmp_path, monkeypatch, gh)) == 0
+    assert json.loads(gh.bytes[chain.MARKER])["accepted"] is True
+
+
+MARKER_EDITS = {
+    "schema": ("schema", 2),
+    "project": ("project", "other"),
+    "version": ("version", "0.9.55rc2"),
+    "run id text": ("acceptance_run", "4"),
+}
+
+
+def damage_history(gh, change):
+    if change == "forged history":
+        gh.put(kept_name(), b"{}")
+    elif change == "undigested history":
+        gh.put(kept_name(), gh.bytes[chain.MARKER])
+        gh.rel["assets"][-1]["digest"] = None
+    elif change == "other kept copy":
+        gh.put(kept_name(), json.dumps(rejected(RC), indent=1).encode())
+    elif change == "too much history":
+        for run_id in range(1, chain.MAX_SUPERSEDED + 1):
+            gh.put(kept_name(run_id), json.dumps(rejected(RC, run_id=run_id)).encode())
+
+
+def damage(gh, change):
+    if change in MARKER_EDITS:
+        key, value = MARKER_EDITS[change]
+        gh.put(chain.MARKER, json.dumps({**json.loads(gh.bytes[chain.MARKER]), key: value}).encode())
+    elif change == "not a dict":
+        gh.put(chain.MARKER, b"[]")
+    elif change == "digest":
+        gh.bytes[chain.MARKER] = b"{}"
+    elif change == "untrusted rejecting run":
+        gh.runs[OLD_RUN]["run_attempt"] = 2
+    elif change == "rerun attempt":
+        gh.runs[NEW_RUN]["run_attempt"] = 2
+    else:
+        damage_history(gh, change)
+
+
+@pytest.mark.parametrize(
+    ("change", "refusal"),
+    [
+        ("not accepted", "fresh acceptance rejected"),
+        ("other wheel", "another wheel or profile"),
+        ("other profile", "another wheel or profile"),
+        ("newer rejecting run", "not older"),
+        ("same run", "not older"),
+        ("run id text", "not older"),
+        ("schema", "another release or schema"),
+        ("project", "another release or schema"),
+        ("version", "another release or schema"),
+        ("not a dict", "is unreadable"),
+        ("digest", "differs from its provider digest"),
+        ("forged history", f"history {kept_name()} is not a rejection of v{RC} by run {OLD_RUN}"),
+        ("undigested history", "has no unique provider digest"),
+        ("too much history", "superseded verdicts, over"),
+        ("other kept copy", f"history {kept_name()} differs from the rejected marker"),
+        ("same main", "nothing changed since the rejection"),
+        ("automatic dispatch", "not by a person"),
+        ("app dispatch", "not by a person"),
+        ("untrusted rejecting run", "no trusted first-attempt tail run"),
+        ("rerun attempt", "no first-attempt tail run"),
+    ],
+)
+def test_a_rejection_stays_unless_a_person_accepts_the_same_bytes_after_main_moved(
+    tmp_path, monkeypatch, change, refusal
+):
+    run_id = {"newer rejecting run": NEW_RUN + 1, "same run": NEW_RUN}.get(change, OLD_RUN)
+    old = rejected(
+        RC,
+        run_id=run_id,
+        wheel="0" * 64 if change == "other wheel" else WHEEL,
+        profile="9" * 64 if change == "other profile" else PROFILE,
+    )
+    gh = Assets(
+        RC,
+        old=old,
+        tail=(
+            OLD_MAIN if change == "same main" else NEW_MAIN,
+            {"automatic dispatch": BOT, "app dispatch": APP}.get(change, PERSON),
+        ),
+    )
+    damage(gh, change)
+    before = json.loads(json.dumps(gh.rel))
+    args = superseding(tmp_path, monkeypatch, gh, accepted=change != "not accepted")
+    with pytest.raises(chain.ChainError, match=re.escape(refusal)):
+        chain.cmd_verdict(args)
+    assert gh.calls == [], "nothing is written"
+    assert gh.rel == before
+
+
+@pytest.mark.parametrize(
+    ("lost", "refusal"),
+    [(kept_name(), "is not visible with the rejected marker's digest"), (chain.MARKER, "marker on v")],
+)
+def test_an_upload_github_does_not_show_stops_the_supersede(tmp_path, monkeypatch, lost, refusal):
+    gh = Assets(RC, old=rejected(RC))
+    gh.drop = lost
+    with pytest.raises(chain.ChainError, match=re.escape(refusal)):
+        chain.cmd_verdict(superseding(tmp_path, monkeypatch, gh))
+
+
+def test_a_rejected_final_behind_a_newer_latest_stays_rejected(tmp_path, monkeypatch):
+    gh = Assets("0.9.54", old=rejected("0.9.54"), prerelease=False, latest="v0.9.55")
+    with pytest.raises(chain.ChainError, match="newer final is Latest"):
+        chain.cmd_verdict(superseding(tmp_path, monkeypatch, gh))
+    assert gh.calls == []
+
+
+def test_only_a_rejection_is_ever_superseded(monkeypatch):
+    accepted = chain.marker(RC, str(OLD_RUN), good=True, snap=RC_SNAP)
+    gh = Assets(RC, old=accepted)
+    monkeypatch.setattr(chain, "run", gh.run)
+    monkeypatch.setattr(chain, "fetch", gh.fetch)
+    with pytest.raises(chain.ChainError, match="is not a rejection"):
+        chain.supersede_marker(gh.read, RC, chain.marker(RC, str(NEW_RUN), good=True, snap=RC_SNAP), RC_SNAP)
+    assert gh.calls == []

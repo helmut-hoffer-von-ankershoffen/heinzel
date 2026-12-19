@@ -20,12 +20,16 @@ def fg(monkeypatch):
 
 @pytest.mark.parametrize(
     ("job", "suite"),
-    [("apps and CLI", "cli"), ("apps and CLI", "supervised"), *[("web", f"web-{n}") for n in (1, 2, 3, 4)]],
+    [
+        ("apps and CLI", "cli"),
+        *[("web", f"web-{n}") for n in (1, 3)],
+        *[("supervised and web", suite) for suite in ("supervised", "web-2", "web-4")],
+    ],
 )
 def test_recovered_mac_e2e_lane_requires_its_own_workload(fg, job, suite):
     steps = fg._RECOVERY_STEPS[f"macOS {job} end-to-end"]
     assert f"Run make test-e2e SUITE={suite}" in steps
-    assert "Install browser runtimes and host dependencies" in steps
+    assert job == "apps and CLI" or "Install browser runtimes and host dependencies" in steps  # cli needs no browser
 
 
 @pytest.mark.parametrize("defect", [None, "truncated", "duplicate-id", "wrong-attempt", "wrong-run", "wrong-head"])
@@ -67,7 +71,7 @@ def test_recovery_inventory_uses_authenticated_attempt_two_api(fg, defect):
         assert fg._recovery_inventory(SimpleNamespace(github=github), source) == rows
 
 
-@pytest.mark.parametrize("name", ["macOS tests", "macOS web end-to-end"])
+@pytest.mark.parametrize("name", ["macOS tests", "macOS web end-to-end", "macOS supervised and web end-to-end"])
 @pytest.mark.parametrize(
     "defect",
     [

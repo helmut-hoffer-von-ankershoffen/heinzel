@@ -169,6 +169,8 @@ class _EdgeRelease(Protocol):
     def wheel(self) -> str: ...
     @property
     def sha256(self) -> str: ...
+    @property
+    def published_at(self) -> datetime | None: ...
 
 
 class _ReleaseFacts(Protocol):
@@ -195,7 +197,11 @@ class ReleaseSource(Protocol):
         ...
 
     def edge_release(self, timeout: float) -> _EdgeRelease:
-        """The newest edge release; asked only after someone chose the edge channel."""
+        """The newest edge release: what the edge channel installs, and what Settings shows Edge takes today."""
+        ...
+
+    def edge_wheel(self, version: str, timeout: float) -> _EdgeRelease:
+        """Release `version`'s wheel and digest as edge installs it, asked again before an automatic install."""
         ...
 
     def release_facts(self, version: str, timeout: float) -> _ReleaseFacts:
@@ -204,6 +210,10 @@ class ReleaseSource(Protocol):
 
     def accepted(self, version: str, timeout: float) -> bool:
         """Whether `version` passed its acceptance run."""
+        ...
+
+    def accepted_wheel(self, version: str, timeout: float) -> str | None:
+        """The sha256 of the wheel `version`'s acceptance run accepted; None when it is not accepted."""
         ...
 
     def requires_python(self, version: str, timeout: float) -> str | None:

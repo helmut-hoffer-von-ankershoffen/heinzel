@@ -12,6 +12,7 @@ const daemon = (action: DaemonAction, summary: string): SchemaOperationCall => (
   command: `hz system daemon ${action}`,
   summary,
   read_only: false,
+  show_command: true,
 });
 
 export const DAEMON_INSTALL = daemon(

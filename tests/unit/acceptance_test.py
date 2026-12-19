@@ -3,6 +3,7 @@
 import argparse
 import ast
 import contextlib
+import http.client
 import importlib.util
 import io
 import json
@@ -335,6 +336,89 @@ def test_release_candidate_urls_accept_only_this_projects_final_or_edge_assets()
     assert wheel.fullmatch(f"{base}/heinzel/releases/download/edge-v1.2.4.dev5/heinzel-1.2.4.dev5-py3-none-any.whl")
     assert profile.fullmatch(f"{base}/heinzel-plugins/releases/download/app-v1.2.3.dev1/standard.json")
     assert not profile.fullmatch("https://example.invalid/standard.json")
+
+
+def test_a_release_candidate_vx_y_zrcn_is_bound_like_a_final_tag_and_malformed_suffixes_are_refused():
+    wheel = harness.RELEASE_WHEEL_URL
+    profile = harness.RELEASE_PROFILE_URL
+    base = "https://github.com/helmut-hoffer-von-ankershoffen"
+    found = wheel.fullmatch(f"{base}/heinzel/releases/download/v1.2.4rc1/heinzel-1.2.4rc1-py3-none-any.whl")
+    assert found
+    assert found["version"] == "1.2.4rc1"
+    assert profile.fullmatch(f"{base}/heinzel-plugins/releases/download/app-v1.2.4rc12/standard.json")
+    assert harness.CANDIDATE_VERSION.fullmatch("1.2.4rc1")
+    for bad in ("1.2.4rc0", "1.2.4rc", "1.2.4rc01", "1.2.4-rc1", "1.2.4rc1.dev1", "1.2.4a1", "1.2.4rc1rc2"):
+        assert not harness.CANDIDATE_VERSION.fullmatch(bad), bad
+        assert not wheel.fullmatch(f"{base}/heinzel/releases/download/v{bad}/heinzel-{bad}-py3-none-any.whl"), bad
+        assert not profile.fullmatch(f"{base}/heinzel-plugins/releases/download/app-v{bad}/standard.json"), bad
+    for bad in (
+        f"{base}/heinzel/releases/download/edge-v1.2.4rc1/heinzel-1.2.4rc1-py3-none-any.whl",
+        f"{base}/heinzel/releases/download/v1.2.4rc1/heinzel-1.2.4-py3-none-any.whl",
+        f"{base}/heinzel/releases/download/v1.2.4/heinzel-1.2.4rc1-py3-none-any.whl",
+    ):
+        assert not wheel.fullmatch(bad), bad
+
+
+def test_a_release_candidate_is_never_a_final_or_public_path_version():
+    """A public (literal) run refuses an rc outright; only an explicit candidate run may prove its bytes."""
+    assert not harness.is_final_version("1.2.4rc1")
+    assert not harness.is_accepted_core("1.2.4rc1")
+    with pytest.raises(harness.StepFailed, match=r"final X\.Y\.Z"):
+        harness.preflight(SimpleNamespace(expect_version="1.2.4rc1", expect_app_version="1.2.4rc1"), None)
+
+
+def test_a_release_candidate_sorts_below_its_final_and_above_the_previous_one():
+    """release_key orders the versions an rc acceptance compares (update fixture, scenario) as PEP 440 does."""
+    key = harness.release_key
+    assert key("0.9.98") < key("0.9.99rc1") < key("0.9.99rc2") < key("0.9.99rc10") < key("0.9.99") < key("0.9.100rc1")
+    assert key("0.9.2") < key("0.9.66")
+
+
+def test_a_release_candidate_needs_its_own_foreground_row():
+    """No inheritance: release preparation adds each rc's own row (scripts/prepare_release_ui.py)."""
+    final = max(harness.FOREGROUND_UI, key=harness.release_key)
+    with pytest.raises(harness.StepFailed):
+        harness.foreground_ui_command(f"{final}rc1")
+
+
+def test_a_release_candidate_run_binds_the_rc_tag_assets_and_accepts_only_that_core(monkeypatch, tmp_path):
+    version = "1.2.4rc1"
+    base = "https://github.com/helmut-hoffer-von-ankershoffen"
+    wheel_url = f"{base}/heinzel/releases/download/v{version}/heinzel-{version}-py3-none-any.whl"
+    profile_url = f"{base}/heinzel-plugins/releases/download/app-v{version}/standard.json"
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr(
+            f"heinzel-{version}.dist-info/METADATA", f"Metadata-Version: 2.1\nName: heinzel\nVersion: {version}\n"
+        )
+    data = buffer.getvalue()
+    digest = harness.sha256(data)
+    filename = f"heinzel-{version}-py3-none-any.whl"
+    core = {"name": "heinzel", "version": version, "filename": filename, "sha256": digest}
+    core["url"] = f"{base}/heinzel-plugins/releases/download/app-v{version}/{filename}"
+    profile = json.dumps({"format": 2, "core_version": version, "artifacts": [core]}).encode()
+    answers = {wheel_url: data, profile_url: profile, core["url"]: data}
+    asked = []
+
+    def fetch(url, *_args, **_kwargs):
+        asked.append(url)
+        return answers[url]
+
+    monkeypatch.setattr(harness, "fetch", fetch)
+    monkeypatch.setattr(harness, "EDGE_CANDIDATE", None)
+    args = SimpleNamespace(
+        expect_version=version,
+        expect_app_version=version,
+        candidate_wheel_url=wheel_url,
+        candidate_profile_url=profile_url,
+        candidate_wheel_sha256=digest,
+        accept_profile_sha256=None,
+    )
+    report, _, candidate = harness.bind_release_candidate(args, tmp_path)
+    assert asked[0] == wheel_url  # the rc's own release tag, never an edge-v tag
+    assert (report["core_wheel_sha256"], candidate["version"]) == (digest, version)
+    assert harness.is_accepted_core(version)
+    assert not harness.is_accepted_core("1.2.4rc2")
 
 
 def test_release_candidate_inputs_go_together_and_exclude_other_candidates(capsys):
@@ -1180,7 +1264,8 @@ def test_full_acceptance_quota_window_does_not_change_sharded_budget():
     workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/acceptance.yml").read_text()
     shard = (Path(__file__).resolve().parents[2] / ".github/workflows/acceptance-sharded.yml").read_text()
     assert "--bridge-quota-wait-seconds" not in workflow
-    assert "--release-quota-wait-seconds 3900" in workflow
+    assert "--release-quota-wait-seconds 900" in workflow
+    assert "--release-quota-wait-seconds 3900" not in workflow
     assert "timeout-minutes: 240" in workflow
     assert "--release-quota-wait-seconds" not in shard
     assert "timeout-minutes: 15" in shard
@@ -1253,7 +1338,7 @@ def test_release_quota_wait_is_bounded(monkeypatch, responses, delays, refusal):
         (200, "1", "application/json; charset=utf-8", None),
         (200, "0", "application/json", None),
         (200, "1", "application/vnd.github+json", None),
-        (200, "9", "text/html", "unexpected GitHub release response"),
+        (200, "9", "text/html", "unexpected GitHub rate limit response"),
         (200, "unknown", "application/json", "quota could not be verified"),
         (403, "0", "application/json", None),
         (429, "0", "application/json", None),
@@ -1262,7 +1347,7 @@ def test_release_quota_wait_is_bounded(monkeypatch, responses, delays, refusal):
         (None, "9", "application/json", "endpoint unavailable"),
     ],
 )
-def test_release_quota_probes_only_the_real_anonymous_release_endpoint(
+def test_release_quota_probes_only_the_free_anonymous_rate_limit_endpoint(
     monkeypatch, status, remaining, content_type, refusal
 ):
     headers = Message()
@@ -1272,9 +1357,7 @@ def test_release_quota_probes_only_the_real_anonymous_release_endpoint(
     headers["X-RateLimit-Resource"] = "core"
 
     def open_probe(request, *, timeout):
-        assert request.full_url == (
-            "https://api.github.com/repos/helmut-hoffer-von-ankershoffen/heinzel/releases?per_page=30&page=1"
-        )
+        assert request.full_url == "https://api.github.com/rate_limit"  # costs none of the quota it measures
         assert request.get_method() == "GET"
         assert dict(request.header_items()) == {
             "Accept": "application/vnd.github+json",
@@ -1303,7 +1386,118 @@ def test_release_quota_probes_only_the_real_anonymous_release_endpoint(
         assert harness._release_quota(5, "0.9.66") == (int(remaining), 1010)
 
 
-@pytest.mark.parametrize("value", ["0", "-1", "3901", "1.5", "nan"])
+@pytest.mark.parametrize("status", [200, 403, 429])
+@pytest.mark.parametrize(
+    ("resource", "counted"),
+    [(None, False), ("", False), ("search", False), ("graphql", False), ("Core", False), ("core", True)],
+)
+def test_release_quota_counts_only_the_core_bucket_the_updater_spends(monkeypatch, status, resource, counted):
+    """Another bucket (or none named) says nothing about the release lookup's quota: refuse, never trust it."""
+    headers = Message()
+    headers["Content-Type"] = "application/json"
+    headers["X-RateLimit-Remaining"] = "0"
+    headers["X-RateLimit-Reset"] = "1010"
+    if resource is not None:
+        headers["X-RateLimit-Resource"] = resource
+
+    def open_probe(request, *, timeout):
+        del timeout
+        if status != 200:
+            raise urllib.error.HTTPError(request.full_url, status, "rate limited", headers, None)
+        return contextlib.nullcontext(SimpleNamespace(status=status, headers=headers))
+
+    monkeypatch.setattr(harness.urllib.request, "build_opener", lambda *_handlers: SimpleNamespace(open=open_probe))
+    if counted:
+        assert harness._release_quota(5, "0.9.66") == (0, 1010)
+        assert harness._release_quota_headers(headers) == (0, 1010)
+    else:
+        with pytest.raises(harness.Refused, match="anonymous core quota could not be verified"):
+            harness._release_quota(5, "0.9.66")
+        with pytest.raises(harness.Refused, match="anonymous core quota could not be verified"):
+            harness._release_quota_headers(headers)
+
+
+def test_release_quota_wait_is_announced_with_its_reset_and_length(monkeypatch, capsys):
+    """A hung update shard names its cause: the wait says until when and how long, before it sleeps."""
+    elapsed = 0
+    results = iter([(3, 1299), (ENOUGH, 9999)])
+
+    def sleep(delay):
+        nonlocal elapsed
+        assert "waiting for GitHub quota until 00:21:39Z (5 min)" in capsys.readouterr().err
+        elapsed += delay
+
+    clock = SimpleNamespace(monotonic=lambda: elapsed, time=lambda: 1000 + elapsed, sleep=sleep)
+    monkeypatch.setattr(harness, "time", clock)
+    monkeypatch.setattr(harness, "_release_quota", lambda _timeout, _version: next(results))
+    assert harness.verify_release_lookup_readiness("0.9.66", 900)["sleep_seconds"] == 300
+
+
+def test_release_quota_reset_beyond_the_15_minute_cap_refuses_at_once_naming_the_cause(monkeypatch, capsys):
+    """Run 49599009264 sat 25+ minutes in this wait; a reset past the cap refuses now instead of sleeping."""
+    assert harness.RELEASE_QUOTA_WAIT_MAX == 900
+    monkeypatch.setattr(
+        harness, "time", SimpleNamespace(monotonic=lambda: 0, time=lambda: 1000, sleep=lambda _s: pytest.fail("slept"))
+    )
+    monkeypatch.setattr(harness, "_release_quota", lambda _timeout, _version: (4, 1000 + 901))
+    with pytest.raises(
+        harness.Refused, match=r"insufficient anonymous GitHub quota.*4 left, 12 needed.*capped at 15 min"
+    ):
+        harness.verify_release_lookup_readiness("0.9.66", harness.RELEASE_QUOTA_WAIT_MAX)
+    assert "waiting for GitHub quota" not in capsys.readouterr().err
+    with pytest.raises(ValueError, match="between 1 and 900"):
+        harness.verify_release_lookup_readiness("0.9.66", 901)
+
+
+def test_acceptance_shards_get_no_token_and_only_read_contents():
+    """The updater's lookup is anonymous by design, so no harness step is handed GITHUB_TOKEN or any secret."""
+    import yaml
+
+    text = (Path(__file__).resolve().parents[2] / ".github/workflows/acceptance.yml").read_text()
+    workflow = yaml.safe_load(text)
+    assert "secrets." not in text
+    assert "GITHUB_TOKEN" not in text
+    assert "github.token" not in text
+    for name in ("shard", "second-host"):
+        job = workflow["jobs"][name]
+        assert job["permissions"] == {"contents": "read"}
+        for step in job["steps"]:
+            assert "GH_TOKEN" not in json.dumps(step)
+
+
+@pytest.mark.parametrize(("mode", "waits"), [("published", True), ("candidate", False)])
+def test_stopped_unit_update_names_a_drained_quota_before_the_published_update(monkeypatch, mode, waits):
+    steps, quota = [], []
+
+    def step(name, action):
+        steps.append(name)
+        if name == "anonymous GitHub quota for the updater's release lookup":
+            return action()
+        if name == "the user's update with a stopped unit present":
+            message = "the update"
+            raise harness.StepFailed(message)
+        return {}
+
+    case = SimpleNamespace(
+        ctx={"update_target": {"mode": mode, "version": "0.9.70"}, "bootstrap": {"version": "0.9.69"}},
+        root=Path("/nonexistent"),
+        provide_uv=lambda: None,
+        step=step,
+    )
+    monkeypatch.setattr(harness.sys, "platform", "darwin")
+    monkeypatch.setattr(harness, "bootstrap", lambda *_args: None)
+    monkeypatch.setattr(harness, "snapshot", lambda *_args: {})
+    monkeypatch.setattr(harness, "wait_for_release_lookup", lambda _case, version: quota.append(version))
+    with pytest.raises(harness.StepFailed, match="the update"):
+        harness.case_stopped_unit_update(case)
+    assert quota == (["0.9.69"] if waits else [])
+    named = "anonymous GitHub quota for the updater's release lookup"
+    assert (named in steps) is waits
+    if waits:
+        assert steps.index(named) == steps.index("the user's update with a stopped unit present") - 1
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "901", "3900", "1.5", "nan"])
 def test_release_quota_cli_rejects_unbounded_wait(value):
     with pytest.raises(SystemExit):
         harness.parse_args(
@@ -1318,7 +1512,7 @@ def test_release_quota_cli_rejects_unbounded_wait(value):
         )
 
 
-@pytest.mark.parametrize("value", [None, "1", "3900"])
+@pytest.mark.parametrize("value", [None, "1", "900"])
 def test_release_quota_cli_budget(value):
     argv = ["--expect-version", "published", "--expect-app-version", "published"]
     if value is not None:
@@ -1333,33 +1527,33 @@ def test_release_quota_long_window_records_only_bounded_sleep_credit(monkeypatch
 
     def sleep(delay):
         nonlocal elapsed
-        assert delay == 3601
+        assert delay == 601
         elapsed += 5000 if oversleep else delay
 
     def probe(timeout, _version):
         nonlocal elapsed
         calls.append(timeout)
         elapsed += 2  # Network work must consume workload time, never sleep credit.
-        return (0, 4602) if len(calls) == 1 else (ENOUGH, 8202)
+        return (0, 1602) if len(calls) == 1 else (ENOUGH, 5202)
 
     monkeypatch.setattr(
         harness, "time", SimpleNamespace(monotonic=lambda: elapsed, time=lambda: 1000 + elapsed, sleep=sleep)
     )
     monkeypatch.setattr(harness, "_release_quota", probe)
     case = SimpleNamespace(
-        ctx={"args": SimpleNamespace(release_quota_wait_seconds=3900)}, notes={}, infrastructure_sleep=0.0
+        ctx={"args": SimpleNamespace(release_quota_wait_seconds=900)}, notes={}, infrastructure_sleep=0.0
     )
     if oversleep:
         with pytest.raises(harness.Refused):
             harness.wait_for_release_lookup(case, "0.9.66")
-        assert case.infrastructure_sleep == 3900
+        assert case.infrastructure_sleep == 900
         assert len(calls) == 1
     else:
         result = harness.wait_for_release_lookup(case, "0.9.66")
-        assert result["reset_epoch"] == 8202
+        assert result["reset_epoch"] == 5202
         assert result["remaining_after_probe"] == ENOUGH
-        assert result["elapsed_seconds"] == 3605
-        assert case.infrastructure_sleep == 3601
+        assert result["elapsed_seconds"] == 605
+        assert case.infrastructure_sleep == 601
         assert len(calls) == 2
     assert case.notes["release_lookup_quota"]["sleep_seconds"] == case.infrastructure_sleep
     assert elapsed - case.infrastructure_sleep >= 2
@@ -1846,6 +2040,131 @@ def test_the_users_update_moves_the_fixture_pin_to_the_bound_release(example, er
 
 
 @pytest.mark.parametrize(
+    ("example", "error"),
+    [
+        ({}, None),
+        ({"status": "upgraded", "after": "0.5.3"}, r"moved heinzel-example 0\.5\.2 -> 0\.5\.3, expected it kept"),
+        ({"pinned": None}, "dropped the user plugin's pin"),
+        ({"disabled": True}, "failed or disabled heinzel-example"),
+        ({"reason": "Not updated"}, "failed or disabled heinzel-example"),
+    ],
+)
+def test_a_candidate_update_with_source_keeps_the_fixture_pin(example, error):
+    """A release-candidate run updates with `--source WHEEL`, which moves no pin (0.9.99rc1 tail, case 6)."""
+    case = SimpleNamespace(plugins_expected={"heinzel-clock": {"enabled": True, "version": "0.9.13"}})
+    before = {"heinzel-example": {"version": "0.5.2"}, "heinzel-clock": {"version": "0.9.13"}}
+    kept = {"status": "unchanged", "after": "0.5.2", "pinned": "0.5.2", "checked": False, **example}
+    args = (case, _pin_move_result(**kept), before, "0.5.2")
+    if error:
+        with pytest.raises(harness.StepFailed, match=error):
+            harness.verify_user_plugin_pin_kept(*args)
+    else:
+        harness.verify_user_plugin_pin_kept(*args)
+        assert case.plugins_expected["heinzel-example"] == {"enabled": True, "version": "0.5.2"}
+
+
+def _update_case(tmp_path, mode, run_steps):
+    """A case_update case whose `step` runs only the named steps and records every name."""
+    names = []
+
+    def step(name, action):
+        names.append(name)
+        if name in run_steps:
+            return action()
+        return (
+            {"version": "0.5.3", "wheel": str(tmp_path / "example.whl")} if name.startswith("bind the current") else {}
+        )
+
+    (tmp_path / "data_dir").mkdir(exist_ok=True)
+    (tmp_path / "data_dir/standard-app.json").write_text(json.dumps({"core_version": "0.9.66"}))
+    case = SimpleNamespace(
+        ctx={
+            "from_app": {"version": "0.9.66", "profile": {"artifacts": []}, "accepted": {}, "url": "public"},
+            "update_target": {"mode": mode, "version": "0.9.99rc1", "wheel": tmp_path / "w.whl"},
+        },
+        env={},
+        notes={"config_before": {}},
+        root=tmp_path,
+        prefix=tmp_path,
+        plugins_expected={"heinzel-clock": {"enabled": True, "version": "0.9.13"}},
+        provide_uv=lambda: None,
+        step=step,
+    )
+    return case, names
+
+
+@pytest.mark.parametrize("mode", ["candidate", "published"])
+def test_the_update_step_checks_the_pin_contract_of_its_mode(monkeypatch, tmp_path, mode):
+    """The `--source` candidate update keeps the pin and its first plain update moves it; the published one moves it."""
+    called = []
+    plain = "the candidate's first plain update moves the user plugin's pin"
+    case, names = _update_case(tmp_path, mode, {"the update the user runs", plain})
+    monkeypatch.setattr(harness, "app_cycle", lambda *args: None)
+    monkeypatch.setattr(harness, "wait_for_release_lookup", lambda *args: None)
+    monkeypatch.setattr(harness, "plugin_map", lambda *args: {})
+    monkeypatch.setattr(harness, "run_update", lambda *args, **kwargs: {"before": "0.9.66", "after": "0.9.99rc1"})
+    monkeypatch.setattr(harness, "verify_user_plugin_pin_kept", lambda *args: called.append("kept"))
+    monkeypatch.setattr(harness, "verify_user_plugin_pin_move", lambda *args: called.append("moved"))
+    monkeypatch.setattr(harness, "candidate_plain_update", lambda *args: called.append("plain moved"))
+    harness.case_update(case)
+    assert called == (["kept", "plain moved"] if mode == "candidate" else ["moved"])
+    quota = "anonymous GitHub quota for the candidate CLI's release lookup"
+    assert (plain in names, quota in names) == ((True, True) if mode == "candidate" else (False, False))
+    if mode == "candidate":
+        assert names.index("the update the user runs") + 1 == names.index(quota) == names.index(plain) - 1
+
+
+@pytest.mark.parametrize("mode", ["candidate", "published"])
+def test_after_the_update_every_mode_compares_the_user_plugin_wheel(monkeypatch, tmp_path, mode):
+    """Both paths reach the bound example release before `after()`; it compares its wheel and frees PyPI's versions."""
+    compared = []
+    case, _names = _update_case(
+        tmp_path, mode, {"installed Core bytes, interpreter, configuration and inventory after the update"}
+    )
+    monkeypatch.setattr(harness, "app_cycle", lambda *args: None)
+    monkeypatch.setattr(harness, "wait_for_release_lookup", lambda *args: None)
+    monkeypatch.setattr(harness, "verify_files", lambda *args, **kwargs: {"wheel_files_identical": {}})
+    monkeypatch.setattr(harness, "file_sha256", lambda *args: "0" * 64)
+    monkeypatch.setattr(harness, "verify_update_interpreter", lambda *args, **kwargs: "python")
+    monkeypatch.setattr(harness, "snapshot_files", lambda *args: {})
+    monkeypatch.setattr(harness, "verify_state", lambda *args: {})
+    monkeypatch.setattr(harness, "plugin_map", lambda *args: {})
+    monkeypatch.setattr(harness, "site_packages", lambda prefix: prefix)
+    monkeypatch.setattr(harness, "compare_wheel", lambda *args: compared.append(args[2:4]) or 6)
+    harness.case_update(case)
+    assert compared == [("heinzel-example", "0.5.3")]
+    assert case.plugins_expected["heinzel-clock"]["version"] is None
+
+
+@pytest.mark.parametrize(
+    ("result", "error"),
+    [
+        ({"updated": True, "before": "0.9.99rc1", "after": "0.9.99rc1"}, None),
+        ({"updated": False, "before": "0.9.99rc1", "after": "0.9.99rc1"}, "reported updated=False"),
+        ({"updated": True, "before": "0.9.99rc1", "after": "0.9.98"}, r"moved Core 0\.9\.99rc1 -> 0\.9\.98"),
+    ],
+)
+def test_the_candidates_plain_update_keeps_core_and_moves_the_pin(monkeypatch, result, error):
+    moved = []
+
+    def run(args, label, timeout):
+        assert args == ["private/hz", "system", "update", "--json"]
+        return 0, json.dumps({**result, "plugins": []}), ""
+
+    case = SimpleNamespace(bin=Path("private"), run=run)
+    monkeypatch.setattr(harness, "plugin_map", lambda *args: {"heinzel-example": {"version": "0.5.2"}})
+    monkeypatch.setattr(harness, "verify_user_plugin_pin_move", lambda *args: moved.append(args[3:]))
+    target = {"version": "0.9.99rc1"}
+    if error:
+        with pytest.raises(harness.StepFailed, match=error):
+            harness.candidate_plain_update(case, target, {"version": "0.5.4"}, "0.5.2")
+        assert moved == []
+    else:
+        harness.candidate_plain_update(case, target, {"version": "0.5.4"}, "0.5.2")
+        assert moved == [("0.5.2", {"version": "0.5.4"})]
+
+
+@pytest.mark.parametrize(
     ("before", "latest", "error"),
     [
         ({"heinzel-example": {"version": "0.5.3"}, "heinzel-clock": {}}, "0.5.3", "was not at 0.5.2 before"),
@@ -1923,3 +2242,97 @@ def test_a_published_core_without_detail_pages_is_not_held_to_the_rule() -> None
     old[0]["detail"] = None
     with pytest.raises(harness.StepFailed, match="its module has a page, but the card has no Open button"):
         harness.verify_widget_details(Session())
+
+
+@pytest.mark.parametrize(
+    ("probe", "expected"),
+    [
+        ((ENOUGH, 5000), "second_host=false\nremaining=12\nreset_in=4000\n"),
+        ((ENOUGH - 1, 5000), "second_host=true\nremaining=11\nreset_in=4000\n"),
+        ((0, 1000 + 241), "second_host=true\nremaining=0\nreset_in=241\n"),
+        ((0, 1000 + 240), "second_host=false\nremaining=0\nreset_in=240\n"),
+        ((0, 900), "second_host=false\nremaining=0\nreset_in=0\n"),
+        (harness.Refused("unavailable"), "second_host=false\n"),
+        (http.client.IncompleteRead(b""), "second_host=false\n"),
+        (ValueError("bad header"), "second_host=false\n"),
+    ],
+)
+def test_update_shard_hands_over_only_on_a_long_quota_shortage(monkeypatch, capsys, tmp_path, probe, expected):
+    """Run 49198549131 slept 1507 s on a drained shared address; a second host is cheaper than a long reset."""
+    calls = []
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "3")
+
+    def quota(timeout, version):
+        calls.append((timeout, version))
+        if isinstance(probe, Exception):
+            raise probe
+        return probe
+
+    monkeypatch.setattr(harness, "_release_quota", quota)
+    monkeypatch.setattr(harness, "require_isolated_python", lambda: None)
+    monkeypatch.setattr(harness, "time", SimpleNamespace(time=lambda: 1000, sleep=lambda _s: pytest.fail("no wait")))
+    assert harness.SECOND_HOST_AFTER_SECONDS == 240
+    assert harness.release_quota_host() == 0
+    assert capsys.readouterr().out == expected
+    marker = tmp_path / "reports/second-host/quota.json"
+    assert marker.is_file() == expected.startswith("second_host=true")  # the artifact the second host looks for
+    if marker.is_file():
+        assert json.loads(marker.read_text())["run_attempt"] == "3"
+    assert calls == [(harness.RELEASE_PROBE_TIMEOUT, "0.9.66")]  # one probe, never a wait
+
+
+def test_second_host_runs_the_unchanged_update_shard_once():
+    import yaml
+
+    workflow = yaml.safe_load((Path(__file__).resolve().parents[2] / ".github/workflows/acceptance.yml").read_text())
+    shard, second = workflow["jobs"]["shard"], workflow["jobs"]["second-host"]
+    steps = {step.get("name"): step for step in shard["steps"]}
+    host = next(step for step in shard["steps"] if step.get("id") == "host")
+    assert "matrix.shard == 'update'" in host["if"]
+    assert "runner.os == 'Linux'" in host["if"]
+    assert "--release-quota-host" in host["run"]
+    for name in ("Run the acceptance harness", "Summarize the shard", "Upload the shard receipt"):
+        assert "steps.host.outputs.second_host != 'true'" in steps[name]["if"]  # the first host runs nothing then
+    marker = steps["Upload the hand-over marker"]["with"]["name"]
+    assert marker == "acceptance-second-host-${{ runner.os }}-${{ matrix.shard }}-${{ github.run_attempt }}"
+    assert not marker.startswith("acceptance-shard-")  # never read by the reducer as a receipt
+    assert second["needs"] == ["pins", "shard"]
+    assert second["runs-on"] == "ubuntu-24.04"
+    assert second["env"]["SHARD"] == "update"
+    assert second["env"]["NO_SANDBOX"] == "true"
+    download, handed = second["steps"][0], second["steps"][1]
+    assert "download-artifact@" in download["uses"]
+    assert download["with"]["pattern"] == "acceptance-second-host-Linux-update-${{ github.run_attempt }}"
+    assert handed["id"] == "handed"  # a re-run never finds an earlier attempt's marker
+    first = next(s["run"] for s in shard["steps"] if s.get("name") == "Run the acceptance harness")
+    again = next(s["run"] for s in second["steps"] if s.get("name") == "Run the acceptance harness")
+    assert again == first  # same flags, same shard, same 900 s fallback wait; no second hand-over
+    for step in second["steps"][2:]:
+        assert "steps.handed.outputs.run == 'true'" in step["if"]
+    upload = second["steps"][-1]
+    assert upload["with"]["name"] == "acceptance-shard-Linux-update"
+    assert workflow["jobs"]["acceptance"]["needs"] == ["pins", "shard", "second-host"]
+
+
+def test_called_acceptance_never_asks_for_more_than_its_callers_grant():
+    """A called workflow cannot raise permissions: GitHub rejects the whole run (PR 1249 review, finding 1)."""
+    import yaml
+
+    root = Path(__file__).resolve().parents[2] / ".github/workflows"
+    called = yaml.safe_load((root / "acceptance.yml").read_text())
+    callers = 0
+    for caller_path in sorted(root.glob("*.yml")):
+        caller = yaml.safe_load(caller_path.read_text())
+        for job in caller["jobs"].values():
+            if job.get("uses") != "./.github/workflows/acceptance.yml":
+                continue
+            callers += 1
+            granted = job.get("permissions", caller.get("permissions", {}))
+            for name, nested in called["jobs"].items():
+                for scope, level in nested.get("permissions", {}).items():
+                    allowed = granted.get(scope, "none")
+                    assert level == "none" or allowed in ("write", level), (
+                        f"{caller_path.name} grants {scope}: {allowed}; acceptance.yml job {name} asks for {level}"
+                    )
+    assert callers >= 1  # release-tail.yml calls it

@@ -7,9 +7,11 @@ Stdlib only. Run isolated (`python3 -I`). Downloaded or installed code is never 
 import argparse
 import base64
 import csv
+import datetime
 import hashlib
 import http.client
 import json
+import math
 import os
 import platform
 import pwd
@@ -65,6 +67,8 @@ READ_ONLY_MANAGER = {
 ANNOUNCE = re.compile(r"(http://[^\s/]+)/#token=([A-Za-z0-9_-]+)")
 SYSTEMD_UNITS = ("hz-daemon.service", "hz-daemon.timer")
 FINAL_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
+RC_VERSION = re.compile(r"(?P<final>[0-9]+\.[0-9]+\.[0-9]+)rc[1-9][0-9]*")
+"""A release candidate X.Y.ZrcN: a GitHub pre-release, proved only as an explicit candidate, never on the public path."""
 FETCH_HOSTS = {"github.com", "heinzel.team", "astral.sh", "pypi.org", "files.pythonhosted.org", "api.github.com"}
 # The plugin both plugin cases install unpinned; its expected version is bound from the index in each run.
 EXAMPLE_PLUGIN = "heinzel-example"
@@ -96,6 +100,24 @@ FOREGROUND_UI = {
     "0.9.87": ("ui", "serve"),
     "0.9.88": ("ui", "serve"),
     "0.9.89": ("ui", "serve"),
+    "0.9.90": ("ui", "serve"),
+    "0.9.91": ("ui", "serve"),
+    "0.9.92": ("ui", "serve"),
+    "0.9.93": ("ui", "serve"),
+    "0.9.94": ("ui", "serve"),
+    "0.9.95": ("ui", "serve"),
+    "0.9.96": ("ui", "serve"),
+    "0.9.97": ("ui", "serve"),
+    "0.9.98": ("ui", "serve"),
+    "0.9.99rc1": ("ui", "serve"),
+    "0.9.99rc2": ("ui", "serve"),
+    "0.9.99rc3": ("ui", "serve"),
+    "0.9.99rc4": ("ui", "serve"),
+    "0.9.99rc5": ("ui", "serve"),
+    "0.9.99rc6": ("ui", "serve"),
+    "0.9.99rc7": ("ui", "serve"),
+    "0.9.99rc8": ("ui", "serve"),
+    "0.9.99rc9": ("ui", "serve"),
 }
 PROFILE_FIXTURE = {
     "HZ_ORG__NAME": "Mira Example",
@@ -106,13 +128,14 @@ PROFILE_FIXTURE = {
 }
 RELEASE_WHEEL_URL = re.compile(
     r"https://github\.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download/"
-    r"(?:v(?=[0-9.]+/)|edge-v(?=[0-9.]+\.dev))(?P<version>[0-9]+\.[0-9]+\.[0-9]+(?:\.dev[0-9]+)?)"
+    r"(?:v(?=[0-9.]+(?:rc[1-9][0-9]*)?/)|edge-v(?=[0-9.]+\.dev))"
+    r"(?P<version>[0-9]+\.[0-9]+\.[0-9]+(?:\.dev[0-9]+|rc[1-9][0-9]*)?)"
     r"/heinzel-(?P=version)-py3-none-any\.whl"
 )
-CANDIDATE_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:\.dev[0-9]+)?")
+CANDIDATE_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:\.dev[0-9]+|rc[1-9][0-9]*)?")
 RELEASE_PROFILE_URL = re.compile(
     r"https://github\.com/helmut-hoffer-von-ankershoffen/heinzel-plugins/releases/download/"
-    r"app-v(?P<version>[0-9]+\.[0-9]+\.[0-9]+(?:\.dev[0-9]+)?)/standard\.json"
+    r"app-v(?P<version>[0-9]+\.[0-9]+\.[0-9]+(?:\.dev[0-9]+|rc[1-9][0-9]*)?)/standard\.json"
 )
 PHASE_DEADLINE = 600
 READY_DEADLINE = 600
@@ -215,11 +238,12 @@ def check(condition, message):
 
 
 EDGE_CANDIDATE = None
-"""The one edge version an explicit candidate run accepts as Core; None on every public run, so no default can."""
+"""The one edge or release-candidate version an explicit candidate run accepts as Core; None on every public run, so
+no default can."""
 
 
 def is_accepted_core(version):
-    """A final version, or exactly the edge release this run was asked to prove."""
+    """A final version, or exactly the edge release or release candidate this run was asked to prove."""
     return is_final_version(version) or (EDGE_CANDIDATE is not None and version == EDGE_CANDIDATE)
 
 
@@ -295,17 +319,25 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 # the runner's egress address, which other jobs share: run 47844955408 saw 4 requests left, went ahead, and the
 # updater found none moments later. So reserve both lookups plus headroom for the address's other users *after* this
 # probe, and otherwise wait for the reset; the wait never supplies credentials or a response to the updater.
-RELEASES_API = "https://api.github.com/repos/helmut-hoffer-von-ankershoffen/heinzel/releases?per_page=30&page=1"
+# The updater's lookup stays anonymous on purpose (ADR 0031: the release check never sends a token), and the starting
+# app is a published release, so the harness cannot lend it the workflow's token; it only measures what that lookup
+# will meet. It asks /rate_limit, which reports the address's anonymous core quota and costs none of it (run
+# 49599009264 still sat 25+ minutes in this wait), so the probes no longer drain the quota they guard.
+RATE_LIMIT_API = "https://api.github.com/rate_limit"
 RELEASE_REQUESTS = 2
 RELEASE_QUOTA_HEADROOM = 10
 RELEASE_QUOTA_REQUIRED = RELEASE_REQUESTS + RELEASE_QUOTA_HEADROOM
 RELEASE_QUOTA_WAIT = 120
+# The anonymous window is one hour. A reset more than 15 minutes away means the shared address stays drained for most
+# of it; a fresh VM (the second host, or the release driver's next attempt) is cheaper than sitting in a hosted shard,
+# and a refusal that names the cause beats a 65-minute silent wait that delays LIVE-OK.
+RELEASE_QUOTA_WAIT_MAX = 900
 RELEASE_PROBE_TIMEOUT = 10
 
 
 def _release_quota(timeout: float, version: str) -> tuple[int, int]:
     request = urllib.request.Request(
-        RELEASES_API,
+        RATE_LIMIT_API,
         headers={
             "Accept": "application/vnd.github+json",
             "Cache-Control": "no-cache",
@@ -319,17 +351,19 @@ def _release_quota(timeout: float, version: str) -> tuple[int, int]:
             if response.status != 200 or response.headers.get_content_type() not in (
                 "application/json", "application/vnd.github+json"
             ):
-                raise Refused("Release lookup infrastructure: unexpected GitHub release response")
+                raise Refused("Release lookup infrastructure: unexpected GitHub rate limit response")
             return _release_quota_headers(response.headers)
     except urllib.error.HTTPError as error:
         try:
             if error.code in (403, 429) and error.headers.get("X-RateLimit-Remaining") == "0":
                 return _release_quota_headers(error.headers)
-            raise Refused("Release lookup infrastructure: GitHub release endpoint rejected the anonymous probe") from None
+            raise Refused(
+                "Release lookup infrastructure: GitHub rate limit endpoint rejected the anonymous probe"
+            ) from None
         finally:
             error.close()
     except OSError:
-        raise Refused("Release lookup infrastructure: GitHub release endpoint unavailable") from None
+        raise Refused("Release lookup infrastructure: GitHub rate limit endpoint unavailable") from None
 
 
 def _release_quota_headers(headers):
@@ -345,9 +379,13 @@ def _release_quota_headers(headers):
 
 
 def verify_release_lookup_readiness(version, wait_seconds=RELEASE_QUOTA_WAIT, *, evidence=None, credit_sleep=None):
-    """Wait for real anonymous quota; never supply credentials or a response to the updater."""
-    if type(wait_seconds) is not int or not 1 <= wait_seconds <= 3900:
-        raise ValueError("release quota wait must be between 1 and 3900 seconds")
+    """Wait for real anonymous quota; never supply credentials or a response to the updater.
+
+    Every wait is announced (`waiting for GitHub quota until T (N min)`) and capped at RELEASE_QUOTA_WAIT_MAX; a reset
+    beyond the budget refuses at once, naming the address's quota as the cause.
+    """
+    if type(wait_seconds) is not int or not 1 <= wait_seconds <= RELEASE_QUOTA_WAIT_MAX:
+        raise ValueError(f"release quota wait must be between 1 and {RELEASE_QUOTA_WAIT_MAX} seconds")
     evidence = evidence if evidence is not None else {}
     started = time.monotonic()
     deadline = started + wait_seconds
@@ -370,6 +408,13 @@ def verify_release_lookup_readiness(version, wait_seconds=RELEASE_QUOTA_WAIT, *,
             delay = reset - time.time() + 1
             if not 0 < delay < deadline - time.monotonic():
                 break
+            until = datetime.datetime.fromtimestamp(reset, datetime.UTC).strftime("%H:%M:%SZ")
+            print(
+                f"waiting for GitHub quota until {until} ({math.ceil(delay / 60)} min): {remaining} anonymous"
+                f" requests left on this runner's address, {RELEASE_QUOTA_REQUIRED} needed",
+                file=sys.stderr,
+                flush=True,
+            )
             sleep_started = time.monotonic()
             try:
                 time.sleep(delay)
@@ -378,9 +423,47 @@ def verify_release_lookup_readiness(version, wait_seconds=RELEASE_QUOTA_WAIT, *,
                 slept += measured
                 if credit_sleep is not None:
                     credit_sleep(measured)
-        raise Refused("Release lookup infrastructure: insufficient anonymous GitHub quota within the readiness deadline")
+        raise Refused(
+            "Release lookup infrastructure: insufficient anonymous GitHub quota within the readiness deadline"
+            f" ({evidence.get('remaining_after_probe')} left, {RELEASE_QUOTA_REQUIRED} needed; reset at epoch"
+            f" {evidence.get('reset_epoch')}, wait capped at {wait_seconds // 60} min)"
+        )
     finally:
         evidence.update(elapsed_seconds=round(time.monotonic() - started, 3), sleep_seconds=round(slept, 3))
+
+
+# Hosted Linux runners on shared egress addresses (the AWS-hosted ones) sometimes start with that address's anonymous
+# quota drained by other tenants: run 49198549131 slept 1507 s before case 6's updater could ask, while its eight other
+# shards took 2.5-5.5 minutes. A fresh hosted VM, about four minutes away, usually has another address. So the update
+# shard asks once before it starts and, when the reset is further away than that, hands the unchanged shard to one
+# second host, which runs it exactly once and waits for the reset itself if it must.
+SECOND_HOST_AFTER_SECONDS = 240
+
+
+def release_quota_host(version="0.9.66"):
+    """`--release-quota-host`: GITHUB_OUTPUT lines saying whether this VM should hand the update shard on.
+
+    One anonymous probe, no wait. Anything that is not a clear shortage keeps the shard here, where case 6 decides as
+    before (wait for the reset, or refuse).
+    """
+    require_isolated_python()
+    try:
+        remaining, reset = _release_quota(RELEASE_PROBE_TIMEOUT, version)
+    except (Refused, OSError, http.client.HTTPException, ValueError):
+        print("second_host=false")
+        return 0
+    reset_in = max(0, round(reset - time.time()))
+    second = remaining < RELEASE_QUOTA_REQUIRED and reset_in > SECOND_HOST_AFTER_SECONDS
+    if second:
+        attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "")  # the workflow also names the marker by attempt
+        marker = Path("reports/second-host")
+        marker.mkdir(parents=True, exist_ok=True)
+        (marker / "quota.json").write_text(json.dumps({"remaining": remaining, "reset_in_seconds": reset_in, "run_attempt": attempt}) + "\n")
+        print(f"::notice title=Update shard moves to a second host::{remaining} left, reset in {reset_in}s", file=sys.stderr)
+    print(f"second_host={'true' if second else 'false'}")
+    print(f"remaining={remaining}")
+    print(f"reset_in={reset_in}")
+    return 0
 
 
 def wait_for_release_lookup(case, version):
@@ -1866,10 +1949,25 @@ def case_update(case):
     def update():
         before = plugin_map(case, "plugins-before-update")
         result = run_update(case, "hz-system-update", previous=old["version"])
-        verify_user_plugin_pin_move(case, result, before, UPDATE_FIXTURE_PLUGIN.split("==")[1], plugin_target)
+        pinned = UPDATE_FIXTURE_PLUGIN.split("==")[1]
+        if target["mode"] == "candidate":
+            verify_user_plugin_pin_kept(case, result, before, pinned)
+        else:
+            verify_user_plugin_pin_move(case, result, before, pinned, plugin_target)
         return _summarize(result)
 
     case.step("the update the user runs", update)
+    if target["mode"] == "candidate":
+        # `--source` installs exactly what it names and moves no pin. The candidate's own first plain update then
+        # does what a final's single update does (plugins to PyPI, the pin moved), so every later step is the same.
+        case.step(
+            "anonymous GitHub quota for the candidate CLI's release lookup",
+            lambda: wait_for_release_lookup(case, target["version"]),
+        )
+        case.step(
+            "the candidate's first plain update moves the user plugin's pin",
+            lambda: candidate_plain_update(case, target, plugin_target, UPDATE_FIXTURE_PLUGIN.split("==")[1]),
+        )
 
     def after():
         case.expect_version, case.core_wheel_override = target["version"], target["wheel"]
@@ -1884,10 +1982,9 @@ def case_update(case):
         evidence["receipt_matches_installed_core"] = receipt["core_version"] == target["version"]
         evidence["interpreter"] = verify_update_interpreter(case, supported="3.15")
         check(snapshot_files(case.root / "config_home") == case.notes["config_before"], "Configuration changed")
-        if target["mode"] == "published":
-            for name, entry in case.plugins_expected.items():
-                if name != EXAMPLE_PLUGIN:
-                    entry["version"] = None  # PyPI may be ahead of the app profile; versions are recorded, not compared
+        for name, entry in case.plugins_expected.items():
+            if name != EXAMPLE_PLUGIN:
+                entry["version"] = None  # PyPI may be ahead of the app profile; versions are recorded, not compared
         evidence.update(verify_state(case, "after"))
         evidence["plugin_versions_after"] = {p: v["version"] for p, v in plugin_map(case, "versions-after").items()}
         prefix = case.prefix.resolve(strict=True)
@@ -1955,6 +2052,49 @@ def verify_user_plugin_pin_move(case, result, before, pinned, plugin_target):
     check(row.get("pinned") is None and row.get("checked") is True,
           "The user plugin did not make the documented checked pin transition")
     expect_plugins(case, **{EXAMPLE_PLUGIN: {"enabled": True, "version": latest}})
+
+
+def verify_user_plugin_pin_kept(case, result, before, pinned):
+    """A candidate update names its wheel with `--source`, which installs exactly what it names and moves no pin
+    (every updater since 0.9.66). The user plugin stays at its pin, installed and enabled, and nothing fails or drops;
+    the current updater's reconciliation afterwards proves the pin move.
+    """
+    check(before.get(EXAMPLE_PLUGIN, {}).get("version") == pinned, f"The user plugin was not at {pinned} before")
+    rows = {row["distribution"]: row for row in result.get("plugins", [])}
+    check(len(rows) == len(result.get("plugins", [])) and set(rows) == set(before), "The update changed the plugin set")
+    for name, row in rows.items():
+        check(row.get("disabled") is False and row.get("reason") is None, f"The update failed or disabled {name}")
+    row = rows[EXAMPLE_PLUGIN]
+    check(
+        row["status"] == "unchanged" and row["before"] == row["after"] == pinned,
+        f"The --source update moved {EXAMPLE_PLUGIN} {row['before']} -> {row['after']}, expected it kept at {pinned}",
+    )
+    check(row.get("pinned") is not None, "The --source update dropped the user plugin's pin")
+    expect_plugins(case, **{EXAMPLE_PLUGIN: {"enabled": True, "version": pinned}})
+
+
+def candidate_plain_update(case, target, plugin_target, pinned):
+    """The candidate CLI's first `hz system update`: Core stays the candidate, the user plugin's pin moves.
+
+    Checked exactly as a final's single update (`verify_user_plugin_pin_move`, which also requires the fixture to be
+    older than the bound release); the default plugins may move to PyPI here, as they do in a final's update.
+    """
+    before = plugin_map(case, "plugins-before-candidate-plain-update")
+    _, out, _ = case.run(
+        [str(case.bin / "hz"), "system", "update", "--json"], "hz-system-update-candidate-plain", PHASE_DEADLINE * 2
+    )
+    result = json.loads(out)
+    check(
+        result["updated"] is True,
+        f"The candidate's plain update reported updated={result['updated']}: {result.get('message')}",
+    )
+    check(
+        result["before"] == result["after"] == target["version"],
+        f"The candidate's plain update moved Core {result['before']} -> {result['after']}, expected it to stay "
+        f"{target['version']} (newest release it found: {result.get('latest')}): {result.get('message')}",
+    )
+    verify_user_plugin_pin_move(case, result, before, pinned, plugin_target)
+    return _summarize(result)
 
 
 def historical_plugin_target(case):
@@ -2632,6 +2772,12 @@ def case_stopped_unit_update(case):
     plist = case.root / "units" / f"{LABEL}.plist"
     case.step("trusted unit with intercepted registration", lambda: install_fixture(case))
     before = snapshot(case, retained_paths_no_config(case))
+    if target["mode"] == "published":
+        # The same anonymous release lookup as case 6: a drained address is named as the cause, not as a wrong update.
+        case.step(
+            "anonymous GitHub quota for the updater's release lookup",
+            lambda: wait_for_release_lookup(case, case.ctx["bootstrap"]["version"]),
+        )
 
     def update():
         return _summarize(run_update(case, "hz-system-update-with-unit"))
@@ -2878,7 +3024,10 @@ def ci_record():
 
 
 def release_key(version):
-    return tuple(int(part) for part in version.split("."))
+    """Sort key of a release version; a release candidate X.Y.ZrcN sorts below its X.Y.Z (PEP 440)."""
+    if rc := RC_VERSION.fullmatch(version):
+        return (*(int(part) for part in rc["final"].split(".")), 0, int(version.rpartition("rc")[2]))
+    return (*(int(part) for part in version.split(".")), 1, 0)
 
 
 def bind_old_app(version, dest):
@@ -2943,11 +3092,15 @@ def candidate_app(candidate, profile, accepted, parent):
 def bind_release_candidate(args, parent):
     """Bind a held release's wheel (URL plus sha256) and the app profile that selects it. Executes nothing.
 
-    Only final and edge versions on this project's release pages are accepted. The wheel and every profile artifact are
-    downloaded, hashed and bound before any case runs; PyPI is not consulted, because the bytes are not published yet.
+    Only final, release-candidate (vX.Y.ZrcN) and edge versions on this project's release pages are accepted. The
+    wheel and every profile artifact are downloaded, hashed and bound before any case runs; PyPI is not consulted,
+    because the bytes may not be published there yet.
     """
     version, app = args.expect_version, args.expect_app_version
-    check(version == app and CANDIDATE_VERSION.fullmatch(version), "A candidate names one final or edge version")
+    check(
+        version == app and CANDIDATE_VERSION.fullmatch(version),
+        "A candidate names one final, release-candidate or edge version",
+    )
     if not is_final_version(version):
         global EDGE_CANDIDATE  # noqa: PLW0603 - set once, before any case runs, for this explicit run only
         EDGE_CANDIDATE = version
@@ -2959,7 +3112,7 @@ def bind_release_candidate(args, parent):
     check(profile_match, "--candidate-profile-url must be a final app release's standard.json")
     check(profile_match["version"] == app, "The candidate profile's app version differs from --expect-app-version")
     # From here on, only the validated parts go on the wire, never the given strings.
-    tag = f"v{version}" if is_final_version(version) else f"edge-v{version}"
+    tag = f"v{version}" if is_final_version(version) or RC_VERSION.fullmatch(version) else f"edge-v{version}"
     wheel_url = f"{CORE_REPOSITORY}/releases/download/{tag}/heinzel-{version}-py3-none-any.whl"
     profile_url = f"{COLLECTION}/releases/download/app-v{app}/standard.json"
     wanted = args.candidate_wheel_sha256 or ""
@@ -3075,7 +3228,7 @@ def parse_args(argv=None):
         type=int,
         default=RELEASE_QUOTA_WAIT,
         help="Wait budget in seconds for anonymous GitHub quota before the published updater's release lookup "
-        "(1-3900; default 120).",
+        f"(1-{RELEASE_QUOTA_WAIT_MAX}; default 120).",
     )
     parser.add_argument("--from-app-version", default="0.9.66", help="Published app the update starts from")
     parser.add_argument("--chrome", default=None, help="Chrome binary for the browser cases")
@@ -3093,8 +3246,8 @@ def parse_args(argv=None):
         "still exercise later checks. Forces the verdict NOT_ACCEPTANCE_DIAGNOSTIC.",
     )
     args = parser.parse_args(argv)
-    if not 1 <= args.release_quota_wait_seconds <= 3900:
-        parser.error("--release-quota-wait-seconds must be between 1 and 3900")
+    if not 1 <= args.release_quota_wait_seconds <= RELEASE_QUOTA_WAIT_MAX:
+        parser.error(f"--release-quota-wait-seconds must be between 1 and {RELEASE_QUOTA_WAIT_MAX}")
     given = [bool(args.candidate_wheel_url), bool(args.candidate_wheel_sha256), bool(args.candidate_profile_url)]
     if any(given) and not all(given):
         parser.error("--candidate-wheel-url, --candidate-wheel-sha256 and --candidate-profile-url go together")
@@ -3359,6 +3512,8 @@ def main():
 if __name__ == "__main__":
     if sys.argv[1:] == ["--resolve-pins"]:
         sys.exit(print_pins())
+    if sys.argv[1:] == ["--release-quota-host"]:
+        sys.exit(release_quota_host())
     if sys.argv[1:2] == ["--check-foreground-ui"]:
         sys.exit(check_release_ui(sys.argv[2:]))
     sys.exit(main())

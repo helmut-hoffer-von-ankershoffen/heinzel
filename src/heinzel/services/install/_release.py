@@ -28,6 +28,8 @@ class EdgeRelease:
     version: str
     wheel: str
     sha256: str
+    published_at: datetime | None = None
+    """When GitHub published the release; None when it can't tell: too new for automatic updates that wait any hours."""
 
 
 @dataclass(frozen=True)
@@ -55,6 +57,10 @@ class PluginRelease:
     """When its last file was uploaded; None when the index can't tell, which counts as too new."""
     commit: str | None = None
     """For a plugin pinned to a GitHub commit: the commit its release tag named when it was asked (ADR 0137)."""
+    attested_until: datetime | None = None
+    """For a first-party index release that installs at once (edge): the upload time of the last file the check
+    verified against its GitHub Release. The install resolves nothing uploaded later, so a file added to the version
+    after the check is never installed. The name is historical: no build attestation is asked since 18 Dec."""
 
 
 @dataclass(frozen=True)
@@ -84,6 +90,17 @@ class ReleaseSource:
 
         Raises:
             NotImplementedError: Always; subclasses ask their package source.
+        """
+        raise NotImplementedError
+
+    def edge_wheel(self, version: str, timeout: float) -> EdgeRelease:
+        """Release `version` as the edge channel installs it: its wheel bound by its digest, asked again now.
+
+        Automatic updates on edge ask this before they install the release they announced, so a wheel whose digest
+        changed, or a release withdrawn since, is never installed.
+
+        Raises:
+            NotImplementedError: Always; subclasses ask their package source and raise anything when it can't tell.
         """
         raise NotImplementedError
 
@@ -121,6 +138,15 @@ class ReleaseSource:
         """
         del version, timeout
         return False
+
+    def accepted_wheel(self, version: str, timeout: float) -> str | None:
+        """The sha256 of the wheel release `version`'s acceptance marker accepted; None when it is not accepted.
+
+        Edge installs a release by itself only when this equals the digest of the wheel it installs (ADR 0114). This
+        base class can't tell, so none is accepted.
+        """
+        del version, timeout
+        return None
 
     def highest_version(self, timeout: float, *, prereleases: bool = False) -> str:
         """The highest version among the published releases in SemVer order, for `hz system update`.
@@ -185,6 +211,14 @@ class PluginReleases:
 
     def tag_commit(self, name: str, version: str, timeout: float) -> str | None:
         """The commit the release tag of `version` of plugin `name` names now; None when there is no such tag."""
+        del name, version, timeout
+        return None
+
+    def released_until(self, name: str, version: str, timeout: float) -> datetime | None:
+        """When a first-party PyPI release's last file was uploaded, while they are its GitHub Release's; else None.
+
+        This base knows no Release, so it answers None: an at-once plugin then waits.
+        """
         del name, version, timeout
         return None
 

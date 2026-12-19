@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: desktop-swift-admit-release desktop-swift-sign-release desktop-electron-sign-release desktop-electron-notarize desktop-bind-signed-release-assets ci-macos-arm help pyyaml install setup release-local doctor tools-verify check check-fast check-push linux-user-manager-proof preflight fix lint format typecheck test test-cover coverage-combine test-parallel commits test-all-pythons test-unit test-integration test-perf apple-integration-prepare test-macos-specific test-apple-ci build-apple-ci mac-dev build-apple-ios-ci test-macos-smoke test-notifier test-quarantine quarantine-check quarantine-plan test-e2e test-upgrade e2e-prepare web-pnpm test-browser-deps audit licenses secrets template-test template-sync docs attributions fuzz demo terminal-art notifier icons web-build web-dev test-web test-site managed-backend-setup managed-backend-static managed-backend-check desktop-electron-test desktop-electron-sandbox desktop-electron-native desktop-browser-journey desktop-electron-package desktop-swift-package desktop-bind-release-assets build pypi-clean-build-marker changelog ci-logs pr review sync docs-plugins docs-record docs-site docs-stage-apple-association docs-catalog docs-vendor docs-site-check docs-publish-check design-check release clean
+.PHONY: desktop-swift-admit-release desktop-swift-sign-release desktop-electron-sign-release desktop-electron-notarize desktop-bind-signed-release-assets ci-macos-arm help pyyaml install setup release-local doctor tools-verify check check-fast check-push linux-user-manager-proof preflight fix lint format typecheck test test-cover coverage-combine test-parallel commits test-all-pythons test-unit test-integration test-perf apple-integration-prepare test-macos-specific test-apple-ci build-apple-ci mac-dev build-apple-ios-ci test-macos-smoke test-notifier test-quarantine quarantine-check quarantine-plan test-e2e test-upgrade e2e-prepare web-pnpm test-browser-deps browser-image browser-image-push browser-image-summary browser-image-pin audit licenses secrets template-test template-sync docs attributions fuzz demo terminal-art notifier icons web-build web-dev test-web test-site managed-backend-setup managed-backend-static managed-backend-check desktop-electron-test desktop-electron-sandbox desktop-electron-native desktop-browser-journey desktop-electron-package desktop-swift-package desktop-bind-release-assets build pypi-clean-build-marker changelog ci-logs pr review sync docs-plugins docs-record docs-site docs-stage-apple-association docs-catalog docs-vendor docs-site-check docs-publish-check design-check release clean
 
 # Quiet by default: one line per passing step, the tail of a failing one. VERBOSE=1 streams everything.
 # A step starting with & runs concurrently with the one before it; the first failure cancels the rest.
@@ -395,9 +395,56 @@ test-quarantine: ## Run only the quarantined tests, retrying a failure up to 3 t
 web-pnpm: ## Fetch the pinned pnpm alone; with GH_TOKEN, gh covers a refused anonymous download (CI)
 	@$(TOOLS) install pnpm
 
+# On a CI host whose APT mirror list scripts/ubuntu_browser_mirror.py wrote, the first Linux install gets
+# BROWSER_FIRST_ATTEMPT seconds: APT has no minimum rate, so a mirror that trickles (main run 49886498431: 115 MB at
+# about 150 kB/s from archive.ubuntu.com) would otherwise spend the whole step. A failed or stopped first attempt tries
+# once more with the runner's Azure mirror first; anywhere else, and when the second attempt fails, the failure stands.
+# 180 s: a healthy cold install takes 1 to 3 minutes; with a stop of at most 50 s (bounded_attempt.py) the 6-minute warm
+# and 11-minute cold step limits leave the second attempt its time. Exit 125 (a lock still held) ends the step at once.
+BROWSER_MIRRORS ?= /etc/apt/heinzel-browser-mirrors.txt
+BROWSER_FIRST_ATTEMPT ?= 180
+# The job container of the Linux browser lanes (bead 08jv0, .github/browser-image/): built and pushed by
+# browser-image.yml on main only; ci.yml starts the lanes from it when browser-image-pin names a usable image.
+PLAYWRIGHT_PIN = $(shell python3 -I -c 'import json; p = json.load(open("web/package.json")); print({**p.get("devDependencies", {}), **p.get("dependencies", {})}["playwright-core"])')
+BROWSER_IMAGE_TAG ?= heinzel-ci-browsers:local
+browser-image: ## Build the browser lanes' job container for the pinned Playwright (BROWSER_IMAGE_TAG)
+	docker build --pull --build-arg PLAYWRIGHT_VERSION="$(PLAYWRIGHT_PIN)" \
+		--label org.opencontainers.image.revision="$$(git rev-parse HEAD)" --label dev.heinzel.playwright="$(PLAYWRIGHT_PIN)" \
+		-t "$(BROWSER_IMAGE_TAG)" .github/browser-image
+
+browser-image-push: ## (CI, main) Push BROWSER_IMAGE_TAG to ghcr.io; write its digest and Playwright to GITHUB_OUTPUT
+	@printf '%s' "$$REGISTRY_TOKEN" | docker login ghcr.io -u "$$GITHUB_ACTOR" --password-stdin
+	docker push -q "$(BROWSER_IMAGE_TAG)"
+	@ref=$$(docker inspect --format '{{index .RepoDigests 0}}' "$(BROWSER_IMAGE_TAG)") \
+		&& case "$${ref#*@}" in sha256:*) ;; *) echo "browser-image-push: no digest in $$ref"; exit 1;; esac \
+		&& { echo "digest=$${ref#*@}"; echo "playwright=$(PLAYWRIGHT_PIN)"; } >> "$$GITHUB_OUTPUT"
+	@docker logout ghcr.io
+
+browser-image-summary: ## (CI) The two lines of .github/browser-image/pin for this build, in the run summary
+	@{ echo '### Pin this image (.github/browser-image/pin)'; echo '```'; \
+		echo "image=$$IMAGE@$$DIGEST"; echo "playwright=$$PLAYWRIGHT"; echo '```'; } >> "$$GITHUB_STEP_SUMMARY"
+
+browser-image-pin: ## (CI) Which job container the browser lanes start from: image=REF or image= (runner install)
+	@python3 -I scripts/browser_image.py
+
 test-browser-deps: ## Install Chromium and WebKit; include Linux host libraries when needed
-	@if [ "$$(uname -s)" = Linux ]; then \
-		$(WEB) exec playwright-core install --with-deps chromium webkit; \
+	@if [ -n "$(CI_BROWSER_IMAGE)" ]; then \
+		echo "test-browser-deps: the job container has the browsers and their host libraries; checking them only"; \
+		locations=$$($(WEB) exec playwright-core install --dry-run chromium webkit) || exit 1; \
+		missing=$$(printf '%s\n' "$$locations" | sed -n 's/^ *Install location: *//p' \
+			| while read -r dir; do [ -f "$$dir/INSTALLATION_COMPLETE" ] || echo "$$dir"; done); \
+		if [ -n "$$missing" ] || [ -z "$$locations" ]; then \
+			echo "test-browser-deps: the image lacks the browsers this lockfile's Playwright needs: $$missing"; exit 1; fi; \
+		mkdir -p "$$HOME/.cache" && { [ -e "$$HOME/.cache/ms-playwright" ] \
+			|| ln -s "$$PLAYWRIGHT_BROWSERS_PATH" "$$HOME/.cache/ms-playwright"; }; \
+	elif [ "$$(uname -s)" = Linux ]; then \
+		if [ -f "$(BROWSER_MIRRORS)" ]; then python3 -I scripts/bounded_attempt.py $(BROWSER_FIRST_ATTEMPT); \
+		else $(WEB) exec playwright-core install --with-deps chromium webkit; fi \
+		|| { status=$$?; [ "$$status" -ne 125 ] || { echo "test-browser-deps: an apt or dpkg lock is still held after the stop (holder named above); no retry"; exit 125; }; \
+			[ -f "$(BROWSER_MIRRORS)" ] \
+			&& echo "test-browser-deps: the first install failed or ran out of time; once more, Azure mirror first" \
+			&& $(MAKE) --no-print-directory -f scripts/ubuntu_browser_mirror.mk prefer-azure MIRROR_LIST="$(BROWSER_MIRRORS)" \
+			&& $(WEB) exec playwright-core install --with-deps chromium webkit; }; \
 	else \
 		$(WEB) exec playwright-core install chromium webkit; \
 	fi
@@ -421,8 +468,8 @@ E2E_STEP_TIMEOUT := $(shell expr $(E2E_SESSION_TIMEOUT) + 60)
 # The browser lanes follow the measured hosted macOS time per file (tests/fixtures/ci/macos_e2e_files.toml, from the
 # 0.9.78 candidate's logs): each lane's estimate stays at or below 70% of its macOS session budget
 # (tests/unit/ci_e2e_lanes_test.py). web-2 takes every file no other lane names, so a new browser file lands there.
-E2E_WEB_1_FILES := tests/e2e/web_ui_test.py tests/e2e/scheduled_notification_review_test.py tests/e2e/calendar_event_detail_test.py tests/e2e/widget_detail_test.py tests/e2e/activity_share_test.py
-E2E_WEB_3_FILES := tests/e2e/generic_agent_chat_test.py
+E2E_WEB_1_FILES := tests/e2e/web_ui_test.py tests/e2e/scheduled_notification_review_test.py tests/e2e/calendar_event_detail_test.py tests/e2e/widget_detail_test.py tests/e2e/activity_share_test.py tests/e2e/settings_unlisted_test.py
+E2E_WEB_3_FILES := tests/e2e/generic_agent_chat_test.py tests/e2e/plugin_view_style_test.py
 E2E_WEB_3_NODE := tests/e2e/web_ui_test.py::test_mobile_touch_viewports_keep_navigation_settings_and_chat_reachable
 E2E_WEB_4_FILES := tests/e2e/scheduled_connected_test.py tests/e2e/activity_doctor_test.py tests/e2e/daemon_browser_proof_test.py tests/e2e/connector_bindings_test.py tests/e2e/onboarding_team_name_test.py tests/e2e/audio_visualizer_test.py tests/e2e/from_claude_switch_test.py
 E2E_WEB_1 := $(filter $(E2E_WEB_1_FILES),$(E2E_WEB))

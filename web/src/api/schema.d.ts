@@ -2474,7 +2474,8 @@ export interface paths {
          * @description Show the update channel, or say what switching changes and, with `--yes`, switch.
          *
          *     Default is stable. Switching installs nothing until `hz system update`, and survives updates. Going from edge to
-         *     stable never downgrades: edge stays until stable is as new.
+         *     stable never downgrades: edge stays until stable is as new. The report also names the release edge takes today
+         *     (`edge`), and whether it is a release candidate, so the choice is clear before one exists.
          */
         post: operations["system_channel"];
         delete?: never;
@@ -4812,6 +4813,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/ui/save-on-click": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Turn saving on your click on or off for a plugin's actions, or allow one of them.
+         * @description Turn saving on your click on or off for a plugin's actions, or allow one of them.
+         *
+         *     Raises:
+         *         HeinzelError: If the plugin marks no such action, the action isn't one of its, or the user file's table isn't
+         *             valid.
+         */
+        post: operations["system_ui_save_on_click"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/ui/saves-on-click": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the plugin actions that may save on your click, whether each does, and each plugin's switch.
+         * @description List the plugin actions that may save on your click, whether each does, and each plugin's switch.
+         */
+        get: operations["system_ui_saves_on_click"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/ui/select": {
         parameters: {
             query?: never;
@@ -4973,7 +5018,8 @@ export interface paths {
          *     Why it is not always automatic: automatic updates (setting `auto_update`, `hz system config set auto_update true`)
          *     run in the web server. About every 30 minutes it looks for the newest published stable release (not a draft or
          *     prerelease) and installs it once it is `auto_update_min_age_hours` old (plugins:
-         *     `auto_update_plugin_min_age_hours`); this command installs that same release now, without the wait. The output
+         *     `auto_update_plugin_min_age_hours`); this command installs that same release now, without the wait. On the edge
+         *     channel it looks every minute and a new release installs at once, unless a minimum age is set by hand. The output
          *     names the web server's next automatic check and each release it holds back, as the running server says them.
          *
          *     Each step shows as it runs, on stderr: the checklist on a terminal, a line per step otherwise. With `--json`
@@ -7123,6 +7169,29 @@ export interface components {
              */
             channel: string;
             /**
+             * Edge
+             * @description The release the edge channel takes today, as the updater asks for it; none when it can't be asked now.
+             */
+            edge?: string | null;
+            /**
+             * Edge Candidate
+             * @description Whether that release is a release candidate; false when edge is stable today.
+             * @default false
+             */
+            edge_candidate: boolean;
+            /**
+             * Installed
+             * @description The hz version running here.
+             * @default
+             */
+            installed: string;
+            /**
+             * Installed Candidate
+             * @description Whether that version is a release candidate: on stable it stays until stable is as new, never downgraded.
+             * @default false
+             */
+            installed_candidate: boolean;
+            /**
              * Statement
              * @description What the switch changes; said before anything happens.
              */
@@ -7893,6 +7962,53 @@ export interface components {
              * @description Files and directories left alone.
              */
             skipped: number;
+        };
+        /**
+         * ClickAction
+         * @description An action a plugin marks as saving on click, and whether it does for this person now.
+         */
+        ClickAction: {
+            /**
+             * Command
+             * @description The command it runs, e.g. `hz example save-note`.
+             */
+            command: string;
+            /**
+             * Id
+             * @description `<module>:<operation>`, e.g. `example:save-note`.
+             */
+            id: string;
+            /**
+             * Saves
+             * @description True: it saves on your click. False: it asks first (once, or always when off).
+             */
+            saves: boolean;
+            /**
+             * Title
+             * @description What it does: the first line of the operation's docstring.
+             */
+            title: string;
+        };
+        /**
+         * ClickSaving
+         * @description One plugin's actions that may save on click, and the person's switch for them (ADR 0186).
+         */
+        ClickSaving: {
+            /**
+             * Actions
+             * @description Each action it marks as saving on click.
+             */
+            actions: components["schemas"]["ClickAction"][];
+            /**
+             * On
+             * @description Whether saving on click is on for this plugin; off, every action asks again.
+             */
+            on: boolean;
+            /**
+             * Plugin
+             * @description The plugin, e.g. `heinzel-example`; `hz` for a built-in module.
+             */
+            plugin: string;
         };
         /**
          * ColourDoc
@@ -12752,6 +12868,31 @@ export interface components {
              */
             command: string;
             /**
+             * Confirm
+             * @description From the effect: the confirmation's headline and button; else `summary`.
+             */
+            confirm?: string | null;
+            /**
+             * Confirm Detail
+             * @description From the effect: one line under the headline.
+             */
+            confirm_detail?: string | null;
+            /**
+             * Consent
+             * @description How the app asks (ADR 0186), set only by the server for a plugin view's action that may save on click: `click`, it saves on the person's genuine click; `offer`, a dialog that offers to save on click from then on. None: the dialog, as for every other write.
+             */
+            consent?: ("click" | "offer") | null;
+            /**
+             * Consent Operation
+             * @description The operation as `<module>:<operation>` when it may save on click, for `offer` and Settings.
+             */
+            consent_operation?: string | null;
+            /**
+             * Consent Plugin
+             * @description Whose switch it follows: its plugin, or `hz` for a built-in module.
+             */
+            consent_plugin?: string | null;
+            /**
              * Method
              * @description `GET` for a read-only operation, `POST` for one that writes.
              * @enum {string}
@@ -12774,6 +12915,12 @@ export interface components {
              * @description Whether it only reads; the app asks before running one that doesn't.
              */
             read_only: boolean;
+            /**
+             * Show Command
+             * @description From the effect: false folds the exact command behind *Show details*.
+             * @default true
+             */
+            show_command: boolean;
             /**
              * Summary
              * @description What the operation does: the first line of its docstring.
@@ -15421,6 +15568,16 @@ export interface components {
             /** @description Filled in by `system.ui`; whatever a plugin sets here is replaced. */
             call?: components["schemas"]["OperationCall"] | null;
             /**
+             * Confirm
+             * @description The confirmation's headline and its button in the person's words, e.g. `Save {count} verdicts`; `{name}` stands for what the person typed into the input `name`. Default: the first line of the operation's docstring as the headline, *Run it* as the button.
+             */
+            confirm?: string | null;
+            /**
+             * Confirm Detail
+             * @description One line under the headline, e.g. `Your verdicts go to the shared sheet.`; may use `{name}` like `confirm`. Default: the first line of the operation's docstring, when `confirm` is set.
+             */
+            confirm_detail?: string | null;
+            /**
              * Inputs
              * @description Parameters the person fills in, in a view's form, e.g. `text`; only for a private mutation, and still confirmed before it runs.
              * @default []
@@ -15436,6 +15593,12 @@ export interface components {
              * @description The operation's name in its module, e.g. `sync`.
              */
             operation: string;
+            /**
+             * Show Command
+             * @description Whether the confirmation shows the exact `hz` command; false folds it and every long value behind *Show details*, so the dialog asks in words and the inputs stay out of sight.
+             * @default true
+             */
+            show_command: boolean;
         };
         /**
          * SamplerState
@@ -20941,6 +21104,25 @@ export interface components {
         system_state_push_Input: Record<string, never>;
         /** system_state_reset_Input */
         system_state_reset_Input: Record<string, never>;
+        /** system_ui_save_on_click_Input */
+        system_ui_save_on_click_Input: {
+            /**
+             * Operation
+             * @description Allow only this action, as `<module>:<operation>` from `hz system ui saves-on-click`.
+             */
+            operation?: string | null;
+            /**
+             * Plugin
+             * @description The plugin, e.g. `heinzel-example`; `hz` for a built-in module.
+             */
+            plugin: string;
+            /**
+             * State
+             * @description `on`: its listed actions save on your click. `off`: each asks in a dialog again.
+             * @enum {string}
+             */
+            state: "on" | "off";
+        };
         /** ui_browser_cookie_import_Input */
         ui_browser_cookie_import_Input: {
             /**
@@ -21048,6 +21230,8 @@ export type SchemaChromeProfileInfo = components['schemas']['ChromeProfileInfo']
 export type SchemaChromeProfiles = components['schemas']['ChromeProfiles'];
 export type SchemaClaudeScan = components['schemas']['ClaudeScan'];
 export type SchemaClaudeSummary = components['schemas']['ClaudeSummary'];
+export type SchemaClickAction = components['schemas']['ClickAction'];
+export type SchemaClickSaving = components['schemas']['ClickSaving'];
 export type SchemaColourDoc = components['schemas']['ColourDoc'];
 export type SchemaCompiledContract = components['schemas']['CompiledContract'];
 export type SchemaComputeBreakdown = components['schemas']['ComputeBreakdown'];
@@ -21445,6 +21629,7 @@ export type SchemaSystemNotifyPushRegisterInput = components['schemas']['system_
 export type SchemaSystemRunnerChatProposeReleaseDraftShareInput = components['schemas']['system_runner_chat_propose_release_draft_share_Input'];
 export type SchemaSystemStatePushInput = components['schemas']['system_state_push_Input'];
 export type SchemaSystemStateResetInput = components['schemas']['system_state_reset_Input'];
+export type SchemaSystemUiSaveOnClickInput = components['schemas']['system_ui_save_on_click_Input'];
 export type SchemaUiBrowserCookieImportInput = components['schemas']['ui_browser_cookie_import_Input'];
 export type SchemaUiBrowserCookieRemoveInput = components['schemas']['ui_browser_cookie_remove_Input'];
 export type $defs = Record<string, never>;
@@ -28489,6 +28674,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    system_ui_save_on_click: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["system_ui_save_on_click_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClickSaving"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    system_ui_saves_on_click: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClickSaving"][];
                 };
             };
         };

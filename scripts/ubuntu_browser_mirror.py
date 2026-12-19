@@ -16,7 +16,14 @@ KERNEL_MIRROR = "https://mirrors.edge.kernel.org/ubuntu"
 MIRROR_LIST = Path("/etc/apt/heinzel-browser-mirrors.txt")
 MIRROR = f"mirror+file:{MIRROR_LIST}"
 MIRROR_MODE = 0o644
-MIRROR_CONTENT = f"https://archive.ubuntu.com/ubuntu/\tpriority:1\n{KERNEL_MIRROR}/\tpriority:2\n"
+# The runner's own Azure mirror is the last fallback when a host fails or stays silent for the APT timeout (kernel.org
+# on 2026-12-16). A host that answers slowly is not a failure to APT: test-browser-deps stops its first attempt at a
+# deadline (scripts/bounded_attempt.py) and tries again, Azure first.
+# InRelease signatures and package hashes still verify every download, whichever mirror served it.
+AZURE_MIRROR = "https://azure.archive.ubuntu.com/ubuntu"
+MIRROR_CONTENT = (
+    f"https://archive.ubuntu.com/ubuntu/\tpriority:1\n{KERNEL_MIRROR}/\tpriority:2\n{AZURE_MIRROR}/\tpriority:3\n"
+)
 # Some hosted images keep cloud-init's official Ubuntu archive URIs instead of the mirror list
 # (actions/runner-images 9b75b60f5); the workflow's preceding step turns the Azure one into HTTPS archive.
 OFFICIAL = frozenset(

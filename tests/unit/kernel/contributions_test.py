@@ -195,6 +195,33 @@ def test_operation_arguments_are_named_bounded_json_values():
         RunOperation(operation="Sync")
 
 
+def test_an_operation_may_ask_in_words_and_fold_its_command_away():
+    plain = RunOperation(operation="save")
+    assert (plain.confirm, plain.confirm_detail, plain.show_command) == (
+        None,
+        None,
+        True,
+    )  # nothing declared: today's dialog
+    worded = RunOperation(operation="save", confirm="  Save your\nverdicts? ", show_command=False)
+    assert (worded.confirm, worded.show_command) == ("Save your verdicts?", False)
+    with pytest.raises(ValidationError):
+        RunOperation(operation="save", confirm="")
+    with pytest.raises(ValidationError):
+        RunOperation(operation="save", confirm="x" * 81)
+    counted = RunOperation(
+        operation="save", inputs=("count",), confirm="Save {count} verdicts", confirm_detail="{count} cards"
+    )
+    assert (counted.confirm, counted.confirm_detail) == ("Save {count} verdicts", "{count} cards")
+    with pytest.raises(ValidationError, match="names no input"):
+        RunOperation(operation="save", confirm="Save {count} verdicts")
+    with pytest.raises(ValidationError, match="names no input"):
+        RunOperation(operation="save", inputs=("batch",), confirm_detail="{count} cards")
+    with pytest.raises(ValidationError, match="placeholder"):
+        RunOperation(operation="save", inputs=("count",), confirm="Save {Count} verdicts")
+    with pytest.raises(ValidationError, match="placeholder"):
+        RunOperation(operation="save", inputs=("count",), confirm_detail="Save count} verdicts")
+
+
 def test_status_items_and_widgets_are_views_with_defaults():
     module = Module("acme", "Acme.")
 

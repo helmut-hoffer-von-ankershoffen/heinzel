@@ -67,6 +67,8 @@ from heinzel.modules.system.daemon._units import (
 if TYPE_CHECKING:
     from datetime import datetime
 
+GUI_PRINT_ARGUMENTS = 3  # `/bin/launchctl print gui/UID/LABEL`
+
 
 class QuiescenceChecks:
     """Quiescence and recovery checks of DaemonService; their state lives on the service."""
@@ -84,6 +86,7 @@ class QuiescenceChecks:
         _uid: Callable[[], int]
 
         def _recover_abandoned_mutation_locked(self) -> Path | None: ...
+        def _recover_abandoned_gates_locked(self) -> None: ...
 
         state_dir: Path
         unit_dir: Path
@@ -172,13 +175,54 @@ class QuiescenceChecks:
             raise HeinzelError(msg)
         return subprocess.CompletedProcess(command, result.returncode, result.stdout, result.stderr)
 
+    def owned_manager_inspection(self, command: list[str]) -> subprocess.CompletedProcess[str]:
+        """Read one job of this user's gui domain from any of the user's sessions; anything else is a command.
+
+        `launchctl print gui/UID/LABEL` names its domain itself, so over SSH (session `Background`) it reads the same
+        desktop job; `list` answers for the caller's own session and every change needs the desktop, so both keep
+        the desktop-session check of `owned_manager_command`.
+
+        Raises:
+            HeinzelError: If the request is not a gui-domain read of this user, or launchd serves another user.
+        """
+        if self._platform != "darwin" or not self._gui_inspection(command):
+            return self.owned_manager_command(command)
+        if not self._mac_user_verified():
+            msg = "The daemon's user service manager cannot be verified; nothing was changed."
+            raise HeinzelError(msg)
+        result = self._quiescence_probe(command)
+        if not self._mac_user_verified() or result.truncated or result.returncode is None:
+            msg = "The daemon manager request is uncertain; inspect its actual state before retrying."
+            raise HeinzelError(msg)
+        return subprocess.CompletedProcess(command, result.returncode, result.stdout, result.stderr)
+
+    def _gui_inspection(self, command: list[str]) -> bool:
+        """Whether `command` is exactly `/bin/launchctl print gui/UID/LABEL` for this user."""
+        return (
+            len(command) == GUI_PRINT_ARGUMENTS
+            and command[0] == "/bin/launchctl"
+            and command[1] == "print"
+            and re.fullmatch(rf"gui/{self._uid()}/[A-Za-z0-9][A-Za-z0-9.-]*", command[2]) is not None
+        )
+
+    def _mac_user_verified(self) -> bool:
+        """Whether launchd serves this user, in any of its sessions (the desktop, or SSH as `Background`)."""
+        try:
+            result = self._quiescence_probe(["/bin/launchctl", "manageruid"])
+        except (OSError, ValueError, HeinzelError):
+            return False
+        return result.returncode == 0 and not result.truncated and result.stdout.strip() == str(self._uid())
+
     def owned_unit_state(self, binary: Path, *, allow_absent: bool = False) -> bool:
         """Whether exact safe files, receipt, profile and tool authority agree; absence is explicit."""
         present = not all(_safely_absent(path) for path in (*self._unit_paths(), self.state_dir / "install.json"))
         return (present or allow_absent) and self._quiescence_unit_state(binary)
 
-    def owned_manager_state(self, binary: Path) -> ManagerState:
+    def owned_manager_state(self, binary: Path, *, inspection: bool = False) -> ManagerState:
         """Observe an owned registration and activation, or verified absence, with its current tick PID.
+
+        With `inspection` (status only) a loaded job is read from any session of this user, SSH included; absence
+        still needs the desktop session, whose `list` is the only complete evidence of it.
 
         Raises:
             HeinzelError: If files, manager argv/profile or user-session authority cannot be verified.
@@ -189,7 +233,8 @@ class QuiescenceChecks:
         executable = binary / "hz"
         environment = tick_environment(executable, self._profile)
         if self._platform == "darwin":
-            result = self.owned_manager_command(["/bin/launchctl", "print", f"gui/{self._uid()}/{LABEL}"])
+            read = self.owned_manager_inspection if inspection else self.owned_manager_command
+            result = read(["/bin/launchctl", "print", f"gui/{self._uid()}/{LABEL}"])
             if result.returncode != 0:
                 records = self.owned_manager_command(["/bin/launchctl", "list"])
                 listing = _launchctl_records(records.stdout) if records.returncode == 0 else None
@@ -428,6 +473,16 @@ class QuiescenceChecks:
     def _orphan_evidence(self) -> Evidence:
         return Evidence(*self._host_boot_evidence())
 
+    def orphaned_mutation(self) -> Orphan | None:
+        """`_orphaned_mutation` for the bare installer, which reinstalls over it instead of asking for an uninstall.
+
+        Only evidence is read; the install that follows checks it again under the lifecycle and tick locks.
+        """
+        try:
+            return self._orphaned_mutation()
+        except (OSError, HeinzelError):
+            return None
+
     def _orphaned_mutation(self) -> Orphan | None:
         """The pending marker a standard reinstall may retire (`find_orphan`); None when there is none."""
         installation = self._quiescence_installation
@@ -468,7 +523,7 @@ class QuiescenceChecks:
         with lock(self.state_dir / "lifecycle.lock") as lifecycle:
             orphan = None
             if lifecycle:
-                self._recover_abandoned_mutation_locked()
+                self._recover_abandoned_gates_locked()
                 orphan = self._orphaned_mutation()
             if not lifecycle or (orphan is None and self._handover_pending()):
                 msg = "The daemon lifecycle is changing or requires recovery."

@@ -262,13 +262,17 @@ export async function appTakesInput(page) {
 }
 
 /** With no Heinzel yet the chat is the first start (ADR 0157): press Start with the suggested name and look, which must
- * send the creation request, then type the first message into the new Heinzel's composer without sending it. */
+ * send the creation request, then type the first message into the new Heinzel's composer without sending it.
+ * Right after a load neither the name field nor the Chat tab may be there yet, and a wide layout shows the chat aside
+ * and no tab: wait for whichever comes first, and press the tab only when the field is not shown (bead q9l2o). */
 export async function createHeinzelWith(page, text) {
   const chat = page.getByRole("complementary", { name: "Chat" });
   const name = chat.getByLabel("What do you call it?");
-  if (!(await name.isVisible())) await page.getByRole("tab", { name: "Chat", exact: true }).click();
-  await name.waitFor({ timeout: 30000 });
+  const chatTab = page.getByRole("tab", { name: "Chat", exact: true });
+  await name.or(chatTab).first().waitFor({ timeout: 30000 });
   await appTakesInput(page);
+  if (!(await name.isVisible())) await chatTab.press("Enter");
+  await name.waitFor({ timeout: 30000 });
   const sent = page.waitForRequest(
     (request) => request.method() === "POST" && new URL(request.url()).pathname === "/api/heinzel/new-chat",
     { timeout: 15000 },
@@ -329,4 +333,24 @@ export async function reportJourneyFailure(page, token, error) {
     .catch(() => "");
   process.stderr.write(`${`${message}\n${visible}`.replaceAll(decodeURIComponent(token), "<redacted-session>")}\n`);
   process.exitCode = 1;
+}
+
+// A controlled checkbox can be re-rendered right after the press (a refetch or an authority change after a reload
+// recomputes the state it is derived from), so Playwright's check() reports "did not change its state" although the
+// press landed (bead lswla; WebKit presses beads bph, njfnz). Press until the box stays checked and whatever it
+// unlocks (`unlocks`, a locator that must become enabled) agrees; a press that did not stick is simply repeated.
+export async function checkUntilKept(checkbox, unlocks, { timeout = 15000 } = {}) {
+  const deadline = Date.now() + timeout;
+  let last = "no attempt";
+  while (Date.now() < deadline) {
+    try {
+      if (!(await checkbox.isChecked())) await checkbox.check({ timeout: 3000 });
+      await unlocks.waitFor({ state: "visible", timeout: 1000 });
+      if ((await checkbox.isChecked()) && (await unlocks.isEnabled())) return;
+      last = "the box or what it unlocks did not stay";
+    } catch (error) {
+      last = String(error?.message ?? error).split("\n")[0];
+    }
+  }
+  throw new Error(`the checkbox did not stay checked: ${last}`);
 }

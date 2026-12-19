@@ -68,7 +68,8 @@ function LogDialog({ onClose }: Readonly<{ onClose: () => void }>) {
 export function UpdateLogs() {
   const [open, setOpen] = useState(false);
   return (
-    <div className="mt-1">
+    // A list row's own action (design/README.md, "Actions"): it belongs to the failure line it sits under.
+    <div className="mt-1" data-row-actions="">
       <PaneAction icon={ScrollText} onClick={() => setOpen(true)}>
         {t("updates.logs")}
       </PaneAction>

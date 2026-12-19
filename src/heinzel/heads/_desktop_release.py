@@ -23,7 +23,7 @@ from heinzel.heads import _desktop_messages as copy
 from heinzel.heads._desktop_archive import MAX_ARCHIVE_BYTES
 from heinzel.heads._desktop_log import step
 from heinzel.heads._desktop_report import SILENT, Advance, Reporter
-from heinzel.heads._release_source import check_stamp
+from heinzel.heads._release_source import ReleaseSourceError, check_release_ref, check_stamp
 
 
 class DesktopFlavor(StrEnum):
@@ -57,7 +57,8 @@ def platform_flavor(asked: DesktopFlavor | None, system: str | None = None) -> D
 
 
 REPOSITORY = "helmut-hoffer-von-ankershoffen/heinzel"
-VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
+# A published release: a final X.Y.Z or a release candidate X.Y.ZrcN (a GitHub pre-release with its own desktop assets).
+VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:rc[1-9][0-9]*)?")
 MANIFEST_NAME = "desktop-artifact-manifest.json"
 CORE_MANIFEST_NAME = "artifact-manifest.json"
 PROOF_NAME = "provenance.sigstore.json"
@@ -197,8 +198,20 @@ def _release_assets(tag: str, names: set[str], reporter: Reporter = SILENT) -> d
     except _NotFoundError as exc:
         msg = f"No desktop app is published for hz {tag.removeprefix('v')} yet: GitHub has no release {tag}. {LATER}"
         raise HeinzelError(msg) from exc
-    if release.get("tag_name") != tag or release.get("draft") is not False or release.get("prerelease") is not False:
-        msg = "The requested desktop release is not published as stable."
+    # A release candidate (`vX.Y.ZrcN`, the edge channel's) is published as a GitHub pre-release and carries its own
+    # desktop assets, verified like stable's (ADR 0114). A final version flagged pre-release is held for acceptance.
+    candidate = "rc" in tag
+    flagged = release.get("prerelease")
+    if (
+        release.get("tag_name") != tag
+        or release.get("draft") is not False
+        or not (flagged is False or (candidate and flagged is True))
+    ):
+        msg = (
+            "The requested desktop release candidate is not published."
+            if candidate
+            else "The requested desktop release is not published as stable."
+        )
         raise HeinzelError(msg)
     assets: dict[str, _AssetIdentity] = {}
     for asset in release["assets"]:
@@ -242,7 +255,7 @@ def _check_producer(core: _CoreManifest, tag: str, reporter: Reporter = SILENT) 
     ancestry = _api(f"compare/{core.commit}...main?per_page=1", reporter)
     if not main and tagged.get("sha") == core.commit and ancestry.get("status") not in {"ahead", "identical"}:
         # A release built from a release branch (ADR 0114): one stamp commit whose parent is on main.
-        parent = check_stamp(tagged, tag.removeprefix("v"), lambda resource: _api(resource, reporter))
+        parent = _check_release_branch(tagged, tag, core.commit, reporter)
         ancestry = _api(f"compare/{parent}...main?per_page=1", reporter)
     if (
         branch.get("protected") is not True
@@ -260,6 +273,24 @@ def _check_producer(core: _CoreManifest, tag: str, reporter: Reporter = SILENT) 
     ):
         msg = "The desktop release does not match a successful protected Core release."
         raise HeinzelError(msg)
+
+
+def _check_release_branch(tagged: dict[str, Any], tag: str, commit: str, reporter: Reporter) -> str:
+    """The parent of a release-branch stamp (ADR 0114), after the release source rule held for it.
+
+    Raises:
+        HeinzelError: The tagged commit is not one stamp on `release/TAG`; its parent's ancestry is the caller's.
+    """
+    try:
+        parent = check_stamp(tagged, tag.removeprefix("v"), lambda resource: _api(resource, reporter))
+        try:
+            branch = _api(f"branches/release/{tag}", reporter)
+        except _NotFoundError:
+            branch = {}
+        check_release_ref(branch, tag, commit)
+    except ReleaseSourceError as exc:
+        raise HeinzelError(str(exc)) from exc
+    return parent
 
 
 class _ReleaseRedirects(HTTPRedirectHandler):
@@ -387,13 +418,13 @@ def _run_gh(gh: str, asset: Path, proof: Path, core: _CoreManifest) -> subproces
 def fetch_archive(
     version: str, directory: Path, reporter: Reporter = SILENT, *, flavor: DesktopFlavor = DesktopFlavor.ELECTRON
 ) -> Path:
-    """Download the exact stable version and authenticate both desktop artifacts.
+    """Download the exact published version, stable or a release candidate, and authenticate both desktop artifacts.
 
     Raises:
         HeinzelError: If the official release is unavailable or any identity check fails.
     """
     if not VERSION.fullmatch(version):
-        msg = "Desktop installation requires a published stable Heinzel version."
+        msg = "Desktop installation requires a published Heinzel release version."
         raise HeinzelError(msg)
     gh = shutil.which("gh")
     if gh is None:
@@ -455,5 +486,6 @@ def fetch_archive(
 
 
 def version_parts(version: str) -> tuple[int, ...]:
-    """Split a stable release version into its numeric ordering parts."""
-    return tuple(int(part) for part in version.split("."))
+    """The ordering of a release version: X.Y.ZrcN sorts after X.Y.Z(rc N-1) and before the final X.Y.Z."""
+    final, _, candidate = version.partition("rc")
+    return (*(int(part) for part in final.split(".")), 0 if candidate else 1, int(candidate or 0))

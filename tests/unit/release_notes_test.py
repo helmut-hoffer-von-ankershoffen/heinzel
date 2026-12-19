@@ -115,6 +115,9 @@ def test_every_commit_between_the_previous_tag_and_the_tag_is_listed(tmp_path, m
     git("tag", "edge", "HEAD~1")
     assert release_notes.tag_subjects("v0.2.0") == ["chore(release): v0.2.0", "fix: in the candidate (#886)"]
     assert release_notes.tag_subjects("v0.1.0") == []  # no earlier tag: nothing to add
+    git("tag", "v0.2.0rc1", "HEAD~1")  # a candidate: the final's section spans it, so the net does too
+    assert release_notes.tag_subjects("v0.2.0") == ["chore(release): v0.2.0", "fix: in the candidate (#886)"]
+    assert release_notes.tag_subjects("v0.2.0rc1") == ["fix: in the candidate (#886)"]
     assert "- fix: in the candidate (#886)" in release_notes.with_missing(
         "- other\n", release_notes.tag_subjects("v0.2.0")
     )

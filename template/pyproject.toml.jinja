@@ -195,10 +195,15 @@ info = "Conventional commits with the types and scopes in docs/CODING_STANDARDS.
 
 [tool.bumpversion]
 current_version = "0.0.0"
-parse = "(?P<major>\\d+)\\.(?P<minor>\\d+)\\.(?P<patch>\\d+)"
-serialize = ["{major}.{minor}.{patch}"]
+# A release candidate is X.Y.ZrcN (N from 1, no leading zero); the final X.Y.Z has no rc part.
+parse = "^(?P<major>0|[1-9][0-9]*)\\.(?P<minor>0|[1-9][0-9]*)\\.(?P<patch>0|[1-9][0-9]*)(?:rc(?P<rc>[1-9][0-9]*))?\\Z"
+serialize = ["{major}.{minor}.{patch}rc{rc}", "{major}.{minor}.{patch}"]
 commit = false
 tag = false
+
+[tool.bumpversion.parts.rc]
+optional_value = "0"
+first_value = "0"
 
 [[ "[[" ]]tool.bumpversion.files]]
 filename = "pyproject.toml"
@@ -265,7 +270,9 @@ commit_parsers = [
     { message = "^(chore|style)", group = "<!-- 10 -->🧹 Miscellaneous" },
 ]
 protect_breaking_commits = true
-tag_pattern = "^v[0-9].*"
+# Finals only: a release candidate tag (vX.Y.ZrcN) is no section boundary, so a final lists every change since the
+# previous final. The rc sections already published stay verbatim (scripts/changelog_intros.py).
+tag_pattern = "^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
 
 [tool.pyright]
 include = ["src"]
@@ -288,4 +295,4 @@ extend-ignore-re = [
 ]
 
 [tool.typos.files]
-extend-exclude = ["ATTRIBUTIONS.md", "site", "plugins", "docs/impressum.md", "docs/datenschutz.md", "src/heinzel/modules/ui/browser/cookie/public_suffix_list.dat", "apple/tests/fixtures/push-sealed.json"] # plugins own their sources and docs; the two German legal pages are not English; the Public Suffix List is domain names, not words; the push fixture is sealed bytes
+extend-exclude = ["ATTRIBUTIONS.md", "site", "plugins", "docs/impressum.md", "docs/datenschutz.md", "src/heinzel/modules/ui/browser/cookie/public_suffix_list.dat", "apple/tests/fixtures/push-sealed.json", "tests/fixtures/apple-music-chat-goldens.json"] # plugins own their sources and docs; the two German legal pages are not English; the Public Suffix List is domain names, not words; the push fixture is sealed bytes; the widget goldens are base64 fingerprints

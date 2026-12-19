@@ -1,8 +1,12 @@
+import email.message
+import io
 import json
 import shlex
 import subprocess
 import sys
 import time
+import urllib.error
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -10,10 +14,10 @@ import pytest
 
 from heinzel import HeinzelError, Progress
 from heinzel.kernel import CorePin, EdgeRelease, Installation, ReleaseCache, ReleaseSource, Settings
-from heinzel.modules.system import _github
+from heinzel.modules.system import _github, _release_index
 from heinzel.modules.system._github import RateLimitedError, asset_host
 from heinzel.modules.system._models import UpdateResult
-from heinzel.modules.system._service import GitHubReleases, _edge_release, _published_version
+from heinzel.modules.system._service import DEFAULT_REPOSITORY, GitHubReleases, _edge_release, _published_version
 from heinzel.modules.system.updater import _update_install
 from heinzel.modules.system.updater._update import UpdateService
 from heinzel.modules.system.updater._update_rules import blocking_plugins
@@ -361,6 +365,48 @@ def test_a_rate_limited_release_check_says_github_is_rate_limiting_and_when_to_t
         "hz 0.2.0 stays installed. The newest stable release could not be checked: GitHub is rate limiting release "
         f"checks from this network until {when}. Run `hz system update` again then."
     )
+
+
+def test_a_used_up_github_api_limit_still_finds_and_installs_the_newest_release_from_pypi(tmp_path, monkeypatch):
+    """The anonymous REST API answers 403 with no requests left; PyPI and github.com's download URL still answer."""
+
+    def rate_limited(*handlers):
+        def refuse(request, timeout):
+            headers = email.message.Message()
+            headers["X-RateLimit-Remaining"] = "0"
+            raise urllib.error.HTTPError(request.full_url, 403, "rate limit exceeded", headers, io.BytesIO())
+
+        return SimpleNamespace(open=refuse)
+
+    index = {
+        "releases": {
+            version: [
+                {
+                    "filename": f"heinzel-{version}-py3-none-any.whl",
+                    "yanked": False,
+                    "digests": {"sha256": "a" * 64},
+                    "upload_time_iso_8601": "2026-12-16T07:17:25Z",
+                }
+            ]
+            for version in ("0.2.0", "0.4.0", "0.5.0rc1")
+        }
+    }
+    monkeypatch.setattr(_github.urllib.request, "build_opener", rate_limited)
+    monkeypatch.setattr(_release_index, "_get", lambda url, etag, timeout: (200, None, json.dumps(index).encode()))
+    tag_page = f"https://github.com/{DEFAULT_REPOSITORY}/releases/tag/v0.4.0"  # Latest: never held for acceptance
+    monkeypatch.setattr(
+        _github,
+        "_head",
+        lambda url, timeout: (
+            302,
+            tag_page if url.endswith("/latest") else "https://release-assets.githubusercontent.com/w",
+        ),
+    )
+    _github._CONDITIONAL.clear()
+    uv = FakeUv("0.2.0")
+    releases = GitHubReleases(DEFAULT_REPOSITORY, cache_dir=tmp_path / "cache")
+    result = UpdateService(installation(tmp_path, f'git = "{REPO}?rev=v0.2.0"', uv), releases).update(current="0.2.0")
+    assert (result.after, result.latest, result.updated) == ("0.4.0", "0.4.0", True)
 
 
 def test_a_later_release_check_does_not_repeat_an_earlier_rate_limit(tmp_path):
@@ -1830,6 +1876,52 @@ def test_the_summary_says_where_the_next_update_goes():
     )
 
 
+class _Unreachable(FakeChannels):
+    def edge_release(self, timeout):
+        msg = "GitHub could not be reached"
+        raise OSError(msg)
+
+
+@pytest.mark.parametrize(
+    ("releases", "today"),
+    [
+        (FakeChannels(edge="0.5.0rc1"), ("0.5.0rc1", True)),
+        # No candidate is newer than stable: edge takes stable's release today.
+        (FakeChannels(edge="0.4.0"), ("0.4.0", False)),
+        (_Unreachable(), (None, False)),
+    ],
+)
+def test_edge_today_names_the_release_edge_takes_and_whether_it_is_a_candidate(releases, today):
+    assert _channels(CorePin("index", "heinzel"), releases).edge_today() == today
+
+
+def test_edge_today_is_kept_a_while_per_repository_and_not_knowing_is_not_kept(monkeypatch):
+    from heinzel.modules.system.updater import _update_channels
+
+    monkeypatch.setattr(_update_channels, "_edge_today", {})
+    clock = [1000.0]
+    releases = FakeChannels(edge="0.5.0rc1")
+    releases.repository = "owner/name"
+    service = _channels(CorePin("index", "heinzel"), releases)
+    service._clock = lambda: clock[0]
+    assert service.edge_today() == ("0.5.0rc1", True)
+    releases.edge = "0.5.0rc2"
+    assert service.edge_today() == ("0.5.0rc1", True)  # one GitHub request for many reads
+    assert releases.edge_asked == 1
+    clock[0] += _update_channels.EDGE_TODAY_SECONDS
+    assert service.edge_today() == ("0.5.0rc2", True)
+    unreachable = _Unreachable()
+    unreachable.repository = "owner/other"
+    failing = _channels(CorePin("index", "heinzel"), unreachable)
+    assert failing.edge_today() == (None, False)
+    assert "owner/other" not in _update_channels._edge_today
+
+
+@pytest.mark.parametrize(("version", "candidate"), [("0.9.98rc1", True), ("0.9.97", False), ("not a version", False)])
+def test_a_release_candidate_is_told_from_a_final_release(version, candidate):
+    assert UpdateService.is_candidate(version) is candidate
+
+
 @pytest.mark.parametrize("cached", ["0.5.0rc1", "0.5.0.dev7", "0.5.0a1"])
 @pytest.mark.parametrize("channel", ["stable", "edge"])
 def test_a_cached_pre_release_is_only_news_on_edge(tmp_path, channel, cached):
@@ -1934,6 +2026,30 @@ def test_the_release_check_on_edge_reports_the_newest_candidate(monkeypatch):
 def test_edge_with_nothing_published_says_so():
     with pytest.raises(ValueError, match="no published release"):
         _edge_release([_release("edge-v0.6.0.dev7", prerelease=True)])
+
+
+def test_edge_knows_when_its_release_was_published_and_unknown_stays_unknown():
+    published = {**_release("v0.5.1rc1", prerelease=True), "published_at": "2026-12-15T10:00:00Z"}
+    assert _edge_release([published]).published_at == datetime(2026, 12, 15, 10, tzinfo=UTC)
+    for at in (None, "yesterday"):
+        assert _edge_release([{**published, "published_at": at}]).published_at is None
+
+
+def test_edge_asks_one_release_again_by_its_tag_with_the_same_checks(monkeypatch):
+    asked = []
+    answer = {**_release("v0.5.1rc1", prerelease=True), "published_at": "2026-12-15T10:00:00Z"}
+    monkeypatch.setattr(_github, "get_json", lambda url, *_a: asked.append(url) or answer)
+    releases = GitHubReleases("helmut-hoffer-von-ankershoffen/heinzel", "edge")
+    assert releases.edge_wheel("0.5.1rc1", 1).sha256 == "b" * 64
+    assert asked == [f"{_github.GITHUB_API}/repos/helmut-hoffer-von-ankershoffen/heinzel/releases/tags/v0.5.1rc1"]
+    with pytest.raises(ValueError, match=r"when asked for 0\.5\.1rc2"):
+        releases.edge_wheel("0.5.1rc2", 1)
+    answer = {**answer, "draft": True}  # withdrawn
+    with pytest.raises(ValueError, match="no published release"):
+        releases.edge_wheel("0.5.1rc1", 1)
+    answer = [answer]
+    with pytest.raises(TypeError):
+        releases.edge_wheel("0.5.1rc1", 1)
 
 
 @pytest.mark.parametrize(
@@ -2519,3 +2635,25 @@ def test_an_update_refuses_with_the_launcher_command_when_the_change_cannot_fini
     with pytest.raises(HeinzelError, match=r"hz ui install --port 8737"):
         service.update(current="0.2.0")
     assert events == []  # nothing was installed or restarted
+
+
+def test_stable_to_edge_reads_the_release_wheel_before_uv_runs_and_a_wrong_one_installs_nothing(tmp_path):
+    uv = FakeUv("0.4.0")
+    uv.next_version = "0.5.0rc1"
+    service = UpdateService(installation(tmp_path, "", uv), FakeChannels())
+    read: list[tuple[str, str, int]] = []
+    service._read_release_wheel = lambda version, digest: read.append((version, digest, len(uv.commands)))
+    assert service.update(current="0.4.0", channel="edge").after == "0.5.0rc1"
+    assert read == [("0.5.0rc1", "a" * 64, 0)]  # uv checks no digest of a wheel URL: hz reads it first
+    assert uv.commands[0][uv.commands[0].index(PYTHON) + 1] == f"heinzel @ {EDGE_WHEEL}#sha256={'a' * 64}"
+
+    def wrong(version: str, digest: str) -> None:
+        msg = f"The release wheel of hz {version} is not the file its digest names; nothing was installed."
+        raise HeinzelError(msg)
+
+    uv.commands.clear()
+    uv.version, uv.next_version = "0.4.0", "0.5.0rc1"
+    service._read_release_wheel = wrong
+    with pytest.raises(HeinzelError, match="not the file its digest names"):
+        service.update(current="0.4.0", channel="edge")
+    assert uv.commands == []

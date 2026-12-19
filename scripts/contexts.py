@@ -116,7 +116,12 @@ def upgrade_needed(config: dict[str, Any], changed: list[str]) -> tuple[bool, st
 # What makes Python code able to behave differently on macOS. Wide on purpose: a false hit only costs one Mac job.
 PLATFORM = re.compile(
     r"sys\.platform|platform\.(?:system|machine|release|mac_ver)|os\.uname|darwin|macos|launchctl|launchd|osascript"
-    r"|subprocess|signal\.|fcntl|psutil|socket",
+    r"|subprocess|signal\.|fcntl|psutil|socket"
+    r"|os\.(?:kill|killpg|exec\w*|spawn\w*|fork|setsid|getpgid|chmod|chown|symlink|replace|rename)\b"
+    r"|expanduser|gettempdir|Path\.home|tempfile|TMPDIR"
+    r"|os\.(?:open|fsync|fchmod|lstat|scandir|link|unlink|getuid|geteuid|waitpid|pipe|mkfifo|umask|environ)\b"
+    r"|\.resolve\((?:\)|strict)|realpath|is_symlink|unicodedata|tarfile|zipfile|shutil|\bselect(?:ors)?\b|multiprocessing"
+    r"|\bpty\b|termios",
     re.IGNORECASE,
 )
 # A test takes another path on a Mac when a statement or a skip mark branches on the platform; naming macOS does not.
@@ -146,7 +151,8 @@ def platform_neutral(config: dict[str, Any], path: str, root: Path = ROOT) -> bo
 def macos_needed(config: dict[str, Any], changed: list[str], root: Path = ROOT) -> tuple[bool, str]:
     """Whether a pull request runs the macOS-specific tests job, and why.
 
-    A path owned by, or a test of, a context in `[select] macos`, every path of `[select] macos_paths`, a changed
+    A path owned by, or a test of, a context in `[select] macos`, every path of `[select] macos_paths` and
+    `[select] mac_python_paths` (what the Mac cells call Mac-relevant always starts a Mac job), a changed
     file under tests/ that still exists and applies the marker `[select] macos_marker`, and every path that is not
     clearly platform neutral (`platform_neutral`) select them; an empty change selects them too (fail closed).
     """
@@ -157,7 +163,7 @@ def macos_needed(config: dict[str, Any], changed: list[str], root: Path = ROOT) 
     contexts = [config["context"][name] for name in names]
     marker = select["macos_marker"]
     for path in changed:
-        if matches(path, select["macos_paths"]):
+        if matches(path, select["macos_paths"] + select.get("mac_python_paths", [])):
             return True, f"{path}: a macOS path"
         owned = owners(config, [path])[path]
         if any(name in names for name in owned) or any(matches(path, c.get("tests", [])) for c in contexts):

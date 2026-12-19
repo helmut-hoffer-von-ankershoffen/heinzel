@@ -106,12 +106,12 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0105](0105-status-detail-designations-and-state-icons.md) Status detail rows carry provider designations and work state icons | proposed · 30 Oct<br>built | [#292](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/292) |
 | [0106](0106-source-bound-connected-provider-loading.md) Bind connected providers to source-only loading | proposed · 30 Oct<br>built | [#295](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/295) |
 | [0107](0107-propose-bounded-connected-read-sets.md) Propose bounded connected read sets separately | proposed · 30 Oct<br>built | [#299](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/299) |
-| [0108](0108-record-owned-installation-continuity-after-verified-changes.md) Record owned installation continuity after verified changes | proposed · 30 Oct<br>built | [#300](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/300) |
+| [0108](0108-record-owned-installation-continuity-after-verified-changes.md) Record owned installation continuity after verified changes | proposed · 30 Oct<br>built | [#300](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/300), [#1281](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1281) |
 | [0109](0109-adopt-plugin-playbook-terms-as-inert-chat-drafts.md) Adopt plugin playbook terms as inert chat drafts | proposed · 30 Oct<br>built | [#303](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/303), [#307](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/307) |
 | [0110](0110-one-versionless-launcher-installs-and-opens-the-standard-app.md) One versionless launcher installs and opens the standard app | proposed · 30 Oct<br>built | [#304](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/304), [#310](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/310), [#513](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/513) |
 | [0111](0111-plugins-recommend-the-default-theme-with-a-core-recovery-fallback.md) Plugins recommend the default theme with a Core recovery fallback | proposed · 30 Oct<br>built | [#304](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/304) |
 | [0112](0112-modules-declare-external-tool-prerequisites.md) Modules declare external tool prerequisites | proposed · 31 Oct<br>partial | [#322](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/322) |
-| [0114](0114-green-main-releases-to-edge-and-acceptance-promotes-to-stable.md) Green main releases a candidate for edge every hour, and a daily full suite promotes one to stable | proposed · 31 Oct<br>partial |  |
+| [0114](0114-green-main-releases-to-edge-and-acceptance-promotes-to-stable.md) Tested main commits release edge candidates on demand, and a daily full suite promotes one to stable | proposed · 31 Oct<br>partial |  |
 | [0115](0115-merge-unfinished-work-dark-behind-named-feature-flags.md) Merge unfinished work dark behind named feature flags | accepted · 1 Nov<br>built | [#354](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/354) |
 | [0116](0116-automatic-updates-are-scheduled-by-the-running-app-server.md) Automatic updates are scheduled by the running app server | proposed · 2 Nov<br>built | [#452](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/452) |
 | [0117](0117-persistent-web-access-has-an-owned-os-controller.md) Persistent web access has an owned OS controller | proposed · 3 Nov<br>partial | [#485](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/485) |
@@ -170,6 +170,7 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0183](0183-send-to-heinzel-a-share-extension-writes-into-a-heinzels-inbox-with-the-action-key.md) Send to Heinzel: a share extension writes into a Heinzel's inbox with the device action key | proposed · 5 Dec<br>partial |  |
 | [0184](0184-the-process-shows-where-its-time-goes.md) The process shows where its time goes | proposed · 6 Dec<br>partial |  |
 | [0185](0185-extending-a-meeting-tells-the-next-one-and-moves-your-own.md) Extending a meeting tells the next one and moves your own | proposed · 8 Dec<br>built |  |
+| [0186](0186-a-small-private-write-may-save-on-the-click-that-asked-for-it.md) A small private write may save on the click that asked for it | proposed · 17 Dec<br>built | [#1302](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1302) |
 
 </div>
 <!-- adr-index:end -->

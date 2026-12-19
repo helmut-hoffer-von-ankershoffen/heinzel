@@ -25,15 +25,13 @@ from heinzel.spec._contributions import (
     SLOTS,
     STATUS_REFRESH,
     WIDGET_REFRESH,
-    Effect,
     Icon,
     Navigate,
     OpenUrl,
-    RunCommand,
-    RunOperation,
     Size,
     Slot,
 )
+from heinzel.spec._effects import Effect, RunCommand, RunOperation
 from heinzel.spec._lets import NAME_PATTERN
 
 _CONTRIBUTIONS = "heinzel.kernel.look._contributions"

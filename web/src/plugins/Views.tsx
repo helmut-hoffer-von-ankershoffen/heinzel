@@ -4,17 +4,19 @@ import * as React from "react";
 import * as ReactDOM from "react-dom";
 import * as router from "react-router";
 import { useLocation } from "react-router";
-import { api, unwrap } from "@/api/client";
+import { api, type SchemaOperationCall, unwrap } from "@/api/client";
 import { readDeadline, timedOut } from "@/api/deadline";
+import { keys } from "@/api/keys";
 import { token } from "@/api/token";
 import { type Effect, useEffectRunner } from "@/components/Contributions";
 import { PaneAction, PaneActions, PaneTitle } from "@/components/PaneActions";
 import { SettingsShortcut } from "@/components/SettingsShortcut";
 import { Button } from "@/components/ui/button";
-import { t } from "@/i18n";
 import { openLink } from "@/lib/openLink";
-import { confirmOperation, LONG_FORM_VALUE } from "@/lib/operationRun";
+import { confirmOperation, LONG_FORM_VALUE, plainCall, saveOnClickChosen } from "@/lib/operationRun";
 import { NotFound } from "@/pages/Profile";
+import { runOnClick, SaveToast, type Saving, useGesture } from "./saveOnClick";
+import { ViewPlaceholder } from "./ViewPlaceholder";
 
 export type ViewEntry = {
   id: string;
@@ -41,11 +43,51 @@ export type ViewProps = {
   onClose: () => void;
   flowing: boolean;
   compact: boolean;
-  run: (action: string) => void;
-  /** Send what the person typed to a declared action's inputs; the app asks first and settles with the result. */
-  submit: (action: string, values: Record<string, FormValue>) => Promise<unknown>;
+  /**
+   * Run a declared action; a write asks first, with `summary` as its line under the headline when given. A write its
+   * operation declares as saving on click saves on the person's own click instead, with a toast (ADR 0186).
+   */
+  run: (action: string, options?: RunOptions) => void;
+  /**
+   * Send what the person typed to a declared action's inputs; the app asks first (or saves on the click, as `run`)
+   * and settles with the result.
+   */
+  submit: (action: string, values: Record<string, FormValue>, options?: RunOptions) => Promise<unknown>;
 };
 export type FormValue = string | number | boolean;
+/**
+ * What the page knows at the click, e.g. `{ summary: "Save 10 verdicts: 7 approved, 2 rejected, 1 amended" }`:
+ * shown as plain text (never markup), on one line of at most `SUMMARY_LENGTH` characters.
+ */
+export type RunOptions = { summary?: string };
+
+/** The longest page summary the confirmation shows; a longer one ends in an ellipsis. */
+export const SUMMARY_LENGTH = 160;
+const PLACEHOLDER_LENGTH = 60;
+
+/** One line of plain text: control and invisible characters gone, spaces collapsed, at most `limit` characters. */
+function oneLine(value: unknown, limit: number): string {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: removing them is the point
+  const text = String(value).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, " ");
+  const line = text.split(/\s+/).filter(Boolean).join(" ");
+  return line.length > limit ? `${line.slice(0, limit - 1)}…` : line;
+}
+
+/** `words` with each `{name}` replaced by what the person typed into the input `name`. */
+function filled(words: string | null | undefined, values: Record<string, FormValue>): string | null | undefined {
+  return words?.replace(/\{([a-z_][a-z0-9_]*)\}/g, (whole, name: string) =>
+    name in values ? oneLine(values[name], PLACEHOLDER_LENGTH) : whole,
+  );
+}
+
+/** The call with the page's own summary as the line under the headline; plain text, one line, capped. */
+export function withSummary<T extends { summary: string; confirm_detail?: string | null }>(
+  call: T,
+  options?: RunOptions,
+): T & { confirm_detail?: string | null } {
+  const summary = options?.summary === undefined ? "" : oneLine(options.summary, SUMMARY_LENGTH);
+  return summary ? { ...call, confirm_detail: summary } : call;
+}
 
 const quoted = (value: FormValue) =>
   typeof value === "string" ? `'${value.replaceAll("'", `'"'"'`)}'` : JSON.stringify(value);
@@ -60,7 +102,7 @@ const shown = (value: FormValue) =>
     : quoted(value);
 
 /** The call a view's form makes: only a private mutation's declared inputs, shown in the dialog as they will run. */
-export function formCall(effect: Effect | undefined, values: Record<string, FormValue>) {
+export function formCall(effect: Effect | undefined, values: Record<string, FormValue>, options?: RunOptions) {
   if (effect?.kind !== "operation" || !effect.call?.body) throw new Error("This view has no form for that");
   const inputs = new Set(effect.inputs ?? []);
   const typed = Object.entries(values);
@@ -70,11 +112,16 @@ export function formCall(effect: Effect | undefined, values: Record<string, Form
     if (!plain) throw new Error(`${name} must be text, a number or yes/no`);
   }
   const words = typed.map(([name, value]) => `--${name.replaceAll("_", "-")} ${shown(value)}`);
-  return {
-    ...effect.call,
-    body: { ...effect.call.body, ...values },
-    command: [effect.call.command, ...words].join(" "),
-  };
+  return withSummary(
+    {
+      ...effect.call,
+      body: { ...effect.call.body, ...values },
+      command: [effect.call.command, ...words].join(" "),
+      confirm: filled(effect.call.confirm, values),
+      confirm_detail: filled(effect.call.confirm_detail, values),
+    },
+    options,
+  );
 }
 // Plugins draw actions with the same components as the app (design/README.md, "Actions").
 export const viewSDK = {
@@ -83,7 +130,15 @@ export const viewSDK = {
   // `form-long-values`: the confirmation shortens a long typed value, so a form may send a file as text.
   // `settings-diagnostics`: a connector's Diagnostics mounts the plugin's `settings` views only while it is open.
   // `open-link`: `openLink(url)` opens an http(s) link in the app's built-in browser, else a new browser tab.
-  features: ["form-long-values", "settings-diagnostics", "open-link"] as readonly string[],
+  // `confirm-summary`: `run` and `submit` take `{ summary }`, the confirmation's line under its headline.
+  // `save-on-click`: a write declared `consent="click"` saves on the person's click with a toast (ADR 0186).
+  features: [
+    "form-long-values",
+    "settings-diagnostics",
+    "open-link",
+    "confirm-summary",
+    "save-on-click",
+  ] as readonly string[],
   React,
   ReactDOM,
   router,
@@ -109,6 +164,44 @@ export function useViews() {
 }
 
 const factories = new Map<string, Promise<React.ComponentType<ViewProps>>>();
+
+/** How long a view waits for its stylesheets before it paints without them. */
+export const STYLE_WAIT_MS = 1500;
+const stylesheets = new Map<string, Promise<void>>();
+
+/**
+ * Put a view's stylesheet into the page once, outside React's render, and settle when it loaded, failed or took too
+ * long. React's own `<link precedence>` holds a commit until the sheet loads; a view that re-renders synchronously
+ * then never yields, the load event never fires and the page freezes (kmc9s). A sheet never holds back paint here.
+ */
+export function addStylesheet(href: string): Promise<void> {
+  const url = new URL(href, window.location.origin).href;
+  const known = stylesheets.get(url);
+  if (known) return known;
+  const link = document.createElement("link");
+  link.rel = "stylesheet";
+  link.href = url;
+  link.dataset.pluginStyle = "";
+  const settled = new Promise<void>((resolve) => {
+    link.addEventListener("load", () => resolve(), { once: true });
+    link.addEventListener("error", () => resolve(), { once: true });
+  });
+  document.head.append(link);
+  stylesheets.set(url, settled);
+  return settled;
+}
+
+/** All of a view's stylesheets, or the wait budget, whichever comes first; never rejects. */
+export function viewStyles(hrefs: readonly string[], wait = STYLE_WAIT_MS): Promise<void> {
+  if (hrefs.length === 0) return Promise.resolve();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const budget = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, wait);
+  });
+  return Promise.race([Promise.all(hrefs.map(addStylesheet)).then(() => undefined), budget]).finally(() =>
+    clearTimeout(timer),
+  );
+}
 
 export function loadView(entry: ViewEntry): Promise<React.ComponentType<ViewProps>> {
   if (entry.abi !== viewSDK.abi || !entry.bundle || entry.problem) return Promise.reject(new Error(entry.fallback));
@@ -168,9 +261,15 @@ export function InstalledView({
   const queries = useQueryClient();
   const component = useQuery({
     queryKey: ["view-factory", entry.id, entry.bundle],
-    queryFn: () => loadView(entry),
+    // The stylesheets load beside the bundle, before the view mounts; a slow or failed sheet only delays it briefly.
+    queryFn: async () => (await Promise.all([loadView(entry), viewStyles(entry.styles ?? [])]))[0],
     retry: false,
   });
+  const styles = (entry.styles ?? []).join("\n");
+  // A view whose factory was already known still gets its sheets; adding them twice is a no-op.
+  React.useEffect(() => {
+    if (styles) for (const href of styles.split("\n")) void addStylesheet(href);
+  }, [styles]);
   const data = useQuery({
     queryKey: ["view-data", entry.id, entry.source?.path],
     enabled: Boolean(visible && entry.source && !entry.problem),
@@ -187,33 +286,102 @@ export function InstalledView({
     refetchInterval: entry.refresh * 1000,
     retry: false,
   });
+  const gesture = useGesture();
+  const [saving, setSaving] = React.useState<Saving | null>(null);
+  const closeToast = React.useCallback(() => setSaving(null), []);
+  const visibleRef = React.useRef(visible);
+  visibleRef.current = visible;
+  const busy = React.useRef(false);
+  /** Run a write without the dialog: the server allowed it and a real press in this view asked for it now. */
+  const save = (call: SchemaOperationCall): Promise<unknown> => {
+    const label = oneLine(call.confirm ?? call.summary, SUMMARY_LENGTH);
+    const attempt = async (): Promise<unknown> => {
+      busy.current = true;
+      setSaving({ stage: "saving", label });
+      try {
+        const result = await runOnClick(call);
+        setSaving({ stage: "saved", label });
+        void queries.invalidateQueries({ queryKey: keys["view-data"](entry.id) });
+        return result;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        setSaving({ stage: "failed", label, error: message, retry: () => void attempt().catch(() => undefined) });
+        throw error;
+      } finally {
+        busy.current = false;
+      }
+    };
+    return attempt();
+  };
+  /**
+   * Save on the click when the server allows it and one press asked for this one write; else ask in the dialog. Only
+   * an action that may save on click (the server names it) gets the plain dialog with the command folded; every other
+   * write asks as it always did. Once the person keeps "Save on click from now on", that action saves on click.
+   */
+  const ask = async (call: SchemaOperationCall): Promise<unknown> => {
+    const pressed = gesture.take(visibleRef.current);
+    if (call.consent === "click" && pressed && !busy.current) return save(call);
+    if (!call.consent_operation) return confirmOperation(call);
+    // A copy: the mark and the person's choice belong to this question, not to the call the server listed.
+    const shown = plainCall({ ...call });
+    const result = await confirmOperation(shown);
+    if (shown.consent === "offer" && saveOnClickChosen(shown) && shown.consent_plugin && shown.consent_operation) {
+      void api
+        .POST("/system/ui/save-on-click", {
+          body: { plugin: shown.consent_plugin, state: "on", operation: shown.consent_operation },
+        })
+        .then(() => queries.invalidateQueries({ queryKey: keys.ui.all }));
+    }
+    return result;
+  };
   const Component = component.data;
-  if (entry.problem || component.error || data.error) return <p role="status">{entry.problem ?? entry.fallback}</p>;
+  if (entry.problem || component.error || data.error)
+    return (
+      <ViewPlaceholder
+        failed
+        message={entry.problem ?? entry.fallback}
+        onRetry={
+          entry.problem
+            ? undefined
+            : () => {
+                if (component.error) void component.refetch();
+                if (data.error) void data.refetch();
+              }
+        }
+      />
+    );
   // The fallback says the view cannot be shown, so it is not said while the view is still loading.
-  if (!Component) return <p role="status">{t("state.loading")}</p>;
+  if (!Component) return <ViewPlaceholder title={entry.title} onRetry={() => void component.refetch()} />;
   return (
     <ViewBoundary key={entry.bundle} fallback={entry.fallback}>
-      {(entry.styles ?? []).map((href) => (
-        <link key={href} rel="stylesheet" href={href} precedence="plugin" />
-      ))}
-      <Component
-        data={data.data}
-        loading={data.isLoading}
-        visible={visible}
-        onClose={onClose}
-        flowing={flowing}
-        compact={compact}
-        run={(name) => {
-          const effect = entry.actions?.[name];
-          if (effect) effects.run(effect);
-        }}
-        submit={async (name, values) => {
-          const result = await confirmOperation(formCall(entry.actions?.[name], values));
-          void queries.invalidateQueries({ queryKey: ["view-data", entry.id] });
-          return result;
-        }}
-      />
+      {/* Only the person's own press of a control in the view counts as asking for one write (ADR 0186). */}
+      <div className="contents" {...gesture.handlers}>
+        <Component
+          data={data.data}
+          loading={data.isLoading}
+          visible={visible}
+          onClose={onClose}
+          flowing={flowing}
+          compact={compact}
+          run={(name, options) => {
+            const effect = entry.actions?.[name];
+            if (effect?.kind === "operation" && effect.call?.consent_operation)
+              void ask(withSummary(effect.call, options)).catch(() => undefined);
+            else if (effect?.kind === "operation" && effect.call) {
+              // A write that asks as it always did still uses up the press: one press is one write.
+              if (!effect.call.read_only) gesture.take(false);
+              effects.run({ ...effect, call: withSummary(effect.call, options) });
+            } else if (effect) effects.run(effect);
+          }}
+          submit={async (name, values, options) => {
+            const result = await ask(formCall(entry.actions?.[name], values, options));
+            void queries.invalidateQueries({ queryKey: ["view-data", entry.id] });
+            return result;
+          }}
+        />
+      </div>
       {effects.dialog}
+      <SaveToast saving={saving} onClose={closeToast} />
     </ViewBoundary>
   );
 }
@@ -245,6 +413,6 @@ export function InstalledPage() {
   const views = useViews();
   const location = useLocation();
   const entry = views.data?.find((view) => view.slot === "page" && view.route === location.pathname);
-  if (!entry) return views.isLoading ? <p role="status">Loading installed views…</p> : <NotFound />;
+  if (!entry) return views.isLoading ? <ViewPlaceholder onRetry={() => void views.refetch()} /> : <NotFound />;
   return <InstalledView entry={entry} onClose={() => window.history.back()} flowing />;
 }

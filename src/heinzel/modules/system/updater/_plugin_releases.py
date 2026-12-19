@@ -12,13 +12,14 @@ one line, when one of them can't move. That never holds hz or an unrelated plugi
 
 __lazy_modules__ = [
     "heinzel.modules.system.plugin._sources",
+    "heinzel.modules.system.updater",
     "heinzel.modules.system.updater._announced",
 ]
 
 import re
 import urllib.parse
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any, cast
 
@@ -28,10 +29,18 @@ from packaging.specifiers import SpecifierSet
 from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion, Version
 
-from heinzel.kernel import CorePin, Installation, Kernel, PluginNews, PluginRelease, PluginReleases
+from heinzel.kernel import (
+    CorePin,
+    Installation,
+    Kernel,
+    PluginNews,
+    PluginRelease,
+    PluginReleases,
+)
 from heinzel.modules.system._pypi import PYPI
 from heinzel.modules.system._pypi import fetch as _fetch
 from heinzel.modules.system.plugin._sources import JsonGetter, PluginSource, github_getter, github_project_at
+from heinzel.modules.system.updater import _adapter_tags
 from heinzel.modules.system.updater._announced import plugin_requires
 
 MAX_TAGS = 1000
@@ -45,8 +54,13 @@ FIRST_PARTY = frozenset(
 )
 """The maintainer's repositories, as GitHub owner and name; the same as `plugin._provenance.is_first_party`, which a
 system submodule may not import."""
+PLUGINS_REPOSITORY = "repos/helmut-hoffer-von-ankershoffen/heinzel-plugins"
+"""The GitHub API path of the first-party plugin repository, whose release workflow publishes to PyPI."""
 UNRELEASED = "its release tag has no published GitHub Release"
 """Why a tagged plugin release waits: only a published GitHub Release dates a tag (ADR 0137)."""
+
+LS_REMOTE_SECONDS = 20
+"""How long one anonymous `git ls-remote` of a plugin repository may take."""
 
 type Fetch = Callable[[str, float], Any]
 type Requires = Callable[[str], list[str]]
@@ -97,6 +111,8 @@ class PyPIPluginReleases(PluginReleases):
         self._followed: list[str] = []
         """The plugins pinned to a GitHub commit whose repository tags their releases, at the last look."""
         self._pinned_out: list[str] = []
+        self._repositories: dict[str, tuple[str, str]] = {}
+        """The GitHub repository of each plugin pinned to a commit, at the last look."""
         """One line for each exactly pinned index plugin with a newer stable release, at the last look."""
 
     def _installed_requires(self, name: str) -> list[str]:
@@ -140,6 +156,7 @@ class PyPIPluginReleases(PluginReleases):
                 indexed[name] = requirement
             elif (repository := _github(pin)) is not None:
                 tagged[name] = repository
+        self._repositories = tagged
         if not indexed and not tagged:
             return {}, []
         installed = self._installation.installed_versions([*indexed, *tagged])
@@ -236,19 +253,28 @@ class PyPIPluginReleases(PluginReleases):
 
     def _index_digests(self, name: str, version: str, timeout: float) -> set[str]:
         """The SHA-256 of each file of release `version` on PyPI; empty when one is yanked or has no digest."""
+        return self._index_files(name, version, timeout)[0]
+
+    def _index_files(self, name: str, version: str, timeout: float) -> tuple[set[str], datetime | None]:
+        """The SHA-256 of each file of release `version` on PyPI, and when the last one was uploaded.
+
+        Empty digests when a file is yanked or has no digest; no time when a file has none (it can't be bounded).
+        """
         url = f"{PYPI}/pypi/{urllib.parse.quote(name)}/{urllib.parse.quote(version)}/json"
         data: object = self._fetch(url, timeout)
         files = cast("dict[str, object]", data).get("urls") if isinstance(data, dict) else None
         if not isinstance(files, list):
-            return set()
+            return set(), None
         digests: set[str] = set()
-        for entry in cast("list[object]", files):
+        listed = cast("list[object]", files)
+        uploads = _uploads(listed)
+        for entry in listed:
             item = cast("dict[str, Any]", entry) if isinstance(entry, dict) else {}
             digest = cast("dict[str, Any]", item.get("digests") or {}).get("sha256")
             if item.get("yanked") or not isinstance(digest, str) or not SHA256.fullmatch(digest):
-                return set()
+                return set(), None
             digests.add(digest)
-        return digests
+        return digests, (max(uploads) if uploads and len(uploads) == len(listed) else None)
 
     def _release_digests(self, base: str, name: str, version: str) -> set[str]:
         """The SHA-256 of each file of the published GitHub Release `<name>/v<version>`; empty for a draft.
@@ -338,8 +364,17 @@ class PyPIPluginReleases(PluginReleases):
         return self._tagged(base, name, str(version), tags[version])
 
     def _tags(self, base: str, name: str) -> dict[Version, dict[str, Any]]:
-        """The stable release tags `<name>/vX.Y.Z` of a repository, by version, with the git object each names."""
-        listing: object = self._get()(f"{base}/git/matching-refs/tags/{urllib.parse.quote(name)}/v")
+        """The stable release tags `<name>/vX.Y.Z` of a repository, by version, with the git object each names.
+
+        Listed first by an anonymous `git ls-remote` over github.com's git smart HTTP, which has no per-address hourly
+        limit like the REST API's; a repository it can't read (a private one, no git) is asked through the REST API.
+        """
+        try:
+            listing: object = _adapter_tags.listed(
+                _adapter_tags.ls_remote(*_adapter_tags.repository(base), f"refs/tags/{name}/v*", LS_REMOTE_SECONDS)
+            )
+        except OSError:
+            listing = self._get()(f"{base}/git/matching-refs/tags/{urllib.parse.quote(name)}/v")
         if not isinstance(listing, list):
             return {}
         prefix = f"refs/tags/{name}/v"
@@ -420,6 +455,11 @@ class PyPIPluginReleases(PluginReleases):
             if repository is None or canonicalize_name(Requirement(pin.requirement).name) != name:
                 continue
             base = _base(repository)
+            ref_name = f"refs/tags/{name}/v{version}"
+            try:  # anonymous git first: no REST API request for a public repository
+                return _adapter_tags.named(_adapter_tags.ls_remote(*repository, ref_name, LS_REMOTE_SECONDS), ref_name)
+            except OSError:
+                pass
             try:
                 ref = self._get()(f"{base}/git/ref/tags/{urllib.parse.quote(name)}/v{urllib.parse.quote(version)}")
                 named = self._target(base, cast("dict[str, Any]", ref).get("object") or {})
@@ -442,11 +482,20 @@ class PyPIPluginReleases(PluginReleases):
         """
         found = self.newer_releases(timeout)
         followed = list(self._followed)
-        moving = {name: release for name, release in found.items() if old_enough(release)}
+        at_once = self._at_once(found, old_enough, timeout)
+        moving = {
+            name: replace(release, attested_until=at_once[name]) if at_once.get(name) is not None else release
+            for name, release in found.items()
+            if name in at_once or old_enough(release)
+        }
         held: list[str] = [*self._pinned_out, *self._unread]  # a pin never moves by itself: say which update moves it
         too_new: Callable[[str, PluginRelease], str | None] | None = getattr(old_enough, "waiting", None)
         if too_new is not None:
-            held += [line for name, release in found.items() if (line := too_new(name, release)) is not None]
+            held += [
+                line
+                for name, release in found.items()
+                if name not in at_once and (line := too_new(name, release)) is not None
+            ]
         for name, release in found.items():
             if release.commit is not None and release.uploaded_at is None:
                 held.append(f"{name} {release.version} waits: {UNRELEASED}.")
@@ -472,6 +521,48 @@ class PyPIPluginReleases(PluginReleases):
             {name: release.version for name, release in found.items()},
         )
         return PluginNews({name: moving[name] for name in order}, [*held, *waiting], followed)
+
+    def _at_once(
+        self, found: dict[str, PluginRelease], old_enough: Callable[[PluginRelease], bool], timeout: float
+    ) -> dict[str, datetime | None]:
+        """The releases too new for the gate that install at once on edge, each with its cutoff (None: no index file).
+
+        Only a gate that says `edge` asks (ADR 0137, amended 18 Dec: on edge nothing waits for a new release of a
+        plugin the person follows or of a first-party one). A tagged release of a plugin pinned to a GitHub commit
+        (followed) installs from the commit its tag names, so it has no cutoff, but only from one of the
+        maintainer's repositories (`_adapter_tags.OWNER_REPOSITORIES`); it still needs its published GitHub Release and
+        a commit that says its version, checked as for every tagged release. A release from PyPI must be
+        first-party (`released_until`); its cutoff is the upload time of its last file. Everything else, and every
+        release on stable, keeps the minimum age.
+        """
+        if not getattr(old_enough, "edge", False):
+            return {}
+        cutoffs: dict[str, datetime | None] = {}
+        for name, release in found.items():
+            if old_enough(release):
+                continue
+            if release.commit is not None:
+                if _adapter_tags.owned(self._repositories.get(name)):
+                    cutoffs[name] = None
+            elif (until := self.released_until(name, release.version, timeout)) is not None:
+                cutoffs[name] = until
+        return cutoffs
+
+    def released_until(self, name: str, version: str, timeout: float) -> datetime | None:
+        """The upload time of the last file of release `version` of `name`, when it is a first-party release; else None.
+
+        The release must be a published GitHub Release (no draft, no pre-release) of the first-party plugin repository
+        on the tag `<name>/v<version>`, and PyPI's files must be exactly files of it (the same SHA-256, none yanked):
+        only someone who can publish that repository's Releases can make both agree. Fail closed: anything that can't
+        be read or doesn't match is None. The install must resolve nothing uploaded after this time: files added to
+        the version later are never installed.
+        """
+        try:
+            files, last = self._index_files(name, version, timeout)
+            released = self._release_digests(PLUGINS_REPOSITORY, name, version)
+        except (OSError, ValueError, LookupError):
+            return None
+        return last if last is not None and files and files <= released else None
 
     def release_requires(self, name: str, release: PluginRelease, timeout: float) -> list[str] | None:
         """What a new release needs, from its metadata (PyPI, or its tag's commit); None when it says another version.

@@ -30,7 +30,9 @@ if CHAIN_SPEC is None or CHAIN_SPEC.loader is None:
 chain = importlib.util.module_from_spec(CHAIN_SPEC)
 sys.modules[CHAIN_SPEC.name] = chain
 CHAIN_SPEC.loader.exec_module(chain)
-DEFER_LATEST_TRAILER, REPOSITORY, SHA, VERSION = chain.DEFER_LATEST_TRAILER, chain.REPOSITORY, chain.SHA, chain.VERSION
+DEFER_LATEST_TRAILER, REPOSITORY, SHA = chain.DEFER_LATEST_TRAILER, chain.REPOSITORY, chain.SHA
+VERSION = chain.VERSION
+"""A final tag or a release candidate's: publish.yml makes a vX.Y.ZrcN a GitHub pre-release that is never Latest."""
 ChainError, get, run = chain.ChainError, chain.get, chain.run
 
 RECEIPT = "release-defer-latest"

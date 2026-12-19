@@ -11,7 +11,12 @@ only with all of this evidence:
   release that can still update writes (0.9.66 or later, ADR 0180);
 - its owner provably ended: it was written in an earlier boot (a different recorded boot identity, or, when no
   identity was recorded, a modification time before the current boot), or in this boot by a recorded process id that
-  no longer exists;
+  no longer exists or now belongs to a process that started after the marker was written (a reused id); or its
+  scope provably ended: in this boot, the caller holds the lifecycle lock every mutation
+  scope holds for its whole life (an exclusive `flock`, so the owner's own process can't hold it twice either), and
+  the marker is older than `SCOPE_RELEASED_AFTER`. That is a scope that raised and left its marker in a process that
+  still runs (the web server whose automatic update failed), which otherwise fences every later update for as long as
+  the server lives;
 - no other installation gate or rollback copy remains, and any new handover request belongs to the verified mutation;
 - the installed tool matches its durable startup checkpoint, which updates write only for a verified generation; or
   the mutation was a keep, skip or undo of a plugin on an installation that had no matching checkpoint to begin with,
@@ -43,7 +48,7 @@ import struct
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -69,6 +74,10 @@ _PROC_STAT = Path("/proc/stat")
 _LINUX_BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
 _TIMEVAL = struct.Struct("=qi")  # struct timeval on 64-bit Darwin: time_t seconds, suseconds_t microseconds
 _LIMIT = 4096
+SCOPE_RELEASED_AFTER = timedelta(minutes=30)
+"""A marker in this boot whose live owner no longer holds the lifecycle lock is abandoned only after this long, so a
+change that just failed has finished whatever it does after its scope (a rollback leaves its own gates) first."""
+_SCOPE_RELEASED_AFTER_NS = SCOPE_RELEASED_AFTER // timedelta(microseconds=1) * 1000
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,6 +178,23 @@ def process_exists(pid: int) -> bool:
     return True
 
 
+def process_started_ns(pid: int) -> int | None:
+    """When the process `pid` started, wall clock in nanoseconds; None when there is none or it can't be read."""
+    import psutil  # noqa: PLC0415 - only a marker whose recorded process still exists needs it
+
+    try:
+        return round(psutil.Process(pid).create_time() * 1_000_000_000)
+    except (psutil.Error, OSError, ValueError):
+        return None
+
+
+PID_REUSE_MARGIN_NS = 3_600_000_000_000
+"""A process with the marker's id that started this much later than the marker was written can't have written it.
+
+An hour, not a second: both are wall-clock times, and a clock set back between the owner's start and its write must
+never make a live owner look like a stranger."""
+
+
 @dataclass(frozen=True, slots=True)
 class Evidence:
     """What the current host says about a marker's owner."""
@@ -176,6 +202,23 @@ class Evidence:
     current_boot: str | None
     boot_started_ns: int | None
     exists: Callable[[int], bool] = process_exists
+    started_ns: Callable[[int], int | None] = lambda pid: process_started_ns(pid)  # noqa: PLW0108 - read at call time
+    """When a process that has the recorded id started: a later start than the marker proves the id was reused."""
+    lifecycle_held_at_ns: int | None = None
+    """Set only by a caller that holds the lifecycle lock: the wall clock then, in nanoseconds. No live mutation scope
+    exists while it is held, so an older marker of a still-running owner is one its scope left behind."""
+
+
+def _process_gone(owner: MutationOwner, marker: RecoveryFile, evidence: Evidence) -> str | None:
+    """Why the recorded process in this boot is not the owner any more: it exited, or its id now names a later one."""
+    if owner.pid == os.getpid():
+        return None
+    if not evidence.exists(owner.pid):
+        return "owner-exited"
+    started = evidence.started_ns(owner.pid)
+    if started is not None and started - marker.modified_ns >= PID_REUSE_MARGIN_NS:
+        return "owner-pid-reused"
+    return None
 
 
 def owner_ended(owner: MutationOwner, marker: RecoveryFile, evidence: Evidence) -> str | None:
@@ -191,8 +234,14 @@ def owner_ended(owner: MutationOwner, marker: RecoveryFile, evidence: Evidence) 
     earlier = by_identity if by_identity is not None else by_time
     if earlier:
         return "previous-boot"
-    if earlier is False and owner.pid != os.getpid() and not evidence.exists(owner.pid):
-        return "owner-exited"
+    if earlier is not False:
+        return None
+    gone = _process_gone(owner, marker, evidence)
+    if gone is not None:
+        return gone
+    held_at = evidence.lifecycle_held_at_ns
+    if held_at is not None and held_at - marker.modified_ns >= _SCOPE_RELEASED_AFTER_NS:
+        return "scope-released"
     return None
 
 
@@ -358,14 +407,67 @@ def recover_abandoned_mutation(
     return receipt
 
 
-def retire_orphan(
+RECOVER, RETIRE = "recover", "retire"
+"""How a dead owner's marker is archived once its tool is recorded: alone (an older handover request stays, as at
+every recovery), or together with the newer request its own change wrote (as the standard reinstall does)."""
+_HEX = re.compile(r"[a-f0-9]{64}")
+
+
+def _own_request(content: bytes) -> bool:
+    """Whether `content` is the exact form of a request a mutation scope writes: bound to its change."""
+    try:
+        parsed: object = json.loads(content)
+    except ValueError:
+        return False
+    if not isinstance(parsed, dict) or content != (json.dumps(parsed, indent=2) + "\n").encode():
+        return False
+    value = cast("dict[str, object]", parsed)
+    request_id, binding = value.get("request_id"), value.get("mutation_binding")
+    return (
+        isinstance(request_id, str)
+        and _HEX.fullmatch(request_id) is not None
+        and isinstance(binding, str)
+        and _HEX.fullmatch(binding) is not None
+    )
+
+
+def archive_plan(state: Path, orphan: Orphan) -> str:
+    """How `orphan` will be archived once its tool is recorded: `RECOVER` or `RETIRE`, decided before anything is.
+
+    No request, or one older than the marker, leaves the usual recovery. A newer one can only be the dead change's
+    own: while a marker exists, every other writer of a request refuses (`request_handover`, the re-arm of a tick),
+    and the scope that owns the marker binds its request to itself. It is archived with the marker. Any other newer
+    request is not explained, so nothing is recorded.
+
+    Raises:
+        HeinzelError: If the marker could not be archived after a proof; then nothing may be recorded.
+    """
+    archive, _, request_archive = _archive_paths(state / "daemon", orphan.marker)
+    if not path_absent(archive) or not path_absent(request_archive):
+        msg = "An archive of this exact marker already exists, so it can't be archived again."
+        raise HeinzelError(msg)
+    request = orphan.handover
+    if request is None or request.modified_ns < orphan.marker.modified_ns:
+        return RECOVER
+    if _own_request(request.content):
+        return RETIRE
+    msg = (
+        "handover-request.json is newer than the marker and is not the request the ended change wrote, so nothing "
+        "proves who it belongs to."
+    )
+    raise HeinzelError(msg)
+
+
+def retire_orphan(  # noqa: PLR0913 - the change's evidence and who retires it
     state: Path,
     installation: Installation,
     orphan: Orphan,
     observe: Callable[[], Evidence],
     clock: Callable[[], datetime],
+    *,
+    by: str = "standard-install",
 ) -> Path:
-    """Archive `orphan` after a standard reinstall recorded the tool it installed; returns the receipt.
+    """Archive `orphan` after a standard reinstall (or the doctor's proof, `by`) recorded the tool; returns the receipt.
 
     The caller must hold the daemon lifecycle lock and the tick lock. An older handover request is moved first, so an
     interruption leaves the marker in place and the next reinstall finishes the job.
@@ -387,7 +489,7 @@ def retire_orphan(
     ):
         msg = "The installation or the pending marker changed during the reinstall; the marker was kept."
         raise HeinzelError(msg)
-    facts = _facts(current, installation, generation, clock, archive) | {"recovered_by": "standard-install"}
+    facts = _facts(current, installation, generation, clock, archive) | {"recovered_by": by}
     if current.handover is not None:
         facts["retired_handover_request"] = current.handover.facts() | {"archive": str(request_archive)}
     _write_receipt(receipt, facts, "archiving")

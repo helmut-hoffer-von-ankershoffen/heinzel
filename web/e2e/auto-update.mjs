@@ -83,7 +83,8 @@ try {
     await wizard.getByRole("button", { name: "Close setup" }).click();
     await wizard.waitFor({ state: "hidden", timeout: 15000 });
   }
-  const updates = page.getByRole("button", { name: /^(Up to date|Update available|Updates)/ });
+  // The icon's name is the pane's headline, which says the state; the footer part is the same in every state.
+  const updates = page.locator('[data-footer-content="@updates"] button').first();
   await updates.click();
   const footerSwitch = page.getByRole("switch", { name: "Automatic updates" });
   await footerSwitch.waitFor({ timeout: 15000 });

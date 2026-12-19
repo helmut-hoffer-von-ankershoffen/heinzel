@@ -13,6 +13,7 @@ struct HeinzelWidgets: WidgetBundle {
         SoundscapeWidget()
         WorkspaceWidget()
         #if os(iOS)
+        MusicChatWidget()
         ConnectionHelpWidget()
         MeetingLiveActivity()
         WorkLiveActivity()
@@ -203,6 +204,8 @@ private struct ActivityEntry: TimelineEntry {
     let activity: ActivityWidgetData?
     var fresh = true
     var loading = false
+    /// No workspace credential is installed for the widgets, so there is nothing to show until sign-in.
+    var signedOut = false
 }
 
 private struct ActivityProvider: TimelineProvider, Sendable {
@@ -234,7 +237,10 @@ private struct ActivityProvider: TimelineProvider, Sendable {
         let observed = WidgetTimelineRefresh.shared.snapshot(access: access)
         let date = Date.now
         let snapshot = access.mayDisplay(at: date) ? observed : nil
-        let entry = ActivityEntry(date: date, activity: snapshot, fresh: snapshot.map { $0.expiresAt > date } == true)
+        var signedOut = false
+        if case .hidden = access { signedOut = true }
+        let entry = ActivityEntry(date: date, activity: snapshot, fresh: snapshot.map { $0.expiresAt > date } == true,
+                                  signedOut: signedOut)
         var entries = [entry]
         if let activity = entry.activity, activity.expiresAt > entry.date {
             let expired = access.permitExpiry == nil ? activity : nil
@@ -599,14 +605,7 @@ private struct HeinzelRosterView: View {
     @Environment(\.redactionReasons) private var redaction
 
     // Keep the server's order within each priority, so snapshots do not shuffle peers.
-    private var items: [WidgetHeinzel] {
-        (entry.activity?.roster ?? []).enumerated().sorted {
-            if $0.element.widgetPriority != $1.element.widgetPriority {
-                return $0.element.widgetPriority < $1.element.widgetPriority
-            }
-            return $0.offset < $1.offset
-        }.map(\.element)
-    }
+    private var items: [WidgetHeinzel] { WidgetChatPanel.prioritized(entry.activity?.roster ?? []) }
 
     private var preferredLimit: Int {
         if family == .systemLarge { return 6 }
@@ -906,8 +905,13 @@ private struct SoundscapeWidgetView: View {
     let state: SoundscapeWidgetState?
     let family: WidgetFamily
     let showingInfo: Bool
+    /// The poster file; nil reads the one the app saved for the state.
+    var artworkFile: URL? = nil
 
     private var medium: Bool { family == .systemMedium }
+    private var big: Bool { family == .systemLarge || family == .systemExtraLarge }
+    @ScaledMetric(relativeTo: .headline) private var largeArtwork: CGFloat = 96
+    @Environment(\.dynamicTypeSize) private var typeSize
     private var repeatMode: String {
         guard let mode = state?.repeatMode, ["Off", "Album", "Track"].contains(mode) else { return "—" }
         return mode
@@ -926,7 +930,7 @@ private struct SoundscapeWidgetView: View {
 
     var body: some View {
         Group {
-            if showingInfo { information } else { player }
+            if showingInfo { information } else if big { bigPlayer } else { player }
         }
         .buttonStyle(.plain)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -981,6 +985,54 @@ private struct SoundscapeWidgetView: View {
         .padding(.horizontal, medium ? 8 : 6)
         .padding(.vertical, 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    }
+
+    /// The player of the large Music and chat widget: artwork beside the controls above the chats (large), artwork
+    /// over the controls in its own column (extra large). The info face stays on the small and medium widget.
+    private var bigPlayer: some View {
+        Group {
+            if family == .systemExtraLarge {
+                VStack(alignment: .leading, spacing: 12) {
+                    artworkControl.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    bigDetails
+                }
+            } else {
+                HStack(alignment: .center, spacing: 14) {
+                    // Above 120 pt, or with accessibility text, the art would push the chats out of the widget.
+                    if !typeSize.isAccessibilitySize {
+                        artworkControl.frame(width: min(largeArtwork, 120), height: min(largeArtwork, 120))
+                    }
+                    bigDetails
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private var bigDetails: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            // Large stacks the player over the chats, so only the track title fits there.
+            if family == .systemExtraLarge {
+                Text("\(SoundscapePlayback.albumTitle) · \(SoundscapePlayback.albumArtist)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Link(destination: SoundscapeLink.picker) {
+                HStack(spacing: 4) {
+                    Text(state?.selectedID == nil ? "Choose a track" : title)
+                        .font(.headline)
+                        .lineLimit(family == .systemExtraLarge ? 2 : 1)
+                        .multilineTextAlignment(.leading)
+                    Image(systemName: "chevron.down").font(.caption2)
+                }
+                .frame(maxWidth: .infinity, minHeight: family == .systemExtraLarge ? 32 : 24, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel(state?.selectedID == nil ? "Choose track" : "Choose track: \(title)")
+            progressControl
+            transport
+        }
     }
 
     private func faceControl(showInfo: Bool) -> some View {
@@ -1100,20 +1152,32 @@ private struct SoundscapeWidgetView: View {
         Color.clear
             .aspectRatio(1, contentMode: .fit)
             .overlay {
-                if let url = state?.artworkURL {
+                if let url = artworkFile ?? state?.artworkURL {
                     #if os(macOS)
                     if let image = NSImage(contentsOf: url) {
                         Image(nsImage: image).resizable().widgetAccentedRenderingMode(.fullColor).scaledToFill()
-                    } else { Image(systemName: "music.note") }
+                    } else { artworkPlaceholder }
                     #else
                     if let image = UIImage(contentsOfFile: url.path) {
                         Image(uiImage: image).resizable().widgetAccentedRenderingMode(.fullColor).scaledToFill()
-                    } else { Image(systemName: "music.note") }
+                    } else { artworkPlaceholder }
                     #endif
-                } else { Image(systemName: "music.note") }
+                } else { artworkPlaceholder }
             }
             .clipShape(ContainerRelativeShape())
             .accessibilityHidden(true)
+    }
+
+    /// Large sizes fill the square with a tinted tile; a bare note in a big empty area read as unfinished.
+    @ViewBuilder private var artworkPlaceholder: some View {
+        if big {
+            ZStack {
+                Rectangle().fill(.primary.opacity(0.08))
+                Image(systemName: "music.note").font(.system(size: 34, weight: .light)).foregroundStyle(.secondary)
+            }
+        } else {
+            Image(systemName: "music.note")
+        }
     }
 
     @ViewBuilder private var artworkControl: some View {
@@ -1294,5 +1358,199 @@ private struct SoundscapeWidgetView: View {
         .accessibilityLabel("Repeat")
         .accessibilityValue(repeatMode == "—" ? "Unavailable" : SoundscapeRepeat.label(repeatMode))
         .accessibilityHint("Cycles off, repeat all, repeat one")
+    }
+}
+
+private struct MusicChatEntry: TimelineEntry {
+    let date: Date
+    let chat: ActivityEntry
+    let music: SoundscapeWidgetState?
+}
+
+/// The status timeline unchanged (credential store, fencing, expiry, no extra fetch) plus the player state file
+/// the Soundscape widget already reads.
+private struct MusicChatProvider: TimelineProvider {
+    private let activity = ActivityProvider()
+
+    func placeholder(in context: Context) -> MusicChatEntry {
+        let chat = activity.placeholder(in: context)
+        return MusicChatEntry(date: chat.date, chat: chat, music: nil)
+    }
+
+    func getSnapshot(in context: Context, completion: @escaping (MusicChatEntry) -> Void) {
+        activity.getSnapshot(in: context) { chat in
+            completion(MusicChatEntry(date: chat.date, chat: chat, music: SoundscapeWidgetState.read()))
+        }
+    }
+
+    func getTimeline(in context: Context, completion: @escaping @Sendable (Timeline<MusicChatEntry>) -> Void) {
+        activity.getTimeline(in: context) { timeline in
+            let music = SoundscapeWidgetState.read()
+            completion(Timeline(entries: timeline.entries.map { MusicChatEntry(date: $0.date, chat: $0, music: music) },
+                                policy: timeline.policy))
+        }
+    }
+}
+
+private struct MusicChatWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: ActivityWidgetData.musicChatKind, provider: MusicChatProvider()) { entry in
+            MusicChatContainer(entry: entry).paperWidget()
+        }
+        .configurationDisplayName("Music and Chat")
+        .description("Play Soundscape and open your Heinzels’ chats, the ones waiting for you first.")
+        .supportedFamilies([.systemLarge, .systemExtraLarge])
+    }
+}
+
+private struct MusicChatContainer: View {
+    let entry: MusicChatEntry
+    @Environment(\.widgetFamily) private var family
+
+    var body: some View { MusicChatView(entry: entry, family: family) }
+}
+
+private struct MusicChatView: View {
+    let entry: MusicChatEntry
+    let family: WidgetFamily
+    var artworkFile: URL? = nil
+
+    var body: some View {
+        if family == .systemExtraLarge {
+            HStack(alignment: .top, spacing: 20) {
+                player.frame(maxWidth: .infinity, maxHeight: .infinity)
+                Divider()
+                ChatColumn(entry: entry.chat, wide: true).frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 10) {
+                player.fixedSize(horizontal: false, vertical: true)
+                Divider()
+                ChatColumn(entry: entry.chat, wide: false)
+            }
+        }
+    }
+
+    private var player: some View {
+        SoundscapeWidgetView(state: entry.music, family: family, showingInfo: false, artworkFile: artworkFile)
+    }
+}
+
+/// Whom to talk to, from the status snapshot: message text is not in it (see WidgetChatPanel).
+private struct ChatColumn: View {
+    let entry: ActivityEntry
+    let wide: Bool
+    @Environment(\.redactionReasons) private var redaction
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            header
+            if entry.loading || !redaction.isEmpty {
+                WidgetPlaceholder(title: LocalizedStringKey(WidgetChatPanel.Copy.title), loading: entry.loading)
+            } else {
+                ViewThatFits(in: .vertical) {
+                    content(limit: WidgetChatPanel.rowLimit(wide: wide))
+                    content(limit: WidgetChatPanel.rowLimit(wide: wide) - 1)
+                    content(limit: WidgetChatPanel.rowLimit(wide: wide) - 2)
+                    content(limit: 1)
+                    Link(destination: NativeRoute.chooseHeinzel.url) {
+                        Text(LocalizedStringKey(WidgetChatPanel.Copy.openChats)).font(.subheadline.weight(.semibold))
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            Label(LocalizedStringKey(WidgetChatPanel.Copy.title), systemImage: "bubble.left.and.bubble.right")
+                .font(.headline)
+                .widgetAccentable()
+            Spacer(minLength: 0)
+            Link(destination: NativeRoute.writePrompt.url) {
+                Label(LocalizedStringKey(WidgetChatPanel.Copy.newChat), systemImage: "square.and.pencil")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(minWidth: 44, minHeight: 28)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Write a prompt")
+            .accessibilityHint("Choose a Heinzel and write a prompt. Nothing is sent until you review it.")
+        }
+    }
+
+    private func content(limit: Int) -> some View {
+        let panel = WidgetChatPanel(snapshot: entry.activity, fresh: entry.fresh, signedOut: entry.signedOut,
+                                    limit: limit)
+        return VStack(alignment: .leading, spacing: 4) {
+            switch panel.state {
+            case .chats:
+                ForEach(panel.rows) { row($0) }
+                Spacer(minLength: 0)
+                HStack(alignment: .bottom, spacing: 8) {
+                    if panel.remaining > 0 {
+                        Link(destination: NativeRoute.chooseHeinzel.url) {
+                            Text(WidgetChatPanel.Copy.more(panel.remaining)).font(.caption.weight(.semibold))
+                        }
+                        .accessibilityLabel("View all Heinzels")
+                    }
+                    if let snapshot = entry.activity {
+                        SnapshotTime(updatedAt: snapshot.updatedAt, fresh: entry.fresh)
+                    }
+                }
+                .privacySensitive()
+            case .empty:
+                notice(WidgetChatPanel.Copy.emptyTitle, detail: WidgetChatPanel.Copy.emptyDetail,
+                       destination: NativeRoute.writePrompt.url)
+            case .signedOut:
+                notice(WidgetChatPanel.Copy.signedOutTitle, detail: WidgetChatPanel.Copy.signedOutDetail,
+                       destination: NativeRoute.workspace.url)
+            case .refresh:
+                WidgetRefresh(updatedAt: entry.activity?.updatedAt)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func notice(_ title: String, detail: String, destination: URL) -> some View {
+        Link(destination: destination) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(LocalizedStringKey(title)).font(.subheadline.weight(.semibold))
+                Text(LocalizedStringKey(detail)).font(.caption).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .contentShape(Rectangle())
+        }
+    }
+
+    private func row(_ item: WidgetHeinzel) -> some View {
+        let destination = entry.activity?.workspaceScope.flatMap { NativeRoute.chatLink(workspace: $0, id: item.id) }
+        return Link(destination: destination ?? NativeRoute.chooseHeinzel.url) {
+            HStack(spacing: 10) {
+                HeinzelPortrait(item: item, size: 30)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(item.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    HeinzelStatus(item: item, font: .caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                if let asks = item.asks, asks > 0 {
+                    Text("\(asks)")
+                        .font(.caption.weight(.bold))
+                        .monospacedDigit()
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Color.accentColor.opacity(0.18), in: Capsule())
+                }
+                Image(systemName: "arrowshape.turn.up.left")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(WidgetChatPanel.accessibilityLabel(item, fresh: entry.fresh))
+            .accessibilityHint(destination == nil ? "Opens the Heinzel picker" : "Opens this Heinzel’s chat to reply")
+        }
+        .privacySensitive()
     }
 }

@@ -57,11 +57,8 @@ jobs:
           persist-credentials: false
       - name: Bind the exact official core source before tooling
         run: |
-          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
-          tagged="$(git rev-parse --verify "refs/tags/$TAG^{commit}")"
-          test "$(git rev-parse HEAD)" = "$tagged"
-          test "$GITHUB_SHA" = "$tagged"
-          git merge-base --is-ancestor "$tagged" origin/main
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA" # the tooling below is this run's own commit
+          python3 -I scripts/pypi_release.py checkout "$TAG" > /dev/null # the one release source check (ADR 0114)
       - uses: ./.github/actions/setup-uv
         with:
           enable-cache: false
@@ -117,11 +114,8 @@ jobs:
       - name: Bind the exact official core source before tooling
         if: github.repository == 'helmut-hoffer-von-ankershoffen/heinzel'
         run: |
-          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
-          tagged="$(git rev-parse --verify "refs/tags/$TAG^{commit}")"
-          test "$(git rev-parse HEAD)" = "$tagged"
-          test "$GITHUB_SHA" = "$tagged"
-          git merge-base --is-ancestor "$tagged" origin/main
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA" # the tooling below is this run's own commit
+          python3 -I scripts/pypi_release.py checkout "$TAG" > /dev/null # the one release source check (ADR 0114)
       - uses: ./.github/actions/setup-uv
       - run: make notifier
       - name: Pack the app, keeping its executable bit and signature
@@ -149,11 +143,8 @@ jobs:
           persist-credentials: false
       - name: Bind the exact official core source before tooling
         run: |
-          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
-          tagged="$(git rev-parse --verify "refs/tags/$TAG^{commit}")"
-          test "$(git rev-parse HEAD)" = "$tagged"
-          test "$GITHUB_SHA" = "$tagged"
-          git merge-base --is-ancestor "$tagged" origin/main
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA" # the tooling below is this run's own commit
+          python3 -I scripts/pypi_release.py checkout "$TAG" > /dev/null # the one release source check (ADR 0114)
       - name: Require Apple silicon
         run: make ci-macos-arm
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -193,6 +184,8 @@ jobs:
     timeout-minutes: 75
     permissions:
       contents: read
+      actions: read # the signing policy reads main's runs and receipts for the base rule of a tag run
+      pull-requests: read
       statuses: write # the release/<stage> ledger
     outputs:
       pending: ${{ steps.sign.outputs.pending }}
@@ -206,13 +199,11 @@ jobs:
           persist-credentials: false
       - name: Bind the exact official core source before tooling
         run: |
-          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
-          tagged="$(git rev-parse --verify "refs/tags/$TAG^{commit}")"
-          test "$(git rev-parse HEAD)" = "$tagged"
-          test "$GITHUB_SHA" = "$tagged"
-          git merge-base --is-ancestor "$tagged" origin/main
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA" # the tooling below is this run's own commit
+          python3 -I scripts/pypi_release.py checkout "$TAG" > /dev/null # the one release source check (ADR 0114)
       - name: Admit the signing environment by policy
         env:
+          GH_TOKEN: ${{ github.token }} # read-only: the base rule of a tag run (ADR 0114)
           REVIEWED: ${{ needs.promote.outputs.reviewed }}
         run: python3 -I scripts/release_signing_policy.py publish --reviewed "$REVIEWED"
       - name: Hold gate
@@ -282,6 +273,8 @@ jobs:
     timeout-minutes: 100
     permissions:
       contents: read
+      actions: read # the signing policy reads main's runs and receipts for the base rule of a tag run
+      pull-requests: read
       statuses: write # the release/<stage> ledger
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
@@ -293,13 +286,11 @@ jobs:
           persist-credentials: false
       - name: Bind the exact official core source before tooling
         run: |
-          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
-          tagged="$(git rev-parse --verify "refs/tags/$TAG^{commit}")"
-          test "$(git rev-parse HEAD)" = "$tagged"
-          test "$GITHUB_SHA" = "$tagged"
-          git merge-base --is-ancestor "$tagged" origin/main
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA" # the tooling below is this run's own commit
+          python3 -I scripts/pypi_release.py checkout "$TAG" > /dev/null # the one release source check (ADR 0114)
       - name: Admit the signing environment by policy
         env:
+          GH_TOKEN: ${{ github.token }} # read-only: the base rule of a tag run (ADR 0114)
           REVIEWED: ${{ needs.promote.outputs.reviewed }}
         run: python3 -I scripts/release_signing_policy.py publish --reviewed "$REVIEWED"
       - name: Hold gate
@@ -360,6 +351,8 @@ jobs:
     timeout-minutes: 75
     permissions:
       contents: read
+      actions: read # the signing policy reads main's runs and receipts for the base rule of a tag run
+      pull-requests: read
       statuses: write # the release/<stage> ledger
     outputs:
       pending: ${{ steps.sign.outputs.pending }}
@@ -373,13 +366,11 @@ jobs:
           persist-credentials: false
       - name: Bind the exact official core source before tooling
         run: |
-          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
-          tagged="$(git rev-parse --verify "refs/tags/$TAG^{commit}")"
-          test "$(git rev-parse HEAD)" = "$tagged"
-          test "$GITHUB_SHA" = "$tagged"
-          git merge-base --is-ancestor "$tagged" origin/main
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA" # the tooling below is this run's own commit
+          python3 -I scripts/pypi_release.py checkout "$TAG" > /dev/null # the one release source check (ADR 0114)
       - name: Admit the signing environment by policy
         env:
+          GH_TOKEN: ${{ github.token }} # read-only: the base rule of a tag run (ADR 0114)
           REVIEWED: ${{ needs.promote.outputs.reviewed }}
         run: python3 -I scripts/release_signing_policy.py publish --reviewed "$REVIEWED"
       - name: Hold gate
@@ -446,6 +437,8 @@ jobs:
     timeout-minutes: 100
     permissions:
       contents: read
+      actions: read # the signing policy reads main's runs and receipts for the base rule of a tag run
+      pull-requests: read
       statuses: write # the release/<stage> ledger
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
@@ -457,13 +450,11 @@ jobs:
           persist-credentials: false
       - name: Bind the exact official core source before tooling
         run: |
-          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
-          tagged="$(git rev-parse --verify "refs/tags/$TAG^{commit}")"
-          test "$(git rev-parse HEAD)" = "$tagged"
-          test "$GITHUB_SHA" = "$tagged"
-          git merge-base --is-ancestor "$tagged" origin/main
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA" # the tooling below is this run's own commit
+          python3 -I scripts/pypi_release.py checkout "$TAG" > /dev/null # the one release source check (ADR 0114)
       - name: Admit the signing environment by policy
         env:
+          GH_TOKEN: ${{ github.token }} # read-only: the base rule of a tag run (ADR 0114)
           REVIEWED: ${{ needs.promote.outputs.reviewed }}
         run: python3 -I scripts/release_signing_policy.py publish --reviewed "$REVIEWED"
       - name: Hold gate
@@ -538,11 +529,8 @@ jobs:
       - name: Bind the exact official core source before tooling
         if: github.repository == 'helmut-hoffer-von-ankershoffen/heinzel'
         run: |
-          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
-          tagged="$(git rev-parse --verify "refs/tags/$TAG^{commit}")"
-          test "$(git rev-parse HEAD)" = "$tagged"
-          test "$GITHUB_SHA" = "$tagged"
-          git merge-base --is-ancestor "$tagged" origin/main
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA" # the tooling below is this run's own commit
+          python3 -I scripts/pypi_release.py checkout "$TAG" > /dev/null # the one release source check (ADR 0114)
       - uses: ./.github/actions/setup-uv
       - name: Hold gate
         if: github.repository == 'helmut-hoffer-von-ankershoffen/heinzel'
@@ -651,14 +639,22 @@ jobs:
           # The bundles' DSSE envelopes are the signed in-toto SLSA provenance on its own, the format OpenSSF
           # Scorecard (Signed-Releases) and SLSA verifiers look for as *.intoto.jsonl.
           jq -c .dsseEnvelope "$BUNDLE" > "dist/provenance.intoto.jsonl"
+          # A release candidate vX.Y.ZrcN is a GitHub pre-release and never Latest, in every repository, on create AND
+          # on publish: stable clients follow Latest. The source check above (pypi_release.py checkout) already refused
+          # any other tag; any "rc" here errs toward pre-release, never toward Latest.
           latest=()
-          if [ "$GITHUB_REPOSITORY" = helmut-hoffer-von-ankershoffen/heinzel ]; then
-            case "$DEFER_LATEST" in
-              true) latest=(--latest=false) ;;
-              false) ;;
-              *) echo 'error: Core release lacks a verified Latest policy' >&2; exit 1 ;;
-            esac
-          fi
+          case "$TAG" in
+            *rc*) latest=(--prerelease --latest=false) ;;
+            *)
+              if [ "$GITHUB_REPOSITORY" = helmut-hoffer-von-ankershoffen/heinzel ]; then
+                case "$DEFER_LATEST" in
+                  true) latest=(--latest=false) ;;
+                  false) ;;
+                  *) echo 'error: Core release lacks a verified Latest policy' >&2; exit 1 ;;
+                esac
+              fi
+              ;;
+          esac
           gh release create "$TAG" dist/* --title "$TAG" --notes-file release-notes.md --verify-tag --draft "${latest[@]}"
           # The commit point (ADR 0172): the draft holds every asset with its exact size, then it becomes public. A
           # failed upload leaves only a draft, which Release tag deletes before it publishes the same tag again.

@@ -14,7 +14,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from collections.abc import Collection, Generator, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import field as _field
@@ -36,9 +36,11 @@ from heinzel.services.install import (
     _installation_continuity,
     _installed_metadata,
     _receipt_pins,
+    _startup_adoption,
     _tool_commands,
     _tool_links,
     _tool_python,
+    _trusted_profile,
 )
 from heinzel.services.install import _receipt_policy as _policy
 from heinzel.services.install._receipt_overrides import OVERRIDE_ERROR, without_verified_overrides
@@ -201,17 +203,20 @@ class Installation(_tool_commands.ToolCommands):
                 raise HeinzelError(OVERRIDE_ERROR) from exc
             return without_verified_overrides(receipt, overrides)
 
-        return _installation_continuity.replace_receipt(self.prefix, self._continuity_authority, expected, transform)
+        return _installation_continuity.replace_receipt(
+            self.prefix, self._continuity_authority, expected, transform, fresh=True
+        )
 
     def capture_tool_constraint_policy(self) -> ToolConstraintPolicy:
-        """Capture validated receipt constraints before a trusted tool mutation.
+        """Capture validated receipt constraints before a trusted tool mutation, without those it is `releasing`.
 
         Raises:
             HeinzelError: If the installation or policy changes during inspection.
         """
         before = self.startup_fingerprint()
         try:
-            result = _constraint_policy(_read_tool_receipt(self.prefix))
+            released = {"constraints": (self._released.get() or {}).get("constraints")}  # what this change replaces
+            result = _constraint_policy(_released_view(_read_tool_receipt(self.prefix), released))
         except (OSError, ValueError, TypeError, KeyError, tomllib.TOMLDecodeError) as exc:
             msg = f"{_CONSTRAINT_ERROR} (cannot capture existing constraint policy)"
             raise HeinzelError(msg) from exc
@@ -478,13 +483,35 @@ class Installation(_tool_commands.ToolCommands):
     ) -> dict[str, str]:
         """Inspect selected metadata under a stable local generation without starting the installed tool.
 
+        A requirement bound to the release wheel the caller read and checked (`_trusted_profile.trusting`) is held to
+        that wheel's bytes: uv records such a wheel URL without its digest, so the installed core is proven first.
+
         Raises:
             HeinzelError: If the selected sources, versions or local generation cannot be established.
         """
         self._current_tool_target()
         before = self.startup_fingerprint()
+        proven: frozenset[tuple[str, str]] = frozenset()
+        release = _trusted_profile.trusted_release()
+        if (
+            release is not None
+            and release.url is not None
+            and any(
+                _trusted_profile.bound_release_wheel(item) == (release.version, release.url, release.wheel_sha256)
+                for item in requirements
+            )
+        ):
+            try:
+                _startup_adoption.prove_release_wheel(self.prefix, release)
+            except (HeinzelError, OSError, ValueError) as exc:
+                msg = (
+                    f"The installed hz is not the release wheel of hz {release.version} ({exc}); "
+                    "no installed code was started."
+                )
+                raise HeinzelError(msg) from exc
+            proven = frozenset({(release.url, release.wheel_sha256)})
         result = _installed_metadata.inspect_requirements(
-            self.prefix, requirements, expected_version, forbidden=forbidden, constraints=constraints
+            self.prefix, requirements, expected_version, forbidden=forbidden, constraints=constraints, proven=proven
         )
         if self.startup_fingerprint() != before:
             msg = "The installed tool changed during metadata inspection; no installed code was started."
@@ -542,6 +569,28 @@ class Installation(_tool_commands.ToolCommands):
             OSError: If the private record cannot be written or synchronized.
         """
         _installation_continuity.record(self.prefix, self._continuity_authority, expected=expected)
+
+    def prove_startup_state(
+        self, trust: _startup_adoption.StartupTrust, *, expected: str, gate: Callable[[], str | None]
+    ) -> dict[str, object]:
+        """Prove the tool of fingerprint `expected` from its own metadata, without starting or writing anything.
+
+        The proof of ADR 0108's adoption: only a caller that then records exactly `expected`, with a receipt, may
+        use it. `gate` names a lifecycle gate that exists. See `_startup_adoption.proven` for what it refuses.
+
+        Raises:
+            HeinzelError: If the proof does not hold, can't be attempted now, or the tool can't be inspected.
+            OSError: If a file can't be read.
+            ValueError: If metadata can't be read safely.
+        """
+        return _startup_adoption.proven(
+            self.prefix,
+            self._continuity_authority,
+            lambda: _read_tool_receipt(self.prefix),
+            trust,
+            expected=expected,
+            gate=gate,
+        )
 
     def startup_state_matches(self) -> bool:
         """Check existing continuity evidence, without creating or refreshing it."""

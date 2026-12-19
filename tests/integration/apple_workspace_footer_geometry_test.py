@@ -9,7 +9,8 @@ import pytest
 
 from heinzel.testing import scaled
 
-pytestmark = pytest.mark.integration
+# Swift fixtures of the native apps: the macOS lane runs them (marker macos_specific); Linux has no Swift SDK.
+pytestmark = [pytest.mark.integration, pytest.mark.macos_specific]
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -40,6 +41,7 @@ def test_native_footer_rejects_untrusted_or_stale_geometry(tmp_path: Path) -> No
     result = subprocess.run([str(binary)], capture_output=True, text=True, check=True, timeout=scaled(20))
     assert "PASS: native footer slot is bounded" in result.stdout
     assert "PASS: every native app sends its kind and platform" in result.stdout
+    assert "PASS: a release candidate shows its full version, never TestFlight's X.Y.Z alone" in result.stdout
     assert "PASS: version refresh preserves offline cache and rejects superseded workspaces" in result.stdout
     assert "PASS: iCloud sign-in sync defaults on and keeps an explicit off" in result.stdout
     assert "PASS: iCloud sign-in uses a renewable device token" in result.stdout
@@ -86,6 +88,7 @@ def test_workspace_versions_follow_the_name_and_unused_actions_release_space(wor
         "PASS: iCloud rows show the iCloud glyph after the name in every state; others do not",
         "PASS: only the workspace you are in is tinted",
         "PASS: this Mac's row is marked after the machine name and says so to VoiceOver",
+        "PASS: a row names the exact release with its rc suffix, the channel and a pending install",
     ):
         assert line in result.stdout
 
@@ -227,6 +230,8 @@ def test_directory_status_is_live_sorted_and_recovers_without_the_user(
         "PASS: pause and resume after a failed first load loads the workspace again",
         "PASS: a live version wins; a recorded one is labelled last seen",
         "PASS: an online row shows the version read live without a sign-in, a record only as last seen",
+        "PASS: a row's release is read right after its own probe, with its channel, never waiting for slow hosts",
+        "PASS: the public answer carries the exact release, the installed one and the channel",
         "PASS: the connect sheet offers Retry, Choose another workspace and Close and ends on success",
         "PASS: an unreachable tailnet host gets the Tailscale advice on both failure screens",
         "PASS: reachable, unreachable, reachable reconnects without user action",
@@ -276,3 +281,37 @@ def test_information_is_a_property_list_that_copies_in_full(
     assert "PASS: Information text shortens for display and copies every value in full" in result.stdout
     assert "PASS: Information is one column on iPhone, two from 700 pt, stacked at accessibility sizes" in result.stdout
     assert "PASS: the first section header has the same space above it as every later one" in result.stdout
+
+
+@pytest.fixture(scope="module")
+def directory_merges_machines_and_says_why_unreachable_probe(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return _compile(
+        tmp_path_factory.mktemp("probe"),
+        "directory-merge",
+        "apple/App/BrowserNetwork.swift",
+        "apple/App/Endpoint.swift",
+        "apple/App/WorkspaceDirectory.swift",
+        "apple/App/WorkspaceDirectoryRow.swift",
+        "apple/App/WorkspaceInformationSurface.swift",
+        "apple/tests/WorkspaceDirectoryMergeTests.swift",
+    )
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Swift fixture requires macOS")
+@pytest.mark.timeout(func_only=True)
+def test_directory_merges_machines_and_says_why_unreachable(
+    directory_merges_machines_and_says_why_unreachable_probe: Path,
+) -> None:
+    binary = directory_merges_machines_and_says_why_unreachable_probe
+    result = subprocess.run([str(binary)], capture_output=True, text=True, check=False, timeout=scaled(20))
+    assert result.returncode == 0, result.stderr
+    for line in (
+        "PASS: the merge key ignores case, apostrophes, spaces and punctuation, never words",
+        "PASS: one entry per machine, the live one wins, iCloud twins and one host's ports stay apart",
+        "PASS: removing a row removes exactly what it stands for",
+        "PASS: the merged row shows the newest last-seen version of its machine",
+        "PASS: an unreachable workspace says why: Tailscale off here, not on the tailnet, asleep, Heinzel not running",
+        "PASS: this device counts as on the tailnet only with a Tailscale address",
+        "PASS: the start screen's logo sits lower on phones and more on iPads, not in short windows",
+    ):
+        assert line in result.stdout

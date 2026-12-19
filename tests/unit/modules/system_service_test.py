@@ -235,6 +235,57 @@ def test_an_unusable_redirect_falls_back_to_the_rest_api(github, redirect, answe
     assert [url for url, _, _ in github.requests] == ["https://api.github.com/repos/someone/heinzel/releases/latest"]
 
 
+RC_PAGE = "https://github.com/someone/heinzel/releases/tag/v99.1.0rc1"
+
+
+@pytest.mark.parametrize(
+    "tag", ["v99.1.0rc1", "v99.1.0rc12", "v99.1.0a1", "v99.1.0b2", "v99.1.0.dev3", "v99.1.0rc1.dev1"]
+)
+def test_stable_never_takes_a_pre_release_even_when_github_marks_it_latest(make_kernel, github, redirect, tag):
+    """The client layer alone keeps a release candidate from stable: the tag says pre-release, so stable refuses it."""
+    redirect.answer = (302, f"https://github.com/{DEFAULT_REPOSITORY}/releases/tag/{tag}")
+    github.answer = {"tag_name": tag, "html_url": RC_PAGE, "prerelease": False}  # Latest by mistake, flag forgotten
+    kernel = make_kernel()
+    check = SystemService(kernel).release(None)
+    assert (check.latest, check.update_available, check.url) == (None, False, None)
+    assert "pre-release; the stable channel takes final releases only" in check.warnings[0]
+    assert ReleaseCache(kernel.settings.cache_dir).latest is None
+    with pytest.raises(ValueError, match="pre-release"):
+        GitHubReleases("someone/heinzel").latest_version(2)
+
+
+def test_stable_refuses_a_release_github_flags_as_pre_release_whatever_its_tag(github):
+    github.answer = {**RELEASE, "prerelease": True}
+    with pytest.raises(ValueError, match="pre-release"):
+        GitHubReleases("someone/heinzel").latest(2)
+
+
+def test_a_release_candidate_behind_the_redirect_is_not_taken_from_the_rest_api_either(github, redirect):
+    redirect.answer = (302, RC_PAGE)
+    github.answer = {"tag_name": "v99.1.0rc1", "html_url": RC_PAGE, "prerelease": True}
+    with pytest.raises(ValueError, match="pre-release"):
+        GitHubReleases("someone/heinzel").latest(2)
+    assert [url for url, _, _ in github.requests] == ["https://api.github.com/repos/someone/heinzel/releases/latest"]
+
+
+@pytest.mark.parametrize("tag", ["v99.1.0rc", "v99.1.0-rc.1x", "v99.1.0rc1rc2", "release-candidate"])
+def test_a_malformed_latest_tag_is_refused(github, tag):
+    github.answer = {"tag_name": tag, "html_url": RC_PAGE}
+    with pytest.raises(ValueError):  # noqa: PT011 - InvalidVersion or the pre-release refusal, both a ValueError
+        GitHubReleases("someone/heinzel").latest(2)
+
+
+def test_a_final_release_with_the_flag_false_is_still_offered(github):
+    github.answer = {**RELEASE, "prerelease": False}
+    assert GitHubReleases("someone/heinzel").latest(2) == ("99.0.0", RELEASE["html_url"])
+
+
+def test_the_edge_channel_still_follows_release_candidates(monkeypatch):
+    edge = GitHubReleases("someone/heinzel", channel="edge")
+    monkeypatch.setattr(edge, "edge_release", lambda _t: SimpleNamespace(version="99.1.0rc1"))
+    assert edge.latest(2) == ("99.1.0rc1", None)
+
+
 def test_the_redirect_is_asked_without_a_token_and_never_followed(monkeypatch):
     seen = []
     monkeypatch.setattr(_github, "_head", REAL_HEAD)
@@ -302,7 +353,7 @@ def test_the_release_source_reads_the_repository_from_the_installation(tmp_path)
     assert (
         github_releases(
             Installation(Progress(), prefix=tmp_path, uv="uv"),
-            SimpleNamespace(fresh_settings=lambda: SimpleNamespace(update_channel="stable")),
+            SimpleNamespace(fresh_settings=lambda: SimpleNamespace(update_channel="stable", cache_dir=tmp_path)),
         ).repository
         == DEFAULT_REPOSITORY
     )
@@ -397,6 +448,27 @@ def test_a_release_without_a_marker_is_not_accepted_and_other_errors_raise(monke
 
 def test_the_base_release_source_never_counts_a_release_as_accepted():
     assert ReleaseSource().accepted("1.2.4", 1.0) is False
+    assert ReleaseSource().accepted_wheel("1.2.4", 1.0) is None
+
+
+ACCEPTED = {"schema": 1, "project": "heinzel", "version": "1.2.4", "accepted": True, "wheel_sha256": "d" * 64}
+
+
+@pytest.mark.parametrize(
+    ("marker", "expected"),
+    [
+        (ACCEPTED, "d" * 64),  # the wheel the release chain's acceptance passed
+        ({**ACCEPTED, "accepted": False}, None),
+        ({**ACCEPTED, "version": "1.2.3"}, None),
+        ({k: v for k, v in ACCEPTED.items() if k != "wheel_sha256"}, ""),  # accepted, but bound to no wheel
+        ({**ACCEPTED, "wheel_sha256": "D" * 64}, ""),
+        ({**ACCEPTED, "schema": 2}, ""),
+        ({k: v for k, v in ACCEPTED.items() if k != "schema"}, ""),
+    ],
+)
+def test_edge_reads_which_wheel_a_marker_accepted_and_nothing_unbound_matches(monkeypatch, marker, expected):
+    _marker(monkeypatch, json.dumps(marker).encode())
+    assert GitHubReleases("org/heinzel").accepted_wheel("1.2.4", 1.0) == expected
 
 
 @pytest.mark.parametrize(

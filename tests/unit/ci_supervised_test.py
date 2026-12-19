@@ -62,10 +62,11 @@ def test_supervised_stays_required_in_the_full_ci_matrix():
     )
     assert "continue-on-error" not in run
     assert "e2e" in jobs["ci-ok"]["needs"]
-    [mac] = [s for s in jobs["macos-apps"]["steps"] if s.get("run") == "make test-e2e SUITE=supervised"]
+    [mac] = [s for s in jobs["macos-supervised"]["steps"] if s.get("run") == "make test-e2e SUITE=supervised"]
     assert "env.MAC_E2E == 'true'" in mac["if"]
     assert "continue-on-error" not in mac
-    assert "macos-apps" in jobs["ci-ok"]["needs"]
+    assert "continue-on-error" not in jobs["macos-supervised"]
+    assert "macos-supervised" in jobs["ci-ok"]["needs"]
     gate = jobs["ci-ok"]["steps"][0]
     assert gate["env"]["RESULTS"] == "${{ join(needs.*.result, ' ') }}"
     assert '*) echo "A required job ended with: $result"; exit 1 ;;' in gate["run"]
@@ -79,7 +80,8 @@ def test_installed_browser_journey_receives_cached_runtimes_and_linux_host_depen
     # The supervised lane now includes Chromium and WebKit. Downloading browsers inside the driver cannot
     # install WebKit's Linux shared libraries: the existing host-dependency target must run before pytest.
     browsers = "env.SELECTED == 'true' && (matrix.suite == 'supervised' || startsWith(matrix.suite, 'web'))"
-    assert installer["if"] == cache["if"] == browsers
+    assert installer["if"] == browsers
+    assert cache["if"] == browsers + " && env.CI_BROWSER_IMAGE == ''"  # the browser image has them (bead 08jv0)
     assert steps.index(cache) < steps.index(installer) < steps.index(run)
     makefile = (REPO / "Makefile").read_text()
     browser_target = makefile.partition("test-browser-deps:")[2].partition("# Core E2E lanes")[0]

@@ -47,11 +47,13 @@ export function FooterItem({
   popoverClassName,
   paneName,
   hideHeading = false,
+  heading = "p",
   steady = false,
   openRequest = 0,
   actions,
   actionRow,
   freeform,
+  quiet = false,
 }: {
   /** What it says, as its accessible name and the pane's heading. */
   label: string;
@@ -77,6 +79,8 @@ export function FooterItem({
   paneName?: string;
   /** No visible heading, when the trigger already shows the same words. */
   hideHeading?: boolean;
+  /** The element of the pane's title: a pane whose title is its state names it as a heading. */
+  heading?: "p" | "h2";
   /** `text` changes while shown (a clock): fixed-width digits and a width that never shrinks, so neighbours stay put. */
   steady?: boolean;
   /** Raised by the owner to pin the pane open (the desktop menu asks for the Updates pane this way). */
@@ -90,6 +94,8 @@ export function FooterItem({
    * version pane, whose release notes are prose with their own links; allowlisted in paneActionsStandards.test.ts.
    */
   freeform?: string;
+  /** No pane: what it would say is already on screen (the calendar panel is open), so nothing floats over it. */
+  quiet?: boolean;
 }) {
   // Longest text seen, in characters: monospace `ch` units make the slot's width exact and never smaller.
   const widest = useRef(0);
@@ -124,7 +130,7 @@ export function FooterItem({
       setPinned(true);
     }
   }, [visible]);
-  const open = visible && (hovered || focused || pinned);
+  const open = visible && !quiet && (hovered || focused || pinned);
   // In development and tests, an open pane that breaks the structure fails loudly, on each render and late change.
   const structured = useRef(!freeform);
   structured.current = !freeform;
@@ -318,7 +324,7 @@ export function FooterItem({
                   popoverClassName,
                 )}
               >
-                {!hideHeading && <PaneTitle>{label}</PaneTitle>}
+                {!hideHeading && <PaneTitle as={heading}>{label}</PaneTitle>}
                 {typeof children === "function" ? children(close) : children}
                 <PaneActions frame {...actionRow}>
                   {actions}

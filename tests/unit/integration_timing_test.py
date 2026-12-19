@@ -106,3 +106,46 @@ def test_timing_registers_only_for_the_existing_integration_matrix_expression(mo
     )
     reporter.pytest_configure(config)
     assert ("heinzel-integration-session-timing" in registered) == (expression == "(integration) and not perf")
+
+
+def _protocol(cap, session):
+    hook = cap.pytest_runtest_protocol(SimpleNamespace(session=session))
+    next(hook)
+    with pytest.raises(StopIteration):
+        next(hook)
+
+
+def test_the_session_cap_counts_monotonic_time_not_a_wall_clock_that_jumped(monkeypatch, reporter):
+    """Bead z48yp: a runner VM paused by its host for 224 s ended a 202 s session as over its 420 s cap."""
+    now = iter((100.0, 100.0 + 419.0, 100.0 + 421.0))
+    monkeypatch.setattr(reporter, "time", SimpleNamespace(monotonic=lambda: next(now)))
+    cap = reporter._MonotonicSessionCap(420.0)
+    session = SimpleNamespace(shouldfail=False)
+    _protocol(cap, session)
+    assert session.shouldfail is False
+    _protocol(cap, session)
+    assert session.shouldfail == "session-timeout: 420.0 sec exceeded"
+
+
+def test_the_configured_cap_replaces_pytest_timeouts_wall_clock_check(reporter):
+    from pytest_timeout import SESSION_EXPIRE_KEY, SESSION_TIMEOUT_KEY
+
+    registered = {}
+    config = SimpleNamespace(
+        stash={SESSION_TIMEOUT_KEY: 420.0, SESSION_EXPIRE_KEY: 12345.0},
+        pluginmanager=SimpleNamespace(register=lambda plugin, name: registered.update({name: plugin})),
+    )
+    reporter.pytest_configure_session_clock(config)
+    assert config.stash[SESSION_EXPIRE_KEY] == 0
+    assert isinstance(registered["heinzel-monotonic-session-timeout"], reporter._MonotonicSessionCap)
+
+
+def test_no_session_cap_registers_nothing(reporter):
+    from pytest_timeout import SESSION_EXPIRE_KEY, SESSION_TIMEOUT_KEY
+
+    config = SimpleNamespace(
+        stash={SESSION_TIMEOUT_KEY: 0, SESSION_EXPIRE_KEY: 0},
+        pluginmanager=SimpleNamespace(register=lambda plugin, name: pytest.fail("registered " + name)),
+    )
+    reporter.pytest_configure_session_clock(config)
+    assert config.stash[SESSION_EXPIRE_KEY] == 0

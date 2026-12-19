@@ -31,9 +31,10 @@ macOS e2e and Electron run on push to main, schedule and dispatch, and on a rele
 non-blocking Browser journey, but records no candidate source (`full_matrix`), so a green integration PR predicts a
 green candidate. An ordinary PR runs the Linux in-place upgrade and both macOS unit and integration cells only when the
 upgrade selector picks update, lifecycle, kernel/spec or upgrade paths. Main and release commits retain them.
-**Three Mac jobs.** A run uses at most three jobs on the Mac runners: `macOS tests` (unit, integration and
-`macos_specific`), `macOS web end-to-end` (`web-1` to `web-4`) and `macOS apps and CLI end-to-end` (`cli`,
-`supervised`, Notifier, Apple build, Electron). A step runs one part; a failed part does not stop the next. The
+**Four Mac jobs.** A run uses at most four jobs on the Mac runners: `macOS tests` (unit, integration and
+`macos_specific`), `macOS web end-to-end` (`web-1`, `web-3`), `macOS supervised and web end-to-end` (`supervised`,
+`web-2`, `web-4`) and `macOS apps and CLI end-to-end` (`cli`, Notifier, Apple build, Electron). The three end-to-end
+jobs take about the same time and run side by side, so the longest Mac job no longer sets a release candidate's tail. A step runs one part; a failed part does not stop the next. The
 matrices `setup`, `test`, `e2e` and `electron` are Linux only; `make setup` no longer runs on the Mac, whose golden
 image is already set up.
 
@@ -66,7 +67,14 @@ paths, for a deleted or renamed file, for 200 or more files and when the selecto
   whole-project floor, which only main and the full runs judge;
 - every E2E lane keeps its job and name; a lane the change cannot affect runs no step, so a green lane job of a pull
   request does not mean its suite ran (the job summary says so);
-- macOS unit and integration, when the upgrade selector picks them, run the selected tests.
+- macOS unit and integration, when the upgrade selector picks them, run only the tests of the changed paths that can
+  behave differently on a Mac (owner decision 2026-12-13): installer, updater, daemon and launchd, lifecycle, launcher,
+  the Apple and desktop apps, build, CI and lock files, and Python that names subprocess, signals, sockets, `os.kill`,
+  home or temp paths (`mac_relevant` in `scripts/ci_focus.py`, `[select] mac_python` in `contexts.toml`). This holds
+  even when Linux runs everything; the same doubts (CI, build, lock, unknown paths, a failed selector) run the full Mac
+  suite, and so do Mac-relevant paths that select no test; only a change without a Mac-relevant path runs none. Every
+  Mac-relevant path of `[select] mac_python_paths` also starts the macOS-specific tests; head-kit and system-core
+  files start them by what they name, not by their context.
 
 A test the selection misses fails on main, not on the pull request: fix the selection with that fix
 (`tests/unit/ci_focus_test.py`).
@@ -98,7 +106,9 @@ Constraints per workflow:
   first-attempt green main tip, candidate CI (full, at most 3 attempts), merge as the owner (secret `RELEASE_TOKEN`) only
   if main has not moved since the candidate base, tag and Publish, PyPI, compose, the sharded `acceptance.yml` on both
   OSes (`workflow_call`), the `acceptance.json` marker, then Latest. Publish creates a Core release with `--latest=false`; nothing is Latest
-  before its marker. Dispatch again to resume; a rerun of failed jobs never counts as acceptance. Auto-cut and resume
+  before its marker. Dispatch again to resume; a rerun of failed jobs never counts as acceptance. A rejected marker is
+  superseded only by a person's tail dispatch from a moved main that accepts the same wheel and profile (never by the
+  automatic dispatch-again); the rejection stays as `acceptance-run-RUN.json` (ADR 0172 amendment). Auto-cut and resume
   on a schedule only while `vars.AUTO_CUT` is `true`. A PR touching the chain runs it as a dry run. A dispatch with
   `dry_run`, `version` and `cut_sha` replans that cut from the given main commit and prints the plan, the gate and the
   candidate verdict of the version's release PR, pushing, merging and publishing nothing. With `probe` (from main
@@ -110,7 +120,8 @@ Constraints per workflow:
 - `release-tail.yml` ("Release tail", core only): one release's tail after its tag, started by the chain: compose at
   the wheel asset, PyPI, the sharded acceptance, the verdict, the marker, Latest. One concurrency group per version,
   apart from the chain, so releases pipeline: N's tail runs while N+1 is cut and runs its candidate (at most two in
-  flight); N+1's marker and Latest wait until N is terminal (accepted, or not accepted and so absorbed).
+  flight); N+1's marker and Latest wait until N is terminal (accepted, or not accepted and so absorbed; a person may
+  later supersede that rejection, see above).
 - `release-freeze.yml` (core only): the check "Release freeze", red on every PR while another PR is the open release
   candidate; the chain posts it on all open PRs at the cut and after the merge. Not required by the ruleset yet: it is
   added after this workflow has been dispatched once, so every open PR carries the check first.
@@ -126,6 +137,13 @@ Constraints per workflow:
   the dispatched branch (input `ref` must equal it); `os`, `kind` and `selector` are validated by
   `scripts/focused_job.py` and never pass through a shell. `contents: read`, no repository secrets (the read-only job
   token only, as in ci.yml's e2e), never writes the cache, 20 min; a diagnostic that gates nothing.
+- `browser-image.yml`: core only; builds the Linux browser lanes' job container (`.github/browser-image/Dockerfile`:
+  Ubuntu 24.04 by digest, Chromium and WebKit with their host libraries) on main only, weekly and when the Dockerfile
+  or the Playwright pin changes; pushes `ghcr.io/<owner>/heinzel-ci-browsers` and attests its build provenance by
+  digest. A reviewed PR copies the run summary's two lines into `.github/browser-image/pin`. `ci.yml`'s
+  `Browser image` job (`scripts/browser_image.py`) uses the pin only when it matches the Playwright pin, is pullable
+  without credentials and its provenance verifies; otherwise the lanes install on the runner as before, and a
+  reachable image that fails verification fails `CI OK`.
 - `fuzz.yml`: core only. `claude-review.yml`: the "Gate review" check on every PR; passes without a model call unless gate paths change. Gate changes require an Opus `VERDICT: APPROVE`, except that a confirmed Anthropic spending limit records a skip only when same-head review history has no rejection. Bots, forks and drafts require a human or agent review when automated review is enabled. The repository variable `CLAUDE_REVIEW=false` pauses model calls and records the operator skip in the run summary only when same-head review history is readable and has no rejection; restore `true` to resume.
 - `docs.yml`: deploys to GitHub Pages when the repository is public or `vars.DOCS_PAGES` is `true`, else keeps an
   artifact (ADR 0082).

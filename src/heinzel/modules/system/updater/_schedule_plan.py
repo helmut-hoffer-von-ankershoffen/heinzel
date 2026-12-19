@@ -14,6 +14,18 @@ ACCEPTANCE_EVENT = "web.auto_update.acceptance"
 
 CHECK_EVERY = timedelta(minutes=30)
 """How often the server asks for newer releases."""
+EDGE_CHECK_EVERY = timedelta(minutes=1)
+"""How often a server on the edge channel asks, so a new release, hz or plugin, installs a minute after it is published
+(ADR 0137 and 0114, amended 18 Dec). None of it spends GitHub's anonymous REST budget of 60 requests an hour: hz
+itself is found on PyPI (kept with its ETag, so an unchanged answer is a `304`) and github.com's download redirect
+(`_release_index`), its acceptance marker is one asset download; each plugin from the index is one GET of PyPI; a
+tagged plugin's tags come from an anonymous `git ls-remote`. Only a new release is asked further, through the
+person's `gh` login (`gh api --cache 10m`): its commit, its GitHub Release and, for an index plugin, that Release's
+files."""
+EDGE_JITTER = timedelta(seconds=15)
+"""At most this much is added to each check on edge at random."""
+
+
 RECHECK_GAP = timedelta(seconds=60)
 """The least time between two looks that people ask for: a press of Check now never hammers GitHub or PyPI."""
 JITTER = timedelta(minutes=5)
@@ -70,12 +82,23 @@ class Plan:
     """The hz version that was running when `message` reported a failure; another version makes it history."""
     plugin_commits: dict[str, str] = field(default_factory=dict[str, str])
     """For announced plugins pinned to a GitHub commit: the commit their release tag named when announced."""
+    plugin_cutoffs: dict[str, str] = field(default_factory=dict[str, str])
+    """For plugins that install at once on edge: the upload time (RFC 3339) of the last file the check verified;
+    the install resolves nothing newer (ADR 0137, amended 13 Dec)."""
     followed: list[str] = field(default_factory=list[str])
     """Plugins pinned to a GitHub commit whose release tags the last check could read: not updated by hand."""
     held_plugins: list[str] = field(default_factory=list[str])
     """One line per plugin release the last check held back: still too new, or another plugin can't move with it."""
     core_held: str | None = None
     """A newer hz release the last check held back, because its release is not accepted (yet)."""
+    core_held_reason: str | None = None
+    """Why `core_held` waits, in plain words, when the edge channel holds it; None for stable's acceptance wait."""
+    digest: str | None = None
+    """On edge: the sha256 of the announced hz release's wheel when it was announced; asked again before installing."""
+    edge_seen: str | None = None
+    """On edge: the newest release this installation saw there; `edge_seen_digest` is its wheel's digest then."""
+    edge_seen_digest: str | None = None
+    """The first digest of `edge_seen`'s wheel: another one later holds that release for good (ADR 0114)."""
     failed_at: datetime | None = None
     """When the last automatic update failed; None once one worked (zeqvc)."""
     failed_reason: str | None = None
@@ -87,6 +110,22 @@ class Plan:
     def pending(self) -> bool:
         """Whether anything newer is waiting to be installed."""
         return self.core is not None or bool(self.plugins)
+
+    def expired(self, running: str, now: datetime) -> bool:
+        """Whether the failure kept is history: its version is older than `running`, or its retry time passed."""
+        old = self.failed_on is not None and _older(self.failed_on, running)
+        return old or (self.retry_at is not None and self.retry_at <= now)
+
+    def expire(self, running: str, now: datetime) -> bool:
+        """Forget a failure that is `expired`; `failed_at` and `failed_reason` stay for the pane.
+
+        "It will try again in 6 hours" is no longer true once `retry_at` passed: the attempt is due, and the news
+        keeps its own window. Returns whether anything went.
+        """
+        if not self.expired(running, now):
+            return False
+        self.retry_at = self.message = self.failed_on = None
+        return True
 
     def to_json(self) -> dict[str, Any]:
         """The plan as JSON for the state file."""
@@ -107,9 +146,14 @@ class Plan:
             "commit": self.commit,
             "failed_on": self.failed_on,
             "plugin_commits": self.plugin_commits,
+            "plugin_cutoffs": self.plugin_cutoffs,
             "followed": self.followed,
             "held_plugins": self.held_plugins,
             "core_held": self.core_held,
+            "core_held_reason": self.core_held_reason,
+            "digest": self.digest,
+            "edge_seen": self.edge_seen,
+            "edge_seen_digest": self.edge_seen_digest,
             "failed_at": stamp(self.failed_at),
             "failed_reason": self.failed_reason,
             "blocked": self.blocked,
@@ -151,6 +195,12 @@ class Plan:
             if isinstance(found_commits, dict)
             else {}
         )
+        found_cutoffs: object = values.get("plugin_cutoffs")
+        cutoffs = (
+            {str(k): str(v) for k, v in cast("dict[object, object]", found_cutoffs).items()}
+            if isinstance(found_cutoffs, dict)
+            else {}
+        )
         count = values.get("postponements")
         return cls(
             core=text("core"),
@@ -166,12 +216,17 @@ class Plan:
             commit=text("commit"),
             failed_on=text("failed_on"),
             plugin_commits=commits,
+            plugin_cutoffs=cutoffs,
             followed=texts("followed"),
             held_plugins=texts("held_plugins"),
             failed_at=when("failed_at"),
             failed_reason=text("failed_reason"),
             blocked=text("blocked"),
             core_held=text("core_held"),
+            core_held_reason=text("core_held_reason"),
+            digest=text("digest"),
+            edge_seen=text("edge_seen"),
+            edge_seen_digest=text("edge_seen_digest"),
         )
 
 
@@ -304,11 +359,11 @@ def settle(plan: Plan, running: str, now: datetime) -> None:
         plan.message = None
     done_news = plan.core is not None and not_newer(plan.core, running)
     if done_news:
-        plan.core, plan.commit = None, None
+        plan.core, plan.commit, plan.digest = None, None, None
         if not plan.plugins:
             plan.window_at = plan.apply_at = None
             plan.postponements = 0
-    stale = plan.failed_on is not None and plan.failed_on != running
+    stale = plan.failed_on is not None and _older(plan.failed_on, running)
     legacy = plan.failed_on is None and (done_news or not plan.pending)  # older files; no news left to retry
     if plan.retry_at is not None and (stale or legacy):
         plan.retry_at = plan.message = plan.failed_on = None  # only a failure sets `retry_at`, with its message
@@ -316,6 +371,14 @@ def settle(plan: Plan, running: str, now: datetime) -> None:
             plan.window_at = now
     elif stale:
         plan.failed_on = None
+    plan.expire(running, now)
+
+
+def _older(version: str, running: str) -> bool:
+    try:
+        return Version(version) < Version(running)
+    except InvalidVersion:
+        return version != running
 
 
 def not_newer(release: str, running: str) -> bool:
@@ -403,6 +466,16 @@ class AutoUpdateStatus(BaseModel):
         description="A newer hz release automatic updates hold back because it is not accepted yet; installing it by "
         "hand (`hz system update`) still works.",
     )
+    core_held_reason: str | None = Field(
+        default=None,
+        description="On the edge channel: why automatic updates hold `core_held` back, in plain words (not accepted "
+        "yet, too new, or the installed one is still being tried out); None on stable, where it is acceptance.",
+    )
+    blocked: str | None = Field(
+        default=None,
+        description="Why the news that waits is not installed until a person acts (a plugin that can't be read, say). "
+        "It stays after its message was dismissed, until the cause is gone.",
+    )
     holds: list[PluginHold] = Field(
         default_factory=list[PluginHold],
         description="Every installed plugin automatic updates leave alone, with the reason; by_hand lists the "
@@ -483,7 +556,8 @@ def check_answer(plan: Plan, reason: str | None, *, waiting: bool, at: datetime)
     """The next check, why there is none, and what is held, for `hz system update` (`Schedule.check_schedule`)."""
     holds: list[JsonValue] = [*plan.held_plugins]
     if plan.core_held is not None:
-        holds.insert(0, f"hz {plan.core_held} is not accepted yet: its release has not passed acceptance.")
+        accepting = f"hz {plan.core_held} is not accepted yet: its release has not passed acceptance."
+        holds.insert(0, plan.core_held_reason or accepting)
     if reason is None and waiting:
         reason = "The web server has not scheduled its next check yet."
     return {

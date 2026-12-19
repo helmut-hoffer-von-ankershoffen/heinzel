@@ -2381,7 +2381,7 @@ Module `system`. Changes state. Result: `KeptReport {kept: list[KeptPlugin], mes
 
 Show the update channel, or say what switching changes and, with `--yes`, switch.
 
-Module `system`. Changes state. Result: `ChannelReport {channel: string, changed: boolean, statement: string}`.
+Module `system`. Changes state. Result: `ChannelReport {channel: string, changed: boolean, statement: string, edge: string \| null, edge_candidate: boolean, installed: string, installed_candidate: boolean}`.
 
 ```json
 {
@@ -4502,6 +4502,66 @@ Module `system.ui`. Changes state. Result: `list[ContributionInfo] {id: string, 
     }
   },
   "title": "system_ui_restoreArguments",
+  "type": "object"
+}
+```
+
+## `system_ui_saves_on_click`
+
+List the plugin actions that may save on your click, whether each does, and each plugin's switch.
+
+Module `system.ui`. Read-only. Result: `list[ClickSaving] {plugin: string, on: boolean, actions: list[ClickAction]}`.
+
+```json
+{
+  "properties": {},
+  "title": "system_ui_saves_on_clickArguments",
+  "type": "object"
+}
+```
+
+## `system_ui_save_on_click`
+
+Turn saving on your click on or off for a plugin's actions, or allow one of them.
+
+Module `system.ui`. Changes state. Result: `list[ClickSaving] {plugin: string, on: boolean, actions: list[ClickAction]}`.
+
+```json
+{
+  "properties": {
+    "plugin": {
+      "description": "The plugin, e.g. `heinzel-example`; `hz` for a built-in module.",
+      "title": "Plugin",
+      "type": "string"
+    },
+    "state": {
+      "description": "`on`: its listed actions save on your click. `off`: each asks in a dialog again.",
+      "enum": [
+        "on",
+        "off"
+      ],
+      "title": "State",
+      "type": "string"
+    },
+    "operation": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Allow only this action, as `<module>:<operation>` from `hz system ui saves-on-click`.",
+      "title": "Operation"
+    }
+  },
+  "required": [
+    "plugin",
+    "state"
+  ],
+  "title": "system_ui_save_on_clickArguments",
   "type": "object"
 }
 ```

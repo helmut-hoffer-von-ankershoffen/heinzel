@@ -12,6 +12,9 @@
 `select` is fail-safe: it answers the full run for a deleted or renamed path, a large change, any path that
 affected.py calls shared or does not know (CI, build, dependency, kernel, scripts, fixtures), a file the import graph
 cannot parse, and any error. Main, the nightly, release candidates and integration pull requests never call it.
+The Mac unit and integration cells get their own selection (`mac_affected`, `mac_tests`): the tests of only the changed
+paths that can behave differently on a Mac (`mac_relevant`), even when Linux runs everything; the same doubts answer
+the full Mac suite.
 The whole-project coverage floor is judged on those full runs; a focused run requires THRESHOLD percent of the
 source lines it changes to be run by the selected tests.
 """
@@ -82,17 +85,89 @@ def extra_tests(graph_files: list[str], root: Path, changed: list[str]) -> set[s
     return found
 
 
-def selection(root: Path, base: str) -> tuple[list[str], list[str], str]:
-    """(pytest files, E2E lanes, reason).
+def _scripts(root: Path) -> None:
+    """Make the checkout's own scripts importable (affected.py, contexts.py)."""
+    if str(root / "scripts") not in sys.path:
+        sys.path.insert(0, str(root / "scripts"))
+
+
+def mac_relevant(root: Path, changed: list[str]) -> list[str]:
+    """The changed paths that can behave differently on a Mac. Fail safe: a path not clearly neutral is relevant.
+
+    Relevant are the paths of `[select] mac_python_paths`, `macos_paths` and `apple_paths` (installer, updater,
+    daemon and launchd, lifecycle, launcher, the Apple and desktop apps, build, CI and lock files), the source and the
+    tests of a context in `[select] mac_python`, and every path that is not clearly platform neutral (contexts.py
+    `platform_neutral`: unknown, new and removed paths, and Python that names subprocess, signals, sockets, os.kill,
+    home or temp paths and the like).
+    """
+    _scripts(root)
+    import contexts  # noqa: PLC0415 - reads the checkout it selects for
+
+    config = contexts.load(root)
+    select = config["select"]
+    names = select["mac_python"]
+    tests = [glob for name in names for glob in config["context"][name].get("tests", [])]
+    paths = select["mac_python_paths"] + select["macos_paths"] + select["apple_paths"] + tests
+    return [
+        path
+        for path in changed
+        if contexts.matches(path, paths)
+        or any(name in names for name in contexts.owners(config, [path])[path])
+        or not contexts.platform_neutral(config, path, root)
+        or names_platform(root, path, contexts.PLATFORM)
+    ]
+
+
+def names_platform(root: Path, path: str, pattern: re.Pattern[str]) -> bool:
+    """Whether a changed test file names something platform-bound (subprocess, signals, sockets, temp paths ...).
+
+    `platform_neutral` judges a test only by a platform branch, which is right for the macOS-specific job; a test that
+    starts a process or opens a socket can still fail only on a Mac, so the Mac cells run it.
+    """
+    file = root / path
+    if not path.startswith("tests/") or not path.endswith(".py") or not file.is_file():
+        return False
+    return bool(pattern.search(file.read_text(encoding="utf-8", errors="replace")))
+
+
+def checked_changes(root: Path, base: str) -> list[str]:
+    """The changed paths a focused run can handle.
 
     Raises:
-        LookupError: Only the full run is safe; the message says why.
+        LookupError: An empty, large, deleting or renaming change.
     """
     changed = changed_paths(root, base)
     if not changed or len(changed) >= MAX_FILES:
         msg = "an empty, large, deleting or renaming change"
         raise LookupError(msg)
-    sys.path.insert(0, str(root / "scripts"))
+    return changed
+
+
+def verify(root: Path, tests: set[str], changed: list[str], *, mac: bool) -> None:
+    """Refuse a selection that cannot be run as it stands.
+
+    Raises:
+        LookupError: A selected test is absent, or Mac-relevant paths select no test (the full Mac suite then).
+    """
+    if mac and not tests:
+        msg = f"Mac-relevant paths select no test file: {changed[:3]}"
+        raise LookupError(msg)
+    missing = [t for t in tests if not (root / t).exists()]
+    if missing:
+        msg = f"selected tests are absent: {missing[:3]}"
+        raise LookupError(msg)
+
+
+def selection(root: Path, base: str, *, mac: bool = False) -> tuple[list[str], list[str], str]:
+    """(pytest files, E2E lanes, reason); with `mac`, the tests of only the Mac-relevant changed paths.
+
+    Raises:
+        LookupError: Only the full run is safe; the message says why.
+    """
+    changed = checked_changes(root, base)
+    if mac and not (changed := mac_relevant(root, changed)):
+        return [], [], "no changed path can behave differently on a Mac"
+    _scripts(root)
     import affected  # noqa: PLC0415 - reads the checkout it selects for
 
     repo = affected.Repo(root)
@@ -106,6 +181,8 @@ def selection(root: Path, base: str) -> tuple[list[str], list[str], str]:
         msg = "; ".join(r for r in result["reasons"] if "full set" in r)[:300] or "affected.py selects the full set"
         raise LookupError(msg)
     tests = {t for t in result["pytest"] if t != "ALL"} | extra_tests(graph.files, root, changed)
+    if mac:  # the repository guards read the tree, which is the same on every platform; Linux runs them
+        tests -= set(GUARDS) - set(changed)
     lanes = set(result["e2e_lanes"])
     # A test or helper is also imported by other tests: run every test file that reaches a changed file.
     for test in graph.dependents({p for p in changed if p in graph.files}):
@@ -115,15 +192,12 @@ def selection(root: Path, base: str) -> tuple[list[str], list[str], str]:
             tests.add(test)
         elif lane := repo.lane_of(test):
             lanes.add(lane)
-    missing = [t for t in tests if not (root / t).exists()]
-    if missing:
-        msg = f"selected tests are absent: {missing[:3]}"
-        raise LookupError(msg)
+    verify(root, tests, changed, mac=mac)
     return sorted(tests), [lane for lane in ALL_LANES if lane in lanes], f"{len(changed)} changed file(s)"
 
 
 def select(base: str) -> int:
-    """Publish the selection; every doubt is the full run."""
+    """Publish the selection and the Mac selection; every doubt is the full run."""
     try:
         tests, lanes, reason = selection(ROOT, base)
         outputs = {"affected": "true", "affected_tests": " ".join(tests), "affected_lanes": json.dumps(lanes)}
@@ -132,6 +206,14 @@ def select(base: str) -> int:
     except Exception as error:  # noqa: BLE001 - whatever went wrong, the answer is the full run
         outputs = {"affected": "false", "affected_tests": "", "affected_lanes": ""}
         print(f"full run: {type(error).__name__}: {error}")
+    try:
+        tests, _, reason = selection(ROOT, base, mac=True)
+        outputs |= {"mac_affected": "true", "mac_tests": " ".join(tests)}
+        print(f"focused Mac run ({reason}): {len(tests)} test file(s)")
+        print("\n".join(tests))
+    except Exception as error:  # noqa: BLE001 - whatever went wrong, the answer is the full Mac suite
+        outputs |= {"mac_affected": "false", "mac_tests": ""}
+        print(f"full Mac run: {type(error).__name__}: {error}")
     if path := os.environ.get("GITHUB_OUTPUT"):
         with Path(path).open("a", encoding="utf-8") as output:
             output.write("".join(f"{key}={value}\n" for key, value in outputs.items()))

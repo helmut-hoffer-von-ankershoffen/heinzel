@@ -188,8 +188,9 @@ try {
   await page.getByLabel(/^Message /).waitFor();
   assert.equal(await page.getByLabel(/^Message /).inputValue(), "First session draft survives the update");
   assert.equal(await page.evaluate((key) => sessionStorage.getItem(key), secondKey), null);
-  await page.getByRole("button", { name: "Updates available" }).click();
-  const updateButton = page.getByRole("button", { name: "Update now" });
+  await page.getByRole("button", { name: `Heinzelmännchen ${updateVersion} is available` }).click();
+  // The button names the version of the plan the pane read when it opened; the click sends that plan's token.
+  const updateButton = page.getByRole("button", { name: `Update to ${updateVersion}`, exact: true });
   await updateButton.waitFor();
   await autoFactsRequested.promise;
   const reloaded = page.waitForEvent("load", { timeout: 30_000 });
@@ -223,7 +224,11 @@ try {
       await page.getByText(autoExplanation, { exact: true }).waitFor();
       await page.waitForFunction(() => window.durablePressGeometry !== null);
       const frames = await page.evaluate(() => window.durablePressGeometry);
-      assert.equal(updateRequests.install, 0, "Nothing may be installed before the Update now click completes");
+      assert.equal(
+        updateRequests.install,
+        0,
+        "Nothing may be installed before the click on the update button completes",
+      );
       await page.mouse.up();
       for (const [phase, bounds] of Object.entries(frames))
         assert.deepEqual(
@@ -263,8 +268,8 @@ try {
   }
   await page.locator("#splash").waitFor({ state: "hidden", timeout: 15_000 });
   await page.waitForFunction(() => sessionStorage.getItem("hz.update.receipt") === null, null, { timeout: 15_000 });
-  assert.equal(updateRequests.preview, 1, "One Update now click must obtain exactly one plan");
-  assert.equal(updateRequests.install, 1, "One Update now click must install exactly once");
+  assert.equal(updateRequests.preview, 1, "The pane reads one plan, and the click installs that one unread again");
+  assert.equal(updateRequests.install, 1, "One click on the update button must install exactly once");
   assert.equal(updateRequests.restart, 1, "One physical gesture must restart exactly once");
   assert.equal(await page.getByLabel(/^Message /).inputValue(), "First session draft survives the update");
 

@@ -215,6 +215,7 @@ final class SoundscapePlayback {
              let library = AlbumLibrary.shared
              state.write(poster: state.albumArtwork == true ? library.approvedSavedCover() : library.approvedSavedPoster(for: state.selectedID))
              WidgetCenter.shared.reloadTimelines(ofKind: "HeinzelSoundscape")
+             WidgetCenter.shared.reloadTimelines(ofKind: ActivityWidgetData.musicChatKind)
          }) {
         self.player = player
         self.library = library

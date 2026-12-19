@@ -21,7 +21,7 @@ private let heinzelTagline = """
 
 private var heinzelAppVersion: String {
     let bundle = Bundle.main
-    let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Unknown"
+    let version = ReleaseVersion.of(bundle) ?? "Unknown"  // a release candidate shows X.Y.ZrcN, not TestFlight's X.Y.Z
     let build = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown"
     return "Heinzel app \(version) · Build \(build)"
 }
@@ -29,7 +29,7 @@ private var heinzelAppVersion: String {
 private var heinzelAppBuild: AppBuildObservation.Build? {
     let bundle = Bundle.main
     return AppBuildObservation.Build(
-        version: bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+        version: ReleaseVersion.of(bundle),
         number: bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
         revision: bundle.object(forInfoDictionaryKey: "HeinzelSourceRevision") as? String
     )
@@ -174,7 +174,9 @@ private struct WorkspaceVersionDetails: View {
         }
         var section = InformationSection(title: "Workspace", rows: [
             .plain("Name", name),
-            .plain("Heinzel version", live?.version),
+            .plain("Heinzel version", live.map {
+                WorkspaceReleaseText.label(version: $0.version, channel: $0.installedChannel, installed: $0.installedVersion)
+            }),
             .technical("Address", origin.absoluteString),
             connectionRow,
         ])
@@ -1281,6 +1283,8 @@ struct ConnectionView: View {
     @State private var siteDataRemoval: Task<Void, Never>?
     private var directoryResults: [URL: WorkspaceHostProbe] { directoryLedger.freshResults(now: directoryClock) }
     @State private var directoryHasNetwork: Bool?
+    /// Whether this device itself has a Tailscale address; read on every path change and directory pass.
+    @State private var deviceOnTailnet: Bool?
     @State private var directoryRevision = 0
     @State private var connecting = false
     @State private var deviceCheckInteracting = false
@@ -1295,6 +1299,8 @@ struct ConnectionView: View {
     @State private var workspaceBackgrounds: [Int: Color] = [:]
     @State private var error: String?
     @State private var widgetClearFailed = false
+    @State private var widgetClearRetry = WidgetClearRetry()
+    @State private var widgetClearReason: String?
     // A definitive missing enrollment route (404 on negotiate) for this workspace, page and scope only (0mdy).
     @State private var widgetBackendUnsupportedOrigin: URL?
     @State private var widgetBackendUnsupportedRevision: Int?
@@ -1558,41 +1564,36 @@ struct ConnectionView: View {
     private func checkDirectory(_ probe: DirectoryProbe, forceVersions: Bool = false) async {
         let session = Endpoint.probeSession()
         defer { session.invalidateAndCancel() }
+        deviceOnTailnet = WorkspaceTailnet.deviceConnected()
         directoryLedger.begin(probe.origins)
-        await WorkspaceReachabilityLedger.probeAll(probe.origins, prober: { origin in
+        // Every reachable workspace answers its release live, signed in or not (the public version route), right
+        // after its own probe; one that does not answer keeps its last-seen record.
+        let needsRead = Set(probe.origins.filter {
+            directoryLedger.needsVersionRead($0, now: .now, force: forceVersions)
+        })
+        await WorkspaceReachabilityLedger.checkAll(probe.origins, needsRead: needsRead, prober: { origin in
             await Endpoint.probeHost(at: origin, using: session)
-        }, isCurrent: { probe == directoryProbe }) { origin, result, at in
+        }, reader: { origin in
+            await Endpoint.readPublicVersion(at: origin, using: session)
+        }, isCurrent: { probe == directoryProbe }) { origin, result, release, at in
             directoryLedger.record(result, for: origin, at: at)
+            if let release {
+                directoryLedger.recordVersion(release, for: origin, at: at)
+                rememberSeenVersion(release, for: origin.absoluteString)
+            }
             directoryClock = at
             #if os(macOS)
             observeThisMac(origin, probe: result)
             #endif
         }
         directoryClock = .now
-        await readLiveVersions(probe.origins, using: session, force: forceVersions)
-        directoryClock = .now
         restartRecoveredWorkspaceIfReachable()
     }
 
-    /// Every reachable workspace answers its version live, signed in or not (the public version route). One that
-    /// does not answer keeps its last-seen record.
-    private func readLiveVersions(_ origins: [URL], using session: URLSession, force: Bool) async {
-        for origin in origins where directoryLedger.isReachable(origin, now: .now)
-            && directoryLedger.needsVersionRead(origin, now: .now, force: force) {
-            guard !Task.isCancelled else { return }
-            let version = await Endpoint.readPublicVersion(at: origin, using: session)
-            guard !Task.isCancelled else { return }
-            if let version {
-                directoryLedger.recordVersion(version, for: origin, at: .now)
-                rememberSeenVersion(version, for: origin.absoluteString)
-            }
-        }
-    }
-
-    /// A live read is the newest sighting: an unreachable row later says "last seen" with this version and time.
-    private func rememberSeenVersion(_ version: String, for address: String) {
+    /// A live read is the newest sighting: an unreachable row later says "last seen" with this release and time.
+    private func rememberSeenVersion(_ release: WorkspacePublicVersion, for address: String) {
         var versions = recordedVersions
-        guard WorkspaceVersionObservation.seen(version, origin: address, at: .now, into: &versions) else { return }
+        guard WorkspaceVersionObservation.seen(release, origin: address, at: .now, into: &versions) else { return }
         let newest = versions.sorted { $0.value.observedAt > $1.value.observedAt }.prefix(12)
         if let encoded = try? JSONEncoder().encode(Dictionary(uniqueKeysWithValues: newest.map { ($0.key, $0.value) })) {
             workspaceBackendVersions = encoded
@@ -1661,15 +1662,38 @@ struct ConnectionView: View {
 
     /// Removes any listed workspace, also the selected one (blocked or reconnecting): it is disconnected first. An
     /// iCloud entry also leaves iCloud Keychain, so every device drops it; if that fails the row stays.
+    /// A merged row stands for older addresses of the same Mac (WorkspaceDirectoryMerge): all of them go, iCloud ones
+    /// included, so no hidden twin comes back; a row that stands alone removes only itself.
     private func forgetWorkspace(_ item: RecentWorkspace) {
         guard !connecting, isRemovable(item) else { return }
+        let rows = recentWorkspaces
+        let members = WorkspaceDirectoryMerge.removal(of: item.address, in: directoryMerge(rows))
+        // The shown row first: if its iCloud item cannot be removed, nothing else is.
+        guard forgetSingle(item) else { return }
+        for address in members where address != item.address {
+            if let twin = rows.first(where: { $0.address == address }), isRemovable(twin) { _ = forgetSingle(twin) }
+        }
+    }
+
+    private func directoryMerge(_ rows: [RecentWorkspace]) -> WorkspaceDirectoryMerge.Result {
+        WorkspaceDirectoryMerge.merge(rows, ledger: directoryLedger, now: directoryClock, recorded: recordedVersions,
+                                      pinned: directoryPinned)
+    }
+
+    /// The workspace you are in or connecting to keeps its own row.
+    private var directoryPinned: Set<String> {
+        Set([endpoint?.origin.absoluteString, connectingOrigin?.absoluteString].compactMap { $0 })
+    }
+
+    @discardableResult
+    private func forgetSingle(_ item: RecentWorkspace) -> Bool {
         if item.source == .iCloud {
             switch WorkspaceRemoval.removeSynced(address: item.address,
                                                  token: { WorkspaceKeychain.published(address: $0)?.token },
                                                  delete: { WorkspaceKeychain.remove(address: $0) }) {
             case .keychainFailed:
                 error = WorkspaceRemoval.keychainFailure
-                return
+                return false
             case .removed(let revoke):
                 if let revoke { Task { await Self.revokeIssued(token: revoke, address: item.address) } }
             }
@@ -1708,6 +1732,7 @@ struct ConnectionView: View {
             }
         }
         if item.source == .iCloud { refreshSyncedWorkspaces() }
+        return true
     }
 
     private static func revokeIssued(token: String, address: String) async {
@@ -2193,7 +2218,19 @@ struct ConnectionView: View {
             #endif
             endConnectionAttempt(supersedeShortcut: true)
         }
-        .onReceive(NotificationCenter.default.publisher(for: ActivityWidgetData.clearFailed)) { _ in widgetClearFailed = true }
+        .onReceive(NotificationCenter.default.publisher(for: ActivityWidgetData.clearFailed).receive(on: RunLoop.main)) { note in
+            let retryable = note.userInfo?[ActivityWidgetData.clearFailureRetryable] as? Bool ?? false
+            switch widgetClearRetry.failed(at: .now, retryable: retryable) {
+            case .retrySilently:
+                Task {
+                    try? await Task.sleep(for: .seconds(1))
+                    clearWidgetActivity()
+                }
+            case .show:
+                widgetClearReason = note.userInfo?[ActivityWidgetData.clearFailureReason] as? String
+                widgetClearFailed = true
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: WidgetCredentialStore.activationChanged).receive(on: RunLoop.main)) { notification in
             let activation = ActivityWidgetData.currentActivation()
             guard widgetViewRotation.shouldReload(notificationID: notification.object as? String,
@@ -2218,7 +2255,7 @@ struct ConnectionView: View {
             Button("Retry") { Task { await Task.yield(); clearWidgetActivity() } }
             Button("Close", role: .cancel) { }
         } message: {
-            Text("Widgets may still display information from the previous workspace. Retry clearing it from this device.")
+            Text(WidgetClearRetry.message(reason: widgetClearReason))
         }
     }
 
@@ -2242,6 +2279,7 @@ struct ConnectionView: View {
                 let change = network.observe(available: available, interfaces: path.availableInterfaces.map(\.name))
                 if change.forgetResults { directoryLedger.reset() }
                 directoryHasNetwork = available
+                deviceOnTailnet = WorkspaceTailnet.deviceConnected()
                 if change.probeAgain { directoryRevision &+= 1 }
             }
         }
@@ -2460,7 +2498,7 @@ struct ConnectionView: View {
                 selectedOrigin: self.endpoint?.origin.absoluteString ?? "", requestRevision: revision, currentRevision: loadRevision,
                 into: &versions) else { return }
             // The page just read it from this backend: a live version for the row while the probe sees it.
-            directoryLedger.recordVersion(observation.version, for: endpoint.origin, at: .now)
+            directoryLedger.recordVersion(observation.release, for: endpoint.origin, at: .now)
             let newest = versions.sorted { $0.value.observedAt > $1.value.observedAt }.prefix(12)
             if let encoded = try? JSONEncoder().encode(Dictionary(uniqueKeysWithValues: newest.map { ($0.key, $0.value) })) {
                 workspaceBackendVersions = encoded
@@ -2740,7 +2778,8 @@ struct ConnectionView: View {
                     .font(.callout.weight(.semibold))
                     .foregroundStyle(ConnectionPalette.accent)
             } else {
-                Text(problem.detail(at: endpoint.origin))
+                Text(problem.detail(at: endpoint.origin, probe: directoryResults[endpoint.origin],
+                                    deviceOnTailnet: deviceOnTailnet, device: WorkspaceTailnet.deviceWord))
                     .font(.callout)
                     .foregroundStyle(ConnectionPalette.muted)
             }
@@ -3003,6 +3042,8 @@ struct ConnectionView: View {
         let rows = directoryEntries(orderedWorkspaces)
         #endif
         VStack(alignment: .leading, spacing: 8) {
+            // One card for the cause every tailnet row shares, instead of the same failure on each of them.
+            if WorkspaceTailnetCard.shows(rows.map(\.state)) { tailnetCard }
             #if os(macOS)
             directoryCard {
                 localDirectoryRow
@@ -3054,6 +3095,25 @@ struct ConnectionView: View {
                 }
             }
         }
+    }
+
+    private var tailnetCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(WorkspaceTailnetCard.title(device: WorkspaceTailnet.deviceWord), systemImage: "network.slash")
+                .font(.headline).foregroundStyle(ConnectionPalette.ink)
+            Text(WorkspaceTailnetCard.detail).font(.callout).foregroundStyle(ConnectionPalette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            #if os(iOS)
+            Link(destination: WorkspaceTailnetCard.appStore) {
+                Label("Open Tailscale", systemImage: "arrow.up.forward.app")
+            }
+            .prominentButtonStyle()
+            #endif
+        }
+        .padding()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.white))
+        .accessibilityElement(children: .contain)
     }
 
     private func directoryCard<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
@@ -3119,6 +3179,8 @@ struct ConnectionView: View {
         let row = WorkspaceDirectoryRow(name: Self.machineName ?? "This Mac", state: state,
             version: localBackend?.version ?? localVersion?.version,
             versionNote: localBackend == nil ? localVersion.map(WorkspaceVersionLabel.note) : nil,
+            channel: localVersion?.installedChannel,
+            installed: localBackend == nil ? localVersion?.installedVersion : nil,
             cloud: syncWorkspaceSignIn && !publishedWorkspaceOrigin.isEmpty,
             localBackend: remote == nil, thisMac: Self.machineName != nil, removable: false, busy: connecting, open: {
                 endConnectionAttempt(supersedeShortcut: true)
@@ -3150,7 +3212,8 @@ struct ConnectionView: View {
     private func directoryEntries(_ rows: [RecentWorkspace], taken: String? = nil,
                                   now: Date? = nil) -> [WorkspaceDirectoryEntry] {
         WorkspaceDirectoryEntry.list(rows, ledger: directoryLedger, network: directoryHasNetwork,
-            recorded: recordedVersions, taken: taken, now: now ?? directoryClock,
+            recorded: recordedVersions, taken: taken, now: now ?? directoryClock, deviceOnTailnet: deviceOnTailnet,
+            pinned: directoryPinned,
             needsSignIn: { item, url in needsSignIn.contains(url) && !hasFreshCloudSignIn(item) },
             session: { url in
                 if connectingOrigin == url { return .connecting }
@@ -3167,7 +3230,7 @@ struct ConnectionView: View {
             let url = target.origin
             let state = entry.state
             let row = WorkspaceDirectoryRow(name: item.name, state: state,
-                version: entry.version, versionNote: entry.versionNote,
+                version: entry.version, versionNote: entry.versionNote, channel: entry.channel, installed: entry.installed,
                 cloud: item.source == .iCloud, address: entry.address, removable: isRemovable(item),
                 busy: connecting,
                 open: { openDirectoryRow(item, origin: url, state: state) },
@@ -3341,11 +3404,7 @@ struct ConnectionView: View {
         }
         let source = origin.flatMap { origin -> String? in
             if origin.scheme == "http" { return "This Mac" }
-            switch recentWorkspaces.first(where: { $0.address == origin.absoluteString })?.source {
-            case .pasted: return "Added manually"
-            case .iCloud: return "iCloud"
-            case nil: return nil
-            }
+            return recentWorkspaces.first(where: { $0.address == origin.absoluteString })?.sourceLabel
         }
         return WorkspaceVersionDetails(app: (try? JSONDecoder().decode(AppBuildObservation.self, from: appBuildObservation))
             .flatMap { $0.build == heinzelAppBuild ? $0 : nil },
@@ -3496,8 +3555,17 @@ struct ConnectionView: View {
             guard connectionAttempt == attempt, !Task.isCancelled else { return }
             directoryLedger.record(probe, for: target.origin, at: .now)
             directoryClock = .now
-            if let failure = probe.issue?.failureText(at: target.origin) {
-                error = failure
+            deviceOnTailnet = WorkspaceTailnet.deviceConnected()
+            if probe.issue != nil, WorkspaceUnreachableReason.classify(host: target.origin.host(), failure: probe.failure,
+                                                                     deviceOnTailnet: deviceOnTailnet) == .deviceOffTailnet,
+               endpoint == nil || choosingWorkspace {
+                // The Tailscale card above the list says it; no banner repeats it.
+                return
+            }
+            if let failure = probe.issue?.failureText(at: target.origin, probe: probe, deviceOnTailnet: deviceOnTailnet,
+                                                     device: WorkspaceTailnet.deviceWord) {
+                // Named, so a list with other workspaces online says which one failed.
+                error = workspaceName(target.origin) + ": " + failure
                 if workspaceEntry == nil && endpoint != nil && loadFailure != .signIn && !choosingWorkspace { showConnection = true }
                 return
             }

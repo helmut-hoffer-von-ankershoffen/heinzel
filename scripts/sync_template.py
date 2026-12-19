@@ -47,6 +47,14 @@ def _without_quarantine(text: str) -> str:
     return text[:start] + text[end:] if 0 <= start < end else text
 
 
+def _without_browser_image_targets(text: str) -> str:
+    """The browser lanes' job container (bead 08jv0) is the core's: plugins keep the runner install."""
+    text = text.replace(" browser-image browser-image-push browser-image-summary browser-image-pin", "")
+    return re.sub(
+        r"\n# The job container of the Linux browser lanes.*?\n(?=test-browser-deps:)", "\n", text, flags=re.DOTALL
+    )
+
+
 def _without_upgrade_lane(text: str) -> str:
     """Lane B updates the published Core in place to the built wheel: plugins have no published app of their own."""
     text = text.replace(" test-upgrade", "")
@@ -105,7 +113,9 @@ def makefile() -> str:
     """The Makefile without Heinzelmännchen-only targets, plus `update-template`."""
     text = (
         _without_split_coverage(
-            _without_upgrade_lane(_without_quarantine((ROOT / "Makefile").read_text(encoding="utf-8")))
+            _without_upgrade_lane(
+                _without_quarantine(_without_browser_image_targets((ROOT / "Makefile").read_text(encoding="utf-8")))
+            )
         )
         # Core-only guards read core standards, CLI guides and E2E lane inventory.
         .replace("\t@uv run --quiet --script scripts/scoped_checks.py early-fast\n", "")
@@ -264,12 +274,20 @@ def _without_core_browser_setup(text: str) -> str:
         "",
         text,
     )
-    return re.sub(
-        r"\n      - name: Install browser runtimes and host dependencies\n"
-        r"(?:        if: [^\n]*\n)?        run: make test-browser-deps",
-        "",
-        text,
+    # The Ubuntu package cache of Core's browser lanes (scripts/ubuntu_browser_mirror.mk) and the install itself: each
+    # step is its name line and every deeper-indented line after it, with the comment block that introduces the cache.
+    text = re.sub(r"\n      # A slow Ubuntu mirror trickled[^\n]*(?:\n      # [^\n]*)*", "", text)
+    steps = "|".join(
+        re.escape(name)
+        for name in (
+            "Keep the Ubuntu packages of the browser dependencies for the cache",
+            "Reuse the Ubuntu packages of the browser dependencies",
+            "Check the restored Ubuntu packages against the signed index on use",
+            "Install browser runtimes and host dependencies",
+            "Save the Ubuntu packages of the browser dependencies",
+        )
     )
+    return re.sub(rf"\n      - name: (?:{steps})(?:\n        [^\n]*)*", "", text)
 
 
 def _without_focused_selection(text: str) -> str:
@@ -447,6 +465,31 @@ def _without_self_hosted_mac_routing(text: str) -> str:
     return re.sub(r"(\$\{\{ )(vars\.SELF_HOSTED_MAC != 'off' && )", lambda m: m.group(1) + owner + m.group(2), text)
 
 
+BROWSER_IMAGE_LINES = (
+    "# The browser lanes run in the pinned job container",
+    "# empty value (no usable image, or the cli lane) runs the job on the runner itself",
+    "container: ${{ matrix.os == 'ubuntu-24.04'",
+    "# Non-empty: this lane runs in the browser image",
+    "CI_BROWSER_IMAGE: ",
+)
+"""Lines of the e2e job that exist only for Core's browser image (bead 08jv0), by their text after the indent."""
+
+
+def _without_browser_image(text: str) -> str:
+    """The browser lanes' job container (bead 08jv0) is Core's: a plugin's lanes keep the runner install."""
+    start = text.find("\n  # Which job container the Linux browser lanes start from")
+    end = text.find("\n  e2e:\n", start)
+    if 0 <= start < end:
+        text = text[:start] + text[end:]
+    kept = [line for line in text.split("\n") if not line.lstrip().startswith(BROWSER_IMAGE_LINES)]
+    text = "\n".join(kept)
+    text = text.replace("    needs: [changes, browser-image]\n", "    needs: changes\n").replace(
+        ", browser-image,", ","
+    )
+    text = text.replace(" && env.CI_BROWSER_IMAGE == ''", "").replace("env.CI_BROWSER_IMAGE != '' && 3 || ", "")
+    return text.replace(" In the\n        # browser image nothing is downloaded: 3 min.", "")
+
+
 def ci_workflow() -> str:
     """The CI workflow without the template job; the build check looks for the plugin package."""
     text = _without_focused_admission(
@@ -455,7 +498,9 @@ def ci_workflow() -> str:
                 _without_homepage_routing(
                     _without_self_hosted_mac_routing(
                         _without_focused_selection(
-                            (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+                            _without_browser_image(
+                                (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+                            )
                         )
                     )
                 )
@@ -508,7 +553,7 @@ def ci_workflow() -> str:
     text = text.replace("      - run: uv build --all-packages\n", "      - run: uv build\n").replace(
         "e2e-screenshots-${{ matrix.suite }}-${{ matrix.os }}", "e2e-screenshots-${{ matrix.os }}"
     )
-    # The three Mac jobs (the Notifier of ADR 0043 among them) are the core's.
+    # The four Mac jobs (the Notifier of ADR 0043 among them) are the core's.
     text = re.sub(r"\n  macos-tests:\n.*?(?=\n  build:)", "\n", text, flags=re.DOTALL)
     # The Electron window and its native runtime are core-only; plugins carry no desktop app.
     text = re.sub(r"\n  electron:\n.*?(?=\n  build:)", "\n", text, flags=re.DOTALL)
@@ -544,7 +589,9 @@ def ci_workflow() -> str:
     )
     text = re.sub(r"\n      - name: Unpack Heinzel Notifier into the package\n[^\n]*\n[^\n]*", "", text)
     text = re.sub(r"\n      - name: Check the wheel ships Heinzel Notifier\n[^\n]*\n[^\n]*", "", text)
-    text = text.replace(", macos-tests, macos-web, macos-apps, macos-smoke, electron, build]", ", build]")
+    text = text.replace(
+        ", macos-tests, macos-web, macos-supervised, macos-apps, macos-smoke, electron, build]", ", build]"
+    )
     # Consumer compatibility belongs to core's public-contract release, never a plugin's own edit loop.
     text = re.sub(r"\n  consumer-(?:plan|check):\n.*?(?=\n  [a-z-]+:)", "\n", text, flags=re.DOTALL)
     text = re.sub(r"\n  local-plugin-(?:plan|check):\n.*?(?=\n  [a-z-]+:)", "\n", text, flags=re.DOTALL)
@@ -558,6 +605,7 @@ def ci_workflow() -> str:
         "template",
         "macos-tests",
         "macos-web",
+        "macos-supervised",
         "macos-apps",
         "macos-smoke",
         "electron",

@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useConfig } from "@/api/queries";
 import { token } from "@/api/token";
+import { HEARTBEAT } from "@/lib/refreshFeedback";
 
 export type AutoUpdateStatus = {
   enabled: boolean;
@@ -26,8 +27,17 @@ export type AutoUpdateStatus = {
   holds?: PluginHold[];
   /** When this server last looked for news, and whether hz and the plugins each answered; null before the first look. */
   checked_at?: string | null;
-  /** A newer Heinzel release held back because its release is not accepted yet; "Update anyway" still installs it. */
+  /** A newer Heinzel release held back because its release is not accepted yet; a newer one may have replaced it. */
   core_held?: string | null;
+  /** On edge: why `core_held` waits, in the server's plain words (not accepted yet, too new, still trying out). */
+  core_held_reason?: string | null;
+  /**
+   * Why the news that waits is not installed until a person acts. It stays after its message was dismissed.
+   * Older servers do not send it: the message while the plan waits is the only sign there.
+   */
+  blocked?: string | null;
+  /** One plain line per plugin release automatic updates hold back: still too new, or another plugin can't move. */
+  plugins_held?: string[];
   /** Why the last look for news or the last automatic update failed; null when they went well. */
   error?: string | null;
   /** The last automatic update that failed, kept across restarts until one works; its reason has no paths. */
@@ -103,6 +113,7 @@ export function useAutoUpdateStatus(poll = false) {
     queryFn: ({ signal }) => call("GET", "", signal),
     refetchInterval: poll ? 2_000 : false,
     refetchIntervalInBackground: true,
+    meta: HEARTBEAT,
     retry: false,
   });
 }
