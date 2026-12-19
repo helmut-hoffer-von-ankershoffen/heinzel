@@ -18,6 +18,7 @@ from heinzel.modules.system.updater import _schedule_edge
 from heinzel.modules.system.updater._schedule_plan import Plan
 from tests.unit.heads.web_auto_update_test import (
     START,
+    Receipt,
     Releases,
     Result,
     _isolate_desktop_installation,  # noqa: F401 - the autouse fixture, for these tests too
@@ -321,3 +322,22 @@ def test_a_legacy_edge_failure_can_retry_only_a_newer_target():
     _schedule_edge.CoreCheck(core=newer, digest=DIGEST, seen=(newer, DIGEST)).retry_new_edge(plan, START)
     assert plan.retry_at is None
     assert plan.window_at == START
+
+
+def test_a_repair_and_newer_accepted_edge_wheel_respect_a_postponement(make_kernel, tmp_path, monkeypatch):
+    tool = ["generation-1"]
+    monkeypatch.setattr(Receipt, "startup_fingerprint", lambda _self: tool[0])
+    source = Edge()
+    made, clock, calls, _ = on_edge(make_kernel, tmp_path, source, outcome=RuntimeError("uv failed"))
+    advance(made, clock, 5 * 60)
+    advance(made, clock, 30)
+    retry = made.plan.retry_at
+    assert retry is not None
+    assert calls["update"] == 1
+    made.postpone()
+    source.edge = Edge("9.9.10rc2").edge
+    tool[0] = "generation-2"
+    advance(made, clock, 30 * 60)
+    assert made.plan.core == "9.9.10rc2"
+    assert made.plan.window_at == retry + timedelta(hours=1)
+    assert made.plan.apply_at is None

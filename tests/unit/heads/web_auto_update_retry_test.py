@@ -180,3 +180,29 @@ def test_a_failure_waits_six_hours_unless_the_tool_was_reinstalled_since(
     else:
         assert calls["update"] == 1
         assert made.plan.retry_at == failed_at + timedelta(hours=6)
+
+
+def test_a_reinstall_respects_a_postponement_saved_by_another_window(make_kernel, tmp_path, monkeypatch):
+    tool = ["generation-1"]
+    monkeypatch.setattr(Receipt, "startup_fingerprint", lambda _self: tool[0])
+    made, clock, calls, _ = updater(make_kernel, tmp_path, outcome=RuntimeError("uv failed"))
+    advance(made, clock, 5 * 60)
+    advance(made, clock, 30)
+    retry = made.plan.retry_at
+    assert retry is not None
+    assert calls["update"] == 1
+    other, _, _, _ = updater(make_kernel, tmp_path)
+    other.postpone()
+    window = other.plan.window_at
+    assert window == retry + timedelta(hours=1)
+    tool[0] = "generation-2"
+    advance(made, clock, int(CADENCE.total_seconds()))
+    assert made.plan.window_at == window
+    assert made.plan.apply_at is None
+    clock.now = retry
+    advance(made, clock, 1)
+    assert made.plan.apply_at is None
+    clock.now = window
+    advance(made, clock, 0)
+    advance(made, clock, 30)
+    assert calls["update"] == 2

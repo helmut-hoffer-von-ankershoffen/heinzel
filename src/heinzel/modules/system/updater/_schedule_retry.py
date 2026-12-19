@@ -103,8 +103,11 @@ class ScheduleRetry:
             why = "the installation was repaired or reinstalled since the update failed"
         if why is None:
             return
-        log_event(log, "update.auto.retry_cleared", reason=why, retry_at=plan.retry_at.isoformat())
         with self._editing() as edited:
+            # Another window can postpone the update while we check the installation.
+            if edited.postponements or edited.refused or edited.blocked or edited.applying:
+                return
+            log_event(log, "update.auto.retry_cleared", reason=why, retry_at=plan.retry_at.isoformat())
             edited.clear_retry()
             if edited.pending:
                 edited.window_at = now
