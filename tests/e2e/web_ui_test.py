@@ -133,7 +133,7 @@ def verify_tracks_fixture(url: str) -> None:
     assert parsed.hostname == "127.0.0.1"
     with urlopen(f"http://127.0.0.1:{parsed.port}/", timeout=scaled(10)) as response:
         policy = response.headers.get("Content-Security-Policy", "")
-    assert policy.endswith("; media-src https://media.heinzel.team")
+    assert policy.endswith("; media-src 'self' https://media.heinzel.team")
     assert "frame-src" not in policy
 
 
