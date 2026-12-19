@@ -55,6 +55,13 @@ RELEASE_SECRETS = ("publish.yml", "release-ios.yml")  # signing and publishing: 
 
 def test_no_macos_job_names_a_hosted_or_self_hosted_label_outside_the_routing():
     for workflow, job, runs_on in _runs_on():
+        if workflow == "ci.yml" and job in {"admission", "changes"}:
+            # "macos" selects the dispatch lane. Both possible runners must stay on hosted Linux.
+            assert runs_on == (
+                "${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && "
+                "inputs.lane == 'macos')) && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}"
+            ), (workflow, job)
+            continue
         text = json.dumps(runs_on)
         if "macos" not in text and "matrix.os" not in text and "inputs.os" not in text:
             continue
