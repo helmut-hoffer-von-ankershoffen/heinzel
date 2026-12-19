@@ -70,17 +70,21 @@ def _describe_direct(name: str, version: str, direct: dict[str, object] | None) 
     return f"{name} {version} from {url}" + (f" at commit {commit}" if isinstance(commit, str) else "")
 
 
-def _source_matches(requirement: Requirement, direct: dict[str, object] | None) -> bool:
+def _source_matches(
+    requirement: Requirement, direct: dict[str, object] | None, proven: frozenset[tuple[str, str]] = frozenset()
+) -> bool:
     if requirement.url is None:
         return direct is None
     if direct is None:
         return False
     if urlsplit(requirement.url).scheme.startswith("git+"):
         return _git_source_matches(requirement.url, direct)
-    return _archive_source_matches(requirement.url, direct)
+    return _archive_source_matches(requirement.url, direct, proven)
 
 
-def _archive_source_matches(url: str, direct: dict[str, object]) -> bool:
+def _archive_source_matches(
+    url: str, direct: dict[str, object], proven: frozenset[tuple[str, str]] = frozenset()
+) -> bool:
     selected = urlsplit(url)
     expected = urlunsplit((selected.scheme, selected.netloc, selected.path, selected.query, ""))
     actual_url = direct.get("url")
@@ -92,7 +96,28 @@ def _archive_source_matches(url: str, direct: dict[str, object]) -> bool:
     hashes = parse_qs(selected.fragment).get("sha256", [])
     if not hashes:
         return not selected.fragment
-    return len(hashes) == 1 and _archive_hash_matches(hashes[0], actual.fragment, direct)
+    if len(hashes) != 1:
+        return False
+    return _archive_hash_matches(hashes[0], actual.fragment, direct) or _proven_unhashed(
+        expected, hashes[0], actual.fragment, direct, proven
+    )
+
+
+def _proven_unhashed(
+    url: str, digest: str, fragment: str, direct: dict[str, object], proven: frozenset[tuple[str, str]]
+) -> bool:
+    """Whether a source record without any digest is of a wheel whose installed bytes the caller proved to be `digest`.
+
+    uv drops the `#sha256=` fragment of a wheel URL from `direct_url.json` and leaves `archive_info` empty (and does
+    not check the digest either): the record alone can't bind the bytes, only a proof of the installed files can.
+    """
+    archive = direct.get("archive_info")
+    return (
+        (url, digest) in proven
+        and not fragment
+        and isinstance(archive, dict)
+        and not ({"hash", "hashes"} & set(cast("dict[str, object]", archive)))
+    )
 
 
 def _archive_hash_matches(expected: str, fragment: str, direct: dict[str, object]) -> bool:
@@ -134,21 +159,25 @@ def _git_source_matches(url: str, direct: dict[str, object]) -> bool:
     ) == subdirectory
 
 
-def inspect_requirements(
+def inspect_requirements(  # noqa: PLR0913 - the selection, its policy and what the caller proved
     prefix: Path,
     requirements: list[str],
     expected_version: str | None,
     *,
     forbidden: tuple[str, ...] = (),
     constraints: tuple[str, ...] = (),
+    proven: frozenset[tuple[str, str]] = frozenset(),
 ) -> dict[str, str]:
     """Check the selected distributions' names, versions and declared sources, without executing target code.
+
+    `proven` names wheel URLs (without fragment) and digests whose installed bytes the caller has proven; a source
+    record of such a URL that carries no digest then matches a requirement bound to that digest.
 
     Raises:
         HeinzelError: If metadata is missing, ambiguous or does not match the selected requirements.
     """
     try:
-        return _inspect(prefix, requirements, expected_version, forbidden, constraints)
+        return _inspect(prefix, requirements, expected_version, forbidden, constraints, proven=proven)
     except _StartupPathError as exc:
         msg = (
             "Automatic update cannot safely inspect this tool's Python startup paths; inspect the installation "
@@ -223,12 +252,14 @@ def _locations(prefix: Path) -> list[Path]:
     return _startup_locations(prefix.resolve(strict=True), locations)
 
 
-def _inspect(
+def _inspect(  # noqa: PLR0913 - what `inspect_requirements` takes
     prefix: Path,
     requirements: list[str],
     expected_version: str | None,
     forbidden: tuple[str, ...],
     constraints: tuple[str, ...],
+    *,
+    proven: frozenset[tuple[str, str]] = frozenset(),
 ) -> dict[str, str]:
     wanted = [Requirement(item) for item in requirements]
     names = [canonicalize_name(item.name) for item in wanted]
@@ -251,7 +282,7 @@ def _inspect(
         if any(Version(version) not in specifier for specifier in allowed):
             versions = ",".join(str(specifier) for specifier in allowed if str(specifier))
             raise _MismatchError(str(requirement), f"{name} {versions}", f"{name} {version}")
-        if not _source_matches(source, direct):
+        if not _source_matches(source, direct, proven):
             raise _MismatchError(str(requirement), _describe_source(source), _describe_direct(name, version, direct))
         result[name] = version
     if expected_version is not None and Version(result["heinzel"]) != Version(expected_version):

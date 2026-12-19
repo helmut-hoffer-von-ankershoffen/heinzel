@@ -8,8 +8,10 @@ import fcntl
 import os
 import re
 import secrets
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager, suppress
+from datetime import timedelta
+from functools import partial
 from pathlib import Path
 from typing import Literal
 
@@ -17,6 +19,7 @@ from pydantic import BaseModel, ValidationError
 
 from heinzel import HeinzelError
 from heinzel.modules.system.plugin._models import PluginCandidate, PluginChange, PluginOperation
+from heinzel.modules.system.plugin._stall_guard import StallGuard
 
 PRIVATE_DIR = 0o700
 PRIVATE_FILE = 0o600
@@ -42,8 +45,12 @@ class _Record(BaseModel):
 class PluginReceipts:
     """Receipts shared by every hz process using the same state folder."""
 
-    def __init__(self, directory: Path) -> None:
+    def __init__(
+        self, directory: Path, stall_minutes: int = 30, *, guard: Callable[[Path], StallGuard] | None = None
+    ) -> None:
         self.directory = directory / "plugin-operations"
+        self._guard = guard or partial(StallGuard, limit=timedelta(minutes=stall_minutes))
+        """Ends a change that holds the installer lock without progress for `stall_minutes` (raf0m)."""
 
     def create(self, candidate: PluginCandidate) -> PluginOperation:
         operation_id = secrets.token_urlsafe(32)
@@ -132,6 +139,13 @@ class PluginReceipts:
                 yield
             finally:
                 fcntl.flock(handle, fcntl.LOCK_UN)
+
+    def guarding(self) -> StallGuard:
+        """The stall guard of one installation change (`StallGuard`).
+
+        The change's mutation scope holds it, so a stalled change is ended before its rollback runs, never during it.
+        """
+        return self._guard(self.directory)
 
     def _path(self, operation_id: str) -> Path:
         if not RECEIPT_ID.fullmatch(operation_id):

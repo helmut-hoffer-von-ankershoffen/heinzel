@@ -118,6 +118,40 @@ enum WorkspaceRowPalette {
     static let selected = Color(red: 0.149, green: 0.231, blue: 0.196).opacity(0.07)
 }
 
+/// The release beside a workspace name: the exact version (`v0.9.99rc7`, never a cut `v0.9.99`), its update channel,
+/// the installed release when it differs from the running one, and for a recorded version when it was seen.
+enum WorkspaceReleaseText {
+    static func channel(_ channel: String?) -> String? {
+        switch channel {
+        case "stable": "Stable"
+        case "edge": "Edge"
+        case "main": "Main"
+        default: nil
+        }
+    }
+
+    /// The installed release, only when it is known and not the one running (an update waiting for its restart).
+    static func pending(version: String, installed: String?) -> String? {
+        guard let installed, !installed.isEmpty, installed != version else { return nil }
+        return installed
+    }
+
+    /// "v0.9.99rc7 · Edge"; "v0.9.98 · Edge · v0.9.99rc7 installed"; "v0.9.98 · Edge · last seen 1 hour ago".
+    static func label(version: String?, channel: String? = nil, installed: String? = nil, note: String? = nil) -> String {
+        guard let version else { return "Version unknown" }
+        return (["v" + version, self.channel(channel), pending(version: version, installed: installed).map { "v" + $0 + " installed" },
+                 note].compactMap { $0 }).joined(separator: " · ")
+    }
+
+    static func accessibility(version: String?, channel: String? = nil, installed: String? = nil,
+                              note: String? = nil) -> String {
+        guard let version else { return "Server version unknown" }
+        return (["Server version " + version, self.channel(channel).map { $0 + " channel" },
+                 pending(version: version, installed: installed).map { "version " + $0 + " installed" }, note]
+            .compactMap { $0 }).joined(separator: ", ")
+    }
+}
+
 struct WorkspaceDirectoryRow: View {
     enum Action: Equatable { case disconnect, pause, resume, remove }
 
@@ -126,6 +160,10 @@ struct WorkspaceDirectoryRow: View {
     let version: String?
     /// Set when the version is a recorded one ("last seen 12 Nov"); nil for a live read.
     var versionNote: String? = nil
+    /// The update channel the workspace follows (`stable`, `edge`, `main`), shown after the version.
+    var channel: String? = nil
+    /// The installed release; shown only when it differs from the running `version`.
+    var installed: String? = nil
     /// Synced with iCloud: a small glyph after the name.
     var cloud = false
     var address: String? = nil
@@ -156,8 +194,12 @@ struct WorkspaceDirectoryRow: View {
     }
 
     private var versionLabel: some View {
-        Text(version.map { "v" + $0 + (versionNote.map { " · " + $0 } ?? "") } ?? "Version unknown")
+        Text(versionText)
             .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+    }
+
+    var versionText: String {
+        WorkspaceReleaseText.label(version: version, channel: channel, installed: installed, note: versionNote)
     }
 
     private var accessibleName: String {
@@ -170,7 +212,7 @@ struct WorkspaceDirectoryRow: View {
     /// VoiceOver reads the same words as the row: the mark is hidden, the text carries the state.
     var accessibilityValue: String {
         (current ? "Selected. " : "") + state.text + ". " + (cloud ? "Synced with iCloud. " : "") +
-            (version.map { "Server version " + $0 + (versionNote.map { ", " + $0 } ?? "") } ?? "Server version unknown")
+            WorkspaceReleaseText.accessibility(version: version, channel: channel, installed: installed, note: versionNote)
     }
 
     private var openButton: some View {
