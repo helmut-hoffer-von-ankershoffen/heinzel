@@ -88,6 +88,7 @@ def test_workspace_versions_follow_the_name_and_unused_actions_release_space(wor
         "PASS: iCloud rows show the iCloud glyph after the name in every state; others do not",
         "PASS: only the workspace you are in is tinted",
         "PASS: this Mac's row is marked after the machine name and says so to VoiceOver",
+        "PASS: a row names the exact release with its rc suffix, the channel and a pending install",
     ):
         assert line in result.stdout
 
@@ -229,6 +230,8 @@ def test_directory_status_is_live_sorted_and_recovers_without_the_user(
         "PASS: pause and resume after a failed first load loads the workspace again",
         "PASS: a live version wins; a recorded one is labelled last seen",
         "PASS: an online row shows the version read live without a sign-in, a record only as last seen",
+        "PASS: a row's release is read right after its own probe, with its channel, never waiting for slow hosts",
+        "PASS: the public answer carries the exact release, the installed one and the channel",
         "PASS: the connect sheet offers Retry, Choose another workspace and Close and ends on success",
         "PASS: an unreachable tailnet host gets the Tailscale advice on both failure screens",
         "PASS: reachable, unreachable, reachable reconnects without user action",

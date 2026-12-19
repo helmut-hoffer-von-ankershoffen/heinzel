@@ -544,3 +544,32 @@ def test_develop_uses_same_fence_and_host_source_verification(guarded, tmp_path)
     assert events == ["uv", "target-probe"]
     assert not daemon._handover_pending()
     assert not installation.startup_state_matches()
+
+
+def test_the_stall_guard_of_an_add_ends_before_its_rollback_starts(guarded, monkeypatch):
+    """A late interrupt can never land in the rollback: the guard sits inside the mutation scope (raf0m)."""
+    service, installation, _daemon, events, _wrong = guarded
+    from contextlib import contextmanager
+
+    from heinzel.modules.system.daemon._mutation_scope import MutationScope
+
+    @contextmanager
+    def guarding():
+        events.append("guard")
+        try:
+            yield
+        finally:
+            events.append("guard ended")
+
+    abort = MutationScope.abort_unchanged
+
+    def aborting(scope):
+        events.append("rollback")
+        abort(scope)
+
+    monkeypatch.setattr(service._receipts, "guarding", guarding)
+    monkeypatch.setattr(MutationScope, "abort_unchanged", aborting)
+    installation._runner = lambda command, _environment: subprocess.CompletedProcess(command, 1, "", "uv failed")
+    with pytest.raises(HeinzelError, match="uv failed"):
+        service.add("heinzel-demo", confirm=True)
+    assert events == ["guard", "guard ended", "rollback"]

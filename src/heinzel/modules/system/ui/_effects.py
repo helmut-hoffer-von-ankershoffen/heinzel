@@ -1,0 +1,48 @@
+"""Resolving the effects a contribution's value holds: the server alone builds what a click runs (ADR 0056)."""
+
+from collections.abc import Callable
+from typing import cast
+
+from pydantic import BaseModel
+
+from heinzel import CardWidget, ListWidget, RunOperation, StatusItem, WidgetViews
+from heinzel.kernel import Effect
+
+
+def map_effects[T: BaseModel](
+    value: T,
+    resolve: Callable[[Effect], Effect],
+    *,
+    sign_in_origins: frozenset[str] = frozenset(),
+) -> T:
+    """`value` with `resolve` applied to each effect it holds: a status item's, a card's actions', a list's lines'."""
+    if isinstance(value, WidgetViews):
+        views = [
+            v.model_copy(update={"widget": map_effects(v.widget, resolve, sign_in_origins=sign_in_origins)})
+            for v in value.views
+        ]
+        return value.model_copy(update={"views": views})
+    if isinstance(value, StatusItem):
+        actions = [a.model_copy(update={"effect": resolve(a.effect)}) for a in value.actions]
+        effect = resolve(value.effect) if value.effect else None
+        toggle = value.toggle
+        if toggle is not None:
+            # resolve preserves RunOperation's shape and replaces its caller-forgeable call with the owning operation.
+            toggle = toggle.model_copy(
+                update={
+                    "enable": cast("RunOperation", resolve(toggle.enable)),
+                    "disable": cast("RunOperation", resolve(toggle.disable)),
+                    "sign_in_url": toggle.url if toggle.checked and toggle.url in sign_in_origins else None,
+                }
+            )
+        return value.model_copy(update={"effect": effect, "actions": actions, "toggle": toggle})
+    if isinstance(value, CardWidget):
+        actions = [a.model_copy(update={"effect": resolve(a.effect)}) for a in value.actions]
+        return value.model_copy(update={"actions": actions})
+    if isinstance(value, ListWidget):
+        items = [i.model_copy(update={"effect": resolve(i.effect)}) if i.effect else i for i in value.items]
+        return value.model_copy(update={"items": items})
+    return value
+
+
+__all__ = ["map_effects"]

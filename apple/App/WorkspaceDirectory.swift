@@ -270,10 +270,25 @@ extension WorkspaceVersionObservation {
     /// Record a version read live from a listed workspace as its newest sighting. A repeat of the same version
     /// within a minute is not written again, so the list's minute-by-minute reads do not rewrite storage each time.
     static func seen(_ version: String, origin: String, at now: Date, into values: inout [String: Self]) -> Bool {
-        if let previous = values[origin], previous.version == version, now.timeIntervalSince(previous.observedAt) < 60,
+        seen(WorkspacePublicVersion(version: version), origin: origin, at: now, into: &values)
+    }
+
+    /// The same for the whole public answer: the channel and installed release are kept with the sighting, so an
+    /// unreachable row later says "v0.9.99rc7 · Edge · last seen …".
+    static func seen(_ release: WorkspacePublicVersion, origin: String, at now: Date,
+                     into values: inout [String: Self]) -> Bool {
+        if let previous = values[origin], previous.release == release, now.timeIntervalSince(previous.observedAt) < 60,
            previous.observedAt <= now { return false }
-        values[origin] = Self(version: version, observedAt: now)
+        var sighting = Self(version: release.version, observedAt: now)
+        sighting.installedVersion = release.installed
+        sighting.installedChannel = release.channel
+        values[origin] = sighting
         return true
+    }
+
+    /// What this observation says about the release, in the shape of the public answer.
+    var release: WorkspacePublicVersion {
+        WorkspacePublicVersion(version: version, installed: installedVersion, channel: installedChannel)
     }
 }
 
@@ -652,11 +667,20 @@ struct WorkspaceDirectoryEntry: Identifiable, Equatable {
     /// Set for a recorded version, nil for a live read.
     let versionNote: String?
     let address: String?
+    /// The update channel and the installed release, from the same read as `version`.
+    var channel: String? = nil
+    var installed: String? = nil
     var id: String { workspace.address }
 
     static func == (a: Self, b: Self) -> Bool {
         a.id == b.id && a.workspace.name == b.workspace.name && a.state == b.state && a.version == b.version
-            && a.versionNote == b.versionNote && a.address == b.address
+            && a.versionNote == b.versionNote && a.address == b.address && a.channel == b.channel
+            && a.installed == b.installed
+    }
+
+    /// The words beside the name, exactly as the row draws them.
+    var versionText: String {
+        WorkspaceReleaseText.label(version: version, channel: channel, installed: installed, note: versionNote)
     }
 
     /// `session` answers for the workspace you are in or connecting to; every other row follows the live probes.
@@ -673,17 +697,18 @@ struct WorkspaceDirectoryEntry: Identifiable, Equatable {
         let addresses = RecentWorkspace.disambiguatingAddresses(for: rows, probes: probes, taken: taken)
         return rows.compactMap { item in
             guard let origin = Endpoint(item.address)?.origin else { return nil }
-            let live = ledger.liveVersion(origin, now: now)
+            let live = ledger.liveRelease(origin, now: now)
             let seen = (merged.members[item.address] ?? [item.address]).compactMap { recorded[$0] }
                 .max { $0.observedAt < $1.observedAt }
+            let shown = live ?? seen?.release
             return Self(workspace: item,
                         state: session(origin) ?? WorkspaceRowStatus.state(
                             network: network, fresh: ledger.fresh(origin, now: now),
                             needsSignIn: needsSignIn(item, origin), host: origin.host(),
                             deviceOnTailnet: deviceOnTailnet),
-                        version: live ?? seen?.version,
+                        version: shown?.version,
                         versionNote: live == nil ? seen.map { WorkspaceVersionLabel.note($0, now: now) } : nil,
-                        address: addresses[item.address])
+                        address: addresses[item.address], channel: shown?.channel, installed: shown?.installed)
         }
     }
 }
@@ -703,7 +728,7 @@ struct WorkspaceReachabilityLedger {
 
     private(set) var entries: [URL: Entry] = [:]
     private(set) var probing: Set<URL> = []
-    private(set) var liveVersions: [URL: (version: String, at: Date)] = [:]
+    private(set) var liveVersions: [URL: (release: WorkspacePublicVersion, at: Date)] = [:]
 
     mutating func begin(_ origins: [URL]) { probing.formUnion(origins) }
 
@@ -714,7 +739,11 @@ struct WorkspaceReachabilityLedger {
     }
 
     mutating func recordVersion(_ version: String, for origin: URL, at now: Date) {
-        liveVersions[origin] = (version, now)
+        recordVersion(WorkspacePublicVersion(version: version), for: origin, at: now)
+    }
+
+    mutating func recordVersion(_ release: WorkspacePublicVersion, for origin: URL, at now: Date) {
+        liveVersions[origin] = (release, now)
     }
 
     mutating func forget(_ origin: URL) {
@@ -744,10 +773,13 @@ struct WorkspaceReachabilityLedger {
     }
 
     /// A version read live from the backend while it is reachable; `nil` means only a recorded one may be shown.
-    func liveVersion(_ origin: URL, now: Date) -> String? {
+    func liveVersion(_ origin: URL, now: Date) -> String? { liveRelease(origin, now: now)?.version }
+
+    /// The whole live answer: version, installed release and channel.
+    func liveRelease(_ origin: URL, now: Date) -> WorkspacePublicVersion? {
         guard isReachable(origin, now: now), let live = liveVersions[origin],
               now.timeIntervalSince(live.at) <= 10 * 60 else { return nil }
-        return live.version
+        return live.release
     }
 
     /// How often a listed, reachable workspace is asked for its version while the list stays visible.
@@ -759,14 +791,33 @@ struct WorkspaceReachabilityLedger {
         return now.timeIntervalSince(live.at) >= Self.versionInterval
     }
 
+    /// One pass over the listed workspaces: probe each and, in the same task, read the release of every one that
+    /// answers online and is in `needsRead`, so the read follows its own probe and never waits for the slowest host.
+    ///
+    /// Reading only after the whole pass let a slow or asleep Mac (5 s per timeout, three at a time) age a fast
+    /// Mac's 30-second probe out before its read; that Mac stayed Online with only an hour-old "last seen" version.
+    @MainActor
+    static func checkAll(_ origins: [URL], width: Int = 3, now: @escaping () -> Date = Date.init,
+                         needsRead: Set<URL>,
+                         prober: @escaping @Sendable (URL) async -> WorkspaceHostProbe,
+                         reader: @escaping @Sendable (URL) async -> WorkspacePublicVersion?,
+                         isCurrent: () -> Bool,
+                         record: (URL, WorkspaceHostProbe, WorkspacePublicVersion?, Date) -> Void) async {
+        await probeAll(origins, width: width, now: now, prober: { origin -> (WorkspaceHostProbe, WorkspacePublicVersion?) in
+            let probe = await prober(origin)
+            guard probe.reachability == .online, probe.issue == nil, needsRead.contains(origin) else { return (probe, nil) }
+            return (probe, await reader(origin))
+        }, isCurrent: isCurrent) { origin, answer, at in record(origin, answer.0, answer.1, at) }
+    }
+
     /// Probe every listed workspace, at most `width` at a time, through `prober`.
     @MainActor
-    static func probeAll(_ origins: [URL], width: Int = 3, now: @escaping () -> Date = Date.init,
-                         prober: @escaping @Sendable (URL) async -> WorkspaceHostProbe,
-                         isCurrent: () -> Bool,
-                         record: (URL, WorkspaceHostProbe, Date) -> Void) async {
+    static func probeAll<Answer: Sendable>(_ origins: [URL], width: Int = 3, now: @escaping () -> Date = Date.init,
+                                           prober: @escaping @Sendable (URL) async -> Answer,
+                                           isCurrent: () -> Bool,
+                                           record: (URL, Answer, Date) -> Void) async {
         var pending = origins.makeIterator()
-        await withTaskGroup(of: (URL, WorkspaceHostProbe).self) { group in
+        await withTaskGroup(of: (URL, Answer).self) { group in
             func enqueue(_ origin: URL) {
                 group.addTask { (origin, await prober(origin)) }
             }
@@ -878,7 +929,8 @@ enum WorkspaceVersionLabel {
     static func text(live: String?, recorded: WorkspaceVersionObservation?, now: Date) -> String {
         if let live { return "v" + live }
         guard let recorded else { return "Version unknown" }
-        return "v" + recorded.version + " · " + note(recorded, now: now)
+        return WorkspaceReleaseText.label(version: recorded.version, channel: recorded.installedChannel,
+                                          installed: recorded.installedVersion, note: note(recorded, now: now))
     }
 
     /// The suffix of a recorded version, shown after it: how long ago this device last saw that version.

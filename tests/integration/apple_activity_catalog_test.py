@@ -25,6 +25,8 @@ def test_mac_extra_large_roster_bounds_order_fallback_and_overflow(tmp_path: Pat
         [
             "xcrun",
             "swiftc",
+            "-wmo",
+            "-Onone",
             "-swift-version",
             "6",
             "-target",
@@ -70,6 +72,8 @@ def test_catalog_publishes_complete_scoped_generations_atomically(tmp_path: Path
         [
             "xcrun",
             "swiftc",
+            "-wmo",
+            "-Onone",
             "-swift-version",
             "6",
             "-target",
@@ -155,6 +159,8 @@ def test_only_the_unscoped_clear_is_retried_silently(tmp_path: Path) -> None:
         [
             "xcrun",
             "swiftc",
+            "-wmo",
+            "-Onone",
             "-parse-as-library",
             "-swift-version",
             "6",

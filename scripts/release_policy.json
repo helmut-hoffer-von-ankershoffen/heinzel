@@ -18,6 +18,7 @@
         "macOS smoke"
       ],
       "success": [
+        "Browser image",
         "Build",
         "CI OK",
         "Changed paths",
@@ -29,6 +30,7 @@
         "Consumer (heinzel-issues)",
         "Consumer (heinzel-resource)",
         "Consumer (heinzel-slack)",
+        "Consumer (heinzel-sm)",
         "Consumer (heinzel-tailscale)",
         "Consumer (heinzel-theme)",
         "Consumer (heinzel-weather)",
@@ -89,6 +91,7 @@
         "macOS smoke"
       ],
       "success": [
+        "Browser image",
         "Build",
         "CI OK",
         "Changed paths",
@@ -100,6 +103,7 @@
         "Consumer (heinzel-issues)",
         "Consumer (heinzel-resource)",
         "Consumer (heinzel-slack)",
+        "Consumer (heinzel-sm)",
         "Consumer (heinzel-tailscale)",
         "Consumer (heinzel-theme)",
         "Consumer (heinzel-weather)",

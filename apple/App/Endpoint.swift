@@ -196,25 +196,37 @@ struct Endpoint: Equatable {
         return URLSession(configuration: configuration, delegate: RefuseRedirects(), delegateQueue: nil)
     }
 
-    /// The route that answers the running version without a sign-in.
+    /// The route that answers the running and installed release and the channel without a sign-in.
     static let publicVersionRoute = "api/workspace-version/public"
 
-    /// The version the workspace runs now, read without a credential, so a listed row that is not signed in shows it.
-    static func readPublicVersion(at origin: URL, using session: URLSession) async -> String? {
+    /// The release the workspace runs now, read without a credential, so a listed row that is not signed in shows it.
+    static func readPublicVersion(at origin: URL, using session: URLSession) async -> WorkspacePublicVersion? {
         var request = URLRequest(url: origin.appending(path: publicVersionRoute),
                                  cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         guard let reply = try? await session.data(for: request, delegate: RefuseRedirects()),
               (reply.1 as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-        return publicVersion(from: reply.0)
+        return publicRelease(from: reply.0)
     }
 
-    static func publicVersion(from data: Data) -> String? {
-        struct Answer: Decodable { let version: String }
-        guard let version = (try? JSONDecoder().decode(Answer.self, from: data))?.version
-            .trimmingCharacters(in: .whitespacesAndNewlines),
-            !version.isEmpty, version.count <= 64 else { return nil }
-        return version
+    static func publicVersion(from data: Data) -> String? { publicRelease(from: data)?.version }
+
+    /// The answer of the public route. An older Mac answers only `version`; installed and channel then stay unknown.
+    static func publicRelease(from data: Data) -> WorkspacePublicVersion? {
+        struct Answer: Decodable {
+            let version: String
+            let installed: String?
+            let channel: String?
+        }
+        func text(_ value: String?) -> String? {
+            guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty,
+                  value.count <= 64, value.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
+            return value
+        }
+        guard let answer = try? JSONDecoder().decode(Answer.self, from: data), let version = text(answer.version)
+        else { return nil }
+        return WorkspacePublicVersion(version: version, installed: text(answer.installed),
+                                      channel: text(answer.channel).flatMap { ["stable", "edge", "main"].contains($0) ? $0 : nil })
     }
 
     static func connectionIssue(at origin: URL, using existingSession: URLSession? = nil) async -> WorkspaceProblem? {
@@ -401,6 +413,14 @@ struct Endpoint: Equatable {
         let version: String
         let restartable: Bool?
     }
+}
+
+/// What a listed workspace answers without a sign-in: the release it runs (pre-release suffix included), the one
+/// installed when the Mac knows it, and the update channel (`stable`, `edge` or `main`).
+struct WorkspacePublicVersion: Codable, Equatable, Sendable {
+    let version: String
+    var installed: String? = nil
+    var channel: String? = nil
 }
 
 struct WorkspaceHostProbe {

@@ -4,17 +4,19 @@ import * as React from "react";
 import * as ReactDOM from "react-dom";
 import * as router from "react-router";
 import { useLocation } from "react-router";
-import { api, unwrap } from "@/api/client";
+import { api, type SchemaOperationCall, unwrap } from "@/api/client";
 import { readDeadline, timedOut } from "@/api/deadline";
+import { keys } from "@/api/keys";
 import { token } from "@/api/token";
 import { type Effect, useEffectRunner } from "@/components/Contributions";
 import { PaneAction, PaneActions, PaneTitle } from "@/components/PaneActions";
 import { SettingsShortcut } from "@/components/SettingsShortcut";
 import { Button } from "@/components/ui/button";
-import { t } from "@/i18n";
 import { openLink } from "@/lib/openLink";
-import { confirmOperation, LONG_FORM_VALUE } from "@/lib/operationRun";
+import { confirmOperation, LONG_FORM_VALUE, plainCall, saveOnClickChosen } from "@/lib/operationRun";
 import { NotFound } from "@/pages/Profile";
+import { runOnClick, SaveToast, type Saving, useGesture } from "./saveOnClick";
+import { ViewPlaceholder } from "./ViewPlaceholder";
 
 export type ViewEntry = {
   id: string;
@@ -41,9 +43,15 @@ export type ViewProps = {
   onClose: () => void;
   flowing: boolean;
   compact: boolean;
-  /** Run a declared action; a write asks first, with `summary` as its line under the headline when given. */
+  /**
+   * Run a declared action; a write asks first, with `summary` as its line under the headline when given. A write its
+   * operation declares as saving on click saves on the person's own click instead, with a toast (ADR 0186).
+   */
   run: (action: string, options?: RunOptions) => void;
-  /** Send what the person typed to a declared action's inputs; the app asks first and settles with the result. */
+  /**
+   * Send what the person typed to a declared action's inputs; the app asks first (or saves on the click, as `run`)
+   * and settles with the result.
+   */
   submit: (action: string, values: Record<string, FormValue>, options?: RunOptions) => Promise<unknown>;
 };
 export type FormValue = string | number | boolean;
@@ -123,7 +131,14 @@ export const viewSDK = {
   // `settings-diagnostics`: a connector's Diagnostics mounts the plugin's `settings` views only while it is open.
   // `open-link`: `openLink(url)` opens an http(s) link in the app's built-in browser, else a new browser tab.
   // `confirm-summary`: `run` and `submit` take `{ summary }`, the confirmation's line under its headline.
-  features: ["form-long-values", "settings-diagnostics", "open-link", "confirm-summary"] as readonly string[],
+  // `save-on-click`: a write declared `consent="click"` saves on the person's click with a toast (ADR 0186).
+  features: [
+    "form-long-values",
+    "settings-diagnostics",
+    "open-link",
+    "confirm-summary",
+    "save-on-click",
+  ] as readonly string[],
   React,
   ReactDOM,
   router,
@@ -271,32 +286,102 @@ export function InstalledView({
     refetchInterval: entry.refresh * 1000,
     retry: false,
   });
+  const gesture = useGesture();
+  const [saving, setSaving] = React.useState<Saving | null>(null);
+  const closeToast = React.useCallback(() => setSaving(null), []);
+  const visibleRef = React.useRef(visible);
+  visibleRef.current = visible;
+  const busy = React.useRef(false);
+  /** Run a write without the dialog: the server allowed it and a real press in this view asked for it now. */
+  const save = (call: SchemaOperationCall): Promise<unknown> => {
+    const label = oneLine(call.confirm ?? call.summary, SUMMARY_LENGTH);
+    const attempt = async (): Promise<unknown> => {
+      busy.current = true;
+      setSaving({ stage: "saving", label });
+      try {
+        const result = await runOnClick(call);
+        setSaving({ stage: "saved", label });
+        void queries.invalidateQueries({ queryKey: keys["view-data"](entry.id) });
+        return result;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        setSaving({ stage: "failed", label, error: message, retry: () => void attempt().catch(() => undefined) });
+        throw error;
+      } finally {
+        busy.current = false;
+      }
+    };
+    return attempt();
+  };
+  /**
+   * Save on the click when the server allows it and one press asked for this one write; else ask in the dialog. Only
+   * an action that may save on click (the server names it) gets the plain dialog with the command folded; every other
+   * write asks as it always did. Once the person keeps "Save on click from now on", that action saves on click.
+   */
+  const ask = async (call: SchemaOperationCall): Promise<unknown> => {
+    const pressed = gesture.take(visibleRef.current);
+    if (call.consent === "click" && pressed && !busy.current) return save(call);
+    if (!call.consent_operation) return confirmOperation(call);
+    // A copy: the mark and the person's choice belong to this question, not to the call the server listed.
+    const shown = plainCall({ ...call });
+    const result = await confirmOperation(shown);
+    if (shown.consent === "offer" && saveOnClickChosen(shown) && shown.consent_plugin && shown.consent_operation) {
+      void api
+        .POST("/system/ui/save-on-click", {
+          body: { plugin: shown.consent_plugin, state: "on", operation: shown.consent_operation },
+        })
+        .then(() => queries.invalidateQueries({ queryKey: keys.ui.all }));
+    }
+    return result;
+  };
   const Component = component.data;
-  if (entry.problem || component.error || data.error) return <p role="status">{entry.problem ?? entry.fallback}</p>;
+  if (entry.problem || component.error || data.error)
+    return (
+      <ViewPlaceholder
+        failed
+        message={entry.problem ?? entry.fallback}
+        onRetry={
+          entry.problem
+            ? undefined
+            : () => {
+                if (component.error) void component.refetch();
+                if (data.error) void data.refetch();
+              }
+        }
+      />
+    );
   // The fallback says the view cannot be shown, so it is not said while the view is still loading.
-  if (!Component) return <p role="status">{t("state.loading")}</p>;
+  if (!Component) return <ViewPlaceholder title={entry.title} onRetry={() => void component.refetch()} />;
   return (
     <ViewBoundary key={entry.bundle} fallback={entry.fallback}>
-      <Component
-        data={data.data}
-        loading={data.isLoading}
-        visible={visible}
-        onClose={onClose}
-        flowing={flowing}
-        compact={compact}
-        run={(name, options) => {
-          const effect = entry.actions?.[name];
-          if (effect?.kind === "operation" && effect.call)
-            effects.run({ ...effect, call: withSummary(effect.call, options) });
-          else if (effect) effects.run(effect);
-        }}
-        submit={async (name, values, options) => {
-          const result = await confirmOperation(formCall(entry.actions?.[name], values, options));
-          void queries.invalidateQueries({ queryKey: ["view-data", entry.id] });
-          return result;
-        }}
-      />
+      {/* Only the person's own press of a control in the view counts as asking for one write (ADR 0186). */}
+      <div className="contents" {...gesture.handlers}>
+        <Component
+          data={data.data}
+          loading={data.isLoading}
+          visible={visible}
+          onClose={onClose}
+          flowing={flowing}
+          compact={compact}
+          run={(name, options) => {
+            const effect = entry.actions?.[name];
+            if (effect?.kind === "operation" && effect.call?.consent_operation)
+              void ask(withSummary(effect.call, options)).catch(() => undefined);
+            else if (effect?.kind === "operation" && effect.call) {
+              // A write that asks as it always did still uses up the press: one press is one write.
+              if (!effect.call.read_only) gesture.take(false);
+              effects.run({ ...effect, call: withSummary(effect.call, options) });
+            } else if (effect) effects.run(effect);
+          }}
+          submit={async (name, values, options) => {
+            const result = await ask(formCall(entry.actions?.[name], values, options));
+            void queries.invalidateQueries({ queryKey: ["view-data", entry.id] });
+            return result;
+          }}
+        />
+      </div>
       {effects.dialog}
+      <SaveToast saving={saving} onClose={closeToast} />
     </ViewBoundary>
   );
 }
@@ -328,6 +413,6 @@ export function InstalledPage() {
   const views = useViews();
   const location = useLocation();
   const entry = views.data?.find((view) => view.slot === "page" && view.route === location.pathname);
-  if (!entry) return views.isLoading ? <p role="status">Loading installed views…</p> : <NotFound />;
+  if (!entry) return views.isLoading ? <ViewPlaceholder onRetry={() => void views.refetch()} /> : <NotFound />;
   return <InstalledView entry={entry} onClose={() => window.history.back()} flowing />;
 }

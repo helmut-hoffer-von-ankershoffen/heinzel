@@ -228,6 +228,81 @@ data, loading/visibility state and declared named actions through the host's ord
 incompatible bundles show the declared fallback while Python operations remain usable. No remote bundles or eval
 are permitted. This is an interface boundary; installed JavaScript is trusted code in the host realm.
 
+A view's files are served at `/plugin-assets/<module>/<fingerprint>/<file>`, where the fingerprint is the SHA-256
+over the bundle directory's files. The address follows the content, not the view: several views declared on one
+directory share each file's one address, so a module they import is fetched and evaluated once, whichever route
+loads it first. Keep per-view state in the component, not at module level. The former per-view address
+(`/plugin-assets/<module>/<view>/<fingerprint>/<file>`) still answers for one release, so an open tab survives a Core
+update.
+
+The host serves a view's files at `/plugin-assets/...` without the session token, because a module script or an
+`<img>` can't carry one; only the exact-origin guard stands in front. Put nothing private in a view bundle: a view gets
+its data from its source operation, behind the token. Each address names the bundle's fingerprint and is answered only
+while the file still has the digest it was fingerprinted with, so assets are sent `Cache-Control: private,
+max-age=31536000, immutable`: the browser loads each once per installed version, and no shared cache in front may
+keep one. The fingerprint covers every file's name and digest.
+
+A view bundle holds at most 400 files and 24 MiB, each file at most 4 MiB. The host sends `.js` as JavaScript, `.css`
+as CSS, `.jpg`/`.jpeg`, `.png` and `.webp` as pictures, and everything else as `application/octet-stream`, always with
+`X-Content-Type-Options: nosniff`. SVG is not served as a picture, since it can carry script: draw icons with
+`plugin_icon`, which the host checks first. A refused bundle (over a limit, at most 400 folders too) is read again only
+after an entry of its top directory changes; a fix deeper down needs a change at the top or a restart.
+
+A view's JavaScript, CSS and its source's JSON answer go out gzipped above 1 KB when the browser asks for gzip.
+Each file of a view bundle also carries an ETag, and a request that names an unchanged one gets a 304 without a body.
+The source's answer is an authenticated read and keeps `Cache-Control: no-store`, so it has no ETag and is never
+written to the browser's disk. Only the source call the app itself makes qualifies (a `GET` without a query); every
+other API answer and every event stream is sent as before, uncompressed and unbuffered. Pictures are never compressed
+again. A source whose answer could carry a secret (a token, a key) must not be a view source.
+
+### Save on click
+
+A view's write opens the confirmation dialog. A small private change the person makes for themselves and can undo, such
+as saving their choices on a review page, may instead save on their click, with a toast ("Saving", "Saved", or "Not
+saved" with the reason and Retry) instead of a dialog ([ADR 0186](adr/0186-a-small-private-write-may-save-on-the-click-that-asked-for-it.md)).
+The operation declares it; the view's code does nothing special and keeps calling `submit` or `run`:
+
+```python
+@module.operation(read_only=False, private=True, agents="never", reversible=True, consent="click")
+def save_choices(choices: Annotated[str, Field(description="The choices, as JSON.")]) -> int:
+    """Save your choices."""
+    ...
+
+
+module.view(..., actions={"save": RunOperation(operation="save-choices", inputs=("choices",), confirm="Save")})
+```
+
+Registration refuses `consent="click"` unless the operation writes, is private, has `agents="never"`, is declared
+`reversible=True`, is not declared `destructive=True`, writes no capability (`requires=["mail:write"]`, chat, a
+calendar, documents: only the plugin's own data) and has no word in its name that removes or sends (`delete`, `clear`,
+`reset`, `send`, `publish`, ...). `reversible` and `destructive` are claims: review reads them.
+`system.ui` decides each time, from the declaration and the person's choice, and sends the app `call.consent`: `click`,
+`offer` (the first time: the dialog, with "Save on click from now on" checked) or nothing (the dialog). The app saves on
+click only after the person pressed a control (a button, checkbox, `role="button"`; never typing in a field) inside the
+visible view within 1.5 s, and one press saves one write; otherwise it asks. The write goes to the same endpoint as a
+confirmed one. Status items, header actions and widgets always ask. The check is in the app, not on the server: it keeps
+a view from saving by mistake, not a hostile view, which is trusted installed code either way.
+
+The person decides: the plugin's page in Settings lists which actions save on click and which ask once first, and its
+switch turns saving on click off (`hz system ui saves-on-click`, `hz system ui save-on-click PLUGIN on|off`). Adding or
+enabling a plugin says that such actions ask once first. When such an action asks, the dialog shows its headline, the
+values it sends as labelled rows, and the exact command behind a closed "Show the exact command"; every other write
+asks as before, with the command shown.
+
+On an older Heinzel, `Module.operation` refuses `reversible` and `consent`. Pass only those two where it takes them, and
+keep `agents="never"` unconditional so an older Heinzel keeps every restriction. Check
+`sdk.features?.includes("save-on-click")` in the view if it words its button differently:
+
+```python
+SAVES_ON_CLICK = (
+    {"reversible": True, "consent": "click"} if "consent" in inspect.signature(Module.operation).parameters else {}
+)
+
+@module.operation(read_only=False, private=True, agents="never", **SAVES_ON_CLICK)
+```
+
+The plugin template's `set-greeting` shows both halves.
+
 `make preview` uses isolated configuration/state. Restart its backend after rebuilding already-loaded view assets.
 `make check` tests this plugin against an installed compatible core; `make build` packages only this plugin. The
 [public plugins repository](https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins) adds per-plugin

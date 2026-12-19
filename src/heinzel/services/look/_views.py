@@ -10,8 +10,9 @@ from pathlib import Path, PurePosixPath
 from typing import Protocol, cast
 
 MAX_VIEW_FILE = 4 * 1024 * 1024
-MAX_VIEW_FILES = 64
-MAX_VIEW_TOTAL = 12 * 1024 * 1024
+MAX_VIEW_FILES = 400
+"""Room for a picture-rich view: its modules and a few hundred pictures."""
+MAX_VIEW_TOTAL = 24 * 1024 * 1024
 _ASSET = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,240}$")
 
 
@@ -84,7 +85,17 @@ def _bundle(directory: Path, entry: str) -> tuple[tuple[tuple[str, str], ...], s
     total = 0
     digest = hashlib.sha256()
     try:
-        for path in sorted(directory.rglob("*")):
+        listed: list[Path] = []
+        counted = folders = 0
+        for path in directory.rglob("*"):  # counted while walking: a huge tree is refused before it is sorted
+            listed.append(path)
+            folder = path.is_dir()
+            counted += not folder
+            folders += folder
+            if counted > _source.source.MAX_VIEW_FILES or folders > _source.source.MAX_VIEW_FILES:
+                msg = "View bundle exceeds its file or total size limit"
+                raise ValueError(msg)
+        for path in sorted(listed):
             if path.is_symlink():
                 msg = "View bundles cannot contain symbolic links"
                 raise ValueError(msg)
@@ -96,8 +107,11 @@ def _bundle(directory: Path, entry: str) -> tuple[tuple[tuple[str, str], ...], s
             if total > _source.source.MAX_VIEW_TOTAL or len(files) >= _source.source.MAX_VIEW_FILES:
                 msg = "View bundle exceeds its file or total size limit"
                 raise ValueError(msg)
-            files.append((name, hashlib.sha256(content).hexdigest()))
-            digest.update(name.encode() + b"\0" + content)
+            file_digest = hashlib.sha256(content).hexdigest()
+            files.append((name, file_digest))
+            # One line per file, of a checked name (no NUL, no newline) and its own digest: the fingerprint names
+            # exactly one set of (name, content), however the bytes of the files fall.
+            digest.update(f"{name}\0{file_digest}\n".encode())
         if entry not in dict(files):
             msg = "View bundle entry is missing; build the plugin's web assets first"
             raise ValueError(msg)

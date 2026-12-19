@@ -12,6 +12,7 @@ from urllib.request import Request
 
 import pytest
 
+from heinzel import HeinzelError
 from heinzel.modules.system import _startup_adoption
 from heinzel.modules.system.updater import _recovery_staging
 from heinzel.services.install import _trusted_profile
@@ -350,3 +351,91 @@ def test_an_installation_object_without_the_proof_is_refused_before_anything_is_
     assert not result.adopted
     assert "hz does not run from a uv tool of this release" in result.reason
     assert list(tmp_path.iterdir()) == []
+
+
+EDGE = "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download/v1.3.0rc2"
+EDGE_WHEEL = f"{EDGE}/heinzel-1.3.0rc2-py3-none-any.whl"
+
+
+@pytest.mark.parametrize(
+    ("requirement", "bound"),
+    [
+        (f"heinzel @ {EDGE_WHEEL}#sha256={DIGEST}", ("1.3.0rc2", EDGE_WHEEL, DIGEST)),
+        (f"heinzel @ {EDGE_WHEEL}", None),
+        (f"heinzel @ {EDGE_WHEEL}#sha256={DIGEST[:-1]}", None),
+        (f"heinzel @ {EDGE_WHEEL}#sha256={DIGEST.upper()}", None),
+        (f"heinzel[web] @ {EDGE_WHEEL}#sha256={DIGEST}", None),
+        (f"heinzel-clock @ {EDGE_WHEEL}#sha256={DIGEST}", None),
+        (f"heinzel @ {EDGE_WHEEL.replace('v1.3.0rc2/', 'v1.3.0rc1/')}#sha256={DIGEST}", None),
+        (f"heinzel @ https://example.org/heinzel-1.3.0rc2-py3-none-any.whl#sha256={DIGEST}", None),
+        (f"heinzel @ {EDGE_WHEEL}?x=1#sha256={DIGEST}", None),
+        ("heinzel>=1", None),
+        ("not a requirement @@", None),
+    ],
+)
+def test_only_a_releases_own_core_wheel_bound_by_a_digest_is_a_release_wheel_requirement(requirement, bound):
+    assert _trusted_profile.bound_release_wheel(requirement) == bound
+
+
+def test_the_release_wheel_is_read_from_its_release_and_held_to_the_digest_before_anything_is_installed(monkeypatch):
+    wheel = core_wheel("1.3.0rc2")
+    seen = serve(monkeypatch, lambda request, timeout: Response(wheel, ASSET))
+    release = _trusted_profile.release_wheel("1.3.0rc2", hashlib.sha256(wheel).hexdigest())
+    assert seen == [EDGE_WHEEL]
+    assert (release.version, release.url, release.origin) == ("1.3.0rc2", EDGE_WHEEL, "release")
+    assert "heinzel/__init__.py" in release.rows
+    with pytest.raises(HeinzelError, match="is not the file its digest names; nothing was installed"):
+        _trusted_profile.release_wheel("1.3.0rc2", "0" * 64)
+    serve(monkeypatch, lambda request, timeout: (_ for _ in ()).throw(error(404)))
+    with pytest.raises(HeinzelError, match="could not be read"):
+        _trusted_profile.release_wheel("1.3.0rc2", DIGEST)
+    serve(monkeypatch, lambda request, timeout: Response(b"no wheel", ASSET))
+    with pytest.raises(HeinzelError, match="no wheel hz can check"):
+        _trusted_profile.release_wheel("1.3.0rc2", hashlib.sha256(b"no wheel").hexdigest())
+
+
+def test_the_trust_of_an_edge_core_is_its_release_wheel_and_no_profile_is_asked(tmp_path):
+    wheel = core_wheel("1.3.0rc2")
+    held = _trusted_profile.core_release(wheel, "1.3.0rc2", hashlib.sha256(wheel).hexdigest(), "release")
+
+    def published(version: str) -> tuple[str, bytes] | None:
+        pytest.fail(f"the standard-app profile of {version} was asked for an edge core")
+
+    trusted = _startup_adoption.trust(tmp_path, "1.3.0rc2", published, lambda version: held)
+    assert trusted.core is held
+    assert _startup_adoption.trust(tmp_path, "1.3.0rc2", published, lambda version: None).core is None
+
+
+class Releases:
+    answer: object = None
+
+    def __init__(self, repository: str) -> None:
+        self.repository = repository
+
+    def edge_wheel(self, version: str, timeout: float) -> object:
+        if isinstance(self.answer, BaseException):
+            raise self.answer
+        return self.answer
+
+
+def test_an_edge_core_is_held_to_the_digest_github_names_for_its_release_wheel(monkeypatch):
+    from heinzel.modules.system import _service
+    from heinzel.services.install._release import EdgeRelease
+
+    wheel = core_wheel("1.3.0rc2")
+    digest = hashlib.sha256(wheel).hexdigest()
+    monkeypatch.setattr(_service, "GitHubReleases", Releases)
+    serve(monkeypatch, lambda request, timeout: Response(wheel, ASSET))
+    Releases.answer = EdgeRelease("1.3.0rc2", EDGE_WHEEL, digest)
+    found = _startup_adoption.edge_core("1.3.0rc2")
+    assert found is not None
+    assert (found.wheel_sha256, found.url) == (digest, EDGE_WHEEL)
+    Releases.answer = EdgeRelease("1.3.0rc2", EDGE_WHEEL, "0" * 64)
+    assert _startup_adoption.edge_core("1.3.0rc2") is None
+    Releases.answer = EdgeRelease("1.3.0rc2", "https://example.org/heinzel-1.3.0rc2-py3-none-any.whl", digest)
+    assert _startup_adoption.edge_core("1.3.0rc2") is None
+    Releases.answer = ValueError("no such release")
+    assert _startup_adoption.edge_core("1.3.0rc2") is None
+    Releases.answer = OSError("rate limited")
+    with pytest.raises(AdoptionDeferredError, match="GitHub could not be asked"):
+        _startup_adoption.edge_core("1.3.0rc2")

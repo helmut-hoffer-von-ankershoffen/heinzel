@@ -587,8 +587,22 @@ def helper_fallbacks(browser: "Browser", base: str, snapshot: dict[str, Any]) ->
     calm.close()
 
 
+SCROLL_SETTLED = """() => new Promise(resolve => {
+    let last = NaN, since = performance.now();
+    const tick = now => {
+        if (scrollY !== last) [last, since] = [scrollY, now];
+        now - since >= 500 ? resolve(true) : requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+})"""
+
+
 def drawer_flow(page: "Page", identity: str) -> None:
-    """On a phone, the burger must open a navigation drawer that is visible, on screen and on top, and close again."""
+    """On a phone, the burger must open a navigation drawer that is visible, on screen and on top, and close again.
+
+    Raises:
+        SiteError: If the drawer does not open, list its pages or close on a tap outside.
+    """
     if page.viewport_size["width"] > PHONE_WIDTH:  # desktop shows the navigation inline, without a burger
         return
     toggle = page.locator("#__drawer")
@@ -607,8 +621,15 @@ def drawer_flow(page: "Page", identity: str) -> None:
         drawer.get_by_text("Plugin catalog", exact=True).first.is_visible(),
         f"The drawer must list its pages: {identity}",
     )
-    page.locator("label.md-overlay").click(position={"x": PHONE_WIDTH - 10, "y": 400})  # tap the dimmed page
-    require(not toggle.is_checked(), f"Tapping outside must close the drawer: {identity}")
+    # Opening the drawer lets the page scroll under the finger for a moment, and WebKit drops a tap that lands in
+    # that scroll. Tap again once the page holds still, as a person would; give up only after several taps.
+    for _ in range(3):
+        page.wait_for_function(SCROLL_SETTLED, timeout=5_000)
+        page.locator("label.md-overlay").click(position={"x": PHONE_WIDTH - 10, "y": 400})  # tap the dimmed page
+        if not toggle.is_checked():
+            return
+    msg = f"Tapping outside must close the drawer: {identity}"
+    raise SiteError(msg)
 
 
 def static_install_flow(page: "Page", base: str) -> None:

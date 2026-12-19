@@ -29,6 +29,12 @@ Order and rules (they are the rules the local driver kept):
   Each receipt is the reduction of the sharded acceptance (acceptance.yml, every shard of its OS, same attempt).
 - dry run: plan (optionally pinned to a given cut SHA on main) and the candidate verdict of that version's release
   PR, read-only: nothing is pushed, merged or published (`plan --dry-run`, `candidate --dry-run`).
+- supersede: a rejected marker is replaced only by a fresh first-attempt accepted verdict of a newer tail run on
+  the same published wheel and profile, dispatched by a person from a main that moved since the rejecting run (a
+  harness bug fixed since); the automatic dispatch-again never supersedes. The rejected bytes are first kept as
+  `acceptance-run-RUN.json`, and the new marker lists every kept verdict under `supersedes`: history is appended,
+  never rewritten. Other bytes, the same main, a bot's dispatch, a not-accepted verdict, or a newer final Latest keep
+  the rejection.
 - newest-accepted: the newest release whose authenticated marker accepts it, skipping absorbed or pending ones; the
   dry run's tail checks run against it (`newest-accepted`, then `verdict --dry-run`).
 - probe (dry run with probe, from main only): the owner's token on a throwaway branch and draft PR, removed again.
@@ -60,6 +66,10 @@ REPOSITORY = "helmut-hoffer-von-ankershoffen/heinzel"
 PLUGINS = "helmut-hoffer-von-ankershoffen/heinzel-plugins"
 CI = "ci.yml"
 MARKER = "acceptance.json"
+HISTORY = re.compile(r"acceptance-run-([1-9][0-9]*)\.json")
+"""A superseded rejected marker, kept byte for byte beside the current one (`acceptance-run-RUN.json`)."""
+MAX_SUPERSEDED = 10
+"""At most this many kept rejections one marker lists (the updater reads at most 4096 bytes of it)."""
 FREEZE_CHECK = "Release freeze"
 ACCEPTED = ("ACCEPTED", "ACCEPTED_EXCEPT_UNPROVABLE")
 RC_ACCEPTED = ("CANDIDATE_ACCEPTED", "CANDIDATE_ACCEPTED_EXCEPT_UNPROVABLE")
@@ -101,6 +111,7 @@ INTRO_ITEMS = 4
 INTRO_LIMIT = 600
 PAGE = 100
 POLL = 20
+COMPOSE_GRACE = 300  # seconds a successful compose run gets for its app release to become readable
 COMMAND_TIMEOUT = 300  # seconds for one gh, git or curl call
 READ_RETRY_PAUSES = (5, 20, 60)  # seconds between tries of a GitHub read answered with a server error
 SERVER_ERROR = re.compile(r"HTTP 50[0234]\b|Server Error", re.IGNORECASE)
@@ -2092,11 +2103,11 @@ def marker(version: str, run_id: str, good: bool, snap: dict[str, str]) -> dict[
     }
 
 
-def resume_marker(read: Callable[[str], Any], version: str, snap: dict[str, str]) -> int:
-    """Authenticate an accepted marker and return its originating tail run.
+def existing_marker(read: Callable[[str], Any], version: str) -> tuple[dict[str, Any], bytes, str]:
+    """The release's current marker: its parsed data, exact bytes and provider digest.
 
     Raises:
-        ChainError: The marker, its originating run, or its byte binding is not trustworthy.
+        ChainError: It has no unique provider digest, differs from it, or is unreadable.
     """
     release = release_of(read, version)
     digest = asset_digest(release, MARKER) if release else None
@@ -2112,20 +2123,29 @@ def resume_marker(read: Callable[[str], Any], version: str, snap: dict[str, str]
     except (ValueError, UnicodeDecodeError) as exc:
         msg = "the existing acceptance marker is unreadable"
         raise ChainError(msg) from exc
-    if (
-        not isinstance(existing, dict)
-        or existing.get("accepted") is not True
-        or any(
-            existing.get(key) != value
-            for key, value in {
-                "schema": 1,
-                "project": "heinzel",
-                "version": version,
-                "accepted": True,
-                "wheel_sha256": snap["wheel_sha256"],
-                "profile_sha256": snap["profile_sha256"],
-            }.items()
-        )
+    if not isinstance(existing, dict):
+        msg = "the existing acceptance marker is unreadable"
+        raise ChainError(msg)
+    return existing, data, digest
+
+
+def resume_marker(read: Callable[[str], Any], version: str, snap: dict[str, str]) -> int:
+    """Authenticate an accepted marker and return its originating tail run.
+
+    Raises:
+        ChainError: The marker, its originating run, or its byte binding is not trustworthy.
+    """
+    existing, _, _ = existing_marker(read, version)
+    if existing.get("accepted") is not True or any(
+        existing.get(key) != value
+        for key, value in {
+            "schema": 1,
+            "project": "heinzel",
+            "version": version,
+            "accepted": True,
+            "wheel_sha256": snap["wheel_sha256"],
+            "profile_sha256": snap["profile_sha256"],
+        }.items()
     ):
         msg = "the existing acceptance marker is rejected or contradicts the snapshot"
         raise ChainError(msg)
@@ -2139,21 +2159,191 @@ def resume_marker(read: Callable[[str], Any], version: str, snap: dict[str, str]
     return run_id
 
 
+def history_of(release: dict[str, Any] | None, version: str) -> list[dict[str, Any]]:
+    """The superseded verdicts kept on the release, oldest run first, each read and bound to its provider digest.
+
+    Raises:
+        ChainError: A kept verdict has no unique provider digest, differs from it, or is not a rejection of this
+            version by the run its name gives; or more are kept than one marker may list.
+    """
+    found = []
+    for name in {a.get("name") for a in (release or {}).get("assets", []) if isinstance(a.get("name"), str)}:
+        if not (match := HISTORY.fullmatch(name)):
+            continue
+        digest = asset_digest(release or {}, name)
+        if not digest:
+            msg = f"the kept acceptance history {name} has no unique provider digest"
+            raise ChainError(msg)
+        raw = fetch(f"https://github.com/{REPOSITORY}/releases/download/v{version}/{name}")
+        try:
+            kept = json.loads(raw) if hashlib.sha256(raw).hexdigest() == digest else None
+        except (ValueError, UnicodeDecodeError):
+            kept = None
+        if not isinstance(kept, dict) or any(
+            kept.get(key) != value
+            for key, value in {
+                "schema": 1,
+                "project": "heinzel",
+                "version": version,
+                "accepted": False,
+                "acceptance_run": int(match[1]),
+            }.items()
+        ):
+            msg = f"the kept acceptance history {name} is not a rejection of v{version} by run {match[1]}"
+            raise ChainError(msg)
+        found.append({"acceptance_run": int(match[1]), "asset": name, "sha256": digest})
+    if len(found) > MAX_SUPERSEDED:
+        msg = f"v{version} keeps {len(found)} superseded verdicts, over {MAX_SUPERSEDED}: a person decides"
+        raise ChainError(msg)
+    return sorted(found, key=lambda entry: entry["acceptance_run"])
+
+
+def upload(version: str, name: str, raw: bytes, *, clobber: bool = False) -> None:
+    """Upload one release asset under `name` (replacing only when `clobber`)."""
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / name
+        path.write_bytes(raw)
+        replace = ["--clobber"] if clobber else []
+        run(["gh", "release", "upload", f"v{version}", str(path), "-R", REPOSITORY, *replace])
+
+
 def publish_marker(read: Callable[[str], Any], version: str, data: dict[str, Any]) -> None:
-    """Upload the marker once; a release that has one is terminal.
+    """Upload the marker once; a release that has one is terminal. Kept superseded verdicts are listed in it.
 
     Raises:
         ChainError: It has one already, or the upload is not visible.
     """
-    if has_marker(release_of(read, version)):
+    release = release_of(read, version)
+    if has_marker(release):
         msg = f"v{version} has an acceptance marker already; it is terminal"
         raise ChainError(msg)
-    with tempfile.TemporaryDirectory() as folder:
-        path = Path(folder) / MARKER
-        path.write_text(json.dumps(data) + "\n")
-        run(["gh", "release", "upload", f"v{version}", str(path), "-R", REPOSITORY])
+    if history := history_of(release, version):
+        data = {**data, "supersedes": history}
+    upload(version, MARKER, (json.dumps(data) + "\n").encode())
     if not has_marker(release_of(read, version)):
         msg = f"the acceptance marker on v{version} is not visible"
+        raise ChainError(msg)
+
+
+def superseding_runs(read: Callable[[str], Any], version: str, old_run: int, new_run: int) -> None:
+    """A rejection is replaced only by a person's dispatch after main moved since the rejecting run.
+
+    The automatic dispatch-again of a failed tail runs on the same main as a bot: it never replaces a rejection, so
+    a release is never accepted by asking again until one run passes ("best of 3"). A person's dispatch from a newer
+    main (the acceptance harness or tail changed since) may.
+
+    Raises:
+        ChainError: The rejecting run is no trusted first-attempt tail run, this run is no person's first-attempt
+            dispatch of the tail on main, or both ran on the same main commit.
+    """
+    if not trusted_tail_run(read, version, old_run):
+        msg = f"the rejecting run {old_run} is no trusted first-attempt tail run of v{version}; it stays"
+        raise ChainError(msg)
+    old, new = read(f"actions/runs/{old_run}"), read(f"actions/runs/{new_run}")
+    if not (
+        isinstance(new, dict)
+        and new.get("id") == new_run
+        and new.get("path") == f".github/workflows/{TAIL}"
+        and new.get("event") == "workflow_dispatch"
+        and new.get("head_branch") == "main"
+        and new.get("display_title") == f"Release tail v{version}"
+        and new.get("run_attempt") == 1
+        and all((new.get(key) or {}).get("full_name") == REPOSITORY for key in ("repository", "head_repository"))
+    ):
+        msg = f"run {new_run} is no first-attempt tail run of v{version} on main; the rejection stays"
+        raise ChainError(msg)
+    actor = new.get("triggering_actor")
+    actor = actor if isinstance(actor, dict) else {}
+    login = actor.get("login")
+    if actor.get("type") != "User" or not isinstance(login, str) or not login or login.endswith("[bot]"):
+        msg = (
+            f"run {new_run} was dispatched by {login or 'no one'!s}, not by a person: an automatic dispatch "
+            "never replaces a rejection; dispatch the tail by hand after the fix is on main"
+        )
+        raise ChainError(msg)
+    before, after = old.get("head_sha"), new.get("head_sha")
+    if not (isinstance(before, str) and SHA.fullmatch(before) and isinstance(after, str) and SHA.fullmatch(after)):
+        msg = f"the tail runs {old_run} and {new_run} name no main commit; the rejection stays"
+        raise ChainError(msg)
+    if before == after:
+        msg = (
+            f"run {new_run} ran on the same main {after[:9]} as the rejecting run {old_run}: nothing changed since "
+            "the rejection; it stays"
+        )
+        raise ChainError(msg)
+
+
+def supersede_marker(read: Callable[[str], Any], version: str, data: dict[str, Any], snap: dict[str, str]) -> None:
+    """Replace a rejected marker with a fresh accepted one on the same bytes, keeping the rejected one byte for byte.
+
+    The caller has rechecked the published bytes against `snap` and judged this run's first-attempt receipts
+    accepted. Only a person's dispatch from a main that moved since the rejection supersedes (`superseding_runs`).
+    The old marker is kept as `acceptance-run-RUN.json` before the new one replaces it, so a stop between the two
+    leaves the history and no marker, and the next dispatch writes the marker with that history.
+
+    Raises:
+        ChainError: The old marker is not a rejection of these exact bytes by an older run, nothing changed since,
+            its kept copy differs, a newer final is Latest, or GitHub does not show the result.
+    """
+    run_id, raw, digest = supersedable_rejection(read, version, data, snap)
+    superseding_runs(read, version, run_id, int(data["acceptance_run"]))
+    keep_rejection(read, version, run_id, raw, digest)
+    history = history_of(release_of(read, version), version)
+    new = (json.dumps({**data, "supersedes": history}) + "\n").encode()
+    upload(version, MARKER, new, clobber=True)
+    if asset_digest(release_of(read, version) or {}, MARKER) != hashlib.sha256(new).hexdigest():
+        msg = f"the superseding acceptance marker on v{version} is not visible"
+        raise ChainError(msg)
+
+
+def supersedable_rejection(
+    read: Callable[[str], Any], version: str, data: dict[str, Any], snap: dict[str, str]
+) -> tuple[int, bytes, str]:
+    """The current marker's rejecting run, bytes and digest, when it rejected these exact bytes in an older run.
+
+    Raises:
+        ChainError: It is no rejection of this release's wheel and profile by an older run, or a newer final is
+            Latest.
+    """
+    old, raw, digest = existing_marker(read, version)
+    run_id = old.get("acceptance_run")
+    if any(old.get(key) != value for key, value in {"schema": 1, "project": "heinzel", "version": version}.items()):
+        msg = "the existing acceptance marker names another release or schema"
+        raise ChainError(msg)
+    if old.get("accepted") is not False:
+        msg = "the existing acceptance marker is not a rejection"
+        raise ChainError(msg)
+    if old.get("wheel_sha256") != snap["wheel_sha256"] or old.get("profile_sha256") != snap["profile_sha256"]:
+        msg = "the existing rejection judged another wheel or profile; it stays"
+        raise ChainError(msg)
+    if type(run_id) is not int or run_id < 1 or run_id >= int(data["acceptance_run"]):
+        msg = f"the rejecting run {run_id} is not older than run {data['acceptance_run']}; it stays"
+        raise ChainError(msg)
+    if not is_rc(version) and vkey(latest_final_version(read)) > vkey(version):
+        msg = f"a newer final is Latest; the rejected v{version} stays rejected"
+        raise ChainError(msg)
+    return run_id, raw, digest
+
+
+def keep_rejection(read: Callable[[str], Any], version: str, run_id: int, raw: bytes, digest: str) -> None:
+    """Keep the rejected marker byte for byte as `acceptance-run-RUN.json` (once) and see it on the release.
+
+    Raises:
+        ChainError: A kept copy differs, too many are kept, or GitHub does not show it with the marker's digest.
+    """
+    name = f"acceptance-run-{run_id}.json"
+    kept = {entry["asset"]: entry["sha256"] for entry in history_of(release_of(read, version), version)}
+    if name in kept and kept[name] != digest:
+        msg = f"the kept acceptance history {name} differs from the rejected marker"
+        raise ChainError(msg)
+    if name not in kept and len(kept) >= MAX_SUPERSEDED:
+        msg = f"v{version} keeps {len(kept)} superseded verdicts, over {MAX_SUPERSEDED} with this one: a person decides"
+        raise ChainError(msg)
+    if name not in kept:
+        upload(version, name, raw)
+    history = history_of(release_of(read, version), version)
+    if {entry["asset"]: entry["sha256"] for entry in history}.get(name) != digest:
+        msg = f"the kept acceptance history {name} is not visible with the rejected marker's digest"
         raise ChainError(msg)
 
 
@@ -2273,7 +2463,11 @@ def parser() -> argparse.ArgumentParser:
         ),
         "probe": (("--repo", {"type": Path, "default": Path()}),),
         "core-published": (("--version", {"required": True}), ("--wait", {"type": float, "default": 300})),
-        "snapshot": (("--version", {"required": True}), ("--wait", {"type": float, "default": 3600})),
+        "snapshot": (
+            ("--version", {"required": True}),
+            ("--wait", {"type": float, "default": 3600}),
+            ("--compose-run", {"default": ""}),
+        ),
         "wait-older": (("--version", {"required": True}), ("--wait", {"type": float, "default": 13800})),
         "newest-accepted": (),
         "verdict": (
@@ -2416,9 +2610,69 @@ def cmd_core_published(args: argparse.Namespace) -> int:
     return 0
 
 
+def compose_failure(read_plugins: Callable[[str], Any], run_id: str) -> str:
+    """The failed jobs and steps of one plugins compose run, as one line ("" when none is named)."""
+    jobs = (read_plugins(f"actions/runs/{run_id}/jobs") or {}).get("jobs") or []
+    failed = []
+    for job in jobs:
+        if job.get("conclusion") not in {"failure", "timed_out", "cancelled"}:
+            continue
+        steps = [s.get("name", "") for s in job.get("steps") or [] if s.get("conclusion") == "failure"]
+        failed.append(f"{job.get('name', '?')}: {', '.join(steps)}" if steps else str(job.get("name", "?")))
+    return "; ".join(failed)
+
+
+def watched_snapshot(  # noqa: PLR0913 - the snapshot inputs, the compose run it watches and a clock
+    read: Callable[[str], Any],
+    read_app: Callable[[str], dict[str, Any] | None],
+    read_plugins: Callable[[str], Any],
+    version: str,
+    *,
+    fetch: Callable[[str], bytes],
+    compose_run: str,
+    clock: Callable[[], float] = time.monotonic,
+) -> Callable[[], dict[str, str]]:
+    """The snapshot step, failing fast with the named cause when the compose run this tail dispatched cannot deliver.
+
+    A compose run that ended without success never publishes app-vX.Y.Z(rcN): waiting for it is a silent hour
+    (v0.9.99rc1). A successful run gets COMPOSE_GRACE seconds for its release to become readable.
+    """
+    succeeded: list[float] = []
+
+    def step() -> dict[str, str]:
+        try:
+            return snapshot(read, read_app, version, fetch)
+        except Wait as exc:
+            if not compose_run or "composed" not in str(exc):
+                raise
+            url = f"https://github.com/{PLUGINS}/actions/runs/{compose_run}"
+            state = read_plugins(f"actions/runs/{compose_run}") or {}
+            if state.get("status") != "completed":
+                msg = f"{exc}; compose run {url} is {state.get('status') or 'not readable'}"
+                raise Wait(msg) from exc
+            if state.get("conclusion") != "success":
+                cause = compose_failure(read_plugins, compose_run)
+                msg = (
+                    f"compose of v{version} ended {state.get('conclusion')} ({cause or 'no failed step named'}): "
+                    f"app-v{version} will not be published by this tail. Read {url}, fix the composition, then "
+                    "dispatch the tail again"
+                )
+                raise ChainError(msg) from exc
+            succeeded.append(clock())
+            if succeeded[-1] - succeeded[0] > COMPOSE_GRACE:
+                msg = f"compose run {url} succeeded but {exc} after {COMPOSE_GRACE} s: the compose published no app"
+                raise ChainError(msg) from exc
+            raise
+
+    return step
+
+
 def cmd_snapshot(args: argparse.Namespace) -> int:
     """Wait for and bind the published bytes; the profile's URL is the one an rc's candidate acceptance binds."""
-    bound = poll("release bytes", lambda: snapshot(get, get_app, args.version, fetch), args.wait)
+    step = watched_snapshot(
+        get, get_app, lambda path: get(path, repo=PLUGINS), args.version, fetch=fetch, compose_run=args.compose_run
+    )
+    bound = poll("release bytes", step, args.wait)
     output(
         {**bound, "profile_url": f"https://github.com/{PLUGINS}/releases/download/app-v{args.version}/standard.json"}
     )
@@ -2505,6 +2759,11 @@ def cmd_verdict(args: argparse.Namespace) -> int:
         if not good:
             msg = "fresh acceptance rejected; an existing marker cannot authorize Latest"
             raise ChainError(msg)
+        if existing_marker(get, args.version)[0].get("accepted") is False:
+            supersede_marker(get, args.version, marker(args.version, args.run_id, good, snap), snap)
+            say(f"ok   acceptance marker on v{args.version}: accepted, superseding the kept rejection")
+            latest_unless_rc(args.version, snap)
+            return 0
         resume_marker(get, args.version, snap)
         say(f"ok   authenticated accepted marker on v{args.version}")
         latest_unless_rc(args.version, snap)

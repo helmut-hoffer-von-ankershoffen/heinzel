@@ -141,7 +141,7 @@ class Announcement:
     commit: str | None = None
     """The commit hz's release tag named when it was announced."""
     digest: str | None = None
-    """On the edge channel: the sha256 of the announced hz release's wheel, which uv verifies (ADR 0114)."""
+    """On the edge channel: the sha256 of the announced hz release's wheel, which hz checks itself (ADR 0114)."""
     plugin_commits: Mapping[str, str] = field(default_factory=dict[str, str])
     """For announced plugins pinned to a GitHub commit: the commit their release tag named when it was announced."""
     exclude_newer: datetime | None = None

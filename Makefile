@@ -399,10 +399,10 @@ web-pnpm: ## Fetch the pinned pnpm alone; with GH_TOKEN, gh covers a refused ano
 # BROWSER_FIRST_ATTEMPT seconds: APT has no minimum rate, so a mirror that trickles (main run 49886498431: 115 MB at
 # about 150 kB/s from archive.ubuntu.com) would otherwise spend the whole step. A failed or stopped first attempt tries
 # once more with the runner's Azure mirror first; anywhere else, and when the second attempt fails, the failure stands.
-# 240 s: a healthy cold install takes 1 to 3 minutes; the 6-minute warm and 11-minute cold step limits leave the second
-# attempt its time.
+# 180 s: a healthy cold install takes 1 to 3 minutes; with a stop of at most 50 s (bounded_attempt.py) the 6-minute warm
+# and 11-minute cold step limits leave the second attempt its time. Exit 125 (a lock still held) ends the step at once.
 BROWSER_MIRRORS ?= /etc/apt/heinzel-browser-mirrors.txt
-BROWSER_FIRST_ATTEMPT ?= 240
+BROWSER_FIRST_ATTEMPT ?= 180
 # The job container of the Linux browser lanes (bead 08jv0, .github/browser-image/): built and pushed by
 # browser-image.yml on main only; ci.yml starts the lanes from it when browser-image-pin names a usable image.
 PLAYWRIGHT_PIN = $(shell python3 -I -c 'import json; p = json.load(open("web/package.json")); print({**p.get("devDependencies", {}), **p.get("dependencies", {})}["playwright-core"])')
@@ -440,7 +440,8 @@ test-browser-deps: ## Install Chromium and WebKit; include Linux host libraries 
 	elif [ "$$(uname -s)" = Linux ]; then \
 		if [ -f "$(BROWSER_MIRRORS)" ]; then python3 -I scripts/bounded_attempt.py $(BROWSER_FIRST_ATTEMPT); \
 		else $(WEB) exec playwright-core install --with-deps chromium webkit; fi \
-		|| { [ -f "$(BROWSER_MIRRORS)" ] \
+		|| { status=$$?; [ "$$status" -ne 125 ] || { echo "test-browser-deps: an apt or dpkg lock is still held after the stop (holder named above); no retry"; exit 125; }; \
+			[ -f "$(BROWSER_MIRRORS)" ] \
 			&& echo "test-browser-deps: the first install failed or ran out of time; once more, Azure mirror first" \
 			&& $(MAKE) --no-print-directory -f scripts/ubuntu_browser_mirror.mk prefer-azure MIRROR_LIST="$(BROWSER_MIRRORS)" \
 			&& $(WEB) exec playwright-core install --with-deps chromium webkit; }; \

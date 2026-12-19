@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 import { ChatChannelSettings } from "@/notifications/ChatChannelSettings";
 import { NotificationSettings } from "@/notifications/NotificationSettings";
 import { PushSettings } from "@/notifications/PushSettings";
+import { SaveOnClickSettings } from "@/plugins/SaveOnClickSettings";
 import { ViewSlot } from "@/plugins/Views";
 import { SoundSettings } from "@/sound/SoundControls";
 import { AiAccessSetting } from "./AiAccessSetting";
@@ -398,6 +399,7 @@ function Body({ report, query, setQuery, searchRef, section, onSection }: BodyPr
                 <ContributionToggles module={page.module ?? TOGGLES[current] ?? ""} />
               </>
             )}
+            <SaveOnClickSettings plugin={page.plugin?.distribution} title={page.title} />
           </>
         )}
       </div>
