@@ -1237,7 +1237,7 @@ jobs:
       - name: Set up Node for Electron
         id: node
         if: ${{ !cancelled() && steps.arm.outcome == 'success' && env.MAC_ELECTRON == 'true' }}
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.19.0
       - name: Set up pnpm for Electron
@@ -1339,7 +1339,7 @@ jobs:
       - name: Require Apple silicon for macOS CI
         if: runner.os == 'macOS'
         run: make ci-macos-arm
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.19.0
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -1381,7 +1381,7 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
           save-cache: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.19.0
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
