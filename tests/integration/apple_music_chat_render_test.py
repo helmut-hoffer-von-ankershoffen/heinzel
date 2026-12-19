@@ -67,6 +67,8 @@ def test_music_and_chat_layout_matches_the_goldens(tmp_path: Path) -> None:
         [
             "xcrun",
             "swiftc",
+            "-wmo",
+            "-Onone",
             "-parse-as-library",
             "-swift-version",
             "6",
