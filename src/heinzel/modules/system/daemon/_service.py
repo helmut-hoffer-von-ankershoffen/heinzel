@@ -74,7 +74,12 @@ from heinzel.kernel import (
 from heinzel.kernel._logging import log_event
 from heinzel.modules.system.daemon import _process_birth
 from heinzel.modules.system.daemon import _schedule as schedule
-from heinzel.modules.system.daemon._abandoned_mutation import host_boot, mutation_record
+from heinzel.modules.system.daemon._abandoned_mutation import (
+    Evidence,
+    host_boot,
+    mutation_record,
+    recover_abandoned_mutation,
+)
 from heinzel.modules.system.daemon._alarming import alarming_jobs
 from heinzel.modules.system.daemon._handover_files import handover_absolute_path as _handover_absolute_path
 from heinzel.modules.system.daemon._handover_files import invalid_handover as _invalid_handover
@@ -958,10 +963,6 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
         """
         if self._quiescence_installation is None or _safely_absent(self.state_dir / "mutation-pending.json"):
             return None
-        from heinzel.modules.system.daemon._abandoned_mutation import (  # noqa: PLC0415 - recovery only
-            Evidence,
-            recover_abandoned_mutation,
-        )
 
         def evidence() -> Evidence:
             held_at = round(self._clock().timestamp() * 1_000_000_000)  # under the held lifecycle lock (see above)
