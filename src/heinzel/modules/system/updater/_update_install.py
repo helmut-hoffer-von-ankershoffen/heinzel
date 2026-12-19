@@ -202,6 +202,7 @@ class UpdateInstall(UpdateSkip):
         with (
             bound_release(core, self._read_release_wheel),
             self._interpreter_for(self._target_release(pin, current, latest, target)),
+            self.replacing_pins(plugins),
             self._mutation() as scope,
         ):
             plan = scope.capture() if scope is not None else None
