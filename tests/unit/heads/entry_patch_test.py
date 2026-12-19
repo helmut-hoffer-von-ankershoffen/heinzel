@@ -536,7 +536,7 @@ def test_web_page_csp_resolves_policy_and_sound_hooks(monkeypatch):
     monkeypatch.setattr(
         web, "STREAM_PROVIDERS", {"fixture": SimpleNamespace(frame_origin="https://a", additional_frame_origins=[])}
     )
-    assert web.page_csp(kernel) == "default-src 'none'; frame-src https://a"
+    assert web.page_csp(kernel) == "default-src 'none'; frame-src https://a; media-src 'self'"
 
 
 def test_web_secure_resolves_header_policy_per_response(monkeypatch):
