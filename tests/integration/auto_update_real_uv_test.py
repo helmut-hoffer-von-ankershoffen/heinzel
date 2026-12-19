@@ -9,15 +9,18 @@ folder, its tool, executable and cache folders are temporary, and no uv configur
 import base64
 import fcntl
 import hashlib
+import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tomllib
 import zipfile
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import NoReturn
 
 import pytest
@@ -26,6 +29,9 @@ from heinzel import HeinzelError, Progress
 from heinzel.kernel import Installation, ReleaseSource
 from heinzel.kernel.install import _installation_continuity
 from heinzel.kernel.install._installation import _run
+from heinzel.modules.system.plugin._models import PluginSettings
+from heinzel.modules.system.plugin._service import PluginService, _PackageMutation
+from heinzel.modules.system.updater._adapter_state import FileInstallationState
 from heinzel.modules.system.updater._announced import Announcement, environment_versions
 from heinzel.modules.system.updater._update import UpdateService
 from heinzel.testing import TIMEOUTS, scaled
@@ -132,24 +138,21 @@ def original_python(tmp_path_factory) -> str:
     return private_python(shared)
 
 
-@pytest.fixture
-def tool(tmp_path, monkeypatch, original_python):
-    """hz 1.0.0 with heinzel-clock 1.0.0 and fakedep 1.0.0, installed by real uv into temporary folders."""
-    wheels = tmp_path / "wheels"
-    wheels.mkdir()
-    release(wheels, "1.0.0")
+def uv_tool(tmp_path, monkeypatch, wheels, command):
+    """Run `command`, a `uv tool install` of hz, offline from `wheels` into tool folders in `tmp_path`; its
+    `Installation`. The receipt then has no `[tool.options]` table, as one from PyPI has none."""
     for variable, folder in [("UV_TOOL_DIR", "tools"), ("UV_TOOL_BIN_DIR", "bin"), ("UV_CACHE_DIR", "cache")]:
         monkeypatch.setenv(variable, str(tmp_path / folder))
     monkeypatch.setenv("UV_NO_CONFIG", "1")
     monkeypatch.delenv("UV_EXCLUDE_NEWER", raising=False)
     offline = ["--no-index", "--find-links", str(wheels)]
+    receipt = tmp_path / "tools" / "heinzel" / "uv-receipt.toml"
 
     def runner(command, environment=None):
         """Real uv, offline; the receipt then forgets the two offline flags (only those lines), as a PyPI install
         records neither. Anything else uv writes, an empty `[tool.options]` table included, stays for the test to see.
         """
         result = _run([*command, *offline] if command[1:3] == ["tool", "install"] else command, environment)
-        receipt = tmp_path / "tools" / "heinzel" / "uv-receipt.toml"
         if receipt.is_file():
             text = receipt.read_text()
             for line in ("no-index = true\n", f'find-links = ["{wheels.as_uri()}"]\n'):
@@ -157,15 +160,25 @@ def tool(tmp_path, monkeypatch, original_python):
             receipt.write_text(text)
         return result
 
-    first = runner(["uv", "tool", "install", "--python", original_python, "heinzel", "--with", "heinzel-clock"])
+    first = runner(command)
     assert first.returncode == 0, first.stderr
     # Setup only: the first install is to look as one from PyPI does, with no `[tool.options]` table at all.
-    receipt = tmp_path / "tools" / "heinzel" / "uv-receipt.toml"
     receipt.write_text(receipt.read_text().replace("\n[tool.options]\n", "\n").rstrip("\n") + "\n")
     assert "[tool.options]" not in receipt.read_text()
     prefix = (tmp_path / "tools" / "heinzel").resolve()
     installation = Installation(Progress(), prefix=prefix, uv=shutil.which("uv"), runner=runner)
     installation.record_startup_state(expected=installation.startup_fingerprint())
+    return installation
+
+
+@pytest.fixture
+def tool(tmp_path, monkeypatch, original_python):
+    """hz 1.0.0 with heinzel-clock 1.0.0 and fakedep 1.0.0, installed by real uv into temporary folders."""
+    wheels = tmp_path / "wheels"
+    wheels.mkdir()
+    release(wheels, "1.0.0")
+    command = ["uv", "tool", "install", "--python", original_python, "heinzel", "--with", "heinzel-clock"]
+    installation = uv_tool(tmp_path, monkeypatch, wheels, command)
     release(wheels, "2.0.0")  # published only now: what the update finds
     return installation
 
@@ -548,3 +561,120 @@ def test_real_uv_announced_core_only_update_keeps_standard_app_wheels(standard_a
     assert versions["heinzel-clock"] == "1.5.0"  # still the verified wheel, though 1.0.0 and 2.0.0 are in the index
     assert versions["fakedep"] == before["fakedep"]
     assert "sha256=" not in (standard_app.prefix / "uv-receipt.toml").read_text()  # the transient sources went again
+
+
+# A plugin's old exact pin moves with it: adding a newer tag, and updates on a release candidate (bead n3qo4) -------
+
+
+def constraints(installation):
+    return tomllib.loads((installation.prefix / "uv-receipt.toml").read_text())["tool"].get("constraints", [])
+
+
+@pytest.fixture
+def pinned_git_plugin(tmp_path, monkeypatch, original_python):
+    """hz with heinzel-clock and heinzel-maps 1.0.0 from a git commit; the receipt keeps an exact constraint on both,
+    as an earlier change left on a Mac. heinzel-maps 1.1.0 is tagged in the repository afterwards."""
+    wheels = tmp_path / "wheels"
+    wheels.mkdir()
+    release(wheels, "1.0.0")
+    if shutil.which("git") is None:
+        unavailable("git isn't installed, so there is no git plugin to test with")
+    source = tmp_path / "heinzel-maps"
+    source.mkdir()
+    git(source, "init", "-q", "-b", "main")
+    spec = f"heinzel-maps @ git+{source.as_uri()}@{plugin_commit(source, '1.0.0')}"
+    pins = tmp_path / "pins.txt"
+    pins.write_text("heinzel-clock==1.0.0\nheinzel-maps==1.0.0\n")
+    command = ["uv", "tool", "install", "--python", original_python, "heinzel", "--with", "heinzel-clock"]
+    installation = uv_tool(tmp_path, monkeypatch, wheels, [*command, "--with", spec, "--constraints", str(pins)])
+    plugin_commit(source, "1.1.0")
+    release(wheels, "2.0.0")  # a newer heinzel-clock exists: its own pin must keep it at 1.0.0
+    return installation, source
+
+
+@pytest.mark.timeout(120)
+def test_adding_a_newer_tag_of_a_plugin_replaces_only_its_old_exact_pin(pinned_git_plugin, make_kernel, tmp_path):
+    """`hz system plugin add` of the newer tag failed: uv couldn't satisfy both the tag and the old exact version.
+    A failed add keeps the old pin; the add of the newer tag replaces it and keeps every other constraint."""
+    installation, source = pinned_git_plugin
+    service = PluginService(make_kernel(), installation, PluginSettings(github_token=None, catalog_sources=[]))
+    service.probe = lambda url: None
+
+    def add(tag):
+        spec = f"heinzel-maps @ git+{source.as_uri()}@{tag}"
+        mutation = _PackageMutation(SimpleNamespace(record_added=lambda *_: None), installation.startup_fingerprint())  # type: ignore[arg-type]
+        command = service.add_command(spec)
+        service._run_package_change(
+            command, "Failed to add plugin.", "Adding plugin", context=(mutation, ()), adding=spec
+        )
+
+    before = (installation.prefix / "uv-receipt.toml").read_text()
+    with pytest.raises(HeinzelError):
+        add("heinzel-maps/v9.9.9")  # no such tag
+    assert (installation.prefix / "uv-receipt.toml").read_text() == before
+    assert environment_versions(installation.prefix)["heinzel-maps"] == "1.0.0"
+    add("heinzel-maps/v1.1.0")
+    found = environment_versions(installation.prefix)
+    assert (found["heinzel-maps"], found["heinzel-clock"]) == ("1.1.0", "1.0.0")
+    assert constraints(installation) == [{"name": "heinzel-clock", "specifier": "==1.0.0"}]  # only its own pin went
+    requirements = tomllib.loads((installation.prefix / "uv-receipt.toml").read_text())["tool"]["requirements"]
+    [maps] = [entry for entry in requirements if entry["name"] == "heinzel-maps"]
+    assert maps["git"].endswith("?rev=heinzel-maps%2Fv1.1.0")
+
+
+@pytest.fixture
+def edge_mac(tmp_path, monkeypatch, original_python):
+    """A Mac on 18 Dec: hz 0.9.99rc8, the only release in the index, with heinzel-hm 0.3.61 pinned `==0.3.61`.
+    Both releases of the plugin need `heinzel>=0.9.83,<0.10`, as heinzel-hm's do."""
+    wheels = tmp_path / "wheels"
+    wheels.mkdir()
+    wheel(wheels, "heinzel", "0.9.99rc8", script="hz")
+    for version in ("0.3.61", "0.3.62"):
+        wheel(wheels, "heinzel-hm", version, requires=("heinzel>=0.9.83,<0.10",))
+    pins = tmp_path / "pins.txt"
+    pins.write_text("heinzel-hm==0.3.61\n")
+    command = ["uv", "tool", "install", "--python", original_python, "heinzel", "--with", "heinzel-hm"]
+    installation = uv_tool(tmp_path, monkeypatch, wheels, [*command, "--constraints", str(pins)])
+    assert environment_versions(installation.prefix)["heinzel-hm"] == "0.3.61"
+    return installation
+
+
+@pytest.mark.timeout(120)
+def test_an_automatic_update_moves_a_plugin_past_its_old_pin_on_a_release_candidate(edge_mac, tmp_path):
+    announced = Announcement(None, {"heinzel-hm": "0.3.62"}, exclude_newer=datetime.now(UTC) + timedelta(days=1))
+    service = UpdateService(edge_mac, None, home=tmp_path / "home")  # type: ignore[arg-type]
+    result = service.apply_announced(announced, current="0.9.99rc8", folder=tmp_path / "state", trial=lambda v: True)
+    assert result.updated, result.message
+    found = environment_versions(edge_mac.prefix)
+    assert (found["heinzel"], found["heinzel-hm"]) == ("0.9.99rc8", "0.3.62")  # the range allows the candidate
+    assert constraints(edge_mac) == []  # the old pin went
+
+
+class Candidate(ReleaseSource):
+    """The release source of an edge Mac whose newest release is the candidate it runs."""
+
+    def latest_version(self, timeout):
+        return "0.9.99rc8"
+
+    def highest_version(self, timeout, *, prereleases=False):
+        return "0.9.99rc8"
+
+
+@pytest.mark.timeout(120)
+def test_an_update_by_hand_moves_a_plugin_past_its_old_pin_instead_of_holding_it_back(edge_mac, tmp_path, monkeypatch):
+    """`hz system update` said "Held back at 0.3.61: it does not allow the new hz yet": uv refused the old pin."""
+    wheel(tmp_path / "wheels", "heinzel-hm", "0.3.63", requires=("heinzel>=0.9.83,<0.10",))
+
+    def hz(*args):
+        found = environment_versions(edge_mac.prefix)
+        if args == ("--version",):
+            return f"hz {found['heinzel']}"
+        return json.dumps([{"distribution": n, "version": v} for n, v in found.items() if n.startswith("heinzel-")])
+
+    monkeypatch.setattr(edge_mac, "hz", hz)
+    state = FileInstallationState(tmp_path / "state")
+    service = UpdateService(edge_mac, Candidate(), home=tmp_path / "home", state=state, probe=lambda url: None)
+    result = service.update(None, current="0.9.99rc8", daemon=False)
+    [hm] = [plugin for plugin in result.plugins if plugin.distribution == "heinzel-hm"]
+    assert (hm.status, hm.after) == ("upgraded", "0.3.63"), hm.reason
+    assert environment_versions(edge_mac.prefix)["heinzel-hm"] == "0.3.63"

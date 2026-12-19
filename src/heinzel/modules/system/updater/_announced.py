@@ -149,8 +149,8 @@ class Announcement:
     exclude_newer_core: datetime | None = None
     """The same for hz itself: hz's minimum age."""
     exclude_newer_plugins: Mapping[str, datetime] = field(default_factory=dict[str, datetime])
-    """The same for these announced plugins, each held at its exact version: on edge, an attested first-party release
-    may be minutes old (ADR 0137, amended 13 Dec). What they need still resolves within `exclude_newer`."""
+    """The same for these announced plugins, each held at its exact version: on edge, a first-party release may be
+    minutes old (ADR 0137, amended 18 Dec). What they need still resolves within `exclude_newer`."""
 
 
 @dataclass(frozen=True)
