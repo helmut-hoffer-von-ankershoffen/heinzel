@@ -20,7 +20,7 @@ from packaging.version import InvalidVersion, Version
 from heinzel.kernel import EdgeRelease, ReleaseCache, ReleaseSource, Settings
 from heinzel.kernel._logging import step as log_step
 from heinzel.modules.system.updater._schedule_kernel import UpdateKernel
-from heinzel.modules.system.updater._schedule_plan import ACCEPTANCE_EVENT, TIMEOUT, Plan
+from heinzel.modules.system.updater._schedule_plan import ACCEPTANCE_EVENT, TIMEOUT, Plan, found
 from heinzel.modules.system.updater._schedule_plan import done as _done
 
 SOAK = timedelta(minutes=60)
@@ -75,8 +75,10 @@ class CoreCheck:
         plan.clear_retry()
         plan.window_at = now
 
-    def record(self, plan: Plan) -> None:
-        """Keep what this look found in `plan` after `found`: the commit or digest of the same news, the held one."""
+    def record(self, plan: Plan, plugins: dict[str, str], now: datetime) -> None:
+        """Record eligible news with its retry window, commit or digest, and any held release."""
+        self.retry_new_edge(plan, now)
+        found(plan, self.core, plugins, now)
         if plan.core == self.core:
             plan.commit, plan.digest = self.commit, self.digest
         plan.core_held, plan.core_held_reason = self.held, self.reason
