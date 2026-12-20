@@ -33,20 +33,21 @@ relay socket (ADR 0162, ADR 0117); that process checks the grant as above and fo
 local process of this user can reach that socket, which is why the grant, not the socket, decides.
 """
 
-__lazy_modules__ = ["heinzel.modules.ui.browser.cookie._app_import", "heinzel.modules.ui.browser.cookie._sites"]
+__lazy_modules__ = [
+    "heinzel.modules.ui.browser.cookie._app_import",
+    "heinzel.modules.ui.browser.cookie._grants",
+    "heinzel.modules.ui.browser.cookie._sites",
+]
 
 import json
 import logging
 import os
-import re
 import secrets
 import stat
 import sys
 import threading
 import time
-import weakref
 from collections.abc import Callable, Iterable, Iterator
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Literal, cast
@@ -54,7 +55,7 @@ from typing import TYPE_CHECKING, Final, Literal, cast
 from pydantic import BaseModel, ConfigDict, JsonValue, TypeAdapter, ValidationError
 
 from heinzel.kernel import CurrentUser, HeinzelError, Kernel
-from heinzel.kernel._browser import NEEDS_DESKTOP, BrowserBridge, BrowserCommand, BrowserError
+from heinzel.kernel._browser import NEEDS_DESKTOP, BrowserBridge, BrowserError
 from heinzel.kernel._browser_relay import relay
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.kernel._private_control import private_directory
@@ -62,12 +63,12 @@ from heinzel.kernel.ai._agent_writes import caller_or_none
 from heinzel.modules.ui.browser.cookie import _chrome
 from heinzel.modules.ui.browser.cookie._app_import import (
     NO_KEY,
-    NO_VALUES,
     ONLY_MAC_APP,
     AnswerRefusedError,
     app_decrypts,
     app_import,
 )
+from heinzel.modules.ui.browser.cookie._grants import forward
 from heinzel.modules.ui.browser.cookie._models import (
     ChromeProfileInfo,
     ChromeProfiles,
@@ -79,17 +80,11 @@ from heinzel.modules.ui.browser.cookie._models import (
     ImportedSites,
     SiteImport,
 )
-from heinzel.modules.ui.browser.cookie._sites import category_of, host_in_site, site_of
+from heinzel.modules.ui.browser.cookie._sites import category_of, site_of
 from heinzel.modules.ui.browser.cookie._wire import (
     CONSENT_SECONDS,
     DIALOG_SITES,
-    GRANT,
-    ConsentRequest,
-    EndRequest,
-    ImportRequest,
     LedgerEntry,
-    RemoveRequest,
-    SetRequest,
     WireCookie,
 )
 
@@ -106,19 +101,12 @@ BATCH_BYTES: Final = 40 * 1024
 """One hand-over to the desktop: below the relay's 64 KiB request."""
 SITES_LIMIT: Final = 200
 CHROME_MAC: Final = Path("Library/Application Support/Google/Chrome")
-ACTOR: Final = "cookie-import"
 UNSUPPORTED: Final = {
     "win32": "On Windows, Chrome binds its cookie key to Chrome itself (app-bound encryption): no supported way in.",
     "linux": "On Linux, importing from Chrome is not built yet: hz reads Chrome's key only from the macOS Keychain.",
 }
 OTHER: Final = "Importing from Chrome works on macOS only."
 SAME_SITE: Final = {-1: "unspecified", 0: "no_restriction", 1: "lax", 2: "strict"}
-GRANT_SECONDS: Final = 300.0
-"""How long a grant from the dialog lives if its hand-over never ends it."""
-_GRANT_TOKEN: Final = re.compile(GRANT)
-NO_GRANT: Final = (
-    "This cookie hand-over carries no grant from the desktop app's own dialog for these sites, so it is refused."
-)
 AGENTS_ACT: Final = "Heinzels and other agents that use the built-in browser can then act as you on these sites."
 """The consequence the person must be told, word for word in every consent (ADR 0173)."""
 ALWAYS_ALLOW: Final = (
@@ -154,10 +142,6 @@ _LEDGER = TypeAdapter(dict[str, _LedgerSite])
 
 class NotThePersonError(HeinzelError):
     """A call the person did not start: an agent, a token, a device, the daemon, or one with no caller."""
-
-
-class NotGrantedError(HeinzelError):
-    """A cookie hand-over the person did not allow in the desktop app's dialog, or for other sites."""
 
 
 def require_person(kernel: Kernel) -> str:
@@ -225,97 +209,6 @@ def _batches(items: list[dict[str, JsonValue]]) -> Iterator[list[dict[str, JsonV
         yield batch
 
 
-@dataclass(frozen=True, slots=True)
-class _Grant:
-    token: str
-    purpose: Literal["import", "remove"]
-    sites: frozenset[str]
-    until: float
-
-
-class _GrantBook:
-    """The one live grant the desktop's dialog gave through this process's bridge."""
-
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._grant: _Grant | None = None
-
-    def keep(self, grant: _Grant) -> None:
-        with self._lock:
-            self._grant = grant
-
-    def check(self, token: str, purpose: str, hosts: Iterable[str]) -> None:
-        """Pass only the live grant of `purpose` whose sites cover every host.
-
-        Raises:
-            NotGrantedError: For any other token, purpose or host, and for a grant past its time.
-        """
-        with self._lock:
-            grant = self._grant
-            if grant is not None and grant.until <= time.monotonic():
-                self._grant = grant = None
-        if (
-            grant is None
-            or not secrets.compare_digest(grant.token, token)
-            or grant.purpose != purpose
-            or not all(any(host_in_site(host, site) for site in grant.sites) for host in hosts)
-        ):
-            raise NotGrantedError(NO_GRANT)
-
-    def end(self, token: str) -> None:
-        with self._lock:
-            if self._grant is not None and secrets.compare_digest(self._grant.token, token):
-                self._grant = None
-
-
-_BOOKS: Final[weakref.WeakKeyDictionary[BrowserBridge, _GrantBook]] = weakref.WeakKeyDictionary()
-_BOOKS_LOCK: Final = threading.Lock()
-
-
-def _book(bridge: BrowserBridge) -> _GrantBook:
-    with _BOOKS_LOCK:
-        return _BOOKS.setdefault(bridge, _GrantBook())
-
-
-def _url_host(url: str) -> str:
-    return url.split("://", 1)[1].split("/", 1)[0]
-
-
-def _hosts(request: SetRequest | RemoveRequest | ImportRequest) -> list[str]:
-    if isinstance(request, ImportRequest):
-        return list(request.sites)
-    hosts = [_url_host(cookie.url) for cookie in request.cookies]
-    if isinstance(request, SetRequest):
-        hosts += [cookie.domain for cookie in request.cookies if cookie.domain is not None]
-    return hosts
-
-
-def _parse(action: str, arguments: dict[str, JsonValue]) -> BaseModel | None:
-    """The checked request of one hand-over; None for the probe.
-
-    Raises:
-        HeinzelError: If it is no cookie hand-over, or not of its shape.
-    """
-    if action == "cookies_probe" and not arguments:
-        return None
-    models: dict[str, type[BaseModel]] = {
-        "cookies_consent": ConsentRequest,
-        "cookies_set": SetRequest,
-        "cookies_import": ImportRequest,
-        "cookies_remove": RemoveRequest,
-        "cookies_end": EndRequest,
-    }
-    model = models.get(action)
-    if model is None:
-        msg = "This is not a cookie hand-over."
-        raise HeinzelError(msg)
-    try:
-        return model.model_validate(arguments)
-    except ValidationError:
-        msg = "This cookie hand-over has the wrong shape."
-        raise HeinzelError(msg) from None
-
-
 def _parts(sites: list[str]) -> Iterator[list[str]]:
     """The chosen sites in parts of at most one dialog's worth.
 
@@ -324,67 +217,6 @@ def _parts(sites: list[str]) -> Iterator[list[str]]:
     """
     for start in range(0, len(sites), DIALOG_SITES):
         yield sites[start : start + DIALOG_SITES]
-
-
-def _shown(request: ConsentRequest) -> dict[str, JsonValue]:
-    """The consent as the dialog shows it, never on the sender's word.
-
-    Each site a registrable domain, its kind from hz's own list, sensitive sites first, at most one dialog's worth.
-
-    Raises:
-        HeinzelError: If a site is no registrable domain, is named twice, or there are more than one dialog shows.
-    """
-    names = [item.site for item in request.sites]
-    if len(names) > DIALOG_SITES or len(set(names)) != len(names):
-        msg = f"One question names at most {DIALOG_SITES} different sites."
-        raise HeinzelError(msg)
-    if any(site_of(name) != name for name in names):
-        msg = "A site in this question is no registrable domain, so the desktop app is not asked."
-        raise HeinzelError(msg)
-    sites: list[JsonValue] = [
-        {"site": item.site, "cookies": item.cookies, "kind": category_of(item.site)}
-        for item in sorted(request.sites, key=lambda item: (category_of(item.site) is None, item.site))
-    ]
-    shown: dict[str, JsonValue] = {"purpose": request.purpose, "sites": sites, "seconds": request.seconds}
-    if request.profile is not None:
-        shown["profile"] = request.profile
-    return shown
-
-
-def forward(kernel: Kernel, action: str, arguments: dict[str, JsonValue]) -> dict[str, JsonValue]:
-    """Pass one checked hand-over to this process's desktop: the relay's end and the in-process path alike.
-
-    A consent goes to the desktop's dialog and its grant is kept; a set or a removal passes only with the live grant
-    of its purpose and only for the granted sites; the desktop checks the same again.
-
-    Raises:
-        HeinzelError: If the request is not a cookie hand-over of the right shape, or the desktop's answer is not one.
-        NotGrantedError: If a set or a removal carries no live grant for its sites.
-        BrowserError: If no desktop is connected, or it refuses.
-    """
-    request = _parse(action, arguments)
-    if isinstance(request, ConsentRequest):
-        arguments = _shown(request)
-    if isinstance(request, SetRequest) and app_decrypts():
-        raise NotGrantedError(NO_VALUES)
-    bridge = kernel.resolve(BrowserBridge)
-    book = _book(bridge)
-    if isinstance(request, SetRequest | RemoveRequest | ImportRequest):
-        book.check(request.grant, "remove" if isinstance(request, RemoveRequest) else "import", _hosts(request))
-    elif isinstance(request, EndRequest):
-        book.end(request.grant)
-    answer = bridge.request(BrowserCommand(actor=ACTOR, kind="person", action=action, arguments=arguments))
-    if isinstance(request, ConsentRequest):
-        token = answer.get("grant")
-        if answer.get("allowed") is not True:
-            return {"allowed": False}
-        if not isinstance(token, str) or not _GRANT_TOKEN.fullmatch(token):
-            msg = "The desktop app's answer to the cookie dialog is not a grant."
-            raise HeinzelError(msg)
-        sites = frozenset(item.site for item in request.sites)
-        book.keep(_Grant(token, request.purpose, sites, time.monotonic() + GRANT_SECONDS))
-        return {"allowed": True, "grant": token}
-    return answer
 
 
 def current_system() -> str:

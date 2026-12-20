@@ -63,12 +63,17 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
         return .seconds(min(40, seconds * Double.random(in: 0.9...1.1)))
     }
 
-    /// The exact arguments: the app only ever attaches. Tests check that `serve` never appears. The browser-bridge
-    /// token goes to the command on stdin, never in arguments or the environment; Core registers it only while the
-    /// flag `app_cookie_import` is on (bead ei58y), so without the flag nothing changes.
-    static let attachArguments = ["ui", "attach", "--bridge-token-stdin"]
-    /// The app's end of Core's browser bridge for the person's Chrome cookie import; it serves nothing else.
-    private lazy var cookieBridge = ChromeCookieBridge(store: { IntegratedBrowser.guestStore() })
+    /// The exact arguments: the app only ever attaches. Tests check that `serve` never appears.
+    static let attachArguments = ["ui", "attach"]
+    /// Added when the app has a browser bridge to offer: the token then goes to the command on stdin, never in
+    /// arguments or the environment.
+    static let bridgeArgument = "--bridge-token-stdin"
+    /// `HZ_CALLER` of this app's attach: Core registers this caller's bridge token only while the flag
+    /// `app_cookie_import` is on (bead ei58y, ADR 0189), so without the flag nothing changes.
+    static let caller = "mac-app"
+    /// The app's end of Core's browser bridge (`ChromeCookieBridge`): its token, and how to serve the service at an
+    /// origin once the attach registered it. The app sets it at launch; nil offers no bridge.
+    var browserBridge: (token: String, connect: (URL) -> Void)?
     /// The supported restart of the owned service; never `serve`.
     static let restartArguments = ["ui", "restart"]
 
@@ -207,21 +212,24 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
         defer { try? reasonHandle.close(); try? FileManager.default.removeItem(at: reasonFile) }
         child.executableURL = URL(fileURLWithPath: executable)
         let stdin = Pipe()
-        child.arguments = Self.attachArguments
-        child.standardInput = stdin
+        let bridge = browserBridge
+        child.arguments = Self.attachArguments + (bridge == nil ? [] : [Self.bridgeArgument])
+        child.standardInput = bridge == nil ? FileHandle.nullDevice : stdin
         child.standardOutput = stdout
         child.standardError = reasonHandle
         let environment = cliEnvironment(home: home)
-        child.environment = environment.merging(["HZ_CALLER": ChromeCookieBridge.caller]) { $1 }
+        child.environment = bridge == nil ? environment : environment.merging(["HZ_CALLER": Self.caller]) { $1 }
         let exited = AsyncStream<Int32>.makeStream()
         child.terminationHandler = { process in
             exited.continuation.yield(process.terminationReason == .exit ? process.terminationStatus : -1)
             exited.continuation.finish()
         }
         try child.run()
-        // A command that ended before it read must not end the app with SIGPIPE.
-        _ = fcntl(stdin.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
-        try? stdin.fileHandleForWriting.write(contentsOf: Data((cookieBridge.token + "\n").utf8))
+        if let bridge {
+            // A command that ended before it read must not end the app with SIGPIPE.
+            _ = fcntl(stdin.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+            try? stdin.fileHandleForWriting.write(contentsOf: Data((bridge.token + "\n").utf8))
+        }
         try? stdin.fileHandleForWriting.close()
         let output = startupLine(from: stdout.fileHandleForReading)
 
@@ -251,7 +259,7 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
                 return endpoint
             }
             attached = (executable, environment)
-            cookieBridge.connect(origin: endpoint.origin)
+            browserBridge?.connect(endpoint.origin)
             return endpoint
         } catch {
             // Only the one-shot attach command is ours to end; the service it reached keeps running.

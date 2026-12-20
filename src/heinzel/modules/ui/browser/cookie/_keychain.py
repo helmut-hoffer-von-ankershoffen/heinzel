@@ -15,6 +15,8 @@ file and `_crypto.py` are deleted (ADR 0189). Until the person takes Python off 
 any script the same interpreter runs can still ask macOS itself; no code of hz can take that back.
 """
 
+__lazy_modules__ = ["heinzel.modules.ui.browser.cookie._app_import"]
+
 import ctypes
 from typing import Final
 

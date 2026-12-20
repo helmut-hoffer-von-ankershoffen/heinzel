@@ -9,6 +9,8 @@ The cipher is CommonCrypto's `CCCrypt` on macOS, called through ctypes: no new d
 the key is the operating system's. Other systems have no cipher here; the import refuses there before this runs.
 """
 
+__lazy_modules__ = ["heinzel.modules.ui.browser.cookie._app_import"]
+
 import ctypes
 import hashlib
 import hmac

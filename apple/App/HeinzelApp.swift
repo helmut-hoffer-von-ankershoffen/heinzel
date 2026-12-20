@@ -4987,6 +4987,13 @@ extension LocalService {
         return menu.dockMenu()
     }
 
+    /// Before the first attach: offer Core this app's browser bridge for the person's Chrome cookie import. Core
+    /// takes it only while the flag `app_cookie_import` is on (ADR 0189).
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        let bridge = ChromeCookieBridge(store: { IntegratedBrowser.guestStore() })
+        browserBridge = (bridge.token, { bridge.connect(origin: $0) })
+    }
+
     /// Started from Finder or Spotlight with the icon hidden: Settings opens once with the icon's row marked.
     func applicationDidFinishLaunching(_ notification: Notification) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) {

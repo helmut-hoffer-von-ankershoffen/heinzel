@@ -15,8 +15,6 @@ final class ChromeCookieBridge {
     nonisolated static let path = "api/browser-bridge"
     nonisolated static let hello = "hz-browser-bridge"
     nonisolated static let version = 1
-    /// The value of `HZ_CALLER` on the attach: Core registers this caller's token only with the flag on.
-    nonisolated static let caller = "mac-app"
     nonisolated static let chrome = "Library/Application Support/Google/Chrome"
 
     /// This launch's bridge token: 32 random bytes, in no file, URL or page; `hz ui attach` reads it from stdin.

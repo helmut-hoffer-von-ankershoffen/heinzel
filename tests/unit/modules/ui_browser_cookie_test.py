@@ -15,15 +15,14 @@ from heinzel.kernel._browser_relay import relay
 from heinzel.kernel._exposure import API_PRIVATE, MCP_HTTP, MCP_STDIO, exposed
 from heinzel.kernel._identity import LOCAL_PERMISSIONS
 from heinzel.modules.system.runner.chat._service import ChatService
-from heinzel.modules.ui.browser.cookie import _chrome, _crypto, _keychain
+from heinzel.modules.ui.browser.cookie import _chrome, _crypto, _grants, _keychain
 from heinzel.modules.ui.browser.cookie import consent_list as cli_consent_list
+from heinzel.modules.ui.browser.cookie._grants import NotGrantedError, forward
 from heinzel.modules.ui.browser.cookie._service import (
     AGENTS_ACT,
     ALWAYS_ALLOW,
     CookieImport,
-    NotGrantedError,
     NotThePersonError,
-    forward,
     wire_cookie,
 )
 from heinzel.modules.ui.browser.cookie._sites import category_of, site_of
@@ -536,13 +535,13 @@ def test_a_grant_covers_only_its_sites_its_purpose_and_one_hand_over(kernel, des
     assert not desktop.handed("cookies_set")
     # Also through the relay socket, a refused grant is an error, never a result.
     answer = relay(kernel.settings.state_dir, "cookies", "", "cookies_set", {"grant": grant, "cookies": [GOOD]})
-    assert answer == {"error": _service.NO_GRANT}
+    assert answer == {"error": _grants.NO_GRANT}
 
 
 def test_a_grant_ends_after_its_time(kernel, desktop, monkeypatch):
     grant = consent(kernel)["grant"]
-    now = _service.time.monotonic()
-    monkeypatch.setattr(_service.time, "monotonic", lambda: now + _service.GRANT_SECONDS + 1)
+    now = _grants.time.monotonic()
+    monkeypatch.setattr(_grants.time, "monotonic", lambda: now + _grants.GRANT_SECONDS + 1)
     with pytest.raises(NotGrantedError):
         forward(kernel, "cookies_set", {"grant": grant, "cookies": [GOOD]})
 
