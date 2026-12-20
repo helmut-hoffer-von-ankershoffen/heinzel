@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Player controls</title>
 <link rel="stylesheet" href="player-chrome.css">
+<div id="floating-heading" hidden>
+  <div><strong id="station"></strong><small>Plays from YouTube</small></div>
+  <button data-action="help" aria-label="Playback or sign-in trouble?">Help</button>
+</div>
+<main id="controls">
 <header>
   <button id="move" aria-label="Move player">Move</button>
   <span id="title">Player</span>
@@ -16,5 +21,7 @@
 <label>Volume <input id="volume" type="range" min="0" max="100" value="0"></label>
 <label>Width <input id="width" type="range" min="202" max="1200" value="482"></label>
 <p id="status" role="status"></p>
+</main>
+<button id="resize-grip" hidden aria-label="Resize the floating player">↘</button>
 <script src="player-chrome-ui.js"></script>
 </html>

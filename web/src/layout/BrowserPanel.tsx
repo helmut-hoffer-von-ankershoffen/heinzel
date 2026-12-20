@@ -89,6 +89,7 @@ const NOTICES = {
 } as const;
 type BrowserBridge = {
   browserPlayerCutout?: boolean;
+  browserPlayerChrome?: boolean;
   browser: (request: Record<string, unknown>) => Promise<BrowserState>;
 };
 function bridge(): BrowserBridge | undefined {
@@ -426,7 +427,7 @@ export function BrowserPanel({
         .catch(() => {});
     },
     "browser",
-    native?.browserPlayerCutout === true,
+    native?.browserPlayerChrome ? "player-chrome" : native?.browserPlayerCutout === true,
   );
   const status =
     state.status === "loading"
@@ -859,7 +860,11 @@ export function BrowserPanel({
               </Button>
             </section>
           )}
-          <div ref={surface} className="min-h-48 flex-1 border-t-[0.5px] border-foreground/20" />
+          <div
+            ref={surface}
+            data-native-browser-surface=""
+            className="min-h-48 flex-1 border-t-[0.5px] border-foreground/20"
+          />
         </>
       ) : (
         <p className="p-4 text-sm text-muted-foreground">{t("browser.webOnly")}</p>

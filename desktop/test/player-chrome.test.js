@@ -4,8 +4,8 @@ import { EventEmitter } from 'node:events';
 import { chromeCommand, createPlayerChrome } from '../src/player-chrome.js';
 
 test('chrome commands exclude navigation, scripts, surplus fields and invalid geometry', () => {
-  for (const request of [null, { action: 'navigate', url: 'https://example.com' }, { action: 'play', script: 'x' }, { action: 'volume', value: 101 }, { action: 'resize', value: NaN }, { action: 'move', x: Infinity, y: 0 }]) assert.throws(() => chromeCommand(request));
-  for (const request of [{ action: 'play' }, { action: 'pause' }, { action: 'close' }, { action: 'redock' }, { action: 'volume', value: 0 }, { action: 'resize', value: 482 }, { action: 'move', x: -16, y: 0 }]) assert.deepEqual(chromeCommand(request), request);
+  for (const request of [null, { action: 'navigate', url: 'https://example.com' }, { action: 'play', script: 'x' }, { action: 'volume', value: 101 }, { action: 'resize', value: NaN }, { action: 'move', x: Infinity, y: 0 }, { action: 'place', x: 10001, y: 0 }, { action: 'help', url: 'https://example.com' }]) assert.throws(() => chromeCommand(request));
+  for (const request of [{ action: 'play' }, { action: 'pause' }, { action: 'close' }, { action: 'redock' }, { action: 'volume', value: 0 }, { action: 'resize', value: 482 }, { action: 'move', x: -16, y: 0 }, { action: 'place', x: 420, y: 56 }, { action: 'help' }]) assert.deepEqual(chromeCommand(request), request);
 });
 
 test('only the visible local main frame dispatches; suppression, blur and close revoke controls', async () => {

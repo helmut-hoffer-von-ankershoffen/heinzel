@@ -43,6 +43,7 @@ from heinzel.services.install import (
     _trusted_profile,
 )
 from heinzel.services.install import _receipt_policy as _policy
+from heinzel.services.install._polled import PolledViews
 from heinzel.services.install._receipt_overrides import OVERRIDE_ERROR, without_verified_overrides
 from heinzel.services.install._receipt_policy import ToolConstraintPolicy as _ToolConstraintPolicy
 from heinzel.services.install._uv_locate import find_uv, missing_uv_message, with_search_path
@@ -117,7 +118,7 @@ def _run_exact(command: Sequence[str], environment: Mapping[str, str]) -> subpro
         return subprocess.CompletedProcess(command, 124, "", "Offline removal timed out; inspect its local outcome.")
 
 
-class Installation(_tool_commands.ToolCommands):
+class Installation(_tool_commands.ToolCommands, PolledViews):
     """The environment Heinzelmännchen runs in, and the commands that install into it. Injected by type."""
 
     def __init__(
@@ -157,6 +158,7 @@ class Installation(_tool_commands.ToolCommands):
         self._released: ContextVar[Mapping[str, object] | None] = ContextVar(
             "installation_released_constraints", default=None
         )
+        self._init_polled()
 
     @property
     def is_tool(self) -> bool:

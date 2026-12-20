@@ -46,10 +46,17 @@ Consent = Literal["confirm", "click"]
 """How the app asks before a plugin view's write: `confirm` (a dialog) or `click` (saves on the click; ADR 0186)."""
 CONSENTS: frozenset[str] = frozenset(get_args(Consent))
 REMOVAL = re.compile(
-    r"(?:^|-)(?:delete|remove|uninstall|erase|purge|destroy|wipe|drop|clear|reset|trash|revoke|overwrite|send|"
-    r"publish|post|pay)(?:-|$)"
+    r"(?:^|[-_])(?:re|un)?(?:delete|remove|uninstall|erase|purge|destroy|wipe|drop|clear|reset|trash|revoke|overwrite|"
+    r"send|publish|post|pay|mail|email|share|upload|buy|cancel|discard|transfer|notif(?:y|ie)|submit|subscribe|forget|"
+    r"archive)s?[0-9]*(?:[-_]|$)"
 )
-"""A word anywhere in an operation's name that says it removes something or reaches others: never saved on a click."""
+"""A word anywhere in an operation's name that says it removes something or reaches others: never saved on a click.
+
+Words split on `-` or `_` and may carry a `re`/`un` prefix, a plural `s` or trailing digits (`send_mail`, `resend`,
+`unpublish`, `send2`). A click operation's name must match `CLICK_NAME`, so no other spelling slips past.
+"""
+CLICK_NAME = re.compile(r"^[a-z][a-z0-9_-]*$")
+"""Names of `consent="click"` operations: lowercase words joined by `-` or `_` (no camelCase, dots or spaces)."""
 
 
 NAME_PATTERN = re.compile(r"^[a-z][a-z0-9-]*$")
@@ -233,13 +240,15 @@ class OperationLet(Let):
 
         Raises:
             ValueError: If the consent is unknown, or `click` is declared on a read, a non-private write, a write an
-                agent may call, one not declared reversible, a destructive one, or one that writes a capability
-                (mail, chat, a calendar, documents, anything beyond the plugin's own data).
+                agent may call, one not declared reversible, a destructive one, one whose name is not lowercase words,
+                or one that requires any capability (read or write: mail, chat, a calendar, documents, a model
+                provider; anything beyond the plugin's own data). The module's requirements are checked by
+                `Module.add`.
         """
         if self.consent not in CONSENTS:
             msg = f"Operation {self.name!r} has consent={self.consent!r}; use one of {', '.join(sorted(CONSENTS))}"
             raise ValueError(msg)
-        writes = [str(r) for r in self.requires if "write" in r.modes]
+        needs = [str(r) for r in self.requires]
         missing = [
             why
             for why, wrong in (
@@ -248,8 +257,15 @@ class OperationLet(Let):
                 ('it doesn\'t declare agents="never"', self.agents != "never"),
                 ("it isn't declared reversible=True", not self.reversible),
                 ("it is declared destructive=True", self.destructive),
+                (
+                    f"its name isn't lowercase words joined by - or _ ({CLICK_NAME.pattern})",
+                    not CLICK_NAME.fullmatch(self.name),
+                ),
                 ("its name says it removes or sends something", bool(REMOVAL.search(self.name))),
-                (f"it writes {', '.join(writes)} (requires=); a click may change only the plugin's own data", writes),
+                (
+                    f"it requires {', '.join(needs)} (requires=); a click may touch only the plugin's own data",
+                    needs,
+                ),
             )
             if wrong
         ]
