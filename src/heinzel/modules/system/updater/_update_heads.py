@@ -2,6 +2,7 @@
 
 __lazy_modules__ = [
     "heinzel.modules.system._models",
+    "heinzel.modules.system.updater._announced",
     "heinzel.modules.system.updater._update_rules",
 ]
 

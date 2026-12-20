@@ -18,10 +18,10 @@ from datetime import UTC, datetime, timedelta
 
 from packaging.version import InvalidVersion, Version
 
-from heinzel.kernel import EdgeRelease, ReleaseCache, ReleaseSource, Settings
+from heinzel.kernel import EdgeRelease, NotifierHeadRefresh, ReleaseCache, ReleaseSource, Settings
 from heinzel.kernel._logging import step as log_step
 from heinzel.modules.system.updater._schedule_kernel import UpdateKernel
-from heinzel.modules.system.updater._schedule_plan import ACCEPTANCE_EVENT, TIMEOUT, Plan, found
+from heinzel.modules.system.updater._schedule_plan import ACCEPTANCE_EVENT, TIMEOUT, Plan, found, success_message
 from heinzel.modules.system.updater._schedule_plan import done as _done
 
 _SHA256_LENGTH = 64
@@ -83,6 +83,13 @@ class CoreCheck:
         plan.core_held, plan.core_held_reason = self.held, self.reason
         if self.seen is not None:  # `edge_core` keeps the first digest of the same release
             plan.edge_seen, plan.edge_seen_digest = self.seen
+
+
+def restarted(plan: Plan, version: str, kernel: UpdateKernel) -> None:
+    """Finish a Core upgrade even when the previous updater could not refresh the notifier."""
+    if plan.core == version and kernel.provides(NotifierHeadRefresh):
+        kernel.resolve(NotifierHeadRefresh).refresh(None)
+    done(plan, success_message(version))
 
 
 def done(plan: Plan, message: str) -> None:

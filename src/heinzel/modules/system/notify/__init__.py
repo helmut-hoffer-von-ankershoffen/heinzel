@@ -9,6 +9,7 @@ as an extra place: then notices, and a Heinzel's questions, also go to your own 
 
 __lazy_modules__ = [
     "heinzel.modules.system.notify._native",
+    "heinzel.modules.system.notify._upkeep",
 ]
 
 import os

@@ -1,5 +1,4 @@
 """The kernel discovers modules and injects their lets; heads expose them."""
-
 # ruff: noqa: F405
 
 from heinzel.kernel._api_access import ConfiguredApiAccess, ConfiguredApiLease, ConfiguredApiSnapshot
