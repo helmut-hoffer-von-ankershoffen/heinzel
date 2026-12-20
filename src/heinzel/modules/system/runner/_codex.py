@@ -15,6 +15,7 @@ Flags and events verified against OpenAI's Codex documentation only (2026-10-25)
 __lazy_modules__ = [
     "heinzel.modules.system.runner._command",
     "heinzel.modules.system.runner._models",
+    "heinzel.modules.system.runner._probe",
 ]
 
 import json
@@ -32,6 +33,7 @@ from heinzel.kernel import RunStatus, clean_text
 from heinzel.modules.system.runner._claude import SILENT, resolve, working_dir
 from heinzel.modules.system.runner._command import environment
 from heinzel.modules.system.runner._models import RunnerSettings
+from heinzel.modules.system.runner._probe import remembered
 from heinzel.modules.system.runner._process import Execute, Outcome, run_bounded, whole_number
 
 NAME = "codex"
@@ -259,7 +261,15 @@ class CodexAccess:
         self._which = which
 
     def status(self) -> AccessStatus:
-        """Whether Codex is on PATH and signed in, from `codex login status`; calls no model."""
+        """Whether Codex is on PATH and signed in, from `codex login status`; calls no model.
+
+        The real probe is shared for a few seconds (see `_probe`); a test's `execute` runs always.
+        """
+        if self._execute is not run_bounded:
+            return self._status()
+        return remembered(f"codex:{self._settings.codex_executable}", self._status)
+
+    def _status(self) -> AccessStatus:
         models = [self._settings.codex_model] if self._settings.codex_model else []
         base = AccessStatus(title=TITLE, summary=SUMMARY, installed=False, models=models, runner=NAME)
         found = self._which(self._settings.codex_executable)
