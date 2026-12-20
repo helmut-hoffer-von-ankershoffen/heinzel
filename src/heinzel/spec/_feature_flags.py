@@ -27,7 +27,8 @@ FEATURES: dict[str, str] = {
     "share_to_heinzel": "Send to Heinzel: the share extension writes a shared link or text into a Heinzel's inbox, "
     "signed by the device's action key (ADR 0183); a project's hz.toml can't switch it.",
     "app_cookie_import": "The signed Mac app reads Chrome's key and decrypts imported cookies itself; hz only names "
-    "the sites and keeps the names (bead ei58y). Off, hz decrypts and hands the values to the desktop app.",
+    "the sites and keeps the names, and the Mac app holds the browser bridge for that import alone (ADR 0189). Off, "
+    "hz decrypts and hands the values to the desktop app; a project's hz.toml can't switch it.",
 }
 """Every flag and what it switches on; everything is off unless named in the setting `features`."""
 

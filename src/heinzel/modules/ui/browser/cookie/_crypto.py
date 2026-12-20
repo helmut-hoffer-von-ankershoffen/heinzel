@@ -15,6 +15,9 @@ import hmac
 from collections.abc import Callable
 from typing import Final
 
+from heinzel.kernel import HeinzelError
+from heinzel.modules.ui.browser.cookie._app_import import NO_KEY, app_decrypts
+
 Cipher = Callable[[bytes, bytes, bytes], bytes]
 """`(key, iv, data)` to the plain text, AES-128-CBC with PKCS#7 padding removed; raises `ValueError` on bad input."""
 
@@ -37,7 +40,13 @@ class UnreadableValueError(ValueError):
 
 
 def derive_key(password: bytearray) -> bytearray:
-    """The 16-byte cookie key from Chrome's Keychain password; the caller wipes both when done."""
+    """The 16-byte cookie key from Chrome's Keychain password; the caller wipes both when done.
+
+    Raises:
+        HeinzelError: With the flag `app_cookie_import`: the signed Mac app derives the key, no program of hz.
+    """
+    if app_decrypts():
+        raise HeinzelError(NO_KEY)
     return bytearray(hashlib.pbkdf2_hmac("sha1", bytes(password), SALT, ROUNDS, KEY_LENGTH))
 
 

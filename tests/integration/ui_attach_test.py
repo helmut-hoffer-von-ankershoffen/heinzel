@@ -7,7 +7,7 @@ import pytest
 from typer.testing import CliRunner
 
 from heinzel import HeinzelError
-from heinzel.heads import web
+from heinzel.heads import _compose, web
 from heinzel.heads.cli import build
 from heinzel.heads.web._browser_bridge import BridgeSlot
 from heinzel.heads.web._supervision import SupervisedWeb
@@ -87,6 +87,26 @@ def test_cli_attach_prints_one_link_and_never_serves(make_kernel, monkeypatch):
     assert result.exit_code == 0, result.output
     assert json.loads(result.stdout) == {"url": "http://127.0.0.1:8737/#token=x"}
     assert calls == [("attach", kernel.settings.ui_port, BRIDGE)]
+
+
+@pytest.mark.parametrize(("flag", "registered"), [(False, None), (True, BRIDGE)])
+def test_cli_attach_registers_the_mac_apps_bridge_token_only_with_its_flag(make_kernel, monkeypatch, flag, registered):
+    # The Mac app's bridge serves the person's cookie import alone (bead ei58y). Without the flag in the person's own
+    # files its token is dropped, so the Electron desktop keeps the bridge and agents keep their browser.
+    kernel = make_kernel(builtins=True)
+    calls = []
+    kernel.bind(
+        PersistentWeb,
+        PersistentWeb(
+            open_local=lambda: pytest.fail("attach uses attach, not open"),
+            attach=lambda _port, bridge: calls.append(bridge) or "http://127.0.0.1:8737/#token=x",
+        ),
+    )
+    monkeypatch.setenv("HZ_CALLER", _compose.MAC_APP_CALLER)
+    monkeypatch.setattr(_compose, "_mac_app_takes_bridge", lambda: flag)
+    result = CliRunner().invoke(build(kernel), ["ui", "attach", "--bridge-token-stdin"], input=BRIDGE + "\n")
+    assert result.exit_code == 0, result.output
+    assert calls == [registered]
 
 
 def test_cli_attach_fails_with_one_reason_and_no_fallback_server(make_kernel, monkeypatch):

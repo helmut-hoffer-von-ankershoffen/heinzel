@@ -8,12 +8,18 @@ and asked for again on every import. No other process (`security`) and no shell 
 macOS grants the program that asks, which is the Python interpreter hz runs in. "Always Allow" would let every script
 that interpreter runs read the password again without a prompt, so every consent asks the person to choose "Allow".
 This is asked only after the person allowed the import in the desktop app's own dialog (ADR 0173).
+
+With the flag `app_cookie_import` (read from the person's own files) this module asks nothing: the signed Mac app
+reads the key, and `chrome_password` refuses before it touches the Security framework. When that flag ships, this
+file and `_crypto.py` are deleted (ADR 0189). Until the person takes Python off the Keychain item's access list,
+any script the same interpreter runs can still ask macOS itself; no code of hz can take that back.
 """
 
 import ctypes
 from typing import Final
 
 from heinzel.kernel import HeinzelError
+from heinzel.modules.ui.browser.cookie._app_import import NO_KEY, app_decrypts
 
 SERVICE: Final = "Chrome Safe Storage"
 ACCOUNT: Final = "Chrome"
@@ -38,6 +44,8 @@ def chrome_password(service_name: str = SERVICE, account_name: str = ACCOUNT) ->
         KeychainRefusedError: If the person denied or cancelled, or Chrome never stored a password here.
         OSError: If this system has no Keychain (any system but macOS).
     """
+    if app_decrypts():
+        raise KeychainRefusedError(NO_KEY)
     security = ctypes.CDLL(_SECURITY)
     foundation = ctypes.CDLL(_FOUNDATION)
     pointer = ctypes.c_void_p

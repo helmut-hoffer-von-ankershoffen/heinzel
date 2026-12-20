@@ -17,11 +17,13 @@ from typer.core import TyperGroup
 
 from heinzel.kernel import (
     KERNEL_SECTION,
+    Config,
     ConfigEditor,
     CurrentUser,
     HeinzelError,
     PersistentWeb,
     Settings,
+    feature_enabled,
     parse_duration,
 )
 
@@ -290,6 +292,20 @@ def ui_command(
 
 
 _BRIDGE_TOKEN_LIMIT = 256
+MAC_APP_CALLER = "mac-app"
+"""`HZ_CALLER` of the Mac app's attach. Its bridge serves the person's cookie import alone (bead ei58y)."""
+_MAC_APP_BRIDGE = "app_cookie_import"
+
+
+def _mac_app_takes_bridge() -> bool:
+    """Whether the Mac app may hold the browser bridge: the person's own files, never a project's hz.toml.
+
+    Off, the Mac app's token is dropped, so the Electron desktop keeps the bridge and agents keep their browser.
+    """
+    try:
+        return feature_enabled(Config.load(Path.home()).settings(Settings, KERNEL_SECTION), _MAC_APP_BRIDGE)
+    except (HeinzelError, OSError, ValueError):
+        return False
 
 
 def attach_command(kernel: "_head_view.HeadKernel", err_console: Console) -> Callable[..., None]:
@@ -318,6 +334,8 @@ def attach_command(kernel: "_head_view.HeadKernel", err_console: Console) -> Cal
         bridge: str | None = None
         if bridge_token_stdin:
             bridge = sys.stdin.readline(_BRIDGE_TOKEN_LIMIT + 2).rstrip("\r\n") or None
+            if os.environ.get("HZ_CALLER") == MAC_APP_CALLER and not _mac_app_takes_bridge():
+                bridge = None
         if not kernel.provides(PersistentWeb):
             err_console.print(message("Can't attach:", "the ui module is not loaded."))
             raise typer.Exit(1)

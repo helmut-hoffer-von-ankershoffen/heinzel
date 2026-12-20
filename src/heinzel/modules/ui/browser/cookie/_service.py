@@ -16,7 +16,9 @@ the wrong purpose, or with a cookie outside the granted sites, and the grant end
 comes from whoever holds the browser bridge, and a program running as the same macOS user can take the bridge while
 no desktop app is connected (`BridgeSlot` refuses it only while one is), and it can cause that moment (a service
 restart, ending the app), and answer the consent itself (bead ei58y). With the flag `app_cookie_import` the signed
-Mac app reads Chrome's key and decrypts instead (`_app_import`): such a holder then learns site names only.
+Mac app reads Chrome's key and decrypts instead (`_app_import`): such a holder then learns site names only, this
+module loads neither `_keychain` nor `_crypto`, and a desktop that does not import by itself (the Electron app) is
+told so before any dialog.
 
 What happens: a dry run lists the profile's sites from hosts alone. An import asks macOS for Chrome's Safe Storage
 password (macOS shows its own prompt), derives the key, decrypts only the chosen sites' cookies, drops the key and
@@ -47,7 +49,7 @@ from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Final, Literal, cast
+from typing import TYPE_CHECKING, Final, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, JsonValue, TypeAdapter, ValidationError
 
@@ -57,8 +59,15 @@ from heinzel.kernel._browser_relay import relay
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.kernel._private_control import private_directory
 from heinzel.kernel.ai._agent_writes import caller_or_none
-from heinzel.modules.ui.browser.cookie import _chrome, _crypto, _keychain
-from heinzel.modules.ui.browser.cookie._app_import import NO_VALUES, app_decrypts, app_import
+from heinzel.modules.ui.browser.cookie import _chrome
+from heinzel.modules.ui.browser.cookie._app_import import (
+    NO_KEY,
+    NO_VALUES,
+    ONLY_MAC_APP,
+    AnswerRefusedError,
+    app_decrypts,
+    app_import,
+)
 from heinzel.modules.ui.browser.cookie._models import (
     ChromeProfileInfo,
     ChromeProfiles,
@@ -78,10 +87,14 @@ from heinzel.modules.ui.browser.cookie._wire import (
     ConsentRequest,
     EndRequest,
     ImportRequest,
+    LedgerEntry,
     RemoveRequest,
     SetRequest,
     WireCookie,
 )
+
+if TYPE_CHECKING:
+    from heinzel.modules.ui.browser.cookie import _crypto
 
 audit = get_logger("browser.cookie")
 
@@ -352,7 +365,7 @@ def forward(kernel: Kernel, action: str, arguments: dict[str, JsonValue]) -> dic
     request = _parse(action, arguments)
     if isinstance(request, ConsentRequest):
         arguments = _shown(request)
-    if isinstance(request, SetRequest) and app_decrypts(kernel.settings):
+    if isinstance(request, SetRequest) and app_decrypts():
         raise NotGrantedError(NO_VALUES)
     bridge = kernel.resolve(BrowserBridge)
     book = _book(bridge)
@@ -389,15 +402,18 @@ class CookieImport:
         chrome: Path | None = None,
         system: str | None = None,
         password: PasswordSource | None = None,
-        cipher: Callable[[], _crypto.Cipher] | None = None,
+        cipher: Callable[[], "_crypto.Cipher"] | None = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
-        """Read Chrome from `chrome` (the person's own Chrome folder by default), with the macOS Keychain and cipher."""
+        """Read Chrome from `chrome` (the person's own Chrome folder by default), with the macOS Keychain and cipher.
+
+        The Keychain and the cipher are loaded only when hz itself decrypts (the flag `app_cookie_import` off).
+        """
         self._kernel = kernel
         self._chrome = chrome if chrome is not None else Path.home() / CHROME_MAC
         self._system = system or current_system()
-        self._password = password or _keychain.chrome_password
-        self._cipher = cipher or _crypto.common_crypto
+        self._password = password
+        self._cipher = cipher
         self._clock = clock
         self._lock = threading.Lock()
 
@@ -423,10 +439,14 @@ class CookieImport:
             found = _chrome.profiles(self._chrome)
         except HeinzelError as exc:
             return ChromeProfiles(supported=False, reason=str(exc))
+        desktop = self._desktop_connected()
+        if desktop and app_decrypts() and not self._app_takes():
+            # The Electron desktop holds the bridge: it cannot import, so the web app offers no import there.
+            return ChromeProfiles(supported=False, reason=ONLY_MAC_APP)
         return ChromeProfiles(
             supported=True,
             profiles=[ChromeProfileInfo(id=item.id, name=item.name) for item in found],
-            desktop=self._desktop_connected(),
+            desktop=desktop,
         )
 
     def _usable(self, cookie: _chrome.ChromeCookie) -> bool:
@@ -484,7 +504,7 @@ class CookieImport:
         if authentication == "cli" and (confirm is None or not confirm(chosen)):
             msg = "Nothing was imported."
             raise HeinzelError(msg)
-        self._desktop_ready()
+        self._desktop_ready(importing=True)
         counts: dict[str, int] = {}
         for cookie in listed:
             site = site_of(cookie.host)
@@ -498,12 +518,8 @@ class CookieImport:
                 "import", profile, {site: counts.get(site, 0) for site in part}, done=sum(len(x.sites) for x in parts)
             )
             try:
-                if app_decrypts(self._kernel.settings):  # the signed Mac app decrypts; only names come back
-                    result, entries = app_import(self._send, profile, part, grant)
-                    self._remember(
-                        profile, {s: [_LedgerCookie(**e.model_dump()) for e in es] for s, es in entries.items()}
-                    )
-                    parts.append(result)
+                if app_decrypts():  # the signed Mac app decrypts; only names come back
+                    parts.append(self._by_app(profile, part, grant))
                     continue
                 version, cookies, unreadable = self._decrypt(folder, frozenset(part))
                 parts.append(self._deliver(profile, part, cookies, unreadable, grant))
@@ -527,6 +543,21 @@ class CookieImport:
         )
         return result
 
+    def _by_app(self, profile: str, part: list[str], grant: str) -> CookieImportResult:
+        """Let the signed Mac app import one part and keep the names it answers.
+
+        Raises:
+            AnswerRefusedError: If its answer is not counts and names of these sites alone. No count of it is
+                believed, but what it names in these sites may be in the browser now, so that undo is kept.
+        """
+        try:
+            result, entries = app_import(self._send, profile, part, grant)
+        except AnswerRefusedError as refused:
+            self._remember_app(profile, refused.named)
+            raise
+        self._remember_app(profile, entries)
+        return result
+
     def _decrypt(
         self, folder: Path, chosen: frozenset[str]
     ) -> tuple[int, list[tuple[str, _chrome.ChromeCookie, dict[str, JsonValue]]], dict[str, int]]:
@@ -535,9 +566,13 @@ class CookieImport:
         Raises:
             HeinzelError: If the Keychain or CommonCrypto cannot be used; the person's no is a `KeychainRefusedError`.
         """
+        if app_decrypts():
+            raise HeinzelError(NO_KEY)
+        from heinzel.modules.ui.browser.cookie import _crypto, _keychain  # noqa: PLC0415 - never with the flag on
+
         try:
-            cipher = self._cipher()
-            password = self._password()
+            cipher = (self._cipher or _crypto.common_crypto)()
+            password = (self._password or _keychain.chrome_password)()
         except OSError:
             msg = "This Mac's Keychain or CommonCrypto could not be used, so nothing was imported."
             raise HeinzelError(msg) from None
@@ -676,14 +711,27 @@ class CookieImport:
             return True
         return relay(self._kernel.settings.state_dir, "cookies", "", "cookies_probe", {}) is not None
 
-    def _desktop_ready(self) -> None:
-        """Refuse before the Keychain is asked when no desktop app could take the cookies.
+    def _app_takes(self) -> bool:
+        """Whether the connected desktop is the signed Mac app, which imports by itself: its probe says so.
+
+        A program that only claims it learns site names and gets a consent request, as any holder of the bridge does.
+        """
+        try:
+            return self._send("cookies_probe", {}).get("imports") is True
+        except HeinzelError:
+            return False
+
+    def _desktop_ready(self, *, importing: bool = False) -> None:
+        """Refuse before any dialog or Keychain question when no desktop app could take the cookies.
 
         Raises:
             BrowserError: If no desktop app is connected, here or to another process of this person.
+            HeinzelError: For an import with the flag `app_cookie_import` when the desktop is not the Mac app.
         """
         if not self._desktop_connected():
             raise BrowserError(NEEDS_DESKTOP, code="unavailable")
+        if importing and app_decrypts() and not self._app_takes():
+            raise HeinzelError(ONLY_MAC_APP)
 
     def _consent(
         self, purpose: Literal["import", "remove"], profile: str | None, sites: dict[str, int], *, done: int = 0
@@ -779,6 +827,11 @@ class CookieImport:
             temporary.replace(path)
         finally:
             temporary.unlink(missing_ok=True)
+
+    def _remember_app(self, profile: str, entries: dict[str, list[LedgerEntry]]) -> None:
+        self._remember(
+            profile, {site: [_LedgerCookie(**item.model_dump()) for item in items] for site, items in entries.items()}
+        )
 
     def _remember(self, profile: str, entries: dict[str, list[_LedgerCookie]]) -> None:
         at = datetime.fromtimestamp(self._clock(), UTC)
