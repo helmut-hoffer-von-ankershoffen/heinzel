@@ -8,6 +8,8 @@ into its browser and answers counts and the ledger: names, domains and paths. An
 of it is remembered. Whoever holds the bridge so learns site names only, which Chrome's cookie file shows anyway.
 """
 
+__lazy_modules__ = ["heinzel.modules.ui.browser.cookie._models", "heinzel.modules.ui.browser.cookie._sites"]
+
 from collections.abc import Callable
 from typing import Final
 

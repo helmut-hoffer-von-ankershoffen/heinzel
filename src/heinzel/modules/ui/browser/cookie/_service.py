@@ -31,7 +31,7 @@ relay socket (ADR 0162, ADR 0117); that process checks the grant as above and fo
 local process of this user can reach that socket, which is why the grant, not the socket, decides.
 """
 
-__lazy_modules__ = ["heinzel.modules.ui.browser.cookie._sites"]
+__lazy_modules__ = ["heinzel.modules.ui.browser.cookie._app_import", "heinzel.modules.ui.browser.cookie._sites"]
 
 import json
 import logging
