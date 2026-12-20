@@ -308,6 +308,7 @@ def attach_command(kernel: "_head_view.HeadKernel", err_console: Console) -> Cal
         """Print a session link to this computer's one web service, installing or starting it first if needed.
 
         It never serves itself: no second server, no fallback. On failure it prints one reason and exits non-zero.
+        When another program holds the browser bridge it still prints the link, with one line saying so.
 
         \f
 
@@ -327,8 +328,12 @@ def attach_command(kernel: "_head_view.HeadKernel", err_console: Console) -> Cal
         try:
             url = web.attach(kernel.settings.ui_port, bridge)
         except (HeinzelError, OSError) as exc:
-            err_console.print(message("Can't attach:", str(exc)))
-            raise typer.Exit(1) from None
+            if not isinstance(link := getattr(exc, "url", None), str):
+                err_console.print(message("Can't attach:", str(exc)))
+                raise typer.Exit(1) from None
+            # Not fatal (a refused browser bridge): the workspace opens, one line says what is missing.
+            err_console.print(str(exc), highlight=False, markup=False, soft_wrap=True)
+            url = link
         if json_output:
             typer.echo(json.dumps({"url": url}))
         else:

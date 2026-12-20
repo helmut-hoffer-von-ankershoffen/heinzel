@@ -12,6 +12,7 @@ from heinzel.heads.cli import build
 from heinzel.heads.web._browser_bridge import BridgeSlot
 from heinzel.heads.web._supervision import SupervisedWeb
 from heinzel.kernel import PersistentWeb, private_read
+from heinzel.modules.system.lifecycle._web_support import BRIDGE_REFUSED, BridgeRefusedError
 from tests.integration.ui_service_test import INSTANCE, TOKEN, service, service_factory, start_control
 
 pytestmark = pytest.mark.integration
@@ -101,6 +102,23 @@ def test_cli_attach_fails_with_one_reason_and_no_fallback_server(make_kernel, mo
     assert result.exit_code == 1
     assert result.stdout == ""
     assert "did not become ready" in result.stderr
+
+
+def test_cli_attach_with_a_kept_bridge_still_prints_the_link_and_one_short_line(make_kernel, monkeypatch):
+    # The desktop app opens on exit 0 and the link; the browser bridge stays with the other program (bead ei58y).
+    kernel = make_kernel(builtins=True)
+
+    def kept(_port, _bridge):
+        link = "http://127.0.0.1:8737/#token=x"
+        raise BridgeRefusedError(link)
+
+    kernel.bind(PersistentWeb, PersistentWeb(open_local=lambda: None, attach=kept))
+    monkeypatch.setattr(web, "serve", lambda *_args, **_kwargs: pytest.fail("attach fell back to a server"))
+    result = CliRunner().invoke(build(kernel), ["ui", "attach", "--bridge-token-stdin"], input=BRIDGE + "\n")
+    assert result.exit_code == 0, result.output
+    assert result.stdout == "http://127.0.0.1:8737/#token=x\n"
+    assert result.stderr == BRIDGE_REFUSED + "\n"  # one line, so the app's last-line reason is all of it
+    assert len(BRIDGE_REFUSED) < 80
 
 
 def test_doctor_reports_the_runtime_check(make_kernel):

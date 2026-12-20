@@ -19,9 +19,10 @@ started by the desktop app has no bridge token, and this route then refuses ever
 older one, whose socket is closed.
 
 What this does not guarantee: the token is registered over the owner-only control socket (`hz ui attach`), so any
-program running as the same macOS user can register a token of its own while no desktop is connected, and then
-connect as the browser. While a desktop is connected, `BridgeSlot` refuses to replace its token, and every
-replacement and refusal is logged (never the token). The taker itself is not authenticated beyond its token.
+program running as the same macOS user can register a token of its own while no desktop is connected, and it can
+cause that moment (a service restart, ending the app), and then connect as the browser. While a desktop is
+connected, `BridgeSlot` refuses to replace its token, and every replacement and refusal is logged (never the token).
+The taker itself is not authenticated beyond its token.
 
 Frames after that, bridge protocol v1 (`desktop/src/browser-bridge.js`), exact keys both ways:
 
@@ -44,7 +45,7 @@ import logging
 import re
 import secrets
 import threading
-from collections.abc import Callable, Generator
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Final, cast
 
 from fastapi import FastAPI, WebSocket
@@ -147,11 +148,13 @@ class BridgeSlot:
         with self._lock:
             if self._token is not None and hmac.compare_digest(valid.encode(), self._token.encode()):
                 return True
-            if self._connected:
-                log_event(audit, "browser.bridge.refused", level=logging.WARNING, reason="desktop-connected")
-                return False
+            refused = self._connected > 0
             replaced = self._token is not None
-            self._token = valid
+            if not refused:
+                self._token = valid
+        if refused:
+            log_event(audit, "browser.bridge.refused", level=logging.WARNING, reason="desktop-connected")
+            return False
         if replaced:
             log_event(audit, "browser.bridge.replaced", level=logging.WARNING, connected=False)
         else:
@@ -163,16 +166,22 @@ class BridgeSlot:
         """Whether a desktop holds a bridge socket made with the current token."""
         return self._connected > 0
 
-    @contextlib.contextmanager
-    def holding(self) -> Generator[None]:
-        """Count one connected desktop for as long as the block runs."""
+    def admit(self, given: str) -> bool:
+        """Count one more connected desktop if `given` is the current token, checked when its hello arrived.
+
+        The check and the count are one step under the lock, so a socket opened under an older token can't take
+        over a desktop that connected with the current one meanwhile. Each True needs one `leave()`.
+        """
         with self._lock:
+            if self._token is None or not hmac.compare_digest(given.encode(), self._token.encode()):
+                return False
             self._connected += 1
-        try:
-            yield
-        finally:
-            with self._lock:
-                self._connected -= 1
+            return True
+
+    def leave(self) -> None:
+        """Count one admitted desktop as gone."""
+        with self._lock:
+            self._connected -= 1
 
 
 def wire_agent(actor: str, kind: str) -> dict[str, JsonValue]:
@@ -337,7 +346,7 @@ async def session(  # noqa: PLR0913 - the socket plus explicit authentication, t
     """Serve one desktop app on `websocket` until either side closes it, a newer one connects or the server stops.
 
     `current` holds the desktop connected through this route, so a newer one can end it. `slot` learns that a
-    desktop is connected, from its ready answer until its socket is gone.
+    desktop is connected, from its hello until its socket is gone.
     """
     headers = websocket.headers
     problem = _kit.request_refusal(headers, _kit.LOOPBACK, port, host_help=_kit.WEB_HOST_HELP)
@@ -345,7 +354,12 @@ async def session(  # noqa: PLR0913 - the socket plus explicit authentication, t
         await websocket.close(code=POLICY_VIOLATION, reason="Refused: only the desktop app on this computer connects.")
         return
     await websocket.accept()
-    if not await _hello(websocket, token):
+    given = await _hello(websocket)
+    # A slot's token may have changed since the socket opened: compare against the current one, and count it at once.
+    admitted = given is not None and (
+        slot.admit(given) if slot is not None else hmac.compare_digest(given.encode(), token.encode())
+    )
+    if not admitted:
         await websocket.close(code=POLICY_VIOLATION, reason="Refused: the hello frame or the bridge token is wrong.")
         return
     desktop = _Desktop(websocket)
@@ -356,35 +370,36 @@ async def session(  # noqa: PLR0913 - the socket plus explicit authentication, t
         older.replaced.set()
     holder[:] = [desktop]
     try:
-        with slot.holding() if slot is not None else contextlib.nullcontext():
-            await websocket.send_text(json.dumps({"ready": True, "version": VERSION}))
-            bridge.connect(desktop)
-            with (stopping or Stopping()).watch() as stopped:
-                await _serve(desktop, stopped)
+        await websocket.send_text(json.dumps({"ready": True, "version": VERSION}))
+        bridge.connect(desktop)
+        with (stopping or Stopping()).watch() as stopped:
+            await _serve(desktop, stopped)
     finally:
+        if slot is not None:
+            slot.leave()
         bridge.disconnect(desktop)
         desktop.close()
         if desktop in holder:
             holder.remove(desktop)
 
 
-async def _hello(websocket: WebSocket, token: str) -> bool:
+async def _hello(websocket: WebSocket) -> str | None:
+    """The token of an exact hello frame within `HELLO_SECONDS`; None for any other first frame."""
     try:
         first: object = json.loads(await asyncio.wait_for(websocket.receive_text(), HELLO_SECONDS))
     except (TimeoutError, WebSocketDisconnect, ValueError, KeyError, RuntimeError):
-        return False
+        return None
     if not isinstance(first, dict):
-        return False
+        return None
     hello = cast("dict[str, object]", first)
     given = hello.get("token")
-    return (
+    exact = (
         set(hello) == {"hello", "version", "token"}
         and hello["hello"] == HELLO
         and hello["version"] == VERSION
         and not isinstance(hello["version"], bool)
-        and isinstance(given, str)
-        and hmac.compare_digest(given.encode(), token.encode())
     )
+    return given if exact and isinstance(given, str) else None
 
 
 async def _serve(desktop: _Desktop, stopped: asyncio.Event) -> None:
