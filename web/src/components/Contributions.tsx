@@ -334,7 +334,7 @@ function FooterStatus({
   const actions = (
     <>
       {effect && (
-        <PaneAction icon={effectIcon(effect)} onClick={() => run(effect)}>
+        <PaneAction icon={effectIcon(effect)} leaves={effect.kind === "navigate"} onClick={() => run(effect)}>
           {effectLabel(effect)}
         </PaneAction>
       )}
@@ -343,6 +343,7 @@ function FooterStatus({
           key={action.label}
           icon={action.icon ? ICONS[action.icon] : effectIcon(action.effect)}
           destructive={destroys(action.effect)}
+          leaves={action.effect.kind === "navigate"}
           onClick={() => run(action.effect)}
         >
           {action.label}
