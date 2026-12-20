@@ -304,6 +304,15 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         "uv run --no-build --frozen --script scripts/source_review.py": "the guard and the tool-free review",
         ': "source-review final identity"': "rechecks the pull request and the protected ref on a fresh runner",
     },
+    "candidate.yml": {
+        "python3 -I scripts/release_control.py gate tag": "the release hold gate before a cut or its push",
+        "git fetch --quiet --force --tags origin": "chooses the tested base and numbers the candidate by the tags",
+        'work="$RUNNER_TEMP/stamp"': "stamps the base and runs Publish's release source check on the stamp",
+        "uv run --no-project --no-build --python 3.15 python -I scripts/release_cut.py ready": (
+            "reads back the owner settings that switch the push on"
+        ),
+        "git bundle verify": "checks the stamp again and pushes the branch and the tag with the release key",
+    },
     "release-tag.yml": {
         'tag="v$(uv version --short)"': "tags a merged release commit",
         "python3 -I scripts/release_control.py": "the release hold gate and the release/tag status",
