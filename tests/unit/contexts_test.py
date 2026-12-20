@@ -217,6 +217,11 @@ def test_update_lifecycle_and_kernel_changes_select_the_upgrade_lane_and_macos()
     assert _upgrade("src/heinzel/_lifecycle_control.py")
     assert _upgrade("src/heinzel/kernel/_kernel.py")
     for path in (
+        "src/heinzel/modules/system/__init__.py",
+        "src/heinzel/modules/system/_auto_recovery_worker.py",
+        "src/heinzel/modules/system/_handover.py",
+        "src/heinzel/modules/system/_recovery_boot.py",
+        "src/heinzel/modules/system/_startup_adoption.py",
         "src/heinzel/modules/system/daemon/_handover_files.py",
         "src/heinzel/modules/system/daemon/_handover_request.py",
         "src/heinzel/heads/cli/_update.py",
@@ -261,6 +266,7 @@ def test_owning_upgrade_test_and_fixture_inventory_is_selected():
     # These names do not advertise the owning update/lifecycle behavior.
     owning += [
         "tests/integration/system_announced_trial_test.py",
+        "tests/integration/startup_adoption_real_uv_test.py",
         "tests/integration/ui_service_test.py",
         "tests/integration/ui_attach_test.py",
         "tests/integration/web_state_directory_test.py",

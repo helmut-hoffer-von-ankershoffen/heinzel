@@ -38,7 +38,7 @@ from heinzel.modules.system.updater._announced import (
     plugin_commit,
     sync_tree,
 )
-from heinzel.modules.system.updater._update_agreed import Held, attempt_constraints, disagreeing, guards
+from heinzel.modules.system.updater._update_agreed import Held, attempt_constraints, guards
 from heinzel.modules.system.updater._update_report import NEEDS
 from heinzel.modules.system.updater._update_rules import (
     AGREED,
@@ -280,7 +280,7 @@ class UpdateInstall(UpdateSkip):
             self._settle(
                 held,
                 modes,
-                lambda chosen: self._selected_requirements(core, plugins, chosen, before),
+                (core, plugins, before),
                 current,
                 lambda: self._still_working(pin, plugins, current, environment, original),
             )
@@ -311,7 +311,7 @@ class UpdateInstall(UpdateSkip):
             expected_version=target.removeprefix("v")
             if target and re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+[a-zA-Z0-9.+-]*", target)
             else None,
-            forbidden=tuple(plugin.name for plugin in plugins if modes[canonicalize_name(plugin.name)] == "drop"),
+            forbidden=tuple(name for name, mode in modes.items() if mode == "drop"),
             constraints=captured_constraints,
         )
         verify_core_selection(metadata["heinzel"], current, minimum, explicit_source=explicit_source)
@@ -419,7 +419,7 @@ class UpdateInstall(UpdateSkip):
                 self._settle(
                     held,
                     modes,
-                    lambda chosen: self._selected_requirements(pin.requirement, plugins, chosen, before),
+                    (pin.requirement, plugins, before),
                     result.before,
                     lambda: self._still_working(pin, plugins, result.before, environment, original),
                 )
@@ -433,11 +433,11 @@ class UpdateInstall(UpdateSkip):
                 else:
                     recovery = self._still_working(pin, plugins, result.before, environment, original)
                 names = blocking_plugins([p.requirement for p in plugins], failure) or [
-                    canonicalize_name(p.name) for p in plugins
+                    self.plugin_name(p) for p in plugins
                 ]
                 reason = f"Not updated: {uv_reason(failure)}"
                 updates = [
-                    self._unchanged(p, before, reason if canonicalize_name(p.name) in names else None) for p in plugins
+                    self._unchanged(p, before, reason if self.plugin_name(p) in names else None) for p in plugins
                 ]
                 return result.model_copy(
                     update={"plugins": updates, "message": f"{with_summary(result.message, updates)}\n{recovery}"}
@@ -482,11 +482,9 @@ class UpdateInstall(UpdateSkip):
         return [
             self._installation.core_requirement(core),
             *(
-                self._spec(
-                    plugin, modes[canonicalize_name(plugin.name)], core, before.get(canonicalize_name(plugin.name))
-                )
+                self._spec(plugin, modes[self.plugin_name(plugin)], core, before.get(self.plugin_name(plugin)))
                 for plugin in plugins
-                if modes[canonicalize_name(plugin.name)] != "drop"
+                if modes[self.plugin_name(plugin)] != "drop"
             ),
         ]
 
@@ -555,8 +553,9 @@ class UpdateInstall(UpdateSkip):
             HeinzelError: If the policy can't be captured or the copy can't be taken; nothing was installed.
             OSError: If the copy can't be taken; nothing was installed.
         """
+        receipt = self._installation.receipt()
         if not exact:
-            yield Held({})
+            yield Held({}, receipt)
             return
         policy = self._installation.capture_tool_constraint_policy()
         if scope is not None:  # every guard an attempt may add: hz, and each plugin at its new version
@@ -569,7 +568,7 @@ class UpdateInstall(UpdateSkip):
             snapshot = ToolSnapshot.take(
                 prefix, self._state_folder(), content=before.content if before.matched else None
             )
-        held = Held(exact, policy, snapshot, before)
+        held = Held(exact, receipt, policy, snapshot, before)
         try:
             yield held
         finally:
@@ -580,35 +579,39 @@ class UpdateInstall(UpdateSkip):
         self,
         held: Held,
         modes: dict[str, Mode] | None,
-        selected: Callable[[dict[str, Mode]], list[str]],
+        selection: tuple[str, list[CorePin], dict[str, Installed]],
         current: str,
         fallback: Callable[[], str],
     ) -> None:
-        """Refuse what the plan didn't name, putting the tool folder back; otherwise take the guards out of the receipt.
-
-        Nothing to do when the install failed (`modes` is None) or nothing was held.
+        """Verify agreed versions and take temporary guards and fallback requirements out of the receipt.
 
         Raises:
             HeinzelError: If the metadata names another version than the plan (everything was put back first), or the
                 receipt can't be verified.
             OSError: If the receipt can't be written.
         """
-        if modes is None or held.policy is None or not (added := guards(held.exact, modes)):
+        if modes is None:
             return
-        metadata = self._installation.verify_installed_requirements(selected(modes))
-        if differ := disagreeing(added, metadata):
-            names = ", ".join(f"{name} {metadata.get(name, 'nothing')}" for name in differ)
+        core, plugins, before = selection
+        try:
+            selected = self._selected_requirements(core, plugins, modes, before)
+            differ = held.settle_guards(self._installation, modes, selected)
+            if not differ:
+                held.restore_index_requirements(self._installation, plugins, modes, before)
+                return
+        except (HeinzelError, OSError):
             if held.snapshot is not None and held.before is not None:
                 snapshot, held.snapshot = held.snapshot, None
                 self._restore_copy(snapshot, held.before, current)
-                recovery = f"hz {current} and its plugins were put back as they were."
-            else:
-                recovery = fallback()
-            msg = f"{DISAGREED} uv installed {names}, not the planned versions.\n{recovery}"
-            raise HeinzelError(msg)
-        self._installation.remove_transient_tool_constraint(
-            expected=self._installation.startup_fingerprint(), original=held.policy, added=added
-        )
+            raise
+        if held.snapshot is not None and held.before is not None:
+            snapshot, held.snapshot = held.snapshot, None
+            self._restore_copy(snapshot, held.before, current)
+            recovery = f"hz {current} and its plugins were put back as they were."
+        else:
+            recovery = fallback()
+        msg = f"{DISAGREED} uv installed {', '.join(differ)}, not the planned versions.\n{recovery}"
+        raise HeinzelError(msg)
 
     def _restore_copy(self, snapshot: ToolSnapshot, before: Before, current: str) -> str:
         """Put the tool folder back from `snapshot`, so its continuity matches again; the generation it has then.
@@ -676,7 +679,7 @@ class UpdateInstall(UpdateSkip):
         return [
             self._installation.core_requirement(core),
             *(
-                self._spec(plugin, mode, core, before.get(canonicalize_name(plugin.name)))
+                self._spec(plugin, mode, core, before.get(self.plugin_name(plugin)))
                 for plugin in plugins
                 for mode in ("new", "keep")
             ),
@@ -703,7 +706,7 @@ class UpdateInstall(UpdateSkip):
         (the modes are None if nothing worked), and the preferred minimum if the resolver used it. Each attempt holds
         what `exact` names exactly for hz and for each plugin it installs at its new version (`_update_agreed`).
         """
-        names = [canonicalize_name(p.name) for p in plugins]
+        names = [self.plugin_name(plugin) for plugin in plugins]
         untouchable = self.held_names(plugins)  # skipped or kept: never stepped down, never taken out
         modes: dict[str, Mode] = {name: "keep" if name in untouchable else "new" for name in names}
         reasons: dict[str, str] = {}
@@ -772,19 +775,6 @@ class UpdateInstall(UpdateSkip):
         """Which installed distributions require each one, read from the tool folder's metadata; never run."""
         paths = [str(path) for path in self._installation.prefix.glob("lib/python*/site-packages")]
         return required_by(importlib.metadata.distributions(path=paths)) if paths else {}
-
-    def _spec(self, plugin: CorePin, mode: Mode, _core: str, installed: Installed | None) -> str:
-        """The requirement `plugin` goes in with: where a confirmed update moves its pin, else as the receipt has it."""
-        if mode != "keep" and (moved := AGREED.get().moves.get(canonicalize_name(plugin.name))) is not None:
-            return moved
-        if mode == "keep" and plugin.kind == "index" and installed is not None:
-            return f"{plugin.name}=={installed.version}"
-        if mode == "keep":
-            if installed is not None and installed.revision and plugin.git:
-                fragment = f"#subdirectory={plugin.subdirectory}" if plugin.subdirectory else ""
-                return f"{plugin.name} @ git+{plugin.git}@{installed.revision}{fragment}"
-            return plugin.requirement
-        return plugin.requirement
 
 
 def _drop_dependents(modes: dict[str, Mode], reasons: dict[str, str], graph: dict[str, set[str]]) -> None:

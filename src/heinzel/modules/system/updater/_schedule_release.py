@@ -20,7 +20,15 @@ from typing import Any, cast
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
-from heinzel.kernel import CurrentUser, Installation, OperationLet, PluginRelease, PluginReleases, ReleaseSource
+from heinzel.kernel import (
+    CurrentUser,
+    Installation,
+    OperationLet,
+    PluginNews,
+    PluginRelease,
+    PluginReleases,
+    ReleaseSource,
+)
 from heinzel.kernel._logging import log_event
 from heinzel.modules.system.updater._announced import plugin_requires
 from heinzel.modules.system.updater._plugin_releases import closure
@@ -98,6 +106,21 @@ def plan_news(plan: Plan) -> dict[str, Any]:
         if kept := {n: v for n, v in held.items() if n in plan.plugins}:
             news[key] = kept
     return news
+
+
+def record_plugins(plan: Plan, news: PluginNews) -> None:
+    """Keep provenance for this selection. A changed commit or upload invalidates a prior handover."""
+    sources = plan.plugin_commits, plan.plugin_cutoffs
+    commits = {n: r.commit for n, r in news.releases.items() if r.commit is not None}
+    plan.plugin_commits = {n: c for n, c in commits.items() if n in plan.plugins}
+    plan.plugin_cutoffs = at_once_cutoffs(news.releases, plan.plugins)
+    if (plan.plugin_commits, plan.plugin_cutoffs) != sources:
+        plan.failed_handover = None
+    plan.followed = list(news.followed)
+    if news.held != plan.held_plugins:
+        for line in news.held:
+            log_event(log, "update.auto.plugin_held", reason=line)
+    plan.held_plugins = list(news.held)
 
 
 def at_once_cutoffs(releases: Mapping[str, PluginRelease], plugins: Mapping[str, str]) -> dict[str, str]:
