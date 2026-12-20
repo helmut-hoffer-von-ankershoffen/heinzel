@@ -7,6 +7,8 @@ from pydantic import Field
 
 from heinzel import ByArguments, HeinzelError, Module, RunOperation
 from heinzel.kernel import user_config_dir
+from heinzel.kernel._lets import RequirementLet
+from heinzel.kernel.ai._capabilities import parse_requirements
 from heinzel.modules.system.ui import UiService
 from heinzel.modules.system.ui import save_on_click as save_on_click_operation
 from heinzel.modules.system.ui import saves_on_click as saves_on_click_operation
@@ -86,9 +88,38 @@ def test_click_needs_a_private_reversible_write_no_agent_calls():
             module.operation(read_only=False, consent="click", **declared)(_keep)
 
 
+def test_a_module_level_requirement_refuses_click_in_either_order():
+    # The reviewer's probe: the module's requires= reaches the click operation just as its own would.
+    module = Module("strict", "Strict.", requires=["ai-access:read", "mail:read", "calendar:read"])
+    with pytest.raises(ValueError, match=r"it requires ai-access:read, mail:read, calendar:read \(module requires=\)"):
+        module.operation(
+            name="summarise-note", read_only=False, private=True, agents="never", reversible=True, consent="click"
+        )(_keep)
+    assert not module.lets[3:]
+    module.operation(name="summarise-note", read_only=False, private=True, agents="never", consent="confirm")(_keep)
+
+    later = Module("strict", "Strict.")
+    later.operation(name="keep-pick", read_only=False, private=True, agents="never", reversible=True, consent="click")(
+        _keep
+    )
+    with pytest.raises(ValueError, match=r"'keep-pick' can't save on a click: it requires calendar:read \(module"):
+        later.add(RequirementLet(name="calendar", requirement=parse_requirements(["calendar:read"])[0]))
+
+
+@pytest.mark.parametrize("name", ["sendMail", "send.mail", "send mail", "Keep"])
+def test_a_click_name_must_be_lowercase_words(name):
+    module = Module("strict", "Strict.")
+    with pytest.raises(ValueError, match="isn't lowercase words joined by - or _"):
+        module.operation(name=name, read_only=False, private=True, agents="never", reversible=True, consent="click")(
+            _keep
+        )
+
+
 @pytest.mark.parametrize(
     "name",
     [
+        "send2",
+        "delete2-note",
         "delete-note",
         "note-delete",
         "clear-all",

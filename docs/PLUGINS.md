@@ -279,11 +279,13 @@ module.view(..., actions={"save": RunOperation(operation="save-choices", inputs=
 ```
 
 Registration refuses `consent="click"` unless the operation writes, is private, has `agents="never"`, is declared
-`reversible=True`, is not declared `destructive=True`, requires no capability at all (no `requires=`, not even a read
-such as `ai-access:read`, which could hand the person's text to a model provider: only the plugin's own data) and has no
-word in its name that removes or sends (`delete`, `clear`, `reset`, `send`, `publish`, `mail`, `share`, ...; split on
-`-` or `_`, with a `re`/`un` prefix or plural `s`, so `send_mail` and `resend` count). `reversible` and `destructive`
-are claims: review reads them. `system.ui` decides each time, from the declaration and the person's choice, and sends
+`reversible=True`, is not declared `destructive=True`, requires no capability at all (no `requires=` on either the
+operation or its module, not even a read such as `ai-access:read`, which could hand the person's text to a model
+provider: only the plugin's own data), has a name of lowercase words joined by `-` or `_` and no word in it that
+removes or sends (`delete`, `clear`, `reset`, `send`, `publish`, `mail`, `share`, `archive`, ...; with a `re`/`un`
+prefix, plural `s` or trailing digits, so `send_mail`, `resend` and `send2` count). A harmless name that is refused
+anyway (`set-email`, `archive-note`) is renamed (`keep-address`, `stow-note`) or keeps the dialog. `reversible` and
+`destructive` are claims: review reads them. `system.ui` decides each time, from the declaration and the person's choice, and sends
 the app `call.consent`: `click`, `offer` (the first time: the dialog, with "Save on click from now on" checked) or
 nothing (the dialog). The app saves on click only after the person pressed a control (a button, checkbox,
 `role="button"`; never typing in a field) inside the visible view within 1.5 s, and one press saves one write; otherwise
