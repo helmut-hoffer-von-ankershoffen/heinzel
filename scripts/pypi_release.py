@@ -649,8 +649,12 @@ def exact_tag(argument: str) -> str:
         ReleaseError: The argument is not an exact release tag.
     """
     final, _, candidate = version_for(argument).partition("rc")
-    major, minor, patch = (int(part) for part in final.split("."))
-    return f"v{major}.{minor}.{patch}" + (f"rc{int(candidate)}" if candidate else "")
+    try:
+        major, minor, patch = (int(part) for part in final.split("."))
+        return f"v{major}.{minor}.{patch}" + (f"rc{int(candidate)}" if candidate else "")
+    except ValueError as error:
+        msg = "A release tag number has too many digits."
+        raise ReleaseError(msg) from error
 
 
 def inside(argument: str) -> Path:
