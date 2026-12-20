@@ -327,13 +327,12 @@ function containsControlled(root: HTMLElement | null, target: EventTarget | null
 
 /** Only genuinely hidden controls move here; their original mounted instances remain authoritative. */
 export function FooterMore() {
-  const { hidden, overflowOpen, setOverflowOpen, setOverflowTarget } = useFooterLayout();
+  const { hidden, overflowOpen: open, setOverflowOpen, setOverflowTarget } = useFooterLayout();
   const trigger = useRef<HTMLButtonElement>(null);
   const pane = useRef<HTMLDivElement>(null);
   const reposition = useRef<(() => void) | null>(null);
   const [at, setAt] = useState({ left: 0, top: 0, maxHeight: 400 });
   const id = useId();
-  const open = overflowOpen && hidden.length > 0;
   const panelRef = useCallback(
     (element: HTMLDivElement | null) => {
       pane.current = element;
@@ -342,8 +341,9 @@ export function FooterMore() {
     [setOverflowTarget],
   );
   useLayoutEffect(() => {
-    if (!hidden.length && overflowOpen) setOverflowOpen(false);
-  }, [hidden.length, overflowOpen, setOverflowOpen]);
+    // Let each item move its focused control back to the footer before unmounting the list.
+    if (!hidden.length && open) setOverflowOpen(false);
+  }, [hidden.length, open, setOverflowOpen]);
   useLayoutEffect(() => {
     if (!open || !pane.current || !trigger.current) return;
     const panel = pane.current;

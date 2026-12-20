@@ -237,6 +237,27 @@ describe("single-instance overflow", () => {
     expect(await screen.findByRole("region", { name: "Daemon" })).toBeInTheDocument();
   });
 
+  it("keeps the pinned trigger focused when the last items move out of More", async () => {
+    const user = userEvent.setup();
+    const { resize } = measuredFooter(
+      220,
+      <FooterItem label="Computer resources" state="ok" text="CPU">
+        <p>Resource details</p>
+      </FooterItem>,
+    );
+    await user.click(await screen.findByRole("button", { name: "More status items" }));
+    const popup = await screen.findByRole("region", { name: "More status items" });
+    await waitFor(() => expect(popup).toHaveFocus());
+    const trigger = within(popup).getByRole("button", { name: "Computer resources" });
+    await user.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await resize(500);
+    await waitFor(() => expect(popup).not.toBeInTheDocument());
+    expect(trigger).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+  });
+
   it("parks unresolved parts without phantom gaps or a spurious More row", async () => {
     const { container } = measuredFooter(220, <Empty />);
     await waitFor(() =>
@@ -282,6 +303,34 @@ describe("single-instance overflow", () => {
     fireEvent.keyDown(original, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("region", { name: "More status items" })).not.toBeInTheDocument());
     expect(screen.getByRole("button", { name: "More status items" })).toHaveFocus();
+  });
+
+  it("dismisses the detail and More on navigation without moving focus back to the footer", async () => {
+    const user = userEvent.setup();
+    const destination = render(<h1 tabIndex={-1}>Jobs</h1>).getByRole("heading", { name: "Jobs" });
+    measuredFooter(
+      220,
+      <FooterItem
+        label="Daemon"
+        state="ok"
+        text="Daemon"
+        actions={
+          <PaneAction icon={ListChecks} leaves onClick={() => destination.focus()}>
+            Inspect jobs
+          </PaneAction>
+        }
+      />,
+    );
+    const more = await screen.findByRole("button", { name: "More status items" });
+    await user.click(more);
+    const list = await screen.findByRole("region", { name: "More status items" });
+    await user.click(within(list).getByRole("button", { name: "Daemon" }));
+    const pane = await screen.findByRole("region", { name: "Daemon" });
+    within(pane).getByRole("button", { name: "Inspect jobs" }).focus();
+    await user.keyboard("{Enter}");
+    expect(pane).not.toBeInTheDocument();
+    expect(list).not.toBeInTheDocument();
+    expect(destination).toHaveFocus();
   });
 
   it("moves only hidden controls into More without remounting or resetting their state", async () => {
