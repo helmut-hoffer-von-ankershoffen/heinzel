@@ -19,7 +19,7 @@ from typing import Literal
 from fastapi import Response
 
 from heinzel.heads.web._assets import IMMUTABLE_PRIVATE
-from heinzel.heads.web._compress import _matched
+from heinzel.heads.web._compress import matched_etag
 
 FILMS = {".mp4": "video/mp4", ".m4a": "audio/mp4"}
 """A view's films by suffix (any case), with their type: mp4 only. The kernel's `VIEW_FILMS` bounds the same files;
@@ -49,7 +49,7 @@ def film_response(content: bytes, media: str, digest: str, request: Mapping[str,
     tag = f'"{digest[:32]}"'
     size = len(content)
     headers = {"Accept-Ranges": "bytes", "Cache-Control": IMMUTABLE_PRIVATE, "ETag": tag}
-    if _matched(request.get("if-none-match", ""), [tag]):
+    if matched_etag(request.get("if-none-match", ""), [tag]):
         return Response(status_code=304, headers=headers)
     if_range = request.get("if-range")
     wanted = requested_range(request.get("range"), size) if if_range is None or if_range.strip() == tag else None

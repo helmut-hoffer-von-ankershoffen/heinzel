@@ -67,6 +67,17 @@ def test_only_the_unchanged_open_film_reuses_its_verified_bytes(view, tmp_path):
         read_view_asset(declared, "clip.mp4")
 
 
+def test_reading_another_film_evicts_the_previous_snapshot(view, tmp_path):
+    (tmp_path / "a.mp4").write_bytes(b"first film")
+    (tmp_path / "b.mp4").write_bytes(b"second film")
+    declared = replace(view)
+    first = read_view_asset(declared, "a.mp4")
+    assert read_view_asset(declared, "b.mp4") == b"second film"
+    reread = read_view_asset(declared, "a.mp4")
+    assert reread == first
+    assert reread is not first
+
+
 def test_a_film_changed_while_reading_is_not_cached(view, tmp_path, monkeypatch):
     from heinzel.services.look import _views
 

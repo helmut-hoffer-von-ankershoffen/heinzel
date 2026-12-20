@@ -89,7 +89,7 @@ def _wants_gzip(accept: str) -> bool:
     return False
 
 
-def _matched(header: str, tags: list[str]) -> str | None:
+def matched_etag(header: str, tags: list[str]) -> str | None:
     """The tag of `tags` the request's If-None-Match names (weakly compared), `tags[0]` for `*`, else None."""
     candidates = {value.strip().removeprefix("W/") for value in header.split(",") if value.strip()}
     if "*" in candidates:
@@ -211,7 +211,7 @@ class ViewCompression:
         zipped = packed is not None and _wants_gzip(request.get("accept-encoding", ""))
         identity, gzipped = f'"{tag}"', f'"{tag}-gz"'
         sent = gzipped if zipped else identity
-        if (matched := _matched(request.get("if-none-match", ""), [sent, identity, gzipped])) is not None:
+        if (matched := matched_etag(request.get("if-none-match", ""), [sent, identity, gzipped])) is not None:
             headers["ETag"] = matched  # the stored response the 304 refreshes is the one whose tag matched
             del headers["content-type"]
             del headers["content-length"]
