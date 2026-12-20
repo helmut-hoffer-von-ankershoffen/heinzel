@@ -639,10 +639,10 @@ class QuiescenceChecks:
         except (OSError, HeinzelError):
             return None
 
-    def _finish_quiescent_install(self, binary: Path, token: str | RecoveryFile) -> None:
+    def _finish_quiescent_install(self, binary: Path, marker: RecoveryFile) -> None:
         installation = self._quiescence_installation
         name = "standard-install-pending.json"
-        if installation is None or not self._standard_matches(token, binary):
+        if installation is None or not standard_unchanged(marker, installation.prefix, binary):
             msg = "The installer transaction changed; explicit recovery is required."
             raise HeinzelError(msg)
         fingerprint = installation.startup_fingerprint()
@@ -650,17 +650,17 @@ class QuiescenceChecks:
             not re.fullmatch(r"[a-f0-9]{64}", fingerprint)
             or not installation.startup_state_matches()
             or installation.startup_fingerprint() != fingerprint
-            or not self._quiescent_snapshot(binary, token)
+            or not self._quiescent_snapshot(binary, marker)
             or installation.startup_fingerprint() != fingerprint
             or not installation.startup_state_matches()
-            or not self._standard_matches(token, binary)
+            or not standard_unchanged(marker, installation.prefix, binary)
         ):
             msg = "The installation or daemon could not be verified; explicit recovery is required."
             raise HeinzelError(msg)
         (self.state_dir / name).unlink()
 
     def recover_quiescent_install(self, binary: Path) -> None:
-        """Explicitly clear a standard-install interruption only after independently restored evidence matches.
+        """Retire an ended Standard writer's fence after verifying the restored target and manager.
 
         Raises:
             HeinzelError: If the record, installation or manager state cannot be verified.
@@ -669,20 +669,5 @@ class QuiescenceChecks:
             if not lifecycle or not tick:
                 msg = "The daemon lifecycle is changing; retry recovery."
                 raise HeinzelError(msg)
-            installation = self._quiescence_installation
-            if installation is not None:
-                marker = interrupted_standard(self.state_dir, installation, binary, self._orphan_evidence())
-                if marker is not None:
-                    self._finish_quiescent_install(binary, marker)
-                    return
-            try:
-                with _open_verified_handover_file(self.state_dir / "standard-install-pending.json") as handle:
-                    data = json.loads(handle.read(256))
-                token = data["token"]
-            except (OSError, ValueError, KeyError, TypeError, HeinzelError) as exc:
-                msg = "The installer recovery record cannot be verified."
-                raise HeinzelError(msg) from exc
-            if not isinstance(token, str) or not re.fullmatch(r"[a-f0-9]{64}", token):
-                msg = "The installer recovery record cannot be verified."
-                raise HeinzelError(msg)
-            self._finish_quiescent_install(binary, token)
+            marker = self._interrupted_standard(binary)
+            self._finish_quiescent_install(binary, marker)
