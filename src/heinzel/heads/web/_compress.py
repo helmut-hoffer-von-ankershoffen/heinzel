@@ -16,7 +16,7 @@ sent:
 
 Everything else passes through untouched and unbuffered: event streams, other API answers, a request with a query,
 any method but GET (HEAD is not routed here), any status but 200, a body that is already encoded and a larger body.
-A request with a `Range` header gets the whole identity body, never a gzip one; only a film answers a range (`_ranges`).
+Films handle their own ranges, identity ETags and conditional requests at every allowed size (`_ranges`).
 Hashing and gzip of a body above `OFF_LOOP` run in a worker thread, never on the event loop.
 """
 
@@ -89,7 +89,7 @@ def _wants_gzip(accept: str) -> bool:
     return False
 
 
-def _matched(header: str, tags: list[str]) -> str | None:
+def matched_etag(header: str, tags: list[str]) -> str | None:
     """The tag of `tags` the request's If-None-Match names (weakly compared), `tags[0]` for `*`, else None."""
     candidates = {value.strip().removeprefix("W/") for value in header.split(",") if value.strip()}
     if "*" in candidates:
@@ -150,6 +150,7 @@ class ViewCompression:
                 length = headers.get("content-length", "")
                 if (
                     message["status"] != 200  # noqa: PLR2004 - HTTP OK
+                    or (kind == "asset" and headers.get("accept-ranges") == "bytes")  # films handle their own ETag
                     or "content-encoding" in headers
                     or (kind == "source" and not headers.get("content-type", "").startswith("application/json"))
                     or not length.isdigit()
@@ -210,7 +211,7 @@ class ViewCompression:
         zipped = packed is not None and _wants_gzip(request.get("accept-encoding", ""))
         identity, gzipped = f'"{tag}"', f'"{tag}-gz"'
         sent = gzipped if zipped else identity
-        if (matched := _matched(request.get("if-none-match", ""), [sent, identity, gzipped])) is not None:
+        if (matched := matched_etag(request.get("if-none-match", ""), [sent, identity, gzipped])) is not None:
             headers["ETag"] = matched  # the stored response the 304 refreshes is the one whose tag matched
             del headers["content-type"]
             del headers["content-length"]

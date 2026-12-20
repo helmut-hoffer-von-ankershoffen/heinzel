@@ -17,6 +17,7 @@ from heinzel.heads._route_schema import serialize_routes
 from heinzel.heads._stream import StreamProgress
 from heinzel.heads.web import _terminal
 from heinzel.heads.web._auto_update import Activity, as_work, counts_as_work
+from heinzel.heads.web._browser_bridge import BridgeSlot  # noqa: TC001 - get_type_hints resolves the string annotation
 from heinzel.heads.web._chatgpt_signin import local_callback_navigation
 from heinzel.heads.web._compress import ViewCompression, view_sources
 from heinzel.heads.web._ranges import FILMS, film_response
@@ -172,7 +173,9 @@ def _add_plugin_icons(app: FastAPI, kernel: HeadKernel) -> None:
         return Response(status_code=404, headers={"Cache-Control": "no-store"})
 
 
-def _view_asset(kernel: HeadKernel, owner: str, view_name: str | None, fingerprint: str, asset: str) -> bytes | None:
+def _view_asset(
+    kernel: HeadKernel, owner: str, view_name: str | None, fingerprint: str, asset: str
+) -> tuple[bytes, str | None] | None:
     """The declared, unchanged file `asset` of an active view of `owner` with `fingerprint` (and `view_name`)."""
     for record, declaration in kernel.lets(web.ViewLet):
         if record.qualname != owner or (view_name is not None and declaration.name != view_name):
@@ -183,9 +186,11 @@ def _view_asset(kernel: HeadKernel, owner: str, view_name: str | None, fingerpri
             continue
         if view.fingerprint and view.fingerprint == fingerprint:
             try:
-                return web.read_view_asset(view, asset)
+                content = web.read_view_asset(view, asset)
             except (OSError, ValueError):
                 return None
+            digest = dict(view.files)[asset] if PurePosixPath(asset).suffix.lower() in FILMS else None
+            return content, digest
     return None
 
 
@@ -212,20 +217,21 @@ def add_views(app: FastAPI, kernel: HeadKernel) -> None:
         # Without a token, what it serves is public to whoever reaches the server, and the address names the content
         # (an asset whose file no longer has its declared digest is a 404), so the browser keeps it for good;
         # `private`: no shared cache in front may answer for it past the origin's checks or after the plugin is gone.
-        content = _view_asset(kernel, owner, None, fingerprint, asset)
-        if content is None and "/" in asset:
+        found = _view_asset(kernel, owner, None, fingerprint, asset)
+        if found is None and "/" in asset:
             # The former per-view address `<owner>/<view>/<fingerprint>/<file>`, kept for one release so a tab left
             # open across a Core update still loads its chunks. Remove after the next release.
             legacy_fingerprint, legacy_asset = asset.split("/", 1)
-            content = _view_asset(kernel, owner, fingerprint, legacy_fingerprint, legacy_asset)
+            found = _view_asset(kernel, owner, fingerprint, legacy_fingerprint, legacy_asset)
             asset = legacy_asset
-        if content is None:
+        if found is None:
             return Response(status_code=404, headers={"Cache-Control": "no-store"})
+        content, digest = found
         # Sent with `nosniff`, a file is only ever what its type says. No SVG: it can run script.
         suffix = PurePosixPath(asset).suffix.lower()
         media = VIEW_MEDIA.get(suffix, "application/octet-stream")
-        if suffix in FILMS:  # a <video> seeks by byte ranges; every other file is sent whole
-            return film_response(content, media, request.headers.get("range"), request.headers.get("if-range"))
+        if digest is not None:  # a <video> seeks by byte ranges; every other file is sent whole
+            return film_response(content, media, digest, request.headers)
         return Response(content, media_type=media, headers={"Cache-Control": web.IMMUTABLE_PRIVATE})
 
 
@@ -239,7 +245,7 @@ def build(  # noqa: PLR0913 - all but the kernel by keyword
     restart: Callable[[], None] | None = None,
     stopping: Stopping | None = None,
     mcp_tokens: web.McpTokens | None = None,
-    bridge_token: str | Callable[[], str | None] | None = None,
+    bridge_token: "BridgeSlot | str | Callable[[], str | None] | None" = None,
 ) -> FastAPI:
     """The app `hz ui serve` serves: the built web app at `/` and the web head's API, behind the token, at `/api`.
 
@@ -253,7 +259,8 @@ def build(  # noqa: PLR0913 - all but the kernel by keyword
         stopping: Ends the notice stream and the terminals when the server stops; None where nothing stops it.
         mcp_tokens: The tokens of outside agents for `/mcp` (ADR 0162); the user's by default.
         bridge_token: What the desktop app's browser socket must present (ADR 0162); None refuses every such socket;
-            a callable reads the token a desktop app registered by `hz ui attach`.
+            a callable reads the token a desktop app registered by `hz ui attach`; a `BridgeSlot` also refuses another
+            token while a desktop is connected.
 
     Raises:
         HeinzelError: If `static` holds no built app.

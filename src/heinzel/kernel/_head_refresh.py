@@ -10,6 +10,7 @@ from heinzel.spec import _head_refresh
 HeadName = _head_refresh.HeadName
 HeadState = _head_refresh.HeadState
 HeadRefresh = _head_refresh.HeadRefresh
+NotifierHeadRefresh = _head_refresh.NotifierHeadRefresh
 WebHeadRefresh = _head_refresh.WebHeadRefresh
 
 # Explicit re-exports advertise the historical API to static consumers. Runtime imports share the moved module's

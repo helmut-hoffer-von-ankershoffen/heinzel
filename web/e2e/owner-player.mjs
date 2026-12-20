@@ -225,13 +225,21 @@ try {
         if (form === "phone") {
           // The phone starts in the compact rail: its speaker popover must fit the narrow window too (xccg5).
           await page.getByRole("button", { name: "Expand navigation" }).waitFor();
-          await page.getByRole("button", { name: /^Choose a soundscape/ }).click();
+          const speaker = page.getByRole("button", { name: /^Choose a soundscape/ });
+          await inWindow(speaker, `${where} rail speaker beside the floating album`);
+          await speaker.click();
           const sound = page.getByRole("dialog", { name: "Sound", exact: true });
           await sound.getByRole("slider").first().waitFor();
           await inWindow(sound, `${where} rail popover`);
           await shot("popover-rail");
           await page.keyboard.press("Escape");
           await sound.waitFor({ state: "hidden" });
+          await page.setViewportSize({ width: 667, height: 375 });
+          await speaker.click();
+          await inWindow(sound, `${where} landscape rail popover`);
+          await page.keyboard.press("Escape");
+          await sound.waitFor({ state: "hidden" });
+          await page.setViewportSize(options.viewport);
           await page.getByRole("button", { name: "Expand navigation" }).click();
         }
         await player.waitFor();
