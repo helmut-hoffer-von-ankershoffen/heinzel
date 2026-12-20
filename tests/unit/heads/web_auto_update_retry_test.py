@@ -7,8 +7,10 @@ from types import SimpleNamespace
 
 import pytest
 
+from heinzel.heads.web._auto_update import AutoUpdater
 from heinzel.kernel import ReleaseSource
 from heinzel.modules.system.updater import _busy as busy_rules
+from heinzel.modules.system.updater import _schedule
 from heinzel.modules.system.updater import _schedule_retry as retry
 from heinzel.modules.system.updater._schedule_plan import STEP_SECONDS, failed
 from heinzel.modules.system.updater._schedule_retry import CHECK_RETRY
@@ -322,3 +324,13 @@ def test_wake_probe_is_specific_to_overdue_enabled_checks_after_a_long_mac_sleep
     made._run()
     assert source.asked == asked
     assert made._stop.network_waits == []
+
+
+def test_restarted_server_uses_the_same_adjustable_default_clock(make_kernel, tmp_path, monkeypatch):
+    _, clock, _, kernel = updater(make_kernel, tmp_path)
+    monkeypatch.setattr(_schedule, "_now", clock)
+    before = AutoUpdater(kernel, restart=None)
+    start = before._clock()
+    clock.now += timedelta(hours=1)
+    after = AutoUpdater(kernel, restart=None)
+    assert before._clock() == after._clock() == start + timedelta(hours=1)

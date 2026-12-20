@@ -151,6 +151,7 @@ __all__ = [
 log = logging.getLogger("heinzel.heads.web._auto_update")
 """The logger the web head's updater always had: log names stay as they were before the plan moved here."""
 events = get_logger("web.auto_update")
+_now: Callable[[], datetime] = SYSTEM_CLOCK.now  # The isolated server fixture advances this clock across restarts.
 
 
 class Schedule(SchedulePluginNews, ScheduleRetry, ScheduleBusy):
@@ -180,7 +181,7 @@ class Schedule(SchedulePluginNews, ScheduleRetry, ScheduleBusy):
         self._kernel = kernel
         self._restart = restart
         self._activity = activity or Activity()
-        self._clock = clock or SYSTEM_CLOCK.now
+        self._clock = clock or _now
         self._random = rng or random.SystemRandom()
         self._version = version
         self._read_settings = settings or self._reread
