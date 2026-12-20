@@ -260,7 +260,32 @@ class Module(CodeRegistrations, AiRegistrations, LookRegistrations):
         if any(type(existing) is type(let) and existing.name == let.name for existing in self._lets):
             msg = f"Module {self.name!r} already has a {type(let).__name__} named {let.name!r}"
             raise ValueError(msg)
+        self._refuse_click_with_module_requires(let)
         self._lets.append(let)
+
+    def _refuse_click_with_module_requires(self, let: Let) -> None:
+        """Refuse `consent="click"` in a module that requires any capability (ADR 0186).
+
+        The operation's own `requires=` is checked by the operation; the module's apply to it too, in either order.
+
+        Raises:
+            ValueError: If a click operation joins a module with requirements, or a requirement joins one with a
+                click operation.
+        """
+        if isinstance(let, OperationLet) and let.consent == "click":
+            clicks, needs = [let.name], [str(r.requirement) for r in self._lets if isinstance(r, RequirementLet)]
+        elif isinstance(let, RequirementLet):
+            clicks = [o.name for o in self._lets if isinstance(o, OperationLet) and o.consent == "click"]
+            needs = [str(let.requirement)]
+        else:
+            return
+        if clicks and needs:
+            msg = (
+                f"Operation {clicks[0]!r} can't save on a click: it requires {', '.join(needs)} (module requires=); "
+                f'a click may touch only the plugin\'s own data. consent="click" is for a small private write the '
+                f"person makes for themselves and can undo"
+            )
+            raise ValueError(msg)
 
     def sign_in[F: Callable[..., SignInProvider]](self, *, grants: Iterable[Grant]) -> Callable[[F], F]:
         """Advertise the connector's sign-in: a provider that runs its vendor's own flow for the person (ADR 0136).
