@@ -11,7 +11,7 @@ export function siblingStack(window) {
   if (stacks.has(window)) return stacks.get(window);
   const entries = new Map();
   const observers = new Set();
-  let cover = null;
+  let cover = null, coveringView;
   const reorder = (view, layer) => {
     window.contentView.addChildView(view);
     for (const higher of LAYERS.slice(LAYERS.indexOf(layer) + 1)) {
@@ -37,6 +37,8 @@ export function siblingStack(window) {
         entries.set(view, layer);
         reorder(view, layer);
       }
+      if (!bounds && coveringView !== view) return;
+      coveringView = bounds ? view : undefined;
       if ((!bounds && !cover) || (containsBounds(cover, bounds) && containsBounds(bounds, cover))) return;
       cover = bounds;
       for (const notify of observers) notify();
@@ -45,6 +47,7 @@ export function siblingStack(window) {
     observeCover(notify) { observers.add(notify); return () => observers.delete(notify); },
     release(view) {
       if (!entries.has(view)) return;
+      if (coveringView === view) stack.playerCover(view, null);
       if (!window.isDestroyed()) window.contentView.removeChildView(view);
       entries.delete(view);
     },

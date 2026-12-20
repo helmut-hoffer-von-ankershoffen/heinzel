@@ -95,7 +95,7 @@ test("the isolated preload exposes no opener and requires trusted activated prim
   vm.runInContext(readFileSync(new URL("../src/preload.cjs", import.meta.url), "utf8"), context);
   assert.deepEqual(Object.keys(exposed), [
     "workspaces", "album", "clientFlavor",
-    "workspaceAudio", "browserPlayerChrome", "titlebar", "browser", "onPlayerIntent", "player", "linkMode", "lifecycle", "about", "systemAudio", "audioSource",
+    "workspaceAudio", "browserPlayerChrome", "albumSurface", "titlebar", "browser", "onPlayerIntent", "player", "linkMode", "lifecycle", "about", "systemAudio", "audioSource",
     "onFullscreen",
   ]);
   assert.equal(exposed.clientFlavor, "electron");

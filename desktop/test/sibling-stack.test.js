@@ -81,3 +81,17 @@ test("floating local coverage sits above all browsers and below the persistent m
   assert.deepEqual(observations, [true, false]);
   stop();
 });
+
+test("retiring earlier player chrome preserves its replacement's coverage", () => {
+  const { stack } = windowMock();
+  const rect = { x: 2, y: 8, width: 9, height: 8 };
+  stack.attach("stream", "chrome");
+  stack.attach("album", "chrome");
+  stack.playerCover("stream", rect);
+  stack.playerCover("album", rect);
+  stack.playerCover("stream", null);
+  stack.release("stream");
+  assert(stack.covers(rect));
+  stack.release("album");
+  assert.equal(stack.covers(rect), false);
+});

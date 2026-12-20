@@ -50,6 +50,7 @@ import {
 } from "./dock";
 import { shareLink } from "./share";
 import { stop } from "./store";
+import { useAlbumSurface, workspacePoint, workspaceRect } from "./useAlbumSurface";
 
 // 480px of video plus the floating card's borders: 16:9 clears YouTube's 200px minimum height.
 const WIDTH = 482;
@@ -135,6 +136,7 @@ export function PlayerCard({
     showDrawer(true);
   };
   const card = useRef<HTMLElement>(null);
+  const portal = useAlbumSurface(card, Boolean(artwork), !docked && !hidden);
   const drag = useRef<{ x: number; y: number; left: number; top: number; moved: boolean } | null>(null);
   // While dragging: how far the card is from where it began.
   const [offset, setOffset] = useState<{ dx: number; dy: number } | null>(null);
@@ -196,7 +198,7 @@ export function PlayerCard({
     // Minimized, the card has no box: measuring it would move the remembered place.
     if (pref.minimized || pref.docked || (phone && pref.phone)) return;
     const keepVisible = () => {
-      const rect = card.current?.getBoundingClientRect();
+      const rect = workspaceRect(card.current);
       if (!rect) return;
       const next = clampToWindow(rect.left, rect.top, rect, playerBand());
       setBandTop(playerBand().top);
@@ -213,7 +215,7 @@ export function PlayerCard({
   }, [pref.minimized, pref.docked, pref.phone, phone]);
 
   const size = () => {
-    const rect = card.current?.getBoundingClientRect();
+    const rect = workspaceRect(card.current);
     return { width: rect?.width || WIDTH, height: rect?.height || HEADER };
   };
   const floatAt = (x: number, y: number) => {
@@ -225,10 +227,9 @@ export function PlayerCard({
     if (!event.currentTarget.contains(event.target as Node)) return;
     const action = (event.target as Element).closest("a,button");
     if (action && !action.hasAttribute("data-player-drag-handle")) return;
-    const rect = card.current?.getBoundingClientRect();
+    const rect = workspaceRect(card.current);
     drag.current = {
-      x: event.clientX,
-      y: event.clientY,
+      ...workspacePoint(event.currentTarget, event.clientX, event.clientY),
       left: rect?.left ?? 0,
       top: rect?.top ?? 0,
       moved: false,
@@ -238,8 +239,9 @@ export function PlayerCard({
   const move = (event: PointerEvent<HTMLElement>) => {
     const d = drag.current;
     if (!d) return;
-    const dx = event.clientX - d.x;
-    const dy = event.clientY - d.y;
+    const point = workspacePoint(event.currentTarget, event.clientX, event.clientY);
+    const dx = point.x - d.x;
+    const dy = point.y - d.y;
     if (!d.moved && Math.hypot(dx, dy) < DRAG_PX) return;
     d.moved = true;
     setOffset({ dx, dy });
@@ -249,8 +251,9 @@ export function PlayerCard({
     drag.current = null;
     setOffset(null);
     if (!d?.moved) return;
-    const x = d.left + event.clientX - d.x;
-    const y = d.top + event.clientY - d.y;
+    const point = workspacePoint(event.currentTarget, event.clientX, event.clientY);
+    const x = d.left + point.x - d.x;
+    const y = d.top + point.y - d.y;
     const spot = slot?.getBoundingClientRect();
     if (!docked) {
       if (spot && nearSlot(x, y, spot)) setDocked(true);
@@ -271,13 +274,13 @@ export function PlayerCard({
     const by = delta[event.key];
     if (!by) return;
     event.preventDefault();
-    const rect = card.current?.getBoundingClientRect();
+    const rect = workspaceRect(card.current);
     floatAt((pref.x ?? rect?.left ?? 0) + by[0], (pref.y ?? rect?.top ?? 0) + by[1]);
   };
 
   const resizing = useRef<{ x: number; y: number; width: number; height: number } | null>(null);
   const cardSize = () => {
-    const rect = card.current?.getBoundingClientRect();
+    const rect = workspaceRect(card.current);
     return { width: rect?.width || geometry.width, height: rect?.height || HEADER };
   };
   const floor = phone && artwork ? Math.min(MIN_ART_WIDTH, viewport.width) : 0;
@@ -286,9 +289,10 @@ export function PlayerCard({
     event.preventDefault();
     event.stopPropagation();
     const now = cardSize();
+    const point = workspacePoint(event.currentTarget, event.clientX, event.clientY);
     resizing.current = {
-      x: edge === "y" ? Number.NaN : event.clientX,
-      y: edge === "x" ? Number.NaN : event.clientY,
+      x: edge === "y" ? Number.NaN : point.x,
+      y: edge === "x" ? Number.NaN : point.y,
       ...now,
     };
     event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -296,9 +300,10 @@ export function PlayerCard({
   const resizeMove = (event: PointerEvent<HTMLElement>) => {
     const r = resizing.current;
     if (!r) return;
-    const byX = Number.isNaN(r.x) ? 0 : event.clientX - r.x;
+    const point = workspacePoint(event.currentTarget, event.clientX, event.clientY);
+    const byX = Number.isNaN(r.x) ? 0 : point.x - r.x;
     // Dragging down grows the card by the same proportion as its aspect.
-    const byY = Number.isNaN(r.y) ? 0 : ((event.clientY - r.y) * r.width) / Math.max(1, r.height);
+    const byY = Number.isNaN(r.y) ? 0 : ((point.y - r.y) * r.width) / Math.max(1, r.height);
     const by = Math.abs(byX) >= Math.abs(byY) ? byX : byY;
     setFloatingWidth(Math.max(floor, resizedWidth(r.width + by, { width: r.width, height: r.height }, viewport)));
   };
@@ -327,7 +332,7 @@ export function PlayerCard({
     if (intent.action === "resize" && intent.value !== undefined) resizeTo(intent.value);
     if (intent.action === "place" && intent.x !== undefined && intent.y !== undefined) floatAt(intent.x, intent.y);
     if (intent.action === "move") {
-      const rect = card.current?.getBoundingClientRect();
+      const rect = workspaceRect(card.current);
       if (rect) floatAt(rect.left + (intent.x ?? 0), rect.top + (intent.y ?? 0));
     }
   });
@@ -491,7 +496,11 @@ export function PlayerCard({
               )}
             >
               {share && (
-                <PaneAction ghost icon={Share} onClick={() => void shareLink(share)}>
+                <PaneAction
+                  ghost
+                  icon={Share}
+                  onClick={() => void shareLink(share, card.current?.ownerDocument.defaultView?.navigator)}
+                >
                   {t("sound.share")}
                 </PaneAction>
               )}
@@ -510,7 +519,7 @@ export function PlayerCard({
                       setPhoneDocked(false);
                       return showDrawer(false);
                     }
-                    const rect = card.current?.getBoundingClientRect();
+                    const rect = workspaceRect(card.current);
                     if (!rect) return setDocked(false);
                     const at = clampToWindow(rect.right + 16, rect.top, size(), playerBand());
                     setFloating(at.x, at.y);
@@ -588,7 +597,7 @@ export function PlayerCard({
       </div>
     </section>
   );
-  return createPortal(body, document.body);
+  return createPortal(body, portal);
 }
 
 /**
@@ -671,9 +680,14 @@ export function ArtworkStage({
   const [filled, setFilled] = useState(false);
   const full = native || filled;
   useEffect(() => {
-    const change = () => setNative(Boolean(stage.current) && document.fullscreenElement === stage.current);
+    const element = stage.current;
+    const change = () => setNative(Boolean(element) && element?.ownerDocument.fullscreenElement === element);
+    element?.addEventListener("fullscreenchange", change);
     document.addEventListener("fullscreenchange", change);
-    return () => document.removeEventListener("fullscreenchange", change);
+    return () => {
+      element?.removeEventListener("fullscreenchange", change);
+      document.removeEventListener("fullscreenchange", change);
+    };
   }, []);
   useEffect(() => {
     if (!filled) return;
@@ -682,14 +696,15 @@ export function ArtworkStage({
       event.preventDefault();
       setFilled(false);
     };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
+    const view = stage.current?.ownerDocument.defaultView ?? window;
+    view.addEventListener("keydown", key);
+    return () => view.removeEventListener("keydown", key);
   }, [filled]);
   const toggle = () => {
     const element = stage.current;
     if (!element) return;
     if (native) {
-      void document.exitFullscreen?.();
+      void element.ownerDocument.exitFullscreen?.();
       return;
     }
     if (filled) {

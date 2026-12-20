@@ -5,7 +5,7 @@ import { viewportBounds } from "@/lib/viewport";
 /** One desktop bridge for a native surface: the sidebar browser's or the media player's. */
 export type SurfaceBridge = (request: Record<string, unknown>) => Promise<unknown>;
 
-const OVERLAYS =
+export const NATIVE_OVERLAYS =
   '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="tooltip"], dialog[open], .viewport-popover, [popover]';
 
 /**
@@ -80,7 +80,7 @@ export function useNativeSurface(
         height: Math.floor(box.height),
       };
       let cutout: { x: number; y: number; width: number; height: number } | undefined;
-      const overlay = Array.from(document.querySelectorAll(OVERLAYS)).some((node) => {
+      const overlay = Array.from(document.querySelectorAll(NATIVE_OVERLAYS)).some((node) => {
         if (node.closest("[hidden], [inert]")) return false;
         if (!node.hasAttribute("data-native-surface-container")) return node.getClientRects().length > 0;
         if (node.contains(element)) return false;
