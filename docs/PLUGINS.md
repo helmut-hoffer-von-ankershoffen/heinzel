@@ -279,15 +279,20 @@ module.view(..., actions={"save": RunOperation(operation="save-choices", inputs=
 ```
 
 Registration refuses `consent="click"` unless the operation writes, is private, has `agents="never"`, is declared
-`reversible=True`, is not declared `destructive=True`, writes no capability (`requires=["mail:write"]`, chat, a
-calendar, documents: only the plugin's own data) and has no word in its name that removes or sends (`delete`, `clear`,
-`reset`, `send`, `publish`, ...). `reversible` and `destructive` are claims: review reads them.
-`system.ui` decides each time, from the declaration and the person's choice, and sends the app `call.consent`: `click`,
-`offer` (the first time: the dialog, with "Save on click from now on" checked) or nothing (the dialog). The app saves on
-click only after the person pressed a control (a button, checkbox, `role="button"`; never typing in a field) inside the
-visible view within 1.5 s, and one press saves one write; otherwise it asks. The write goes to the same endpoint as a
-confirmed one. Status items, header actions and widgets always ask. The check is in the app, not on the server: it keeps
-a view from saving by mistake, not a hostile view, which is trusted installed code either way.
+`reversible=True`, is not declared `destructive=True`, requires no capability at all (no `requires=` on either the
+operation or its module, not even a read such as `ai-access:read`, which could hand the person's text to a model
+provider: only the plugin's own data), has a name of lowercase words joined by `-` or `_` and no word in it that
+removes or sends (`delete`, `clear`, `reset`, `send`, `publish`, `mail`, `share`, `archive`, ...; with a `re`/`un`
+prefix, plural `s` or trailing digits, so `send_mail`, `resend` and `send2` count). A harmless name that is refused
+anyway (`set-email`, `archive-note`) is renamed (`keep-address`, `stow-note`) or keeps the dialog. `reversible` and
+`destructive` are claims: review reads them. `system.ui` decides each time, from the declaration and the person's choice, and sends
+the app `call.consent`: `click`, `offer` (the first time: the dialog, with "Save on click from now on" checked) or
+nothing (the dialog). The app saves on click only after the person pressed a control (a button, checkbox,
+`role="button"`; never typing in a field) inside the visible view within 1.5 s, and one press saves one write; otherwise
+it asks. Do not put `role="button"` on a wrapper around fields: every click inside it then counts as a press. The write
+goes to the same endpoint as a confirmed one. Status items, header actions and widgets always ask. The check is in the
+app, not on the server: it keeps a view from saving by mistake, not a hostile view, which is trusted installed code
+either way.
 
 The person decides: the plugin's page in Settings lists which actions save on click and which ask once first, and its
 switch turns saving on click off (`hz system ui saves-on-click`, `hz system ui save-on-click PLUGIN on|off`). Adding or
