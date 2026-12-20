@@ -15,7 +15,8 @@ the wrong purpose, or with a cookie outside the granted sites, and the grant end
 (`cookies_end`) or after five minutes. A new import or removal asks again. What this does not hold back: the grant
 comes from whoever holds the browser bridge, and a program running as the same macOS user can take the bridge while
 no desktop app is connected (`BridgeSlot` refuses it only while one is), and it can cause that moment (a service
-restart, ending the app), and answer the consent itself (bead ei58y).
+restart, ending the app), and answer the consent itself (bead ei58y). With the flag `app_cookie_import` the signed
+Mac app reads Chrome's key and decrypts instead (`_app_import`): such a holder then learns site names only.
 
 What happens: a dry run lists the profile's sites from hosts alone. An import asks macOS for Chrome's Safe Storage
 password (macOS shows its own prompt), derives the key, decrypts only the chosen sites' cookies, drops the key and
@@ -57,6 +58,7 @@ from heinzel.kernel._logging import get_logger, log_event
 from heinzel.kernel._private_control import private_directory
 from heinzel.kernel.ai._agent_writes import caller_or_none
 from heinzel.modules.ui.browser.cookie import _chrome, _crypto, _keychain
+from heinzel.modules.ui.browser.cookie._app_import import NO_VALUES, app_decrypts, app_import
 from heinzel.modules.ui.browser.cookie._models import (
     ChromeProfileInfo,
     ChromeProfiles,
@@ -75,6 +77,7 @@ from heinzel.modules.ui.browser.cookie._wire import (
     GRANT,
     ConsentRequest,
     EndRequest,
+    ImportRequest,
     RemoveRequest,
     SetRequest,
     WireCookie,
@@ -265,7 +268,9 @@ def _url_host(url: str) -> str:
     return url.split("://", 1)[1].split("/", 1)[0]
 
 
-def _hosts(request: SetRequest | RemoveRequest) -> list[str]:
+def _hosts(request: SetRequest | RemoveRequest | ImportRequest) -> list[str]:
+    if isinstance(request, ImportRequest):
+        return list(request.sites)
     hosts = [_url_host(cookie.url) for cookie in request.cookies]
     if isinstance(request, SetRequest):
         hosts += [cookie.domain for cookie in request.cookies if cookie.domain is not None]
@@ -283,6 +288,7 @@ def _parse(action: str, arguments: dict[str, JsonValue]) -> BaseModel | None:
     models: dict[str, type[BaseModel]] = {
         "cookies_consent": ConsentRequest,
         "cookies_set": SetRequest,
+        "cookies_import": ImportRequest,
         "cookies_remove": RemoveRequest,
         "cookies_end": EndRequest,
     }
@@ -346,10 +352,12 @@ def forward(kernel: Kernel, action: str, arguments: dict[str, JsonValue]) -> dic
     request = _parse(action, arguments)
     if isinstance(request, ConsentRequest):
         arguments = _shown(request)
+    if isinstance(request, SetRequest) and app_decrypts(kernel.settings):
+        raise NotGrantedError(NO_VALUES)
     bridge = kernel.resolve(BrowserBridge)
     book = _book(bridge)
-    if isinstance(request, SetRequest | RemoveRequest):
-        book.check(request.grant, "import" if isinstance(request, SetRequest) else "remove", _hosts(request))
+    if isinstance(request, SetRequest | RemoveRequest | ImportRequest):
+        book.check(request.grant, "remove" if isinstance(request, RemoveRequest) else "import", _hosts(request))
     elif isinstance(request, EndRequest):
         book.end(request.grant)
     answer = bridge.request(BrowserCommand(actor=ACTOR, kind="person", action=action, arguments=arguments))
@@ -490,6 +498,13 @@ class CookieImport:
                 "import", profile, {site: counts.get(site, 0) for site in part}, done=sum(len(x.sites) for x in parts)
             )
             try:
+                if app_decrypts(self._kernel.settings):  # the signed Mac app decrypts; only names come back
+                    result, entries = app_import(self._send, profile, part, grant)
+                    self._remember(
+                        profile, {s: [_LedgerCookie(**e.model_dump()) for e in es] for s, es in entries.items()}
+                    )
+                    parts.append(result)
+                    continue
                 version, cookies, unreadable = self._decrypt(folder, frozenset(part))
                 parts.append(self._deliver(profile, part, cookies, unreadable, grant))
             finally:
