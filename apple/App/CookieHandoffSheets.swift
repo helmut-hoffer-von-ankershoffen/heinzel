@@ -23,7 +23,7 @@ struct CookiePinSheet: View {
             Text("It must match the code on the other device.").font(.footnote).multilineTextAlignment(.center)
             HStack {
                 Button("Cancel", role: .cancel, action: cancel)
-                Button("Codes match", action: confirm).buttonStyle(.borderedProminent)
+                Button("Codes match", action: confirm).prominentButtonStyle()
             }
         }
         .padding()
@@ -47,7 +47,7 @@ struct CookieConsentSheet: View {
             Text("\(batch.cookies.count) cookies").font(.footnote)
             HStack {
                 Button("Not now", role: .cancel, action: decline)
-                Button("Allow", action: allow).buttonStyle(.borderedProminent)
+                Button("Allow", action: allow).prominentButtonStyle()
             }
         }
         .padding()

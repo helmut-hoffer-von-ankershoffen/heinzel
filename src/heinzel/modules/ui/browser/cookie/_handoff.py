@@ -13,6 +13,8 @@ and the signer's key id. The payload holds `v`, `type`, `site`, `kind`, `batch` 
 device and site), `at` and the cookies; the phone refuses a batch id it saw or a `seq` not above the last.
 """
 
+__lazy_modules__ = ["heinzel.modules.ui.browser.cookie._sites"]
+
 import base64
 import hashlib
 import json
