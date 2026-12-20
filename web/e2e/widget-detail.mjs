@@ -70,6 +70,32 @@ try {
         for (const mode of MODES) {
           const where = `${engineName} ${viewName} ${mode}`;
           const { page, unknown, errors } = await open(browser, viewport, phone, mode);
+          // A 320px phone can leave just 232px for a card after navigation and page padding.
+          // Constrain the actual rendered card, not the viewport, and restore it for the navigation checks.
+          const narrow = await page.locator('[data-widget="work:today"]').evaluate((card) => {
+            card.style.maxWidth = "232px";
+            const headline = card.querySelector("p");
+            const buttons = card.querySelector("[data-pane-chrome]").getBoundingClientRect();
+            const metrics = [...card.querySelectorAll("[data-graphic-rows] li")];
+            const result = {
+              clipped: [...card.querySelectorAll("span, p")].some(
+                (node) =>
+                  !node.classList.contains("sr-only") &&
+                  node.clientWidth > 0 &&
+                  node.scrollWidth > node.clientWidth + 1,
+              ),
+              clear: headline.getBoundingClientRect().top >= buttons.bottom - 0.5,
+              sameBaseline:
+                metrics.length === 2 &&
+                Math.abs(
+                  metrics[0].querySelector("svg").getBoundingClientRect().top -
+                    metrics[1].querySelector("svg").getBoundingClientRect().top,
+                ) < 1,
+            };
+            card.style.removeProperty("max-width");
+            return result;
+          });
+          assert.deepEqual(narrow, { clipped: false, clear: true, sameBaseline: true }, where);
           // Every card with a page has its Open button in the corner chrome, left of Hide; one without has none.
           for (const { id, title } of cases) {
             const card = page.locator(`[data-widget="${id}"]`);
