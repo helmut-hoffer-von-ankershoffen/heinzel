@@ -654,7 +654,7 @@ class Kernel:
             problems = "; ".join(f"{'.'.join(map(str, e['loc'])) or 'input'}: {e['msg']}" for e in exc.errors())
             msg = f"Invalid arguments for {operation.name}: {problems}"
             raise HeinzelError(msg) from exc
-        return self.call(func, **arguments)
+        return activity.running(operation, lambda: self.call(func, **arguments))
 
     def _inject(self, func: Callable[..., Any], kwargs: dict[str, Any]) -> dict[str, Any]:
         self.refresh_live_bindings()

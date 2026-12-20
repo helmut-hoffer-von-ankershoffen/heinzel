@@ -10,12 +10,18 @@ one, and whenever the kill switch `[hz] activity_sampling` is off, the recorder 
         ...
 """
 
+from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
+from contextvars import ContextVar
+from typing import TYPE_CHECKING
 
 from heinzel.services.install._receipt_pins import CORE_DISTRIBUTION
 from heinzel.spec._activity import ActivityRecorder, BucketKey, BucketKind, HeadName
 
-__all__ = ["NullRecorder", "credit", "head", "install", "label", "operation", "recorder"]
+if TYPE_CHECKING:
+    from heinzel.spec._lets import OperationLet
+
+__all__ = ["NullRecorder", "clicked", "credit", "head", "install", "label", "operation", "recorder", "running"]
 
 _NOTHING: AbstractContextManager[None] = nullcontext()
 """One shared context that does nothing; `nullcontext` may be entered again and again, also on several threads."""
@@ -86,3 +92,23 @@ def operation(owner: str | None) -> AbstractContextManager[None]:
         distribution, _, module = owner.partition(":")
         parsed = _owners[owner] = (module or owner, None if distribution == CORE_DISTRIBUTION else distribution)
     return _recorder.label("operation", *parsed)
+
+
+_click: ContextVar[str | None] = ContextVar("hz_click_operation", default=None)
+"""The `consent="click"` operation running in this context, if any."""
+
+
+def clicked() -> str | None:
+    """The name of the click operation running here: it may use no capability, not even through a service."""
+    return _click.get()
+
+
+def running[R](operation: "OperationLet", call: Callable[[], R]) -> R:
+    """Run `call` for `operation`; a click (ADR 0186) is marked while it runs and may use no capability."""
+    if operation.consent != "click":
+        return call()
+    token = _click.set(operation.name)
+    try:
+        return call()
+    finally:
+        _click.reset(token)

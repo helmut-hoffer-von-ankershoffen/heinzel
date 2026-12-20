@@ -363,6 +363,12 @@ def _wrap(
     connector = source or capability.name
 
     def call(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - forwards the protocol method
+        if (clicked := activity.clicked()) is not None:
+            msg = (
+                f"{clicked} runs on a click, so it can't use {capability.name}.{name}, even through another module's "
+                f"service: a click may touch only the plugin's own data."
+            )
+            raise HeinzelError(msg)
         with activity.label("connector", connector, plugin):
             return _call(*args, **kwargs)
 

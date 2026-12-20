@@ -1,13 +1,14 @@
 """A small private write may save on the click that asked for it, never by the page's own say (ADR 0186)."""
 
+from datetime import UTC, datetime
 from typing import Annotated
 
 import pytest
 from pydantic import Field
 
-from heinzel import ByArguments, HeinzelError, Module, RunOperation
+from heinzel import ByArguments, Calendar, CurrentUser, HeinzelError, Module, RunOperation, Window
 from heinzel.kernel import user_config_dir
-from heinzel.kernel._lets import RequirementLet
+from heinzel.kernel._lets import OperationLet, RequirementLet
 from heinzel.kernel.ai._capabilities import parse_requirements
 from heinzel.modules.system.ui import UiService
 from heinzel.modules.system.ui import save_on_click as save_on_click_operation
@@ -260,3 +261,68 @@ def save_on_click_operation_lets():
     from heinzel.modules.system.ui import module
 
     return [let for let in module.lets if hasattr(let, "agents")]
+
+
+class Peek:
+    """A service of a module that may read the calendar; the contract a click operation can reach it by."""
+
+    def count(self) -> int:
+        """How many events."""
+        raise NotImplementedError
+
+
+def reaching_the_calendar(tmp_path, *, consent: str | None, run: list[str]) -> Module:
+    """Module `a` (no requires=) whose operation calls module `b`'s service, which reads the calendar."""
+    module = Module("a", "A.")
+    options = {"consent": consent} if consent else {}
+
+    @module.operation(read_only=False, private=True, agents="never", reversible=True, **options)
+    def poke(peek: Peek) -> int:
+        """Count through the service."""
+        run.append("ran")
+        return peek.count()
+
+    return module
+
+
+def calendar_service() -> Module:
+    """Module `b`: a service whose factory reads the calendar for itself, served by a fake adapter."""
+    module = Module("b", "B.", requires=["calendar:read"])
+
+    @module.provides("calendar", modes={"read"}, name="fake", hosts=["fake.invalid"])
+    class Fake:
+        def events(self, window):
+            return [object(), object()]
+
+        def free_busy(self, people, window):
+            return []
+
+    class Real(Peek):
+        def __init__(self, calendar: Calendar) -> None:
+            self.calendar = calendar
+
+        def count(self) -> int:
+            return len(
+                self.calendar.events(
+                    Window(since=datetime(2026, 1, 1, tzinfo=UTC), until=datetime(2026, 1, 2, tzinfo=UTC))
+                )
+            )
+
+    module.service(Peek, Real)
+    return module
+
+
+def test_a_click_operation_cannot_use_a_capability_through_another_modules_service(make_kernel, tmp_path):
+    run: list[str] = []
+    kernel = make_kernel(a=reaching_the_calendar(tmp_path, consent="click", run=run), b=calendar_service())
+    operation = next(let for record, let in kernel.lets(OperationLet) if let.name == "poke")
+    with pytest.raises(HeinzelError, match=r"click.*calendar"), kernel.resolve(CurrentUser).local("cli"):
+        kernel.invoke(operation)
+    assert run == ["ran"]  # it started; the capability call itself was refused
+
+
+def test_the_same_call_after_a_dialog_still_works(make_kernel, tmp_path):
+    kernel = make_kernel(a=reaching_the_calendar(tmp_path, consent=None, run=[]), b=calendar_service())
+    operation = next(let for record, let in kernel.lets(OperationLet) if let.name == "poke")
+    with kernel.resolve(CurrentUser).local("cli"):
+        assert kernel.invoke(operation) == 2
