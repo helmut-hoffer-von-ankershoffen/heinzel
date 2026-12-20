@@ -48,10 +48,12 @@ keeps the last word.
   consent="click")`. `consent` is `"confirm"` (the default, today's dialog) or `"click"`. `reversible` (default false)
   says the person can undo the write; `destructive` (default false) says it deletes or removes. Registration refuses
   `consent="click"` unless the operation writes, is private, has `agents="never"` (not a per-argument marker), is
-  declared reversible, is not declared destructive, writes no capability (`requires` with a write mode: mail, chat, a
-  calendar, documents; only the plugin's own data qualifies, since `private` means behind the token, not that the
-  write stays with the person) and has no word in its name that removes or sends (`delete`, `clear`, `reset`,
-  `revoke`, `send`, `publish`, `pay`, anywhere in the name).
+  declared reversible, is not declared destructive, requires no capability at all (no `requires`, read or write:
+  mail, chat, a calendar, documents, `ai-access:read`; a read may still reach outward, such as handing the person's
+  text to a model provider; only the plugin's own data qualifies, since `private` means behind the token, not that
+  the write stays with the person) and has no word in its name that removes or sends (`delete`, `clear`, `reset`,
+  `revoke`, `send`, `publish`, `pay`, `mail`, `share`, `upload`, ..., anywhere in the name, split on `-` or `_`, with
+  an optional `re`/`un` prefix or plural `s`, so `send_mail`, `resend` and `unpublish` count).
 - **Resolution.** `system.ui` resolves the actions of plugin views and adds `consent` to the server-built call:
   `click` (saves on a genuine click), `offer` (asks once, offering to save on click from then on) or none (the
   dialog), with `consent_operation` and `consent_plugin` naming the action and whose switch it follows. A declared
