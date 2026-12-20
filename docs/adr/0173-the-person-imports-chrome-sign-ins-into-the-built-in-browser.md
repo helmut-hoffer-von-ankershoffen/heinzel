@@ -3,6 +3,7 @@ status: accepted
 date: 2026-11-28
 implementation: partial
 decision-makers: owner (need, 0.9.59), architect (shape)
+amended-by: 0189
 related: 0045, 0117, 0140, 0162
 ---
 

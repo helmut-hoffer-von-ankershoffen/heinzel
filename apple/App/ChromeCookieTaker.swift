@@ -306,6 +306,8 @@ actor ChromeCookieTaker {
         detail += [
             "macOS then asks for Chrome's key and names Heinzel. Heinzel decrypts these cookies itself; the key and "
                 + "the cookie values leave this app for nothing but its own built-in browser.",
+            "If you ever chose \u{201C}Always Allow\u{201D} for Python on \u{201C}Chrome Safe Storage\u{201D}, remove Python "
+                + "there: Keychain Access, login, Chrome Safe Storage, Access Control.",
             "Only allow this if you just started this import yourself.",
         ]
         return Dialog(
