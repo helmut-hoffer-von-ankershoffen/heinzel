@@ -25,6 +25,7 @@ from heinzel.kernel import DaemonLifecycleWait, LocalWebRuntime, Notifications, 
 
 if TYPE_CHECKING:
     from heinzel.heads import web
+    from heinzel.heads.web._browser_bridge import BridgeSlot
     from heinzel.kernel._head_view import HeadKernel
 else:
     from heinzel.kernel import _kernel
@@ -239,7 +240,7 @@ def build(  # noqa: PLR0913 - all but the kernel by keyword
     restart: Callable[[], None] | None = None,
     stopping: Stopping | None = None,
     mcp_tokens: web.McpTokens | None = None,
-    bridge_token: str | Callable[[], str | None] | None = None,
+    bridge_token: "BridgeSlot | str | Callable[[], str | None] | None" = None,
 ) -> FastAPI:
     """The app `hz ui serve` serves: the built web app at `/` and the web head's API, behind the token, at `/api`.
 
@@ -253,7 +254,8 @@ def build(  # noqa: PLR0913 - all but the kernel by keyword
         stopping: Ends the notice stream and the terminals when the server stops; None where nothing stops it.
         mcp_tokens: The tokens of outside agents for `/mcp` (ADR 0162); the user's by default.
         bridge_token: What the desktop app's browser socket must present (ADR 0162); None refuses every such socket;
-            a callable reads the token a desktop app registered by `hz ui attach`.
+            a callable reads the token a desktop app registered by `hz ui attach`; a `BridgeSlot` also refuses another
+            token while a desktop is connected.
 
     Raises:
         HeinzelError: If `static` holds no built app.

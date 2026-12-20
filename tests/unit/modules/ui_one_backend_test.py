@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from heinzel import HeinzelError, Status
+from heinzel.modules.system.lifecycle import _service
 from heinzel.modules.system.lifecycle._runtime import runtime_checks
 from heinzel.modules.system.lifecycle._service import WebService
 from heinzel.modules.system.lifecycle._web_models import WebStatus
@@ -107,6 +108,31 @@ def test_attach_registers_the_bridge_token_over_the_control_socket(tmp_path):
     assert web.calls[-1] == "control 41850 bridge"
     with pytest.raises(HeinzelError, match="browser bridge"):
         _Attachable(tmp_path / "other", [READY]).attach(8737, bridge="x" * 40)
+
+
+def test_attach_asks_again_while_a_desktop_that_just_quit_still_holds_the_bridge(tmp_path, monkeypatch):
+    monkeypatch.setattr(_service, "BRIDGE_RETRY_SECONDS", 100.0)  # the fake clock counts calls
+    # The server refuses a new token while the old app's socket is still open; it closes a moment later.
+    answers = iter([False, False, True])
+
+    class _Busy(_Attachable):
+        def _control(self, _record, pid, command):
+            self.calls.append(f"control {pid} {command.split()[0]}")
+            return {"bridge": next(answers)}
+
+    web = _Busy(tmp_path, [READY])
+    web.attach(8737, bridge="b" * 40)
+    assert web.calls.count("control 41850 bridge") == 3
+
+
+def test_attach_names_the_holder_when_a_connected_desktop_keeps_the_bridge(tmp_path):
+    class _Held(_Attachable):
+        def _control(self, _record, pid, command):
+            self.calls.append(f"control {pid} {command.split()[0]}")
+            return {"bridge": False}
+
+    with pytest.raises(HeinzelError, match="another desktop app or local program holds it"):
+        _Held(tmp_path, [READY]).attach(8737, bridge="b" * 40)
 
 
 def _doctor(observed: WebStatus, *, installed: str = "0.9.66"):

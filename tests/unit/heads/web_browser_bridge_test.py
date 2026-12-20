@@ -1,6 +1,7 @@
 """The web head's end of the browser bridge: who may connect as the desktop, and what crosses it (ADR 0162)."""
 
 import json
+import logging
 import re
 import threading
 
@@ -316,3 +317,100 @@ def test_the_cookie_consent_dialog_may_wait_for_the_person(client, bridge, monke
     thread.join(scaled(5))
     assert outcome == {"result": {"allowed": False}}
     socket.close()
+
+
+OTHER = "o" * 43
+"""Another program's bridge token."""
+
+
+@pytest.fixture
+def slot_client(bridge, monkeypatch):
+    monkeypatch.setattr(_kit, "LOOPBACK", _kit.LOOPBACK | {"testserver"})
+    slot = _browser_bridge.BridgeSlot(SESSION, TOKEN)
+    app = FastAPI()
+    _browser_bridge.add_route(app, token=slot, port=None, bridge=lambda: bridge)
+    return slot, TestClient(app)
+
+
+def wait_until(condition) -> None:
+    done = threading.Event()
+    deadline = scaled(5)
+    while not condition() and deadline > 0:
+        done.wait(0.01)
+        deadline -= 0.01
+    assert condition()
+
+
+def test_no_other_program_replaces_the_token_while_the_desktop_is_connected(slot_client, bridge, caplog):
+    slot, client = slot_client
+    caplog.set_level(logging.INFO, logger=_browser_bridge.__name__)
+    socket = desktop(client)
+    assert slot.connected
+    assert slot.register(OTHER) is False
+    assert slot.current() == TOKEN
+    # The connected desktop keeps the browser: a command still reaches it.
+    thread, outcome = ask(bridge)
+    frame = json.loads(socket.receive_text())
+    socket.send_text(json.dumps({"id": frame["id"], "ok": True, "result": {}}))
+    thread.join(scaled(5))
+    assert outcome == {"result": {}}
+    # The other token opens nothing.
+    with connect(client) as other:
+        other.send_text(json.dumps({**HELLO, "token": OTHER}))
+        with pytest.raises(WebSocketDisconnect) as closed:
+            other.receive_text()
+    assert closed.value.code == 1008
+    assert "refused a new bridge token while a desktop app is connected" in caplog.text
+    socket.close()
+
+
+def test_the_same_desktop_registers_and_reconnects_while_connected(slot_client, bridge):
+    slot, client = slot_client
+    first = desktop(client)
+    # `hz ui attach` again with its own token (a lost service, a probe), then a new socket.
+    assert slot.register(TOKEN) is True
+    second = desktop(client)
+    with pytest.raises(WebSocketDisconnect):
+        first.receive_text()
+    assert slot.current() == TOKEN
+    assert bridge.available
+    second.close()
+    wait_until(lambda: not slot.connected)
+
+
+def test_a_restarted_desktop_with_a_new_token_takes_over_once_the_old_one_left(slot_client, bridge, caplog):
+    slot, client = slot_client
+    caplog.set_level(logging.INFO, logger=_browser_bridge.__name__)
+    socket = desktop(client)
+    socket.close()
+    wait_until(lambda: not slot.connected and not bridge.available)
+    assert slot.register(OTHER) is True
+    assert slot.current() == OTHER
+    with connect(client) as fresh:
+        fresh.send_text(json.dumps({**HELLO, "token": OTHER}))
+        assert json.loads(fresh.receive_text()) == READY
+        assert slot.connected
+    assert "a new bridge token replaced the previous one" in caplog.text
+
+
+def test_a_web_restart_or_update_takes_the_desktop_token_again():
+    # A restarted server gets the token handed on, a crash-restarted one none; the desktop attaches with its own.
+    handed_on = _browser_bridge.BridgeSlot(SESSION, TOKEN)
+    assert handed_on.register(TOKEN) is True
+    forgotten = _browser_bridge.BridgeSlot(SESSION, None)
+    assert forgotten.register(TOKEN) is True
+    assert forgotten.current() == TOKEN
+
+
+def test_bridge_slot_logs_never_carry_a_token(slot_client, caplog):
+    slot, client = slot_client
+    caplog.set_level(logging.DEBUG)
+    socket = desktop(client)
+    assert slot.register(OTHER) is False
+    assert slot.register("short") is False
+    socket.close()
+    wait_until(lambda: not slot.connected)
+    assert slot.register(OTHER) is True
+    assert caplog.records
+    for token in (TOKEN, OTHER, SESSION, "short"):
+        assert token not in caplog.text
