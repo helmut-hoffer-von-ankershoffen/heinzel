@@ -234,6 +234,12 @@ try {
           await shot("popover-rail");
           await page.keyboard.press("Escape");
           await sound.waitFor({ state: "hidden" });
+          await page.setViewportSize({ width: 667, height: 375 });
+          await speaker.click();
+          await inWindow(sound, `${where} landscape rail popover`);
+          await page.keyboard.press("Escape");
+          await sound.waitFor({ state: "hidden" });
+          await page.setViewportSize(options.viewport);
           await page.getByRole("button", { name: "Expand navigation" }).click();
         }
         await player.waitFor();
