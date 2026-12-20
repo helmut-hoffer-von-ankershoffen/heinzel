@@ -123,6 +123,18 @@ struct LiveActivityTests {
         precondition(titles(shown(object(.going), -5)) == ["Join"] && shown(object(.going), -5).waiting == nil)
         precondition(CountdownPresentation.redraw(object(.going)) == at(-10))
         precondition(CountdownPresentation.redraw(object(.free)) == at(0))
+        var handoff = object(.meetFollow)
+        handoff.nextStart = target + 300
+        precondition(!CountdownPresentation.expiredOffline(handoff, now: at(15).addingTimeInterval(-1)))
+        precondition(CountdownPresentation.expiredOffline(handoff, now: at(15)), "hz times out from the target")
+        for kind in [AttentionObject.Done.Kind.joined, .declined, .ended] {
+            let answered = object(.free, done: .init(kind: kind, at: target))
+            precondition(!CountdownPresentation.expiredOffline(answered, now: at(0).addingTimeInterval(29)))
+            precondition(CountdownPresentation.expiredOffline(answered, now: at(0).addingTimeInterval(30)))
+        }
+        let missedMeeting = object(.free, done: .init(kind: .missed, at: target + 300))
+        precondition(!CountdownPresentation.expiredOffline(missedMeeting, now: at(6)))
+        precondition(CountdownPresentation.expiredOffline(missedMeeting, now: at(15)))
         let done = shown(object(.meetNone, done: .init(kind: .ended, at: target)), 0)
         precondition(done.buttons.isEmpty && done.clock == .none && done.detail == nil && done.muted == nil)
         precondition(done.headline == "Roadmap sync ended 11:00.")
