@@ -164,7 +164,7 @@ def status(service: DaemonService) -> DaemonStatus:
     records the installed version; a manual tick cannot establish that proof. Use the install command to correct a
     slower cadence.
     """
-    return with_note(service.status(), service.state_dir)
+    return with_note(service.status(polled=True), service.state_dir)  # the status item polls it every few seconds
 
 
 # Opens a window on the machine hz runs on, for the person who clicked: the CLI and the web app, not agents.

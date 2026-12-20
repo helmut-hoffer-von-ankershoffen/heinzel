@@ -1404,6 +1404,116 @@ def test_handover_observes_only_fresh_manager_tick_and_actual_contributions(make
     assert service.handover_observation(result.request_id) is None
 
 
+class Fingerprints:
+    """The installation's own verification, counted; `answer` may be a refusal."""
+
+    def __init__(self) -> None:
+        self.answer: str | Exception = "a" * 64
+        self.times = 0
+
+    def __call__(self) -> str:
+        self.times += 1
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+
+@pytest.fixture
+def handed_over(make, jobs, bin_dir, monkeypatch):
+    """A completed handover whose continuity fingerprint is the installation's own, counted."""
+    service = make(jobs, runner=Runner(bin_dir))
+    service.install(timedelta(minutes=5))
+    tool = service._quiescence_installation
+    counted = Fingerprints()
+    monkeypatch.setattr(tool, "startup_fingerprint", counted)
+    service._continuity_fingerprint = tool.startup_fingerprint
+    service._boot_identity = lambda: "fixture-boot"
+    fence = {"ticks": 100, "hz": 100, "ns_dev": 1, "ns_ino": 2}
+    service._birth_fence = lambda: fence
+    result = service.request_handover(service.capture_handover())
+    monkeypatch.setattr(service, "_service_manager_pid", os.getpid)
+    service._process_birth = lambda: {**fence, "ticks": 101}
+    service.tick()
+    assert service.handover_observation(result.request_id) is not None
+    counted.times = 0
+    return service, counted
+
+
+def test_only_the_polled_status_reads_the_kept_fingerprint(handed_over):
+    from heinzel.modules.system.daemon import _attestation
+    from heinzel.modules.system.daemon import status as status_operation
+
+    service, counted = handed_over
+    for _ in range(3):
+        assert not service.status(polled=True).version_mismatch
+        assert not status_operation(service).version_mismatch
+    assert counted.times == 1  # the status item's poll: one verification per change
+    attestation = _attestation(service)  # what the check-in gate reads
+    for _ in range(3):
+        assert not service.status().version_mismatch
+        assert not attestation.status().version_mismatch
+    assert counted.times == 7  # every other caller verifies anew
+
+    counted.answer = "b" * 64  # changed in a way the signature does not see
+    assert not service.status(polled=True).version_mismatch  # display only, until the lifetime ends
+    assert service.status().version_mismatch
+    assert attestation.status().version_mismatch  # the gate blocks check-ins at once
+
+
+def test_admission_paths_verify_the_marker_anew_every_time(handed_over):
+    """Install, uninstall and the tick's re-arm all go through `_handover_marker_valid` without `polled`."""
+    service, counted = handed_over
+    service.status(polled=True)
+    counted.times = 0
+    marker = service._read_state("install.json")
+    for _ in range(2):
+        assert service._handover_marker_valid(marker)
+        assert service._validated_install_history() is not None
+        assert service._capture_uninstall_history({}) is not None
+        assert service.handover_observation(str(service._read_state("handover-request.json")["request_id"]))
+    assert counted.times == 8
+    counted.answer = "b" * 64
+    with pytest.raises(HeinzelError, match="previous handover cannot be verified"):
+        service._validated_install_history()
+    with pytest.raises(HeinzelError, match="previous handover cannot be verified"):
+        service._capture_uninstall_history({})
+
+
+def test_a_refused_polled_fingerprint_is_not_kept(handed_over):
+    service, counted = handed_over
+    counted.answer = HeinzelError("The installed tool changed during version inspection")
+    assert service.status(polled=True).version_mismatch
+    counted.answer = "a" * 64
+    assert not service.status(polled=True).version_mismatch  # the next poll asks again
+    assert counted.times == 2
+
+
+@pytest.mark.parametrize(
+    ("polled", "own", "has_tool", "reads_kept"),
+    [
+        (True, True, True, True),
+        (True, False, True, False),
+        (True, True, False, False),
+        (False, True, True, False),
+    ],
+    ids=["polled-own", "polled-foreign", "no-installation", "not-polled"],
+)
+def test_marker_fingerprint_takes_the_kept_one_only_for_a_poll_of_its_own_installation(
+    handed_over, polled, own, has_tool, reads_kept
+):
+    service, _counted = handed_over
+    tool = service._quiescence_installation
+    foreign = Fingerprints()
+    if not own:
+        service._continuity_fingerprint = foreign
+    if not has_tool:
+        service._quiescence_installation = None
+    chosen = service._marker_fingerprint(polled)
+    assert (chosen == tool.polled_fingerprint) is reads_kept
+    if not reads_kept:
+        assert chosen is service._continuity_fingerprint
+
+
 @pytest.mark.parametrize("platform", ["darwin", "linux"])
 @pytest.mark.parametrize("case", ["completed", "unverified", "changed-before-archive"])
 def test_uninstall_preserves_completed_handover_evidence(make, bin_dir, monkeypatch, platform, case):

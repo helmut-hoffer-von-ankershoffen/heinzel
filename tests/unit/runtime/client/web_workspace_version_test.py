@@ -172,7 +172,7 @@ def test_workspace_never_invokes_non_web_or_private_daemon_operation(operation):
     assert subject._daemon(Restricted(), datetime.now(UTC)) == subject.WorkspaceDaemonVersion()
 
 
-def test_installed_version_is_inspected_each_time_and_never_inferred_from_server():
+def test_installed_version_is_read_through_the_polled_view_and_never_inferred_from_server():
     class Installation:
         is_tool = True
         version = "0.9.43"

@@ -886,8 +886,8 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
         """Whether a tick holds the tick lock now, i.e. is running jobs (ADR 0116)."""
         return held(self.state_dir / "tick.lock")
 
-    def status(self) -> DaemonStatus:
-        """Installed, loaded, paused, last tick and failing jobs; runs launchctl or systemctl only when installed."""
+    def status(self, *, polled: bool = False) -> DaemonStatus:
+        """Installed, loaded, paused, ticks, failing jobs; `polled` (polled views only) reads a kept fingerprint."""
         installed = self._platform in PLATFORMS and all(path.exists() for path in self._unit_paths())
         recorded = self._read_state("install.json")
         jobs = self.jobs()
@@ -900,7 +900,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
         installed_version = str(recorded["version"]) if installed and isinstance(recorded.get("version"), str) else None
         version_mismatch = installed and (
             self._handover_pending()
-            or not self._handover_marker_valid(recorded, polled=True)
+            or not self._handover_marker_valid(recorded, polled=polled)
             or (version is not None and version != __version__)
             or (installed_version is not None and installed_version != __version__)
             or (version is not None and installed_version is not None and version != installed_version)
