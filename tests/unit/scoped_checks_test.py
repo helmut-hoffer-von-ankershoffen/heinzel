@@ -584,6 +584,19 @@ def test_the_pre_push_hook_keeps_the_confidentiality_and_commit_checks():
             },
         ),
         (
+            "tests/e2e/_ui_service.py",
+            {
+                "standards",
+                "ui_service_fixture",
+                "browser_runtime_setup",
+                "ci_supervised",
+                "ci",
+                "ci_selection",
+                "web_build",
+                "e2e_lane_partition",
+            },
+        ),
+        (
             "tests/unit/web_build_test.py",
             {
                 "standards",
@@ -685,7 +698,10 @@ def test_early_ci_guards_use_whole_owning_files_so_test_renames_do_not_break_pre
     assert [command[3:-5] for command in commands] == [
         ["tests/unit/ci_test.py"],
         ["tests/unit/ci_selection_test.py"],
-        ["tests/unit/standards_test.py::test_tests_and_template_use_only_variables_something_reads"],
+        [
+            "tests/unit/standards_test.py::test_documented_setting_variables_equal_the_registered_kernel_and_module_settings",
+            "tests/unit/standards_test.py::test_tests_and_template_use_only_variables_something_reads",
+        ],
         ["tests/integration/guides_test.py"],
         [
             "tests/unit/browser_runtime_setup_test.py",

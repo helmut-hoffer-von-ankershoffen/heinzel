@@ -347,22 +347,34 @@ def test_finds_env_names_and_reads():
     assert env_reads(multiline) == {f"{hz}F", f"{hz}G"}
 
 
-def test_tests_and_template_use_only_variables_something_reads(make_kernel):
-    """A variable nothing reads isolates nothing: settings (`HZ_<FIELD>`, `HZ_<MODULE>__<FIELD>`) and the variables
-    code reads by name (HZ_CONFIG, HZ_CONFIG_HOME, HZ_SOURCE in install.sh, HZ_SPEC in the template's e2e test)."""
+def documented_setting_variables() -> set[str]:
+    """The variable column of the generated configuration reference, checked against the live models below."""
+    reference = (REPO / "docs" / "CONFIGURATION.md").read_text(encoding="utf-8")
+    return set(re.findall(r"^\| `[^`]+` \| `([^`]+)` \|", reference, re.MULTILINE))
+
+
+def test_documented_setting_variables_equal_the_registered_kernel_and_module_settings(make_kernel):
     kernel = make_kernel(builtins=True)
-    known = {
+    actual = {
         f"{env_prefix(section)}{key.upper()}"
         for section, settings in kernel.settings_of()
         for key in type(settings).model_fields
     }
+    assert documented_setting_variables() == actual
+
+
+def test_tests_and_template_use_only_variables_something_reads():
+    """Every variable a test or template uses is a registered setting or read literally by code."""
+    known = documented_setting_variables()
     used: set[tuple[str, str]] = set()
     for path in repository_files("tests/", "template/", *(f"*{suffix}" for suffix in CODE_SUFFIXES)):
         code = path.endswith(CODE_SUFFIXES)
         tests_or_template = path.startswith(("tests/", "template/"))
-        text = (REPO / path).read_text(encoding="utf-8", errors="strict" if code else "ignore")
-        if "HZ_" not in text:
+        raw = (REPO / path).read_bytes()
+        if b"HZ_" not in raw and raw.isascii():
             continue
+        # Decode non-ASCII even without a byte match: invalid bytes may be ignored in prose, but must fail in code.
+        text = raw.decode("utf-8", errors="strict" if code else "ignore")
         if code:
             known.update(env_reads(text))
         if tests_or_template:
