@@ -62,7 +62,7 @@ const TYPING =
 
 /**
  * Whether a trusted event's target is a control the person pressed. A key counts only on a control the browser doesn't
- * click for it (a `role="button"`, not a `<button>`), so Space on key down and the browser's own click are one press.
+ * click for it (a `role="button"`, not a native button), so Space on key down and the browser's own click are one press.
  */
 export function pressedControl(target: EventTarget | null, key?: string): boolean {
   if (!(target instanceof Element)) return false;
