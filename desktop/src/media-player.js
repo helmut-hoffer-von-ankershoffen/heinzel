@@ -1,6 +1,6 @@
 import { createPlayerChrome } from "./player-chrome.js";
 import { siblingStack } from "./sibling-stack.js";
-import { browserBounds, browserOwner, browserUrl, hasExactKeys, nativeSurfaceDiagnostics } from "./mini-browser-policy.js";
+import { containsBounds, surfaceBounds, browserOwner, browserUrl, hasExactKeys, nativeSurfaceDiagnostics } from "./mini-browser-policy.js";
 import { classifyUiLink, createExternalOpener, createUserActivation, grantOnNativeInput } from "./ui-navigation.js";
 
 /**
@@ -48,7 +48,7 @@ export function playerState(value) {
 }
 
 const FIELDS = { open: ["action", "video"], layout: ["action", "bounds"], hide: ["action"], close: ["action"],
-  play: ["action"], pause: ["action"], volume: ["action", "value"], state: ["action"], diagnostics: ["action"], chromeLayout: ["action", "bounds"], chromeHide: ["action"] };
+  play: ["action"], pause: ["action"], volume: ["action", "value"], state: ["action"], diagnostics: ["action"], chromeLayout: ["action", "bounds"], floatingLayout: ["action", "bounds", "card", "media", "title"], chromeHide: ["action"] };
 
 export function createMediaPlayer({ windows, fromWebContents, connection, lease, createView, openExternal,
   now = Date.now, platform = process.platform }) {
@@ -137,7 +137,7 @@ export function createMediaPlayer({ windows, fromWebContents, connection, lease,
     contents.on("did-fail-load", (_event, code, _description, _url, mainFrame) => {
       if (mainFrame && code !== -3) player.status = "unavailable";
     });
-    contents.on("render-process-gone", () => { player.status = "unavailable"; view.setVisible(false); });
+    contents.on("render-process-gone", () => { player.status = "unavailable"; player.chrome?.hide(); view.setVisible(false); });
     siblingStack(window).attach(view, "media");
     view.setVisible(false);
     players.set(window, player);
@@ -179,10 +179,8 @@ export function createMediaPlayer({ windows, fromWebContents, connection, lease,
   const layout = (window, event, player, requested) => {
     try {
       const zoom = event.sender.getZoomFactor();
-      const size = window.getContentSize();
-      const css = browserBounds(requested, size.map((dimension) => dimension / zoom));
-      const bounds = Object.fromEntries(Object.entries(css).map(([key, value]) => [key, Math.round(value * zoom)]));
-      player.view.setBounds(browserBounds(bounds, size));
+      if (player.floatingMedia) return;
+      player.view.setBounds(surfaceBounds(requested, window, zoom));
     } catch (error) {
       player.view.setVisible(false);
       throw error;
@@ -228,12 +226,13 @@ export function createMediaPlayer({ windows, fromWebContents, connection, lease,
         }
       }
       if (!player) return { status: "empty", ready: false, state: -1, error: false };
-      if (request.action === "chromeHide") { player.chromeRevision = (player.chromeRevision ?? 0) + 1; player.chrome?.hide(); }
-      if (request.action === "chromeLayout") {
+      if (request.action === "chromeHide") { player.floatingMedia = false; player.chromeRevision = (player.chromeRevision ?? 0) + 1; player.chrome?.hide(); }
+      if (request.action === "chromeLayout" || request.action === "floatingLayout") {
         const revision = player.chromeRevision = (player.chromeRevision ?? 0) + 1;
         if (!player.chromePending) {
           player.chromePending = createPlayerChrome({
             window, createView,
+            onUnavailable: () => { player.chrome = null; player.chromePending = null; player.floatingMedia = false; },
             dispatch: (intent) => {
               browserOwner({ sender: window.webContents, senderFrame: window.webContents.mainFrame },
                 { windows, fromWebContents, connection });
@@ -247,12 +246,29 @@ export function createMediaPlayer({ windows, fromWebContents, connection, lease,
         await player.chromePending;
         if (players.get(window) !== player || revision !== player.chromeRevision) return { status: player.status };
         const zoom = event.sender.getZoomFactor();
-        const bounds = Object.fromEntries(Object.entries(browserBounds(request.bounds,
-          window.getContentSize().map((n) => n / zoom))).map(([key, n]) => [key, Math.round(n * zoom)]));
-        player.chrome?.layout(bounds, { suppressed: false, playerReady: player.status === "ready", dispatcherReady: true });
+        try {
+          const bounds = surfaceBounds(request.bounds, window, zoom);
+          let card;
+          if (request.action === "floatingLayout") {
+            const full = surfaceBounds(request.card, window, zoom);
+            const media = surfaceBounds(request.media, window, zoom);
+            if (!containsBounds(full, media) || !containsBounds(full, bounds) ||
+                media.y + media.height > bounds.y + 1 || typeof request.title !== "string" ||
+                request.title.length > 200) throw new Error("Floating player geometry is unavailable.");
+            card = { bounds: full, title: request.title, css: request.card };
+            player.view.setBounds(media);
+            player.view.setVisible(player.status === "ready");
+          }
+          player.floatingMedia = Boolean(card);
+          player.chrome?.layout(bounds, { suppressed: false, playerReady: player.status === "ready", dispatcherReady: true }, card);
+        } catch (error) {
+          player.floatingMedia = false;
+          player.chrome?.hide();
+          throw error;
+        }
       }
       if (request.action === "layout") layout(window, event, player, request.bounds);
-      if (request.action === "hide") { player.chromeRevision = (player.chromeRevision ?? 0) + 1; player.view.setVisible(false); player.chrome?.hide(); }
+      if (request.action === "hide") { player.floatingMedia = false; player.chromeRevision = (player.chromeRevision ?? 0) + 1; player.view.setVisible(false); player.chrome?.hide(); }
       if (["play", "pause", "volume"].includes(request.action)) await run(player, request.action, request.value);
       // A fade sends a volume step after step: each answers with the last state read, one script instead of two.
       if (request.action !== "volume" || !player.lastState) player.lastState = playerState(await run(player, "state"));

@@ -11,9 +11,9 @@ import { cn } from "@/lib/utils";
 
 const CLOSE_DELAY = 200;
 
-type Props = { attention: boolean; children: ReactNode; actions: ReactNode; inHeader?: boolean };
+type Props = { attention: boolean; children: ReactNode; actions: ReactNode; inHeader?: boolean; openRequest?: number };
 
-export function PlayerHelp({ attention, children, actions, inHeader = false }: Readonly<Props>) {
+export function PlayerHelp({ attention, children, actions, inHeader = false, openRequest = 0 }: Readonly<Props>) {
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const [pinned, setPinned] = useState(false);
@@ -24,6 +24,12 @@ export function PlayerHelp({ attention, children, actions, inHeader = false }: R
   const returning = useRef(false);
   const id = useId();
   const open = hovered || focused || pinned;
+  useEffect(() => {
+    if (openRequest > 0) {
+      setPinned(true);
+      trigger.current?.focus();
+    }
+  }, [openRequest]);
   useEffect(() => () => window.clearTimeout(timer.current), []);
   useEffect(() => {
     if (!open) return;

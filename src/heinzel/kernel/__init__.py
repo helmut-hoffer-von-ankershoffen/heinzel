@@ -1,5 +1,4 @@
 """The kernel discovers modules and injects their lets; heads expose them."""
-
 # ruff: noqa: F405
 
 from heinzel.kernel._api_access import ConfiguredApiAccess, ConfiguredApiLease, ConfiguredApiSnapshot
@@ -109,7 +108,7 @@ from heinzel.kernel._git import (
     check_repository_url,
     git_command,
 )
-from heinzel.kernel._head_refresh import HeadRefresh, WebHeadRefresh
+from heinzel.kernel._head_refresh import HeadRefresh, NotifierHeadRefresh, WebHeadRefresh
 from heinzel.kernel._identity import PRIVATE_WRITE, Authentication, CallIdentity, CurrentUser, Principal
 from heinzel.kernel._jobs import CompiledJobs, JobInactive, tick_interval, using_tick_interval
 from heinzel.kernel._json import jsonable
@@ -696,6 +695,7 @@ __all__ = [
     "NoticeKind",
     "NotificationChannel",
     "Notifications",
+    "NotifierHeadRefresh",
     "OfflineUninstall",
     "OpenUrl",
     "OperationCall",
