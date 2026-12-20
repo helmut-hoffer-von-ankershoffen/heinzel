@@ -534,8 +534,9 @@ jobs:
     if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.lane != 'macos' # Core candidate-only
     name: Test (${{ matrix.os }}, Python ${{ matrix.python }}${{ matrix.levels && format(', {0}', matrix.levels) || '' }})
     runs-on: ${{ matrix.os == 'macos-latest' && vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","heinzel-mac-ci"]') || matrix.os }} # heinzel-mac: trusted events only, fork PRs stay hosted
-    # Integration runs two 420-second sessions; macOS unit allows 660 seconds plus reporting and setup. A macOS integration
-    # cell needs its Debug app build, one session at its budget and the other at its p95 (tests/fixtures/ci/macos_sessions.toml).
+    # Integration runs four 420-second sessions, lanes cut by measured cost (9-12 min together on main); macOS unit allows
+    # 660 seconds plus reporting and setup. A macOS integration cell needs its Debug app build, one session at its budget
+    # and the other at its p95 (tests/fixtures/ci/macos_sessions.toml).
     timeout-minutes: ${{ contains(matrix.os, 'macos') && matrix.levels == 'integration' && 17 || (matrix.levels == 'integration' || (contains(matrix.os, 'macos') && matrix.levels == 'unit')) && 15 || 10 }}
     strategy:
       fail-fast: false # every red cell shows in one run, so one fix covers them all
@@ -592,7 +593,8 @@ jobs:
           VERBOSE: "1" # a worker's INTERNALERROR trace comes first, above what the step wrapper's tail keeps
         run: make test-parallel
 
-  # The measured suite of a full run, cut in three: unit tests and the two integration halves (--integration-half).
+  # The measured suite of a full run, cut in three: unit tests and the two integration halves (--integration-half), each
+  # two of the Test job's four integration lanes (1+2, 3+4).
   # Each uploads its raw coverage data; the Coverage job combines them and alone judges the threshold.
   coverage-tests:
     needs: changes

@@ -5,6 +5,7 @@ import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SchemaSoundscapeView } from "@/api/client";
 import { queryClient } from "@/app/providers";
+import { stubMediaMatches } from "@/test/mediaQuery";
 import { expectPaneStructure } from "@/test/pane";
 import { StreamPlayer } from "./StreamPlayer";
 import { resetSound, soundState, toggle } from "./store";
@@ -60,11 +61,7 @@ afterEach(() => {
 
 describe("stream recovery", () => {
   it.each([false, true])("explains same-profile recovery for browser or standalone mode: %s", (standalone) => {
-    const matchMedia = window.matchMedia;
-    vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
-      ...matchMedia(query),
-      matches: query === "(display-mode: standalone)" && standalone,
-    }));
+    stubMediaMatches((query) => query === "(display-mode: standalone)" && standalone);
     mount();
     openHelp();
     expect(screen.getByText(/same browser profile where you signed in to YouTube/)).toBeInTheDocument();
