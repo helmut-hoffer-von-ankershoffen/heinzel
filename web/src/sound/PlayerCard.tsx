@@ -117,6 +117,7 @@ export function PlayerCard({
   useLayoutEffect(() => watchViewport(() => setViewport(viewportBounds())), []);
   const pref = useDockPref();
   const registeredSlot = useDockSlot();
+  const compactRail = registeredSlot?.dataset.soundCompact === "true" && !registeredSlot.hidden ? registeredSlot : null;
   const drawerSlot = useDrawerSlot();
   // The phone shell keeps a hidden slot; its visible one exists only while the drawer is open.
   const phone = registeredSlot?.hidden === true;
@@ -191,14 +192,18 @@ export function PlayerCard({
     };
   }, [docked, hidden, slot]);
 
+  const initialPosition = pref.x === null || pref.y === null;
   useLayoutEffect(() => {
     // Minimized, the card has no box: measuring it would move the remembered place.
     if (pref.minimized || pref.docked || (phone && pref.phone)) return;
     const keepVisible = () => {
       const rect = card.current?.getBoundingClientRect();
       if (!rect) return;
-      const next = clampToWindow(rect.left, rect.top, rect, playerBand());
-      setBandTop(playerBand().top);
+      const band = playerBand();
+      setBandTop(band.top);
+      // The initial anchor follows the viewport and player size until the person moves it.
+      if (initialPosition) return;
+      const next = clampToWindow(rect.left, rect.top, rect, band);
       if (next.x !== rect.left || next.y !== rect.top) setFloating(next.x, next.y);
     };
     keepVisible();
@@ -209,7 +214,7 @@ export function PlayerCard({
       unwatch();
       observer?.disconnect();
     };
-  }, [pref.minimized, pref.docked, pref.phone, phone]);
+  }, [pref.minimized, pref.docked, pref.phone, phone, initialPosition]);
 
   const size = () => {
     const rect = card.current?.getBoundingClientRect();
@@ -343,6 +348,7 @@ export function PlayerCard({
   // media varies with the title, the controls and the help line).
   const [heightCap, setHeightCap] = useState<number | null>(null);
   const [cardHeight, setCardHeight] = useState<number | null>(null);
+  const [footerInset, setFooterInset] = useState(0);
   // The top bar's lower edge: the floating card stays below it.
   const [bandTop, setBandTop] = useState(0);
   const requested = pref.width ?? WIDTH;
@@ -354,6 +360,10 @@ export function PlayerCard({
     }
     const measure = () => {
       const element = card.current;
+      // The compact rail stacks its footer controls vertically. Its dock slot marks their top edge.
+      const railBox = compactRail?.getBoundingClientRect();
+      const bounds = viewportBounds();
+      setFooterInset(railBox && railBox.bottom > bounds.top ? bounds.top + bounds.height - railBox.bottom + 8 : 0);
       const stage = element?.querySelector<HTMLElement>("[data-player-stage]");
       if (!element || !stage) return setHeightCap(null);
       const width = stage.getBoundingClientRect().width;
@@ -379,19 +389,26 @@ export function PlayerCard({
     measure();
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
     if (card.current) observer?.observe(card.current);
+    if (compactRail?.nextElementSibling) observer?.observe(compactRail.nextElementSibling);
     const unwatch = watchViewport(measure);
     return () => {
       observer?.disconnect();
       unwatch();
     };
-  }, [docked]);
-  const initialPosition = pref.x === null || pref.y === null;
+  }, [docked, compactRail]);
   // The first place is above the bottom bar; a card too tall for that (a landscape phone) moves down toward the margin,
   // never up over the top bar.
-  const bottom = Math.max(8, Math.min(68, viewport.height / 6, viewport.height - bandTop - 8 - (cardHeight ?? 0)));
-  const floatingStyle = initialPosition
-    ? { left: Math.min(12, viewport.width - geometry.width), bottom }
-    : { left: pref.x ?? 0, top: pref.y ?? 0 };
+  const bottom = Math.max(
+    8,
+    Math.min(
+      Math.max(footerInset, Math.min(68, viewport.height / 6)),
+      viewport.height - bandTop - 8 - (cardHeight ?? 0),
+    ),
+  );
+  // When the short window leaves too little room above the compact footer, float beside it.
+  const space = viewport.width - geometry.width;
+  const initialLeft = compactRail && bottom < footerInset ? Math.max(0, space - 12) : Math.min(12, space);
+  const floatingStyle = initialPosition ? { left: initialLeft, bottom } : { left: pref.x ?? 0, top: pref.y ?? 0 };
   const maxHeight = Math.max(1, viewport.height - (initialPosition ? bottom : 0) - bandTop - 8);
   const dockedAt = at ?? { left: 0, top: 0, width: WIDTH };
   const narrow = geometry.width < 218;
