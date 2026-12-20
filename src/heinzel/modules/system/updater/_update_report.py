@@ -32,6 +32,11 @@ NOT_REMOVED = "No plugin was removed."
 class UpdateReport(UpdateHeads):
     """Reports an update: each plugin's outcome, the versions installed, and what a failure left running."""
 
+    @staticmethod
+    def plugin_name(pin: CorePin) -> str:
+        """The canonical distribution name of a plugin's requirement."""
+        return str(canonicalize_name(pin.name.partition("[")[0]))
+
     def skip_reason(self, name: str, version: str | None) -> str:
         """Why an update left a held plugin as it was."""
         raise NotImplementedError
@@ -48,7 +53,7 @@ class UpdateReport(UpdateHeads):
         """Report each plugin: upgraded, unchanged, skipped, or failed with what became of it."""
         updates = list[PluginUpdate]()
         for plugin in plugins:
-            name = canonicalize_name(plugin.name)
+            name = self.plugin_name(plugin)
             old, new = before.get(name), after.get(name)
             old_version, new_version = (old.version if old else None), (new.version if new else None)
             if name in skipped:
@@ -113,9 +118,8 @@ class UpdateReport(UpdateHeads):
                     )
         return updates
 
-    @staticmethod
-    def _unchanged(plugin: CorePin, before: Mapping[str, Installed], failure: str | None) -> PluginUpdate:
-        name = canonicalize_name(plugin.name)
+    def _unchanged(self, plugin: CorePin, before: Mapping[str, Installed], failure: str | None) -> PluginUpdate:
+        name = self.plugin_name(plugin)
         version = before[name].version if name in before else None
         return PluginUpdate(
             distribution=name,

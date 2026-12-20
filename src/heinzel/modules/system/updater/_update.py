@@ -538,7 +538,7 @@ class UpdateService(UpdateChannels):
         started = self._clock()
         self._handover = None
         pins = self._installation.plugin_pins()
-        names = [canonicalize_name(p.name) for p in pins]
+        names = [self.plugin_name(pin) for pin in pins]
         app = self._desktop_state()
         ran = self._daemon_version()
         steps = self._steps = Steps(
@@ -597,7 +597,7 @@ class UpdateService(UpdateChannels):
             latest = self._asked_latest(current, channel)
             found, newer = self._asked_plugins(pins)
             try:
-                installed = self._installation.installed_versions([canonicalize_name(p.name) for p in pins])
+                installed = self._installation.installed_versions([self.plugin_name(pin) for pin in pins])
             except HeinzelError:
                 installed = {}
             plans = [plugin_plan(pin, installed, found, newer) for pin in pins]
@@ -732,7 +732,7 @@ class UpdateService(UpdateChannels):
         # Isolation boundary: whatever PyPI or GitHub raises, every plugin stays and the plan says why.
         except Exception as exc:  # noqa: BLE001
             reason = f"its releases couldn't be asked ({exc})"
-            found = PinnedPlugins(unasked={canonicalize_name(p.name): reason for p in pins})
+            found = PinnedPlugins(unasked={self.plugin_name(pin): reason for pin in pins})
         try:
             newer = self._newer_plugins(RELEASE_TIMEOUT) if self._newer_plugins is not None else {}
         # Isolation boundary: the plan then names no target for the followers; the update asks again anyway.
