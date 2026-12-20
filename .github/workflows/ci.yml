@@ -265,9 +265,11 @@ jobs:
               done
             fi
           fi
-          echo "upgrade=$upgrade" >> "$GITHUB_OUTPUT" # Core upgrade lane
-          echo "macos_full=$macos_jobs" >> "$GITHUB_OUTPUT"
-          echo "apple_build=$apple_build" >> "$GITHUB_OUTPUT"
+          {
+            echo "upgrade=$upgrade" # Core upgrade lane
+            echo "macos_full=$macos_jobs"
+            echo "apple_build=$apple_build"
+          } >> "$GITHUB_OUTPUT"
           if [ "$full_release" = true ] || [ -n "${BATCH_BASE:-}" ]; then
             prose_push=false
           fi
