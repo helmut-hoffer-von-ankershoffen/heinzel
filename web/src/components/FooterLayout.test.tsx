@@ -237,6 +237,27 @@ describe("single-instance overflow", () => {
     expect(await screen.findByRole("region", { name: "Daemon" })).toBeInTheDocument();
   });
 
+  it("keeps the pinned trigger focused when the last items move out of More", async () => {
+    const user = userEvent.setup();
+    const { resize } = measuredFooter(
+      220,
+      <FooterItem label="Computer resources" state="ok" text="CPU">
+        <p>Resource details</p>
+      </FooterItem>,
+    );
+    await user.click(await screen.findByRole("button", { name: "More status items" }));
+    const popup = await screen.findByRole("region", { name: "More status items" });
+    await waitFor(() => expect(popup).toHaveFocus());
+    const trigger = within(popup).getByRole("button", { name: "Computer resources" });
+    await user.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await resize(500);
+    await waitFor(() => expect(popup).not.toBeInTheDocument());
+    expect(trigger).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+  });
+
   it("parks unresolved parts without phantom gaps or a spurious More row", async () => {
     const { container } = measuredFooter(220, <Empty />);
     await waitFor(() =>
