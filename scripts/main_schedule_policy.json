@@ -395,5 +395,5 @@
     "macOS smoke"
   ],
   "workflow": ".github/workflows/ci.yml",
-  "workflow_sha256": "78d11760832e3cc6e4aa6b59af5ce0528c8c119668308e2fa7ed516cedd1f759"
+  "workflow_sha256": "8296af56a95a5bb8295cd797c64ea354bdbb862d4c873abf48f48983e4bf29c3"
 }
