@@ -39,6 +39,8 @@ _SNAPSHOTS = 3
 _ATTEMPTS = 5
 """Reads in all, counting those that noticed a change under them and start the pair again."""
 _RETRY_SECONDS = 0.05
+_CONTINUITY = frozenset({_RECORD, _PENDING})
+"""The continuity files at the top of the tool folder, which no fingerprint reads."""
 _settled: dict[Path, tuple[object, str, str, int]] = {}
 _seen: set[Path] = set()
 
@@ -97,12 +99,12 @@ def _external_parents(path: Path) -> None:
             raise HeinzelError(msg)
 
 
-def _ignored(relative: Path, name: str) -> bool:
-    """Entries a fingerprint never reads: bytecode, and the continuity files at the top."""
-    return name.endswith((".pyc", ".pyo")) or (relative == Path() and name in {_RECORD, _PENDING})
+def _ignored(relative: str, name: str) -> bool:
+    """Entries a fingerprint never reads: bytecode, and the continuity files at the top (`relative` is "")."""
+    return name.endswith((".pyc", ".pyo")) or (not relative and name in _CONTINUITY)
 
 
-def _benign(directory: int, relative: Path, names: list[str], before: tuple[int, ...], after: tuple[int, ...]) -> bool:
+def _benign(directory: int, relative: str, names: list[str], before: tuple[int, ...], after: tuple[int, ...]) -> bool:
     """Whether a directory changed only by entries a fingerprint ignores, such as Python writing bytecode.
 
     Its device, inode, mode and owner must be the same, and every entry the walk reads must still be there, alone.
@@ -125,13 +127,16 @@ class Observation:
         self.digest.update(b"heinzel-installation-continuity-v1\0" + os.fsencode(prefix) + b"\0")
         self.budget = [0, 0]
 
-    def visit(self, directory: int, relative: Path) -> None:
+    def visit(self, directory: int, relative: str) -> None:
+        # `relative` is the POSIX path below the prefix, "" for the prefix itself. Paths stay plain strings here:
+        # building, hashing and printing a `Path` per entry cost more than reading the entry, and every continuity
+        # check walks the whole tool several times.
         before = _identity(os.fstat(directory))
         with os.scandir(directory) as scan:
             names = sorted(entry.name for entry in scan)
         for name in names:
-            path = relative / name
-            if path in {Path(_RECORD), Path(_PENDING)}:
+            path = f"{relative}/{name}" if relative else name
+            if not relative and name in _CONTINUITY:
                 continue
             self.budget[0] += 1
             if self.budget[0] > _MAX_FILES:
@@ -141,7 +146,7 @@ class Observation:
             _owned(info)
             if name.endswith((".pyc", ".pyo")) and stat.S_ISREG(info.st_mode):
                 continue
-            encoded = os.fsencode(str(path))
+            encoded = os.fsencode(path)
             if name != "__pycache__" or not stat.S_ISDIR(info.st_mode):
                 self.digest.update(len(encoded).to_bytes(8, "big") + encoded + info.st_mode.to_bytes(4, "big"))
                 if self.strict_identity:
@@ -152,7 +157,7 @@ class Observation:
             msg = "Installation changed during inspection (directory metadata)."
             raise _ChangedError(msg)
 
-    def entry(self, directory: int, name: str, path: Path, info: os.stat_result) -> None:
+    def entry(self, directory: int, name: str, path: str, info: os.stat_result) -> None:
         if stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode):
             is_directory = stat.S_ISDIR(info.st_mode)
             fd = os.open(name, _DIRECTORY if is_directory else _FLAGS, dir_fd=directory)
@@ -162,7 +167,7 @@ class Observation:
                     raise _ChangedError(msg)
                 if is_directory:
                     self.visit(fd, path)
-                elif path == Path("uv-receipt.toml") and self.receipt is not None:
+                elif path == "uv-receipt.toml" and self.receipt is not None:
                     _regular(fd, hashlib.sha256(), self.budget)
                     self.digest.update(len(self.receipt).to_bytes(8, "big"))
                     self.digest.update(self.receipt)
@@ -171,7 +176,7 @@ class Observation:
             finally:
                 os.close(fd)
         elif stat.S_ISLNK(info.st_mode):
-            self.link(directory, name, path, info)
+            self.link(directory, name, Path(path), info)
         else:
             msg = "Installation contains an unsafe file."
             raise HeinzelError(msg)
@@ -219,7 +224,7 @@ class _Metadata(Observation):
         self.digest.update(repr(_identity(info)).encode("ascii"))
         self.newest = max(self.newest, info.st_mtime_ns, info.st_ctime_ns)
 
-    def entry(self, directory: int, name: str, path: Path, info: os.stat_result) -> None:
+    def entry(self, directory: int, name: str, path: str, info: os.stat_result) -> None:
         if stat.S_ISREG(info.st_mode):
             self.identity(info)
         else:
@@ -237,7 +242,7 @@ def _metadata(prefix: Path) -> tuple[str, int] | None:
         try:
             info = os.fstat(root)
             observation.digest.update(f"{info.st_dev}:{info.st_ino}\0".encode("ascii"))
-            observation.visit(root, Path())
+            observation.visit(root, "")
         finally:
             os.close(root)
     except (HeinzelError, OSError, ValueError):
@@ -280,7 +285,7 @@ def _snapshot(
             observation.digest.update(f"{info.st_dev}:{info.st_ino}\0".encode("ascii"))
         if strict_identity:
             observation.digest.update(repr(_identity(info)).encode("ascii"))
-        observation.visit(root, Path())
+        observation.visit(root, "")
     finally:
         os.close(root)
     return observation.digest.hexdigest()
