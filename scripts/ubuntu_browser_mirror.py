@@ -50,18 +50,18 @@ EXPECTED = (
 )
 
 
-def _stanzas(text: str) -> list[dict[str, str]]:
+def _stanzas(lines: list[str]) -> list[dict[str, str]]:
     """Parse exact fields, rejecting duplicate or malformed input.
 
     Raises:
         ValueError: The source is malformed.
     """
-    if not text.endswith("\n") or "\r" in text:
-        msg = "unexpected source line endings"
-        raise ValueError(msg)
     stanzas = []
     fields = {}
-    for line in text.splitlines():
+    for line in lines:
+        if any(c in line for c in "\r\n\v\f\x1c\x1d\x1e\x85\u2028\u2029"):
+            msg = "unexpected source line endings"
+            raise ValueError(msg)
         if not line.strip():
             if fields:
                 stanzas.append(fields)
@@ -85,7 +85,10 @@ def transform(text: str) -> str:
     Raises:
         ValueError: The source differs from the reviewed runner.
     """
-    stanzas = _stanzas(text)
+    # Parse and rewrite the same lines. A final separator is optional, even after URIs.
+    ending = "\r\n" if "\r\n" in text else "\n"
+    lines = text.split(ending)
+    stanzas = _stanzas(lines)
     if len(stanzas) != len(EXPECTED):
         msg = "unexpected Ubuntu source stanza inventory"
         raise ValueError(msg)
@@ -101,8 +104,8 @@ def transform(text: str) -> str:
     if (set(uris) & {KERNEL_MIRROR, MIRROR}) and len(set(uris)) != 1:
         msg = "mixed Ubuntu source URIs"
         raise ValueError(msg)
-    replaced = {"URIs: " + uri + "\n" for uri in (*OFFICIAL, KERNEL_MIRROR)}
-    return "".join("URIs: " + MIRROR + "\n" if line in replaced else line for line in text.splitlines(keepends=True))
+    replaced = {"URIs: " + uri for uri in (*OFFICIAL, KERNEL_MIRROR)}
+    return ending.join("URIs: " + MIRROR if line in replaced else line for line in lines)
 
 
 def atomic_write(path: Path, text: str, mode: int, owner: os.stat_result) -> None:

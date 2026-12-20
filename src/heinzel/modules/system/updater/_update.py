@@ -16,6 +16,7 @@ version it has if that still resolves, and otherwise taken out of the installati
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.system._handover",
     "heinzel.modules.system._models",
     "heinzel.modules.system._service",
     "heinzel.modules.system.updater._announced",
@@ -47,6 +48,7 @@ from heinzel.kernel import (
 from heinzel.kernel._desktop_app import label
 from heinzel.kernel._install_source import missing_kept_copies
 from heinzel.kernel._logging import log_event, step
+from heinzel.modules.system._handover import PendingHandoverError, RestoredHandoverError
 from heinzel.modules.system._models import (
     AnnouncedUpdate,
     KeptPlugin,
@@ -440,6 +442,7 @@ class UpdateService(UpdateChannels):
 
         Raises:
             HeinzelError: If it can't be put back, or isn't as it was afterwards; explicit recovery is required.
+            RestoredHandoverError: If the rollback succeeded but the daemon handover is uncertain.
         """
         scope, plan = lifecycle
         generation = self._restore_copy(snapshot, before, current)
@@ -447,7 +450,11 @@ class UpdateService(UpdateChannels):
             # The folder is as it was, byte for byte, but not inode for inode: the mutation completes with the
             # original generation, its record stays valid, and the daemon is handed over to the same code.
             scope.verified_complete(generation)
-            scope.request(plan)
+            try:
+                scope.request(plan)
+            except PendingHandoverError as exc:
+                # The manager failure must not hide a failed startup trial or its refusal.
+                raise RestoredHandoverError(exc, why, refused=bool(refused)) from exc
         if refused:
             message = (
                 f"hz {refused} was installed but didn't start, so hz {current} and its plugins were put back as they "
@@ -538,7 +545,7 @@ class UpdateService(UpdateChannels):
         started = self._clock()
         self._handover = None
         pins = self._installation.plugin_pins()
-        names = [canonicalize_name(p.name) for p in pins]
+        names = [self.plugin_name(pin) for pin in pins]
         app = self._desktop_state()
         ran = self._daemon_version()
         steps = self._steps = Steps(
@@ -597,7 +604,7 @@ class UpdateService(UpdateChannels):
             latest = self._asked_latest(current, channel)
             found, newer = self._asked_plugins(pins)
             try:
-                installed = self._installation.installed_versions([canonicalize_name(p.name) for p in pins])
+                installed = self._installation.installed_versions([self.plugin_name(pin) for pin in pins])
             except HeinzelError:
                 installed = {}
             plans = [plugin_plan(pin, installed, found, newer) for pin in pins]
@@ -732,7 +739,7 @@ class UpdateService(UpdateChannels):
         # Isolation boundary: whatever PyPI or GitHub raises, every plugin stays and the plan says why.
         except Exception as exc:  # noqa: BLE001
             reason = f"its releases couldn't be asked ({exc})"
-            found = PinnedPlugins(unasked={canonicalize_name(p.name): reason for p in pins})
+            found = PinnedPlugins(unasked={self.plugin_name(pin): reason for pin in pins})
         try:
             newer = self._newer_plugins(RELEASE_TIMEOUT) if self._newer_plugins is not None else {}
         # Isolation boundary: the plan then names no target for the followers; the update asks again anyway.
