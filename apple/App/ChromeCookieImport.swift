@@ -327,7 +327,9 @@ enum ChromeCookieImport {
         write: (_ site: String, _ cookies: [[String: Any]]) -> Set<Int>
     ) throws -> [String: Any] {
         let request = try request(frame)
-        guard grants.covers(request.grant, sites: request.sites, now: now) else { throw Refusal.notGranted }
+        guard grants.take(request.grant, profile: request.profile, sites: request.sites, now: now) else {
+            throw Refusal.notGranted
+        }
         let folder = chrome.appending(path: request.profile)
         guard (try? folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else {
             throw Refusal.badProfile
@@ -343,38 +345,80 @@ enum ChromeCookieImport {
     }
 }
 
-/// The grants this app's own consent dialog issued: one live grant, its purpose and sites, five minutes at most.
-/// A request names a grant; only one this app made itself, still live, covering every site opens an import.
-final class ChromeCookieGrants {
+/// The one grant this app's own consent dialog issued: its purpose, the Chrome profile and the sites the dialog
+/// showed, five minutes at most.
+///
+/// A request names a grant; only the live one this app made itself, for the same purpose, the same profile and sites
+/// the dialog listed, opens anything. An import grant opens one import: `take` ends it the moment its token is named,
+/// whether or not the rest matched, so a token cannot be replayed, tried against another profile or kept for a second
+/// Keychain read. A removal grant covers the batches of one removal and ends with `end`. Every access is under a lock.
+final class ChromeCookieGrants: @unchecked Sendable {
+    enum Purpose: String, Sendable { case `import`, remove }
+
     struct Grant {
         let token: String
+        let purpose: Purpose
+        let profile: String?
         let sites: Set<String>
         let until: Date
     }
 
     static let lifetime: TimeInterval = 300
+    private let lock = NSLock()
     private var grant: Grant?
 
-    /// A new grant for these sites, after the person's click in the dialog; it replaces any earlier one.
-    func issue(sites: [String], now: Date) -> String {
+    /// A new grant after the person's click in the dialog; it replaces any earlier one.
+    func issue(purpose: Purpose, profile: String?, sites: [String], now: Date) -> String {
         var bytes = [UInt8](repeating: 0, count: 32)
         precondition(SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess)
         let token = Data(bytes).base64EncodedString().replacingOccurrences(of: "+", with: "-")
             .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
-        grant = Grant(token: token, sites: Set(sites), until: now.addingTimeInterval(Self.lifetime))
+        let made = Grant(token: token, purpose: purpose, profile: profile, sites: Set(sites),
+                         until: now.addingTimeInterval(Self.lifetime))
+        lock.withLock { grant = made }
         return token
     }
 
-    func covers(_ token: String, sites: [String], now: Date) -> Bool {
-        guard let grant, grant.until > now else { return false }
-        let expected = Array(grant.token.utf8), given = Array(token.utf8)
-        guard expected.count == given.count else { return false }
-        let difference = zip(expected, given).reduce(UInt8(0)) { $0 | ($1.0 ^ $1.1) }  // constant time
-        return difference == 0 && Set(sites).isSubset(of: grant.sites)
+    /// End any grant: a new question in the dialog starts from none.
+    func clear() {
+        lock.withLock { grant = nil }
+    }
+
+    private static func same(_ expected: String, _ given: String) -> Bool {
+        let left = Array(expected.utf8), right = Array(given.utf8)
+        guard left.count == right.count else { return false }
+        return zip(left, right).reduce(UInt8(0)) { $0 | ($1.0 ^ $1.1) } == 0  // constant time
+    }
+
+    /// The live grant `token` names, or nil; a grant past its time is forgotten. Call under the lock.
+    private func live(_ token: String, now: Date) -> Grant? {
+        if let current = grant, current.until <= now { grant = nil }
+        guard let current = grant, Self.same(current.token, token) else { return nil }
+        return current
+    }
+
+    /// Whether `token` is the live import grant for exactly this profile and only sites the dialog showed. The grant
+    /// is gone afterwards either way: one grant, one import.
+    func take(_ token: String, profile: String, sites: [String], now: Date) -> Bool {
+        lock.withLock {
+            guard let current = live(token, now: now) else { return false }
+            grant = nil
+            return current.purpose == .import && current.profile == profile && !sites.isEmpty
+                && Set(sites).isSubset(of: current.sites)
+        }
+    }
+
+    /// Whether `token` is the live removal grant and every site is one the dialog showed; it stays for the next
+    /// batch of the same removal, until `end` or its time.
+    func covers(_ token: String, removing sites: Set<String>, now: Date) -> Bool {
+        lock.withLock {
+            guard let current = live(token, now: now) else { return false }
+            return current.purpose == .remove && !sites.isEmpty && sites.isSubset(of: current.sites)
+        }
     }
 
     func end(_ token: String) {
-        if grant?.token == token { grant = nil }
+        lock.withLock { if let current = grant, Self.same(current.token, token) { grant = nil } }
     }
 }
 #endif
