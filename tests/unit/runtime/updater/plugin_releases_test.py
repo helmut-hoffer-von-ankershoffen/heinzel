@@ -293,6 +293,65 @@ def test_a_release_too_new_for_the_age_gate_is_listed_with_when_it_is_accepted()
     assert AgeGate(0, TAGGED).accepted_at(PluginRelease("1.0.0", None)) is None  # no gate: nothing waits
 
 
+@pytest.mark.parametrize("edge", [False, True])
+def test_an_explicit_wheel_path_inside_app_artifacts_is_never_followed(tmp_path, edge):
+    path = tmp_path / "app-artifacts" / "heinzel_weather-0.4.0-py3-none-any.whl"
+    pin = CorePin("local", f"heinzel-weather @ {path.as_uri()}", str(path), "heinzel-weather")
+    releases = PyPIPluginReleases(
+        Receipt([pin], {"heinzel-weather": "0.4.0"}), fetch=lambda *_: pytest.fail("asked the index for a local pin")
+    )
+    assert releases.announceable(5.0, AgeGate(0, TAGGED, edge=edge)).releases == {}
+
+
+@pytest.mark.parametrize("edge", [False, True])
+def test_a_frequently_tagged_plugin_can_move_while_its_newest_tag_waits(edge):
+    newest = "c" * 40
+    github = GitHub(
+        {"heinzel-weather": [("0.4.1", NEW["heinzel-weather"]), ("0.4.2", newest)]},
+        weather(),
+        dates={newest: TAGGED + timedelta(hours=20)},
+    )
+    receipt = Receipt([tagged_pin("heinzel-weather")], {"heinzel-weather": "0.4.0"})
+    gate = AgeGate(24, TAGGED + timedelta(hours=25), edge=edge)
+    news = PyPIPluginReleases(receipt, github=github, requires=lambda name: []).announceable(5.0, gate)
+    assert news.releases == {"heinzel-weather": PluginRelease("0.4.1", TAGGED, commit=NEW["heinzel-weather"])}
+    assert news.held == [
+        "heinzel-weather 0.4.2 is not accepted yet: automatic updates install it from 2026-10-22 04:00 UTC."
+    ]
+
+
+def test_only_three_older_tags_are_asked_and_a_missing_commit_cannot_end_the_check():
+    versions = [(f"0.4.{n}", f"{n:040x}") for n in range(1, 6)]
+    github = GitHub({"heinzel-weather": versions}, dates={sha: TAGGED for _, sha in versions})
+    del github.answers[f"{API}/commits/{versions[-2][1]}"]
+    receipt = Receipt([tagged_pin("heinzel-weather")], {"heinzel-weather": "0.4.0"})
+    gate = AgeGate(24, TAGGED + timedelta(hours=2))
+    news = PyPIPluginReleases(receipt, github=github, requires=lambda name: []).announceable(5.0, gate)
+    assert news.releases == {}
+    assert [path for path in github.asked if "/commits/" in path] == [
+        f"{API}/commits/{sha}" for _, sha in reversed(versions[1:])
+    ]
+
+
+@pytest.mark.parametrize("reason", ["recent", "unpublished", "wrong-version", "already-installed"])
+def test_a_held_tag_never_moves_to_an_ineligible_older_tag(reason):
+    newest = "c" * 40
+    github = GitHub(
+        {"heinzel-weather": [("0.4.1", NEW["heinzel-weather"]), ("0.4.2", newest)]},
+        weather(version="0.4.0" if reason == "wrong-version" else "0.4.1"),
+        dates={newest: TAGGED + timedelta(hours=20)},
+    )
+    if reason in {"recent", "unpublished"}:
+        github.release("heinzel-weather", "0.4.1", TAGGED + timedelta(hours=10), draft=reason == "unpublished")
+    installed = "0.4.1" if reason == "already-installed" else "0.4.0"
+    receipt = Receipt([tagged_pin("heinzel-weather")], {"heinzel-weather": installed})
+    gate = AgeGate(24, TAGGED + timedelta(hours=25))
+    news = PyPIPluginReleases(receipt, github=github, requires=lambda name: []).announceable(5.0, gate)
+    assert news.releases == {}
+    if reason == "wrong-version":
+        assert any("commit that doesn't say that version" in line for line in news.held)
+
+
 def test_a_tagged_commit_must_say_the_version_of_its_tag():
     github = GitHub({"heinzel-weather": [("0.4.1", NEW["heinzel-weather"])]}, weather(version="0.4.0"))
     receipt = Receipt([tagged_pin("heinzel-weather")], {"heinzel-weather": "0.4.0"})
