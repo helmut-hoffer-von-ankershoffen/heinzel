@@ -1015,6 +1015,11 @@ def test_every_push_check_also_runs_the_structure_ratchets_and_sm_check_lists_th
     patterns = [line for line in listed if line and not line.startswith("#")]
     assert all(list(REPO.glob(pattern)) for pattern in patterns)
     covered = {path.relative_to(REPO).as_posix() for pattern in patterns for path in REPO.glob(pattern)}
+    assert {
+        "tests/unit/settings_restart_test.py",
+        "tests/unit/settings_ux_test.py",
+        "tests/unit/local_http_test.py",
+    } <= covered, "sm check must catch missing restart rows, invalid setting descriptions and test servers that use DNS"
     for name in ("file_size_test", "kernel/lazy_modules_test", "modules/deferred_render_test", "testing_test"):
         path = f"tests/unit/{name}.py"
         assert path in unit.split()
