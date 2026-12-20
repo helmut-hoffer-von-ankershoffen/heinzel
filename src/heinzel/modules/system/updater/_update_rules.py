@@ -266,12 +266,14 @@ def index_preferred_release(pin: CorePin, current: str, latest: str | None, cons
 
 def core_line(current: str, latest: str | None, channel: str) -> str:
     """What happens to hz itself, in one line of the plan."""
-    if channel in {"edge", "main"}:
-        return f"hz {current} follows {channel}: its newest build is installed."
+    if channel == "main":
+        return f"hz {current} follows main: its newest build is installed."
     if latest is None:
         return f"hz {current}: the newest release couldn't be asked; the update asks again."
     if parse_version(latest) > parse_version(current):
         return f"hz {current} → {latest}"
+    if channel == "edge":
+        return f"hz {current} follows edge: its newest build is installed."
     return f"hz {current} is the newest release."
 
 

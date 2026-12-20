@@ -10,7 +10,7 @@ run-name: "Release tail v${{ inputs.version }}"
 # is open and the next release can be cut and run its candidate CI. At most two releases are in flight (the plan
 # refuses a third). A newer tail waits until every older release is terminal before entering the shared queue for
 # verdict writes. A rerun of failed jobs never counts as acceptance: a failed run
-# dispatches a fresh one, up to 3 per version.
+# dispatches a fresh one unless rejected, up to 3 per version.
 
 on:
   workflow_dispatch:
@@ -342,7 +342,9 @@ jobs:
   close-tail:
     name: Record release/tail
     needs: [publish, verdict]
-    if: ${{ always() && needs.publish.outputs.commit != '' }}
+    if: ${{ always() && github.ref == 'refs/heads/main' && (needs.publish.outputs.commit != '' || !cancelled()) }}
+    outputs:
+      retry: ${{ steps.retry.outputs.retry }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -353,6 +355,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Finish release/tail on the release commit
+        if: needs.publish.outputs.commit != ''
         env:
           GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ needs.publish.outputs.commit }}
@@ -362,12 +365,27 @@ jobs:
           python3 -I scripts/release_control.py status tail "$STATE" --commit "$COMMIT"
           --description "tail run $GITHUB_RUN_ID: verdict $VERDICT"
 
-  # A rerun of failed jobs cannot count, so a failed tail starts a fresh run itself: at most 3 runs per version, then
+      # Check even when publish failed before exporting a commit. Keep contents access out of dispatch-again.
+      - uses: ./.github/actions/setup-uv
+        if: ${{ !cancelled() && (needs.verdict.result != 'success' || failure()) }}
+        with:
+          enable-cache: false
+      - id: retry
+        name: Check for a rejection before retrying (ADR 0172)
+        if: ${{ !cancelled() && (needs.verdict.result != 'success' || failure()) }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: >-
+          uv run --no-project --frozen --no-build --python 3.15 python scripts/release_chain.py tail-retry
+          --version "$VERSION"
+
+  # A rerun of failed jobs cannot count. Retry transient failures with a fresh run, at most 3 runs per version, then
   # a person reads why. A cancelled run is a person's decision and starts nothing.
   dispatch-again:
     name: Dispatch the tail again after a failure
     needs: [publish, gate-acceptance, acceptance, wait-for-older, verdict, close-tail]
-    if: ${{ failure() && !cancelled() && github.ref == 'refs/heads/main' }}
+    if: ${{ failure() && !cancelled() && github.ref == 'refs/heads/main' && needs.close-tail.outputs.retry == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

@@ -62,7 +62,8 @@ def add_public_workspace_version(app: FastAPI, kernel: "_head_view.HeadKernel") 
     Only names a published release already exports are used here: an older process that loads this file fresh
     during its update must still find them (tests/unit/cross_version_imports_test.py).
     """
-    facts = SlowWorkspaceFacts(kernel)
+    # A running older release may still have the original cache class in memory during an upgrade.
+    facts = getattr(SlowWorkspaceFacts, "for_public", SlowWorkspaceFacts)(kernel)
 
     @app.get(PUBLIC_VERSION_ROUTE, include_in_schema=False)
     def public_version() -> JSONResponse:

@@ -594,7 +594,7 @@ class UpdateService(UpdateChannels):
         """
         pins = self._installation.plugin_pins()
         with step(log, "update.plan", operation="system.update") as outcome:
-            latest = self._asked_latest(current)
+            latest = self._asked_latest(current, channel)
             found, newer = self._asked_plugins(pins)
             try:
                 installed = self._installation.installed_versions([canonicalize_name(p.name) for p in pins])

@@ -254,23 +254,57 @@ def test_public_version_answers_without_a_token_and_keeps_the_handshake_private(
 
 def test_public_version_follows_an_update_within_the_refresh_window(make_kernel, monkeypatch):
     """A Mac that installs a new release says so on the next read, not only once the web server restarts."""
-    monkeypatch.setattr(route, "SlowWorkspaceFacts", partial(subject.SlowWorkspaceFacts, ttl=0))
-    current = ["0.9.98"]
-    monkeypatch.setattr(
-        subject,
-        "_installed",
-        lambda _kernel: subject.WorkspaceInstalledVersion(version=current[0], channel="edge"),
-    )
-    monkeypatch.setattr(subject, "_daemon", lambda _kernel, _now: subject.WorkspaceDaemonVersion())
+    now = [0.0]
+    checks = []
+
+    def installed(_kernel):
+        checks.append(now[0])
+        if now[0] >= 20:
+            raise OSError
+        version = "0.9.98" if now[0] == 0 else "0.9.99rc7"
+        return subject.WorkspaceInstalledVersion(version=version, channel="edge")
+
+    class TimedFacts(subject.SlowWorkspaceFacts):
+        def __init__(self, kernel):
+            super().__init__(kernel, clock=lambda: now[0])
+
+    monkeypatch.setattr(route, "SlowWorkspaceFacts", TimedFacts)
+    monkeypatch.setattr(subject, "_installed", installed)
+    daemon_checks = []
+    monkeypatch.setattr(subject, "_daemon", lambda *_: daemon_checks.append(True))
     app = web.build(make_kernel(builtins=True), port=8000, token="t" * 43, static=None)
     client = TestClient(app, base_url="http://127.0.0.1:8000")
     assert client.get(web.PUBLIC_VERSION_ROUTE).json()["installed"] == "0.9.98"
-    current[0] = "0.9.99rc7"
-    refreshed = _until(
-        lambda: client.get(web.PUBLIC_VERSION_ROUTE),
-        lambda reply: reply.json()["installed"] == "0.9.99rc7",
-    )
+    now[0] = 9
+    assert client.get(web.PUBLIC_VERSION_ROUTE).json()["installed"] == "0.9.98"
+    now[0] = 10
+    refreshed = client.get(web.PUBLIC_VERSION_ROUTE)
     assert refreshed.json() == {"version": __version__, "installed": "0.9.99rc7", "channel": "edge"}
+    now[0] = 20
+    assert client.get(web.PUBLIC_VERSION_ROUTE).json() == {"version": __version__, "installed": None, "channel": None}
+    assert client.get(web.PUBLIC_VERSION_ROUTE).json()["installed"] is None
+    assert checks == [0, 10, 20]
+    assert not daemon_checks
+
+
+def test_concurrent_public_read_cannot_relabel_an_expired_installation(monkeypatch):
+    facts = subject.SlowWorkspaceFacts.for_public(object())
+    now = [0.0]
+    monkeypatch.setattr(facts, "_clock", lambda: now[0])
+    concurrent = []
+
+    def installed(_kernel):
+        if not now[0]:
+            return subject.WorkspaceInstalledVersion(version="0.9.99rc7", channel="edge")
+        # A second reader enters after the old receipt expires but before its replacement is available.
+        concurrent.append(facts.read()[0])
+        return subject.WorkspaceInstalledVersion(version="0.9.99rc8", channel="edge")
+
+    monkeypatch.setattr(subject, "_installed", installed)
+    assert facts.read()[0].version == "0.9.99rc7"
+    now[0] = 10
+    assert facts.read()[0].version == "0.9.99rc8"
+    assert concurrent == [subject.WorkspaceInstalledVersion()]
 
 
 def test_public_version_leaves_an_unknown_installation_unknown(make_kernel, monkeypatch):

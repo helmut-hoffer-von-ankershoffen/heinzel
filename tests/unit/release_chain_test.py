@@ -1774,7 +1774,19 @@ def test_a_failed_tail_dispatches_a_fresh_run_and_stops_after_three():
 
     jobs = yaml.safe_load((ROOT / ".github/workflows/release-tail.yml").read_text())["jobs"]
     again = jobs["dispatch-again"]
-    assert again["if"] == "${{ failure() && !cancelled() && github.ref == 'refs/heads/main' }}"
+    close = jobs["close-tail"]
+    assert close["permissions"] == {"contents": "read", "statuses": "write"}
+    assert close["outputs"]["retry"] == "${{ steps.retry.outputs.retry }}"
+    status = next(step for step in close["steps"] if "status tail" in step.get("run", ""))
+    assert status["if"] == "needs.publish.outputs.commit != ''"
+    retry = next(step for step in close["steps"] if step.get("id") == "retry")
+    assert retry["if"] == "${{ !cancelled() && (needs.verdict.result != 'success' || failure()) }}"
+    assert retry["env"]["VERSION"] == "${{ inputs.version }}"
+    assert 'scripts/release_chain.py tail-retry --version "$VERSION"' in retry["run"]
+    assert again["if"] == (
+        "${{ failure() && !cancelled() && github.ref == 'refs/heads/main'"
+        " && needs.close-tail.outputs.retry == 'true' }}"
+    )
     assert {"publish", "acceptance", "verdict", "close-tail"} <= set(again["needs"])
     assert again["permissions"] == {"actions": "write"}
     script = again["steps"][0]["run"]
@@ -1822,6 +1834,41 @@ def judged_reader(monkeypatch, rows, latest):
     routes |= {f"releases/tags/v{v}": rel for v, (rel, _) in built.items()}
     routes |= {f"actions/runs/{run_id}": tail_origin(v, run_id) for v, accepted, run_id in rows if accepted}
     return reader(routes)
+
+
+@pytest.mark.parametrize(("accepted", "retry"), [(False, "false"), (None, "true"), (True, "true")])
+@pytest.mark.parametrize("version", ["0.9.75", "0.9.75rc1"])
+def test_tail_retry_never_supersedes_rejection(monkeypatch, tmp_path, version, accepted, retry):
+    output = tmp_path / "output"
+    monkeypatch.setenv(chain.RUN_OUTPUT, str(output))
+    monkeypatch.setattr(chain, "get", judged_reader(monkeypatch, [(version, accepted, 5)], version))
+    assert chain.main(["tail-retry", "--version", version]) == 0
+    assert output.read_text() == f"retry={retry}\n"
+
+
+@pytest.mark.parametrize(
+    "rel",
+    [
+        None,
+        {"tag_name": "v0.9.75", "draft": False},
+        *(release("0.9.75") | {"assets": assets} for assets in (None, [], [{}], [None])),
+    ],
+)
+def test_tail_retry_requires_a_readable_release(monkeypatch, tmp_path, rel):
+    output = tmp_path / "output"
+    monkeypatch.setenv(chain.RUN_OUTPUT, str(output))
+    monkeypatch.setattr(chain, "get", reader({"releases/tags/v0.9.75": rel}))
+    assert chain.main(["tail-retry", "--version", "0.9.75"]) == 1
+    assert not output.exists()
+
+
+def test_tail_retry_never_assumes_a_corrupt_marker_is_absent(monkeypatch, tmp_path):
+    output = tmp_path / "output"
+    monkeypatch.setenv(chain.RUN_OUTPUT, str(output))
+    monkeypatch.setattr(chain, "get", judged_reader(monkeypatch, [("0.9.75", False, 5)], "0.9.75"))
+    monkeypatch.setattr(chain, "fetch", lambda _: b'{"accepted": true}')
+    assert chain.main(["tail-retry", "--version", "0.9.75"]) == 1
+    assert not output.exists()
 
 
 def tail_origin(version, run_id, **change):
