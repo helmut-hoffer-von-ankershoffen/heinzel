@@ -256,6 +256,27 @@ private final class TestClock: @unchecked Sendable {
         print("PASS: pause and resume after a failed first load loads the workspace again")
     }
 
+    static func verifyImmediateReadd() {
+        let origin = URL(string: "https://air.example")!
+        let sibling = URL(string: "https://mini.example")!
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        var ledger = WorkspaceReachabilityLedger()
+        for host in [origin, sibling] {
+            ledger.record(WorkspaceHostProbe(.online, nil), for: host, at: now)
+            ledger.recordVersion("0.9.57", for: host, at: now)
+        }
+        // The host restarts before the next scheduled read. Add it back with a fresh link.
+        ledger.forget(origin)
+        precondition(ledger.needsVersionRead(origin, now: now + 1), "Re-adding must probe immediately")
+        ledger.record(WorkspaceHostProbe(.online, nil), for: origin, at: now + 1)
+        precondition(ledger.liveVersion(origin, now: now + 1) == nil)
+        precondition(ledger.liveVersion(sibling, now: now + 1) == "0.9.57")
+        let answer = Endpoint.publicVersion(from: Data(#"{"version":"0.9.58"}"#.utf8))
+        ledger.recordVersion(answer!, for: origin, at: now + 1)
+        precondition(ledger.liveVersion(origin, now: now + 1) == "0.9.58")
+        print("PASS: re-adding a workspace reads its restarted host's version immediately")
+    }
+
     /// Removal: an iCloud entry leaves iCloud Keychain first; a failed delete keeps the row. Fake Keychain only.
     static func verifyRemoval() {
         let address = "https://attic.example"
@@ -588,6 +609,7 @@ private final class TestClock: @unchecked Sendable {
         verifyRefreshKeepsRows()
         verifySelectedRow()
         verifyRemoval()
+        verifyImmediateReadd()
         verifyPauseAfterFailedFirstLoad()
         verifyVersionLabel()
         verifyOnlineRowReadsItsVersionLive()

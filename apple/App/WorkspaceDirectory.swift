@@ -749,6 +749,7 @@ struct WorkspaceReachabilityLedger {
     mutating func forget(_ origin: URL) {
         entries.removeValue(forKey: origin)
         probing.remove(origin)
+        liveVersions.removeValue(forKey: origin)
     }
 
     mutating func reset() {
