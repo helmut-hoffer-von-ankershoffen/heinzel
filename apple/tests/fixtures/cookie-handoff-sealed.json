@@ -1,0 +1,33 @@
+{
+  "comment": "Python seals, the Swift and Python tests open (bead qb6uo). The device's test key is SHA-256 of the label, so no key is stored. Fictional site and values.",
+  "label": "heinzel-cookie-fixture-v1",
+  "device": "3c9d2a71-5b6e-4f80-9a1b-2c3d4e5f6a7b",
+  "public_key": "oHU74CZb1nA-4dpivZGt87pCz21QjxTk0NrqRCEfwkI",
+  "site": "cookie-fixture.example",
+  "at": 1766246400.0,
+  "cookies": [
+    {
+      "url": "https://cookie-fixture.example/",
+      "name": "hz_test",
+      "value": "fixture-signed-in-7f3a",
+      "path": "/",
+      "domain": ".cookie-fixture.example",
+      "secure": true,
+      "httpOnly": false,
+      "sameSite": "lax",
+      "expirationDate": 4102444800.0
+    },
+    {
+      "url": "https://cookie-fixture.example/",
+      "name": "hz_session",
+      "value": "fixture-http-only-91c2",
+      "path": "/",
+      "domain": null,
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "strict",
+      "expirationDate": null
+    }
+  ],
+  "sealed": "7qEOqQPvHGPv---RrCY2mH_NvdEjM2TH1rlpE3A33H-4ygBTzgYJk92zEY4efIxRXcwFI79oZ2KeN8Rj2K0Ntc404TcPM6yMZ8UnCK1VSqbboyxCI1CanusHHeV-Z4fctaZBWoZ7vehy8YwR9MQglpuBwAgEQ8BHk9sjLNCkbHfsry3oNA_Z3XBvbl5HIRpPOMyoywFUtfzioOWUGs_nFVNdwlEGSddzSYoL2ETQQZuoMsjzRrwaHyRDdSQNpKk_W5TL4qsIOXU7nttynFaAqWDREGuisKeWXrrCWO9_jQRrL6aSejvstBLV9yDuTx1VnlEqZ9ppb60dTH-xVicexosqsGgnjNm5oK4lyma8qAKAls3ZtIFv4Cvt8dG7PhI4Jezo2tvNNN3euZ0Jd9VGr46vHz5_ZFBUlyrbWz8qLtLzYGg1d0XlxYh7B3bf5OevRQYbrpgdqKNXwNXK6kfza_t0heVyeDRNe7i0i6zzfhOhSfdjgbs62pSgAhuzCXzhwpzRle5dPb0EcYLfDN2D7jZLlq6NxFnpSxN-nqIeWdjMsxhwcTCSBd7xB_AUZybN5ysHk2mVuHHNvqN7OQOdk1b01uSg3M4Sw-fZg1gwRF3PkXex9LW7U_v0oRIzghXFIoApZYsV8ebG3iKIOaB2Dwo3WqM3_ME0bFxe8atq4lcu6NGQio-HkXqG0dTfExlj9ORLwLewpgHoKTO1PKE"
+}
