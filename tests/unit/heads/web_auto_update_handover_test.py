@@ -177,3 +177,17 @@ def test_another_writer_changed_the_plan_while_the_plugin_was_rolling_back(make_
     assert made.plan.retry_at == clock.now + WAIT
     assert made.plan.failed_handover is None
     assert made.plan.refused == ({"core": None, "plugins": {"heinzel-example": "2.0.0"}} if refused else None)
+
+
+def test_reloading_a_partly_installed_selection_discards_the_old_handover(make_kernel, tmp_path, monkeypatch):
+    made, clock, calls, _, _ = rolled_back(make_kernel, tmp_path, monkeypatch)
+    original_retry = made.plan.retry_at
+    monkeypatch.setattr(Receipt, "installed_versions", lambda _self, _names: {"another-plugin": "1.1.0"})
+    with made._editing() as plan:
+        plan.plugins["another-plugin"] = "1.1.0"
+        made._forget_installed_plugins(plan)
+    assert made.plan.plugins == {"heinzel-example": "2.0.0"}
+    assert made.plan.failed_handover is None
+    advance(made, clock, 32 * 60)
+    assert made.plan.retry_at == original_retry
+    assert calls["update"] == 1

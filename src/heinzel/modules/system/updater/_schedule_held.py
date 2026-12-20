@@ -65,11 +65,14 @@ class SchedulePluginNews:
             held = engine.held_names(installation.plugin_pins()) if engine else frozenset[str]()
         except Exception:  # noqa: BLE001 - unreadable metadata keeps the news; the next check asks again
             return
-        plan.plugins = {
+        remaining = {
             name: version
             for name, version in plan.plugins.items()
             if name not in held and not (name in installed and _not_newer(version, installed[name]))
         }
+        if remaining != plan.plugins:
+            plan.failed_handover = None  # a receipt only covers the original selection, even across a restart
+            plan.plugins = remaining
         if not plan.pending:
             plan.window_at = plan.apply_at = None
             plan.postponements = 0

@@ -50,7 +50,6 @@ from heinzel.kernel._logging import get_logger, log_event
 from heinzel.kernel._logging import step as log_step
 from heinzel.modules.system._handover import RestoredHandoverError
 from heinzel.modules.system.updater import _schedule_edge, _schedule_kernel, _schedule_release
-from heinzel.modules.system.updater._schedule_busy import ScheduleBusy
 from heinzel.modules.system.updater._schedule_held import SchedulePluginNews
 from heinzel.modules.system.updater._schedule_plan import (
     ACCEPTANCE_EVENT,
@@ -156,21 +155,7 @@ events = get_logger("web.auto_update")
 _now: Callable[[], datetime] = SYSTEM_CLOCK.now  # The isolated server fixture advances this clock across restarts.
 
 
-def _record_rollback(plan: Plan, error: RestoredHandoverError, attempted: dict[str, Any]) -> None:
-    """Preserve refusal of the attempted release, or bind evidence only to an unchanged plugin selection."""
-    if error.refused:
-        plan.refused = {"core": attempted["core"], "plugins": attempted["plugins"]}
-        plan.message = plan.failed_reason
-    elif (
-        plan.core is None
-        and plan.plugins
-        and plan.failed_tool == error.pending.generation
-        and _schedule_release.plan_news(plan) == attempted
-    ):
-        plan.failed_handover = error.pending.request_id
-
-
-class Schedule(SchedulePluginNews, ScheduleRetry, ScheduleBusy):
+class Schedule(SchedulePluginNews, ScheduleRetry):
     """Run the web server update plan, retaining its countdown, deferral and restart outcome."""
 
     files: ClassVar[StateFiles]
@@ -448,17 +433,7 @@ class Schedule(SchedulePluginNews, ScheduleRetry, ScheduleBusy):
             before = (plan.core, dict(plan.plugins))
             core.record(plan, plugins, now)
             if news is not None:
-                sources = plan.plugin_commits, plan.plugin_cutoffs
-                commits = {n: r.commit for n, r in news.releases.items() if r.commit is not None}
-                plan.plugin_commits = {n: c for n, c in commits.items() if n in plan.plugins}
-                plan.plugin_cutoffs = _schedule_release.at_once_cutoffs(news.releases, plan.plugins)
-                if (plan.plugin_commits, plan.plugin_cutoffs) != sources:
-                    plan.failed_handover = None
-                plan.followed = list(news.followed)
-                if news.held != plan.held_plugins:
-                    for line in news.held:
-                        log_event(log, "update.auto.plugin_held", reason=line)
-                plan.held_plugins = list(news.held)
+                _schedule_release.record_plugins(plan, news)
             if (plan.core, plan.plugins) != before:
                 log_event(log, "update.auto.found", update=update_summary(plan) or "nothing newer")
         if settings.update_channel == "edge" and news is not None and self.plan.failed_handover:
@@ -631,24 +606,6 @@ class Schedule(SchedulePluginNews, ScheduleRetry, ScheduleBusy):
                 log, "update.auto.reload", level=logging.WARNING, outcome="error", installed=installed, error=str(exc)
             )
         return True
-
-    def _fail(
-        self,
-        message: str,
-        *,
-        reason: str | None = None,
-        gate: bool = False,
-        rollback: tuple[RestoredHandoverError, dict[str, Any]] | None = None,
-    ) -> None:
-        tool = self._tool()
-        with self._editing() as plan:
-            failed(plan, message, self._clock(), self._version, reason)
-            plan.failed_tool, plan.failed_gate = tool, gate
-            if rollback is not None:
-                _record_rollback(plan, *rollback)
-        log_event(events, "update.auto.failed", level=logging.WARNING, outcome="error", reason=self.plan.failed_reason)
-        _unlock(self._applying)
-        self._applying = None
 
     def _tag_moved(self, news: dict[str, Any]) -> str | None:
         """Why hz's tag or edge wheel can't be trusted now: it changed since it was announced, or can't be asked."""

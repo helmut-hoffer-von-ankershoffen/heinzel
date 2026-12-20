@@ -12,8 +12,11 @@ A part of `_schedule.Schedule`, which it extends.
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.system._handover",
     "heinzel.modules.system.updater._busy",
     "heinzel.modules.system.updater._schedule_plan",
+    "heinzel.modules.system.updater._schedule_release",
+    "heinzel.modules.system.updater._schedule_state",
 ]
 
 import logging
@@ -26,13 +29,18 @@ from typing import Any
 
 from heinzel._adapter_system import SYSTEM_RUNNER
 from heinzel.kernel import DaemonInstallationLifecycle, Installation
-from heinzel.kernel._logging import log_event
+from heinzel.kernel._logging import get_logger, log_event
+from heinzel.modules.system._handover import RestoredHandoverError
 from heinzel.modules.system.updater._busy import gate_present
-from heinzel.modules.system.updater._schedule_kernel import UpdateKernel
-from heinzel.modules.system.updater._schedule_plan import Plan, failure_message
+from heinzel.modules.system.updater._schedule_busy import ScheduleBusy
+from heinzel.modules.system.updater._schedule_plan import Plan, failed, failure_message
+from heinzel.modules.system.updater._schedule_release import plan_news
+from heinzel.modules.system.updater._schedule_state import unlock as _unlock
 
 log = logging.getLogger("heinzel.heads.web._auto_update")
 """The logger the web head's updater always had: log names stay as they were before the plan moved here."""
+
+events = get_logger("web.auto_update")
 
 CHECK_RETRY = timedelta(minutes=2)
 """How soon a check that wasn't answered is asked again; each failure in a row doubles it, up to the cadence."""
@@ -72,20 +80,27 @@ def _retry_record(plan: Plan) -> tuple[object, ...]:
         plan.failed_gate,
         plan.failed_handover,
         plan.handover_retry_until,
-        plan.core,
-        dict(plan.plugins),
-        dict(plan.plugin_commits),
-        dict(plan.plugin_cutoffs),
+        plan_news(plan),
     )
 
 
-class ScheduleRetry:
+def _record_rollback(plan: Plan, error: RestoredHandoverError, attempted: dict[str, Any]) -> None:
+    """Preserve refusal of the attempted release, or bind evidence only to an unchanged plugin selection."""
+    if error.refused:
+        plan.refused = {"core": attempted["core"], "plugins": attempted["plugins"]}
+        plan.message = plan.failed_reason
+    elif (
+        plan.core is None
+        and plan.plugins
+        and plan.failed_tool == error.pending.generation
+        and plan_news(plan) == attempted
+    ):
+        plan.failed_handover = error.pending.request_id
+
+
+class ScheduleRetry(ScheduleBusy):
     """The retry side of the schedule; what it needs of the rest is declared here."""
 
-    _kernel: UpdateKernel
-    _version: str
-    _error: str | None
-    _clock: Callable[[], datetime]
     _stop: threading.Event
     _next_check: datetime
     _looked: tuple[datetime, bool, bool] | None
@@ -94,9 +109,23 @@ class ScheduleRetry:
     _failed_checks: int = 0
     """Consecutive unanswered checks, capped once the retry reaches the usual cadence; this process only."""
 
-    def _editing(self) -> Any:  # noqa: ANN401 - the plan's context manager, declared by `Schedule`
-        """The saved plan, to change and save."""
-        raise NotImplementedError
+    def _fail(
+        self,
+        message: str,
+        *,
+        reason: str | None = None,
+        gate: bool = False,
+        rollback: tuple[RestoredHandoverError, dict[str, Any]] | None = None,
+    ) -> None:
+        tool = self._tool()
+        with self._editing() as plan:
+            failed(plan, message, self._clock(), self._version, reason)
+            plan.failed_tool, plan.failed_gate = tool, gate
+            if rollback is not None:
+                _record_rollback(plan, *rollback)
+        log_event(events, "update.auto.failed", level=logging.WARNING, outcome="error", reason=self.plan.failed_reason)
+        _unlock(self._applying)
+        self._applying = None
 
     def _with_reason(self, message: str | None) -> str | None:
         """The plan's failure message with why it failed, when this process saw the failure; the stored words stay."""
