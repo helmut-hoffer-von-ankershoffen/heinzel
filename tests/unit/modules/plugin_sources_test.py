@@ -7,9 +7,12 @@ import subprocess
 import urllib.error
 
 import pytest
+from pydantic import SecretStr
 
 from heinzel import HeinzelError
+from heinzel.modules.system._github import RateLimitedError
 from heinzel.modules.system.plugin import _sources
+from heinzel.modules.system.plugin._github_errors import GitHubNotFoundError
 
 pytestmark = pytest.mark.unit
 
@@ -261,14 +264,70 @@ def test_gh_reads_the_api_with_your_login(monkeypatch):
         get("repos/o/broken")
 
 
-def test_gh_timing_out_is_unreachable(monkeypatch):
+def _slow_gh(monkeypatch):
     def run(command, **kwargs):
         raise subprocess.TimeoutExpired(command, 10)
 
     monkeypatch.setattr(_sources.shutil, "which", lambda name: "/opt/bin/gh")
     monkeypatch.setattr(_sources.subprocess, "run", run)
-    with pytest.raises(OSError, match="timed out"):
+
+
+def test_a_slow_gh_and_an_anonymous_404_leave_private_repository_access_unknown(monkeypatch):
+    _slow_gh(monkeypatch)
+
+    def private(url, token, timeout):
+        raise urllib.error.HTTPError(url, 404, "Not Found", {}, io.BytesIO())  # type: ignore[arg-type]
+
+    monkeypatch.setattr(_sources, "get_json", private)
+    with pytest.raises(OSError, match=r"gh api repos/o/x timed out.*404.*private") as caught:
         _sources.github_getter(None)("repos/o/x")
+    assert isinstance(caught.value.__cause__, GitHubNotFoundError)
+    assert "isn't installed" not in caught.value.__cause__.hint
+
+    with pytest.raises(GitHubNotFoundError) as missing:
+        _sources.github_getter(SecretStr("test-token"))("repos/o/x")
+    assert "token" in missing.value.hint
+    assert "private" in missing.value.hint
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        RateLimitedError(123, authenticated=False),
+        urllib.error.HTTPError("https://api.github.com", 503, "Unavailable", {}, None),  # type: ignore[arg-type]
+        ValueError("invalid JSON"),
+    ],
+)
+def test_a_slow_gh_preserves_the_direct_requests_error(monkeypatch, error):
+    _slow_gh(monkeypatch)
+
+    def direct(*args):
+        raise error
+
+    monkeypatch.setattr(_sources, "get_json", direct)
+    with pytest.raises(type(error)) as caught:
+        _sources.github_getter(None)("repos/o/x")
+    assert caught.value is error
+
+
+def test_a_slow_gh_and_unreachable_https_report_the_timeout(monkeypatch):
+    _slow_gh(monkeypatch)
+
+    def offline(*args):
+        raise ConnectionError
+
+    monkeypatch.setattr(_sources, "get_json", offline)
+    with pytest.raises(OSError, match="gh api repos/o/x timed out") as caught:
+        _sources.github_getter(None)("repos/o/x")
+    assert isinstance(caught.value.__cause__, subprocess.TimeoutExpired)
+
+
+def test_a_slow_gh_falls_back_to_one_direct_request(monkeypatch):
+    _slow_gh(monkeypatch)
+    requests = []
+    monkeypatch.setattr(_sources, "get_json", lambda url, *_: requests.append(url) or {"tags": True})
+    assert _sources.github_getter(None)("repos/o/x/git/matching-refs/tags/x/v") == {"tags": True}
+    assert requests == ["https://api.github.com/repos/o/x/git/matching-refs/tags/x/v"]
 
 
 def test_an_installed_but_unsigned_gh_falls_back_to_public_https(monkeypatch):
