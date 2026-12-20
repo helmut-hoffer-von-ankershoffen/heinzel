@@ -5,9 +5,11 @@ import { Check, CircleAlert, Loader2, RotateCw, X } from "lucide-react";
 import { type KeyboardEvent, type MouseEvent, useCallback, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import type { SchemaOperationCall } from "@/api/client";
+import { timedOut } from "@/api/deadline";
 import { stream } from "@/api/stream";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { t } from "@/i18n";
+import { writeRunning } from "@/lib/operationRun";
 import { cn } from "@/lib/utils";
 
 /** How long after a click on a control inside the view its write still counts as asked for by it. */
@@ -30,18 +32,45 @@ export function genuineClick(at: number | null, visible: boolean, now = performa
   return activation ? activation.isActive : true;
 }
 
+/** One click save at a time across every view, Retry included: set while one runs. */
+let clickSaving = false;
+
+/**
+ * Take the one click save: false while another view's click save runs or a write is being asked about or running (the
+ * dialog's), so a press then goes to the dialog. `releaseClickSave` gives it back when the save settles.
+ */
+export function holdClickSave(): boolean {
+  if (clickSaving || writeRunning()) return false;
+  clickSaving = true;
+  return true;
+}
+
+export function releaseClickSave(): void {
+  clickSaving = false;
+}
+
+/** Whether a click save may start now (nothing else is saving, asking or running); `holdClickSave` takes it. */
+export const clickSaveFree = (): boolean => !clickSaving && !writeRunning();
+
 /** A control a person presses to act: a button, a checkbox, a radio, a switch; never a text field or a link. */
 const CONTROL =
   'button, input[type="submit"], input[type="button"], input[type="checkbox"], input[type="radio"], [role="button"], [role="checkbox"], [role="switch"], [role="menuitem"]';
+/** Controls whose Enter or Space the browser turns into a click of its own: that click is the press, not the key. */
+const NATIVE = 'button, input[type="submit"], input[type="button"], input[type="checkbox"], input[type="radio"]';
 /** Where Enter and Space are typing, not pressing. */
 const TYPING =
   'input:not([type="submit"]):not([type="button"]):not([type="checkbox"]):not([type="radio"]), textarea, select, [contenteditable]:not([contenteditable="false"])';
 
-/** Whether a trusted event's target is a control the person pressed (a keyboard press counts only on one). */
+/**
+ * Whether a trusted event's target is a control the person pressed. A key counts only on a control the browser doesn't
+ * click for it (a `role="button"`, not a native button), so Space on key down and the browser's own click are one press.
+ */
 export function pressedControl(target: EventTarget | null, key?: string): boolean {
   if (!(target instanceof Element)) return false;
-  if (key !== undefined && (!["Enter", " "].includes(key) || target.closest(TYPING))) return false;
-  return target.closest(CONTROL) !== null;
+  const control = target.closest(CONTROL);
+  if (key === undefined) return control !== null;
+  if (!["Enter", " "].includes(key) || target.closest(TYPING)) return false;
+  return control !== null && !control.matches(NATIVE);
 }
 
 /**
@@ -66,9 +95,30 @@ export function useGesture() {
   return { handlers: { onClickCapture, onKeyDownCapture }, at, take };
 }
 
-/** Run `call` as the dialog would, through the same stream endpoint, so the head records it the same way. */
-export function runOnClick(call: SchemaOperationCall): Promise<unknown> {
-  return stream<unknown>(call.path, call.query, () => undefined, undefined, call.body ?? undefined);
+/** How long a click save waits for its answer; then the shared one-at-a-time hold is given back (ADR 0186). */
+export const CLICK_SAVE_MS = 30_000;
+/** Why a click save didn't start: another write holds the turn. Shown in the toast with Retry. */
+export const CLICK_SAVE_BUSY = "Another change is being saved, confirmed or running";
+/** Why a click save has no outcome: no answer within `CLICK_SAVE_MS`; it may have been saved. */
+export const CLICK_SAVE_UNKNOWN = "No answer in time; it may have been saved. Reload to see";
+
+/**
+ * Run `call` as the dialog would, through the same stream endpoint, so the head records it the same way. A request
+ * that never settles (a half-open connection, sleep and wake) ends at `CLICK_SAVE_MS` with an unknown outcome.
+ */
+export async function runOnClick(call: SchemaOperationCall): Promise<unknown> {
+  try {
+    return await stream<unknown>(
+      call.path,
+      call.query,
+      () => undefined,
+      AbortSignal.timeout(CLICK_SAVE_MS),
+      call.body ?? undefined,
+    );
+  } catch (error) {
+    if (timedOut(error)) throw new Error(CLICK_SAVE_UNKNOWN);
+    throw error;
+  }
 }
 
 export type Saving =

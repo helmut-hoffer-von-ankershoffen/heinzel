@@ -1,0 +1,192 @@
+name: Candidate
+
+# Cut one release candidate vX.Y.ZrcN on its own release branch (ADR 0114; `sm release rc` dispatches it). The base is
+# the newest merged main commit with a tested tree (scripts/release_base.py); the cut writes one stamp commit on it
+# (release files only, scripts/release_cut.py), checks it with Publish's own release source check, and pushes the
+# branch release/vX.Y.ZrcN and the annotated tag with the release deploy key in one atomic push (both or neither; a
+# branch left without its tag would still count as a taken number). The tag starts Publish on the tag, which signs
+# and notarizes there. main is never frozen and gets no commit, so cuts can overlap. Finals keep the release pull
+# request path (release-chain.yml, release-tag.yml).
+#
+# A dry run until the owner settings are in place: the cut job always plans, stamps and verifies; the push job runs
+# only when `release_cut.py ready` reads back RELEASE_CHANNELS=edge, the rulesets B1, B2, B3', B4a, B4b, environment
+# release on main only, tag v*rc* (and only key-created tag patterns) on the signing environment, and a signing policy
+# of the stamped tree that signs the candidate's tag. The push job does not trust the cut job's answer: it reads the
+# settings back again and checks the stamp again before the key is in any environment. Only the push job names
+# environment `release`, the only holder of RELEASE_DEPLOY_KEY, and only its last step sees the key.
+# Not re-checked in the push job: that the base is a tested main commit (release_base.py); Publish's signing policy
+# checks that again on the tag. Owner check: the rulesets' bypass actors, when the job token cannot read them.
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: A main commit the candidate must contain (full SHA); empty takes the newest tested base
+        type: string
+        required: false
+
+permissions: {}
+
+concurrency:
+  group: release-cut # one cut at a time; a newer request replaces a pending one, never a running cut
+  cancel-in-progress: false
+
+jobs:
+  cut:
+    name: Plan, stamp and verify the candidate
+    if: github.ref == 'refs/heads/main' && github.repository == 'helmut-hoffer-von-ankershoffen/heinzel'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read # the base rule reads main's runs and the tested-tree receipts
+    outputs:
+      base: ${{ steps.plan.outputs.base }}
+      tag: ${{ steps.plan.outputs.tag }}
+      stamp: ${{ steps.stamp.outputs.stamp }}
+      push: ${{ steps.ready.outputs.push }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-uv
+        with:
+          enable-cache: false # this cuts a release, and a poisoned cache must not be able to reach it (zizmor)
+      - name: Hold gate
+        env:
+          RELEASE_HOLD: ${{ vars.RELEASE_HOLD }}
+        run: python3 -I scripts/release_control.py gate tag
+      - id: plan
+        name: Choose the tested base and the next candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          git fetch --quiet --force --tags origin
+          uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_cut.py plan --wait 1200 ${COMMIT:+--contains "$COMMIT"} > "$RUNNER_TEMP/plan.json"
+          cat "$RUNNER_TEMP/plan.json"
+          jq -r '"base=\(.base)", "tag=\(.tag // "")", "version=\(.version // "")"' "$RUNNER_TEMP/plan.json" >> "$GITHUB_OUTPUT"
+      - id: stamp
+        name: Stamp the release files on the base and check it as Publish will
+        if: steps.plan.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ steps.plan.outputs.base }}
+          TAG: ${{ steps.plan.outputs.tag }}
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          work="$RUNNER_TEMP/stamp"
+          git worktree add --quiet --detach "$work" "$BASE"
+          # git-cliff exactly as locked: its version and wheel hashes from uv.lock, installed with --require-hashes.
+          uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_cut.py cliff > "$RUNNER_TEMP/cliff.txt"
+          uv venv --quiet --python 3.15 "$RUNNER_TEMP/cliff"
+          uv pip install --quiet --python "$RUNNER_TEMP/cliff/bin/python" --require-hashes --no-deps --only-binary :all: -r "$RUNNER_TEMP/cliff.txt"
+          (cd "$work" && "$RUNNER_TEMP/cliff/bin/git-cliff" --offline --unreleased --tag "$TAG" --strip header) > "$RUNNER_TEMP/section.md"
+          uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_cut.py --root "$work" stamp --version "$VERSION" --section "$RUNNER_TEMP/section.md" \
+            --intro "Release candidate $VERSION, cut from main at ${BASE:0:9}."
+          uv run --no-project --frozen --no-build --python 3.15 python -I scripts/changelog_combines.py "$work/CHANGELOG.md" --version "$VERSION" --repo "$work"
+          git -C "$work" -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit --quiet --all --message "chore(release): $TAG"
+          git -C "$work" -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            tag -a "$TAG" -m "$TAG"
+          stamp="$(git -C "$work" rev-parse "refs/tags/$TAG^{commit}")"
+          git update-ref "refs/remotes/origin/release/$TAG" "$stamp" # where the push puts it, for the checks below
+          uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_cut.py --root "$work" verify --tag "$TAG" --base "$BASE"
+          (cd "$work" && python3 -I scripts/pypi_release.py checkout "$TAG" > /dev/null) # Publish's own check, from the tag
+          git -C "$work" show --stat --format='%H %s' "$stamp"
+          git bundle create "$RUNNER_TEMP/stamp.bundle" "$BASE..refs/tags/$TAG"
+          echo "stamp=$stamp" >> "$GITHUB_OUTPUT"
+      - id: ready
+        name: Read back the owner settings the push needs
+        if: steps.stamp.outputs.stamp != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNELS: ${{ vars.RELEASE_CHANNELS }}
+          TAG: ${{ steps.plan.outputs.tag }}
+        run: |
+          uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_cut.py --root "$RUNNER_TEMP/stamp" ready --tag "$TAG" --channels "$CHANNELS" > "$RUNNER_TEMP/ready.json"
+          jq -r '.missing[] | "Dry run: \(.)"' "$RUNNER_TEMP/ready.json"
+          jq -r '"push=\(.push)"' "$RUNNER_TEMP/ready.json" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.ready.outputs.push == 'true'
+        with:
+          name: candidate-stamp
+          path: ${{ runner.temp }}/stamp.bundle
+          if-no-files-found: error
+          retention-days: 7
+
+  push:
+    name: Push the release branch and the tag
+    needs: cut
+    if: needs.cut.outputs.push == 'true'
+    runs-on: ubuntu-24.04 # GitHub-hosted only: the deploy key never reaches a self-hosted runner
+    timeout-minutes: 10
+    environment: release # the only holder of RELEASE_DEPLOY_KEY; admits main only
+    permissions:
+      contents: read
+      actions: read # ready reads the environments back again
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-uv
+        with:
+          enable-cache: false # this pushes a release, and a poisoned cache must not be able to reach it (zizmor)
+      - name: Hold gate
+        env:
+          RELEASE_HOLD: ${{ vars.RELEASE_HOLD }}
+        run: python3 -I scripts/release_control.py gate tag
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: candidate-stamp
+          path: ${{ runner.temp }}
+      - name: Check the stamp and the owner settings again, without the key
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNELS: ${{ vars.RELEASE_CHANNELS }}
+          BASE: ${{ needs.cut.outputs.base }}
+          TAG: ${{ needs.cut.outputs.tag }}
+          STAMP: ${{ needs.cut.outputs.stamp }}
+        run: |
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)rc[1-9][0-9]*$ ]] # a candidate, never a final
+          git bundle verify --quiet "$RUNNER_TEMP/stamp.bundle"
+          git fetch --quiet "$RUNNER_TEMP/stamp.bundle" "refs/tags/$TAG:refs/tags/$TAG"
+          test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$STAMP"
+          test "$(git rev-parse "$STAMP^1")" = "$BASE"
+          code=0
+          git ls-remote --exit-code origin "refs/tags/$TAG" "refs/heads/release/$TAG" > /dev/null || code=$?
+          if [ "$code" -eq 0 ]; then
+            echo "error: $TAG or release/$TAG already exists on origin; the next request takes the next number" >&2
+            exit 1
+          elif [ "$code" -ne 2 ]; then
+            echo "error: origin cannot be read (git ls-remote exit $code)" >&2
+            exit 1
+          fi
+          git update-ref "refs/remotes/origin/release/$TAG" "$STAMP"
+          work="$RUNNER_TEMP/stamp"
+          git worktree add --quiet --detach "$work" "refs/tags/$TAG"
+          uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_cut.py --root "$work" verify --tag "$TAG" --base "$BASE"
+          (cd "$work" && python3 -I scripts/pypi_release.py checkout "$TAG" > /dev/null)
+          uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_cut.py --root "$work" ready --tag "$TAG" --channels "$CHANNELS" > "$RUNNER_TEMP/ready.json"
+          jq -r '.missing[] | "Not ready: \(.)"' "$RUNNER_TEMP/ready.json"
+          test "$(jq -r .push "$RUNNER_TEMP/ready.json")" = true
+      - name: Push the branch and the tag in one atomic push
+        env:
+          TAG: ${{ needs.cut.outputs.tag }}
+          STAMP: ${{ needs.cut.outputs.stamp }}
+          DEPLOY_KEY: ${{ secrets.RELEASE_DEPLOY_KEY }}
+        run: |
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)rc[1-9][0-9]*$ ]]
+          ssh="$RUNNER_TEMP/ssh"
+          trap 'rm -rf "$ssh"' EXIT
+          install -d -m 700 "$ssh"
+          printf '%s\n' "$DEPLOY_KEY" > "$ssh/key"
+          chmod 600 "$ssh/key"
+          # GitHub's published host key (api.github.com/meta ssh_keys), pinned: no trust on first use.
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$ssh/known_hosts"
+          export GIT_SSH_COMMAND="ssh -F /dev/null -o IdentityAgent=none -i $ssh/key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$ssh/known_hosts"
+          remote="git@github.com:${GITHUB_REPOSITORY}.git"
+          git push --atomic --quiet "$remote" "$STAMP:refs/heads/release/$TAG" "refs/tags/$TAG" # both or neither; the tag starts Publish
+          echo "Pushed release/$TAG and $TAG at $STAMP."
