@@ -39,8 +39,6 @@ _SNAPSHOTS = 3
 _ATTEMPTS = 5
 """Reads in all, counting those that noticed a change under them and start the pair again."""
 _RETRY_SECONDS = 0.05
-_CONTINUITY = frozenset({_RECORD, _PENDING})
-"""The continuity files at the top of the tool folder, which no fingerprint reads."""
 _settled: dict[Path, tuple[object, str, str, int]] = {}
 _seen: set[Path] = set()
 
@@ -101,7 +99,7 @@ def _external_parents(path: Path) -> None:
 
 def _ignored(relative: str, name: str) -> bool:
     """Entries a fingerprint never reads: bytecode, and the continuity files at the top (`relative` is "")."""
-    return name.endswith((".pyc", ".pyo")) or (not relative and name in _CONTINUITY)
+    return name.endswith((".pyc", ".pyo")) or (not relative and name in {_RECORD, _PENDING})
 
 
 def _benign(directory: int, relative: str, names: list[str], before: tuple[int, ...], after: tuple[int, ...]) -> bool:
@@ -128,15 +126,12 @@ class Observation:
         self.budget = [0, 0]
 
     def visit(self, directory: int, relative: str) -> None:
-        # `relative` is the POSIX path below the prefix, "" for the prefix itself. Paths stay plain strings here:
-        # building, hashing and printing a `Path` per entry cost more than reading the entry, and every continuity
-        # check walks the whole tool several times.
         before = _identity(os.fstat(directory))
         with os.scandir(directory) as scan:
             names = sorted(entry.name for entry in scan)
         for name in names:
             path = f"{relative}/{name}" if relative else name
-            if not relative and name in _CONTINUITY:
+            if not relative and name in {_RECORD, _PENDING}:
                 continue
             self.budget[0] += 1
             if self.budget[0] > _MAX_FILES:
