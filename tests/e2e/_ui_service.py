@@ -1,5 +1,6 @@
 """Owned child lifecycle diagnostics without installed-tool fixture imports."""
 
+import json
 import math
 import os
 import re
@@ -16,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from heinzel.kernel import HeinzelError
+from heinzel.services.core._private_control import private_read
 from heinzel.testing import scaled
 
 _TRACEBACK_FILES = {
@@ -362,8 +364,18 @@ class RunningService:
                 f"publication evidence={self.publication_evidence() if process is not None else None}."
             )
 
+    def _published_by(self, pid: int) -> bool:
+        """Use publication only as a hint for when to try authenticated status."""
+        try:
+            record = json.loads(private_read(self.service.runtime))
+        except (OSError, ValueError, HeinzelError):
+            return False
+        published_pid = record.get("pid") if isinstance(record, dict) else None
+        return type(published_pid) is int and published_pid == pid
+
     def ready(self, previous=None):
         status = None
+        process = self.processes[-1]
         limit = scaled(12)
         deadline = time.monotonic() + limit
         self.ready_started = deadline - limit
@@ -371,15 +383,9 @@ class RunningService:
         self.control_failure_count = 0
         changed = threading.Event()
         while time.monotonic() < deadline:
-            # The control channel cannot authenticate before the child publishes its runtime record.
-            # Avoid repeated ownership and control probes competing with the child during cold imports.
-            if self.service.runtime.exists():
-                status = self.service.status()
-                if status.ready and status.instance != previous:
-                    return status
-            returncode = self.processes[-1].poll()
+            returncode = process.poll()
             if returncode is not None:
-                output, errors = self.processes[-1].communicate(timeout=1)
+                output, errors = process.communicate(timeout=1)
                 pytest.fail(
                     "The owned web server exited before readiness; "
                     f"owned process exit={returncode}, signal={-returncode if returncode < 0 else None}, "
@@ -391,6 +397,11 @@ class RunningService:
                         else "."
                     )
                 )
+            # A killed server can leave its record behind. Probe only after the new child publishes.
+            if self._published_by(process.pid):
+                status = self.service.status()
+                if status.ready and status.instance != previous:
+                    return status
             changed.wait(0.02)
         if status is None:
             status = self.service.status()  # Diagnostic only, after the existing deadline.
