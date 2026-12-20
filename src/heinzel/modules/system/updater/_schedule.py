@@ -148,10 +148,6 @@ __all__ = [
 ]
 
 
-def _now() -> datetime:
-    return SYSTEM_CLOCK.now()
-
-
 log = logging.getLogger("heinzel.heads.web._auto_update")
 """The logger the web head's updater always had: log names stay as they were before the plan moved here."""
 events = get_logger("web.auto_update")
@@ -184,7 +180,7 @@ class Schedule(SchedulePluginNews, ScheduleRetry, ScheduleBusy):
         self._kernel = kernel
         self._restart = restart
         self._activity = activity or Activity()
-        self._clock = clock or _now
+        self._clock = clock or SYSTEM_CLOCK.now
         self._random = rng or random.SystemRandom()
         self._version = version
         self._read_settings = settings or self._reread
@@ -297,11 +293,15 @@ class Schedule(SchedulePluginNews, ScheduleRetry, ScheduleBusy):
         self._stop.set()
 
     def _run(self) -> None:
+        before_wait = self._clock()
         while not self._stop.wait(STEP_SECONDS):
             try:
+                if self._stopped_during_wake(before_wait, self.reason):
+                    return
                 self.tick()
             except Exception:
                 log.exception("automatic update step failed")
+            before_wait = self._clock()
 
     def tick(self) -> None:
         """One look at the plan: check when due, open or cancel the countdown, apply when it ends."""
