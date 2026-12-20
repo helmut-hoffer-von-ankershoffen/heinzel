@@ -108,7 +108,7 @@ def stamp_and_tag(root, git, version="0.9.99rc17", generated=None):
     return base, written
 
 
-def test_a_stamp_on_the_base_passes_publishs_release_source_check(repo):
+def test_a_stamp_on_the_base_passes_the_publish_release_source_check(repo):
     root, git = repo
     base, written = stamp_and_tag(root, git)
     assert written == [*cut.STAMPED, cut.CHANGELOG]
