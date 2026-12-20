@@ -73,10 +73,13 @@ def test_click_needs_a_private_reversible_write_no_agent_calls():
         ),
         ({"reversible": False}, "reversible=True"),
         ({"destructive": True}, "destructive=True"),
-        ({"requires": ["mail:write"]}, r"it writes mail:write"),
-        ({"requires": ["chat:write"]}, r"it writes chat:write"),
-        ({"requires": ["calendar:write"]}, r"it writes calendar:write"),
-        ({"requires": ["documents:read,write"]}, r"it writes documents:read,write"),
+        ({"requires": ["mail:write"]}, r"it requires mail:write"),
+        ({"requires": ["chat:write"]}, r"it requires chat:write"),
+        ({"requires": ["calendar:write"]}, r"it requires calendar:write"),
+        ({"requires": ["documents:read,write"]}, r"it requires documents:read,write"),
+        # A read may still reach outward: the person's text would go to a model provider without a dialog.
+        ({"requires": ["ai-access:read"]}, r"it requires ai-access:read"),
+        ({"requires": ["calendar:read"]}, r"it requires calendar:read"),
     ]:
         declared = {"private": True, "agents": "never", "reversible": True} | options
         with pytest.raises(ValueError, match=why):
@@ -96,6 +99,25 @@ def test_click_needs_a_private_reversible_write_no_agent_calls():
         "send-mail",
         "publish",
         "pay",
+        "send_mail",
+        "note_delete",
+        "resend",
+        "unpublish",
+        "share-note",
+        "upload",
+        "buy",
+        "cancel-order",
+        "discard",
+        "email",
+        "mail",
+        "transfer-funds",
+        "notify",
+        "notifies-team",
+        "submit",
+        "unsubscribe",
+        "forget",
+        "archive_notes",
+        "posts",
     ],
 )
 def test_a_write_named_like_a_removal_or_a_send_never_saves_on_click(name):
@@ -106,20 +128,12 @@ def test_a_write_named_like_a_removal_or_a_send_never_saves_on_click(name):
         )
 
 
-def test_a_write_reading_a_capability_may_still_save_on_click():
+def test_a_plain_private_write_may_still_save_on_click():
     module = Module("strict", "Strict.")
-    module.operation(
-        name="keep-pick",
-        read_only=False,
-        private=True,
-        agents="never",
-        reversible=True,
-        consent="click",
-        requires=["calendar:read"],
-    )(_keep)
-    module.operation(name="resettle", read_only=False, private=True, agents="never", reversible=True, consent="click")(
-        _keep
-    )
+    for name in ("keep-pick", "resettle", "save_note", "rename"):
+        module.operation(name=name, read_only=False, private=True, agents="never", reversible=True, consent="click")(
+            _keep
+        )
 
 
 def test_an_unknown_consent_is_refused():
