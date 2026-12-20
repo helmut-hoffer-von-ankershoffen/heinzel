@@ -9,17 +9,28 @@ A candidate `vX.Y.ZrcN` is one stamp commit `S` on `release/vX.Y.ZrcN` whose onl
 commit from a cut, so cuts can follow each other while `main` keeps merging. Finals are not cut here: they keep the
 release pull request path.
 
-  plan --head SHA [--contains SHA] [--wait SECONDS]   the base (scripts/release_base.py) and the next RC by the tags
-  stamp --version V --section FILE --base SHA         write the release files of `V` into this checkout at `B`
-  verify --tag TAG --base SHA                         the checked-out stamp passes Publish's release source check
-  ready --tag TAG --channels VALUE                    may this cut push? the owner settings, read back
+  plan [--contains SHA] [--wait SECONDS]      the base (scripts/release_base.py) and the next RC by tags and branches
+  stamp --version V --section FILE --intro T  write the release files of `V` into this checkout at `B`
+  verify --tag TAG --base SHA                 the checked-out stamp passes Publish's release source check
+  ready --tag TAG --channels VALUE            may this cut push? the owner settings, read back (`--root`: the stamp)
+  cliff                                       git-cliff's locked wheels with their hashes, as a requirements line
 
 `stamp` writes each release file with the release source rule's own `stamp` (`src/heinzel/heads/_release_source.py`),
 so the cut cannot write a byte the installed clients, Publish and PyPI would refuse; `verify` then runs Publish's
 check (`scripts/pypi_release.py`) on the commit and the local tag. `ready` is the switch: the cut pushes only when
-the repository variable RELEASE_CHANNELS names `edge`, the `release/*` and `v*` rulesets are active, the signing
-environment admits tag `v*`, and this checkout's signing policy admits the candidate's tag ref. Anything it cannot
-read keeps the cut a dry run. Signing, notarization, PyPI and TestFlight are not here: they run on the pushed tag.
+the repository variable RELEASE_CHANNELS names `edge`, the rulesets B1, B2, B3', B4a and B4b are active as the
+settings note words them (research: release-branch settings, section 2), environment `release` admits branch `main`
+only (A1), every tag pattern the signing environment admits has the key-only creation rule and it admits `v*rc*`
+(B5'), and the signing policy of the stamped tree (`--root`, the tree Publish runs on the tag) signs the candidate's
+tag ref. Anything it cannot read keeps the cut a dry run. Signing, notarization, PyPI and TestFlight are not here:
+they run on the pushed tag.
+
+Owner check, not read here: when the job token gets no `bypass_actors` for a ruleset, `ready` cannot see them; the
+owner verifies `[]` on B2, B4a and B4b and exactly one `DeployKey` on B1 and B3' (settings note, B4). When they are
+readable, `ready` requires exactly that.
+
+The next candidate number counts `release/vX.Y.ZrcN` branches as taken as well as tags, so a branch left without its
+tag never makes a later cut plan the same version.
 
 Exit 0 done, 1 refused, 70 tool error, 75 wait (EX_TEMPFAIL, as `sm`).
 """
@@ -35,6 +46,7 @@ import shutil
 import subprocess
 import sys
 import time
+import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -58,11 +70,18 @@ STAMPED = (
 CHANGELOG = "CHANGELOG.md"
 CHANNEL = "edge"
 SIGNING_ENVIRONMENT = "macos-developer-id"
-RULESETS = {
-    "refs/heads/release/*": frozenset({"creation", "update", "deletion", "non_fast_forward"}),
-    "refs/tags/v*": frozenset({"creation", "update", "deletion"}),
-}
-"""The rules the reviewed settings B1-B4 put on each pattern (research: release-branch settings, section 2)."""
+RELEASE_ENVIRONMENT = "release"
+KEY, NOBODY = "deploy key only", "no bypass"
+"""Who may pass a rule: exactly one `DeployKey` bypass actor (creation), or no bypass actor at all (immutability)."""
+BRANCH_RULES = {"creation": KEY, "update": NOBODY, "deletion": NOBODY, "non_fast_forward": NOBODY}
+"""B1 and B2 on `release/*`, read as the effective rules of the candidate's exact branch."""
+ALL_TAGS, RC_TAGS = "refs/tags/v*", "refs/tags/v*rc*"
+TAG_RULES = {(RC_TAGS, "creation"): KEY, (RC_TAGS, "deletion"): NOBODY, (ALL_TAGS, "update"): NOBODY}
+"""B3' (creation by the key, on rc tags), B4b (no deletion, rc tags) and B4a (no update, every `v*` tag).
+
+Finals still come from `release-tag.yml` with the job token and `release_retag.py replace`, so creation and deletion
+of a final tag stay open until finals move to the key path; then B3', B4b and B5' widen back to `v*` (a rule on
+`refs/tags/v*` also covers `refs/tags/v*rc*`)."""
 WAIT, TOOL_ERROR = 75, 70
 GIT = shutil.which("git") or "git"
 POLL = 60
@@ -114,16 +133,19 @@ def order(tag: str) -> tuple[int, int, int, int, int]:
     return key
 
 
-def next_version(tags: Iterable[str], current: str) -> str:
+def next_version(tags: Iterable[str], current: str, branches: Iterable[str] = ()) -> str:
     """The next candidate: N+1 of the highest RC above the newest final, else rc1 of the next patch.
 
     `current` is the version in the base's `pyproject.toml`; the candidate must be above it. Tags that are no exact
-    release tag are ignored.
+    release tag are ignored. `branches` are the names of `release/*` branches on origin: an RC-shaped one counts as
+    taken even without its tag (a push that stopped after the branch), so no later cut plans that version again.
 
     Raises:
         CutError: The base already carries this version or a newer one.
     """
+    taken = [name.removeprefix("release/") for name in branches]
     names = [tag for tag in tags if RC.fullmatch(tag) or FINAL.fullmatch(tag)]
+    names += [name for name in taken if RC.fullmatch(name)]
     finals = [tuple(map(int, FINAL.fullmatch(tag).groups())) for tag in names if FINAL.fullmatch(tag)]  # type: ignore[union-attr]
     latest = max(finals, default=(0, 0, 0))
     above = [tag for tag in names if RC.fullmatch(tag) and order(tag)[:3] > latest]
@@ -185,13 +207,13 @@ def decide_base(
             sleep(POLL)
 
 
-def plan(root: Path, base: str, tags: list[str]) -> dict[str, str] | None:
+def plan(root: Path, base: str, tags: list[str], branches: Iterable[str] = ()) -> dict[str, str] | None:
     """The cut of `base`: version, tag and branch; None when the newest release already holds `base`."""
     if already_cut(root, base, tags):
         return None
     rule = script("release_source")
     current = rule.project_version(git(root, "show", f"{base}:pyproject.toml").encode())
-    version = next_version(tags, current)
+    version = next_version(tags, current, branches)
     return {"base": base, "current": current, "version": version, "tag": f"v{version}", "branch": f"release/v{version}"}
 
 
@@ -253,8 +275,9 @@ def verify(root: Path, tag: str, base: str) -> str:
     The caller has pointed `refs/remotes/origin/release/TAG` at the stamp, as the push will. Returns the stamp.
 
     Raises:
-        CutError: Publish would refuse it, or its base is not `base`.
+        CutError: Publish would refuse it, or its base is not `base`, or the tag is not a candidate's.
     """
+    candidate_only(tag)
     release = script("pypi_release")
     try:
         commit = str(release.verify_checkout(root, tag))
@@ -271,49 +294,181 @@ def verify(root: Path, tag: str, base: str) -> str:
 UNREADABLE = (subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError)
 
 
-def ruleset_gaps(read: Callable[[str], Any]) -> list[str]:
-    """The rules of B1-B4 that no active ruleset puts on its pattern; one line when the rulesets cannot be read."""
-    found: dict[str, set[str]] = {pattern: set() for pattern in RULESETS}
-    try:
-        for row in read("rulesets?includes_parents=false&per_page=100"):
-            if row.get("enforcement") != "active":
-                continue
-            one = read(f"rulesets/{int(row['id'])}")
-            include = set(one["conditions"]["ref_name"]["include"])
-            for pattern in RULESETS.keys() & include:
-                found[pattern] |= {str(rule["type"]) for rule in one.get("rules") or []}
-    except UNREADABLE as exc:
-        return [f"the rulesets cannot be read ({type(exc).__name__})"]
+def candidate_only(tag: str) -> None:
+    """A cut makes release candidates only; a final tag keeps the release pull request path.
+
+    Raises:
+        CutError: `tag` is not `vX.Y.ZrcN`.
+    """
+    if not RC.fullmatch(tag):
+        msg = f"{tag!r} is not a release candidate tag vX.Y.ZrcN; finals keep the release pull request"
+        raise CutError(msg)
+
+
+def bypass_fits(ruleset: dict[str, Any], who: str) -> bool:
+    """The ruleset's bypass actors are what `who` allows; True when the job token cannot see them (owner check)."""
+    if "bypass_actors" not in ruleset:
+        return True
+    actors: list[dict[str, Any]] = list(ruleset["bypass_actors"])
+    if who == NOBODY:
+        return not actors
+    return [str(actor.get("actor_type")) for actor in actors] == ["DeployKey"]
+
+
+def covers(pattern: str, wanted: str) -> bool:
+    """A ruleset pattern covers the wanted one: equal, or `refs/tags/v*` over any other `v` tag pattern."""
+    return pattern == wanted or (pattern == ALL_TAGS and wanted.startswith("refs/tags/v"))
+
+
+def active_rulesets(read: Callable[[str], Any]) -> dict[int, dict[str, Any]]:
+    """Every active ruleset of the repository, in full; disabled and evaluate-only ones do not protect."""
+    found: dict[int, dict[str, Any]] = {}
+    for row in read("rulesets?includes_parents=false&per_page=100"):
+        if row.get("enforcement") == "active":
+            found[int(row["id"])] = read(f"rulesets/{int(row['id'])}")
+    return found
+
+
+def tag_credits(rulesets: dict[int, dict[str, Any]]) -> set[tuple[str, str]]:
+    """(pattern, rule) pairs that an active tag ruleset with no exclude and the right bypass puts on a pattern."""
+    granted: set[tuple[str, str]] = set()
+    for one in rulesets.values():
+        refs = one["conditions"]["ref_name"]
+        if one.get("enforcement") != "active" or one.get("target") != "tag" or refs.get("exclude", []) != []:
+            continue
+        for rule in one.get("rules") or []:
+            kind = str(rule["type"])
+            who = KEY if kind == "creation" else NOBODY
+            if bypass_fits(one, who):
+                granted |= {(str(pattern), kind) for pattern in refs["include"]}
+    return granted
+
+
+def tag_gaps(granted: set[tuple[str, str]]) -> list[str]:
+    """The tag rules of B3', B4a and B4b that no fitting active ruleset gives."""
     return [
-        f"no active ruleset gives {pattern} the rules {', '.join(sorted(rules - found[pattern]))}"
-        for pattern, rules in RULESETS.items()
-        if rules - found[pattern]
+        f"no active tag ruleset without exclude ({who}) gives {pattern} the rule {kind}"
+        for (pattern, kind), who in TAG_RULES.items()
+        if not any(covers(have, pattern) and done == kind for have, done in granted)
     ]
 
 
-def environment_gaps(read: Callable[[str], Any]) -> list[str]:
-    """B5: the signing environment admits tag `v*`; one line when it does not or cannot be read."""
+def branch_gaps(read: Callable[[str], Any], rulesets: dict[int, dict[str, Any]], tag: str) -> list[str]:
+    """B1 and B2 as GitHub applies them to the candidate's exact branch `release/TAG` (its effective rules)."""
+    found: set[str] = set()
+    for rule in read(f"rules/branches/release%2F{tag}"):
+        kind = str(rule["type"])
+        one = rulesets.get(int(rule["ruleset_id"]))
+        fits = one is not None and one.get("target") == "branch" and bypass_fits(one, BRANCH_RULES.get(kind, ""))
+        if kind in BRANCH_RULES and fits:
+            found.add(kind)
+    return [
+        f"no active branch ruleset ({who}) gives release/{tag} the rule {kind}"
+        for kind, who in BRANCH_RULES.items()
+        if kind not in found
+    ]
+
+
+def ruleset_gaps(read: Callable[[str], Any], tag: str) -> tuple[list[str], set[tuple[str, str]]]:
+    """The rules of B1, B2, B3', B4a and B4b that are missing, and the tag granted; one line when unreadable."""
     try:
-        policies = read(f"environments/{SIGNING_ENVIRONMENT}/deployment-branch-policies?per_page=100")
-        admitted = {(row["name"], row.get("type", "branch")) for row in policies["branch_policies"]}
+        rulesets = active_rulesets(read)
+        granted = tag_credits(rulesets)
+        return branch_gaps(read, rulesets, tag) + tag_gaps(granted), granted
     except UNREADABLE as exc:
-        return [f"environment {SIGNING_ENVIRONMENT} cannot be read ({type(exc).__name__})"]
-    return [] if ("v*", "tag") in admitted else [f"environment {SIGNING_ENVIRONMENT} does not admit tag v*"]
+        return [f"the rulesets cannot be read ({type(exc).__name__})"], set()
 
 
-def ready(read: Callable[[str], Any], tag: str, channels: str) -> list[str]:
+def admitted(read: Callable[[str], Any], environment: str) -> set[tuple[str, str]]:
+    """The (name, type) pairs an environment's deployment policies admit."""
+    policies = read(f"environments/{environment}/deployment-branch-policies?per_page=100")
+    return {(str(row["name"]), str(row.get("type", "branch"))) for row in policies["branch_policies"]}
+
+
+def environment_gaps(read: Callable[[str], Any], granted: set[tuple[str, str]]) -> list[str]:
+    """A1 and B5': the environments that admit the key and the signing secrets, read back.
+
+    A1: `release` admits branch `main` only. B5': the signing environment admits tag `v*rc*` (or `v*`), and every tag
+    pattern it admits has the key-only creation rule (else a hand-pushed tag of that shape reaches signing).
+    """
+    missing: list[str] = []
+    try:
+        if admitted(read, RELEASE_ENVIRONMENT) != {("main", "branch")}:
+            missing.append(f"environment {RELEASE_ENVIRONMENT} does not admit branch main only")
+    except UNREADABLE as exc:
+        missing.append(f"environment {RELEASE_ENVIRONMENT} cannot be read ({type(exc).__name__})")
+    try:
+        tags = sorted(name for name, kind in admitted(read, SIGNING_ENVIRONMENT) if kind == "tag")
+    except UNREADABLE as exc:
+        return [*missing, f"environment {SIGNING_ENVIRONMENT} cannot be read ({type(exc).__name__})"]
+    if not any(covers(f"refs/tags/{name}", RC_TAGS) for name in tags):
+        missing.append(f"environment {SIGNING_ENVIRONMENT} does not admit tag v*rc*")
+    missing += [
+        f"environment {SIGNING_ENVIRONMENT} admits tag {name}, which no key-only creation rule covers"
+        for name in tags
+        if not any(covers(have, f"refs/tags/{name}") and kind == "creation" for have, kind in granted)
+    ]
+    return missing
+
+
+def signing_policy(root: Path) -> ModuleType:
+    """`scripts/release_signing_policy.py` of the tree at `root`: the one Publish runs on the tag (the stamp).
+
+    Raises:
+        CutError: It cannot be loaded.
+    """
+    path = (root / "scripts/release_signing_policy.py").resolve()
+    key = f"_release_cut_policy_{abs(hash(str(path)))}"
+    if key not in sys.modules:
+        spec = importlib.util.spec_from_file_location(key, path)
+        if spec is None or spec.loader is None:  # pragma: no cover - a file path always has a source loader
+            msg = f"{path} cannot be loaded"
+            raise CutError(msg)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        sys.modules[key] = module
+    return sys.modules[key]
+
+
+def ready(read: Callable[[str], Any], tag: str, channels: str, root: Path = ROOT) -> list[str]:
     """What still keeps this cut a dry run; empty when it may push. Anything unreadable counts as missing.
 
-    The owner settings are read back, never set: the variable, the four rulesets (B1-B4), tag `v*` on the signing
-    environment (B5), and this checkout's signing policy must admit the candidate's tag ref (Publish on the tag).
+    The owner settings are read back, never set: the variable, the rulesets (B1, B2, B3', B4a, B4b), environment
+    `release` (A1), the signing environment's tags (B5'), and the signing policy of the tree at `root` (the stamp,
+    whose Publish runs on the tag) must admit the candidate's tag ref.
+
+    Raises:
+        CutError: `tag` is not a release candidate tag.
     """
+    candidate_only(tag)
     missing: list[str] = []
     if CHANNEL not in re.split(r"[,\s]+", channels.strip()):
         missing.append(f"repository variable RELEASE_CHANNELS does not name {CHANNEL}")
-    missing += ruleset_gaps(read) + environment_gaps(read)
-    if script("release_signing_policy").TAG_REF.fullmatch(f"refs/tags/{tag}") is None:
-        missing.append(f"this checkout's signing policy does not sign refs/tags/{tag} in Publish")
+    gaps, granted = ruleset_gaps(read, tag)
+    missing += gaps + environment_gaps(read, granted)
+    try:
+        policy = signing_policy(root).TAG_REF
+    except (*UNREADABLE, ImportError, AttributeError, SyntaxError) as exc:
+        missing.append(f"the signing policy at {root} cannot be read ({type(exc).__name__})")
+    else:
+        if policy.fullmatch(f"refs/tags/{tag}") is None:
+            missing.append(f"the stamped tree's signing policy does not sign refs/tags/{tag} in Publish")
     return missing
+
+
+def cliff_requirement(lock: str) -> str:
+    """git-cliff's locked version and the hashes of its wheels, as one `--require-hashes` requirements line.
+
+    Raises:
+        CutError: The lock has no git-cliff with wheel hashes.
+    """
+    for package in tomllib.loads(lock).get("package", []):
+        if package.get("name") == "git-cliff":
+            hashes = [str(wheel["hash"]) for wheel in package.get("wheels", [])]
+            if hashes and all(value.startswith("sha256:") for value in hashes):
+                return f"git-cliff=={package['version']} " + " ".join(f"--hash={value}" for value in hashes)
+    msg = "uv.lock has no git-cliff with wheel hashes"
+    raise CutError(msg)
 
 
 # ------------------------------------------------------------------------------------------------ command line
@@ -335,6 +490,12 @@ def tags(root: Path) -> list[str]:
     return git(root, "tag", "--list", "v*").split()
 
 
+def branches(root: Path) -> list[str]:
+    """The `release/*` branches of origin as this checkout last fetched them, without `origin/`."""
+    names = git(root, "for-each-ref", "--format=%(refname)", "refs/remotes/origin/release/").split()
+    return [name.removeprefix("refs/remotes/origin/") for name in names]
+
+
 def run_plan(args: argparse.Namespace) -> int:
     """`plan`: wait for a tested base, then print the cut as JSON (or that the newest release holds the base)."""
     rules = script("release_base")
@@ -347,8 +508,19 @@ def run_plan(args: argparse.Namespace) -> int:
             clock=time.monotonic,
             sleep=time.sleep,
         )
-        git(args.root, "fetch", "--quiet", "--no-tags", "origin", base.sha)
-        found = plan(args.root, base.sha, tags(args.root))
+        # main as it is now (the base may be newer than the checkout's main after the wait: Publish's rule needs it on
+        # origin/main) and every release branch (a leftover branch counts as a taken number).
+        git(
+            args.root,
+            "fetch",
+            "--quiet",
+            "--no-tags",
+            "origin",
+            base.sha,
+            "+refs/heads/main:refs/remotes/origin/main",
+            "+refs/heads/release/*:refs/remotes/origin/release/*",
+        )
+        found = plan(args.root, base.sha, tags(args.root), branches(args.root))
     except rules.Wait as exc:
         print(f"wait: {exc}", file=sys.stderr)
         return WAIT
@@ -377,6 +549,7 @@ def main(argv: list[str] | None = None) -> int:
     readying = commands.add_parser("ready")
     readying.add_argument("--tag", required=True)
     readying.add_argument("--channels", default="")
+    commands.add_parser("cliff")
     args = parser.parse_args(argv)
     if args.command == "plan" and not (args.contains is None or SHA.fullmatch(args.contains)):
         parser.error("--contains takes a full 40-character SHA")
@@ -390,8 +563,10 @@ def main(argv: list[str] | None = None) -> int:
             print("\n".join(stamp(args.root, args.version, text)))
         elif args.command == "verify":
             print(verify(args.root, args.tag, args.base))
+        elif args.command == "cliff":
+            print(cliff_requirement((args.root / "uv.lock").read_text(encoding="utf-8")))
         else:
-            missing = ready(github()[0], args.tag, args.channels)
+            missing = ready(github()[0], args.tag, args.channels, args.root)
             print(json.dumps({"push": not missing, "missing": missing}))
     except CutError as exc:
         print(f"refused: {exc}", file=sys.stderr)
