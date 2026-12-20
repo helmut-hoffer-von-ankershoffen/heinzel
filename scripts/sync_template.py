@@ -317,9 +317,9 @@ def _without_release_candidate(text: str) -> str:
         text,
     )
     text = text.replace(
-        "    # Integration runs two 420-second sessions; macOS unit allows 660 seconds plus reporting and setup. "
-        "A macOS integration\n    # cell needs its Debug app build, one session at its budget and the other at its p95 "
-        "(tests/fixtures/ci/macos_sessions.toml).\n"
+        "    # Integration runs four 420-second sessions, lanes cut by measured cost (9-12 min together on main); "
+        "macOS unit allows\n    # 660 seconds plus reporting and setup. A macOS integration cell needs its Debug app "
+        "build, one session at its budget\n    # and the other at its p95 (tests/fixtures/ci/macos_sessions.toml).\n"
         "    timeout-minutes: ${{ contains(matrix.os, 'macos') && matrix.levels == 'integration' && 17 || "
         "(matrix.levels == 'integration' || (contains(matrix.os, 'macos') && matrix.levels == 'unit')) && 15 || 10 }}",
         "    timeout-minutes: 10",

@@ -19,6 +19,7 @@ def test_controller_emits_sanitized_failure_before_teardown(tmp_path):
     e2e.mkdir(parents=True)
     for source, target in (
         (root / "tests" / "conftest.py", tests / "conftest.py"),
+        (root / "tests" / "integration_lanes.py", tests / "integration_lanes.py"),
         (root / "tests" / "_e2e_schedule.py", tests / "_e2e_schedule.py"),  # imported by the root conftest
     ):
         shutil.copyfile(source, target)
@@ -73,7 +74,7 @@ def test_a_ci_run_names_a_failure_while_the_session_still_runs(tmp_path):
     root = Path(__file__).resolve().parents[2]
     tests = tmp_path / "tests"
     tests.mkdir()
-    for name in ("conftest.py", "_e2e_schedule.py"):
+    for name in ("conftest.py", "_e2e_schedule.py", "integration_lanes.py"):
         shutil.copyfile(root / "tests" / name, tests / name)
     (tmp_path / "pytest.ini").write_text("[pytest]\n")
     (tests / "test_probe.py").write_text(

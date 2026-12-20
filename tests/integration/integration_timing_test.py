@@ -21,7 +21,7 @@ def test_xdist_timing_is_emitted_for_a_failed_session_without_replacing_its_resu
 ):
     tests = tmp_path / "tests"
     tests.mkdir()
-    for harness in ("conftest.py", "_e2e_schedule.py"):  # the root conftest imports its E2E scheduling hooks
+    for harness in ("conftest.py", "_e2e_schedule.py", "integration_lanes.py"):  # the root conftest loads both helpers
         shutil.copyfile(Path(__file__).resolve().parents[1] / harness, tests / harness)
     if unchanged_cpu:
         # A short test can finish within one OS accounting tick; keep the actual session clock and timeout.
