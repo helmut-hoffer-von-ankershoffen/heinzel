@@ -148,11 +148,12 @@ async function launch(redirectOnStart) {
         .finally(() => { probeDeadline = true; });
       assert.deepEqual(await page.evaluate(() => Object.keys(window.heinzelDesktop)), [
         "workspaces", "album", "clientFlavor",
-        "workspaceAudio", "titlebar", "browser", "onPlayerIntent", "player", "linkMode", "lifecycle", "about",
+        "workspaceAudio", "browserPlayerChrome", "titlebar", "browser", "onPlayerIntent", "player", "linkMode", "lifecycle", "about",
         "systemAudio", "audioSource",
         "onFullscreen",
       ]);
       assert.equal(await page.evaluate(() => window.heinzelDesktop.clientFlavor), "electron");
+      assert.equal(await page.evaluate(() => window.heinzelDesktop.browserPlayerChrome), true);
       await page.evaluate(() => document.querySelector("#sound").click());
       assert.equal(await readFile(join(root, "public-media"), "utf8").catch(() => ""), "", "A scripted click reached the OS opener.");
       await page.locator("#capture").click();
