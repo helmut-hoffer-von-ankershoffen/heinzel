@@ -17,6 +17,7 @@ from heinzel.heads._route_schema import serialize_routes
 from heinzel.heads._stream import StreamProgress
 from heinzel.heads.web import _terminal
 from heinzel.heads.web._auto_update import Activity, as_work, counts_as_work
+from heinzel.heads.web._browser_bridge import BridgeSlot  # noqa: TC001 - get_type_hints resolves the string annotation
 from heinzel.heads.web._chatgpt_signin import local_callback_navigation
 from heinzel.heads.web._compress import ViewCompression, view_sources
 from heinzel.heads.web._ranges import FILMS, film_response
@@ -25,7 +26,6 @@ from heinzel.kernel import DaemonLifecycleWait, LocalWebRuntime, Notifications, 
 
 if TYPE_CHECKING:
     from heinzel.heads import web
-    from heinzel.heads.web._browser_bridge import BridgeSlot
     from heinzel.kernel._head_view import HeadKernel
 else:
     from heinzel.kernel import _kernel
