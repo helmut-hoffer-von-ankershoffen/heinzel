@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld("heinzelDesktop", Object.freeze({
   album: (action, options = {}) => ipcRenderer.invoke("hz:album", action, options),
   clientFlavor: "electron",
   workspaceAudio: true,
+  browserPlayerChrome: true,
   titlebar,
   browser: (request) => ipcRenderer.invoke("hz:browser", request),
   onPlayerIntent: (callback) => {

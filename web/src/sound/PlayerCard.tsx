@@ -21,6 +21,7 @@ import {
   type PointerEvent,
   type ReactNode,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
@@ -320,23 +321,18 @@ export function PlayerCard({
     onPointerCancel: resizeUp,
   };
 
-  useEffect(() => {
-    if (!chromeIntent) return;
-    if (chromeIntent.action === "close") setMinimized(true);
-    if (chromeIntent.action === "redock") setDocked(true);
-    if (chromeIntent.action === "resize" && chromeIntent.value !== undefined) setFloatingWidth(chromeIntent.value);
-    if (chromeIntent.action === "move") {
+  const handleChromeIntent = useEffectEvent((intent: NonNullable<Props["chromeIntent"]>) => {
+    if (intent.action === "close") setMinimized(true);
+    if (intent.action === "redock") setDocked(true);
+    if (intent.action === "resize" && intent.value !== undefined) resizeTo(intent.value);
+    if (intent.action === "place" && intent.x !== undefined && intent.y !== undefined) floatAt(intent.x, intent.y);
+    if (intent.action === "move") {
       const rect = card.current?.getBoundingClientRect();
-      if (rect) {
-        const next = clampToWindow(
-          rect.left + (chromeIntent.x ?? 0),
-          rect.top + (chromeIntent.y ?? 0),
-          rect,
-          playerBand(),
-        );
-        setFloating(next.x, next.y);
-      }
+      if (rect) floatAt(rect.left + (intent.x ?? 0), rect.top + (intent.y ?? 0));
     }
+  });
+  useEffect(() => {
+    if (chromeIntent) handleChromeIntent(chromeIntent);
   }, [chromeIntent]);
 
   // Floating, the card is narrowed until its media fits the window's height too (measured: the chrome around the

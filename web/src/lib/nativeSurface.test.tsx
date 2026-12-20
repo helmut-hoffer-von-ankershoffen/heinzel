@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { type SurfaceBridge, useNativeSurface } from "./nativeSurface";
 import { loadedFrontend, recordSurface, surfaceDetails } from "./surfaceDiagnostics";
 
-function Surface({ send, cutout = false }: { send: SurfaceBridge; cutout?: boolean }) {
+function Surface({ send, cutout = false }: { send: SurfaceBridge; cutout?: boolean | "player-chrome" }) {
   const ref = useRef<HTMLDivElement>(null);
   const failed = useNativeSurface(ref, true, send, undefined, "browser", cutout);
   return (
@@ -90,6 +90,36 @@ it("clips only the floating player footprint on capable hosts and hides for trus
     dialog.remove();
     card.remove();
     view.unmount();
+  }
+});
+
+it("keeps Electron browser content hidden for a floating card without native controls", async () => {
+  const box = new DOMRect(10, 10, 200, 200);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(box);
+  const card = document.createElement("section");
+  card.className = "viewport-popover";
+  card.dataset.nativeSurfaceContainer = "";
+  card.dataset.dock = "floating";
+  Object.defineProperty(card, "getClientRects", { value: () => [new DOMRect(80, 90, 60, 75)] });
+  document.body.append(card);
+  const send = vi.fn(async () => undefined);
+  const view = render(<Surface send={send} cutout="player-chrome" />);
+  try {
+    await waitFor(() => expect(send).toHaveBeenLastCalledWith({ action: "hide" }));
+    const controls = document.createElement("div");
+    controls.dataset.nativePlayerControls = "";
+    card.append(controls);
+    await waitFor(() =>
+      expect(send).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          action: "layout",
+          playerCutout: { x: 80, y: 90, width: 60, height: 75 },
+        }),
+      ),
+    );
+  } finally {
+    view.unmount();
+    card.remove();
   }
 });
 

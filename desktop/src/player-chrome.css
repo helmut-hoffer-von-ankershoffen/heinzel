@@ -6,3 +6,12 @@ button { min-height: 32px; min-width: 32px; }
 #move { touch-action: none; cursor: move; }
 input { flex: 1; min-width: 80px; }
 #status { margin: 0; }
+
+#floating-heading:not([hidden]) { display: flex; padding: 4px 8px; align-items: center; justify-content: space-between; gap: 8px; }
+#floating-heading { touch-action: none; cursor: grab; }
+#floating-heading small, #station { display: block; }
+#floating-heading > div { min-width: 0; }
+#station { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.floating { padding: 0; overflow: hidden; }
+.floating #controls { position: absolute; left: 0; right: 0; box-sizing: border-box; padding: 4px 8px 8px; overflow: auto; }
+#resize-grip:not([hidden]) { position: absolute; right: 0; bottom: 0; min-width: 22px; min-height: 22px; cursor: nwse-resize; touch-action: none; }
