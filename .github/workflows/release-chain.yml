@@ -356,7 +356,6 @@ jobs:
           enable-cache: false
       - name: Bind the candidate to this chain before the squash can trigger Publish
         env:
-          RELEASE_CHANNELS: ${{ vars.RELEASE_CHANNELS }}
           PR: ${{ needs.cut.outputs.pr || needs.plan.outputs.pr }}
           VERSION: ${{ needs.plan.outputs.version }}
           CANDIDATE_HEAD: ${{ needs.candidate.outputs.head }}
@@ -379,6 +378,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TOKEN: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.RELEASE_TOKEN || '' }}
+          RELEASE_CHANNELS: ${{ vars.RELEASE_CHANNELS }}
           PR: ${{ needs.cut.outputs.pr || needs.plan.outputs.pr }}
           VERSION: ${{ needs.plan.outputs.version }}
           CANDIDATE_HEAD: ${{ needs.candidate.outputs.head }}

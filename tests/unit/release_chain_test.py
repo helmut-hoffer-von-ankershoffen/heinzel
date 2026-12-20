@@ -1680,6 +1680,13 @@ def test_the_chain_reads_the_channel_switch_where_it_plans():
     assert "scripts/release_chain.py plan" in plan
 
 
+def test_the_merge_step_reads_the_channel_switch_where_it_merges():
+    workflow = (ROOT / ".github/workflows/release-chain.yml").read_text()
+    merge = workflow[workflow.index("      - id: merge\n") : workflow.index("\n      - name: Lift the freeze")]
+    assert "          RELEASE_CHANNELS: ${{ vars.RELEASE_CHANNELS }}" in merge
+    assert "scripts/release_chain.py merge" in merge
+
+
 def test_a_release_title_in_an_unrelated_commit_body_does_not_block_a_cut():
     data = routes(commits=["fix: keep a release note\n\nchore(release): v0.9.54 (#9)"])
     assert chain.plan(reader(data), "", auto=False, tip=TIP)["phase"] == "cut"
