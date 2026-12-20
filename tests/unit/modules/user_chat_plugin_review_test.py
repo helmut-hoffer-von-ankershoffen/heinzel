@@ -19,6 +19,7 @@ from pydantic_ai.providers.anthropic import AnthropicProvider
 from heinzel import CurrentUser, HeinzelError, ModelOffer, UsageEntry
 from heinzel.kernel import AiModelsSource
 from heinzel.kernel.ai._ai_models import list_offers
+from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.testing import scaled
 from tests.unit.modules.user_chat_plugin_test import REPLY, Plugin, Settings, answer, answer_from, service
 from tests.unit.modules.user_chat_test import setup_chat
@@ -82,6 +83,11 @@ def test_probe_r2_a_hanging_model_build_is_bounded(tmp_path):
     plugin = SlowBuild()
     with current.local("cli"):
         current, crud, session = setup_chat(current)
+        # Warm the import-heavy first answer, so the cold imports (slow under coverage on a loaded runner)
+        # are not counted as the plugin's block; the probe then measures only the build.
+        warm = crud.new_chat("warm").session_id
+        crud.accept(warm, MessageRequest(request_id="warm", text="Warm"))
+        asyncio.run(service(crud, current, Plugin(), Settings(), []).answer(warm, "warm"))
         chat = service(crud, current, plugin, Settings(), [])
         gap = loop_gap(plugin, lambda: chat.answer(session, "hello"))
     assert plugin.release.is_set(), "the build was not released by a free event loop"

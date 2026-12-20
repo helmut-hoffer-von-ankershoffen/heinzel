@@ -258,11 +258,11 @@ class _Walk(Observation):
         self.listed, self.budget = listed, budget
         self.seen: set[str] = set()
 
-    def entry(self, directory: int, name: str, path: Path, info: os.stat_result) -> None:
+    def entry(self, directory: int, name: str, path: str, info: os.stat_result) -> None:
         if stat.S_ISREG(info.st_mode):
-            self.file(directory, name, path, info)
-        elif stat.S_ISLNK(info.st_mode) and not self.allowed_link(directory, name, path):
-            _refuse(f"{path.as_posix()} is a link no package lists")
+            self.file(directory, name, Path(path), info)
+        elif stat.S_ISLNK(info.st_mode) and not self.allowed_link(directory, name, Path(path)):
+            _refuse(f"{path} is a link no package lists")
         else:
             super().entry(directory, name, path, info)
 
@@ -527,7 +527,7 @@ def _walked(prefix: Path, listed: Mapping[str, tuple[str, int] | None], budget: 
     walk = _Walk(prefix, listed, budget)
     root = os.open(prefix, DIRECTORY)
     try:
-        walk.visit(root, Path())
+        walk.visit(root, "")
     finally:
         os.close(root)
     missing = sorted(key for key in listed if key not in walk.seen and not key.endswith((".pyc", ".pyo")))
