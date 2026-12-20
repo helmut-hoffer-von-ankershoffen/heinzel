@@ -17,6 +17,7 @@ import { createWorkspaceMonitor } from "../src/workspace-monitor.js";
 import { workspaceName } from "../src/workspace-directory.js";
 import { isOwnedMainFrame } from "../src/public-media.js";
 import { createMiniBrowser } from "../src/mini-browser.js";
+import { albumSurface, createAlbumSurface } from "../src/album-surface.js";
 import { createMediaPlayer } from "../src/media-player.js";
 import { createAlbumTransport, filmURL, installWorkspaceFilm } from "../src/album-transport.js";
 import { registerAlbumScheme } from "../src/album-scheme.js";
@@ -137,7 +138,7 @@ async function fixture({ menuBar = false, startupFails = false, failSecondProbe 
     };
   };
   runInNewContext(source, {
-    protocol: { registerSchemesAsPrivileged() {} }, registerAlbumScheme, createAlbumTransport, installWorkspaceFilm,
+    protocol: { registerSchemesAsPrivileged() {} }, registerAlbumScheme, createAlbumTransport, installWorkspaceFilm, albumSurface, createAlbumSurface,
     probeWorkspaceRenderer: async (_window, connection) => {
       events.push(["renderer-verify", connection.origin]);
       if (outage) throw new Error("unreachable");

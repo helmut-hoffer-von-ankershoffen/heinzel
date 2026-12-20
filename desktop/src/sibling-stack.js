@@ -1,14 +1,23 @@
 // Layers are main-process policy, never supplied by a guest or renderer.
-const LAYERS = ["browser", "media", "chrome"];
+import { containsBounds } from "./mini-browser-policy.js";
+const LAYERS = ["browser", "floatingChrome", "media", "chrome"];
 const stacks = new WeakMap();
 
 /** Own attachment order only. Callers retain visibility, bounds and WebContents lifetime.
  * Chrome must be a separate trusted sibling, not BrowserWindow's underlying renderer.
- * This does not enable overlap: existing suppression remains necessary until controls ship.
+ * Only a visible local control view can cover a floating card above a browser.
  */
 export function siblingStack(window) {
   if (stacks.has(window)) return stacks.get(window);
   const entries = new Map();
+  const observers = new Set();
+  let cover = null, coveringView;
+  const reorder = (view, layer) => {
+    window.contentView.addChildView(view);
+    for (const higher of LAYERS.slice(LAYERS.indexOf(layer) + 1)) {
+      for (const [sibling, role] of entries) if (role === higher) window.contentView.addChildView(sibling);
+    }
+  };
   const stack = {
     attach(view, layer) {
       if (!LAYERS.includes(layer)) throw new Error("Unknown sibling layer.");
@@ -17,18 +26,28 @@ export function siblingStack(window) {
         if (entries.get(view) !== layer) throw new Error("Sibling layer cannot change.");
         return;
       }
-      window.contentView.addChildView(view);
       entries.set(view, layer);
-      // Public View API: adding an existing child moves it to the top without detaching.
-      // Only higher layers need promotion; same-layer insertion order remains stable.
-      for (const higher of LAYERS.slice(LAYERS.indexOf(layer) + 1)) {
-        for (const [sibling, role] of entries) {
-          if (role === higher) window.contentView.addChildView(sibling);
-        }
-      }
+      reorder(view, layer);
     },
+    playerCover(view, bounds) {
+      const current = entries.get(view);
+      if (current !== "chrome" && current !== "floatingChrome") return;
+      const layer = bounds ? "floatingChrome" : "chrome";
+      if (current !== layer && !window.isDestroyed()) {
+        entries.set(view, layer);
+        reorder(view, layer);
+      }
+      if (!bounds && coveringView !== view) return;
+      coveringView = bounds ? view : undefined;
+      if ((!bounds && !cover) || (containsBounds(cover, bounds) && containsBounds(bounds, cover))) return;
+      cover = bounds;
+      for (const notify of observers) notify();
+    },
+    covers(rect) { return Boolean(containsBounds(cover, rect)); },
+    observeCover(notify) { observers.add(notify); return () => observers.delete(notify); },
     release(view) {
       if (!entries.has(view)) return;
+      if (coveringView === view) stack.playerCover(view, null);
       if (!window.isDestroyed()) window.contentView.removeChildView(view);
       entries.delete(view);
     },

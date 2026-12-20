@@ -123,6 +123,11 @@ struct LiveActivityTests {
         precondition(titles(shown(object(.going), -5)) == ["Join"] && shown(object(.going), -5).waiting == nil)
         precondition(CountdownPresentation.redraw(object(.going)) == at(-10))
         precondition(CountdownPresentation.redraw(object(.free)) == at(0))
+        precondition(CountdownPresentation.dismissal(object(.free), now: at(0)) == at(15))
+        precondition(CountdownPresentation.dismissal(object(.free), now: at(0), grace: 60) == at(1))
+        precondition(CountdownPresentation.drawn(object(.free), now: at(-1), stale: true) == at(0))
+        precondition(CountdownPresentation.drawn(object(.free), now: at(-1), stale: false) == at(-1))
+        precondition(CountdownPresentation.drawn(object(.free), now: at(3), stale: true) == at(3))
         var handoff = object(.meetFollow)
         handoff.nextStart = target + 300
         precondition(!CountdownPresentation.expiredOffline(handoff, now: at(15).addingTimeInterval(-1)))

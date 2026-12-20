@@ -6,7 +6,7 @@ import { RefreshGlyph } from "@/components/RefreshGlyph";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { isIOS } from "@/lib/browser";
-import { useNativeSurface } from "@/lib/nativeSurface";
+import { nativeCoverBounds, nativeIntersection, nativeSurfaceBounds, useNativeSurface } from "@/lib/nativeSurface";
 import { refreshName } from "@/lib/refreshFeedback";
 import { useNowPlaying } from "./nowPlaying";
 import { ArtworkStage, PlayerCard } from "./PlayerCard";
@@ -99,6 +99,7 @@ function Player({
   const settings = useSoundSetting();
   const intentHandler = useRef<(intent: ChromeIntent) => void>(() => {});
   const [chromeIntent, setChromeIntent] = useState<ChromeIntent>();
+  const [helpRequest, setHelpRequest] = useState(0);
   const chromeSurface = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const surface = useRef<HTMLDivElement>(null);
@@ -114,6 +115,7 @@ function Player({
   intentHandler.current = (intent) => {
     if (intent.action === "play") resume(soundscape.name);
     else if (intent.action === "pause") pause();
+    else if (intent.action === "help") setHelpRequest((n) => n + 1);
     else if (intent.action === "volume" && intent.value !== undefined) settings.save("volume", intent.value);
     else setChromeIntent(intent);
   };
@@ -124,10 +126,28 @@ function Player({
   const chromeBridge = useCallback(
     async (request: Record<string, unknown>) => {
       if (!guest) return;
-      if (request.action === "layout") return guest({ ...request, action: "chromeLayout" });
+      if (request.action === "layout") {
+        const desktop = (window as Window & { heinzelDesktop?: { browserPlayerChrome?: boolean } }).heinzelDesktop;
+        if (!desktop?.browserPlayerChrome) return guest({ ...request, action: "chromeLayout" });
+        const card = chromeSurface.current?.closest('section[data-dock="floating"]')?.getBoundingClientRect();
+        const media = surface.current?.getBoundingClientRect();
+        const browser = document.querySelector("[data-native-browser-surface]")?.getBoundingClientRect();
+        if (card && media && browser && nativeIntersection(nativeCoverBounds(card), nativeSurfaceBounds(browser))) {
+          const mediaBounds = nativeCoverBounds(media);
+          return guest({
+            ...request,
+            action: "floatingLayout",
+            card: nativeCoverBounds(card),
+            // Media and controls share an edge. Round that edge once in CSS pixels before native zoom conversion.
+            media: { ...mediaBounds, height: Math.round(media.bottom) - mediaBounds.y },
+            title: soundscape.title,
+          });
+        }
+        return guest({ ...request, action: "chromeLayout" });
+      }
       if (request.action === "hide") return guest({ action: "chromeHide" });
     },
-    [guest],
+    [guest, soundscape.title],
   );
   useNativeSurface(chromeSurface, Boolean(guest && subscribe), guest && subscribe ? chromeBridge : undefined);
   const [ready, setReady] = useState(false);
@@ -327,6 +347,7 @@ function Player({
   const helpPane = (
     <PlayerHelp
       inHeader={Boolean(guest)}
+      openRequest={helpRequest}
       attention={help}
       actions={
         <>
@@ -423,7 +444,7 @@ function Player({
         )}
         {!guest && helpPane}
       </VideoStage>
-      {guest && subscribe && <div ref={chromeSurface} style={{ height: 140 }} />}
+      {guest && subscribe && <div ref={chromeSurface} data-native-player-controls="" style={{ height: 140 }} />}
       {guestUnavailable && (
         <div role="alert" className="flex items-center gap-2 p-2 text-ui-sm">
           <span>{t("sound.desktopUnavailable")}</span>

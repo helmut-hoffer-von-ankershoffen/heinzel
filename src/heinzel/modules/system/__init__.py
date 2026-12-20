@@ -26,6 +26,7 @@ from heinzel.kernel import (
     DaemonAttestation,
     DaemonInstallationLifecycle,
     Installation,
+    NotifierHeadRefresh,
     OfflineUninstall,
     PluginReleases,
     ReleaseSource,
@@ -111,6 +112,7 @@ module.service(LifecycleRepair, lifecycle_repair)  # what `hz system doctor fix`
 def _update_service(installation: Installation, releases: ReleaseSource, kernel: Kernel) -> UpdateService:
     lifecycle = kernel.resolve(DaemonInstallationLifecycle) if kernel.provides(DaemonInstallationLifecycle) else None
     web = kernel.resolve(WebHeadRefresh) if kernel.provides(WebHeadRefresh) else None
+    notifier = kernel.resolve(NotifierHeadRefresh) if kernel.provides(NotifierHeadRefresh) else None
     plugins = kernel.resolve(PluginReleases) if kernel.provides(PluginReleases) else None
     daemon = kernel.resolve(DaemonAttestation) if kernel.provides(DaemonAttestation) else None
     return UpdateService(
@@ -119,6 +121,7 @@ def _update_service(installation: Installation, releases: ReleaseSource, kernel:
         lifecycle=lifecycle,
         require_lifecycle=True,
         web=web,
+        notifier=notifier,
         progress=kernel.resolve(Progress),
         pinned=plugins.pinned if isinstance(plugins, PyPIPluginReleases) else None,
         newer=plugins.newer if plugins is not None else None,

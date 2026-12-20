@@ -20,6 +20,7 @@ from heinzel.heads.web._auto_update import Activity, AutoUpdater
 from heinzel.kernel import (
     CorePin,
     Installation,
+    NotifierHeadRefresh,
     OperationLet,
     PluginNews,
     PluginRelease,
@@ -556,12 +557,15 @@ def test_an_update_that_changes_nothing_is_reported_and_not_repeated_at_once(mak
 
 def test_after_the_restart_the_new_version_reports_success_or_the_old_one_reports_failure(make_kernel, tmp_path):
     made, clock, _, kernel = updater(make_kernel, tmp_path)
+    refreshed = []
+    kernel.bind(NotifierHeadRefresh, NotifierHeadRefresh(refreshed.append))
     advance(made, clock, 5 * 60)
     advance(made, clock, 30)
     settings = made._read_settings
     after = AutoUpdater(kernel, restart=lambda: None, development=None, clock=clock, version="9.9.9", settings=settings)
     assert after.status().message == "hz is up to date: 9.9.9, updated automatically."
     assert not after.plan.pending
+    assert refreshed == [None]  # the restarted updater uses the bundle from its own installation
     made.plan.restarting_to = "9.9.9"
     made._save()
     still_old = AutoUpdater(
@@ -569,6 +573,7 @@ def test_after_the_restart_the_new_version_reports_success_or_the_old_one_report
     )
     assert still_old.status().message == auto.failure_message("1.0.0")
     assert still_old.plan.retry_at == clock.now + timedelta(hours=6)
+    assert refreshed == [None]
 
 
 def test_the_schedule_tells_its_real_jittered_deadline_and_never_a_held_time(make_kernel, tmp_path):
