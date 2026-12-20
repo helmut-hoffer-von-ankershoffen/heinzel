@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from heinzel import MetricWidget, Navigate
+from heinzel import GraphicRow, GraphicWidget, MetricWidget, Navigate, Sparkline
 from heinzel.modules.system import doctor
 from heinzel.modules.system.doctor import _activity
 from heinzel.modules.system.doctor._compute import ComputeBreakdown, ComputeFamily
@@ -82,12 +82,26 @@ def test_every_card_with_a_page_opens_it_from_the_same_corner(tmp_path):
             MetricWidget(label="Computer resources", value="31%").model_dump(mode="json"),
             Navigate(path="/doctor"),
         ),
+        _entry(
+            "work:today",
+            GraphicWidget(
+                label="Activity",
+                value="13 open PRs",
+                caption="3 ready · 4 need work · 6 in CI",
+                rows=[
+                    GraphicRow(label="PRs merged today", value="21", spark=Sparkline(summary="Merges", values=[4, 21])),
+                    GraphicRow(label="Open bugs", value="60", spark=Sparkline(summary="Bugs", values=[65, 60])),
+                ],
+            ).model_dump(mode="json"),
+            Navigate(path="/plugins/work/activity"),
+        ),
         _entry("plain:today", MetricWidget(label="No page", value="1").model_dump(mode="json"), None),
     ]
     title = activity["widget"]["label"]
     cases = [
         {"id": activity["id"], "title": title, "lands": "/doctor/activity"},
         {"id": activity["id"], "title": title, "view": "Compute by kind", "lands": "/doctor/activity?show=compute"},
+        {"id": "work:today", "title": "Activity", "lands": "/plugins/work/activity"},
         {"id": "panel:today", "title": "Panel value", "lands": "/?panel=panel:inspector"},
         {"id": "page:forecast", "title": "Forecast", "lands": "/plugins/page/forecast"},
         {"id": "machine:load", "title": "Computer resources", "lands": "/doctor"},

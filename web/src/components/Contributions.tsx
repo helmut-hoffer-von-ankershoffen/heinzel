@@ -2,7 +2,7 @@
 // A module sends data only, in closed shapes this file renders; it never ships code. Each list is fetched once, then
 // each entry at its own refresh, so a slow or failing one never holds up the rest. What a click does comes from the
 // server: a write runs only after the person confirms the exact `hz …` call the server built.
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { hashKey, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
   AlarmClock,
@@ -50,7 +50,16 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { type ComponentProps, type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router";
 import {
@@ -334,7 +343,7 @@ function FooterStatus({
   const actions = (
     <>
       {effect && (
-        <PaneAction icon={effectIcon(effect)} onClick={() => run(effect)}>
+        <PaneAction icon={effectIcon(effect)} leaves={effect.kind === "navigate"} onClick={() => run(effect)}>
           {effectLabel(effect)}
         </PaneAction>
       )}
@@ -343,6 +352,7 @@ function FooterStatus({
           key={action.label}
           icon={action.icon ? ICONS[action.icon] : effectIcon(action.effect)}
           destructive={destroys(action.effect)}
+          leaves={action.effect.kind === "navigate"}
           onClick={() => run(action.effect)}
         >
           {action.label}
@@ -948,8 +958,10 @@ type RowData = NonNullable<GraphicData["rows"]>[number];
 /** One compact entry. Stacked, its text is one line and its strip or sparkline spans the card below it. */
 function GraphicEntry({ row, stacked }: Readonly<{ row: RowData; stacked: boolean }>) {
   const name = (
-    <span className={cn("flex items-center gap-1 text-xs text-muted-foreground", stacked && "min-w-0 flex-1")}>
-      <span className="truncate">{row.label}</span>
+    <span
+      className={cn("flex items-center gap-1 text-xs text-muted-foreground", stacked ? "min-w-0 flex-1" : "mb-auto")}
+    >
+      <span className={stacked ? "truncate" : "min-w-0 wrap-anywhere"}>{row.label}</span>
       <IconOf icon={row.icon} className="size-4" />
       {row.icon_label && <span className="sr-only">{row.icon_label}</span>}
     </span>
@@ -993,7 +1005,9 @@ function GraphicEntry({ row, stacked }: Readonly<{ row: RowData; stacked: boolea
 function GraphicRows({ rows, layout }: Readonly<{ rows: RowData[]; layout: GraphicData["row_layout"] }>) {
   if (!rows.length) return null;
   const stacked = layout === "stacked";
-  const columns = rows.some((row) => row.spark) ? "grid-cols-2" : "grid-cols-[repeat(auto-fit,minmax(5rem,1fr))]";
+  const columns = rows.some((row) => row.spark)
+    ? "grid-cols-1 @[11rem]/graphic:grid-cols-2"
+    : "grid-cols-[repeat(auto-fit,minmax(5rem,1fr))]";
   return (
     <ul
       data-graphic-rows={stacked ? "stacked" : "columns"}
@@ -1004,6 +1018,27 @@ function GraphicRows({ rows, layout }: Readonly<{ rows: RowData[]; layout: Graph
       ))}
     </ul>
   );
+}
+
+const machineStatusKey = hashKey(["ui", "status", MACHINE_ENTRY]);
+
+/** The local machine's Today card shares the reading already refreshed by its footer meter. */
+function MachineWidgetBody({ widget, run }: { widget: Widget; run: (effect: Effect) => void }) {
+  const cache = useQueryClient().getQueryCache();
+  const cpu = useSyncExternalStore(cache.subscribe, () => {
+    const status = cache.get<SchemaStatusEntry>(machineStatusKey);
+    // When the footer is hidden, the widget keeps its own reading and refresh cadence.
+    return status?.isActive() ? status.state.data?.item?.meters?.find((meter) => meter.label === "CPU") : undefined;
+  });
+  if (widget.kind === "graphic" && cpu) {
+    return (
+      <WidgetBody
+        widget={{ ...widget, value: `CPU ${cpu.value == null ? "Unavailable" : `${cpu.value}%`}` }}
+        run={run}
+      />
+    );
+  }
+  return <WidgetBody widget={widget} run={run} />;
 }
 
 function WidgetBody({ widget, run }: { widget: Widget; run: (effect: Effect) => void }) {
@@ -1079,11 +1114,13 @@ function WidgetBody({ widget, run }: { widget: Widget; run: (effect: Effect) => 
       );
     case "chart":
       return <ChartBody widget={widget} />;
-    case "graphic":
+    case "graphic": {
       // Data only: a big value beside an icon or a Heinzelmännchen dressed by the closed list of accessories.
+      // Without an illustration only the label shares a line with Open and Hide. Leave the rest full-width.
+      const illustrated = Boolean(widget.avatar || widget.icon);
       return (
-        <div className="flex flex-col gap-3">
-          <div data-widget-head="" className="flex items-center gap-4">
+        <div className="@container/graphic flex flex-col gap-3">
+          <div data-widget-head={illustrated ? "" : undefined} className="flex items-center gap-4">
             {widget.avatar ? (
               <HeinzelAvatar
                 view="full"
@@ -1094,10 +1131,22 @@ function WidgetBody({ widget, run }: { widget: Widget; run: (effect: Effect) => 
             ) : (
               widget.icon && <IconOf icon={widget.icon} className="size-10 text-muted-foreground" />
             )}
-            <div className="min-w-0">
-              <h3 className="text-xs text-muted-foreground">{widget.label}</h3>
-              <p className={cn("text-3xl font-semibold tabular-nums", TONE_TEXT[widget.tone])}>{widget.value}</p>
-              {widget.caption && <p className="text-sm text-muted-foreground">{widget.caption}</p>}
+            <div className="min-w-0 flex-1 wrap-anywhere">
+              <h3
+                data-widget-head={illustrated ? undefined : ""}
+                className={cn(
+                  "text-xs text-muted-foreground",
+                  !illustrated && "flex min-h-[calc(var(--widget-action-size,2rem)-0.25rem)] items-center",
+                )}
+              >
+                {widget.label}
+              </h3>
+              <p
+                className={cn("text-2xl font-semibold tabular-nums @[15rem]/graphic:text-3xl", TONE_TEXT[widget.tone])}
+              >
+                {widget.value}
+              </p>
+              {widget.caption && <p className="text-sm text-pretty text-muted-foreground">{widget.caption}</p>}
               {widget.detail && <p className="text-xs text-muted-foreground">{widget.detail}</p>}
             </div>
           </div>
@@ -1105,6 +1154,7 @@ function WidgetBody({ widget, run }: { widget: Widget; run: (effect: Effect) => 
           {widget.shares && <ShareBar shares={widget.shares} />}
         </div>
       );
+    }
   }
 }
 
@@ -1207,10 +1257,10 @@ function WidgetCard({
       className={cn(
         // Only the head line leaves room for the buttons in the corner; the rest of the card uses its full width.
         "group/card relative flex min-w-0 flex-col gap-2 rounded-lg border-l-4 bg-card p-3 text-sm shadow-sm",
-        // The corner holds Hide, and Open before it when the card has a page; touch buttons are 44 px wide.
+        // Match PaneChrome even when a narrow browser reports a fine pointer (see index.css).
         detail
-          ? "[&_[data-widget-head]]:pr-18 pointer-coarse:[&_[data-widget-head]]:pr-24"
-          : "[&_[data-widget-head]]:pr-10 pointer-coarse:[&_[data-widget-head]]:pr-12",
+          ? "[&_[data-widget-head]]:pr-[calc(2*var(--widget-action-size,2rem)+0.5rem)]"
+          : "[&_[data-widget-head]]:pr-[calc(var(--widget-action-size,2rem)+0.25rem)]",
         TONE_BORDER[tone],
         SIZES[sizeOf(widget)],
       )}
@@ -1236,7 +1286,7 @@ function WidgetCard({
         <MachineGallery
           kind="widgets"
           title={title}
-          current={<WidgetBody widget={shown} run={run} />}
+          current={<MachineWidgetBody widget={shown} run={run} />}
           remote={(other) => <RemoteCard entry={other} />}
         />
       ) : (
