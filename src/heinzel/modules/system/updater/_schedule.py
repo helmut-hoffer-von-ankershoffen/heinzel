@@ -148,13 +148,10 @@ __all__ = [
 ]
 
 
-def _now() -> datetime:
-    return SYSTEM_CLOCK.now()
-
-
 log = logging.getLogger("heinzel.heads.web._auto_update")
 """The logger the web head's updater always had: log names stay as they were before the plan moved here."""
 events = get_logger("web.auto_update")
+_now: Callable[[], datetime] = SYSTEM_CLOCK.now  # The isolated server fixture advances this clock across restarts.
 
 
 class Schedule(SchedulePluginNews, ScheduleRetry, ScheduleBusy):
@@ -297,11 +294,15 @@ class Schedule(SchedulePluginNews, ScheduleRetry, ScheduleBusy):
         self._stop.set()
 
     def _run(self) -> None:
+        before_wait = self._clock()
         while not self._stop.wait(STEP_SECONDS):
             try:
+                if self._stopped_during_wake(before_wait, self.reason):
+                    return
                 self.tick()
             except Exception:
                 log.exception("automatic update step failed")
+            before_wait = self._clock()
 
     def tick(self) -> None:
         """One look at the plan: check when due, open or cancel the countdown, apply when it ends."""
