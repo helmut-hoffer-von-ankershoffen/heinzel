@@ -827,3 +827,25 @@ def test_the_operation_installs_an_edge_wheel_only_on_edge_by_version_and_a_real
     kernel = SimpleNamespace(config=SimpleNamespace(reread=lambda: SimpleNamespace(settings=lambda *_: settings)))
     with pytest.raises(HeinzelError, match="only on the edge channel"):
         apply_announced(SimpleNamespace(), kernel, core=core, digest=digest)
+
+
+@pytest.mark.parametrize("refused", [True, False])
+def test_an_uncertain_handover_after_rollback_keeps_the_first_failure(tmp_path, monkeypatch, refused):
+    from heinzel.modules.system._handover import PendingHandoverError, RestoredHandoverError
+
+    update, tool, lifecycle, _ = service(tmp_path, monkeypatch, moves={} if refused else {"urllib3": "2.8.0"})
+    before = contents(tool.prefix)
+
+    def interrupted(_plan):
+        msg = "uncertain reply"
+        raise PendingHandoverError(msg, "a" * 64, lifecycle.verified)
+
+    monkeypatch.setattr(lifecycle, "request", interrupted)
+    with pytest.raises(RestoredHandoverError, match="uncertain reply") as raised:
+        update.apply_announced(news(), current="1.0.0", folder=tmp_path / "state", trial=lambda _v: not refused)
+    assert contents(tool.prefix) == before
+    assert lifecycle.pending
+    assert tool.startup_state_matches()
+    assert raised.value.pending.generation == tool.startup_fingerprint()
+    assert raised.value.refused is refused
+    assert ("will not be retried" if refused else "urllib3 2.8.0") in str(raised.value)

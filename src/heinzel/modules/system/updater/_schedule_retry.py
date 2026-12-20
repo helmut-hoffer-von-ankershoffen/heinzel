@@ -7,6 +7,8 @@ A part of `_schedule.Schedule`, which it extends.
 - A failed update waits six hours (`RETRY_AFTER_FAILURE`). That wait is for the update itself, not for what blocked
   it: once another installation change's gate is gone, or the installed tool is no longer the one the update failed on
   (a doctor fix, the standard reinstall), the next check tries again (4d0pr).
+- A verified plugin rollback whose handover was uncertain gets one early countdown on edge if a fresh check
+  confirms the same selection and the daemon has observed that exact restored installation (82t2x).
 """
 
 __lazy_modules__ = [
@@ -23,7 +25,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from heinzel._adapter_system import SYSTEM_RUNNER
-from heinzel.kernel import Installation
+from heinzel.kernel import DaemonInstallationLifecycle, Installation
 from heinzel.kernel._logging import log_event
 from heinzel.modules.system.updater._busy import gate_present
 from heinzel.modules.system.updater._schedule_kernel import UpdateKernel
@@ -68,6 +70,12 @@ def _retry_record(plan: Plan) -> tuple[object, ...]:
         plan.failed_reason,
         plan.failed_tool,
         plan.failed_gate,
+        plan.failed_handover,
+        plan.handover_retry_until,
+        plan.core,
+        dict(plan.plugins),
+        dict(plan.plugin_commits),
+        dict(plan.plugin_cutoffs),
     )
 
 
@@ -137,24 +145,46 @@ class ScheduleRetry:
         except Exception:  # noqa: BLE001 - unreadable gates keep the failure as it is
             return False
 
-    def _note_failure(self, *, gate: bool = False) -> None:
-        """Keep, beside the failure just recorded, the tool it failed on and whether a stale gate caused it."""
-        tool = self._tool()
-        with self._editing() as plan:
-            plan.failed_tool = tool
-            plan.failed_gate = gate or plan.failed_gate
+    def _rollback_observed(self, plan: Plan, now: datetime) -> bool:
+        """A new tick must cover the exact restored generation after its gates and handover have settled."""
+        if not plan.failed_handover or not plan.failed_at or not plan.failed_tool or not self._gate_gone():
+            return False
+        if plan.handover_retry_until and now < plan.handover_retry_until:
+            return False
+        try:
+            lifecycle = self._kernel.resolve(DaemonInstallationLifecycle)
+            observed = lifecycle.observation(plan.failed_handover)
+            return (
+                observed is not None
+                and observed.request_id == plan.failed_handover
+                and observed.version == self._version
+                and observed.fingerprint == plan.failed_tool
+                and plan.failed_at < datetime.fromisoformat(observed.tick_at) <= now
+                and self._kernel.resolve(Installation).startup_state_matches()
+                and self._tool() == plan.failed_tool
+                and self._gate_gone()
+            )
+        except Exception:  # noqa: BLE001 - any missing or unreadable proof keeps the normal delay
+            return False
 
-    def _clear_repaired(self, now: datetime) -> None:
+    def _repair_reason(self, plan: Plan, now: datetime, *, fresh_plugins: bool) -> str | None:
+        if fresh_plugins:
+            if self._rollback_observed(plan, now):
+                return "the daemon confirmed the verified rollback of this plugin update"
+            return None
+        if plan.failed_gate and self._gate_gone():
+            return "the installation change that held the update is gone"
+        if plan.failed_tool is not None and (tool := self._tool()) is not None and tool != plan.failed_tool:
+            return "the installation was repaired or reinstalled since the update failed"
+        return None
+
+    def _clear_repaired(self, now: datetime, *, fresh_plugins: bool = False) -> None:
         """Drop the six-hour wait of a failure whose cause was repaired since; the news waits only for its window."""
         plan = self.plan
         if plan.retry_at is None or plan.retry_at <= now or not (plan.failed_gate or plan.failed_tool):
             return
         record = _retry_record(plan)
-        why: str | None = None
-        if plan.failed_gate and self._gate_gone():
-            why = "the installation change that held the update is gone"
-        elif plan.failed_tool is not None and (tool := self._tool()) is not None and tool != plan.failed_tool:
-            why = "the installation was repaired or reinstalled since the update failed"
+        why = self._repair_reason(plan, now, fresh_plugins=fresh_plugins)
         if why is None:
             return
         with self._editing() as edited:
@@ -164,6 +194,8 @@ class ScheduleRetry:
             if edited.postponements or edited.refused or edited.blocked or edited.applying:
                 return
             log_event(log, "update.auto.retry_cleared", reason=why, retry_at=plan.retry_at.isoformat())
+            if fresh_plugins:
+                edited.handover_retry_until = edited.retry_at
             edited.clear_retry()
             if edited.pending:
                 edited.window_at = now

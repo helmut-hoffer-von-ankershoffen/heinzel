@@ -16,6 +16,7 @@ version it has if that still resolves, and otherwise taken out of the installati
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.system._handover",
     "heinzel.modules.system._models",
     "heinzel.modules.system._service",
     "heinzel.modules.system.updater._announced",
@@ -47,6 +48,7 @@ from heinzel.kernel import (
 from heinzel.kernel._desktop_app import label
 from heinzel.kernel._install_source import missing_kept_copies
 from heinzel.kernel._logging import log_event, step
+from heinzel.modules.system._handover import PendingHandoverError, RestoredHandoverError
 from heinzel.modules.system._models import (
     AnnouncedUpdate,
     KeptPlugin,
@@ -440,6 +442,7 @@ class UpdateService(UpdateChannels):
 
         Raises:
             HeinzelError: If it can't be put back, or isn't as it was afterwards; explicit recovery is required.
+            RestoredHandoverError: If the rollback succeeded but the daemon handover is uncertain.
         """
         scope, plan = lifecycle
         generation = self._restore_copy(snapshot, before, current)
@@ -447,7 +450,11 @@ class UpdateService(UpdateChannels):
             # The folder is as it was, byte for byte, but not inode for inode: the mutation completes with the
             # original generation, its record stays valid, and the daemon is handed over to the same code.
             scope.verified_complete(generation)
-            scope.request(plan)
+            try:
+                scope.request(plan)
+            except PendingHandoverError as exc:
+                # The manager failure must not hide a failed startup trial or its refusal.
+                raise RestoredHandoverError(exc, why, refused=bool(refused)) from exc
         if refused:
             message = (
                 f"hz {refused} was installed but didn't start, so hz {current} and its plugins were put back as they "

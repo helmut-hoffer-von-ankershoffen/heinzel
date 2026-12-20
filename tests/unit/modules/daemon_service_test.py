@@ -3311,3 +3311,29 @@ def test_a_boot_identity_must_be_a_bounded_string(make, bin_dir):
     assert service._host_boot_evidence() == (None, None)
     service._host_boot = lambda: ("boot", 7)
     assert service._host_boot_evidence() == ("boot", 7)
+
+
+def test_only_a_mutation_bound_request_exposes_its_identity_on_an_uncertain_reply(make, bin_dir, monkeypatch):
+    from types import SimpleNamespace
+
+    from heinzel.modules.system._handover import PendingHandoverError
+    from heinzel.modules.system.daemon._mutation_scope import MutationHandover
+
+    service = make(platform="darwin", runner=Runner(bin_dir))
+    service.install(timedelta(minutes=5))
+    before = service.capture_handover()
+
+    def uncertain(_job, **_kwargs):
+        msg = "manager did not answer"
+        raise HeinzelError(msg)
+
+    monkeypatch.setattr(service, "_service_manager", lambda: SimpleNamespace(kickstart=uncertain))
+    with pytest.raises(HeinzelError, match="manager did not answer") as plain:
+        service._request_handover_locked(before)
+    assert type(plain.value) is HeinzelError
+    owner = MutationHandover("a" * 64, "b" * 64)
+    with pytest.raises(PendingHandoverError, match="manager did not answer") as caught:
+        service._request_handover_locked(before, owner)
+    assert caught.value.generation == owner.generation
+    assert caught.value.request_id == service._read_state("handover-request.json")["request_id"]
+    assert owner.token not in str(caught.value)

@@ -1,6 +1,7 @@
 """The daemon's handover request: ask the running unit to hand over, then observe and assess it."""
 
 __lazy_modules__ = [
+    "heinzel.modules.system._handover",
     "heinzel.modules.system.daemon._handover_files",
     "heinzel.modules.system.daemon._mutation_scope",
     "heinzel.modules.system.daemon._runtime",
@@ -26,6 +27,7 @@ from heinzel.kernel import (
     DaemonHandoverPlan,
     DaemonHandoverRequest,
 )
+from heinzel.modules.system._handover import PendingHandoverError
 from heinzel.modules.system.daemon._handover_files import (
     invalid_handover as _invalid_handover,
 )
@@ -103,6 +105,7 @@ class HandoverRequests:
 
         Raises:
             HeinzelError: If the manager rejects the request or service files cannot be inspected.
+            PendingHandoverError: If a mutation-bound request was written but its result is uncertain.
         """
         if type(previous) is not DaemonHandoverPlan:
             msg = "The pre-change daemon observation is invalid."
@@ -133,23 +136,30 @@ class HandoverRequests:
             data["mutation_binding"] = mutation.binding(data)
         self._write_state("handover-request.json", data)
         try:
-            if self._read_state("install.json").get("mode") == "resident":
-                # The supervisor drains on SIGTERM; the manager starts the new version (ADR 0169).
-                self._service_manager().kickstart(
-                    ManagerJob(LABEL if self._platform == "darwin" else f"{SYSTEMD_NAME}.service"), force=True
-                )
-            else:
-                self._service_manager().kickstart(
-                    ManagerJob(LABEL if self._platform == "darwin" else f"{SYSTEMD_NAME}.timer")
-                )
+            self._kickstart_handover()
         except ManagerRefused as exc:
             msg = f"The daemon handover request failed: {exc.detail}"
             raise HeinzelError(msg) from exc
+        except HeinzelError as exc:
+            if mutation is None:
+                raise
+            raise PendingHandoverError(str(exc), request_id, mutation.generation) from exc
         return DaemonHandoverRequest(
             requested=True,
             reason="The manager accepted the request; a later service tick must establish what ran.",
             request_id=request_id,
         )
+
+    def _kickstart_handover(self) -> None:
+        if self._read_state("install.json").get("mode") == "resident":
+            # The supervisor drains on SIGTERM; the manager starts the new version (ADR 0169).
+            self._service_manager().kickstart(
+                ManagerJob(LABEL if self._platform == "darwin" else f"{SYSTEMD_NAME}.service"), force=True
+            )
+        else:
+            self._service_manager().kickstart(
+                ManagerJob(LABEL if self._platform == "darwin" else f"{SYSTEMD_NAME}.timer")
+            )
 
     def _service_manager(self) -> ServiceManager:
         """Launchd or systemd for the daemon's own job, every command through the owned manager gate."""
