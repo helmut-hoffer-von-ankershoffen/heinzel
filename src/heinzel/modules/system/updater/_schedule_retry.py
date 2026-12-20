@@ -15,10 +15,14 @@ __lazy_modules__ = [
 ]
 
 import logging
+import subprocess
+import sys
+import threading
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 
+from heinzel._adapter_system import SYSTEM_RUNNER
 from heinzel.kernel import Installation
 from heinzel.kernel._logging import log_event
 from heinzel.modules.system.updater._busy import gate_present
@@ -30,6 +34,28 @@ log = logging.getLogger("heinzel.heads.web._auto_update")
 
 CHECK_RETRY = timedelta(minutes=2)
 """How soon a check that wasn't answered is asked again; each failure in a row doubles it, up to the cadence."""
+
+
+WAKE_GAP = timedelta(minutes=1)
+"""A one-second scheduler sleep that lasted a minute may have spanned system sleep."""
+WAKE_PROBES = 6
+WAKE_PROBE_SECONDS = 1
+WAKE_WAIT_SECONDS = 4
+"""Six one-second queries, with at most five four-second waits, before the release check proceeds anyway."""
+
+
+def _network_ready() -> bool:
+    """Ask macOS for its route to the release host. An unavailable tool leaves the actual check in charge."""
+    try:
+        result = SYSTEM_RUNNER.run(("/usr/sbin/scutil", "-r", "api.github.com"), timeout=WAKE_PROBE_SECONDS)
+    except OSError:
+        return True
+    except subprocess.TimeoutExpired:
+        return False
+    if result.returncode:
+        return True
+    flags = {part.strip() for part in result.stdout.split(",")}
+    return "Reachable" in flags and "Connection Required" not in flags
 
 
 def _retry_record(plan: Plan) -> tuple[object, ...]:
@@ -52,6 +78,7 @@ class ScheduleRetry:
     _version: str
     _error: str | None
     _clock: Callable[[], datetime]
+    _stop: threading.Event
     _next_check: datetime
     _looked: tuple[datetime, bool, bool] | None
     plan: Plan
@@ -68,6 +95,19 @@ class ScheduleRetry:
         if message is not None and self._error and message == failure_message(self._version):
             return f"{message} Reason: {self._error}"
         return message
+
+    def _stopped_during_wake(self, before_wait: datetime, reason: Callable[[], str | None]) -> bool:
+        """A due automatic check after macOS sleep waits briefly for a route; ordinary ticks run immediately."""
+        now = self._clock()
+        platform: str = sys.platform
+        if platform != "darwin" or now - before_wait < WAKE_GAP or now < self._next_check or reason() is not None:
+            return False
+        for attempt in range(WAKE_PROBES):
+            if attempt and self._stop.wait(WAKE_WAIT_SECONDS):
+                return True
+            if _network_ready():
+                break
+        return self._stop.is_set()
 
     def _after_check(self, now: datetime, every: timedelta) -> None:
         """Ask again within minutes when the check at `now` wasn't answered; an answered one resets the count."""

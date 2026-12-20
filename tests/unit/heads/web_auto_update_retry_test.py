@@ -1,13 +1,18 @@
 """When automatic updates ask again: within minutes after a check failed, at once after a repair (f2h7w, 4d0pr)."""
 
+import subprocess
 from datetime import timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from heinzel.heads.web._auto_update import AutoUpdater
 from heinzel.kernel import ReleaseSource
 from heinzel.modules.system.updater import _busy as busy_rules
-from heinzel.modules.system.updater._schedule_plan import failed
+from heinzel.modules.system.updater import _schedule
+from heinzel.modules.system.updater import _schedule_retry as retry
+from heinzel.modules.system.updater._schedule_plan import STEP_SECONDS, failed
 from heinzel.modules.system.updater._schedule_retry import CHECK_RETRY
 from tests.unit.heads.web_auto_update_test import (
     Receipt,
@@ -231,3 +236,101 @@ def test_a_repair_proof_cannot_clear_a_replacement_failure(make_kernel, tmp_path
     assert made.plan.failed_target == target
     assert made.plan.retry_at == clock.now + timedelta(hours=6, seconds=delay)
     assert made.plan.window_at == made.plan.retry_at
+
+
+class WakeStop:
+    """One normal scheduler wait spanning the gap, followed by any waits for the network."""
+
+    def __init__(self, clock, gap, *, stop_offline=False):
+        self.clock = clock
+        self.gap = gap
+        self.stop_offline = stop_offline
+        self.woke = False
+        self.network_waits = []
+
+    def wait(self, seconds):
+        if seconds == STEP_SECONDS:
+            if self.woke:
+                return True
+            self.clock.now += self.gap
+            self.woke = True
+            return False
+        self.network_waits.append(seconds)
+        self.clock.now += timedelta(seconds=seconds)
+        return self.stop_offline
+
+    def is_set(self):
+        return self.stop_offline and bool(self.network_waits)
+
+
+@pytest.mark.parametrize(
+    "scenario",
+    [
+        (["Reachable,Transient Connection"], 0, 1),
+        (["Not Reachable", "Reachable,Connection Required", "Reachable"], 2, 1),
+        ([subprocess.TimeoutExpired("scutil", 1), "Reachable"], 1, 1),
+        (["Not Reachable"] * retry.WAKE_PROBES, retry.WAKE_PROBES - 1, 1),
+        ([FileNotFoundError("scutil")], 0, 1),
+        (["Not Reachable"], 1, 0),  # scheduler stopped during the first wait
+    ],
+)
+def test_overdue_check_after_wake_waits_only_while_route_is_unavailable(make_kernel, tmp_path, monkeypatch, scenario):
+    answers, waits, asked = scenario
+    made, clock, _, kernel = updater(make_kernel, tmp_path)
+    source = Flaky(0)
+    kernel.bind(ReleaseSource, source)
+    stop = WakeStop(clock, timedelta(hours=1), stop_offline=not asked)
+    made._stop = stop
+    probes = []
+
+    def route(command, *, timeout):
+        assert tuple(command) == ("/usr/sbin/scutil", "-r", "api.github.com")
+        assert timeout == retry.WAKE_PROBE_SECONDS
+        probes.append(clock.now)
+        answer = answers[len(probes) - 1]
+        if isinstance(answer, Exception):
+            raise answer
+        return subprocess.CompletedProcess(command, 0, stdout=answer)
+
+    monkeypatch.setattr(retry, "sys", SimpleNamespace(platform="darwin"))
+    monkeypatch.setattr(retry.SYSTEM_RUNNER, "run", route)
+    made._run()
+    assert len(probes) == len(answers)
+    assert len(probes) * retry.WAKE_PROBE_SECONDS + sum(stop.network_waits) <= 30
+    assert source.asked == asked
+    assert stop.network_waits == [retry.WAKE_WAIT_SECONDS] * waits
+
+
+@pytest.mark.parametrize(
+    "scenario",
+    [
+        ("linux", 3600, True, True, 1),
+        ("darwin", 1, True, True, 1),
+        ("darwin", 3600, False, True, 0),
+        ("darwin", 3600, True, False, 0),
+    ],
+)
+def test_wake_probe_is_specific_to_overdue_enabled_checks_after_a_long_mac_sleep(
+    make_kernel, tmp_path, monkeypatch, scenario
+):
+    platform, seconds, checks, due, asked = scenario
+    made, clock, _, kernel = updater(make_kernel, tmp_path, checks=checks)
+    source = Flaky(0)
+    kernel.bind(ReleaseSource, source)
+    made._next_check = clock.now if due else clock.now + timedelta(days=1)
+    made._stop = WakeStop(clock, timedelta(seconds=seconds))
+    monkeypatch.setattr(retry, "sys", SimpleNamespace(platform=platform))
+    monkeypatch.setattr(retry, "_network_ready", lambda: pytest.fail("unexpected network probe"))
+    made._run()
+    assert source.asked == asked
+    assert made._stop.network_waits == []
+
+
+def test_restarted_server_uses_the_same_adjustable_default_clock(make_kernel, tmp_path, monkeypatch):
+    _, clock, _, kernel = updater(make_kernel, tmp_path)
+    monkeypatch.setattr(_schedule, "_now", clock)
+    before = AutoUpdater(kernel, restart=None)
+    start = before._clock()
+    clock.now += timedelta(hours=1)
+    after = AutoUpdater(kernel, restart=None)
+    assert before._clock() == after._clock() == start + timedelta(hours=1)
