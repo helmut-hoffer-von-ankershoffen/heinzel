@@ -46,7 +46,8 @@ def _early_scheduler(config: pytest.Config) -> bool:
     ):
         return False
     try:
-        return version("pytest-xdist") == "3.8.0"
+        # Both versions use the same initial batch size in LoadScheduling.schedule.
+        return version("pytest-xdist") in {"3.8.0", "3.9.0"}
     except PackageNotFoundError:
         return False
 
