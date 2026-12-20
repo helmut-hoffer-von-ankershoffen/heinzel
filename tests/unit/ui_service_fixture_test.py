@@ -570,3 +570,36 @@ def test_startup_stacks_are_dumped_only_on_request_from_the_owned_live_child(tmp
         child.kill()
         child.communicate(timeout=scaled(5))
     assert fixture.startup_metadata() == []
+
+
+def test_relaunch_waits_for_stale_runtime_to_change_then_authenticates_the_replacement(monkeypatch, tmp_path):
+    fixture, child, clock = owned_fixture(monkeypatch, tmp_path)
+    child.poll = lambda: -9
+    new_child = SimpleNamespace(pid=child.pid, poll=lambda: None)
+    monkeypatch.setattr(_ui_service.subprocess, "Popen", lambda *args, **kwargs: new_child)
+    fixture.launch()
+    reads = []
+    statuses = iter(
+        [
+            SimpleNamespace(ready=False),
+            SimpleNamespace(ready=True, instance="old"),
+            SimpleNamespace(ready=True, instance="new"),
+        ]
+    )
+
+    def status():
+        reads.append(clock.value)
+        return next(statuses)
+
+    def wait(seconds):
+        assert seconds == 0.02
+        clock.value += 1
+        if clock.value == 16:
+            private_write(fixture.service.runtime, json.dumps({"pid": new_child.pid + 1}))
+        if clock.value == 17:
+            private_write(fixture.service.runtime, json.dumps({"pid": new_child.pid}))
+
+    fixture.service.status = status
+    monkeypatch.setattr(_ui_service.threading, "Event", lambda: SimpleNamespace(wait=wait))
+    assert fixture.ready(previous="old").instance == "new"
+    assert reads == [17, 18, 19]

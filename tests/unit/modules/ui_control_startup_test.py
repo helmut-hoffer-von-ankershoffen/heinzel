@@ -3,6 +3,7 @@
 from types import SimpleNamespace
 
 import pytest
+from pydantic import TypeAdapter, ValidationError
 
 from heinzel.kernel import private_write
 from heinzel.modules.system.lifecycle import _service
@@ -11,18 +12,24 @@ pytestmark = pytest.mark.unit
 
 
 def test_missing_runtime_does_not_construct_a_json_validator(tmp_path, monkeypatch):
-    calls = []
-    adapter = _service.TypeAdapter
-
-    def tracked(*args, **kwargs):
-        calls.append(args)
-        return adapter(*args, **kwargs)
-
-    monkeypatch.setattr(_service, "TypeAdapter", tracked)
     service = SimpleNamespace(runtime=tmp_path / "runtime.json")
-    with pytest.raises(FileNotFoundError):
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("A runtime probe constructed another JSON validator")
+
+    with monkeypatch.context() as missing:
+        missing.setattr(TypeAdapter, "__init__", unexpected)
+        with pytest.raises(FileNotFoundError):
+            _service.WebService._control(service, {}, 123, "status")
+
+    # The first present file may load the shared adapter lazily. Subsequent
+    # probes must apply the same validation without rebuilding the schema.
+    private_write(service.runtime, "[]")
+    with pytest.raises(ValidationError):
         _service.WebService._control(service, {}, 123, "status")
-    assert calls == []
+    monkeypatch.setattr(TypeAdapter, "__init__", unexpected)
+    with pytest.raises(ValidationError):
+        _service.WebService._control(service, {}, 123, "status")
 
 
 @pytest.mark.parametrize("content", ["not-json", "[]", "{}"])
