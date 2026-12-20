@@ -6,6 +6,21 @@ struct LocalServiceProbe {
         let service = LocalService()
         service.startPolicy = .once  // each case counts its attaches; retrying is WorkspaceStarterTests' subject
         guard LocalService.attachArguments == ["ui", "attach"] else { throw ProbeFailure.spawnsAServer }
+        if let mode = CommandLine.arguments.last, mode.hasPrefix("bridge-") {
+            // The app offers its browser bridge with an option of its own. An hz that does not know the option
+            // refuses it as a usage error: the app attaches plainly then and never serves the bridge there.
+            guard LocalService.bridgeArgument == "--cookie-bridge-token-stdin",
+                  LocalService.optionUnknown(status: 2, stderr: Data("No such option: --x".utf8)),
+                  !LocalService.optionUnknown(status: 1, stderr: Data("No such option: --x".utf8)),
+                  !LocalService.optionUnknown(status: 2, stderr: Data()) else { throw ProbeFailure.unexpectedStartup }
+            var served: [URL] = []
+            service.browserBridge = (String(repeating: "t", count: 43), { served.append($0) })
+            let endpoint = try await service.start()
+            guard served == (mode == "bridge-new" ? [endpoint.origin] : []) else { throw ProbeFailure.unexpectedStartup }
+            try await expectFixture(endpoint)
+            service.selectWorkspace(nil)
+            return
+        }
         if CommandLine.arguments.last == "continuity" {
             let first = try await service.start()
             let instance = try await first.readLifecycle().instance

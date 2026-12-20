@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from heinzel import Config, HeinzelError
-from heinzel.kernel._browser import BrowserBridge, BrowserCommand
+from heinzel.kernel._browser import BrowserBridge, BrowserCommand, BrowserError
 from heinzel.modules.ui.browser.cookie import _app_import, _crypto, _keychain
 from heinzel.modules.ui.browser.cookie._app_import import FEATURE, ONLY_MAC_APP, app_decrypts
 from heinzel.modules.ui.browser.cookie._grants import NotGrantedError
@@ -40,6 +40,7 @@ class App:
         self.commands: list[BrowserCommand] = []
         self.answer: dict | None = None
         self.probe: dict = {"imports": True}
+        self.acknowledges = True
 
     def __call__(self, command: BrowserCommand) -> dict:
         self.commands.append(command)
@@ -47,7 +48,10 @@ class App:
             return {"allowed": True, "grant": GRANT}
         if command.action == "cookies_probe":
             return self.probe
-        if command.action in {"cookies_end", "cookies_remove"}:
+        if command.action == "cookies_ack" and not self.acknowledges:
+            gone = "gone"
+            raise BrowserError(gone, code="failed")
+        if command.action in {"cookies_end", "cookies_remove", "cookies_ack"}:
             return {}
         assert command.action == "cookies_import"
         if self.answer is not None:
@@ -117,8 +121,13 @@ def test_the_app_imports_and_hz_never_asks_the_keychain_or_sees_a_value(kernel, 
         "cookies_probe",
         "cookies_consent",
         "cookies_import",
+        "cookies_ack",  # after the ledger file is written: only then the app lets the cookies stay
         "cookies_end",
     ]
+    [acknowledged] = [command for command in app.commands if command.action == "cookies_ack"]
+    assert acknowledged.arguments == {"grant": GRANT}
+    ledger = json.loads((kernel.settings.state_dir / "ui" / "browser-cookies.json").read_text())
+    assert {site["taker"] for site in ledger["sites"].values()} == {"mac-app"}
     [asked] = [command for command in app.commands if command.action == "cookies_import"]
     assert asked.arguments == {"grant": GRANT, "profile": "Default", "sites": ["example.co.uk", "example.org"]}
     assert {item.site: (item.imported, item.skipped) for item in result.sites} == {
@@ -180,6 +189,58 @@ def test_a_refused_answer_is_believed_in_nothing_but_keeps_the_undo_of_what_it_n
         assert {item.site: item.cookies for item in run(kernel, "imported").sites} == named
     if named:
         assert "secret-" not in (kernel.settings.state_dir / "ui" / "browser-cookies.json").read_text()
+
+
+def test_a_refused_answer_is_never_acknowledged_so_the_app_takes_the_import_out_again(kernel, service, app):
+    app.answer = {"sites": [{"site": "example.org", "imported": 5, "skipped": 0}], "ledger": LEDGER["example.org"]}
+    with person(kernel), pytest.raises(HeinzelError):
+        run(kernel, "import", site=["example.org"], profile="Default")
+    assert [command.action for command in app.commands][-2:] == ["cookies_import", "cookies_end"]
+
+
+def test_an_import_the_app_does_not_take_the_acknowledgement_of_is_told_as_taken_back(kernel, service, app):
+    app.acknowledges = False
+    with person(kernel), pytest.raises(HeinzelError, match="did not confirm this import"):
+        run(kernel, "import", site=["example.org"], profile="Default")
+    assert [command.action for command in app.commands][-1] == "cookies_end"
+
+
+def test_sign_ins_in_the_other_apps_browser_are_neither_removed_nor_imported_again_here(kernel, service, app, flag):
+    # The Mac app and the desktop app each have a built-in browser. A removal through the wrong one would make the
+    # ledger forget cookies that stay where they are.
+    with person(kernel):
+        run(kernel, "import", site=["example.org"], profile="Default")  # into the Mac app's browser
+    app.commands.clear()
+    app.probe = {}  # now the desktop app holds the bridge
+    for on in (True, False):  # also after the flag was switched off again
+        flag["on"] = on
+        with person(kernel), pytest.raises(HeinzelError, match="built-in browser of the Heinzel Mac app"):
+            run(kernel, "remove", site=["example.org"])
+    assert {command.action for command in app.commands} == {"cookies_probe"}
+    with person(kernel):
+        assert [item.site for item in run(kernel, "imported").sites] == ["example.org"]
+
+    flag["on"] = True
+    app.probe = {"imports": True}  # the Mac app again: its own import is removed
+    with person(kernel):
+        assert run(kernel, "remove", site=["example.org"]).sites == ["example.org"]
+        assert run(kernel, "imported").sites == []
+
+
+def test_sign_ins_of_the_desktop_apps_browser_are_not_removed_through_the_mac_app(kernel, service, app):
+    path = kernel.settings.state_dir / "ui" / "browser-cookies.json"
+    with person(kernel):
+        run(kernel, "import", site=["example.org"], profile="Default")
+    document = json.loads(path.read_text())
+    del document["sites"]["example.org"]["taker"]  # as the desktop app's import wrote it before the flag
+    path.write_text(json.dumps(document))
+    app.commands.clear()
+    with person(kernel):
+        with pytest.raises(HeinzelError, match="built-in browser of the Heinzel desktop app"):
+            run(kernel, "remove", site=["example.org"])
+        with pytest.raises(HeinzelError, match="built-in browser of the Heinzel desktop app"):
+            run(kernel, "import", site=["example.org"], profile="Default")
+    assert {command.action for command in app.commands} == {"cookies_probe"}
 
 
 def test_a_desktop_that_does_not_import_by_itself_is_told_before_any_dialog(kernel, service, app):

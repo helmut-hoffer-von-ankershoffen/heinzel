@@ -19,7 +19,9 @@ final class ChromeCookieBridge {
 
     /// This launch's bridge token: 32 random bytes, in no file, URL or page; `hz ui attach` reads it from stdin.
     let token: String
-    private let taker: ChromeCookieTaker
+    private let store: @MainActor @Sendable () -> WKWebsiteDataStore
+    /// Made at the first attach that offers the bridge, not at launch: it reads the site list and this app's signature.
+    private lazy var taker = Self.makeTaker(store: store)
     private var session: Task<Void, Never>?
 
     init(store: @escaping @MainActor @Sendable () -> WKWebsiteDataStore) {
@@ -27,19 +29,60 @@ final class ChromeCookieBridge {
         precondition(SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess)
         token = Data(bytes).base64EncodedString().replacingOccurrences(of: "+", with: "-")
             .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
-        let released = Self.releasedBuild()
-        taker = ChromeCookieTaker(
+        self.store = store
+    }
+
+    private static func makeTaker(store: @escaping @MainActor @Sendable () -> WKWebsiteDataStore) -> ChromeCookieTaker {
+        let released = releasedBuild()
+        return ChromeCookieTaker(
             rules: ChromeCookieSites.bundled(),
-            chrome: FileManager.default.homeDirectoryForCurrentUser.appending(path: Self.chrome),
+            chrome: FileManager.default.homeDirectoryForCurrentUser.appending(path: chrome),
             effects: .init(
                 ask: { dialog, seconds in await Self.ask(dialog, seconds: seconds) },
                 password: { try ChromeCookieImport.keychainPassword() },
                 write: { _, cookies in await Self.write(cookies, store: store) },
                 remove: { removals in await Self.remove(removals, store: store) },
                 now: { Date() },
-                released: { released }
+                released: { released },
+                wait: { seconds in try? await Task.sleep(for: .seconds(seconds)) },
+                loadPending: { Self.loadPending() },
+                savePending: { Self.savePending($0) }
             )
         )
+    }
+
+    // MARK: an import Core has not acknowledged
+
+    /// Where the names of an unacknowledged import wait across a restart: this person's Application Support, 0600.
+    nonisolated static func pendingFile() -> URL? {
+        guard let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+            return nil
+        }
+        return folder.appending(path: Bundle.main.bundleIdentifier ?? "team.heinzel.apple")
+            .appending(path: "chrome-cookie-import-pending.json")
+    }
+
+    nonisolated static func loadPending() -> [ChromeCookieTaker.Removal] {
+        guard let file = pendingFile(), let data = try? Data(contentsOf: file), data.count <= 4 << 20,
+              let items = (try? JSONSerialization.jsonObject(with: data)) as? [[String: String]] else { return [] }
+        return items.compactMap { item in
+            guard let url = item["url"], let name = item["name"], ChromeCookieTaker.host(ofURL: url) != nil else { return nil }
+            return ChromeCookieTaker.Removal(url: url, name: name)
+        }
+    }
+
+    nonisolated static func savePending(_ removals: [ChromeCookieTaker.Removal]) {
+        guard let file = pendingFile() else { return }
+        let manager = FileManager.default
+        guard !removals.isEmpty else {
+            try? manager.removeItem(at: file)
+            return
+        }
+        let items = removals.map { ["url": $0.url, "name": $0.name] }
+        guard let data = try? JSONSerialization.data(withJSONObject: items) else { return }
+        try? manager.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? manager.removeItem(at: file)
+        manager.createFile(atPath: file.path, contents: data, attributes: [.posixPermissions: 0o600])
     }
 
     /// Serve the bridge of the service at `origin` until its socket ends; a newer call replaces an older one. When
@@ -54,7 +97,10 @@ final class ChromeCookieBridge {
         var request = URLRequest(url: url)
         request.setValue(Self.origin(of: origin), forHTTPHeaderField: "Origin")
         let token = token, taker = taker
-        session = Task.detached { await Self.serve(request, token: token, taker: taker) }
+        session = Task.detached {
+            await taker.recover()
+            await Self.serve(request, token: token, taker: taker)
+        }
     }
 
     func disconnect() {
@@ -119,41 +165,18 @@ final class ChromeCookieBridge {
 
     // MARK: the browser's cookie store
 
-    /// The cookie as the website store takes it, every attribute as Chrome stored it; nil when Foundation refuses.
-    nonisolated static func cookie(_ cookie: ChromeCookieImport.Cookie) -> HTTPCookie? {
-        var properties: [HTTPCookiePropertyKey: Any] = [
-            .name: cookie.name, .value: cookie.value, .path: cookie.path, .domain: cookie.domain ?? cookie.host,
-        ]
-        if cookie.secure { properties[.secure] = "TRUE" }
-        if cookie.httpOnly { properties[HTTPCookiePropertyKey("HttpOnly")] = "TRUE" }
-        if let policy = ["no_restriction": "none", "lax": "lax", "strict": "strict"][cookie.sameSite] {
-            properties[.sameSitePolicy] = policy
-        }
-        if let expires = cookie.expires {
-            properties[.expires] = Date(timeIntervalSince1970: expires)
-        } else {
-            properties[.discard] = "TRUE"
-        }
-        return HTTPCookie(properties: properties)
-    }
-
-    nonisolated static func same(_ stored: HTTPCookie, host: String, name: String, path: String) -> Bool {
-        stored.name == name && stored.path == path
-            && stored.domain.lowercased().drop(while: { $0 == "." }) == Substring(host)
-    }
-
     /// Put one site's cookies into the store; the indexes of those that are not there afterwards.
     static func write(
         _ cookies: [ChromeCookieImport.Cookie], store: @MainActor () -> WKWebsiteDataStore
     ) async -> Set<Int> {
         let jar = store().httpCookieStore
         for item in cookies {
-            if let made = cookie(item) { await jar.setCookie(made) }
+            if let made = item.httpCookie { await jar.setCookie(made) }
         }
         let stored = await jar.allCookies()
         return Set(cookies.indices.filter { index in
             let item = cookies[index]
-            return !stored.contains { same($0, host: item.host, name: item.name, path: item.path) }
+            return !stored.contains { ChromeCookieImport.same($0, host: item.host, name: item.name, path: item.path) }
         })
     }
 
@@ -167,7 +190,7 @@ final class ChromeCookieBridge {
         for removal in removals {
             guard let host = ChromeCookieTaker.host(ofURL: removal.url) else { continue }
             let path = ChromeCookieTaker.path(ofURL: removal.url)
-            let found = stored.filter { same($0, host: host, name: removal.name, path: path) }
+            let found = stored.filter { ChromeCookieImport.same($0, host: host, name: removal.name, path: path) }
             for item in found { await jar.deleteCookie(item) }
             if !found.isEmpty { removed += 1 }
         }

@@ -39,6 +39,15 @@ ONLY_MAC_APP: Final = (
     "Sign-ins from Chrome are imported by the Heinzel Mac app, which reads Chrome's key itself. "
     "Open the Heinzel Mac app and import there."
 )
+NOT_CONFIRMED: Final = (
+    "The Heinzel Mac app did not confirm this import, so it takes these cookies out of its browser again. Try again."
+)
+OTHER_BROWSER: Final = (
+    "The sign-ins of {sites} were imported into the built-in browser of {app}. Remove them there first: "
+    "open {app} and use Settings > Browser."
+)
+MAC_APP: Final = "mac-app"
+"""The taker a ledger site names when the Mac app wrote its cookies; none is the desktop app (Electron)."""
 NAMED_LIMIT: Final = 5000
 """Entries of a refused answer kept for the undo at most: 25 sites of Chrome's 180 cookies each, and some room."""
 

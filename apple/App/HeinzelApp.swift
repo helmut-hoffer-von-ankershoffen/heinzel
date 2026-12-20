@@ -4987,8 +4987,8 @@ extension LocalService {
         return menu.dockMenu()
     }
 
-    /// Before the first attach: offer Core this app's browser bridge for the person's Chrome cookie import. Core
-    /// takes it only while the flag `app_cookie_import` is on (ADR 0189).
+    /// Before the first attach: offer hz this app's browser bridge for the person's Chrome cookie import. hz takes
+    /// it only while the flag `app_cookie_import` is on (ADR 0189); until it does, this costs one random token.
     func applicationWillFinishLaunching(_ notification: Notification) {
         let bridge = ChromeCookieBridge(store: { IntegratedBrowser.guestStore() })
         browserBridge = (bridge.token, { bridge.connect(origin: $0) })

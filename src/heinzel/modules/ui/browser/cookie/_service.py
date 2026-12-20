@@ -62,9 +62,12 @@ from heinzel.kernel._private_control import private_directory
 from heinzel.kernel.ai._agent_writes import caller_or_none
 from heinzel.modules.ui.browser.cookie import _chrome
 from heinzel.modules.ui.browser.cookie._app_import import (
+    MAC_APP,
     NO_KEY,
     NO_VALUES,
+    NOT_CONFIRMED,
     ONLY_MAC_APP,
+    OTHER_BROWSER,
     AnswerRefusedError,
     app_decrypts,
     app_import,
@@ -151,6 +154,11 @@ class _LedgerSite(BaseModel):
     profile: str
     at: datetime
     cookies: list[_LedgerCookie]
+    taker: Literal["mac-app"] | None = None
+    """Whose built-in browser holds these cookies: the Mac app's, or (none, as every older ledger) the desktop app's.
+
+    Written only when set, so a ledger without the Mac app's imports is the file older versions of hz read.
+    """
 
 
 _LEDGER = TypeAdapter(dict[str, _LedgerSite])
@@ -255,7 +263,7 @@ def forward(kernel: Kernel, action: str, arguments: dict[str, JsonValue]) -> dic
     book = book_of(bridge)
     if isinstance(request, SetRequest | RemoveRequest | ImportRequest):
         book.check(request.grant, "remove" if isinstance(request, RemoveRequest) else "import", hosts(request))
-    elif isinstance(request, EndRequest):
+    elif isinstance(request, EndRequest) and action == "cookies_end":
         book.end(request.grant)
     answer = bridge.request(BrowserCommand(actor=ACTOR, kind="person", action=action, arguments=arguments))
     if isinstance(request, ConsentRequest):
@@ -388,7 +396,7 @@ class CookieImport:
         if authentication == "cli" and (confirm is None or not confirm(chosen)):
             msg = "Nothing was imported."
             raise HeinzelError(msg)
-        self._desktop_ready(importing=True)
+        self._desktop_ready(chosen, importing=True)
         counts: dict[str, int] = {}
         for cookie in listed:
             site = site_of(cookie.host)
@@ -433,6 +441,7 @@ class CookieImport:
         Raises:
             AnswerRefusedError: If its answer is not counts and names of these sites alone. No count of it is
                 believed, but what it names in these sites may be in the browser now, so that undo is kept.
+            HeinzelError: If the app did not take the acknowledgement; it then undoes the import itself.
         """
         try:
             result, entries = app_import(self._send, profile, part, grant)
@@ -440,6 +449,11 @@ class CookieImport:
             self._remember_app(profile, refused.named)
             raise
         self._remember_app(profile, entries)
+        # Only now may the cookies stay: the app takes an import out again that nobody acknowledged (ADR 0189).
+        try:
+            self._send("cookies_ack", {"grant": grant})
+        except HeinzelError:
+            raise HeinzelError(NOT_CONFIRMED) from None
         return result
 
     def _decrypt(
@@ -564,7 +578,7 @@ class CookieImport:
         if unknown:
             msg = f"No cookies were imported for {', '.join(unknown)}."
             raise HeinzelError(msg)
-        self._desktop_ready()
+        self._desktop_ready(chosen)
         removed = 0
         done: list[str] = []
         for part in _parts(chosen):
@@ -605,17 +619,32 @@ class CookieImport:
         except HeinzelError:
             return False
 
-    def _desktop_ready(self, *, importing: bool = False) -> None:
+    def _desktop_ready(self, sites: Iterable[str] = (), *, importing: bool = False) -> None:
         """Refuse before any dialog or Keychain question when no desktop app could take the cookies.
+
+        The Mac app and the desktop app each have a built-in browser of their own. A site whose imported cookies sit
+        in the other one is neither removed here (the ledger would forget cookies that stay) nor imported here again.
 
         Raises:
             BrowserError: If no desktop app is connected, here or to another process of this person.
-            HeinzelError: For an import with the flag `app_cookie_import` when the desktop is not the Mac app.
+            HeinzelError: For an import with the flag `app_cookie_import` when the desktop is not the Mac app, and
+                for a site whose imported cookies are in the other app's browser.
         """
         if not self._desktop_connected():
             raise BrowserError(NEEDS_DESKTOP, code="unavailable")
-        if importing and app_decrypts() and not self._app_takes():
+        if importing and not app_decrypts():
+            return  # the flag off: the desktop app's import, exactly as ever
+        ledger = self._read_ledger()
+        held = {site: ledger[site].taker for site in sites if site in ledger}
+        if not app_decrypts() and not any(held.values()):
+            return  # the flag off and no import of the Mac app among these sites: the desktop app, as ever
+        taker = MAC_APP if self._app_takes() else None
+        if importing and app_decrypts() and taker is None:
             raise HeinzelError(ONLY_MAC_APP)
+        elsewhere = sorted(site for site, wrote in held.items() if wrote != taker)
+        if elsewhere:
+            app = "the Heinzel desktop app" if taker == MAC_APP else "the Heinzel Mac app"
+            raise HeinzelError(OTHER_BROWSER.format(sites=", ".join(elsewhere), app=app))
 
     def _consent(
         self, purpose: Literal["import", "remove"], profile: str | None, sites: dict[str, int], *, done: int = 0
@@ -705,7 +734,8 @@ class CookieImport:
         descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         try:
             with os.fdopen(descriptor, "w") as handle:
-                json.dump({"version": 1, "sites": _LEDGER.dump_python(sites, mode="json")}, handle, sort_keys=True)
+                listed = _LEDGER.dump_python(sites, mode="json", exclude_none=True)
+                json.dump({"version": 1, "sites": listed}, handle, sort_keys=True)
                 handle.flush()
                 os.fsync(handle.fileno())
             temporary.replace(path)
@@ -714,10 +744,14 @@ class CookieImport:
 
     def _remember_app(self, profile: str, entries: dict[str, list[LedgerEntry]]) -> None:
         self._remember(
-            profile, {site: [_LedgerCookie(**item.model_dump()) for item in items] for site, items in entries.items()}
+            profile,
+            {site: [_LedgerCookie(**item.model_dump()) for item in items] for site, items in entries.items()},
+            taker=MAC_APP,
         )
 
-    def _remember(self, profile: str, entries: dict[str, list[_LedgerCookie]]) -> None:
+    def _remember(
+        self, profile: str, entries: dict[str, list[_LedgerCookie]], *, taker: Literal["mac-app"] | None = None
+    ) -> None:
         at = datetime.fromtimestamp(self._clock(), UTC)
         with self._lock:
             current = self._read_ledger()
@@ -726,5 +760,5 @@ class CookieImport:
                     continue
                 before = current[site].cookies if site in current else []
                 merged = {(item.url, item.name): item for item in [*before, *items]}
-                current[site] = _LedgerSite(profile=profile, at=at, cookies=list(merged.values()))
+                current[site] = _LedgerSite(profile=profile, at=at, cookies=list(merged.values()), taker=taker)
             self._write_ledger(current)

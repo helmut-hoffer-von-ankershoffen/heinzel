@@ -10,6 +10,7 @@ import Foundation
 ///     cookies_consent {purpose, profile?, sites: [{site, cookies, kind}], seconds}
 ///                                                                -> {allowed: false} or {allowed: true, grant}
 ///     cookies_import  {grant, profile, sites}                    -> {sites: [{site, imported, skipped}], ledger}
+///     cookies_ack     {grant}                                    -> {}   Core wrote its undo record of that import
 ///     cookies_remove  {grant, cookies: [{url, name}]}            -> {removed}
 ///     cookies_end     {grant}                                    -> {}
 ///
@@ -18,9 +19,12 @@ import Foundation
 /// is refused always: this app reads Chrome's key and decrypts itself, and no value enters or leaves it over the
 /// bridge. Every command for tabs is refused too: this app does not drive the browser for agents.
 ///
-/// An import whose Keychain question took longer than Core waits for the answer is dropped before anything is
-/// written, and an import whose answer could not be sent is taken out again (`undelivered`), so no cookie stays in
-/// the browser that Core has no undo record for.
+/// No cookie stays in the browser that Core has no undo record for: an import is taken out again unless Core
+/// acknowledges it (`cookies_ack`, sent only after Core's ledger file is written). It is undone when the answer could
+/// not be sent, when `cookies_end` comes without an acknowledgement (Core refused the answer or gave up waiting),
+/// when no acknowledgement comes within `ackWait` (the asking program is gone), and at the next start when the app
+/// ended in between: the names of what an import writes are kept in a private file until the acknowledgement. An
+/// import that is not written within Core's own wait stops and takes back what it wrote.
 actor ChromeCookieTaker {
     static let agent = "person:cookie-import"
     static let dialogSites = 25
@@ -29,6 +33,10 @@ actor ChromeCookieTaker {
     static let cooldown: TimeInterval = 10
     /// Core waits 60 seconds for an answer; an import that is not ready to write by then writes nothing.
     static let importDeadline: TimeInterval = 45
+    /// An import still writing after this long stops and takes back what it wrote: Core has stopped waiting.
+    static let writeDeadline: TimeInterval = 50
+    /// How long Core has to acknowledge an import after its answer; it writes one small file in between.
+    static let ackWait: TimeInterval = 15
     static let agentsAct = "Heinzels and other agents that use the built-in browser can then act as you on these sites."
     static let kinds = ["email": "email", "money": "bank or payments", "sign-in": "sign-in provider"]
 
@@ -79,6 +87,12 @@ actor ChromeCookieTaker {
         var remove: @Sendable ([Removal]) async -> Int
         var now: @Sendable () -> Date
         var released: @Sendable () -> Bool
+        /// Wait this many seconds (the acknowledgement's time).
+        var wait: @Sendable (TimeInterval) async -> Void
+        /// The names of an import's cookies that Core has not acknowledged, kept across a restart of the app
+        /// (a private file; names and places, never a value). Saving none forgets them.
+        var loadPending: @Sendable () -> [Removal]
+        var savePending: @Sendable ([Removal]) -> Void
     }
 
     private let rules: ChromeCookieSites?
@@ -87,7 +101,8 @@ actor ChromeCookieTaker {
     private let effects: Effects
     private var asking = false
     private var quietUntil = Date.distantPast
-    private var lastImport: (id: String, cookies: [Removal])?
+    /// The import Core has not acknowledged yet: the frame it answered, its grant, and what it wrote.
+    private var unacknowledged: (id: String, grant: String, cookies: [Removal])?
 
     init(rules: ChromeCookieSites?, chrome: URL, grants: ChromeCookieGrants = ChromeCookieGrants(), effects: Effects) {
         self.rules = rules
@@ -123,9 +138,27 @@ actor ChromeCookieTaker {
 
     /// The answer to the import `id` did not reach Core, so Core has no undo record: take its cookies out again.
     func undelivered(id: String) async {
-        guard let last = lastImport, last.id == id else { return }
-        lastImport = nil
+        if unacknowledged?.id == id { await undo() }
+    }
+
+    /// No acknowledgement of the import under `grant` came in time: whoever asked is gone, so it is taken out again.
+    func overdue(grant: String) async {
+        if unacknowledged?.grant == grant { await undo() }
+    }
+
+    /// At the start: an import the app did not see acknowledged before it ended is taken out again.
+    func recover() async {
+        let left = effects.loadPending()
+        guard !left.isEmpty else { return }
+        _ = await effects.remove(left)
+        effects.savePending([])
+    }
+
+    private func undo() async {
+        guard let last = unacknowledged else { return }
+        unacknowledged = nil
         if !last.cookies.isEmpty { _ = await effects.remove(last.cookies) }
+        effects.savePending([])
     }
 
     static func failure(_ error: Error) -> Failure {
@@ -154,8 +187,17 @@ actor ChromeCookieTaker {
         case "cookies_consent": return try await consent(args)
         case "cookies_import": return try await importCookies(args, id: id)
         case "cookies_remove": return try await remove(args)
+        case "cookies_ack":
+            guard Set(args.keys) == ["grant"], let grant = args["grant"] as? String else { throw Failure.invalid }
+            // Core's ledger holds this import now: it stays, and its names are forgotten here.
+            guard unacknowledged?.grant == grant else { throw Failure.noGrant }
+            unacknowledged = nil
+            effects.savePending([])
+            return [:]
         case "cookies_end":
             guard Set(args.keys) == ["grant"], let grant = args["grant"] as? String else { throw Failure.invalid }
+            // The end of an import nobody acknowledged: Core refused its answer or stopped waiting.
+            if unacknowledged?.grant == grant { await undo() }
             grants.end(grant)
             return [:]
         case "cookies_set": throw Failure.noValues
@@ -197,12 +239,15 @@ actor ChromeCookieTaker {
     private func importCookies(_ args: [String: Any], id: String) async throws -> [String: Any] {
         guard let rules, effects.released() else { throw Failure.noGrant }
         let started = effects.now()
+        let late = Failure(code: "timeout", message: "The import took too long, so nothing was imported. Try again.")
         let (request, outcome) = try ChromeCookieImport.prepare(
             args, grants: grants, rules: rules, chrome: chrome, password: effects.password, now: started
         )
-        guard effects.now().timeIntervalSince(started) <= Self.importDeadline else {
-            throw Failure(code: "timeout", message: "macOS's question took too long, so nothing was imported. Try again.")
-        }
+        guard effects.now().timeIntervalSince(started) <= Self.importDeadline else { throw late }
+        await undo()  // an earlier import nobody acknowledged does not stay once a granted one follows
+        // The names of everything this import may write are on disk before the first cookie is.
+        let planned = request.sites.flatMap { outcome.cookies[$0] ?? [] }.map { Removal(url: $0.url, name: $0.name) }
+        effects.savePending(planned)
         var refused: [String: Set<Int>] = [:]
         var written: [Removal] = []
         for site in request.sites {
@@ -211,8 +256,19 @@ actor ChromeCookieTaker {
             refused[site] = failed
             written += cookies.enumerated().filter { !failed.contains($0.offset) }
                 .map { Removal(url: $0.element.url, name: $0.element.name) }
+            guard effects.now().timeIntervalSince(started) <= Self.writeDeadline else {
+                unacknowledged = (id, request.grant, written)
+                await undo()
+                throw late
+            }
         }
-        lastImport = (id, written)
+        unacknowledged = (id, request.grant, written)
+        effects.savePending(written)
+        let grant = request.grant, wait = effects.wait
+        Task { [weak self] in
+            await wait(Self.ackWait)
+            await self?.overdue(grant: grant)
+        }
         return ChromeCookieImport.answer(sites: request.sites, outcome: outcome, refused: refused)
     }
 

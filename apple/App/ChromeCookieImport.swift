@@ -87,8 +87,35 @@ enum ChromeCookieImport {
             return wire
         }
 
+        /// The cookie as the built-in browser's store takes it, every attribute as Chrome stored it; nil when
+        /// Foundation refuses it or does not keep an attribute (an HttpOnly cookie must never come out readable
+        /// by a page's script). A host-only cookie has its host as domain, without a leading dot.
+        var httpCookie: HTTPCookie? {
+            var properties: [HTTPCookiePropertyKey: Any] = [
+                .name: name, .value: value, .path: path, .domain: domain ?? host,
+            ]
+            if secure { properties[.secure] = "TRUE" }
+            if httpOnly { properties[HTTPCookiePropertyKey("HttpOnly")] = "TRUE" }
+            let policy = ["no_restriction": "none", "lax": "lax", "strict": "strict"][sameSite]
+            if let policy { properties[.sameSitePolicy] = policy }
+            if let expires {
+                properties[.expires] = Date(timeIntervalSince1970: expires)
+            } else {
+                properties[.discard] = "TRUE"
+            }
+            guard let made = HTTPCookie(properties: properties), made.isHTTPOnly == httpOnly, made.isSecure == secure,
+                  made.domain == (domain ?? host), made.sameSitePolicy?.rawValue.lowercased() == policy else { return nil }
+            return made
+        }
+
         /// Where the cookie is, for Core's ledger: never the value.
         var ledger: [String: Any] { ["url": url, "name": name, "domain": domain ?? host, "path": path] }
+    }
+
+    /// Whether a cookie in the browser's store is the one at `host`, `name` and `path` (a leading dot aside).
+    static func same(_ stored: HTTPCookie, host: String, name: String, path: String) -> Bool {
+        stored.name == name && stored.path == path
+            && stored.domain.lowercased().drop(while: { $0 == "." }) == Substring(host)
     }
 
     /// The decrypted cookies of each chosen site and what was left out per site.

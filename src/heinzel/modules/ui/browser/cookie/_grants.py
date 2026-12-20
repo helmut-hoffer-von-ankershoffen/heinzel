@@ -123,6 +123,7 @@ def parse(action: str, arguments: dict[str, JsonValue]) -> BaseModel | None:
         "cookies_import": ImportRequest,
         "cookies_remove": RemoveRequest,
         "cookies_end": EndRequest,
+        "cookies_ack": EndRequest,  # the same shape: the grant of the import whose undo record is written
     }
     model = models.get(action)
     if model is None:

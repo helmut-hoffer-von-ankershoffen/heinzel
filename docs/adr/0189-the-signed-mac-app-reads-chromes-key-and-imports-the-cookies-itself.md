@@ -54,10 +54,14 @@ it imports by itself (`cookies_probe` answers `{imports: true}`); a desktop that
 unchanged and works in both desktops.
 
 **The Mac app is the bridge taker for these commands alone.** It hands `hz ui attach` a bridge token of its own on
-stdin, marked `HZ_CALLER=mac-app`; hz registers that token only while the flag is on, so without the flag the
-Electron desktop keeps the bridge and agents keep their browser. Connected, the app answers `cookies_probe`,
-`cookies_consent`, `cookies_import`, `cookies_remove` and `cookies_end` for the agent `person:cookie-import`, and
-refuses every tab command and `cookies_set`. Consequence: while the Mac app holds the bridge, agents have no
+stdin with the option `--cookie-bridge-token-stdin`; hz registers that token only while the flag is on, so without
+the flag the Electron desktop keeps the bridge and agents keep their browser. An hz from before this option refuses
+it as unknown (a usage error); the app then attaches without it and never takes the bridge there. The option is a
+switch, no authentication: any program of the same user can register a token with the desktop's option, as before.
+`HZ_CALLER`, the label the desktop apps may set on their own commands, is no longer refused when an attach has to
+install the service. Connected, the app answers `cookies_probe`, `cookies_consent`, `cookies_import`, `cookies_ack`,
+`cookies_remove` and `cookies_end` for the agent `person:cookie-import`, and refuses every tab command and
+`cookies_set`. Consequence: while the Mac app holds the bridge, agents have no
 built-in browser (the app does not drive tabs for them), and an Electron desktop started later is refused the
 bridge, as ADR 0162's `BridgeSlot` refuses any second holder.
 
@@ -91,10 +95,22 @@ match: refused whole). Three rules keep every written cookie undoable:
 
 1. The app writes a cookie only if hz's ledger can name it: host in `[a-z0-9.-]`, inside the site, a path that
    starts with `/` and is at most 1024 long, name and value at most 4096. Others count as skipped.
-2. hz waits 60 seconds for an answer. An import whose Keychain question took more than 45 seconds writes nothing,
-   and an import whose answer could not be sent is taken out of the browser again.
-3. hz believes nothing of a refused answer, but keeps the entries of it that name a cookie of an asked site, so the
-   person can remove them.
+2. An import stays only when hz acknowledges it. The process that keeps the ledger sends `cookies_ack {grant}`
+   after the ledger file is written. The app takes the import out again when its answer could not be sent, when
+   `cookies_end` comes without that acknowledgement (hz refused the answer or stopped waiting), when none comes
+   within 15 seconds (the terminal command was ended), and at its next start if it ended in between: the names of
+   what an import writes are in a private file (0600, names and places, never a value) from before the first
+   cookie is written until the acknowledgement.
+3. hz waits 60 seconds for an answer. An import whose Keychain question took more than 45 seconds writes nothing,
+   and one still writing after 50 seconds stops and takes back what it wrote.
+4. hz believes nothing of a refused answer and does not acknowledge it, but keeps the entries of it that name a
+   cookie of an asked site, so the person can remove them if the app could not.
+
+**Two browsers.** The Mac app and the Electron desktop each have a built-in browser. A ledger site the Mac app wrote
+says so (`taker: mac-app`; a site without it is the desktop's, as every older ledger, and a ledger without the Mac
+app's imports is the file older versions read). A site whose cookies sit in the other app's browser is neither
+removed nor imported again through this one; hz names the app to open. With the flag off an import is exactly the
+old one and does not look at this.
 
 ### Consequences
 
@@ -111,8 +127,14 @@ match: refused whole). Three rules keep every written cookie undoable:
 - Bad, because a program of the same user can still take the bridge and show nothing: it then makes its own consent
   and gets site names. It can also still read Chrome's cookie file and ask macOS for the key on its own behalf,
   behind macOS's prompt naming that program.
-- Bad, because between the app's write and hz's ledger write a crash of hz leaves cookies without an undo record
-  until "Clear browsing data"; rule 2 covers a lost answer the app can see, not this.
+- Bad, because the acknowledgement can be lost after the ledger is written: the app then takes the cookies out
+  although hz lists them, and hz says the import was taken back. The list then names cookies that are gone; a
+  Remove clears it.
+- Bad, because a removal still trusts the taker's word: hz drops a site from the ledger when `cookies_remove`
+  answered, without counting what was removed (the answer has a number, not names, and a cookie the site let
+  expire must still leave the list).
+- Bad, because a person who switches the flag off again and imports a site into the desktop's browser that the Mac
+  app also holds gets one ledger site for both; it is then removed through the desktop only.
 - Neutral, because the decrypted values live as Swift strings until the import ends; the key and the app's copy of
   the password are zeroed, other copies inside Foundation cannot be.
 
@@ -123,13 +145,20 @@ match: refused whole). Three rules keep every written cookie undoable:
   answer; a private-suffix host, a host with `_`, a long and a relative path not written; every misuse of a grant
   (another book, token, site, profile, purpose, a second use, too late) with no Keychain question; the taker with a
   fake dialog, Keychain, browser and clock (tab commands, another agent, `cookies_set`, a consent for a public
-  suffix, an unreleased build, the replay, the lost answer undone, the slow Keychain, the Cancel pause, removal
-  batches); the old cookie file; and the same site for every host as hz on every rule of the list.
+  suffix, an unreleased build, the replay, the slow Keychain and the slow write, the Cancel pause, removal
+  batches; an import kept on its acknowledgement and undone on a lost answer, an end without acknowledgement, no
+  acknowledgement in time and at the next start); the cookie the browser's store gets (HttpOnly, Secure, SameSite,
+  host-only for `__Host-`, session); the old cookie file; and the same site for every host as hz on every rule.
 - `tests/unit/modules/ui_browser_cookie_app_test.py`: no Keychain, no cipher and no value in any frame with the flag
-  on; refused answers and the undo they keep; the Electron desktop told before any dialog; `chrome_password` and
+  on; the acknowledgement after the ledger is written and none for a refused answer; refused answers and the undo
+  they keep; sites in the other app's browser; the Electron desktop told before any dialog; `chrome_password` and
   `derive_key` refusing before the Security framework loads; the flag read from the person's own files; and the
   gate that only `_keychain.py` and `_crypto.py` name Chrome's Keychain item under `src/heinzel`.
-- `tests/integration/ui_attach_test.py`: the Mac app's bridge token registered only with the flag.
+- `tests/integration/apple_local_service_test.py`: the app's attach with the bridge option against an hz that
+  knows it and one that does not (the plain attach follows, nothing is served).
+- `tests/integration/ui_attach_test.py`: the Mac app's bridge token registered only with the flag, the desktop's
+  token whatever the flag says, and the usage error an older hz answers. `tests/integration/ui_service_test.py`:
+  `HZ_CALLER` does not keep the service from being installed.
 - Not confirmed by a test: the alert, the WebKit cookie store and the bridge socket in the running app, and that
   the shipped app is signed as required. Before the flag goes on: one manual run on a Mac with a throwaway Chrome
   profile (the prompt names Heinzel, "Always Allow" survives an app update, Deny reads nothing, Remove signs out),

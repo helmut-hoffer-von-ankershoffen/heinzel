@@ -66,14 +66,21 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
     /// The exact arguments: the app only ever attaches. Tests check that `serve` never appears.
     static let attachArguments = ["ui", "attach"]
     /// Added when the app has a browser bridge to offer: the token then goes to the command on stdin, never in
-    /// arguments or the environment.
-    static let bridgeArgument = "--bridge-token-stdin"
-    /// `HZ_CALLER` of this app's attach: Core registers this caller's bridge token only while the flag
-    /// `app_cookie_import` is on (bead ei58y, ADR 0189), so without the flag nothing changes.
-    static let caller = "mac-app"
+    /// arguments or the environment. hz registers it only while the flag `app_cookie_import` is on (bead ei58y,
+    /// ADR 0189). The option is this app's own: an hz from before it refuses it as unknown, and the app then
+    /// attaches without it, so it never takes the bridge from an hz that does not know its import.
+    static let bridgeArgument = "--cookie-bridge-token-stdin"
     /// The app's end of Core's browser bridge (`ChromeCookieBridge`): its token, and how to serve the service at an
-    /// origin once the attach registered it. The app sets it at launch; nil offers no bridge.
+    /// origin once an attach offered it. The app sets it at launch; nil offers no bridge.
     var browserBridge: (token: String, connect: (URL) -> Void)?
+    /// This hz refused the bridge option as unknown: it is not offered again while the app runs.
+    private var bridgeUnknown = false
+    private struct BridgeOptionUnknown: Error {}
+
+    /// Whether a failed attach is hz refusing an option it does not know (a usage error), not a failed attach.
+    nonisolated static func optionUnknown(status: Int32?, stderr: Data) -> Bool {
+        status == 2 && String(decoding: stderr, as: UTF8.self).contains("No such option")
+    }
     /// The supported restart of the owned service; never `serve`.
     static let restartArguments = ["ui", "restart"]
 
@@ -198,6 +205,13 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     private func attach() async throws -> Endpoint {
+        if let bridge = browserBridge, !bridgeUnknown {
+            do { return try await attach(offering: bridge) } catch is BridgeOptionUnknown { bridgeUnknown = true }
+        }
+        return try await attach(offering: nil)
+    }
+
+    private func attach(offering bridge: (token: String, connect: (URL) -> Void)?) async throws -> Endpoint {
         let home = FileManager.default.homeDirectoryForCurrentUser
         let executable = try resolveExecutable(home: home)
 
@@ -212,13 +226,13 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
         defer { try? reasonHandle.close(); try? FileManager.default.removeItem(at: reasonFile) }
         child.executableURL = URL(fileURLWithPath: executable)
         let stdin = Pipe()
-        let bridge = browserBridge
         child.arguments = Self.attachArguments + (bridge == nil ? [] : [Self.bridgeArgument])
         child.standardInput = bridge == nil ? FileHandle.nullDevice : stdin
         child.standardOutput = stdout
         child.standardError = reasonHandle
         let environment = cliEnvironment(home: home)
-        child.environment = bridge == nil ? environment : environment.merging(["HZ_CALLER": Self.caller]) { $1 }
+        child.environment = environment
+        let offered = bridge != nil
         let exited = AsyncStream<Int32>.makeStream()
         child.terminationHandler = { process in
             exited.continuation.yield(process.terminationReason == .exit ? process.terminationStatus : -1)
@@ -248,7 +262,9 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
                     guard status == 0, let line,
                           let value = String(data: line, encoding: .utf8),
                           let endpoint = Endpoint(value, loopback: true) else {
-                        throw WorkspaceStartFailure.fromAttach(status: status, stderr: Self.readReason(reasonFile))
+                        let reason = Self.readReason(reasonFile)
+                        if offered, Self.optionUnknown(status: status, stderr: reason) { throw BridgeOptionUnknown() }
+                        throw WorkspaceStartFailure.fromAttach(status: status, stderr: reason)
                     }
                     // The workspaces this app connects to list it with this backend version.
                     ClientIdentity.backendVersion = endpoint.token == nil ? nil : try await endpoint.readLifecycle().version
@@ -259,7 +275,7 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
                 return endpoint
             }
             attached = (executable, environment)
-            browserBridge?.connect(endpoint.origin)
+            bridge?.connect(endpoint.origin)
             return endpoint
         } catch {
             // Only the one-shot attach command is ours to end; the service it reached keeps running.
