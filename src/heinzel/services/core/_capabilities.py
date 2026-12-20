@@ -12,6 +12,7 @@ from collections.abc import Callable, Iterable, Mapping
 from functools import partial
 from typing import Any, cast
 
+from heinzel.services.core import _activity_recorder as activity
 from heinzel.services.core._capability_routing import (
     _SCHEME,  # pyright: ignore[reportPrivateUsage]
     _SHOWN,  # pyright: ignore[reportPrivateUsage]
@@ -578,6 +579,9 @@ class Capabilities:
         Raises:
             HeinzelError: If no adapter or two adapters of `capability` have that name, or it can't be built.
         """
+        if (clicked := activity.clicked()) is not None:
+            msg = f"{clicked} can't use the {capability} adapter {name!r}: a click may touch only its own data."
+            raise HeinzelError(msg)
         candidates = self.adapters.get((capability, name), [])
         if len(candidates) != 1:
             why = "is installed" if not candidates else "is unambiguous"

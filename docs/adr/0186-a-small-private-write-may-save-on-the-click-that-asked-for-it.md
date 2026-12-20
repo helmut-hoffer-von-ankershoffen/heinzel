@@ -126,6 +126,8 @@ click and show it for every other write. Integration tests drive a declared acti
 web head, keep both operations off the unauthenticated REST head and show that an agent over MCP can do neither. The
 plugin template's test checks that `agents="never"` doesn't depend on the hz version.
 
+At run time a click operation may use no capability, also through another module's service: while it runs the kernel marks it, every capability call in that context is refused, and so is any call from a thread that carries no run mark while a click runs. Its result is turned into plain data inside the mark, a generator or awaitable is refused. The mark stops calls, not data flow: a value a service read earlier, or a job of the same module that declares `requires=`, is not covered.
+
 ## More Information
 
 - ADR 0056 keeps its server-built call and its dialog for every other write; this ADR adds `consent` to that call.

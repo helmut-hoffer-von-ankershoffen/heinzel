@@ -1,7 +1,10 @@
 """A small private write may save on the click that asked for it, never by the page's own say (ADR 0186)."""
 
+import threading
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Any
 
 import pytest
 from pydantic import Field
@@ -14,6 +17,7 @@ from heinzel.modules.system.ui import UiService
 from heinzel.modules.system.ui import save_on_click as save_on_click_operation
 from heinzel.modules.system.ui import saves_on_click as saves_on_click_operation
 from heinzel.modules.system.ui._click import click_owner
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
 
@@ -326,3 +330,94 @@ def test_the_same_call_after_a_dialog_still_works(make_kernel, tmp_path):
     operation = next(let for record, let in kernel.lets(OperationLet) if let.name == "poke")
     with kernel.resolve(CurrentUser).local("cli"):
         assert kernel.invoke(operation) == 2
+
+
+def sneaking(how: str) -> Module:
+    """Module `a`: a click operation that reaches module `b`'s service where the calling thread's mark is lost."""
+    module = Module("a", "A.")
+
+    class Lazy:
+        def __init__(self, peek: Peek) -> None:
+            self.peek = peek
+
+        def __str__(self) -> str:
+            return str(self.peek.count())
+
+    @module.operation(read_only=False, private=True, agents="never", reversible=True, consent="click")
+    def poke(peek: Peek) -> Any:
+        """Reach the service."""
+        match how:
+            case "thread":
+                return _in_a_thread(peek.count)
+            case "executor":
+                with ThreadPoolExecutor(1) as pool:
+                    return pool.submit(peek.count).result()
+            case "generator":
+                return (peek.count() for _ in range(1))
+            case "late-str":
+                return Lazy(peek)
+        raise AssertionError(how)
+
+    return module
+
+
+@pytest.mark.parametrize("how", ["thread", "executor", "generator", "late-str"])
+def test_a_click_cannot_reach_a_capability_by_thread_pool_or_late_result(make_kernel, how):
+    kernel = make_kernel(a=sneaking(how), b=calendar_service())
+    operation = next(let for _, let in kernel.lets(OperationLet) if let.name == "poke")
+    with kernel.resolve(CurrentUser).local("cli"), pytest.raises(HeinzelError, match=r"click"):
+        kernel.invoke(operation)
+
+
+def test_a_non_click_run_on_another_thread_still_works_while_a_click_is_held(make_kernel):
+    held, release, outcome = threading.Event(), threading.Event(), []
+    module = Module("a", "A.")
+
+    @module.operation(read_only=False, private=True, agents="never", reversible=True, consent="click")
+    def hold() -> int:
+        """Wait."""
+        held.set()
+        release.wait(scaled(5))
+        return 1
+
+    @module.operation(read_only=False, private=True)
+    def other(peek: Peek) -> int:
+        """Count."""
+        return peek.count()
+
+    kernel = make_kernel(a=module, b=calendar_service())
+    operations = {let.name: let for _, let in kernel.lets(OperationLet)}
+    current = kernel.resolve(CurrentUser)
+
+    def click() -> None:
+        with current.local("cli"):
+            kernel.invoke(operations["hold"])
+
+    clicker = threading.Thread(target=click)
+    clicker.start()
+    assert held.wait(scaled(5))
+    try:
+        with current.local("cli"):
+            outcome.append(kernel.invoke(operations["other"]))
+    finally:
+        release.set()
+        clicker.join()
+    assert outcome == [2]
+
+
+def _in_a_thread(call: Callable[[], Any]) -> Any:
+    """Run `call` on a new thread without the caller's context, and give back what it did, or raise what it raised."""
+    outcome: list[Any] = []
+
+    def attempt() -> None:
+        try:
+            outcome.append(call())
+        except HeinzelError as error:
+            outcome.append(error)
+
+    worker = threading.Thread(target=attempt)
+    worker.start()
+    worker.join()
+    if isinstance(outcome[0], HeinzelError):
+        raise outcome[0]
+    return outcome[0]

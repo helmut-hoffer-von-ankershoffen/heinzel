@@ -285,7 +285,7 @@ provider: only the plugin's own data), has a name of lowercase words joined by `
 removes or sends (`delete`, `clear`, `reset`, `send`, `publish`, `mail`, `share`, `archive`, ...; with a `re`/`un`
 prefix, plural `s` or trailing digits, so `send_mail`, `resend` and `send2` count). A harmless name that is refused
 anyway (`set-email`, `archive-note`) is renamed (`keep-address`, `stow-note`) or keeps the dialog. `reversible` and
-`destructive` are claims: review reads them. `system.ui` decides each time, from the declaration and the person's choice, and sends
+`destructive` are claims: review reads them. At run time the kernel also refuses every capability call a click makes, through another module's service too, from any thread while it runs, and a lazy result; it stops calls, not data a service already holds. `system.ui` decides each time, from the declaration and the person's choice, and sends
 the app `call.consent`: `click`, `offer` (the first time: the dialog, with "Save on click from now on" checked) or
 nothing (the dialog). The app saves on click only after the person pressed a control (a button, checkbox,
 `role="button"`; never typing in a field) inside the visible view within 1.5 s, and one press saves one write; otherwise
