@@ -64,7 +64,7 @@ jobs:
           COMMIT: ${{ inputs.commit }}
         run: |
           git fetch --quiet --force --tags origin
-          uv run --no-project --no-build --python 3.15 python -I scripts/release_cut.py plan --wait 1200 ${COMMIT:+--contains "$COMMIT"} > "$RUNNER_TEMP/plan.json"
+          uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_cut.py plan --wait 1200 ${COMMIT:+--contains "$COMMIT"} > "$RUNNER_TEMP/plan.json"
           cat "$RUNNER_TEMP/plan.json"
           jq -r '"base=\(.base)", "tag=\(.tag // "")", "version=\(.version // "")"' "$RUNNER_TEMP/plan.json" >> "$GITHUB_OUTPUT"
       - id: stamp
@@ -79,20 +79,20 @@ jobs:
           work="$RUNNER_TEMP/stamp"
           git worktree add --quiet --detach "$work" "$BASE"
           # git-cliff exactly as locked: its version and wheel hashes from uv.lock, installed with --require-hashes.
-          uv run --no-project --no-build --python 3.15 python -I scripts/release_cut.py cliff > "$RUNNER_TEMP/cliff.txt"
+          uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_cut.py cliff > "$RUNNER_TEMP/cliff.txt"
           uv venv --quiet --python 3.15 "$RUNNER_TEMP/cliff"
           uv pip install --quiet --python "$RUNNER_TEMP/cliff/bin/python" --require-hashes --no-deps --only-binary :all: -r "$RUNNER_TEMP/cliff.txt"
           (cd "$work" && "$RUNNER_TEMP/cliff/bin/git-cliff" --offline --unreleased --tag "$TAG" --strip header) > "$RUNNER_TEMP/section.md"
-          uv run --no-project --no-build --python 3.15 python -I scripts/release_cut.py --root "$work" stamp --version "$VERSION" --section "$RUNNER_TEMP/section.md" \
+          uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_cut.py --root "$work" stamp --version "$VERSION" --section "$RUNNER_TEMP/section.md" \
             --intro "Release candidate $VERSION, cut from main at ${BASE:0:9}."
-          uv run --no-project --no-build --python 3.15 python -I scripts/changelog_combines.py "$work/CHANGELOG.md" --version "$VERSION" --repo "$work"
+          uv run --no-project --frozen --no-build --python 3.15 python -I scripts/changelog_combines.py "$work/CHANGELOG.md" --version "$VERSION" --repo "$work"
           git -C "$work" -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit --quiet --all --message "chore(release): $TAG"
           git -C "$work" -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             tag -a "$TAG" -m "$TAG"
           stamp="$(git -C "$work" rev-parse "refs/tags/$TAG^{commit}")"
           git update-ref "refs/remotes/origin/release/$TAG" "$stamp" # where the push puts it, for the checks below
-          uv run --no-project --no-build --python 3.15 python -I scripts/release_cut.py --root "$work" verify --tag "$TAG" --base "$BASE"
+          uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_cut.py --root "$work" verify --tag "$TAG" --base "$BASE"
           (cd "$work" && python3 -I scripts/pypi_release.py checkout "$TAG" > /dev/null) # Publish's own check, from the tag
           git -C "$work" show --stat --format='%H %s' "$stamp"
           git bundle create "$RUNNER_TEMP/stamp.bundle" "$BASE..refs/tags/$TAG"
@@ -105,7 +105,7 @@ jobs:
           CHANNELS: ${{ vars.RELEASE_CHANNELS }}
           TAG: ${{ steps.plan.outputs.tag }}
         run: |
-          uv run --no-project --no-build --python 3.15 python -I scripts/release_cut.py --root "$RUNNER_TEMP/stamp" ready --tag "$TAG" --channels "$CHANNELS" > "$RUNNER_TEMP/ready.json"
+          uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_cut.py --root "$RUNNER_TEMP/stamp" ready --tag "$TAG" --channels "$CHANNELS" > "$RUNNER_TEMP/ready.json"
           jq -r '.missing[] | "Dry run: \(.)"' "$RUNNER_TEMP/ready.json"
           jq -r '"push=\(.push)"' "$RUNNER_TEMP/ready.json" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -167,9 +167,9 @@ jobs:
           git update-ref "refs/remotes/origin/release/$TAG" "$STAMP"
           work="$RUNNER_TEMP/stamp"
           git worktree add --quiet --detach "$work" "refs/tags/$TAG"
-          uv run --no-project --no-build --python 3.15 python -I scripts/release_cut.py --root "$work" verify --tag "$TAG" --base "$BASE"
+          uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_cut.py --root "$work" verify --tag "$TAG" --base "$BASE"
           (cd "$work" && python3 -I scripts/pypi_release.py checkout "$TAG" > /dev/null)
-          uv run --no-project --no-build --python 3.15 python -I scripts/release_cut.py --root "$work" ready --tag "$TAG" --channels "$CHANNELS" > "$RUNNER_TEMP/ready.json"
+          uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_cut.py --root "$work" ready --tag "$TAG" --channels "$CHANNELS" > "$RUNNER_TEMP/ready.json"
           jq -r '.missing[] | "Not ready: \(.)"' "$RUNNER_TEMP/ready.json"
           test "$(jq -r .push "$RUNNER_TEMP/ready.json")" = true
       - name: Push the branch and the tag in one atomic push
