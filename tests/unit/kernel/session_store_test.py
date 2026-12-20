@@ -84,6 +84,66 @@ def test_session_index_schema_leaves_no_partial_tables_on_failure(tmp_path):
         index.close()
 
 
+def test_published_schema_script_commits_without_its_caller(tmp_path):
+    path = tmp_path / "index.sqlite"
+    index = sqlite3.connect(path)
+    try:
+        index.executescript(published_store.SCHEMA)
+        assert not index.in_transaction
+    finally:
+        index.close()
+    index = sqlite3.connect(path)
+    try:
+        assert index.execute("SELECT COUNT(*) FROM event_lines").fetchone() == (0,)
+    finally:
+        index.close()
+
+
+def test_projection_revision_changes_only_when_its_rebuild_commits(tmp_path):
+    sessions = store(tmp_path, projection_version="old")
+    append(sessions, data={"state": "ready"})
+    original = sessions.heads()
+    path = sessions.root / "index.sqlite"
+
+    def interrupted(_previous, _event):
+        msg = "projection interrupted"
+        raise RuntimeError(msg)
+
+    with pytest.raises(RuntimeError, match="projection interrupted"):
+        store(tmp_path, project=interrupted, projection_version="new").heads()
+    index = sqlite3.connect(path)
+    try:
+        assert index.execute("SELECT version FROM meta").fetchall() == [("old",)]
+    finally:
+        index.close()
+    assert store(tmp_path, projection_version="new").heads() == original
+
+
+def test_interrupted_index_setup_closes_its_connection(tmp_path, monkeypatch):
+    opened = []
+    connect = sqlite3.connect
+
+    class Interrupted(sqlite3.Connection):
+        def executescript(self, script):
+            super().executescript(script)
+            msg = "index setup interrupted"
+            raise RuntimeError(msg)
+
+    def interrupt(*args, **kwargs):
+        connection = connect(*args, factory=Interrupted, **kwargs)
+        opened.append(connection)
+        return connection
+
+    sessions = store(tmp_path)
+    with monkeypatch.context() as patch:
+        patch.setattr(sqlite3, "connect", interrupt)
+        with pytest.raises(RuntimeError, match="index setup interrupted"):
+            sessions.heads()
+    with pytest.raises(sqlite3.ProgrammingError, match="closed database"):
+        opened[0].execute("SELECT 1")
+    assert sessions.heads() == []
+
+
 def test_the_envelope_chains_exact_bytes_and_fsyncs_before_indexing(tmp_path, monkeypatch):
     sessions = store(tmp_path)
     calls = []

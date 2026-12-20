@@ -2457,9 +2457,8 @@ def test_quiescence_reader_bounds_an_owned_child_output():
 
 
 @pytest.fixture
-def stopped_tool_daemon(make, bin_dir, tmp_path, request):
+def stopped_tool_daemon(make, bin_dir, request):
     service = make(runner=Runner(bin_dir), platform=getattr(request, "param", "darwin"))
-    service._quiescence_installation = _record_quiescent_tool(tmp_path / "tools" / "heinzel", bin_dir)
     service.install(timedelta(minutes=5))
     return service
 

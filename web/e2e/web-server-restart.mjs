@@ -9,7 +9,10 @@ const [engineName, shots] = process.argv.slice(2);
 const url = readFileSync(0, "utf8").trim();
 mkdirSync(shots, { recursive: true });
 const browser = await (engineName === "webkit" ? webkit : chromium).launch();
-let stage = "open-settings";
+const settings = new URL(url);
+settings.searchParams.set("settings", "web-server");
+let stage = "create-page";
+let status = "no-response";
 try {
   const context = await browser.newContext({ viewport: { width: 390, height: 667 }, isMobile: true, hasTouch: true });
   const page = await context.newPage();
@@ -19,9 +22,16 @@ try {
   page.on("request", (request) => {
     if (new URL(request.url()).pathname === "/api/restart" && request.method() === "POST") restarts++;
   });
-  await page.goto(`${url.split("#")[0]}?settings=web-server#${new URL(url).hash.slice(1)}`);
+  stage = "open-settings";
+  // Wait for the app's own controls below. A background resource need not finish for Settings to open.
+  const response = await page.goto(settings.href, { waitUntil: "domcontentloaded" });
+  status = String(response?.status() ?? "missing");
+  assert.ok(response?.ok());
+  stage = "settings-dialog";
   const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
   const action = dialog.getByRole("button", { name: "Restart web server", exact: true });
+  await dialog.waitFor();
+  stage = "restart-control";
   await action.waitFor();
   const read = () =>
     page.evaluate(async () => {
@@ -33,6 +43,7 @@ try {
       ).json();
       return { lifecycle, state: configured.value };
     });
+  stage = "read-profile";
   const before = await read();
   stage = "confirmation";
   await page.evaluate(() => {
@@ -76,9 +87,13 @@ try {
   await page.screenshot({ path: join(shots, `${engineName}-web-server-reconnected.png`) });
   console.log(JSON.stringify({ replaced: true, profilePreserved: true, pagePreserved: true, restarts }));
 } catch (error) {
-  // Browser errors can quote the sign-in fragment or private profile paths; only fixed stages leave this process.
+  // Never emit Playwright's raw message or location: both can contain the login fragment or a profile path.
+  const message = error instanceof Error ? error.message : "";
+  const reason =
+    message.match(/net::ERR_(?:CONNECTION_(?:REFUSED|RESET|CLOSED)|ABORTED|EMPTY_RESPONSE|TIMED_OUT)\b/)?.[0] ??
+    (error instanceof Error && error.name === "TimeoutError" ? "timeout" : "unexpected");
   console.error(`WEB_RESTART_STAGE:${stage}`);
-  console.error(`WEB_RESTART_ERROR:${error instanceof Error ? error.name : "Unknown"}`);
+  console.error(`WEB_RESTART_ERROR:${reason} GET /?settings=web-server HTTP:${status}`);
   process.exitCode = 1;
 } finally {
   await browser.close();
