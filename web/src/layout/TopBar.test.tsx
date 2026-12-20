@@ -247,6 +247,16 @@ function compactBar() {
         effect: { kind: "command", command: "hz clock", runs: true },
       },
       {
+        id: "clock:zero",
+        slots: { header: true },
+        label: "Idle clock",
+        badge_label: "Idle time zones",
+        icon: "clock",
+        refresh: 300,
+        badge: 0,
+        effect: { kind: "command", command: "hz clock", runs: true },
+      },
+      {
         id: "clock:disabled",
         slots: { header: true },
         label: "Unavailable clock",
@@ -294,7 +304,12 @@ describe("compact TopBar menus", () => {
     expect(new Set(shortcuts.map((button) => button.className)).size).toBe(1);
     expect(shortcuts[0]).toHaveFocus();
     expect(shortcuts[3]).toHaveTextContent("Team clock");
-    expect(shortcuts[3]).toHaveAccessibleDescription("Time zones in working hours · 2");
+    expect(within(shortcuts[3]).getByText("Time zones in working hours")).toBeVisible();
+    expect(shortcuts[3]).toHaveAccessibleDescription("Time zones in working hours");
+    expect(shortcuts[3]).not.toHaveAttribute("title");
+    const idle = tool.getByRole("button", { name: "Idle clock", exact: true });
+    expect(idle).not.toHaveAttribute("aria-describedby");
+    expect(idle).not.toHaveTextContent("Idle time zones");
     expect(shortcuts[4]).toBeDisabled();
     expect(shortcuts[4]).toHaveAttribute("title", "Clock service offline");
     expect(tool.queryByRole("button", { name: "Hidden clock" })).not.toBeInTheDocument();
