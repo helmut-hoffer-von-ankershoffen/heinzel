@@ -14,6 +14,7 @@ import inspect
 import threading
 from collections.abc import AsyncIterator, Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures.thread import _worker as _pool_worker
 from contextlib import AbstractContextManager, nullcontext
 from contextvars import ContextVar
 from functools import partial
@@ -85,8 +86,11 @@ def credit(bucket: BucketKey, cpu_seconds: float) -> None:
 _owners: dict[str, tuple[str, str | None]] = {}
 """`distribution:module` owners as an operation bucket's name and plugin, parsed once each."""
 
-_click: ContextVar[str | None] = ContextVar("hz_click_operation", default=None)
-"""The name of the click operation this context runs for or descends from, else None (ADR 0186)."""
+_click: ContextVar[str | None] = globals().get("_click") or ContextVar("hz_click_operation", default=None)
+"""The name of the click operation this context runs for or descends from, else None (ADR 0186).
+
+Kept across a reload of this module, so a thread marked before it resets the variable it set.
+"""
 
 
 def clicked() -> str | None:
@@ -124,20 +128,26 @@ def _inherit() -> None:
 
     A new thread starts with an empty context and a pool worker runs whatever is submitted, so without this a click
     would lose its mark by starting a thread. `Thread.start` from a marked context marks the new thread for its whole
-    life (a `Timer` and a pool worker are threads); `ThreadPoolExecutor.submit` gives each task the mark of the context
-    that submitted it, None included, so a worker a click happened to start still serves unmarked callers. A caller
-    with no mark pays one context variable read per thread start and one small call per task.
+    life (a `Timer` is a thread); `ThreadPoolExecutor.submit` gives each task the mark of the context that submitted
+    it, None included. A pool's worker thread itself is never marked, so its initializer and the callbacks of its
+    futures run unmarked, whoever started it. A pool that does not run its tasks as plain calls on its threads (an
+    `InterpreterPoolExecutor`) is left alone: its work runs in another interpreter. A caller with no mark pays one
+    context variable read per thread start and one small call per task.
     """
     start, submit = threading.Thread.start, ThreadPoolExecutor.submit
     if getattr(start, "hz_click_inherits", False):
         return
 
+    plain = ThreadPoolExecutor.prepare_context.__func__  # type: ignore[attr-defined]  # a classmethod's function
+
     def marked_start(thread: threading.Thread) -> None:
-        if (mark := _click.get()) is not None:
+        if (mark := _click.get()) is not None and getattr(thread, "_target", None) is not _pool_worker:
             setattr(thread, "run", partial(_carried, mark, thread.run))  # noqa: B010 - the instance, not the class
         start(thread)
 
     def marked_submit(pool: ThreadPoolExecutor, fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - forwards a task
+        if getattr(type(pool).prepare_context, "__func__", None) is not plain:
+            return submit(pool, fn, *args, **kwargs)
         return submit(pool, _carried, _click.get(), fn, *args, **kwargs)
 
     setattr(marked_start, "hz_click_inherits", True)  # noqa: B010 - a marker on the function

@@ -136,14 +136,16 @@ result is turned into plain data inside the mark; a generator or awaitable is re
 
 The mark is in the context only; there is no process-wide state. Work that does not descend from a click is never
 refused, whatever click runs or hangs elsewhere. A pool worker serves each task under its submitter's mark, so a
-shared pool is not spoilt by a click that happened to start its worker. A long-lived thread that a click is the first
+shared pool is not spoilt by a click that happened to start its worker: the worker thread itself is never marked. A long-lived thread that a click is the first
 to start (a service built lazily inside a click that starts its own worker) stays refused until hz restarts: refusal
 is the chosen side there.
 
 The check catches honest mistakes; it is not a boundary, since a plugin runs in-process. Not covered: a value a
 service read earlier; a job of the same module that declares `requires=`; work a click hands to a thread that was
 already running through a queue or event of its own (data flow, like the first two); a thread started below
-`threading.Thread.start` (`_thread.start_new_thread`); another process.
+`threading.Thread.start` (`_thread.start_new_thread`); the initializer of a thread pool and a callback on a
+`concurrent.futures.Future` (`add_done_callback`), which run on the unmarked worker; another interpreter
+(`InterpreterPoolExecutor`, whose tasks are passed on untouched); another process.
 
 ## More Information
 

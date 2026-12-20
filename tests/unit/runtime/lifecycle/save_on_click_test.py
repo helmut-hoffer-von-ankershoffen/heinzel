@@ -504,8 +504,23 @@ def test_a_pool_task_runs_under_its_submitter_s_mark_not_the_worker_s(make_kerne
         kernel.invoke(operation)
     with pytest.raises(HeinzelError, match="poke runs on a click"):
         asked[0].result(scaled(5))
+    # The worker the click started is not marked itself: an unrelated caller's done-callback runs on it unmarked.
+    seen, called = [], threading.Event()
+    gate = threading.Event()
+    waiting = pool.submit(gate.wait, scaled(5))
+    waiting.add_done_callback(lambda _: (seen.append(activity.clicked()), called.set()))
+    gate.set()
+    assert called.wait(scaled(5))
+    assert seen == [None]
     assert pool.submit(kernel.resolve(Peek).count).result(scaled(5)) == 2
     pool.shutdown()
+
+
+def test_an_interpreter_pool_is_left_alone():
+    # Its tasks cross into another interpreter: wrapping one makes it unshareable, with or without a click.
+    interpreter = pytest.importorskip("concurrent.futures.interpreter")
+    with interpreter.InterpreterPoolExecutor(1) as pool:
+        assert pool.submit(sum, [1, 2]).result(scaled(30)) == 3
 
 
 def test_the_mark_is_wired_into_threads_and_pools_once():
