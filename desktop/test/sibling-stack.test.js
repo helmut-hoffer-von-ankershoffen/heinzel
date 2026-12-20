@@ -63,3 +63,35 @@ test("window isolation, duplicate attachment, validation and destroyed cleanup",
   b.stack.attach("view", "browser");
   assert.deepEqual(b.children, ["view"]);
 });
+
+test("floating local coverage sits above all browsers and below the persistent media guest", () => {
+  const { stack, children } = windowMock();
+  stack.attach("media", "media");
+  stack.attach("controls", "chrome");
+  stack.attach("guest", "browser");
+  const rect = { x: 8, y: 12, width: 320, height: 330 };
+  const observations = [];
+  const stop = stack.observeCover(() => observations.push(stack.covers(rect)));
+  stack.playerCover("controls", rect);
+  stack.attach("new-tab", "browser");
+  assert.deepEqual(children, ["guest", "new-tab", "controls", "media"]);
+  assert.equal(stack.covers({ ...rect, width: 321 }), false);
+  stack.playerCover("controls", null);
+  assert.deepEqual(children, ["guest", "new-tab", "media", "controls"]);
+  assert.deepEqual(observations, [true, false]);
+  stop();
+});
+
+test("retiring earlier player chrome preserves its replacement's coverage", () => {
+  const { stack } = windowMock();
+  const rect = { x: 2, y: 8, width: 9, height: 8 };
+  stack.attach("stream", "chrome");
+  stack.attach("album", "chrome");
+  stack.playerCover("stream", rect);
+  stack.playerCover("album", rect);
+  stack.playerCover("stream", null);
+  stack.release("stream");
+  assert(stack.covers(rect));
+  stack.release("album");
+  assert.equal(stack.covers(rect), false);
+});

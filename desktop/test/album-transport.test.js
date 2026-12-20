@@ -212,14 +212,19 @@ test("workspace film registration accepts only media for its current owned main 
   const frame = {};
   const current = { id: 19, isDestroyed: () => false, mainFrame: frame };
   let connected = true;
-  installWorkspaceFilm(session, () => current, (contents, f) => connected && contents === current && f === frame, "/missing");
+  const presentation = {};
+  installWorkspaceFilm(session, () => current, (contents, f) => connected && contents === current && f === frame, "/missing",
+    (id, f) => id === 20 && f === presentation);
   const media = { webContentsId: current.id, url: filmURL, resourceType: "media", method: "GET", frame };
   const accepts = request => { let ok; filter(request, result => { ok = !result.cancel; }); return ok; };
   assert.equal(accepts(media), true);
   for (const edit of [{ webContentsId: 20 }, { frame: {} }, { method: "POST" },
     { url: "heinzel-album://film/other" }, { resourceType: "xhr" }])
     assert.equal(accepts({ ...media, ...edit }), false);
+  assert.equal(accepts({ ...media, webContentsId: 20, frame: presentation }), true);
+  assert.equal(accepts({ ...media, webContentsId: 20, frame: presentation, resourceType: "xhr" }), false);
   connected = false;
+  assert.equal(accepts({ ...media, webContentsId: 20, frame: presentation }), false);
   assert.equal(accepts(media), false);
   assert.equal((await handle(new Request(filmURL))).status, 403);
 });

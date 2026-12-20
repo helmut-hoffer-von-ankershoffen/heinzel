@@ -21,6 +21,7 @@ import {
   type PointerEvent,
   type ReactNode,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
@@ -49,6 +50,7 @@ import {
 } from "./dock";
 import { shareLink } from "./share";
 import { stop } from "./store";
+import { useAlbumSurface, workspacePoint, workspaceRect } from "./useAlbumSurface";
 
 // 480px of video plus the floating card's borders: 16:9 clears YouTube's 200px minimum height.
 const WIDTH = 482;
@@ -117,6 +119,7 @@ export function PlayerCard({
   useLayoutEffect(() => watchViewport(() => setViewport(viewportBounds())), []);
   const pref = useDockPref();
   const registeredSlot = useDockSlot();
+  const compactRail = registeredSlot?.dataset.soundCompact === "true" && !registeredSlot.hidden ? registeredSlot : null;
   const drawerSlot = useDrawerSlot();
   // The phone shell keeps a hidden slot; its visible one exists only while the drawer is open.
   const phone = registeredSlot?.hidden === true;
@@ -134,6 +137,7 @@ export function PlayerCard({
     showDrawer(true);
   };
   const card = useRef<HTMLElement>(null);
+  const portal = useAlbumSurface(card, Boolean(artwork), !docked && !hidden);
   const drag = useRef<{ x: number; y: number; left: number; top: number; moved: boolean } | null>(null);
   // While dragging: how far the card is from where it began.
   const [offset, setOffset] = useState<{ dx: number; dy: number } | null>(null);
@@ -191,14 +195,18 @@ export function PlayerCard({
     };
   }, [docked, hidden, slot]);
 
+  const initialPosition = pref.x === null || pref.y === null;
   useLayoutEffect(() => {
     // Minimized, the card has no box: measuring it would move the remembered place.
     if (pref.minimized || pref.docked || (phone && pref.phone)) return;
     const keepVisible = () => {
-      const rect = card.current?.getBoundingClientRect();
+      const rect = workspaceRect(card.current);
       if (!rect) return;
-      const next = clampToWindow(rect.left, rect.top, rect, playerBand());
-      setBandTop(playerBand().top);
+      const band = playerBand();
+      setBandTop(band.top);
+      // The initial anchor follows the viewport and player size until the person moves it.
+      if (initialPosition) return;
+      const next = clampToWindow(rect.left, rect.top, rect, band);
       if (next.x !== rect.left || next.y !== rect.top) setFloating(next.x, next.y);
     };
     keepVisible();
@@ -209,10 +217,10 @@ export function PlayerCard({
       unwatch();
       observer?.disconnect();
     };
-  }, [pref.minimized, pref.docked, pref.phone, phone]);
+  }, [pref.minimized, pref.docked, pref.phone, phone, initialPosition]);
 
   const size = () => {
-    const rect = card.current?.getBoundingClientRect();
+    const rect = workspaceRect(card.current);
     return { width: rect?.width || WIDTH, height: rect?.height || HEADER };
   };
   const floatAt = (x: number, y: number) => {
@@ -224,10 +232,9 @@ export function PlayerCard({
     if (!event.currentTarget.contains(event.target as Node)) return;
     const action = (event.target as Element).closest("a,button");
     if (action && !action.hasAttribute("data-player-drag-handle")) return;
-    const rect = card.current?.getBoundingClientRect();
+    const rect = workspaceRect(card.current);
     drag.current = {
-      x: event.clientX,
-      y: event.clientY,
+      ...workspacePoint(event.currentTarget, event.clientX, event.clientY),
       left: rect?.left ?? 0,
       top: rect?.top ?? 0,
       moved: false,
@@ -237,8 +244,9 @@ export function PlayerCard({
   const move = (event: PointerEvent<HTMLElement>) => {
     const d = drag.current;
     if (!d) return;
-    const dx = event.clientX - d.x;
-    const dy = event.clientY - d.y;
+    const point = workspacePoint(event.currentTarget, event.clientX, event.clientY);
+    const dx = point.x - d.x;
+    const dy = point.y - d.y;
     if (!d.moved && Math.hypot(dx, dy) < DRAG_PX) return;
     d.moved = true;
     setOffset({ dx, dy });
@@ -248,8 +256,9 @@ export function PlayerCard({
     drag.current = null;
     setOffset(null);
     if (!d?.moved) return;
-    const x = d.left + event.clientX - d.x;
-    const y = d.top + event.clientY - d.y;
+    const point = workspacePoint(event.currentTarget, event.clientX, event.clientY);
+    const x = d.left + point.x - d.x;
+    const y = d.top + point.y - d.y;
     const spot = slot?.getBoundingClientRect();
     if (!docked) {
       if (spot && nearSlot(x, y, spot)) setDocked(true);
@@ -270,13 +279,13 @@ export function PlayerCard({
     const by = delta[event.key];
     if (!by) return;
     event.preventDefault();
-    const rect = card.current?.getBoundingClientRect();
+    const rect = workspaceRect(card.current);
     floatAt((pref.x ?? rect?.left ?? 0) + by[0], (pref.y ?? rect?.top ?? 0) + by[1]);
   };
 
   const resizing = useRef<{ x: number; y: number; width: number; height: number } | null>(null);
   const cardSize = () => {
-    const rect = card.current?.getBoundingClientRect();
+    const rect = workspaceRect(card.current);
     return { width: rect?.width || geometry.width, height: rect?.height || HEADER };
   };
   const floor = phone && artwork ? Math.min(MIN_ART_WIDTH, viewport.width) : 0;
@@ -285,9 +294,10 @@ export function PlayerCard({
     event.preventDefault();
     event.stopPropagation();
     const now = cardSize();
+    const point = workspacePoint(event.currentTarget, event.clientX, event.clientY);
     resizing.current = {
-      x: edge === "y" ? Number.NaN : event.clientX,
-      y: edge === "x" ? Number.NaN : event.clientY,
+      x: edge === "y" ? Number.NaN : point.x,
+      y: edge === "x" ? Number.NaN : point.y,
       ...now,
     };
     event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -295,9 +305,10 @@ export function PlayerCard({
   const resizeMove = (event: PointerEvent<HTMLElement>) => {
     const r = resizing.current;
     if (!r) return;
-    const byX = Number.isNaN(r.x) ? 0 : event.clientX - r.x;
+    const point = workspacePoint(event.currentTarget, event.clientX, event.clientY);
+    const byX = Number.isNaN(r.x) ? 0 : point.x - r.x;
     // Dragging down grows the card by the same proportion as its aspect.
-    const byY = Number.isNaN(r.y) ? 0 : ((event.clientY - r.y) * r.width) / Math.max(1, r.height);
+    const byY = Number.isNaN(r.y) ? 0 : ((point.y - r.y) * r.width) / Math.max(1, r.height);
     const by = Math.abs(byX) >= Math.abs(byY) ? byX : byY;
     setFloatingWidth(Math.max(floor, resizedWidth(r.width + by, { width: r.width, height: r.height }, viewport)));
   };
@@ -320,29 +331,25 @@ export function PlayerCard({
     onPointerCancel: resizeUp,
   };
 
-  useEffect(() => {
-    if (!chromeIntent) return;
-    if (chromeIntent.action === "close") setMinimized(true);
-    if (chromeIntent.action === "redock") setDocked(true);
-    if (chromeIntent.action === "resize" && chromeIntent.value !== undefined) setFloatingWidth(chromeIntent.value);
-    if (chromeIntent.action === "move") {
-      const rect = card.current?.getBoundingClientRect();
-      if (rect) {
-        const next = clampToWindow(
-          rect.left + (chromeIntent.x ?? 0),
-          rect.top + (chromeIntent.y ?? 0),
-          rect,
-          playerBand(),
-        );
-        setFloating(next.x, next.y);
-      }
+  const handleChromeIntent = useEffectEvent((intent: NonNullable<Props["chromeIntent"]>) => {
+    if (intent.action === "close") setMinimized(true);
+    if (intent.action === "redock") setDocked(true);
+    if (intent.action === "resize" && intent.value !== undefined) resizeTo(intent.value);
+    if (intent.action === "place" && intent.x !== undefined && intent.y !== undefined) floatAt(intent.x, intent.y);
+    if (intent.action === "move") {
+      const rect = workspaceRect(card.current);
+      if (rect) floatAt(rect.left + (intent.x ?? 0), rect.top + (intent.y ?? 0));
     }
+  });
+  useEffect(() => {
+    if (chromeIntent) handleChromeIntent(chromeIntent);
   }, [chromeIntent]);
 
   // Floating, the card is narrowed until its media fits the window's height too (measured: the chrome around the
   // media varies with the title, the controls and the help line).
   const [heightCap, setHeightCap] = useState<number | null>(null);
   const [cardHeight, setCardHeight] = useState<number | null>(null);
+  const [footerInset, setFooterInset] = useState(0);
   // The top bar's lower edge: the floating card stays below it.
   const [bandTop, setBandTop] = useState(0);
   const requested = pref.width ?? WIDTH;
@@ -354,6 +361,10 @@ export function PlayerCard({
     }
     const measure = () => {
       const element = card.current;
+      // The compact rail stacks its footer controls vertically. Its dock slot marks their top edge.
+      const railBox = compactRail?.getBoundingClientRect();
+      const bounds = viewportBounds();
+      setFooterInset(railBox && railBox.bottom > bounds.top ? bounds.top + bounds.height - railBox.bottom + 8 : 0);
       const stage = element?.querySelector<HTMLElement>("[data-player-stage]");
       if (!element || !stage) return setHeightCap(null);
       const width = stage.getBoundingClientRect().width;
@@ -379,19 +390,26 @@ export function PlayerCard({
     measure();
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
     if (card.current) observer?.observe(card.current);
+    if (compactRail?.nextElementSibling) observer?.observe(compactRail.nextElementSibling);
     const unwatch = watchViewport(measure);
     return () => {
       observer?.disconnect();
       unwatch();
     };
-  }, [docked]);
-  const initialPosition = pref.x === null || pref.y === null;
+  }, [docked, compactRail]);
   // The first place is above the bottom bar; a card too tall for that (a landscape phone) moves down toward the margin,
   // never up over the top bar.
-  const bottom = Math.max(8, Math.min(68, viewport.height / 6, viewport.height - bandTop - 8 - (cardHeight ?? 0)));
-  const floatingStyle = initialPosition
-    ? { left: Math.min(12, viewport.width - geometry.width), bottom }
-    : { left: pref.x ?? 0, top: pref.y ?? 0 };
+  const bottom = Math.max(
+    8,
+    Math.min(
+      Math.max(footerInset, Math.min(68, viewport.height / 6)),
+      viewport.height - bandTop - 8 - (cardHeight ?? 0),
+    ),
+  );
+  // When the short window leaves too little room above the compact footer, float beside it.
+  const space = viewport.width - geometry.width;
+  const initialLeft = compactRail && bottom < footerInset ? Math.max(0, space - 12) : Math.min(12, space);
+  const floatingStyle = initialPosition ? { left: initialLeft, bottom } : { left: pref.x ?? 0, top: pref.y ?? 0 };
   const maxHeight = Math.max(1, viewport.height - (initialPosition ? bottom : 0) - bandTop - 8);
   const dockedAt = at ?? { left: 0, top: 0, width: WIDTH };
   const narrow = geometry.width < 218;
@@ -495,7 +513,11 @@ export function PlayerCard({
               )}
             >
               {share && (
-                <PaneAction ghost icon={Share} onClick={() => void shareLink(share)}>
+                <PaneAction
+                  ghost
+                  icon={Share}
+                  onClick={() => void shareLink(share, card.current?.ownerDocument.defaultView?.navigator)}
+                >
                   {t("sound.share")}
                 </PaneAction>
               )}
@@ -514,7 +536,7 @@ export function PlayerCard({
                       setPhoneDocked(false);
                       return showDrawer(false);
                     }
-                    const rect = card.current?.getBoundingClientRect();
+                    const rect = workspaceRect(card.current);
                     if (!rect) return setDocked(false);
                     const at = clampToWindow(rect.right + 16, rect.top, size(), playerBand());
                     setFloating(at.x, at.y);
@@ -592,7 +614,7 @@ export function PlayerCard({
       </div>
     </section>
   );
-  return createPortal(body, document.body);
+  return createPortal(body, portal);
 }
 
 /**
@@ -675,9 +697,14 @@ export function ArtworkStage({
   const [filled, setFilled] = useState(false);
   const full = native || filled;
   useEffect(() => {
-    const change = () => setNative(Boolean(stage.current) && document.fullscreenElement === stage.current);
+    const element = stage.current;
+    const change = () => setNative(Boolean(element) && element?.ownerDocument.fullscreenElement === element);
+    element?.addEventListener("fullscreenchange", change);
     document.addEventListener("fullscreenchange", change);
-    return () => document.removeEventListener("fullscreenchange", change);
+    return () => {
+      element?.removeEventListener("fullscreenchange", change);
+      document.removeEventListener("fullscreenchange", change);
+    };
   }, []);
   useEffect(() => {
     if (!filled) return;
@@ -686,14 +713,15 @@ export function ArtworkStage({
       event.preventDefault();
       setFilled(false);
     };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
+    const view = stage.current?.ownerDocument.defaultView ?? window;
+    view.addEventListener("keydown", key);
+    return () => view.removeEventListener("keydown", key);
   }, [filled]);
   const toggle = () => {
     const element = stage.current;
     if (!element) return;
     if (native) {
-      void document.exitFullscreen?.();
+      void element.ownerDocument.exitFullscreen?.();
       return;
     }
     if (filled) {

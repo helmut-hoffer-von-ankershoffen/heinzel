@@ -265,7 +265,7 @@ export function grantOnNativeInput(contents, activation) {
 
 /**
  * Only top-level documents use this guard; embedded third-party frames keep the web head's CSP.
- * The window never leaves the owned origin and never opens a child window: target=_blank,
+ * The album may claim its single-use local presentation. For all other requests, target=_blank,
  * window.open() and middle-click on a public link, from the page or an embed, go to the default
  * browser only right after trusted user input, classified and rate-limited; scripted opens and
  * everything else are denied. Returns the window's user activation for the preload's input reports, with `open`:
@@ -274,7 +274,7 @@ export function grantOnNativeInput(contents, activation) {
 export function guardUiNavigation(contents, connection, openExternal, options = {}) {
   // `browser(url)` opens an http(s) link in the built-in browser while `browserOn()` is not false; otherwise,
   // and for mailto: and the like, the link goes to the system as before.
-  const { windowMs, browser, browserOn, browserIntervalMs = 500, ...openerOptions } = options;
+  const { windowMs, browser, browserOn, albumWindow, browserIntervalMs = 500, ...openerOptions } = options;
   const log = options.log ?? defaultLog;
   const activation = createUserActivation({ now: options.now, windowMs });
   grantOnNativeInput(contents, activation);
@@ -305,6 +305,8 @@ export function guardUiNavigation(contents, connection, openExternal, options = 
   };
   const open = (target) => openWith(target, false);
   contents.setWindowOpenHandler((details) => {
+    const album = albumWindow?.(details);
+    if (album) return album;
     openWith(details?.url, true);
     return { action: "deny" };
   });

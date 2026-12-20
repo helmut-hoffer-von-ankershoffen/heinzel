@@ -8,7 +8,7 @@ const host = () => (window as Window & { heinzelDesktop?: ShareBridge }).heinzel
 
 export type ShareOutcome = "shared" | "cancelled" | "copied" | "failed";
 
-export async function shareLink(target: { title: string; url: string }): Promise<ShareOutcome> {
+export async function shareLink(target: { title: string; url: string }, platform = navigator): Promise<ShareOutcome> {
   const native = host()?.share;
   if (typeof native === "function") {
     try {
@@ -16,16 +16,16 @@ export async function shareLink(target: { title: string; url: string }): Promise
     } catch {
       // The host could not show its sheet: copy instead.
     }
-  } else if (typeof navigator.share === "function") {
+  } else if (typeof platform.share === "function") {
     try {
-      await navigator.share({ title: target.title, url: target.url });
+      await platform.share({ title: target.title, url: target.url });
       return "shared";
     } catch (cause) {
       if (cause instanceof DOMException && cause.name === "AbortError") return "cancelled";
     }
   }
   try {
-    await navigator.clipboard.writeText(target.url);
+    await platform.clipboard.writeText(target.url);
     notice(t("sound.shareCopied"));
     return "copied";
   } catch {

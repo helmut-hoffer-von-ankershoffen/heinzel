@@ -78,9 +78,12 @@ private struct ObserveView: NSViewRepresentable {
             Text("v0.9.58").frame(width: 92, height: 44)
                 .background(ObserveView { view, _ in observations.footer = view })
         }
+        let surface = WorkspaceInformationSurface(version: "0.9.58", background: .white) { _ in
+            layout
+        } details: { EmptyView() }
         .environment(\.dynamicTypeSize, typeSize)
         .frame(width: size.width, height: size.height)
-        let host = NSHostingView(rootView: layout)
+        let host = NSHostingView(rootView: surface)
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless],
                               backing: .buffered, defer: false)
         window.contentView = host
@@ -89,6 +92,7 @@ private struct ObserveView: NSViewRepresentable {
         func frame(_ view: NSView?) -> CGRect { view!.convert(view!.bounds, to: nil) }
         let footer = frame(observations.footer)
         precondition(abs(footer.midX - size.width / 2) <= 1 && abs(footer.minY) <= 1)
+        precondition(observations.footer?.enclosingScrollView == nil, "The whole connection page scrolls")
         let brand = frame(observations.brand)
         precondition(abs(brand.maxY - (size.height - 8)) <= 1)
         let availableTop = brand.minY - 8
@@ -98,8 +102,23 @@ private struct ObserveView: NSViewRepresentable {
                 let bottom = frame(observations.rows).minY
                 return abs(top + bottom - availableTop - footer.maxY) <= 2
             }
+            guard let scroll = observations.rows?.enclosingScrollView, let document = scroll.documentView else {
+                preconditionFailure("Missing directory")
+            }
+            precondition(document.bounds.height <= scroll.contentSize.height + 1,
+                         "A directory that fits has a vertical scroll range")
         } else if rows > 0 {
             try await wait { abs(frame(observations.heading).maxY - availableTop) <= 1 }
+            guard let scroll = observations.rows?.enclosingScrollView, let document = scroll.documentView else {
+                preconditionFailure("A tall directory must remain scrollable")
+            }
+            let start = scroll.documentVisibleRect
+            let lastY = document.isFlipped ? document.bounds.maxY - 1 : document.bounds.minY
+            let last = CGRect(x: 0, y: lastY, width: 1, height: 1)
+            precondition(document.scrollToVisible(last))
+            try await wait { scroll.documentVisibleRect.contains(last) }
+            precondition(abs(scroll.documentVisibleRect.minY - start.minY) > 1)
+            precondition(frame(observations.footer) == footer, "Scrolling the directory moved the footer")
         }
     }
 
@@ -107,6 +126,9 @@ private struct ObserveView: NSViewRepresentable {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
         try await checkStartFooter(rows: 0, size: CGSize(width: 600, height: 360), typeSize: .large)
+        try await checkStartFooter(rows: 4, size: CGSize(width: 1100, height: 760), typeSize: .large)
+        try await checkStartFooter(rows: 24, size: CGSize(width: 550, height: 440), typeSize: .accessibility2)
+        print("PASS: directory fits at 1100x760 and scrolls independently at 550x440 with accessibility text")
         for height: CGFloat in [600, 850, 1100] {
             for rows in [4, 24] {
                 try await checkStartFooter(rows: rows, size: CGSize(width: 900, height: height),

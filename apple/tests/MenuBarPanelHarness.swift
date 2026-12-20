@@ -156,7 +156,9 @@ struct StaticPage: View {
         window.contentView = host
         host.layoutSubtreeIfNeeded()
         window.setContentSize(host.fittingSize)
-        settle()
+        // Lay out at the final size before the unordered window is read back.
+        host.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
         return window
     }
 

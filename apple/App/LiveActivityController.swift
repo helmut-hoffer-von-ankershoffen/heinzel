@@ -35,9 +35,8 @@ enum LiveActivityController {
         }
         guard let object, let id, let entry = LiveDisplayKeyStore.current?.loadOrCreate(workspace: workspace)
         else { return }
-        let running = Activity<MeetingActivity>.activities.first {
-            $0.attributes.id == id && ($0.activityState == .active || $0.activityState == .stale)
-        }
+        let all = Activity<MeetingActivity>.activities.filter { $0.attributes.id == id }
+        let running = all.first { $0.activityState == .active || $0.activityState == .stale }
         let attributes = MeetingActivity(id: id, scope: running?.attributes.scope ?? entry.scope)
         let content = MeetingContent(
             title: String((object.next?.title ?? object.current?.title ?? "").prefix(120)),
@@ -52,16 +51,53 @@ enum LiveActivityController {
         }
         let update = ActivityContent(state: state, staleDate: CountdownPresentation.redraw(object))
         let live = AttentionPresentation(object).live
+        let dismissal = CountdownPresentation.dismissal(object, now: .now, grace: graceOverride(defaults))
         if running != nil {
-            await change(id, to: update, live: live)
-        } else if live && defaults.string(forKey: startedKey) != id {
-            do {
-                _ = try Activity.request(attributes: attributes, content: update, pushType: nil)
-                defaults.set(id, forKey: startedKey)
-            } catch {
-                NSLog("Heinzel countdown: not started: %@", String(describing: error))
-            }
+            await change(id, to: update, live: live, dismissal: dismissal)
+            return
         }
+        // Ended by an earlier call (see `change`): the system removes it at its dismissal date, no app needed. It
+        // cannot be updated, so a newer object replaces it while the app is in front, and an answer ends it.
+        let ended = all.first { $0.activityState == .ended }
+        let newer = ended.map { $0.attributes.open($0.content.state)?.attention?.rev != object.rev } ?? false
+        if newer {
+            if !live {
+                await endEnded(id, .after(Date.now.addingTimeInterval(CountdownPresentation.answerGrace)))
+            } else if UIApplication.shared.applicationState == .active {
+                await endEnded(id, .immediate)
+                await start(attributes, update, id: id, dismissal: dismissal)
+            }
+        } else if ended == nil, live, defaults.string(forKey: startedKey) != id {
+            await start(attributes, update, id: id, dismissal: dismissal)
+            defaults.set(id, forKey: startedKey)
+        }
+    }
+
+    private nonisolated static func endEnded(_ id: String, _ policy: ActivityUIDismissalPolicy) async {
+        for activity in Activity<MeetingActivity>.activities
+            where activity.attributes.id == id && activity.activityState == .ended {
+            await activity.end(nil, dismissalPolicy: policy)
+        }
+    }
+
+    /// Requests the activity and, at once, ends it with a dismissal date: the system keeps showing it, then removes
+    /// it after the target plus the grace with the app closed. Nothing else can end it on time.
+    private nonisolated static func start(_ attributes: MeetingActivity, _ content: ActivityContent<LiveSealedState>, id _: String,
+                              dismissal: Date) async {
+        do {
+            let activity = try Activity.request(attributes: attributes, content: content, pushType: nil)
+            await activity.end(content, dismissalPolicy: .after(dismissal))
+        } catch {
+            NSLog("Heinzel countdown: not started: %@", String(describing: error))
+        }
+    }
+
+    private static func graceOverride(_ defaults: UserDefaults) -> TimeInterval? {
+        #if DEBUG
+        defaults.object(forKey: "HeinzelDemoGrace") == nil ? nil : defaults.double(forKey: "HeinzelDemoGrace")
+        #else
+        nil
+        #endif
     }
 
     /// With no answer from hz: ends a countdown hz no longer serves, so it does not stay. One that hz extended
@@ -77,10 +113,15 @@ enum LiveActivityController {
     }
 
     /// Off the main actor: an activity is not sendable, so it is looked up and changed in one place.
-    private nonisolated static func change(_ id: String, to content: ActivityContent<LiveSealedState>, live: Bool) async {
-        for activity in Activity<MeetingActivity>.activities where activity.attributes.id == id {
-            if live { await activity.update(content) }
-            else { await activity.end(content, dismissalPolicy: .after(Date.now.addingTimeInterval(60))) }
+    /// An activity that is ended cannot change again, and only an ended one has a dismissal date the system keeps with
+    /// the app closed. So a live countdown shows its content and ends in the same call: it stays on the Lock Screen
+    /// until `dismissal`. An answer leaves it for `CountdownPresentation.answerGrace` more seconds.
+    private nonisolated static func change(_ id: String, to content: ActivityContent<LiveSealedState>, live: Bool,
+                                           dismissal: Date) async {
+        for activity in Activity<MeetingActivity>.activities
+            where activity.attributes.id == id && (activity.activityState == .active || activity.activityState == .stale) {
+            let until = live ? dismissal : Date.now.addingTimeInterval(CountdownPresentation.answerGrace)
+            await activity.end(content, dismissalPolicy: .after(until))
         }
     }
 

@@ -1,3 +1,4 @@
+import { albumSurface } from "./album-surface.js";
 import { createAlbumTransport } from "./album-transport.js";
 // The IPC handlers of the product windows and of the Connection window.
 import { app, BrowserWindow, clipboard, ipcMain, shell } from "electron";
@@ -15,6 +16,11 @@ export function registerIpc() {
     windows: productWindows, fromWebContents: contents => BrowserWindow.fromWebContents(contents),
     connection: () => ctx.stopping || ctx.quitting ? null : ctx.instance.currentConnection(),
   }) && ctx.instance.currentWindow()?.webContents === event.sender;
+  const pane = () => albumSurface(ctx.instance.currentWindow());
+  ipcMain.handle("hz:album-surface", (event, request) => {
+    if (!ownsAlbum(event) || !pane()) throw new Error("Unknown album surface.");
+    return pane().request(request);
+  });
   const albumTransport = createAlbumTransport({ BrowserWindow, app, publish: snapshot => {
     const contents = ctx.instance.currentWindow()?.webContents;
     if (contents && ownsAlbum({ sender: contents, senderFrame: contents.mainFrame }))
@@ -22,7 +28,7 @@ export function registerIpc() {
   } });
   ipcMain.handle("hz:album", async (event, action, options) => {
     if (!ownsAlbum(event)) throw new Error("Unknown album frame.");
-    if (!["status", "catalog"].includes(action) && !activations.get(event.sender)?.consume())
+    if (!["status", "catalog"].includes(action) && !activations.get(event.sender)?.consume() && !pane()?.consume(action))
       throw new Error("Use an album control.");
     const frame = event.senderFrame;
     const result = await albumTransport.handle(action, options, () => ownsAlbum(event) && event.sender.mainFrame === frame);
@@ -41,12 +47,14 @@ export function registerIpc() {
     if (owned && typeof inBrowser === "boolean") settings().set("linksInBrowser", inBrowser);
     return settings().get("linksInBrowser");
   });
-  ipcMain.handle("hz:public-media", createPublicMediaHandler({
+  const publicMedia = createPublicMediaHandler({
     windows,
     fromWebContents: (contents) => BrowserWindow.fromWebContents(contents),
     connection: () => (ctx.stopping || ctx.quitting ? null : ctx.instance.currentConnection()),
     openExternal: (url) => shell.openExternal(url, { activate: true }),
-  }));
+  });
+  ipcMain.handle("hz:public-media", (event, target) =>
+    pane()?.owns(event.sender, event.senderFrame) ? pane().bandLink(event, target) : publicMedia(event, target));
   // Trusted input reported by the isolated preload is the only gesture that lets one external link open.
   ipcMain.handle("hz:user-activation", (event) => {
     try {
@@ -55,6 +63,7 @@ export function registerIpc() {
         fromWebContents: (contents) => BrowserWindow.fromWebContents(contents),
         connection: () => (ctx.stopping || ctx.quitting ? null : ctx.instance.currentConnection()),
       })) activations.get(event.sender)?.grant("frame");
+      else pane()?.input(event);
     } catch {
       // A destroyed sender grants nothing.
     }

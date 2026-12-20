@@ -172,8 +172,9 @@ def test_a_stamp_without_its_release_branch_is_refused(repo):
 @pytest.mark.parametrize("tag", ["v0.9.99", "v0.9.99rc0", "0.9.99rc17", "v0.9.99rc17-x"])
 def test_verify_refuses_a_tag_that_is_no_candidate(repo, tag):
     root, git = repo
+    head = git("rev-parse", "HEAD")
     with pytest.raises(cut.CutError, match="not a release candidate tag"):
-        cut.verify(root, tag, git("rev-parse", "HEAD"))
+        cut.verify(root, tag, head)
 
 
 def test_the_stamp_needs_a_clean_base(repo):
@@ -455,8 +456,9 @@ def test_settings_that_cannot_be_read_keep_the_cut_a_dry_run(signs_rc):
 
 @pytest.mark.parametrize("tag", ["v0.9.99", "v1.0.0", "edge-v0.9.99"])
 def test_ready_refuses_a_tag_that_is_no_candidate(signs_rc, tag):
+    config = settings()
     with pytest.raises(cut.CutError, match="not a release candidate tag"):
-        cut.ready(settings(), tag, "edge", signs_rc)
+        cut.ready(config, tag, "edge", signs_rc)
 
 
 def test_git_cliff_comes_from_the_lock_with_its_wheel_hashes():
@@ -491,11 +493,11 @@ def test_plan_exits_1_when_the_base_rule_refuses(monkeypatch, capsys):
     assert "refused: main is red" in capsys.readouterr().err
 
 
-def test_plan_fetches_main_and_the_release_branches_after_the_wait(repo, tmp_path_factory, monkeypatch, capsys):
+def test_plan_fetches_main_and_the_release_branches_after_the_wait(repo, tmp_path, monkeypatch, capsys):
     """main moved during the wait and a branch was left without its tag: the plan sees both."""
     root, git = repo
     head = git("rev-parse", "HEAD")
-    origin = tmp_path_factory.mktemp("origin") / "core.git"
+    origin = tmp_path / "origin" / "core.git"
     git("init", "--bare", "--quiet", str(origin))
     git("push", "--quiet", str(origin), f"{head}:refs/heads/main", f"{head}:refs/heads/release/v0.9.99rc17")
     git("remote", "add", "origin", str(origin))
