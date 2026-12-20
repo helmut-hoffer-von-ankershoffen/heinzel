@@ -560,7 +560,7 @@ def test_startup_stacks_are_dumped_only_on_request_from_the_owned_live_child(tmp
     assert fixture.startup_metadata() == []
 
 
-def test_relaunch_waits_out_the_killed_childs_runtime_then_authenticates_the_replacement(monkeypatch, tmp_path):
+def test_relaunch_waits_for_stale_runtime_to_change_then_authenticates_the_replacement(monkeypatch, tmp_path):
     fixture, child, clock = owned_fixture(monkeypatch, tmp_path)
     child.poll = lambda: -9
     new_child = SimpleNamespace(pid=4243, poll=lambda: None)
