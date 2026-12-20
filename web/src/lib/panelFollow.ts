@@ -22,16 +22,14 @@ export function followPanel(
     active = false;
     observer.disconnect();
     for (const name of ends) document.removeEventListener(name, stop, true);
-    // Disconnecting the observer cannot cancel the native scroll it already requested. A page disclosure can
-    // otherwise move between pointerdown and pointerup, leaving the click on a different element.
+    // Cancel the native scroll on a press inside the workspace so the target cannot move before pointerup.
     if (
       behavior === "smooth" &&
       event instanceof PointerEvent &&
       event.button === 0 &&
       event.isPrimary &&
-      event.target instanceof Element &&
-      page.contains(event.target) &&
-      event.target.closest('button, summary, a[href], [role="button"]')
+      event.target instanceof Node &&
+      scroller.contains(event.target)
     ) {
       scroller.scrollTo?.({ top: scroller.scrollTop, left: scroller.scrollLeft, behavior: "instant" });
     }

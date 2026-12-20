@@ -62,15 +62,19 @@ it.each(["wheel", "touchstart", "pointerdown", "keydown"])("stops following once
   expect(disconnected).toHaveBeenCalled();
 });
 
-it("stops an in-flight native reveal where a page disclosure was pressed", () => {
+it.each([
+  ["page", "summary"],
+  ["page", "input"],
+  ["panel", "button"],
+] as const)("stops an in-flight native reveal when a %s %s is pressed", (container, tag) => {
   const view = layout();
-  const summary = document.createElement("summary");
-  view.page.append(summary);
+  const control = document.createElement(tag);
+  view[container].append(control);
   view.grow(950);
   resized();
   view.scroller.scrollTop = 3493;
   view.scroller.scrollLeft = 7;
-  summary.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, isPrimary: true }));
+  control.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, isPrimary: true }));
   expect(view.scrollTo.mock.calls).toEqual([
     [{ top: 5950, behavior: "smooth" }],
     [{ top: 3493, left: 7, behavior: "instant" }],
