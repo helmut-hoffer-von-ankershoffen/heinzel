@@ -990,3 +990,41 @@ def test_completed_handover_is_rechecked_after_writing_the_recovery_receipt(serv
     assert _marker(service).exists()
     assert request.read_bytes() == original
     assert _receipts(service)[0]["status"] == "archiving"
+
+
+@pytest.mark.parametrize("archive_state", ["intact", "changed", "missing"])
+def test_retry_after_moving_completed_request_preserves_its_evidence(service, monkeypatch, archive_state):
+    request, generation = _completed_request(service, monkeypatch)
+    service._write_state("mutation-pending.json", {"token": TOKEN, "pid": _dead_pid(), "boot": BOOT_BEFORE})
+    tool = service._quiescence_installation
+    (tool.prefix / "bin/hz").write_text("a recorded replacement tool")
+    tool.record_startup_state(expected=tool.startup_fingerprint())
+    rename = abandoned.rename_exclusive
+
+    def interrupt(source, destination, *, expected_source):
+        if source == _marker(service):
+            msg = "Interrupted after moving the completed request"
+            raise OSError(msg)
+        rename(source, destination, expected_source=expected_source)
+
+    with monkeypatch.context() as interrupted:
+        interrupted.setattr(abandoned, "rename_exclusive", interrupt)
+        assert service._recover_abandoned_mutation() is None
+    assert _marker(service).exists()
+    assert not request.exists()
+    [receipt] = _receipts(service)
+    retired = receipt["retired_handover_request"]
+    assert retired["fingerprint"] == generation
+    archive = Path(retired["archive"])
+    if archive_state == "changed":
+        archive.write_bytes(b"other request")
+    elif archive_state == "missing":
+        archive.unlink()
+    if archive_state != "intact":
+        assert service._recover_abandoned_mutation() is None
+        assert _marker(service).exists()
+        assert _receipts(service) == [receipt]
+    else:
+        assert service._recover_abandoned_mutation() is not None
+        assert not _marker(service).exists()
+        assert _receipts(service) == [receipt | {"status": "archived"}]

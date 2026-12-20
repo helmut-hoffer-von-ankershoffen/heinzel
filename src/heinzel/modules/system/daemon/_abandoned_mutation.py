@@ -367,6 +367,45 @@ def _write_receipt(receipt: Path, facts: "dict[str, JsonValue]", status: str) ->
     write_private(receipt, json.dumps(facts | {"status": status}, indent=2, sort_keys=True) + "\n")
 
 
+def _resume_receipt(
+    receipt: Path, request_archive: Path, facts: "dict[str, JsonValue]", *, live_request: bool
+) -> "dict[str, JsonValue]":
+    """Keep the original evidence when the request moved but the marker move was interrupted.
+
+    Raises:
+        HeinzelError: If the private receipt does not account for the archived request and current marker.
+    """
+    msg = "The handover archive does not match the recovery receipt; the mutation marker was kept."
+    if live_request or path_absent(receipt):
+        if not path_absent(request_archive):
+            raise HeinzelError(msg)
+        return facts
+    try:
+        previous: object = json.loads(recovery_file(receipt).content)
+    except (ValueError, RecursionError) as exc:
+        raise HeinzelError(msg) from exc
+    if not isinstance(previous, dict):
+        raise HeinzelError(msg)
+    recorded = cast("dict[str, JsonValue]", previous)
+    retired = recorded.get("retired_handover_request")
+    if retired is None and path_absent(request_archive):
+        return facts
+    archived = recovery_file(request_archive)
+    stable_keys = ("marker", "archive", "verified_generation", "action", "prefix")
+    if (
+        recorded.get("status") != "archiving"
+        or any(recorded.get(key) != facts[key] for key in stable_keys)
+        or not isinstance(retired, dict)
+        or retired.get("archive") != str(request_archive)
+        or retired.get("path") != str(request_archive.parent / "handover-request.json")
+        or retired.get("sha256") != hashlib.sha256(archived.content).hexdigest()
+        or not isinstance(identity := retired.get("identity"), list)
+        or identity[:-1] != list(archived.identity[:-1])  # rename can change ctime
+    ):
+        raise HeinzelError(msg)
+    return recorded
+
+
 def recover_abandoned_mutation(
     state: Path,
     installation: Installation | None,
@@ -396,6 +435,7 @@ def recover_abandoned_mutation(
     if not path_absent(archive):
         return None
     facts = _facts(found, installation, generation, clock, archive)
+    facts = _resume_receipt(receipt, request_archive, facts, live_request=found.handover is not None)
     retired = None
     if found.handover is not None:
         if found.handover.modified_ns >= found.marker.modified_ns:
