@@ -2199,6 +2199,8 @@ def test_quiescent_accepts_only_verified_gui_absence_under_admission(make, bin_d
     service = make(runner=Runner(bin_dir))
     selected_bin = _fresh_quiescence_target(service, tmp_path)
     calls = []
+    service._host_boot = lambda: ("11111111-1111-4111-8111-111111111111", None)
+    marker = service.state_dir / "standard-install-pending.json"
 
     def probe(command):
         calls.append(command)
@@ -2207,6 +2209,7 @@ def test_quiescent_accepts_only_verified_gui_absence_under_admission(make, bin_d
 
     service._quiescence_probe = probe
     with service.quiescence_guard(selected_bin):
+        scoped_record = marker.read_bytes()
         assert not service.request_handover(service.capture_handover()).requested
         installation = service._quiescence_installation
         prefix = installation.prefix
@@ -2221,7 +2224,19 @@ def test_quiescent_accepts_only_verified_gui_absence_under_admission(make, bin_d
         installation.record_startup_state(expected=installation.startup_fingerprint())
     assert [command[1] for command in calls] == ["managername", "manageruid", "list", "managername", "manageruid"] * 2
     assert not service._handover_pending()
-    service._write_state("standard-install-pending.json", {"token": "a" * 64})
+    # Even a matching checkpoint cannot identify a token-only writer or prove its uv subprocess ended.
+    service._write_state(marker.name, {"token": "a" * 64})
+    legacy_record = marker.read_bytes()
+    with pytest.raises(HeinzelError):
+        service.recover_quiescent_install(selected_bin)
+    assert marker.read_bytes() == legacy_record
+
+    # This installer still belongs to the original process group. Only the later boot proves it ended.
+    marker.write_bytes(scoped_record)
+    with pytest.raises(HeinzelError):
+        service.recover_quiescent_install(selected_bin)
+    assert marker.read_bytes() == scoped_record
+    service._host_boot = lambda: ("22222222-2222-4222-8222-222222222222", None)
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(installation, "startup_state_matches", lambda: False)
         with pytest.raises(HeinzelError, match="could not be verified"):
@@ -2600,13 +2615,14 @@ def test_restart_denies_pending_even_when_unit_absent(make):
 
 def test_recovery_never_clears_unowned_or_conflicting_transaction(make, bin_dir, tmp_path):
     from heinzel.kernel import ProcessOutcome
+    from heinzel.modules.system.daemon._standard_install import standard_record
 
     service = make(runner=Runner(bin_dir))
     selected_bin = _fresh_quiescence_target(service, tmp_path)
     output = {"managername": "Aqua\n", "manageruid": "501\n", "list": "PID\tStatus\tLabel\n"}
     service._quiescence_probe = lambda command: ProcessOutcome(0, output[command[1]], "")
     service._write_state("standard-install-pending.json", {"token": "bad"})
-    with pytest.raises(HeinzelError, match="recovery record"):
+    with pytest.raises(HeinzelError, match="requires recovery"):
         service.recover_quiescent_install(selected_bin)
     assert (service.state_dir / "standard-install-pending.json").exists()
     installation = service._quiescence_installation
@@ -2620,9 +2636,13 @@ def test_recovery_never_clears_unowned_or_conflicting_transaction(make, bin_dir,
         + "}]\n"
     )
     installation.record_startup_state(expected=installation.startup_fingerprint())
-    service._write_state("standard-install-pending.json", {"token": "a" * 64})
+    earlier = "11111111-1111-4111-8111-111111111111"
+    service._host_boot = lambda: ("22222222-2222-4222-8222-222222222222", None)
+    service._write_state(
+        "standard-install-pending.json", standard_record(service.state_dir, prefix, selected_bin, "a" * 64, 42, earlier)
+    )
     service._write_state("mutation-pending.json", {"token": "b" * 64})
-    with pytest.raises(HeinzelError, match="could not be verified"):
+    with pytest.raises(HeinzelError, match="requires recovery"):
         service.recover_quiescent_install(selected_bin)
     assert (service.state_dir / "standard-install-pending.json").exists()
     assert (service.state_dir / "mutation-pending.json").exists()
@@ -3311,3 +3331,29 @@ def test_a_boot_identity_must_be_a_bounded_string(make, bin_dir):
     assert service._host_boot_evidence() == (None, None)
     service._host_boot = lambda: ("boot", 7)
     assert service._host_boot_evidence() == ("boot", 7)
+
+
+def test_only_a_mutation_bound_request_exposes_its_identity_on_an_uncertain_reply(make, bin_dir, monkeypatch):
+    from types import SimpleNamespace
+
+    from heinzel.modules.system._handover import PendingHandoverError
+    from heinzel.modules.system.daemon._mutation_scope import MutationHandover
+
+    service = make(platform="darwin", runner=Runner(bin_dir))
+    service.install(timedelta(minutes=5))
+    before = service.capture_handover()
+
+    def uncertain(_job, **_kwargs):
+        msg = "manager did not answer"
+        raise HeinzelError(msg)
+
+    monkeypatch.setattr(service, "_service_manager", lambda: SimpleNamespace(kickstart=uncertain))
+    with pytest.raises(HeinzelError, match="manager did not answer") as plain:
+        service._request_handover_locked(before)
+    assert type(plain.value) is HeinzelError
+    owner = MutationHandover("a" * 64, "b" * 64)
+    with pytest.raises(PendingHandoverError, match="manager did not answer") as caught:
+        service._request_handover_locked(before, owner)
+    assert caught.value.generation == owner.generation
+    assert caught.value.request_id == service._read_state("handover-request.json")["request_id"]
+    assert owner.token not in str(caught.value)

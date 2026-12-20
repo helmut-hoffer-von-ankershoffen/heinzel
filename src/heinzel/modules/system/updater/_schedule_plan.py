@@ -114,6 +114,11 @@ class Plan:
     """The installed tool's startup fingerprint when the update failed: a different one later (a reinstall, a repair)
     means the failure was about another tool, so the six hours no longer apply (4d0pr)."""
 
+    failed_handover: str | None = None
+    """ID of the mutation-bound handover after a verified plugin rollback, awaiting a fresh daemon observation."""
+    handover_retry_until: datetime | None = None
+    """A recovery already enabled one early retry in this failure window. Further failures wait as usual."""
+
     @property
     def pending(self) -> bool:
         """Whether anything newer is waiting to be installed."""
@@ -138,7 +143,7 @@ class Plan:
     def clear_retry(self) -> None:
         """End the failure wait while keeping its time and reason for the Updates pane."""
         self.retry_at = self.message = self.failed_on = self.failed_target = None
-        self.failed_gate, self.failed_tool = False, None
+        self.failed_gate, self.failed_tool, self.failed_handover = False, None, None
 
     def to_json(self) -> dict[str, Any]:
         """The plan as JSON for the state file."""
@@ -173,6 +178,8 @@ class Plan:
             "blocked": self.blocked,
             "failed_gate": self.failed_gate,
             "failed_tool": self.failed_tool,
+            "failed_handover": self.failed_handover,
+            "handover_retry_until": stamp(self.handover_retry_until),
         }
 
     @classmethod
@@ -241,6 +248,8 @@ class Plan:
             blocked=text("blocked"),
             failed_gate=values.get("failed_gate") is True,
             failed_tool=text("failed_tool"),
+            failed_handover=text("failed_handover"),
+            handover_retry_until=when("handover_retry_until"),
             core_held=text("core_held"),
             core_held_reason=text("core_held_reason"),
             digest=text("digest"),
@@ -273,6 +282,7 @@ def found(plan: Plan, core: str | None, plugins: dict[str, str], now: datetime) 
     if core == plan.core and plugins == plan.plugins:
         return
     first_news = not plan.pending or plan.blocked is not None
+    plan.failed_handover = None  # a receipt for a former selection cannot shorten this one's retry
     plan.core, plan.plugins = core, dict(plugins)
     plan.blocked = None  # other news is tried once
     if core is None and not plugins:
@@ -346,7 +356,7 @@ def failed(plan: Plan, message: str, now: datetime, running: str | None = None, 
     plan.retry_at = now + RETRY_AFTER_FAILURE
     plan.window_at = plan.retry_at
     plan.message = message
-    plan.failed_gate, plan.failed_tool = False, None  # the schedule notes them, where it knows them
+    plan.failed_gate, plan.failed_tool, plan.failed_handover = False, None, None
 
 
 _SUCCESS = "hz is up to date: {version}, updated automatically."

@@ -29,6 +29,7 @@ from heinzel import HeinzelError, Progress
 from heinzel.kernel import Installation, ReleaseSource
 from heinzel.kernel.install import _installation_continuity
 from heinzel.kernel.install._installation import _run
+from heinzel.modules.system._models import PluginPlan, UpdatePlan
 from heinzel.modules.system.plugin._models import PluginSettings
 from heinzel.modules.system.plugin._service import PluginService, _PackageMutation
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
@@ -62,12 +63,14 @@ def wheel(  # noqa: PLR0913 - the fields of a wheel a test varies
     script: str | None = None,
     *,
     python: str | None = None,
+    extras: tuple[str, ...] = (),
 ) -> None:
     """A minimal pure-Python wheel of `name` at `version`, needing Python `python` if given."""
     module, dist = name.replace("-", "_"), f"{name.replace('-', '_')}-{version}"
     metadata = (
         f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n"
         + (f"Requires-Python: {python}\n" if python else "")
+        + "".join(f"Provides-Extra: {extra}\n" for extra in extras)
         + "".join(f"Requires-Dist: {item}\n" for item in requires)
     )
     files = {
@@ -688,3 +691,76 @@ def test_an_update_by_hand_moves_a_plugin_past_its_old_pin_instead_of_holding_it
     [hm] = [plugin for plugin in result.plugins if plugin.distribution == "heinzel-hm"]
     assert (hm.status, hm.after) == ("upgraded", "0.3.63"), hm.reason
     assert environment_versions(edge_mac.prefix)["heinzel-hm"] == "0.3.63"
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.parametrize("update_core", [True, False], ids=["core-and-plugins", "plugins-only"])
+def test_real_uv_keeps_following_the_index_after_a_plugin_update_falls_back(
+    update_core, tmp_path, monkeypatch, original_python
+):
+    wheels = tmp_path / "wheels"
+    wheels.mkdir()
+    wheel(wheels, "heinzel", "1.0.0", script="hz")
+    wheel(wheels, "heinzel-clock", "1.0.0", requires=("fakedep>=1; extra == 'calendar'",), extras=("calendar",))
+    wheel(wheels, "fakedep", "1.0.0")
+    wheel(wheels, "heinzel-maps", "1.0.0")
+    core = "heinzel" if update_core else str(wheels / "heinzel-1.0.0-py3-none-any.whl")
+    command = [
+        "uv", "tool", "install", "--python", original_python, core,
+        "--with", "heinzel-clock[calendar]>=1,<3", "--with", "heinzel-maps==1.0.0",
+    ]  # fmt: skip
+    installation = uv_tool(tmp_path, monkeypatch, wheels, command)
+    original_clock = installation.receipt_entry("heinzel-clock")
+    original_maps = installation.receipt_entry("heinzel-maps")
+    next_core = "2.0.0" if update_core else "1.0.0"
+    if update_core:
+        wheel(wheels, "heinzel", next_core, script="hz")
+
+    def hz(*args):
+        found = environment_versions(installation.prefix)
+        if args == ("--version",):
+            return f"hz {found['heinzel']}"
+        return json.dumps([{"distribution": n, "version": v} for n, v in found.items() if n.startswith("heinzel-")])
+
+    monkeypatch.setattr(installation, "hz", hz)
+    service = UpdateService(installation, Candidate(), home=tmp_path / "home", state=FileInstallationState(tmp_path))
+    plan = UpdatePlan(
+        current="1.0.0",
+        latest=next_core,
+        core="",
+        plugins=[PluginPlan(distribution="heinzel-clock", installed="1.0.0", target="2.0.0", action="update")],
+    )
+    if update_core:
+        original_receipt = installation.receipt()
+
+        def fail_receipt_write(**kwargs):
+            msg = "Could not write receipt"
+            raise OSError(msg)
+
+        with monkeypatch.context() as broken:
+            broken.setattr(installation, "restore_receipt_requirements", fail_receipt_write)
+            with pytest.raises(OSError, match="Could not write receipt"):
+                service.update(current="1.0.0", agreed=plan, daemon=False)
+        assert installation.receipt() == original_receipt
+        assert environment_versions(installation.prefix)["heinzel"] == "1.0.0"
+
+    result = service.update(current="1.0.0", agreed=plan, daemon=False)
+    plugin = next(plugin for plugin in result.plugins if plugin.distribution == "heinzel-clock")
+    assert (result.after, plugin.status, plugin.after) == (next_core, "failed", "1.0.0"), result.message
+    assert installation.receipt_entry("heinzel-clock") == original_clock
+    assert installation.receipt_entry("heinzel-maps") == original_maps
+    assert environment_versions(installation.prefix)["fakedep"] == "1.0.0"
+
+    wheel(wheels, "heinzel-clock", "2.0.0", requires=("fakedep>=1; extra == 'calendar'",), extras=("calendar",))
+    index = {"releases": {"2.0.0": [{"upload_time_iso_8601": "2026-01-01T00:00:00Z", "yanked": False}]}}
+    releases = PyPIPluginReleases(installation, lambda url, timeout: index)
+    assert releases.newer(5.0) == {"heinzel-clock": "2.0.0"}
+    if update_core:
+        updated = service.apply_announced(
+            Announcement(None, {"heinzel-clock": "2.0.0"}),
+            current=next_core,
+            folder=tmp_path / "auto",
+            trial=lambda version: True,
+        )
+        assert updated.updated, updated.message
+        assert environment_versions(installation.prefix)["heinzel-clock"] == "2.0.0"

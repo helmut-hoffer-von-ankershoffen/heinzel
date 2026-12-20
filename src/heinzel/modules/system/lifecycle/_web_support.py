@@ -8,7 +8,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, Protocol
 
-from pydantic import JsonValue
+from pydantic import JsonValue, TypeAdapter
 
 from heinzel import HeinzelError, __version__
 from heinzel._adapter_system import SYSTEM_RUNNER
@@ -16,6 +16,8 @@ from heinzel.kernel import HeadRefresh
 from heinzel.kernel._lifecycle_repair import RepairFinding
 from heinzel.modules.system.lifecycle._web_models import WebStatus
 
+# Compile the schema once. Every probe still re-reads and authenticates the current files.
+RECORD = TypeAdapter(dict[str, JsonValue])
 REASON_LIMIT = 300
 UNANSWERED = "The owned job has not reported a matching ready web server."
 """`WebStatus.problem` of a loaded job whose server does not answer on its control channel."""

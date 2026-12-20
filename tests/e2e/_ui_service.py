@@ -308,6 +308,7 @@ class RunningService:
         self.command, self.environment = command, environment
         self.processes = []
         self.last_launch = None
+        self.retired_runtime = None
         self.original_control = service._control
         self.control_failure = None
         self.control_failure_count = 0
@@ -337,7 +338,20 @@ class RunningService:
                 }
             raise
 
+    def _runtime_identity(self):
+        # The child publishes with private_write (atomic replacement). Never trust metadata for readiness.
+        try:
+            info = self.service.runtime.lstat()
+        except OSError:
+            return None
+        return info.st_dev, info.st_ino, info.st_ctime_ns
+
     def launch(self):
+        # A killed predecessor can leave runtime.json behind for the entire restore. Its status cannot
+        # authenticate the new PID, and hundreds of ownership probes compete with the recovery worker.
+        self.retired_runtime = (
+            self._runtime_identity() if self.processes and self.processes[-1].poll() is not None else None
+        )
         started = time.monotonic()
         process = subprocess.Popen(self.command, env=self.environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.processes.append(process)
@@ -397,8 +411,12 @@ class RunningService:
                         else "."
                     )
                 )
-            # A killed server can leave its record behind. Probe only after the new child publishes.
-            if self._published_by(process.pid):
+            # Avoid reading a retired record on every poll, even if the child has reused its PID.
+            if (
+                self.service.runtime.exists()
+                and (self.retired_runtime is None or self._runtime_identity() != self.retired_runtime)
+                and self._published_by(process.pid)
+            ):
                 status = self.service.status()
                 if status.ready and status.instance != previous:
                     return status

@@ -1,10 +1,11 @@
-"""An update a person agreed to installs exactly the versions of that plan, or nothing.
+"""Temporary requirements for a manual update, and the receipt policy they leave behind.
 
 The plan names a version for hz and each plugin it asked. uv gets each as a transient exact constraint (`name==version`)
 beside the receipt's own policy, only for this run: one attempt at a time, so a plugin stepped back to the version it
 has isn't held to its new one too. Afterwards the guards are taken out of the receipt again (as the automatic update
 does), so its `>=` floors keep following releases. If the metadata names another version anyway, the tool folder is
-put back from its copy and the person is asked to look at the plan again.
+put back from its copy and the person is asked to look at the plan again. When a plugin falls back to its installed
+index version, the receipt follows its original requirement again.
 """
 
 __lazy_modules__ = [
@@ -12,15 +13,18 @@ __lazy_modules__ = [
     "heinzel.modules.system.updater._update_rules",
 ]
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from packaging.requirements import Requirement
+from packaging.specifiers import SpecifierSet
+from packaging.utils import canonicalize_name
 from packaging.version import Version
 
-from heinzel.kernel import ToolConstraintPolicy
+from heinzel.kernel import CorePin, Installation, ToolConstraintPolicy
 from heinzel.modules.system.updater._announced import ToolSnapshot
-from heinzel.modules.system.updater._update_rules import Before, Mode
+from heinzel.modules.system.updater._update_rules import Before, Installed, Mode
 
 
 @dataclass
@@ -29,9 +33,49 @@ class Held:
 
     exact: Mapping[str, str]
     """The version each distribution must end at, by canonical name; empty when nothing is held."""
+    receipt: bytes
     policy: ToolConstraintPolicy | None = None
     snapshot: ToolSnapshot | None = None
     before: Before | None = None
+
+    def settle_guards(self, installation: Installation, modes: Mapping[str, Mode], selected: list[str]) -> list[str]:
+        """Remove the guards used to install the agreed versions, or return the versions uv installed instead."""
+        if self.policy is None or not (added := guards(self.exact, modes)):
+            return []
+        metadata = installation.verify_installed_requirements(selected)
+        if differ := disagreeing(added, metadata):
+            return [f"{name} {metadata.get(name, 'nothing')}" for name in differ]
+        installation.remove_transient_tool_constraint(
+            expected=installation.startup_fingerprint(), original=self.policy, added=added
+        )
+        return []
+
+    def restore_index_requirements(
+        self,
+        installation: Installation,
+        plugins: Sequence[CorePin],
+        modes: Mapping[str, Mode],
+        before: Mapping[str, Installed],
+    ) -> None:
+        """Keep the old versions for this install and restore the index requirements that allowed them."""
+        kept: dict[str, str] = {}
+        for plugin in plugins:
+            if plugin.kind != "index":
+                continue
+            requirement = Requirement(plugin.requirement)
+            name = canonicalize_name(requirement.name)
+            if (
+                modes[name] == "keep"
+                and (installed := before.get(name)) is not None
+                and requirement.specifier != SpecifierSet(f"=={installed.version}")
+            ):
+                kept[name] = plugin.requirement
+        if kept:
+            generation = installation.startup_fingerprint()
+            installation.verify_installed_requirements(
+                list(kept.values()), constraints=tuple(f"{name}=={before[name].version}" for name in kept)
+            )
+            installation.restore_receipt_requirements(expected=generation, original=self.receipt, names=list(kept))
 
 
 def guards(exact: Mapping[str, str], modes: Mapping[str, Mode]) -> tuple[str, ...]:
