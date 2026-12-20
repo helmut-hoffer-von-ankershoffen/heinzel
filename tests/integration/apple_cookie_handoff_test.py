@@ -1,4 +1,5 @@
-"""Compile and run the cookie hand-off probe (bead qb6uo): Python's sealed batch opens with CryptoKit."""
+"""Compile and run the cookie hand-off probe (bead qb6uo): Python's signed, sealed batch opens with CryptoKit
+from a pinned Mac key, once; the Mac end seals only to its pinned phone key."""
 
 import subprocess
 import sys
@@ -27,6 +28,7 @@ def test_the_app_opens_and_stores_the_cookies_hz_sealed_for_it(tmp_path: Path) -
             "6",
             "-enable-bare-slash-regex",
             str(ROOT / "apple/Shared/CookieHandoff.swift"),
+            str(ROOT / "apple/Shared/CookieHandoffTrust.swift"),
             str(ROOT / "apple/Shared/PushPayload.swift"),
             str(ROOT / "apple/Shared/PushKeyStore.swift"),
             str(ROOT / "apple/Shared/PushContent.swift"),
