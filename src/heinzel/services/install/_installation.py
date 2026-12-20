@@ -43,7 +43,7 @@ from heinzel.services.install import (
     _trusted_profile,
 )
 from heinzel.services.install import _receipt_policy as _policy
-from heinzel.services.install._polled import Polled
+from heinzel.services.install._polled import PolledViews
 from heinzel.services.install._receipt_overrides import OVERRIDE_ERROR, without_verified_overrides
 from heinzel.services.install._receipt_policy import ToolConstraintPolicy as _ToolConstraintPolicy
 from heinzel.services.install._uv_locate import find_uv, missing_uv_message, with_search_path
@@ -118,7 +118,7 @@ def _run_exact(command: Sequence[str], environment: Mapping[str, str]) -> subpro
         return subprocess.CompletedProcess(command, 124, "", "Offline removal timed out; inspect its local outcome.")
 
 
-class Installation(_tool_commands.ToolCommands):
+class Installation(_tool_commands.ToolCommands, PolledViews):
     """The environment Heinzelmännchen runs in, and the commands that install into it. Injected by type."""
 
     def __init__(
@@ -158,8 +158,7 @@ class Installation(_tool_commands.ToolCommands):
         self._released: ContextVar[Mapping[str, object] | None] = ContextVar(
             "installation_released_constraints", default=None
         )
-        self._polled_version = Polled[str](lifetime=300)
-        self._polled_fingerprint = Polled[str](lifetime=60)
+        self._init_polled()
 
     @property
     def is_tool(self) -> bool:
@@ -182,14 +181,6 @@ class Installation(_tool_commands.ToolCommands):
             HeinzelError: If the installation cannot be inspected safely.
         """
         return _installation_continuity.fingerprint(self.prefix, self._continuity_authority)
-
-    def polled_fingerprint(self) -> str:
-        """`startup_fingerprint` for a status that is asked every few seconds; never to admit a change.
-
-        Raises:
-            HeinzelError: If the installation cannot be inspected safely.
-        """
-        return self._polled_fingerprint.get(self.prefix, self.startup_fingerprint)
 
     def content_fingerprint(self) -> str:
         """The startup fingerprint without the tool folder's own identity, which a change of interpreter renews.
@@ -475,14 +466,6 @@ class Installation(_tool_commands.ToolCommands):
             msg = "The installed tool changed during version inspection; no code was started."
             raise HeinzelError(msg)
         return version
-
-    def polled_core_version(self) -> str:
-        """`installed_core_version` for a view that is asked every few seconds; never to start or change anything.
-
-        Raises:
-            HeinzelError: If the selected core or its local metadata cannot be verified.
-        """
-        return self._polled_version.get(self.prefix, self.installed_core_version)
 
     def rollback_identity(self) -> str:
         """Capture exact owned inode identities and content for a proven-unchanged rollback.

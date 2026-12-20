@@ -65,3 +65,39 @@ class Polled[T]:
             if kept[3] is not None:
                 raise kept[3].with_traceback(None)
             return cast("T", kept[2])  # no refusal kept: the answer is `ask`'s own
+
+
+class PolledViews:
+    """The kept answers an `Installation` offers to views that ask every few seconds; never to admit a change."""
+
+    prefix: Path
+    _polled_version: Polled[str]
+    _polled_fingerprint: Polled[str]
+
+    def startup_fingerprint(self) -> str:
+        """The installation's own verification; supplied by `Installation`."""
+        raise NotImplementedError
+
+    def installed_core_version(self) -> str:
+        """The installation's own verification; supplied by `Installation`."""
+        raise NotImplementedError
+
+    def _init_polled(self) -> None:
+        self._polled_version = Polled[str](lifetime=300)
+        self._polled_fingerprint = Polled[str](lifetime=60)
+
+    def polled_fingerprint(self) -> str:
+        """`startup_fingerprint` for a status that is asked every few seconds; never to admit a change.
+
+        Raises:
+            HeinzelError: If the installation cannot be inspected safely.
+        """
+        return self._polled_fingerprint.get(self.prefix, self.startup_fingerprint)
+
+    def polled_core_version(self) -> str:
+        """`installed_core_version` for a view that is asked every few seconds; never to start or change anything.
+
+        Raises:
+            HeinzelError: If the selected core or its local metadata cannot be verified.
+        """
+        return self._polled_version.get(self.prefix, self.installed_core_version)
