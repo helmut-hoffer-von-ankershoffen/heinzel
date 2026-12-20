@@ -6,7 +6,7 @@ import { createDownloads } from "./browser-downloads.js";
 import { createGuestNetwork } from "./mini-browser-network.js";
 import { SHARE_ARGUMENT, SHARE_CHANNEL, SHARE_GESTURE_MS, createShareHandler } from "./guest-share.js";
 import { builtInBrowserLink, classifyUiLink, createUserActivation, grantOnNativeInput } from "./ui-navigation.js";
-import { browserBounds, browserOwner, browserUrl, hasExactKeys, nativeSurfaceDiagnostics, pdfViewerFrame, requestUrl } from "./mini-browser-policy.js";
+import { containsBounds, surfaceBounds, browserOwner, browserUrl, hasExactKeys, nativeSurfaceDiagnostics, pdfViewerFrame, requestUrl } from "./mini-browser-policy.js";
 
 /** The frame preload that gives a tab's page navigator.share (guest-share-preload.cjs). */
 const SHARE_PRELOAD = new URL("./guest-share-preload.cjs", import.meta.url);
@@ -49,7 +49,7 @@ const FIELDS = { navigate: ["action", "url"], layout: ["action", "bounds"], hide
   "take-over": ["action", "tab"], "hand-back": ["action", "tab"], "stop-agent": ["action", "tab"],
   // An answer names the card the person read (`commit`): it never reaches another card on the same tab.
   "commit-approve": ["action", "tab", "commit"], "commit-refuse": ["action", "tab", "commit"] };
-const OPTIONAL = { navigate: "tab", state: "tab", back: "tab", forward: "tab", reload: "tab", external: "tab", "new-tab": "url" };
+const OPTIONAL = { layout: "playerCutout", navigate: "tab", state: "tab", back: "tab", forward: "tab", reload: "tab", external: "tab", "new-tab": "url" };
 // A failed passkey ceremony reaches the page as a bare NotAllowedError; Electron serves no platform passkey here.
 const PASSKEY_HINT = /NotAllowedError|PublicKeyCredential|webauthn|passkey/i;
 const PASSKEY_PAGE = /\/challenge\/pk(?:\/|$)|passkey|webauthn/i;
@@ -414,9 +414,10 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
     void ending.then((network) => network.close(), () => {});
   };
   const apply = (window, surface) => {
+    if (window.isDestroyed()) return;
     for (const guest of surface.tabs.values()) {
       const visible = surface.shown && surface.selected === guest.id && !guest.blank && window.isFocused() &&
-        guest.status !== "unavailable";
+        guest.status !== "unavailable" && (!surface.playerCutout || siblingStack(window).covers(surface.playerCutout));
       if (!guest.view.webContents.isDestroyed()) guest.view.setVisible(Boolean(visible));
       // The agent engine gives a hidden tab a viewport and takes it away the moment the tab is shown.
       const shown = Boolean(visible);
@@ -440,7 +441,9 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
     // Kept from the start: a destroyed window no longer hands out its webContents ("Object has been destroyed"),
     // and taking a listener off needs only the object it was put on.
     const contents = window.webContents;
+    const stopCover = siblingStack(window).observeCover(() => apply(window, surface));
     surface.detach = () => {
+      stopCover();
       for (const [emitter, name, listener] of [[window, "closed", onClosed], [window, "blur", onBlur], [contents, "did-start-navigation", onNavigation]]) {
         try { emitter.off(name, listener); } catch { /* gone, and its listeners with it */ }
       }
@@ -1002,10 +1005,10 @@ export function createMiniBrowser({ windows, fromWebContents, connection, create
       if (action === "layout") {
         try {
           const zoom = event.sender.getZoomFactor();
-          const size = window.getContentSize();
-          const css = browserBounds(request.bounds, size.map((dimension) => dimension / zoom));
-          const bounds = Object.fromEntries(Object.entries(css).map(([key, value]) => [key, Math.round(value * zoom)]));
-          surface.bounds = browserBounds(bounds, size);
+          surface.bounds = surfaceBounds(request.bounds, window, zoom);
+          surface.playerCutout = Object.hasOwn(request, "playerCutout") ? surfaceBounds(request.playerCutout, window, zoom) : null;
+          if (surface.playerCutout && !containsBounds(surface.bounds, surface.playerCutout))
+            throw new Error("Player intersection outside browser.");
           for (const tab of surface.tabs.values()) tab.view.setBounds(surface.bounds);
         } catch (error) {
           surface.shown = false;

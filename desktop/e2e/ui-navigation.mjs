@@ -23,6 +23,8 @@ await access(executable, constants.X_OK);
 const token = randomBytes(24).toString("base64url");
 let targetRequests = 0;
 let initialRedirect = false;
+let holdNextPage = false;
+let stalledPage;
 let initialRedirectHits = 0;
 let initialRedirectLifecycleHits = 0;
 let subsequentRedirectHits = 0;
@@ -39,6 +41,10 @@ const source = createServer((request, response) => {
     lifecycleHits++;
     response.writeHead(request.headers.authorization === `Bearer ${token}` ? 200 : 403, { "content-type": "application/json" });
     response.end(JSON.stringify({ instance: "isolated", version: "0.0.0" }));
+  } else if (request.url === "/" && holdNextPage) {
+    holdNextPage = false;
+    stalledPage = { response, started: performance.now() };
+    // This service answers lifecycle checks but deliberately leaves the document pending.
   } else if ((request.url === "/" && initialRedirect) || request.url === "/redirect") {
     if (initialRedirect && request.url === "/") { initialRedirectHits++; initialRedirectLifecycleHits = lifecycleHits - launchLifecycleStart; }
     if (request.url === "/redirect") subsequentRedirectHits++;
@@ -61,8 +67,9 @@ const source = createServer((request, response) => {
 });
 await Promise.all([listen(target), listen(source)]);
 try {
-  await run(false);
-  await run(true);
+  await run("page-navigation");
+  await run("initial-redirect");
+  await run("stalled-load");
   const [navigation, redirect] = launches;
   assert.equal(targetRequests, 0, "Cross-origin target received a request.");
   assert.equal(initialRedirectHits, 1, "The initial redirect was not exercised.");
@@ -77,18 +84,19 @@ try {
   await Promise.all([close(source), close(target)]);
 }
 
-async function run(redirectOnStart) {
-  initialRedirect = redirectOnStart;
+async function run(scenario) {
+  initialRedirect = scenario === "initial-redirect";
+  holdNextPage = scenario === "stalled-load";
   launchLifecycleStart = lifecycleHits;
   firstPageLifecycleHits = null;
   try {
-    await launch(redirectOnStart);
+    await launch(scenario);
   } finally {
     launches.push({ beforePage: firstPageLifecycleHits, total: lifecycleHits - launchLifecycleStart });
   }
 }
 
-async function launch(redirectOnStart) {
+async function launch(scenario) {
   const root = await mkdtemp(join(tmpdir(), "hz-navigation-isolated-"));
   let app, processHandle, stopped = false, launchAttempted = false, primary;
   try {
@@ -107,28 +115,35 @@ async function launch(redirectOnStart) {
     };
     launchAttempted = true;
     const attachStarted = performance.now();
-    console.log(`Electron navigation phase: ${redirectOnStart ? "initial-redirect" : "page-navigation"} attach`);
+    console.log(`Electron navigation phase: ${scenario} attach`);
     app = await electron.launch({ executablePath: executable, args: [fileURLToPath(new URL("./real-backend-bootstrap.mjs", import.meta.url))], cwd: root, env, timeout: 30_000 });
     processHandle = app.process();
     // Playwright's node-context listener must settle before a deliberate early app exit.
     await withTimeout(app.evaluate(() => true), Math.max(1, 30_000 - (performance.now() - attachStarted)),
       "Electron test controller did not attach within the original launch budget.");
     await writeFile(join(root, "controller-ready"), "ready", { flag: "wx", mode: 0o600 });
-    console.log(`Electron navigation phase: ${redirectOnStart ? "initial-redirect" : "page-navigation"} attached`);
-    if (redirectOnStart) {
-      const pickerUrl = new URL("../src/workspace-picker.html", import.meta.url).href;
-      let picker;
-      const deadline = performance.now() + 15_000;
-      while (!picker && performance.now() < deadline) {
-        picker = app.windows().find((candidate) => candidate.url() === pickerUrl);
-        if (!picker) await new Promise((done) => setTimeout(done, 50));
-      }
-      assert.ok(picker, "Electron did not open the recovery picker after the rejected initial redirect.");
+    console.log(`Electron navigation phase: ${scenario} attached`);
+    if (scenario === "stalled-load") {
+      const picker = await recoveryPicker(app, 30_000);
+      assert.ok(stalledPage, "The service never received the pending document request.");
+      const pendingMs = Math.round(performance.now() - stalledPage.started);
+      stalledPage.response.end("Late document");
+      assert.deepEqual(app.windows(), [picker], "The stalled window remained open.");
+      const [product] = await Promise.all([app.waitForEvent("window"), picker.locator("#retry").click()]);
+      await product.locator("[data-testid=app-shell]").waitFor();
+      assert.equal(await product.locator("title").textContent(), "Isolated fixture");
+      console.log(`Stalled navigation recovered after ${pendingMs} ms; Retry opened the workspace.`);
+      const exited = new Promise(done => processHandle.once("exit", done));
+      await product.close();
+      await withTimeout(exited, 15_000, "Electron did not exit after closing the recovered workspace.");
+      stopped = true;
+    } else if (scenario === "initial-redirect") {
+      const picker = await recoveryPicker(app, 15_000);
       await picker.locator("#retry").waitFor({ state: "visible", timeout: 15_000 });
       await picker.locator("#status").filter({ hasText: "Connection restored. Try again to reopen the workspace." })
         .waitFor({ state: "visible", timeout: 15_000 });
       assert.equal(targetRequests, 0, "The rejected redirect reached its target.");
-      assert.deepEqual(app.windows().map((page) => page.url()), [pickerUrl], "The failed product window remained open.");
+      assert.deepEqual(app.windows(), [picker], "The failed product window remained open.");
       assert.equal(await picker.evaluate(() => typeof window.heinzelDesktop), "undefined");
       const exited = new Promise((done) => processHandle.once("exit", (code, signal) => done({ code, signal })));
       await picker.close();
@@ -148,11 +163,13 @@ async function launch(redirectOnStart) {
         .finally(() => { probeDeadline = true; });
       assert.deepEqual(await page.evaluate(() => Object.keys(window.heinzelDesktop)), [
         "workspaces", "album", "clientFlavor",
-        "workspaceAudio", "titlebar", "browser", "onPlayerIntent", "player", "linkMode", "lifecycle", "about",
+        "workspaceAudio", "browserPlayerChrome", "albumSurface", "titlebar", "browser", "onPlayerIntent", "player", "linkMode", "lifecycle", "about",
         "systemAudio", "audioSource",
         "onFullscreen",
       ]);
       assert.equal(await page.evaluate(() => window.heinzelDesktop.clientFlavor), "electron");
+      assert.equal(await page.evaluate(() => window.heinzelDesktop.browserPlayerChrome), true);
+      assert.equal(await page.evaluate(() => typeof window.heinzelDesktop.albumSurface), "function");
       await page.evaluate(() => document.querySelector("#sound").click());
       assert.equal(await readFile(join(root, "public-media"), "utf8").catch(() => ""), "", "A scripted click reached the OS opener.");
       await page.locator("#capture").click();
@@ -211,6 +228,16 @@ async function launch(redirectOnStart) {
       loadPid: async () => Number(await readFile(join(root, "owned-pid"), "utf8")), processExists,
       remove: (directory) => rm(directory, { recursive: true, force: true }) }));
   }
+}
+async function recoveryPicker(app, timeout) {
+  const url = new URL("../src/workspace-picker.html", import.meta.url).href;
+  const deadline = performance.now() + timeout;
+  while (performance.now() < deadline) {
+    const picker = app.windows().find(page => page.url() === url);
+    if (picker) return picker;
+    await new Promise(done => setTimeout(done, 50));
+  }
+  throw new Error("Electron did not open the recovery picker.");
 }
 async function waitEvent(app, name, url) {
   await withTimeout((async () => {

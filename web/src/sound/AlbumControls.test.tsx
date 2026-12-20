@@ -1,12 +1,16 @@
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useRef } from "react";
+import { createPortal } from "react-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { shell } from "@/test/fixtures";
 import { mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
+import { AlbumControls } from "./AlbumControls";
 import { ALBUM_TITLE, type AlbumAction, type AlbumSnapshot } from "./album";
 import { DRAWER_EVENT, registerDrawerSlot, registerSlot, resetDock, setDocked } from "./dock";
 import { resetSound, resume, soundState } from "./store";
+import { ALBUM_SURFACE_CHANGE, useAlbumSurface } from "./useAlbumSurface";
 
 const downloading: AlbumSnapshot = {
   phase: "downloading",
@@ -706,4 +710,123 @@ describe("Share in the player header (q0h28)", () => {
     expect(await screen.findByRole("status", { name: "Link copied" })).toHaveTextContent("Link copied");
     Reflect.deleteProperty(navigator, "clipboard");
   });
+});
+
+it("keeps the adopted album picker in its card and restores the ordinary selector on return", async () => {
+  const album = vi.fn(async (_action: AlbumAction) => downloading);
+  vi.stubGlobal("heinzelDesktop", { album });
+  const frame = document.createElement("iframe");
+  document.body.append(frame);
+  const local = frame.contentDocument;
+  if (!local) throw new Error("Missing presentation document");
+  const container = document.createElement("div");
+  document.body.append(container);
+  const view = render(<AlbumControls showCover={false} showTrackPicker={false} onDismissTrackPicker={() => {}} />, {
+    container,
+  });
+  try {
+    await waitFor(() => expect(within(container).getByRole("combobox")).toBeEnabled());
+    act(() => {
+      local.body.append(container);
+      within(container).getByRole("combobox").focus();
+      window.dispatchEvent(new Event(ALBUM_SURFACE_CHANGE));
+    });
+    const trigger = within(container).getByRole("button", { name: "Choose album track" });
+    expect(trigger).toHaveAttribute("title", "Choose album track");
+    expect(local.activeElement).toBe(trigger);
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    const list = within(container).getByRole("group", { name: "Tracks" });
+    const selected = within(list).getByRole("button", { name: "Berlin Morning" });
+    expect(local.activeElement).toBe(selected);
+    fireEvent.keyDown(selected, { key: "End" });
+    const last = within(list).getByRole("button", { name: "Berlin Evening" });
+    expect(local.activeElement).toBe(last);
+    fireEvent.click(last);
+    expect(album).toHaveBeenCalledWith("select", { trackID: "berlin-evening" });
+    expect(local.activeElement).toBe(trigger);
+    fireEvent.click(trigger);
+    fireEvent.keyDown(within(container).getByRole("group", { name: "Tracks" }), { key: "Escape" });
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    act(() => {
+      document.body.append(container);
+      trigger.focus();
+      window.dispatchEvent(new Event(ALBUM_SURFACE_CHANGE));
+    });
+    expect(within(container).getByRole("combobox")).toHaveFocus();
+  } finally {
+    view.unmount();
+    frame.remove();
+    container.remove();
+  }
+});
+
+function SurfaceFixture() {
+  const card = useRef<HTMLElement>(null);
+  const album = useAlbumSurface(card, true, true);
+  return (
+    <>
+      <div data-native-browser-surface="" />
+      {createPortal(
+        <section aria-label="Album player" ref={card} data-dock="floating">
+          <button type="button">Album control</button>
+        </section>,
+        album,
+      )}
+    </>
+  );
+}
+
+it("moves the same focused album control only while covering the native browser and after pointer capture ends", async () => {
+  const request = vi.fn(async ({ action }: { action: string }) => (action === "prepare" ? "album-fixture" : undefined));
+  vi.stubGlobal("heinzelDesktop", { albumSurface: request });
+  const frame = document.createElement("iframe");
+  document.body.append(frame);
+  const local = frame.contentWindow;
+  if (!local) throw new Error("Missing presentation window");
+  const open = vi.spyOn(window, "open").mockReturnValue(local);
+  const view = render(<SurfaceFixture />);
+  try {
+    const card = screen.getByRole("region", { name: "Album player" });
+    const control = within(card).getByRole("button", { name: "Album control" });
+    const browser = view.container.querySelector("[data-native-browser-surface]") as HTMLElement;
+    const area = vi.spyOn(browser, "getBoundingClientRect").mockReturnValue(new DOMRect(300, 0, 400, 500));
+    vi.spyOn(card, "getBoundingClientRect").mockReturnValue(new DOMRect(15, 20, 200, 300));
+    control.focus();
+    const update = () =>
+      act(async () => {
+        window.dispatchEvent(new Event("resize"));
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      });
+    await update();
+    expect(request).not.toHaveBeenCalled();
+    expect(control).toHaveFocus();
+
+    fireEvent(control, new Event("gotpointercapture", { bubbles: true }));
+    area.mockReturnValue(new DOMRect(170, 0, 400, 500));
+    await update();
+    expect(request).not.toHaveBeenCalled();
+    fireEvent(control, new Event("lostpointercapture", { bubbles: true }));
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith({
+        action: "layout",
+        bounds: { x: 15, y: 20, width: 200, height: 300 },
+        takeFocus: true,
+      }),
+    );
+    expect(local.document.activeElement).toBe(control);
+    expect(open).toHaveBeenCalledOnce();
+
+    fireEvent(control, new Event("gotpointercapture", { bubbles: true }));
+    area.mockReturnValue(new DOMRect(300, 0, 400, 500));
+    await update();
+    expect(control.ownerDocument).toBe(local.document);
+    fireEvent(control, new Event("lostpointercapture", { bubbles: true }));
+    await waitFor(() => expect(control.ownerDocument).toBe(document));
+    expect(control).toHaveFocus();
+    expect(request).toHaveBeenCalledWith({ action: "close" });
+  } finally {
+    view.unmount();
+    frame.remove();
+    open.mockRestore();
+  }
 });

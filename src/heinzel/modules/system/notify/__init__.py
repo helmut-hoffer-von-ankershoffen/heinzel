@@ -9,6 +9,7 @@ as an extra place: then notices, and a Heinzel's questions, also go to your own 
 
 __lazy_modules__ = [
     "heinzel.modules.system.notify._native",
+    "heinzel.modules.system.notify._upkeep",
 ]
 
 import os
@@ -19,6 +20,7 @@ from pydantic import Field
 from rich.console import RenderableType
 
 from heinzel import Check, ManualInstall, Module, Notifications
+from heinzel.kernel import NotifierHeadRefresh
 from heinzel.modules.system.notify._models import (
     Channel,
     Cleaned,
@@ -43,6 +45,7 @@ from heinzel.modules.system.notify._push import (
     PushStatus,
 )
 from heinzel.modules.system.notify._service import NotifyService
+from heinzel.modules.system.notify._upkeep import refresh_notifier
 
 
 def render_installed(result: Installed) -> RenderableType:
@@ -69,6 +72,7 @@ def render_tested(result: Tested) -> RenderableType:
 module = Module("notify", "Pop up what deserves your attention: in the web app while it is open, else natively.")
 module.settings(NotifySettings)
 module.service(NotifyService, NotifyService.for_user)
+module.service(NotifierHeadRefresh, lambda: NotifierHeadRefresh(refresh_notifier))
 
 
 def _linux_desktop(settings: NotifySettings) -> bool:
