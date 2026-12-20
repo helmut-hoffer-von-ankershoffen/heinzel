@@ -303,11 +303,12 @@ describe("compact TopBar menus", () => {
     );
     expect(new Set(shortcuts.map((button) => button.className)).size).toBe(1);
     expect(shortcuts[0]).toHaveFocus();
-    expect(shortcuts[3]).toHaveTextContent("Team clock");
-    expect(within(shortcuts[3]).getByText("Time zones in working hours")).toBeVisible();
-    expect(shortcuts[3]).toHaveAccessibleDescription("Time zones in working hours");
-    expect(shortcuts[3]).not.toHaveAttribute("title");
-    const idle = tool.getByRole("button", { name: "Idle clock", exact: true });
+    const team = tool.getByRole("button", { name: "Team clock (2)" });
+    expect(team).toHaveTextContent("Team clock");
+    expect(within(team).getByText("Time zones in working hours")).toBeVisible();
+    expect(team).toHaveAccessibleDescription("Time zones in working hours");
+    expect(team).not.toHaveAttribute("title");
+    const idle = tool.getByRole("button", { name: "Idle clock" });
     expect(idle).not.toHaveAttribute("aria-describedby");
     expect(idle).not.toHaveTextContent("Idle time zones");
     expect(shortcuts[4]).toBeDisabled();
