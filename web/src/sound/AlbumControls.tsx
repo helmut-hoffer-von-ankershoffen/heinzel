@@ -25,11 +25,20 @@ export function AlbumControls({
   const region = useRef<HTMLElement>(null);
   const picker = useRef<HTMLFieldSetElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const restoreTrackFocus = useRef(false);
   const [presented, setPresented] = useState(false);
   const [choosing, setChoosing] = useState(false);
   useEffect(() => {
     const changed = () => {
-      const active = Boolean(region.current && region.current.ownerDocument !== document);
+      const element = region.current;
+      if (!element) return;
+      const focus = element.ownerDocument.activeElement;
+      restoreTrackFocus.current =
+        element.contains(focus) &&
+        (focus === trigger.current ||
+          focus?.hasAttribute("data-album-track") === true ||
+          picker.current?.contains(focus) === true);
+      const active = element.ownerDocument !== document;
       setPresented(active);
       if (!active) setChoosing(false);
     };
@@ -37,6 +46,12 @@ export function AlbumControls({
     window.addEventListener(ALBUM_SURFACE_CHANGE, changed);
     return () => window.removeEventListener(ALBUM_SURFACE_CHANGE, changed);
   }, []);
+  useLayoutEffect(() => {
+    if (!restoreTrackFocus.current) return;
+    restoreTrackFocus.current = false;
+    const target = presented ? trigger.current : region.current?.querySelector<HTMLSelectElement>("[data-album-track]");
+    target?.focus({ preventScroll: true });
+  }, [presented]);
   useLayoutEffect(() => {
     if (choosing)
       (

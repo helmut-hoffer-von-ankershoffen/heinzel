@@ -1,9 +1,10 @@
 import { type RefObject, useLayoutEffect, useState } from "react";
-import { NATIVE_OVERLAYS } from "@/lib/nativeSurface";
+import { NATIVE_OVERLAYS, nativeCoverBounds, nativeIntersection, nativeSurfaceBounds } from "@/lib/nativeSurface";
 
 type Request = (request: {
   action: "prepare" | "layout" | "close";
   bounds?: { x: number; y: number; width: number; height: number };
+  takeFocus?: true;
 }) => Promise<unknown>;
 const api = () => (window as Window & { heinzelDesktop?: { albumSurface?: Request } }).heinzelDesktop?.albumSurface;
 
@@ -32,6 +33,7 @@ export function useAlbumSurface(card: RefObject<HTMLElement | null>, enabled: bo
     document.body.append(container);
     if (!active) return () => container.remove();
     let popup: Window | null = null;
+    let pointerCaptured = false;
     let pending = false,
       disposed = false,
       frame = 0,
@@ -63,10 +65,19 @@ export function useAlbumSurface(card: RefObject<HTMLElement | null>, enabled: bo
           void update();
         });
     }
+    function relocate(destination: HTMLElement) {
+      const source = container.ownerDocument;
+      const focus = source.activeElement as HTMLElement | null;
+      const focusedControl = source.hasFocus() && focus && container.contains(focus) ? focus : null;
+      destination.append(container);
+      focusedControl?.focus({ preventScroll: true });
+      window.dispatchEvent(new Event(ALBUM_SURFACE_CHANGE));
+      return focusedControl !== null;
+    }
     function restore() {
       if (container.ownerDocument !== document) {
-        document.body.append(container);
-        window.dispatchEvent(new Event(ALBUM_SURFACE_CHANGE));
+        pointerCaptured = false;
+        relocate(document.body);
       }
       if (container.hasAttribute("data-album-surface-root")) {
         delete container.dataset.albumSurfaceRoot;
@@ -171,6 +182,21 @@ export function useAlbumSurface(card: RefObject<HTMLElement | null>, enabled: bo
         restore();
         return;
       }
+      const bounds = nativeIntersection(
+        { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight },
+        nativeCoverBounds(box),
+      );
+      if (!bounds) {
+        restore();
+        return;
+      }
+      const overlaps = area && nativeIntersection(nativeSurfaceBounds(area), bounds);
+      // Reparenting during a drag or resize would discard the control's pointer capture.
+      if (pointerCaptured && container.ownerDocument === document) return;
+      if (!overlaps && !pointerCaptured) {
+        restore();
+        return;
+      }
       if (!popup || popup.closed) {
         restore();
         void prepare();
@@ -181,14 +207,7 @@ export function useAlbumSurface(card: RefObject<HTMLElement | null>, enabled: bo
       if (root.className !== document.documentElement.className) root.className = document.documentElement.className;
       if (root.style.cssText !== document.documentElement.style.cssText)
         root.style.cssText = document.documentElement.style.cssText;
-      const x = Math.max(0, Math.floor(box.left)),
-        y = Math.max(0, Math.floor(box.top));
-      const width = Math.min(window.innerWidth, Math.ceil(box.right)) - x,
-        height = Math.min(window.innerHeight, Math.ceil(box.bottom)) - y;
-      if (width <= 0 || height <= 0) {
-        restore();
-        return;
-      }
+      const { x, y, width, height } = bounds;
       const key = [x, y, width, height, window.innerWidth, window.innerHeight, window.devicePixelRatio].join(",");
       if (key === last) return;
       last = key;
@@ -196,12 +215,9 @@ export function useAlbumSurface(card: RefObject<HTMLElement | null>, enabled: bo
       if (!footprint.isConnected) document.body.append(footprint);
       container.dataset.albumSurfaceRoot = "";
       container.style.cssText = `position:absolute;left:0;top:0;width:${window.innerWidth}px;height:${window.innerHeight}px;transform:translate(${-x}px,${-y}px)`;
-      if (container.ownerDocument !== popup.document) {
-        popup.document.body.append(container);
-        window.dispatchEvent(new Event(ALBUM_SURFACE_CHANGE));
-      }
+      const takeFocus = container.ownerDocument !== popup.document && relocate(popup.document.body);
       try {
-        await request?.({ action: "layout", bounds: { x, y, width, height } });
+        await request?.({ action: "layout", bounds, ...(takeFocus ? { takeFocus: true } : {}) });
       } catch {
         if (!disposed && key === last) {
           restore();
@@ -213,6 +229,15 @@ export function useAlbumSurface(card: RefObject<HTMLElement | null>, enabled: bo
       last = "";
       schedule();
     };
+    const capture = () => {
+      pointerCaptured = true;
+    };
+    const release = () => {
+      pointerCaptured = false;
+      schedule();
+    };
+    container.addEventListener("gotpointercapture", capture);
+    container.addEventListener("lostpointercapture", release);
     window.addEventListener("resize", focus);
     window.addEventListener("focus", focus);
     document.addEventListener("visibilitychange", schedule);
@@ -224,6 +249,8 @@ export function useAlbumSurface(card: RefObject<HTMLElement | null>, enabled: bo
       clearInterval(timer);
       resize.disconnect();
       mutations.disconnect();
+      container.removeEventListener("gotpointercapture", capture);
+      container.removeEventListener("lostpointercapture", release);
       window.removeEventListener("resize", focus);
       window.removeEventListener("focus", focus);
       document.removeEventListener("visibilitychange", schedule);

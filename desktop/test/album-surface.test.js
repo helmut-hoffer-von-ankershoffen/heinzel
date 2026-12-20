@@ -5,7 +5,9 @@ import { albumSurface, createAlbumSurface } from "../src/album-surface.js";
 import { siblingStack } from "../src/sibling-stack.js";
 
 function fixture() {
-  const owner = Object.assign(new EventEmitter(), { mainFrame: {}, isDestroyed: () => false, getZoomFactor: () => 1.25 });
+  let focused;
+  const owner = Object.assign(new EventEmitter(), { mainFrame: {}, isDestroyed: () => false, getZoomFactor: () => 1.25,
+    isFocused() { return focused === this; }, focus() { focused = this; } });
   const window = Object.assign(new EventEmitter(), {
     webContents: owner, focused: true, isFocused() { return this.focused; }, isDestroyed: () => false,
     getContentSize: () => [1000, 750], contentView: { addChildView() {}, removeChildView() {} },
@@ -13,13 +15,14 @@ function fixture() {
   const mainFrame = { url: "about:blank", isDestroyed: () => false };
   const contents = Object.assign(new EventEmitter(), { id: 7, mainFrame, zoom: null, closed: false,
     isDestroyed() { return this.closed; }, close() { this.closed = true; this.emit("destroyed"); },
+    isFocused() { return focused === this; }, focus() { focused = this; },
     setZoomFactor(zoom) { this.zoom = zoom; }, setWindowOpenHandler(f) { this.open = f; },
   });
   const view = { webContents: contents, setVisible(value) { this.visible = value; }, setBounds(bounds) { this.bounds = bounds; } };
   const opened = [];
   const surface = createAlbumSurface({ window, createView: () => view, openExternal: url => opened.push(url) });
   const prepare = () => ({ frameName: surface.request({ action: "prepare" }), url: "about:blank", features: "" });
-  const layout = () => surface.request({ action: "layout", bounds: { x: 8, y: 12, width: 240, height: 320 } });
+  const layout = (extra = {}) => surface.request({ action: "layout", bounds: { x: 8, y: 12, width: 240, height: 320 }, ...extra });
   const event = { sender: contents, senderFrame: mainFrame };
   return { window, owner, view, opened, contents, surface, prepare, layout, event };
 }
@@ -90,4 +93,22 @@ test("only current visible album controls authorize one album command or the ban
   assert(contents.closed);
   assert.equal(stack.covers(view.bounds), false);
   assert.throws(layout);
+});
+
+test("the native album transfers keyboard focus only from the focused workspace and restores it on close", () => {
+  const { surface, prepare, layout, contents, owner, window } = fixture();
+  surface.opening(prepare()).createWindow({});
+  layout({ takeFocus: true });
+  assert.equal(contents.isFocused(), false, "Focus outside the workspace stays where it is");
+  owner.focus();
+  layout();
+  assert.equal(owner.isFocused(), true, "Ordinary layout never takes focus");
+  window.focused = false;
+  layout({ takeFocus: true });
+  assert.equal(owner.isFocused(), true);
+  window.focused = true;
+  layout({ takeFocus: true });
+  assert.equal(contents.isFocused(), true);
+  surface.request({ action: "close" });
+  assert.equal(owner.isFocused(), true);
 });

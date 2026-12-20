@@ -20,10 +20,12 @@ export function createAlbumSurface({ window, createView, openExternal }) {
     stack.playerCover(pane.view, null);
     if (!window.isDestroyed()) pane.view.setVisible(false);
   }
-  function release() {
+  function release(restoreFocus = false) {
     generation++;
     name = allowedFrame = undefined;
     if (!pane) return;
+    if (restoreFocus && !window.isDestroyed() && window.isFocused() && !owner.isDestroyed() &&
+        !pane.contents.isDestroyed() && pane.contents.isFocused()) owner.focus();
     hide();
     const previous = pane;
     pane = null;
@@ -44,7 +46,9 @@ export function createAlbumSurface({ window, createView, openExternal }) {
   owner.on("did-start-navigation", onNavigation);
   const api = {
     request(request) {
-      if (closed || !request || !hasExactKeys(request, request.action === "layout" ? ["action", "bounds"] : ["action"])) throw new Error("Album surface unavailable.");
+      const fields = request?.action === "layout" ? ["action", "bounds"] : ["action"];
+      if (request?.action === "layout" && request.takeFocus === true) fields.push("takeFocus");
+      if (closed || !request || !hasExactKeys(request, fields)) throw new Error("Album surface unavailable.");
       if (request.action === "prepare") {
         release();
         name = "hz-album-" + randomUUID();
@@ -52,7 +56,7 @@ export function createAlbumSurface({ window, createView, openExternal }) {
         allowedFrame = owner.mainFrame;
         return name;
       }
-      if (request.action === "close") { release(); return; }
+      if (request.action === "close") { release(true); return; }
       if (request.action !== "layout" || !pane) throw new Error("Album surface unavailable.");
       try {
         const zoom = owner.getZoomFactor();
@@ -62,6 +66,7 @@ export function createAlbumSurface({ window, createView, openExternal }) {
         pane.view.setVisible(true);
         pane.shown = true;
         stack.playerCover(pane.view, bounds);
+        if (request.takeFocus && window.isFocused() && owner.isFocused()) pane.contents.focus();
       } catch (error) { hide(); throw error; }
     },
     opening(details) {

@@ -6,7 +6,7 @@ import { RefreshGlyph } from "@/components/RefreshGlyph";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { isIOS } from "@/lib/browser";
-import { useNativeSurface } from "@/lib/nativeSurface";
+import { nativeCoverBounds, nativeIntersection, nativeSurfaceBounds, useNativeSurface } from "@/lib/nativeSurface";
 import { refreshName } from "@/lib/refreshFeedback";
 import { useNowPlaying } from "./nowPlaying";
 import { ArtworkStage, PlayerCard } from "./PlayerCard";
@@ -132,28 +132,14 @@ function Player({
         const card = chromeSurface.current?.closest('section[data-dock="floating"]')?.getBoundingClientRect();
         const media = surface.current?.getBoundingClientRect();
         const browser = document.querySelector("[data-native-browser-surface]")?.getBoundingClientRect();
-        if (
-          card &&
-          media &&
-          browser &&
-          browser.width > 0 &&
-          browser.height > 0 &&
-          card.left < browser.right &&
-          card.right > browser.left &&
-          card.top < browser.bottom &&
-          card.bottom > browser.top
-        ) {
-          const rect = (box: DOMRect) => ({
-            x: Math.floor(box.left),
-            y: Math.floor(box.top),
-            width: Math.ceil(box.right) - Math.floor(box.left),
-            height: Math.ceil(box.bottom) - Math.floor(box.top),
-          });
+        if (card && media && browser && nativeIntersection(nativeCoverBounds(card), nativeSurfaceBounds(browser))) {
+          const mediaBounds = nativeCoverBounds(media);
           return guest({
             ...request,
             action: "floatingLayout",
-            card: rect(card),
-            media: rect(media),
+            card: nativeCoverBounds(card),
+            // Media and controls share an edge. Round that edge once in CSS pixels before native zoom conversion.
+            media: { ...mediaBounds, height: Math.round(media.bottom) - mediaBounds.y },
             title: soundscape.title,
           });
         }
