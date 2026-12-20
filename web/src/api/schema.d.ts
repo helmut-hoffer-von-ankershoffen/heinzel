@@ -5499,6 +5499,11 @@ export interface components {
              */
             badge?: number | string | null;
             /**
+             * Badge Label
+             * @description What the badge measures, without its current value.
+             */
+            badge_label?: string | null;
+            /**
              * Effect
              * @description What a click does; none when it can't work (`problem`).
              */

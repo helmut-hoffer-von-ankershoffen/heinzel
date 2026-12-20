@@ -225,6 +225,18 @@ def test_a_release_candidate_tag_is_named_exactly_and_known_as_one(tag, candidat
     assert release.is_candidate(tag) is candidate
 
 
+@pytest.mark.parametrize("pattern", ["v{}.2.3", "v1.{}.3", "v1.2.{}", "v1.2.3rc{}"])
+def test_checkout_refuses_oversized_release_numbers_before_reading_git(pattern):
+    previous = sys.get_int_max_str_digits()
+    try:
+        sys.set_int_max_str_digits(4300)
+        tag = pattern.format("9" * 4301)
+        with pytest.raises(release.ReleaseError, match="too many digits"):
+            release.main(["checkout", tag])
+    finally:
+        sys.set_int_max_str_digits(previous)
+
+
 def test_the_checkout_command_takes_the_tag_and_an_optional_root(monkeypatch, capsys, tmp_path):
     seen = []
     monkeypatch.setattr(release, "verify_checkout", lambda root, tag: seen.append((root, tag)) or "a" * 40)

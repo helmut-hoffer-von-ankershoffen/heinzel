@@ -237,7 +237,7 @@ class PyPIPluginReleases(PluginReleases):
         private plugin, which PyPI doesn't have, stays. A release older than the installed version never moves it
         back. Whatever can't be asked or doesn't match leaves the plugin to its release tags (False).
         """
-        if current is None or (repository[0].lower(), repository[1].lower().removesuffix(".git")) not in FIRST_PARTY:
+        if current is None or not _adapter_tags.owned(repository, allowed=FIRST_PARTY):
             return False
         try:
             latest = self._latest(name, timeout)

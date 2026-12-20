@@ -455,6 +455,18 @@
             "description": "A count (0 shows none) or up to four characters.",
             "title": "Badge"
           },
+          "badge_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the badge measures, without its current value.",
+            "title": "Badge Label"
+          },
           "effect": {
             "anyOf": [
               {
