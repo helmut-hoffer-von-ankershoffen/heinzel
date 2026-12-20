@@ -129,6 +129,7 @@ class DaemonInstallationLifecycle:
     admission: Callable[[], AbstractContextManager[None]]
     quiescent: Callable[[Path], AbstractContextManager[Mapping[str, object] | None]]
     recover_quiescent: Callable[[Path], None]
+    """Retire an interrupted Standard fence after its writer group ended and the target checkpoint verifies."""
     mutation: Callable[[Callable[[], bool], Callable[[], str]], AbstractContextManager[DaemonMutationScope]]
     busy: Callable[[], bool]
     orphaned: Callable[[], bool] = lambda: False
