@@ -15,8 +15,8 @@ from heinzel import Config, HeinzelError
 from heinzel.kernel._browser import BrowserBridge, BrowserCommand
 from heinzel.modules.ui.browser.cookie import _app_import, _crypto, _keychain
 from heinzel.modules.ui.browser.cookie._app_import import FEATURE, ONLY_MAC_APP, app_decrypts
-from heinzel.modules.ui.browser.cookie._grants import NotGrantedError, forward
-from heinzel.modules.ui.browser.cookie._service import CookieImport
+from heinzel.modules.ui.browser.cookie._grants import NotGrantedError
+from heinzel.modules.ui.browser.cookie._service import CookieImport, forward
 from tests._fake_chrome import NOW, SECRETS, fixture_cipher, make_chrome
 from tests.unit.modules.ui_browser_cookie_test import GRANT, Password, person, run
 

@@ -55,7 +55,7 @@ from typing import TYPE_CHECKING, Final, Literal, cast
 from pydantic import BaseModel, ConfigDict, JsonValue, TypeAdapter, ValidationError
 
 from heinzel.kernel import CurrentUser, HeinzelError, Kernel
-from heinzel.kernel._browser import NEEDS_DESKTOP, BrowserBridge, BrowserError
+from heinzel.kernel._browser import NEEDS_DESKTOP, BrowserBridge, BrowserCommand, BrowserError
 from heinzel.kernel._browser_relay import relay
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.kernel._private_control import private_directory
@@ -63,12 +63,23 @@ from heinzel.kernel.ai._agent_writes import caller_or_none
 from heinzel.modules.ui.browser.cookie import _chrome
 from heinzel.modules.ui.browser.cookie._app_import import (
     NO_KEY,
+    NO_VALUES,
     ONLY_MAC_APP,
     AnswerRefusedError,
     app_decrypts,
     app_import,
 )
-from heinzel.modules.ui.browser.cookie._grants import forward
+from heinzel.modules.ui.browser.cookie._grants import (
+    ACTOR,
+    GRANT_SECONDS,
+    GRANT_TOKEN,
+    Grant,
+    NotGrantedError,
+    book_of,
+    hosts,
+    parse,
+    shown,
+)
 from heinzel.modules.ui.browser.cookie._models import (
     ChromeProfileInfo,
     ChromeProfiles,
@@ -84,7 +95,12 @@ from heinzel.modules.ui.browser.cookie._sites import category_of, site_of
 from heinzel.modules.ui.browser.cookie._wire import (
     CONSENT_SECONDS,
     DIALOG_SITES,
+    ConsentRequest,
+    EndRequest,
+    ImportRequest,
     LedgerEntry,
+    RemoveRequest,
+    SetRequest,
     WireCookie,
 )
 
@@ -217,6 +233,42 @@ def _parts(sites: list[str]) -> Iterator[list[str]]:
     """
     for start in range(0, len(sites), DIALOG_SITES):
         yield sites[start : start + DIALOG_SITES]
+
+
+def forward(kernel: Kernel, action: str, arguments: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    """Pass one checked hand-over to this process's desktop: the relay's end and the in-process path alike.
+
+    A consent goes to the desktop's dialog and its grant is kept; a set or a removal passes only with the live grant
+    of its purpose and only for the granted sites; the desktop checks the same again.
+
+    Raises:
+        HeinzelError: If the request is not a cookie hand-over of the right shape, or the desktop's answer is not one.
+        NotGrantedError: If a set or a removal carries no live grant for its sites.
+        BrowserError: If no desktop is connected, or it refuses.
+    """
+    request = parse(action, arguments)
+    if isinstance(request, ConsentRequest):
+        arguments = shown(request)
+    if isinstance(request, SetRequest) and app_decrypts():
+        raise NotGrantedError(NO_VALUES)
+    bridge = kernel.resolve(BrowserBridge)
+    book = book_of(bridge)
+    if isinstance(request, SetRequest | RemoveRequest | ImportRequest):
+        book.check(request.grant, "remove" if isinstance(request, RemoveRequest) else "import", hosts(request))
+    elif isinstance(request, EndRequest):
+        book.end(request.grant)
+    answer = bridge.request(BrowserCommand(actor=ACTOR, kind="person", action=action, arguments=arguments))
+    if isinstance(request, ConsentRequest):
+        token = answer.get("grant")
+        if answer.get("allowed") is not True:
+            return {"allowed": False}
+        if not isinstance(token, str) or not GRANT_TOKEN.fullmatch(token):
+            msg = "The desktop app's answer to the cookie dialog is not a grant."
+            raise HeinzelError(msg)
+        sites = frozenset(item.site for item in request.sites)
+        book.keep(Grant(token, request.purpose, sites, time.monotonic() + GRANT_SECONDS))
+        return {"allowed": True, "grant": token}
+    return answer
 
 
 def current_system() -> str:

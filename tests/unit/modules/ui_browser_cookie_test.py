@@ -17,12 +17,13 @@ from heinzel.kernel._identity import LOCAL_PERMISSIONS
 from heinzel.modules.system.runner.chat._service import ChatService
 from heinzel.modules.ui.browser.cookie import _chrome, _crypto, _grants, _keychain
 from heinzel.modules.ui.browser.cookie import consent_list as cli_consent_list
-from heinzel.modules.ui.browser.cookie._grants import NotGrantedError, forward
+from heinzel.modules.ui.browser.cookie._grants import NotGrantedError
 from heinzel.modules.ui.browser.cookie._service import (
     AGENTS_ACT,
     ALWAYS_ALLOW,
     CookieImport,
     NotThePersonError,
+    forward,
     wire_cookie,
 )
 from heinzel.modules.ui.browser.cookie._sites import category_of, site_of
