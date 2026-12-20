@@ -729,6 +729,7 @@ it("keeps the adopted album picker in its card and restores the ordinary selecto
       window.dispatchEvent(new Event(ALBUM_SURFACE_CHANGE));
     });
     const trigger = within(container).getByRole("button", { name: "Choose album track" });
+    expect(trigger).toHaveAttribute("title", "Choose album track");
     fireEvent.keyDown(trigger, { key: "ArrowDown" });
     const list = within(container).getByRole("group", { name: "Tracks" });
     const selected = within(list).getByRole("button", { name: "Berlin Morning" });

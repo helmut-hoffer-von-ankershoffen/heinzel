@@ -107,13 +107,12 @@ export function AlbumControls({
           Next track
         </PaneAction>
         {presented ? (
-          <button
-            type="button"
+          <PaneAction
+            ghost
+            icon={ListMusic}
             ref={trigger}
-            aria-label="Choose album track"
             aria-expanded={choosing || showTrackPicker}
             disabled={!album?.media?.tracks.length}
-            className="grid size-8 place-items-center rounded-md hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
             onKeyDown={(event) => {
               if (["ArrowDown", "ArrowUp"].includes(event.key)) {
                 event.preventDefault();
@@ -122,8 +121,8 @@ export function AlbumControls({
             }}
             onClick={() => (choosing ? dismiss() : setChoosing(true))}
           >
-            <ListMusic aria-hidden size={16} />
-          </button>
+            Choose album track
+          </PaneAction>
         ) : (
           <label
             className="relative grid size-8 place-items-center rounded-md hover:bg-accent focus-within:ring-2 focus-within:ring-ring"
