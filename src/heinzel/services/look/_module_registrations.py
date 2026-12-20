@@ -258,6 +258,7 @@ class LookRegistrations:
         order: int = ORDER_DEFAULT,
         source: str | None = None,
         badge: View | None = None,
+        badge_label: str | None = None,
         refresh: str | timedelta = "60s",
         plugin_icon: str | None = None,
     ) -> ActionLet:
@@ -278,6 +279,7 @@ class LookRegistrations:
             order: Where it sits, 0 to 1000, lower first.
             source: A read-only operation of this module whose result `badge` views.
             badge: A pure function of `source`'s result returning a count, up to four characters, or None.
+            badge_label: What the badge measures, e.g. `Open reviews`. The app adds its value. Defaults to the label.
             refresh: How often the app asks for the badge again, 15s to 1d.
 
         Raises:
@@ -292,6 +294,8 @@ class LookRegistrations:
             order=order,
             source=source,
             badge=badge,
+            # A process updating in place may still hold the previous generation's ActionLet.
+            **({"badge_label": badge_label} if hasattr(ActionLet, "badge_label") else {}),
             refresh=_published("parse_duration", parse_duration)(refresh),
             slots={"header": True},
             plugin_icon=plugin_icon,

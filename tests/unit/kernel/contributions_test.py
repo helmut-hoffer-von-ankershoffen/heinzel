@@ -290,6 +290,12 @@ def test_actions_check_their_data_and_need_a_source_with_a_badge():
         module.action("other", label="x", icon="inbox", effect=Navigate(path="/"), badge=len)
     with pytest.raises(ValueError, match="needs a source"):
         module.action("other", label="x", icon="inbox", effect=Navigate(path="/"), source="report")
+    with pytest.raises(ValueError, match="badge label needs a badge"):
+        module.action("other", label="x", icon="inbox", effect=Navigate(path="/"), badge_label="Open reviews")
+    with pytest.raises(ValidationError):
+        module.action(
+            "other", label="x", icon="inbox", effect=Navigate(path="/"), source="report", badge=len, badge_label=" "
+        )
     with pytest.raises(ValidationError, match="https"):
         ActionLet(
             name="sneaky", label="x", icon="inbox", effect=OpenUrl.model_construct(kind="open", url="http://x.example")
