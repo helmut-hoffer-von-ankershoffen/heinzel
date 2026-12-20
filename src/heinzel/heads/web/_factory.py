@@ -87,7 +87,7 @@ def middleware(
             )
         ):
             response: Response = JSONResponse(status_code=_kit.FORBIDDEN, content={"error": problem})
-        elif counts_as_work(request.method, request.url.path):
+        elif counts_as_work(request.method, request.url.path, request.url.query):
             # A chat answer or install holds off an automatic update (ADR 0116) until its body has been sent.
             response = await as_work(activity, call_next, request)
         else:

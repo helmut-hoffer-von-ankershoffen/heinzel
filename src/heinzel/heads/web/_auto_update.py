@@ -246,9 +246,13 @@ async def as_work[R](activity: Activity, call_next: Callable[[R], Awaitable[Resp
     return held_until_sent(response, lambda: activity.leave(what))
 
 
-def counts_as_work(method: str, path: str) -> bool:
+def counts_as_work(method: str, path: str, query: str = "") -> bool:
     """Whether a request to the web head's API changes state and so holds off an update while it runs."""
     if method in {"GET", "HEAD", "OPTIONS"}:
+        return False
+    # Opening Updates requests this exact, read-only plan. Keep writes and
+    # ambiguous combinations (including duplicate preview flags) busy.
+    if method == "POST" and path == "/api/stream/system/update" and query == "preview=true":
         return False
     # The desktop restart checks existing activity itself; it must not count its own request.
     return path != f"/api{DESKTOP_UPDATE_PATH}" and not path.startswith(f"/api{AUTO_UPDATE_PATH}")
