@@ -2,7 +2,7 @@
 // A module sends data only, in closed shapes this file renders; it never ships code. Each list is fetched once, then
 // each entry at its own refresh, so a slow or failing one never holds up the rest. What a click does comes from the
 // server: a write runs only after the person confirms the exact `hz …` call the server built.
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { hashKey, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
   AlarmClock,
@@ -50,7 +50,16 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { type ComponentProps, type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router";
 import {
@@ -1006,6 +1015,27 @@ function GraphicRows({ rows, layout }: Readonly<{ rows: RowData[]; layout: Graph
   );
 }
 
+const machineStatusKey = hashKey(["ui", "status", MACHINE_ENTRY]);
+
+/** The local machine's Today card shares the reading already refreshed by its footer meter. */
+function MachineWidgetBody({ widget, run }: { widget: Widget; run: (effect: Effect) => void }) {
+  const cache = useQueryClient().getQueryCache();
+  const cpu = useSyncExternalStore(cache.subscribe, () => {
+    const status = cache.get<SchemaStatusEntry>(machineStatusKey);
+    // When the footer is hidden, the widget keeps its own reading and refresh cadence.
+    return status?.isActive() ? status.state.data?.item?.meters?.find((meter) => meter.label === "CPU") : undefined;
+  });
+  if (widget.kind === "graphic" && cpu) {
+    return (
+      <WidgetBody
+        widget={{ ...widget, value: `CPU ${cpu.value == null ? "Unavailable" : `${cpu.value}%`}` }}
+        run={run}
+      />
+    );
+  }
+  return <WidgetBody widget={widget} run={run} />;
+}
+
 function WidgetBody({ widget, run }: { widget: Widget; run: (effect: Effect) => void }) {
   switch (widget.kind) {
     case "card":
@@ -1236,7 +1266,7 @@ function WidgetCard({
         <MachineGallery
           kind="widgets"
           title={title}
-          current={<WidgetBody widget={shown} run={run} />}
+          current={<MachineWidgetBody widget={shown} run={run} />}
           remote={(other) => <RemoteCard entry={other} />}
         />
       ) : (
