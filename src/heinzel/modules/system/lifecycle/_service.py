@@ -27,7 +27,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import cast
 
-from pydantic import JsonValue, TypeAdapter
+from pydantic import JsonValue
 
 from heinzel import HeinzelError, Kernel
 from heinzel._adapter_service import Job, LaunchdServiceManager, SystemdServiceManager
@@ -238,7 +238,7 @@ class WebService(WebRegistration):
 
     def _record(self) -> dict[str, JsonValue] | None:
         try:
-            value = TypeAdapter(dict[str, JsonValue]).validate_json(private_read(self.marker))
+            value = support.RECORD.validate_json(private_read(self.marker))
             if not self.valid_record_value(value) or private_read(self.launcher) != value["launcher"]:
                 return None
             info = self.unit.lstat()
@@ -277,7 +277,7 @@ class WebService(WebRegistration):
 
     def _control(self, record: dict[str, JsonValue], pid: int, command: str) -> dict[str, JsonValue]:
         content = private_read(self.runtime)
-        value = TypeAdapter(dict[str, JsonValue]).validate_json(content)
+        value = support.RECORD.validate_json(content)
         if set(value) != {"socket", "pid", "generation", "port", "instance"}:
             msg = "No matching web runtime has reported readiness."
             raise HeinzelError(msg)
@@ -868,7 +868,7 @@ class WebService(WebRegistration):
         except OSError as exc:
             raise HeinzelError(str(exc)) from exc
         try:
-            retiring = str(TypeAdapter(dict[str, JsonValue]).validate_json(private_read(self.runtime))["instance"])
+            retiring = str(support.RECORD.validate_json(private_read(self.runtime))["instance"])
         except (OSError, ValueError, KeyError, HeinzelError):
             retiring = ""
         return WebRestart(

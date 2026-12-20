@@ -4,6 +4,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.updater._announced",
     "heinzel.modules.system.updater._repack",
     "heinzel.modules.system.updater._unreadable",
+    "heinzel.modules.system.updater._update_rules",
 ]
 
 import logging
@@ -13,6 +14,8 @@ from contextvars import ContextVar
 from dataclasses import asdict
 from pathlib import Path
 
+from packaging.requirements import Requirement
+from packaging.specifiers import SpecifierSet
 from packaging.utils import canonicalize_name
 
 from heinzel import HeinzelError
@@ -38,6 +41,7 @@ from heinzel.modules.system.updater._unreadable import (
     unreadable,
 )
 from heinzel.modules.system.updater._update_report import NOT_REMOVED, UpdateReport
+from heinzel.modules.system.updater._update_rules import AGREED, Installed, Mode
 from heinzel.services.install._stale_pins import replacing_pins
 
 log = get_logger("update")
@@ -53,10 +57,6 @@ class UpdateSkip(UpdateReport, ScheduledPlugins):
         """What git, run by uv, needs to read a repository; the installing class adds the person's credentials."""
         return {}
 
-    def plugin_name(self, pin: CorePin) -> str:
-        """The canonical distribution name of a plugin's requirement."""
-        return str(canonicalize_name(pin.name.partition("[")[0]))
-
     def kept_plugins(self) -> KeptPlugins:
         """The held plugins of the installation."""
         return KeptPlugins(self._installation)
@@ -65,12 +65,26 @@ class UpdateSkip(UpdateReport, ScheduledPlugins):
         """The plugins installed from their kept wheels: never moved, never taken out."""
         return frozenset(self.kept_plugins().active(list(plugins)))
 
+    def _spec(self, plugin: CorePin, mode: Mode, _core: str, installed: Installed | None) -> str:
+        """Select the plugin's agreed, fallback or original requirement for uv."""
+        if mode != "keep" and (moved := AGREED.get().moves.get(self.plugin_name(plugin))) is not None:
+            return moved
+        if mode == "keep" and installed is not None:
+            if plugin.kind == "index":
+                requirement = Requirement(plugin.requirement)
+                requirement.specifier = SpecifierSet(f"=={installed.version}")
+                return str(requirement)
+            if installed.revision and plugin.git:
+                fragment = f"#subdirectory={plugin.subdirectory}" if plugin.subdirectory else ""
+                return f"{plugin.name} @ git+{plugin.git}@{installed.revision}{fragment}"
+        return plugin.requirement
+
     def replacing_pins(self, plugins: Sequence[CorePin]) -> AbstractContextManager[None]:
         """The update replaces an exact pin an earlier change left in the receipt (n3qo4), but not of a held plugin.
 
         uv would refuse the plugin's new release against `name==old`, which read as "it does not allow the new hz".
         """
-        return replacing_pins(self._installation, [pin.name for pin in plugins], self.held_names(plugins))
+        return replacing_pins(self._installation, [self.plugin_name(pin) for pin in plugins], self.held_names(plugins))
 
     def kept_names(self, plugins: Sequence[CorePin]) -> frozenset[str]:
         """The held plugins kept by choice."""

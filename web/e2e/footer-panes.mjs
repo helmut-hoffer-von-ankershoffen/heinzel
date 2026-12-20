@@ -82,9 +82,9 @@ const answers = {
 const PANES = [
   ["2 Heinzelmännchen", "Heinzelmännchen", ["Open chat"]],
   ["System health", "System health", ["Open Doctor", "Refresh health checks"]],
-  ["12° Light rain", "12° Light rain", ["Open"]],
+  ["12° Light rain", "12° Light rain", ["Open"], "Open"],
   // Share where the browser can share a link, else Copy link.
-  ["Sharing", "Sharing", ["Share|Copy link", "Open", "Check sharing"]],
+  ["Sharing", "Sharing", ["Share|Copy link", "Open", "Check sharing"], "Check sharing"],
 ];
 
 const server = await journeyServer("footer-panes");
@@ -115,7 +115,7 @@ try {
       await page.goto(`http://127.0.0.1:${address.port}/e2e/footer-panes.html`);
       await page.getByRole("contentinfo").waitFor();
       const shares = await page.evaluate(() => typeof navigator.share === "function");
-      for (const [trigger, pane, actions] of PANES) {
+      for (const [trigger, pane, actions, navigation] of PANES) {
         const button = page.getByRole("button", { name: new RegExp(`^${trigger}`) });
         await button.tap();
         const region = page.getByRole("region", { name: pane, exact: true });
@@ -191,8 +191,13 @@ try {
           const file = pane.toLowerCase().replace(/[^a-z0-9]+/g, "-");
           await page.screenshot({ path: `${shots}/${name}-375-${file}.png` });
         }
-        await page.keyboard.press("Escape");
-        await page.mouse.click(10, 60);
+        if (navigation) {
+          await region.getByRole("button", { name: navigation, exact: true }).tap();
+          await page.waitForURL("**/doctor");
+        } else {
+          await page.keyboard.press("Escape");
+          await page.mouse.click(10, 60);
+        }
         await region.waitFor({ state: "detached" });
       }
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);

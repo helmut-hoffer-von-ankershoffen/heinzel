@@ -28,6 +28,27 @@ describe("footer system health", () => {
     expectReadmeRow(screen.getByRole("region"), "Open Doctor", ["Refresh health checks"]);
   });
 
+  it("clears resolved configuration warnings on the next successful refresh", async () => {
+    const report = (configured: boolean) => ({
+      status: configured ? "up" : "degraded",
+      checks: {
+        slack: ["owner", "workspace"].map((name) => ({
+          name,
+          status: configured ? "up" : "degraded",
+          detail: configured ? "configured" : "missing",
+          fix: "",
+        })),
+      },
+    });
+    show(report(false));
+    fireEvent.click(await screen.findByRole("button", { name: "System health, warning" }));
+    expect(await screen.findByText(/2 need attention/)).toBeVisible();
+    mockApi({ "/api/system/doctor": report(true) });
+    fireEvent.click(screen.getByRole("button", { name: "Refresh health checks" }));
+    expect(await screen.findByRole("button", { name: "System health, OK" })).toBeVisible();
+    expect(screen.queryByText(/2 need attention/)).not.toBeInTheDocument();
+  });
+
   it("spins for the scheduled 30-second refresh without a click", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {

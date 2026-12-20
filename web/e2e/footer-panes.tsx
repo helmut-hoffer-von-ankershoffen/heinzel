@@ -1,6 +1,6 @@
 // Mount the real footer panes (Core's and a plugin's, drawn by Core) and production styles in a phone-sized footer.
 import { createRoot } from "react-dom/client";
-import { MemoryRouter } from "react-router";
+import { BrowserRouter } from "react-router";
 import { Providers, queryClient } from "../src/app/providers";
 import { StatusItems } from "../src/components/Contributions";
 import { DurableHeinzelStatus } from "../src/layout/DurableHeinzelStatus";
@@ -12,7 +12,7 @@ const root = document.getElementById("root");
 if (!root) throw new Error("Missing fixture root");
 createRoot(root).render(
   <Providers client={queryClient()}>
-    <MemoryRouter>
+    <BrowserRouter>
       <div className="flex min-h-screen flex-col bg-background text-foreground">
         <main className="flex-1 p-3">
           <h1>Footer panes</h1>
@@ -23,6 +23,6 @@ createRoot(root).render(
           <StatusItems slot="footer" />
         </footer>
       </div>
-    </MemoryRouter>
+    </BrowserRouter>
   </Providers>,
 );

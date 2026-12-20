@@ -41,12 +41,8 @@ class ScheduleBusy:
         """The saved plan, to change and save."""
         raise NotImplementedError
 
-    def _fail(self, message: str, *, reason: str | None = None) -> None:
+    def _fail(self, message: str, *, reason: str | None = None, gate: bool = False) -> None:
         """Record a failure."""
-        raise NotImplementedError
-
-    def _note_failure(self, *, gate: bool = False) -> None:
-        """Keep what the failure just recorded was about (`ScheduleRetry`)."""
         raise NotImplementedError
 
     def _forget_history(self, now: datetime) -> None:
@@ -108,8 +104,7 @@ class ScheduleBusy:
         if now - self._busy_since >= BUSY_LIMIT:
             self._busy_since = None
             self._error = error_reason(exc)
-            self._fail(failure_message(self._version), reason=self._error)
-            self._note_failure(gate=True)  # once a doctor fix or a reinstall removed the gate, the next check retries
+            self._fail(failure_message(self._version), reason=self._error, gate=True)
             return
         log_event(log, "update.auto.busy", reason=str(exc), retry_in_minutes=round(BUSY_RETRY.total_seconds() / 60))
         with self._editing() as plan:
