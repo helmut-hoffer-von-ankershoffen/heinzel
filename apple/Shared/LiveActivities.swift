@@ -242,6 +242,16 @@ struct CountdownPresentation: Equatable {
         spoken = headline + (detail.map { ", \($0)" } ?? "")
     }
 
+    /// The latest time hz can still serve the cached countdown (_attention.plan).
+    /// A missed meeting keeps its normal window. An explicit answer has a shorter one.
+    static func expiredOffline(_ object: AttentionObject, now: Date) -> Bool {
+        let last = Double(object.target) + 15 * 60
+        if let done = object.done, done.kind != .missed {
+            return now.timeIntervalSince1970 >= min(last, Double(done.at) + 30)
+        }
+        return now.timeIntervalSince1970 >= last
+    }
+
     /// When the system should draw the activity once more without the app: at the target, or when Join opens.
     static func redraw(_ object: AttentionObject) -> Date {
         let epoch = object.mode == .going ? (object.nextStart ?? object.target) - joinLead : object.target
