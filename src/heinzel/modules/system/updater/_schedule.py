@@ -11,6 +11,7 @@ guarded state folder of the client context (`StateFiles`), which this context do
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.system._handover",
     "heinzel.modules.system.updater._schedule_plan",
     "heinzel.modules.system.updater._schedule_state",
 ]
@@ -47,8 +48,8 @@ from heinzel.kernel import (
 )
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.kernel._logging import step as log_step
+from heinzel.modules.system._handover import RestoredHandoverError
 from heinzel.modules.system.updater import _schedule_edge, _schedule_kernel, _schedule_release
-from heinzel.modules.system.updater._schedule_busy import ScheduleBusy
 from heinzel.modules.system.updater._schedule_held import SchedulePluginNews
 from heinzel.modules.system.updater._schedule_plan import (
     ACCEPTANCE_EVENT,
@@ -154,7 +155,7 @@ events = get_logger("web.auto_update")
 _now: Callable[[], datetime] = SYSTEM_CLOCK.now  # The isolated server fixture advances this clock across restarts.
 
 
-class Schedule(SchedulePluginNews, ScheduleRetry, ScheduleBusy):
+class Schedule(SchedulePluginNews, ScheduleRetry):
     """Run the web server update plan, retaining its countdown, deferral and restart outcome."""
 
     files: ClassVar[StateFiles]
@@ -432,16 +433,11 @@ class Schedule(SchedulePluginNews, ScheduleRetry, ScheduleBusy):
             before = (plan.core, dict(plan.plugins))
             core.record(plan, plugins, now)
             if news is not None:
-                commits = {n: r.commit for n, r in news.releases.items() if r.commit is not None}
-                plan.plugin_commits = {n: c for n, c in commits.items() if n in plan.plugins}
-                plan.plugin_cutoffs = _schedule_release.at_once_cutoffs(news.releases, plan.plugins)
-                plan.followed = list(news.followed)
-                if news.held != plan.held_plugins:
-                    for line in news.held:
-                        log_event(log, "update.auto.plugin_held", reason=line)
-                plan.held_plugins = list(news.held)
+                _schedule_release.record_plugins(plan, news)
             if (plan.core, plan.plugins) != before:
                 log_event(log, "update.auto.found", update=update_summary(plan) or "nothing newer")
+        if settings.update_channel == "edge" and news is not None and self.plan.failed_handover:
+            self._clear_repaired(now, fresh_plugins=True)
         self._recheck_blocked(now)
         return True
 
@@ -523,7 +519,8 @@ class Schedule(SchedulePluginNews, ScheduleRetry, ScheduleBusy):
         except Exception as exc:  # noqa: BLE001 - every failure leaves the old version running and is reported once
             log_event(log, "update.auto.apply_failed", level=logging.WARNING, outcome="error", error=str(exc))
             self._error = error_reason(exc)
-            self._fail(failure_message(self._version), reason=self._error)  # 0.9.21's words: recovery reads them
+            rollback = (exc, news) if isinstance(exc, RestoredHandoverError) else None
+            self._fail(failure_message(self._version), reason=self._error, rollback=rollback)
             return
         after = getattr(result, "after", None)
         message = getattr(result, "message", None) or failure_message(self._version)
@@ -609,14 +606,6 @@ class Schedule(SchedulePluginNews, ScheduleRetry, ScheduleBusy):
                 log, "update.auto.reload", level=logging.WARNING, outcome="error", installed=installed, error=str(exc)
             )
         return True
-
-    def _fail(self, message: str, *, reason: str | None = None) -> None:
-        with self._editing() as plan:
-            failed(plan, message, self._clock(), self._version, reason)
-        self._note_failure()
-        log_event(events, "update.auto.failed", level=logging.WARNING, outcome="error", reason=self.plan.failed_reason)
-        _unlock(self._applying)
-        self._applying = None
 
     def _tag_moved(self, news: dict[str, Any]) -> str | None:
         """Why hz's tag or edge wheel can't be trusted now: it changed since it was announced, or can't be asked."""

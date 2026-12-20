@@ -115,3 +115,16 @@ def verified_handover_file(path: Path) -> Generator[BinaryIO]:
     """
     with _open_verified_handover_file(path) as handle:
         yield handle
+
+
+def handover_pending(state_dir: Path) -> bool:
+    """A pending lifecycle marker or uncertainty about its presence blocks a daemon change."""
+    for name in ("handover-pending.json", "mutation-pending.json", "standard-install-pending.json"):
+        try:
+            (state_dir / name).lstat()
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return True
+        return True
+    return False
