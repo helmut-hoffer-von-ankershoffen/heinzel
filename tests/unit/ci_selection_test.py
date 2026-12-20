@@ -500,6 +500,54 @@ def test_ci_ok_replays_the_selected_and_skipped_inventory_of_an_ordinary_pr(ci_s
         assert "did not pass: core-wheel" in missing.stdout
 
 
+@pytest.mark.parametrize(
+    ("answer", "code", "skip"),
+    [
+        ("python=false upgrade=false macos=false apple=false", 0, True),
+        ("python=false upgrade=false macos=false", 0, False),
+        ("python=false upgrade=false macos=unknown apple=false", 0, False),
+        ("python=false upgrade=false macos=false apple=false", 1, False),
+    ],
+)
+def test_one_complete_successful_context_lookup_may_skip_the_requested_jobs(
+    tmp_path, tmp_path_factory, answer, code, skip
+):
+    script, directory = _make_ci_paths(tmp_path_factory, with_contexts=False)
+    calls = directory / "calls"
+    (directory / "scripts" / "contexts.py").write_text(
+        "import sys\nfrom pathlib import Path\n"
+        "assert sys.flags.isolated\n"
+        "assert sys.stdin.read() == 'unknown/path\\n'\n"
+        "with Path('calls').open('a') as calls: calls.write(' '.join(sys.argv[1:]) + '\\n')\n"
+        f"print({answer!r})\nsys.exit({code})\n"
+    )
+    outputs = _changes_outputs(tmp_path, (script, directory), "pull_request", "unknown/path")
+    assert calls.read_text().splitlines() == ["ci --checks apple macos upgrade python"]
+    assert {f"{key}={str(not skip).lower()}" for key in ("upgrade", "macos_full", "apple_build")} <= outputs
+    assert f"surface_only={str(skip).lower()}" in outputs
+
+
+def test_a_malformed_context_map_retains_all_four_jobs(tmp_path, tmp_path_factory):
+    script, directory = _make_ci_paths(tmp_path_factory, with_contexts=False)
+    # Copy the real script: its own resolved location selects this fixture's contexts.toml.
+    (directory / "scripts" / "contexts.py").write_bytes((REPO / "scripts" / "contexts.py").read_bytes())
+    (directory / "contexts.toml").write_text("[select")
+    outputs = _changes_outputs(tmp_path, (script, directory), "pull_request", "unknown/path")
+    assert {"core=true", "surface_only=false", "upgrade=true", "macos_full=true", "apple_build=true"} <= outputs
+
+
+def test_a_valid_context_reply_cannot_skip_a_job_the_workflow_did_not_ask_about(tmp_path, tmp_path_factory):
+    script, directory = _make_ci_paths(tmp_path_factory, with_contexts=False)
+    (directory / "scripts" / "contexts.py").write_text(
+        "import sys\n"
+        "assert 'python' not in sys.argv and 'upgrade' in sys.argv\n"
+        "print('python=false upgrade=false macos=false apple=false')\n"
+    )
+    # At 200 changed paths the workflow never delegates the decision about Python jobs.
+    outputs = _changes_outputs(tmp_path, (script, directory), "pull_request", [f"unknown/{i}" for i in range(200)])
+    assert {"surface_only=false", "core=true", "upgrade=false"} <= outputs
+
+
 def test_a_failed_diff_keeps_the_consumers_and_notifier_on(tmp_path, ci_contexts_paths):
     outputs = _changes_outputs(tmp_path, ci_contexts_paths, "pull_request", "", git_exit=1)
     assert {"contracts=true", "notifier=true", "core=true"} <= outputs
