@@ -547,6 +547,7 @@ def test_the_pre_push_hook_keeps_the_confidentiality_and_commit_checks():
         ("template/tests/conftest.py", {"standards"}),
         ("tests/integration/managed_backend_broker_test.py", {"deadline_lint", "standards"}),
         ("tests/support/conftest.py", {"deadline_lint", "standards"}),
+        ("src/heinzel/modules/system/lifecycle/_service.py", {"standards", "guides", "ui_control_startup"}),
         ("src/heinzel/modules/system/__init__.py", {"standards", "guides"}),
         (
             ".github/workflows/ci.yml",
