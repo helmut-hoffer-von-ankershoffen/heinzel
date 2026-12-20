@@ -291,6 +291,8 @@ class SlowWorkspaceFacts:
     host, longer than a client waits. A request answers from the last result and starts at most one background
     refresh once it is older than `ttl`; only the very first request waits, and for `first_wait` at most. Until a
     result exists the facts stay unknown, never guessed. The daemon part carries its own `status_observed_at`.
+    The public directory has a separate cache that discards expired receipts and bounds every refresh by
+    `first_wait`. Concurrent requests see unknown until that single check finishes.
     """
 
     def __init__(
@@ -309,12 +311,23 @@ class SlowWorkspaceFacts:
         self._value: _SlowPair | None = None
         self._at = 0.0
         self._refresh: threading.Event | None = None
+        self._public = False
+
+    @classmethod
+    def for_public(cls, kernel: "_head_view.OperationKernel") -> "SlowWorkspaceFacts":
+        """The directory needs only a fresh installation, never a daemon probe or an expired receipt."""
+        facts = cls(kernel)
+        facts._public = True
+        return facts
 
     def read(self) -> _SlowPair:
         with self._lock:
             value = self._value
             pending = None
             if self._refresh is None and (value is None or self._clock() - self._at >= self._ttl):
+                if self._public:
+                    # An expired result would be recorded as a new sighting for another polling interval.
+                    value = self._value = None
                 pending = self._refresh = threading.Event()
                 threading.Thread(target=self._run, args=(pending,), name="hz-workspace-facts", daemon=True).start()
         if value is None and pending is not None:
@@ -325,9 +338,11 @@ class SlowWorkspaceFacts:
 
     def _run(self, done: threading.Event) -> None:
         try:
-            value = (_installed(self._kernel), _daemon(self._kernel, datetime.now(UTC)))
-        except Exception:  # noqa: BLE001 - a failed check keeps the last result; the next request tries again
-            value = None
+            installed = _installed(self._kernel)
+            daemon = WorkspaceDaemonVersion() if self._public else _daemon(self._kernel, datetime.now(UTC))
+            value: _SlowPair | None = (installed, daemon)
+        except Exception:  # noqa: BLE001 - only the authenticated handshake keeps its last result
+            value = (WorkspaceInstalledVersion(), WorkspaceDaemonVersion()) if self._public else None
         with self._lock:
             if value is not None:
                 self._value, self._at = value, self._clock()
