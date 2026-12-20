@@ -32,6 +32,26 @@ Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
 """
 
 
+@pytest.mark.parametrize("ending", ["\n", "\r\n"])
+@pytest.mark.parametrize("terminated", [True, False])
+@pytest.mark.parametrize("uri_last", [False, True])
+def test_source_format_is_preserved_including_an_unterminated_final_uri(tmp_path, ending, terminated, uri_last):
+    source = SOURCE
+    if uri_last:
+        header, security = source.split("## Security\n")
+        lines = security.splitlines()
+        lines.append(lines.pop(1))
+        source = header + "## Security\n" + "\n".join(lines) + "\n"
+    if not terminated:
+        source = source.removesuffix("\n")
+    path = tmp_path / "ubuntu.sources"
+    path.write_bytes(source.replace("\n", ending).encode())
+    expected = source.replace(mirror.ORIGINAL, mirror.MIRROR).replace("\n", ending).encode()
+    for _ in range(2):
+        mirror.main(path, tmp_path / "mirrors.txt")
+        assert path.read_bytes() == expected
+
+
 def test_rewrites_both_uris_only_and_is_idempotent(tmp_path):
     path = tmp_path / "ubuntu.sources"
     path.write_text(SOURCE)
@@ -107,7 +127,12 @@ def test_unreviewed_uri_refuses_and_names_it(tmp_path, uri):
         SOURCE.replace("Types: deb", "Types: deb\nEnabled: no", 1),
         SOURCE.replace("Types: deb", "Types: deb\nTypes: deb", 1),
         SOURCE + "\nTypes: deb\n",
-        SOURCE.removesuffix("\n"),
+        SOURCE.replace("\n", "\r\n", 1),
+        SOURCE.replace("\n", "\r", 1),
+        SOURCE.replace("\n", "\v", 1),
+        SOURCE.replace("\n", "\u2028", 1),
+        SOURCE.removesuffix("\n").removesuffix(".gpg"),
+        SOURCE.replace("noble-security", "noble-security other").replace("\n", "\r\n"),
     ],
 )
 def test_drift_refuses_before_writing(tmp_path, source):
@@ -115,7 +140,7 @@ def test_drift_refuses_before_writing(tmp_path, source):
     path.write_text(source)
     with pytest.raises(ValueError, match=r"source|URI|Ubuntu|mixed"):
         mirror.main(path, tmp_path / "mirrors.txt")
-    assert path.read_text() == source
+    assert path.read_bytes() == source.encode()
     assert not (tmp_path / "mirrors.txt").exists()
 
 
