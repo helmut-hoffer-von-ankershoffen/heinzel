@@ -266,7 +266,7 @@ class UpdateService(UpdateChannels):
                     self._finish_mutation(scope, plan, generation, result, before_handover=snapshot.discard)
                 else:
                     snapshot.discard()
-        heads = self._refresh_heads(target)
+        heads = self._refresh_heads(target, core_changed=target != current)
         return AnnouncedUpdate(
             updated=True,
             after=target,

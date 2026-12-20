@@ -66,13 +66,13 @@ export async function filmResponse(request, root) {
   return catalogMediaResponse(request, root);
 }
 // Install before the workspace navigates so its document receives the custom URL loader.
-export function installWorkspaceFilm(session, current, admitted, root) {
+export function installWorkspaceFilm(session, current, admitted, root, albumFrame) {
   session.webRequest.onBeforeRequest((details, callback) => {
     if (!details.url.startsWith("heinzel-album:")) return callback({ cancel: false });
     const contents = current();
-    const allowed = contents && details.webContentsId === contents.id &&
-      details.url === filmURL && details.resourceType === "media" &&
-      ["GET", "HEAD"].includes(details.method) && admitted(contents, details.frame);
+    const allowed = contents && !contents.isDestroyed() && details.url === filmURL && details.resourceType === "media" &&
+      ["GET", "HEAD"].includes(details.method) && (details.webContentsId === contents.id ?
+        admitted(contents, details.frame) : admitted(contents, contents.mainFrame) && albumFrame?.(details.webContentsId, details.frame));
     callback({ cancel: !allowed });
   });
   session.protocol.handle("heinzel-album", request => {
