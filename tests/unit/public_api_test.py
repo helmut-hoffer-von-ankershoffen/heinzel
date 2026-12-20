@@ -532,6 +532,7 @@ KERNEL = [
     "NoticeKind",
     "NotificationChannel",
     "Notifications",
+    "NotifierHeadRefresh",
     "OfflineUninstall",
     "OpenUrl",
     "OperationCall",
