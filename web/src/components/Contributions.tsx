@@ -769,6 +769,7 @@ function ActionButton({
   const Component = ownIcon(current.icon_src, ICONS[current.icon]);
   const badge = current.badge === 0 || current.badge == null ? null : String(current.badge);
   const effect = current.effect;
+  const hint = badge ? t("action.badgeHint", { label: current.badge_label ?? current.label, badge }) : current.label;
   const hintId = `badge-hint-${entry.id}`;
   if (onSelect) {
     return (
@@ -776,7 +777,7 @@ function ActionButton({
         icon={<Component aria-hidden />}
         disabled={!effect}
         aria-label={badge ? `${current.label} (${badge})` : current.label}
-        title={current.problem ?? current.label}
+        title={current.problem ?? hint}
         onClick={() => {
           if (!effect) return;
           onSelect();
@@ -821,10 +822,9 @@ function ActionButton({
         <span
           id={hintId}
           role="tooltip"
-          className="pointer-events-none absolute top-full right-0 z-50 mt-1 hidden w-56 rounded-lg border bg-popover p-2.5 text-left text-xs text-popover-foreground shadow-md group-focus-within/badge:block group-hover/badge:block"
+          className="pointer-events-none absolute top-full right-0 z-50 mt-1 hidden w-max max-w-56 wrap-anywhere rounded-lg border bg-popover p-2.5 text-left text-xs text-popover-foreground shadow-md group-focus-within/badge:block group-hover/badge:block"
         >
-          <span className="block font-medium">{current.label}</span>
-          <span className="mt-0.5 block text-muted-foreground">{t("action.badgeHint", { badge })}</span>
+          {hint}
         </span>
       )}
     </span>

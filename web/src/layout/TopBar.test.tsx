@@ -240,6 +240,7 @@ function compactBar() {
         id: "clock:team",
         slots: { header: true },
         label: "Team clock",
+        badge_label: "Time zones in working hours",
         icon: "clock",
         refresh: 300,
         badge: 2,
@@ -293,6 +294,7 @@ describe("compact TopBar menus", () => {
     expect(new Set(shortcuts.map((button) => button.className)).size).toBe(1);
     expect(shortcuts[0]).toHaveFocus();
     expect(shortcuts[3]).toHaveTextContent("Team clock");
+    expect(shortcuts[3]).toHaveAccessibleDescription("Time zones in working hours · 2");
     expect(shortcuts[4]).toBeDisabled();
     expect(shortcuts[4]).toHaveAttribute("title", "Clock service offline");
     expect(tool.queryByRole("button", { name: "Hidden clock" })).not.toBeInTheDocument();

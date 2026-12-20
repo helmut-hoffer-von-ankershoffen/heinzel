@@ -58,6 +58,7 @@ const actions = [
     label: "Team clock",
     icon: "globe",
     badge: 2,
+    badge_label: "Time zones in working hours",
     effect: { kind: "command", command: "hz clock", runs: true },
   },
   { ...entry, id: "acme:hidden", slots: { header: false }, label: "Hidden", icon: "zap", badge: 0, effect: null },
@@ -428,10 +429,22 @@ describe("Contributions", () => {
       .getAllByRole("tooltip", { hidden: true })
       .find((tip) => tip.id === team.getAttribute("aria-describedby"));
     if (!hint) throw new Error("the badge hover pane is missing");
-    expect(hint).toHaveTextContent("Badge 2: the count this button currently shows");
+    expect(hint).toHaveTextContent(/^Time zones in working hours · 2$/);
+    expect(team).toHaveAccessibleDescription("Time zones in working hours · 2");
     expect(hint).toHaveClass("hidden", "group-hover/badge:block", "group-focus-within/badge:block");
     expect(screen.getByRole("button", { name: "Weather map" })).not.toHaveAttribute("aria-describedby");
     expect(screen.queryByRole("button", { name: "Open weather report" })).not.toBeInTheDocument();
+  });
+
+  it("uses the action title and the visible badge when an older plugin supplies no badge label", async () => {
+    mockApi({
+      ...answers,
+      "/api/system/ui/actions": [{ ...actions[0], label: "Inbox", badge: "99+", badge_label: undefined }],
+    });
+    renderAt("/doctor");
+    const inbox = await screen.findByRole("button", { name: "Inbox (99+)" });
+    expect(inbox).toHaveTextContent("99+");
+    expect(inbox).toHaveAccessibleDescription("Inbox · 99+");
   });
 
   it("forwards a private contribution's flat JSON body without putting nested or sensitive values in the URL", async () => {

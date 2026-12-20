@@ -97,7 +97,7 @@ export const chat = {
     "A Heinzel's message that asks you something goes to {connector} as written, also quoting what it read. The first answer counts; after {minutes} min it stays open here.",
   "selfChat.answeredIn": "Answered in {connector}",
   "selfChat.answeredInChat": "Answered in chat",
-  "action.badgeHint": "Badge {badge}: the count this button currently shows. Open it for the details.",
+  "action.badgeHint": "{label} · {badge}",
   "chat.collapse": "Close the chat",
   "chat.show": "Show chat",
   "chat.expand": "Chat with your Heinzelmännchen",

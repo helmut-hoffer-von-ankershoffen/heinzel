@@ -384,6 +384,7 @@ class UiService:
                     icon_src=self.icon_src(contribution.record, let.plugin_icon),
                     effect=effect,
                     badge=badge,
+                    badge_label=getattr(let, "badge_label", None),
                 )
             )
         return entries
