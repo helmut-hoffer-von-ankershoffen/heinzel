@@ -33,18 +33,23 @@ def refresh_notifier(site_packages: Path | None) -> HeadRefresh | None:
         return None
     bundled = BUNDLED if site_packages is None else site_packages / BUNDLED.relative_to(Path(__file__).parents[4])
     app = NotifierApp(bundled=bundled)
-    if not (app.path / EXECUTABLE).is_file() or not (bundled / EXECUTABLE).is_file():
+    if not (app.path / EXECUTABLE).is_file():
         return None
-    try:
-        installed = app.ensure()
-        if installed.state in {"installed", "current"}:
-            log_event(_EVENTS, "notify.notifier.refresh", outcome="ok", path=str(app.path), state=installed.state)
-            return HeadRefresh(head="notifier", status="verified", detail="Matches the installed Core bundle.")
-        detail = installed.detail
-    except OSError as exc:
-        detail = str(exc)
+    if (bundled / EXECUTABLE).is_file():
+        try:
+            installed = app.ensure()
+        except OSError as exc:
+            detail = str(exc)
+        else:
+            if installed.state in {"installed", "current"}:
+                log_event(_EVENTS, "notify.notifier.refresh", outcome="ok", path=str(app.path), state=installed.state)
+                return HeadRefresh(head="notifier", status="verified", detail="Matches the installed Core bundle.")
+            detail = installed.detail
+        detail = f"{detail.rstrip('.')}. Run `hz system notify install` to finish."
+    else:
+        detail = "The installed Core package has no bundled notifier. Use a build that includes Heinzel Notifier."
     log_event(_EVENTS, "notify.notifier.refresh", level=logging.WARNING, outcome="error", error=detail)
-    return HeadRefresh(head="notifier", status="failed", detail=f"{detail}. Run `hz system notify install` to finish.")
+    return HeadRefresh(head="notifier", status="failed", detail=detail)
 
 
 def look_after(notifier: Native, directory: Path, now: datetime, *, install: bool = True) -> None:

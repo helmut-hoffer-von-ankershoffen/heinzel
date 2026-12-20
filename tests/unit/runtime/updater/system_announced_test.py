@@ -601,6 +601,34 @@ def test_core_upgrade_replaces_the_installed_notifier_before_doctor_or_delivery(
     assert any(head.head == "notifier" and head.status == "verified" for head in result.heads)
 
 
+@pytest.mark.parametrize("installed", [True, False])
+def test_core_upgrade_reports_a_missing_bundle_only_for_an_installed_notifier(tmp_path, monkeypatch, installed):
+    update, tool, _, _ = service(tmp_path, monkeypatch)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.delenv("HZ_DESKTOP_ISOLATED", raising=False)
+    bundled = tool.prefix / SITE / BUNDLED.relative_to(BUNDLED.parents[5])
+    app = NotifierApp(tmp_path / "home", bundled=bundled, runner=lambda *_: pytest.fail("the notifier was run"))
+    executable = app.path / EXECUTABLE
+    if installed:
+        executable.parent.mkdir(parents=True)
+        executable.write_bytes(b"notifier from hz 1.0.0")
+    monkeypatch.setattr(_upkeep, "NotifierApp", lambda **_: app)
+    update._notifier = NotifierHeadRefresh(_upkeep.refresh_notifier)
+
+    result = update.apply_announced(news(), current="1.0.0", folder=tmp_path / "state", trial=lambda _: True)
+
+    assert result.updated
+    assert result.after == "9.9.9"
+    notifier_heads = [head for head in result.heads if head.head == "notifier"]
+    if installed:
+        assert [head.status for head in notifier_heads] == ["failed"]
+        assert "has no bundled notifier" in result.message
+        assert executable.read_bytes() == b"notifier from hz 1.0.0"
+    else:
+        assert notifier_heads == []
+        assert not app.path.exists()
+
+
 def test_a_dependency_that_moves_is_put_back_and_continuity_holds(tmp_path, monkeypatch):
     update, tool, lifecycle, _ = service(tmp_path, monkeypatch, moves={"urllib3": "2.8.0"})
     result = update.apply_announced(news(), current="1.0.0", folder=tmp_path / "state", trial=lambda v: True)
