@@ -1554,6 +1554,10 @@ struct ConnectionView: View {
         WorkspaceHostProbe.routeAvailable(networkAvailable: directoryHasNetwork, probe: directoryResults[origin])
     }
 
+    private var directoryVersionExpiry: Date? {
+        directoryVisible ? directoryLedger.nextVersionExpiry(after: directoryClock) : nil
+    }
+
     private var directoryProbe: DirectoryProbe? {
         guard directoryVisible, directoryHasNetwork != nil else { return nil }
         let origins = recentWorkspaces.compactMap { Endpoint($0.address)?.origin }
@@ -2295,6 +2299,12 @@ struct ConnectionView: View {
             }
         }
         #endif
+        .task(id: directoryVersionExpiry) {
+            guard let expiry = directoryVersionExpiry else { return }
+            do { try await Task.sleep(for: .seconds(max(0, expiry.timeIntervalSinceNow))) } catch { return }
+            guard !Task.isCancelled else { return }
+            directoryClock = .now
+        }
         .task(id: directoryProbe) {
             guard let probe = directoryProbe else { return }
             // The first pass follows the list appearing or a pull to refresh: read every version again.
