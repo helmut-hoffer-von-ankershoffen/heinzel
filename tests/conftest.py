@@ -279,15 +279,21 @@ def collected_e2e_nodes(request: pytest.FixtureRequest) -> tuple[str, ...]:
     return _complete_e2e_inventory(request.config)
 
 
+def _sibling(name: str, module: str):
+    """Load a helper from the file beside this conftest, wherever a test copies them together (bead 0bb)."""
+    path = Path(__file__).with_name(name)
+    spec = importlib.util.spec_from_file_location(module, path)
+    assert spec is not None, path
+    assert spec.loader is not None, path
+    loaded = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(loaded)
+    return loaded
+
+
+# The lane rules and the cost table they read (bead 4okm1); scripts/lane_costs.py loads the same file.
+integration_lanes = _sibling("integration_lanes.py", "heinzel_tests_integration_lanes")
 # Keep these integration files' existing node IDs and unit-scoped fixtures until they can move together.
-_INTEGRATION_FILES = frozenset(
-    {
-        "unit/steps_signal_test.py",
-        "unit/modules/autonomous_schedule_test.py",
-        "unit/modules/user_chat_test.py",
-        "unit/modules/scheduled_notifications_test.py",
-    }
-)
+_INTEGRATION_FILES = integration_lanes.LEGACY_FILES
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -302,14 +308,15 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         type=int,
         choices=(0, 1, 2, 3, 4),
         default=0,
-        help="Run one session of the integration level (CI's integration-1, integration-2, ...); 0 runs all.",
+        help="Run one session of the integration level (CI's integration-1 to integration-4); 0 runs all.",
     )
     parser.addoption(
         "--integration-shards",
         type=int,
         choices=(2, 4),
         default=2,
-        help="Into how many sessions --integration-half cuts the level: 2, or 4 across the two macOS cells.",
+        help="Into how many sessions --integration-half cuts the level: 4 lanes (CI's Test jobs), or 2 parts of two "
+        "lanes each (CI's Coverage tests).",
     )
 
 
@@ -327,67 +334,24 @@ def _path_level(path: Path) -> str | None:
     return relative.parts[0] if relative.parts and relative.parts[0] in _LEVELS else None
 
 
-@functools.cache
 def integration_files() -> list[str]:
-    """Every integration test file, relative to tests/, in the sorted order the two CI sessions are cut from."""
-    found = {p.relative_to(_ROOT / "tests").as_posix() for p in (_ROOT / "tests" / "integration").rglob("*_test.py")}
-    return sorted(found | _INTEGRATION_FILES)
+    """Every integration test file, relative to tests/, sorted (tests/integration_lanes.py)."""
+    return _integration_files()
 
 
-# Worker-seconds of one integration file on a hosted Linux run (its tests' durations in CI's --durations output), for
-# files far over the typical one; every other file counts as _INTEGRATION_FILE_SECONDS. Without these, one added file
-# flips the alternation of every later one and moves the heaviest file to the other session (bead z48yp: 141 s and
-# 281 s per worker became 336 s and 196 s, against a 420 s cap).
-_INTEGRATION_FILE_SECONDS = 8.0
-_HEAVY_INTEGRATION_FILES = {
-    "integration/kept_plugin_real_uv_test.py": 300.0,
-    "integration/connectors_mcp_stdio_test.py": 45.0,
-}
-
-
-def _light_quotas(heavy: list[float], light: int) -> list[int]:
-    """How many typical files each session takes so that every session's estimated cost comes out level."""
-    level = (sum(heavy) + light * _INTEGRATION_FILE_SECONDS) / len(heavy)
-    ideal = [max(0.0, (level - load) / _INTEGRATION_FILE_SECONDS) for load in heavy]
-    ideal = [share * light / sum(ideal) for share in ideal] if light else [0.0] * len(heavy)
-    quotas = [int(share) for share in ideal]
-    by_remainder = sorted(range(len(heavy)), key=lambda shard: (quotas[shard] - ideal[shard], shard))
-    for shard in by_remainder[: light - sum(quotas)]:
-        quotas[shard] += 1
-    return quotas
-
-
-def partition_integration_files(files: list[str], shards: int) -> dict[str, int]:
-    """1 to SHARDS per file: heavy files first, each to the cheapest session; then the typical files in sorted order,
-    interleaved by smooth weighted round robin so neighbours of one feature still spread over every session and each
-    session's estimated cost comes out level. A new typical file never moves a heavy one."""
-    heavy = [0.0] * shards
-    placed: dict[str, int] = {}
-    for name in sorted(
-        (name for name in files if name in _HEAVY_INTEGRATION_FILES),
-        key=lambda name: (-_HEAVY_INTEGRATION_FILES[name], name),
-    ):
-        shard = min(range(shards), key=lambda index: (heavy[index], index))
-        heavy[shard] += _HEAVY_INTEGRATION_FILES[name]
-        placed[name] = shard + 1
-    light = sorted(name for name in files if name not in _HEAVY_INTEGRATION_FILES)
-    quotas = _light_quotas(heavy, len(light))
-    credit = [0] * shards
-    for name in light:
-        credit = [have + quota for have, quota in zip(credit, quotas, strict=True)]
-        shard = max(range(shards), key=lambda index: (credit[index], -index))
-        credit[shard] -= len(light)
-        placed[name] = shard + 1
-    return placed
+@functools.cache
+def _integration_files() -> list[str]:
+    return integration_lanes.integration_files(_ROOT)
 
 
 @functools.cache
 def _integration_partition(shards: int) -> dict[str, int]:
-    return partition_integration_files(integration_files(), shards)
+    costs = integration_lanes.read_costs()[integration_lanes.platform_name()]
+    return integration_lanes.sessions(integration_files(), costs, shards)
 
 
 def integration_half(relative: str, shards: int = 2) -> int:
-    """1 to SHARDS: the session that runs this integration file (partition_integration_files)."""
+    """1 to SHARDS: the session that runs this integration file, cut by measured cost (tests/integration_lanes.py)."""
     return _integration_partition(shards)[relative]
 
 
@@ -620,19 +584,8 @@ class _SessionTiming:
         )
 
 
-def _e2e_schedule():
-    """Load the E2E scheduling hint from the file beside this conftest, wherever a test copies the two (bead 0bb)."""
-    path = Path(__file__).with_name("_e2e_schedule.py")
-    spec = importlib.util.spec_from_file_location("heinzel_tests_e2e_schedule", path)
-    assert spec is not None, path
-    assert spec.loader is not None, path
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
 # The hint lives in its own file so a nested run can load it without heinzel; binding its hooks here registers them
 # exactly as before.
-_schedule = _e2e_schedule()
+_schedule = _sibling("_e2e_schedule.py", "heinzel_tests_e2e_schedule")
 pytest_configure_node = _schedule.pytest_configure_node
 pytest_collection_modifyitems = _schedule.pytest_collection_modifyitems
