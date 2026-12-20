@@ -228,7 +228,7 @@ def test_select_writes_the_full_matrix_for_an_integration_pr(tmp_path, monkeypat
     monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
     monkeypatch.setattr(sys, "argv", ["release_candidate.py", "select", "--output", str(output)])
     assert candidate.main() == 0
-    assert output.read_text() == "full_release=false\nfull_matrix=true\n"
+    assert output.read_text() == "full_release=false\nfull_matrix=true\nfocused_release=false\n"
 
 
 def test_nonblocking_jobs_are_the_browser_journey_and_the_quarantine_lane_without_its_registry():
@@ -518,7 +518,7 @@ def test_recorder_binds_real_git_tree_and_exact_project_version(tmp_path, monkey
         argv = shlex.split(line.replace('"$GITHUB_OUTPUT"', str(output)))
         assert argv[:2] == ["python3", "-I"]
         subprocess.run(argv, cwd=tmp_path, env=env, check=True, capture_output=True, text=True, timeout=scaled(3))
-    assert output.read_text() == "full_release=true\nfull_matrix=true\n"
+    assert output.read_text() == "full_release=true\nfull_matrix=true\nfocused_release=false\n"
     assert json.loads((tmp_path / "reports/release-candidate.json").read_text())["tree"] == tree
     assert not (cold / "uv").exists()
     result = candidate.record(tmp_path)
@@ -914,3 +914,249 @@ def test_a_github_utc_timestamp_is_read_on_every_python_a_runner_may_have(stamp)
     assert candidate.moment("2026-12-14T01:02:03Z") < candidate.moment("2026-12-14T01:02:04Z")
     with pytest.raises(candidate.CandidateError, match="timestamp missing"):
         candidate.moment(None)
+
+
+# ------------------------------------------------------------------ the focused inventory of a release-bump rc
+RC = "0.9.18rc1"
+BUMP = {"pyproject.toml": "modified", "uv.lock": "modified", "CHANGELOG.md": "modified"}
+
+
+def focused_evidence(event="pull_request", version=RC, jobs="focused", scope=BUMP):
+    """A candidate of `version` whose run shows the focused (or full) inventory, with its diff to the base."""
+    value = evidence(event)
+    value["pr"]["title"] = f"chore(release): v{version}"
+    value["pr"]["head"]["ref"] = value["run"]["head_branch"] = f"release/v{version}"
+    value["proof"]["version"] = version
+    inventory = candidate.focused_jobs(event) if jobs == "focused" else candidate.expected_jobs(event)
+    template = value["jobs"][0]
+    value["jobs"] = [
+        template
+        | {"id": index, "name": name, "conclusion": conclusion, "runner_id": index if conclusion == "success" else 0}
+        for index, (name, conclusion) in enumerate(sorted(inventory.items()), 1)
+    ]
+    value["scope"] = None if scope is None else dict(scope)
+    return value
+
+
+@pytest.mark.parametrize("event", ["pull_request", "workflow_dispatch"])
+def test_an_rc_of_the_release_bump_alone_is_admitted_on_the_focused_inventory(event):
+    result = validate(focused_evidence(event))
+    assert result["inventory"] == "focused"
+    assert result["job_count"] == len(candidate.focused_jobs(event))
+    names = set(candidate.focused_jobs(event))
+    assert {"Build", candidate.UNIT_CELL, candidate.SOURCE_JOB, candidate.MAC_APPS, "CI OK"} <= names
+    assert "Upgrade in place (published to candidate, Linux)" in names
+
+
+@pytest.mark.parametrize(
+    "scope",
+    [
+        BUMP | {"src/heinzel/kernel/_kernel.py": "modified"},  # any other file
+        BUMP | {"CHANGELOG.md": "added"},  # a release file not modified in place
+        {"pyproject.toml": "modified", "CHANGELOG.md": "modified"},  # no lock change: no release bump
+        {},
+        None,  # the diff was never read
+    ],
+)
+def test_an_rc_with_any_other_change_needs_the_full_inventory(scope):
+    with pytest.raises(candidate.CandidateError, match="missing, extra or short-matrix"):
+        validate(focused_evidence(scope=scope))
+    assert "inventory" not in validate(focused_evidence(jobs="full", scope=scope))
+
+
+@pytest.mark.parametrize("event", ["pull_request", "workflow_dispatch"])
+def test_a_final_is_never_admitted_on_the_focused_inventory(event):
+    """Finals keep the full inventory: a focused run of a final, release bump alone or not, is refused."""
+    with pytest.raises(candidate.CandidateError, match="missing, extra or short-matrix"):
+        validate(focused_evidence(event, version="0.9.18"))
+    assert "inventory" not in validate(focused_evidence(event, version="0.9.18", jobs="full"))
+    assert len(candidate.expected_jobs(event)) == 64  # the full inventory is unchanged
+
+
+def test_a_focused_candidate_still_binds_its_exact_tree():
+    value = focused_evidence()
+    value["head"]["commit"]["tree"]["sha"] = "9" * 40
+    with pytest.raises(candidate.CandidateError, match="tree differs"):
+        validate(value)
+
+
+@pytest.mark.parametrize("event", ["pull_request", "workflow_dispatch"])
+def test_the_focused_inventory_names_every_full_job_once(event):
+    full, focused = candidate.expected_jobs(event), candidate.focused_jobs(event)
+    success = {name for name, conclusion in focused.items() if conclusion == "success"}
+    assert success <= {name for name, conclusion in full.items() if conclusion == "success"}
+    assert success == candidate.FOCUSED_SUCCESS | (
+        {"Conventional commits", "Dependency review", "Sonar ratings"} if event == "pull_request" else set()
+    )
+    templates = set(candidate.SKIPPED_MATRICES.values())
+    for name in full:
+        if name.startswith("Test (") and name != candidate.UNIT_CELL:
+            assert name not in focused  # the integration cell is excluded from the matrix
+        elif name not in success:
+            prefix = next((p for p in candidate.SKIPPED_MATRICES if name.startswith(p)), None)
+            assert focused[candidate.SKIPPED_MATRICES[prefix] if prefix else name] == "skipped"
+    assert templates <= set(focused)
+
+
+def test_the_release_scope_and_skipped_matrix_names_match_their_owners(monkeypatch):
+    chain = candidate.sibling("release_chain")
+    assert candidate.RELEASE_SCOPE == chain.RELEASE_SCOPE
+    monkeypatch.syspath_prepend(str(ROOT))
+    from scripts import focused_gate
+
+    assert set(candidate.SKIPPED_MATRICES.values()) <= set(focused_gate.SKIPPED_TEMPLATES.values())
+
+
+def _compare(status="ahead", behind=0, scope=BUMP):
+    files = [{"filename": name, "status": state} for name, state in scope.items()]
+    return {"status": status, "behind_by": behind, "files": files}
+
+
+@pytest.mark.parametrize("base", ["green", "red"])
+def test_verify_reads_the_release_diff_and_holds_a_focused_base_to_main(monkeypatch, base):
+    value = focused_evidence()
+    value.pop("scope")
+    artifacts = [_artifact(10, candidate.ARTIFACT, "2026-01-01T00:05:00Z")]
+    serve, download, pins = _serve(value, artifacts)
+    reads = []
+
+    def get(path):
+        reads.append(path)
+        return _compare() if path == f"compare/{BASE}...{HEAD}" else serve(path)
+
+    checked = []
+
+    def focused_base(_get, _download, parent):
+        checked.append(parent)
+        if base == "red":
+            message = "main is red at the base"
+            raise candidate.CandidateError(message)
+
+    monkeypatch.setattr(candidate, "focused_base", focused_base)
+    expected = candidate.ExpectedCandidate(RUN, PR, HEAD, TREE)
+    if base == "red":
+        with pytest.raises(candidate.CandidateError, match="red"):
+            candidate.verify(get, download, expected, pins)
+    else:
+        assert candidate.verify(get, download, expected, pins)["inventory"] == "focused"
+    assert checked == [BASE]
+    assert f"compare/{BASE}...{HEAD}" in reads
+
+
+@pytest.mark.parametrize(
+    "compare", [_compare(status="diverged"), _compare(behind=1), _compare(scope={}), {"files": None}]
+)
+def test_verify_refuses_an_unbound_release_diff(monkeypatch, compare):
+    value = focused_evidence()
+    value.pop("scope")
+    serve, download, pins = _serve(value, [_artifact(10, candidate.ARTIFACT, "2026-01-01T00:05:00Z")])
+    monkeypatch.setattr(candidate, "focused_base", lambda *_: None)
+    with pytest.raises(candidate.CandidateError, match="release diff"):
+        candidate.verify(
+            lambda path: compare if path.startswith("compare/") else serve(path),
+            download,
+            candidate.ExpectedCandidate(RUN, PR, HEAD, TREE),
+            pins,
+        )
+
+
+def test_verify_of_a_full_run_reads_no_release_diff_and_no_base():
+    value = focused_evidence(jobs="full")
+    value.pop("scope")
+    serve, download, pins = _serve(value, [_artifact(10, candidate.ARTIFACT, "2026-01-01T00:05:00Z")])
+    result = candidate.verify(serve, download, candidate.ExpectedCandidate(RUN, PR, HEAD, TREE), pins)
+    assert "inventory" not in result  # the mapping has no compare: a read would raise KeyError
+
+
+PARENT = "5" * 40
+
+
+def _main(push=("completed", "success", 1), macos=("completed", "success", 1)):
+    """A GitHub where `PARENT` is main's head with the given push run and macOS lane (None: none ran)."""
+    runs = []
+    for number, (kind, state) in enumerate((("push", push), ("macos", macos)), 2):
+        if state is None:
+            continue
+        status, conclusion, attempt = state
+        runs.append(
+            {
+                "id": number,
+                "run_attempt": attempt,
+                "status": status,
+                "conclusion": conclusion if status == "completed" else None,
+                "event": "push" if kind == "push" else "workflow_dispatch",
+                "display_title": f"CI macOS main {PARENT}" if kind == "macos" else "ci",
+                "head_sha": PARENT,
+                "head_branch": "main",
+                "path": candidate.WORKFLOW,
+                "head_repository": {"full_name": candidate.REPOSITORY},
+            }
+        )
+
+    def read(path):
+        if path == "branches/main":
+            return {"commit": {"sha": PARENT}}
+        if path == f"commits/{PARENT}":
+            return {"sha": PARENT, "commit": {"tree": {"sha": TREE}}, "parents": []}
+        if path.startswith(f"actions/workflows/ci.yml/runs?head_sha={PARENT}"):
+            return {"total_count": len(runs), "workflow_runs": runs}
+        if "/jobs?" in path:
+            return {"total_count": 1, "jobs": [{"id": 9, "name": "CI OK", "conclusion": "success"}]}
+        if path.startswith("contents/"):
+            return {}  # no recorder at main: only the base's own push run counts
+        raise KeyError(path)
+
+    return read
+
+
+def test_a_base_with_its_own_green_push_run_and_macos_lane_is_admitted():
+    candidate.focused_base(_main(), lambda _: b"", PARENT)
+
+
+@pytest.mark.parametrize(
+    "runs",
+    [
+        {"push": None},  # untested: no push run
+        {"push": ("completed", "failure", 2)},  # red push run after its retry
+        {"macos": None},  # the macOS lane never ran on the base
+        {"macos": ("completed", "failure", 2)},  # red macOS lane
+        {"macos": ("completed", "failure", 1)},  # red first attempt: its retry is due
+        {"macos": ("in_progress", None, 1)},  # still running
+    ],
+)
+def test_an_untested_or_red_base_refuses_the_focused_inventory(runs):
+    with pytest.raises(candidate.CandidateError, match=PARENT[:9]):
+        candidate.focused_base(_main(**runs), lambda _: b"", PARENT)
+
+
+def _select(version=RC, diff=None, base_ok=True):
+    payload = {"pull_request": pr()}
+    payload["pull_request"].update(title=f"chore(release): v{version}")
+    payload["pull_request"]["head"]["ref"] = f"release/v{version}"
+    raw = diff if diff is not None else "".join(f":100644 100644 {'1' * 40} {'2' * 40} M\0{name}\0" for name in BUMP)
+    reads = _main() if base_ok else _main(macos=None)
+    payload["pull_request"]["base"]["sha"] = PARENT
+    return candidate.focused_release(
+        ("pull_request", candidate.REPOSITORY, "45/merge", payload),
+        read=reads,
+        download=lambda _: b"",
+        diff=lambda base, head: raw if (base, head) == (PARENT, HEAD) else "",
+    )
+
+
+def test_the_selector_picks_the_focused_inventory_for_an_rc_of_the_release_bump_alone():
+    assert _select() is True
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        {"version": "0.9.18"},  # a final
+        {"diff": f":100644 100644 {'1' * 40} {'2' * 40} M\0src/heinzel/x.py\0"},
+        {"diff": f":000000 100644 {'0' * 40} {'2' * 40} A\0CHANGELOG.md\0"},
+        {"diff": "not a raw diff"},
+        {"base_ok": False},
+    ],
+)
+def test_the_selector_keeps_the_full_inventory_on_any_doubt(case):
+    assert _select(**case) is False

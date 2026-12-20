@@ -35,6 +35,9 @@ VERSION = chain.VERSION
 """A final tag or a release candidate's: publish.yml makes a vX.Y.ZrcN a GitHub pre-release that is never Latest."""
 ChainError, get, run = chain.ChainError, chain.get, chain.run
 
+FOCUSED_TAG = re.compile(r"v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)rc[1-9][0-9]*")
+"""The tags a focused candidate inventory may sign: release candidates, never a final."""
+
 RECEIPT = "release-defer-latest"
 WORKFLOW = ".github/workflows/release-chain.yml"
 RECEIPT_LIMIT = 2048
@@ -261,6 +264,11 @@ def signing_candidate(tag: str, sha: str, message: str, *, read: Callable[[str],
         candidate.ExpectedCandidate(int(selected), number, head, tree, merged=(sha, parent)),
         pins,
     )
+    # A focused inventory (the release bump alone on a base that passed main's full push run and macOS lane, checked
+    # by candidate.verify) is for a release candidate only: a final is signed on the full inventory alone.
+    if evidence.get("inventory", "full") != "full" and not FOCUSED_TAG.fullmatch(tag):
+        msg = "a final release is signed only on the full candidate inventory"
+        raise ChainError(msg)
     merged_at = (read(f"pulls/{number}") or {}).get("merged_at")
     if not isinstance(merged_at, str) or datetime.fromisoformat(evidence["updated_at"]) > datetime.fromisoformat(
         merged_at

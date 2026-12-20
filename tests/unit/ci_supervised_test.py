@@ -48,6 +48,7 @@ def test_supervised_stays_required_in_the_full_ci_matrix():
     assert e2e["if"] == (
         "needs.changes.outputs.full_ci == 'true' && "
         "(needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true') "
+        "&& needs.changes.outputs.release_only != 'true' "  # a focused release candidate (the bump alone) skips it
         "&& needs.changes.outputs.lane != 'macos'"
     )
     assert e2e["strategy"]["fail-fast"] is False

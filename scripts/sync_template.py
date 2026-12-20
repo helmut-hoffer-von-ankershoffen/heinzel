@@ -335,6 +335,8 @@ def _without_release_candidate(text: str) -> str:
     text = text.replace(" && needs.changes.outputs.macos_full != 'true'", "")
     text = text.replace(" && needs.changes.outputs.full_release != 'true'", "")
     text = text.replace(" && needs.changes.outputs.full_matrix != 'true'", "")
+    text = text.replace(" && needs.changes.outputs.release_only != 'true'", "")
+    text = re.sub(r"(?m)^[^\n]*# Core focused release(?::[^\n]*)?\n", "", text)
     return re.sub(r"\n {2}release-candidate-source:\n.*?(?=\n {2}ci-ok:)", "", text, flags=re.DOTALL)
 
 

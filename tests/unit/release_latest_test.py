@@ -498,6 +498,31 @@ def test_signing_uses_the_derived_run_without_a_configured_one(latest, monkeypat
     assert seen == [77]
 
 
+@pytest.mark.parametrize("inventory", [None, "full", "focused"])
+def test_a_final_is_signed_only_on_the_full_candidate_inventory(latest, monkeypatch, inventory):
+    """A focused candidate inventory (the release bump alone on a fully tested base) signs release candidates only."""
+    rows = lineage(marked=False)
+    rows["pulls/9"]["merged_at"] = "2026-11-26T02:15:00Z"
+    rows[f"actions/workflows/ci.yml/runs?head_sha={HEAD}&per_page=100"] = {"workflow_runs": [_ci_run(77)]}
+    candidate = latest.chain.load_candidate_module()
+    monkeypatch.setattr(latest.chain, "load_candidate_module", lambda: candidate)
+    monkeypatch.setattr(candidate, "source_bytes", lambda _get, path, ref: path.encode())
+    evidence = {"run_id": 77, "updated_at": "2026-11-26T02:00:00Z"} | ({"inventory": inventory} if inventory else {})
+    monkeypatch.setattr(candidate, "verify", lambda *_: evidence)
+    if inventory == "focused":
+        with pytest.raises(latest.ChainError, match="full candidate inventory"):
+            latest.signing_candidate(TAG, MERGE, TITLE, read=rows.get, configured_run="")
+    else:
+        assert latest.signing_candidate(TAG, MERGE, TITLE, read=rows.get, configured_run="")["run_id"] == 77
+
+
+@pytest.mark.parametrize(
+    ("tag", "focused"), [("v0.9.56rc1", True), ("v1.0.0rc12", True), ("v0.9.56", False), ("v0.9.56rc0", False)]
+)
+def test_only_a_release_candidate_tag_may_carry_a_focused_inventory(latest, tag, focused):
+    assert (latest.FOCUSED_TAG.fullmatch(tag) is not None) is focused
+
+
 RERUN_EVIDENCE = {
     "run_id": 46150315101,
     "run_attempt": 2,

@@ -243,6 +243,7 @@ def schedule_context(jobs: dict[str, Any]) -> dict[str, Any]:
         "needs.admission.outputs.run": "",
         "steps.release.outputs.full_release": "",  # the release step is skipped on a schedule
         "steps.release.outputs.full_matrix": "",
+        "steps.release.outputs.focused_release": "",
         # A warm browser package cache: its save is optional work, never a required schedule workload.
         "steps.apt-restore.outputs.cache-hit": "true",
         # The browser lanes' job container (bead 08jv0) changes where they run, never what: the runner install here.
@@ -262,6 +263,7 @@ def schedule_context(jobs: dict[str, Any]) -> dict[str, Any]:
         "full_ci": "true",
         "full_release": "",
         "full_matrix": "",
+        "release_only": "",  # a schedule is no release candidate, focused or full
         "focused_mode": "",
         "affected": "",  # a schedule is never focused
         "affected_tests": "",
