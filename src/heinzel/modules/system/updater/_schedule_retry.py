@@ -99,7 +99,8 @@ class ScheduleRetry:
     def _stopped_during_wake(self, before_wait: datetime, reason: Callable[[], str | None]) -> bool:
         """A due automatic check after macOS sleep waits briefly for a route; ordinary ticks run immediately."""
         now = self._clock()
-        if sys.platform != "darwin" or now - before_wait < WAKE_GAP or now < self._next_check or reason() is not None:
+        platform: str = sys.platform
+        if platform != "darwin" or now - before_wait < WAKE_GAP or now < self._next_check or reason() is not None:
             return False
         for attempt in range(WAKE_PROBES):
             if attempt and self._stop.wait(WAKE_WAIT_SECONDS):
