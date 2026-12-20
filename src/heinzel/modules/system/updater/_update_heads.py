@@ -61,7 +61,7 @@ class UpdateHeads(UpdateCore):
 
     def _notifier_head(self, target: str) -> list[HeadRefresh]:
         """Refresh from the installed package on disk, even while the old interpreter is still running."""
-        if self._notifier is None or sys.platform != "darwin" or desktop_isolated():
+        if self._notifier is None or str(sys.platform) != "darwin" or desktop_isolated():
             return []
         distribution = installed_distribution(self._installation.prefix, "heinzel")
         if distribution is None or distribution.version != target:

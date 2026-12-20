@@ -29,7 +29,7 @@ STRAY_EVERY = timedelta(days=1)
 
 def refresh_notifier(site_packages: Path | None) -> HeadRefresh | None:
     """Replace an existing notifier from the installed Core bundle without launching it."""
-    if sys.platform != "darwin" or desktop_isolated():
+    if str(sys.platform) != "darwin" or desktop_isolated():
         return None
     bundled = BUNDLED if site_packages is None else site_packages / BUNDLED.relative_to(Path(__file__).parents[4])
     app = NotifierApp(bundled=bundled)
