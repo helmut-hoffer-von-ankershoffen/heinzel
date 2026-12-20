@@ -733,7 +733,7 @@ def test_finds_the_old_name():
     for spelling in ("j" + "oY", "J" + "Oy"):
         assert has_old_name(f"_{spelling}-")
         assert not has_old_name(f"İ{spelling}")  # Unicode case-insensitive letter boundary, as in OLD_NAME
-        assert not has_old_name(f"{spelling}ful")
+        assert not has_old_name(f"{spelling}less")
 
 
 BINARY = (".gif", ".webp", ".mp4", ".png", ".woff2", ".jpg", ".ico")
