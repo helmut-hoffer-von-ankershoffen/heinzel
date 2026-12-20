@@ -125,6 +125,13 @@ Constraints per workflow:
 - `release-freeze.yml` (core only): the check "Release freeze", red on every PR while another PR is the open release
   candidate; the chain posts it on all open PRs at the cut and after the merge. Not required by the ruleset yet: it is
   added after this workflow has been dispatched once, so every open PR carries the check first.
+- `candidate.yml` (core only, `sm release rc`): cuts one candidate `vX.Y.ZrcN` on `release/vX.Y.ZrcN` from the newest
+  tested main commit (`scripts/release_cut.py`, ADR 0114): stamp, Publish's release source check, then the branch and
+  the tag in one atomic push with `RELEASE_DEPLOY_KEY` (environment `release`, hosted runner, push job, its last step
+  only). A dry run until `release_cut.py ready` reads back `RELEASE_CHANNELS=edge`, rulesets B1/B2 on the exact
+  `release/` branch, B3' and B4b on `refs/tags/v*rc*`, B4a on `refs/tags/v*`, environment `release` on `main` only,
+  tag `v*rc*` on `macos-developer-id` (every tag pattern it admits key-created) and a stamped tree whose signing policy
+  signs the candidate's tag; the push job reads them back again. Finals keep the release pull request.
 - `edge.yml`: dark until `vars.RELEASE_CHANNELS` is set (ADR 0114); then publishes pre-releases `edge-v<version>`,
   never latest, never on PyPI.
 - `pypi.yml`: manual dispatch on a final version tag; verifies and promotes the exact signed official GitHub release
