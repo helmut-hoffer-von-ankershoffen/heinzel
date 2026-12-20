@@ -1118,6 +1118,24 @@ def test_process_only_behavior_is_refused_before_install_without_exposing_values
     assert not selected.unit.exists()
 
 
+@pytest.mark.parametrize("caller", ["desktop-app", "mac-app"])
+def test_the_label_of_the_calling_app_does_not_keep_the_service_from_being_installed(service, monkeypatch, caller):
+    # The desktop apps name themselves in HZ_CALLER when they run `hz ui attach`; on a first run that installs the
+    # service. The label never reaches the service, so it is no process-only behavior to refuse.
+    from heinzel import Config
+    from heinzel.modules.system.lifecycle._profile import installation_overrides
+
+    selected, _manager, port = service
+    before = installation_overrides(Config.load(selected.home))  # the test run's own HZ_ directories
+    monkeypatch.setenv("HZ_CALLER", caller)
+    named = installation_overrides(Config.load(selected.home))
+    assert named == before
+    assert "HZ_CALLER" not in named
+    selected.unsupported = tuple(name for name in named if name not in before)
+    selected.install(port)
+    assert selected.unit.exists()
+
+
 @pytest.mark.parametrize("damage", ["missing", "unknown", "relative", "malformed"])
 def test_malformed_recorded_profile_cannot_authorize_uninstall(service, damage):
     selected, manager, port = service
