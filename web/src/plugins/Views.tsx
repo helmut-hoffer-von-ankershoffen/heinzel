@@ -13,9 +13,10 @@ import { PaneAction, PaneActions, PaneTitle } from "@/components/PaneActions";
 import { SettingsShortcut } from "@/components/SettingsShortcut";
 import { Button } from "@/components/ui/button";
 import { openLink } from "@/lib/openLink";
-import { confirmOperation, LONG_FORM_VALUE, plainCall, saveOnClickChosen } from "@/lib/operationRun";
+import { confirmOperation, LONG_FORM_VALUE, plainCall, saveOnClickChosen, writeRunning } from "@/lib/operationRun";
 import { NotFound } from "@/pages/Profile";
 import {
+  CLICK_SAVE_BUSY,
   clickSaveFree,
   holdClickSave,
   releaseClickSave,
@@ -306,7 +307,7 @@ export function InstalledView({
   const save = (call: SchemaOperationCall): Promise<unknown> => {
     const label = oneLine(call.confirm ?? call.summary, SUMMARY_LENGTH);
     const attempt = async (): Promise<unknown> => {
-      if (!holdClickSave()) throw new Error("Another change is being saved, confirmed or running");
+      if (!holdClickSave()) return held(call, attempt);
       setSaving({ stage: "saving", label });
       try {
         const result = await runOnClick(call);
@@ -323,14 +324,21 @@ export function InstalledView({
     };
     return attempt();
   };
+  /** A click save that can't start now says so in the toast, with a Retry that tries `again`, instead of nothing. */
+  const held = (call: SchemaOperationCall, again: () => Promise<unknown>): Promise<never> => {
+    const label = oneLine(call.confirm ?? call.summary, SUMMARY_LENGTH);
+    setSaving({ stage: "failed", label, error: CLICK_SAVE_BUSY, retry: () => void again().catch(() => undefined) });
+    return Promise.reject(new Error(CLICK_SAVE_BUSY));
+  };
   /**
    * Save on the click when the server allows it and one press asked for this one write; else ask in the dialog. Only
    * an action that may save on click (the server names it) gets the plain dialog with the command folded; every other
-   * write asks as it always did. Once the person keeps "Save on click from now on", that action saves on click.
+   * write asks as it always did. Once the person keeps "Save on click from now on", that action saves on click. While
+   * the dialog asks or runs another write, a click action says so in the toast: the dialog can't take it either.
    */
-  const ask = async (call: SchemaOperationCall): Promise<unknown> => {
-    const pressed = gesture.take(visibleRef.current);
+  const start = async (call: SchemaOperationCall, pressed: boolean): Promise<unknown> => {
     if (call.consent === "click" && pressed && clickSaveFree()) return save(call);
+    if (call.consent === "click" && writeRunning()) return held(call, () => start(call, pressed));
     if (!call.consent_operation) return confirmOperation(call);
     // A copy: the mark and the person's choice belong to this question, not to the call the server listed.
     const shown = plainCall({ ...call });
@@ -344,6 +352,7 @@ export function InstalledView({
     }
     return result;
   };
+  const ask = (call: SchemaOperationCall): Promise<unknown> => start(call, gesture.take(visibleRef.current));
   const Component = component.data;
   if (entry.problem || component.error || data.error)
     return (

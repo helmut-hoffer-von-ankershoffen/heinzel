@@ -5,6 +5,7 @@ import { Check, CircleAlert, Loader2, RotateCw, X } from "lucide-react";
 import { type KeyboardEvent, type MouseEvent, useCallback, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import type { SchemaOperationCall } from "@/api/client";
+import { timedOut } from "@/api/deadline";
 import { stream } from "@/api/stream";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { t } from "@/i18n";
@@ -94,9 +95,30 @@ export function useGesture() {
   return { handlers: { onClickCapture, onKeyDownCapture }, at, take };
 }
 
-/** Run `call` as the dialog would, through the same stream endpoint, so the head records it the same way. */
-export function runOnClick(call: SchemaOperationCall): Promise<unknown> {
-  return stream<unknown>(call.path, call.query, () => undefined, undefined, call.body ?? undefined);
+/** How long a click save waits for its answer; then the shared one-at-a-time hold is given back (ADR 0186). */
+export const CLICK_SAVE_MS = 30_000;
+/** Why a click save didn't start: another write holds the turn. Shown in the toast with Retry. */
+export const CLICK_SAVE_BUSY = "Another change is being saved, confirmed or running";
+/** Why a click save has no outcome: no answer within `CLICK_SAVE_MS`; it may have been saved. */
+export const CLICK_SAVE_UNKNOWN = "No answer in time; it may have been saved. Reload to see";
+
+/**
+ * Run `call` as the dialog would, through the same stream endpoint, so the head records it the same way. A request
+ * that never settles (a half-open connection, sleep and wake) ends at `CLICK_SAVE_MS` with an unknown outcome.
+ */
+export async function runOnClick(call: SchemaOperationCall): Promise<unknown> {
+  try {
+    return await stream<unknown>(
+      call.path,
+      call.query,
+      () => undefined,
+      AbortSignal.timeout(CLICK_SAVE_MS),
+      call.body ?? undefined,
+    );
+  } catch (error) {
+    if (timedOut(error)) throw new Error(CLICK_SAVE_UNKNOWN);
+    throw error;
+  }
 }
 
 export type Saving =

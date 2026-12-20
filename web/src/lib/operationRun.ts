@@ -190,8 +190,7 @@ export function requestDrivenOperation(
   driven: DrivenOperation,
   blocked?: OperationRecoveryRequired,
 ): boolean {
-  if (outcomeUnconfirmed()) return false;
-  if (current.stage !== "idle" && current.stage !== "done" && current.stage !== "failed") return false;
+  if (writeRunning()) return false;
   opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   set(
     blocked

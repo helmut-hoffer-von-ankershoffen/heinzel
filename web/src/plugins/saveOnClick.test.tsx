@@ -5,7 +5,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Providers, queryClient } from "@/app/providers";
 import { dismissOperation, getRun, requestOperation, resetOperationRun, startOperation } from "@/lib/operationRun";
 import { expectAccessible } from "@/test/render";
-import { GESTURE_MS, genuineClick, pressedControl, SAVED_MS, SaveToast, type useGesture } from "./saveOnClick";
+import {
+  CLICK_SAVE_BUSY,
+  CLICK_SAVE_UNKNOWN,
+  clickSaveFree,
+  GESTURE_MS,
+  genuineClick,
+  pressedControl,
+  SAVED_MS,
+  SaveToast,
+  type useGesture,
+} from "./saveOnClick";
 import { InstalledView, type ViewEntry, type ViewProps } from "./Views";
 
 const gesture = vi.hoisted(() => ({ genuine: true, pressed: false }));
@@ -180,6 +190,11 @@ const Twice = ({ submit }: ViewProps) => (
     Save twice
   </button>
 );
+const Toggle = ({ run }: ViewProps) => (
+  <button type="button" onClick={() => run("save", { summary: "Keep the box ticked." })}>
+    Tick
+  </button>
+);
 const Desk = ({ submit }: ViewProps) => (
   <button
     type="button"
@@ -341,17 +356,45 @@ describe("a view's write that saves on click", () => {
     expect(streams()).toHaveLength(1);
   });
 
-  it("holds a click save while the dialog asks about a write", async () => {
+  it("holds a click save while the dialog asks about a write, says so and saves on Retry after", async () => {
     const { streams } = server();
     mount(entryWith("click"));
     requestOperation({ ...call, consent: null });
     await userEvent.click(await screen.findByRole("button", { name: "Save note" }));
-    expect((await waitFor(() => settled.error as Error)).message).toBe("Another change is being confirmed or running");
+    expect((await waitFor(() => settled.error as Error)).message).toBe(CLICK_SAVE_BUSY);
+    expect(await screen.findByRole("alert")).toHaveTextContent(`Not saved: ${CLICK_SAVE_BUSY}`);
+    expect(streams()).toHaveLength(0);
+    act(() => dismissOperation());
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Saved");
+    expect(streams()).toHaveLength(1);
+  });
+
+  it("says so when a run-style click action is held, instead of dropping the press", async () => {
+    const { streams } = server();
+    mount(entryWith("click"), Toggle);
+    requestOperation({ ...call, consent: null });
+    await userEvent.click(await screen.findByRole("button", { name: "Tick" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(`Not saved: ${CLICK_SAVE_BUSY}`);
     expect(streams()).toHaveLength(0);
     act(() => dismissOperation());
   });
 
-  it("runs no Retry while another view's click save runs", async () => {
+  it("gives the turn back when a click save gets no answer in time, and says the outcome is unknown", async () => {
+    const { streams } = server([], []);
+    vi.spyOn(AbortSignal, "timeout").mockImplementation(() =>
+      AbortSignal.abort(new DOMException("No answer.", "TimeoutError")),
+    );
+    mount(entryWith("click"));
+    await userEvent.click(await screen.findByRole("button", { name: "Save note" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(`Not saved: ${CLICK_SAVE_UNKNOWN}`);
+    expect((settled.error as Error).message).toBe(CLICK_SAVE_UNKNOWN);
+    expect(clickSaveFree()).toBe(true);
+    expect(streams()).toHaveLength(0);
+    vi.restoreAllMocks();
+  });
+
+  it("runs no Retry while another view's click save runs, and says why", async () => {
     const held: Array<() => void> = [];
     const { streams } = server(["The disk is full"], held);
     const other = {
@@ -369,6 +412,7 @@ describe("a view's write that saves on click", () => {
     await userEvent.click(second as HTMLElement);
     await waitFor(() => expect(held).toHaveLength(1));
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(`Not saved: ${CLICK_SAVE_BUSY}`);
     expect(streams()).toHaveLength(2);
     act(() => held.shift()?.());
     await waitFor(() => expect(settled.result).toBe("saved"));
