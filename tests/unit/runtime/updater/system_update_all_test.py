@@ -28,6 +28,7 @@ from heinzel.modules.system.updater._update import UpdateService
 from heinzel.testing import scaled
 from tests.unit.runtime.updater.system_update_test import (
     REPO,
+    FakeChannels,
     FakeReleases,
     FakeUv,
     _bind_target,
@@ -1006,9 +1007,35 @@ def test_without_a_release_source_for_pins_an_agreed_update_moves_nothing(tmp_pa
 def test_the_plan_says_when_hz_is_the_newest_release_or_follows_a_channel(tmp_path):
     uv = FakeUv("0.4.0")
     target = tool(tmp_path, AT_VERSION, uv)
-    service = UpdateService(target, FakeReleases("0.4.0"))
+    service = UpdateService(target, FakeChannels(edge="0.4.0"))
     assert service.plan(current="0.4.0").core == "hz 0.4.0 is the newest release."
     assert service.plan(current="0.4.0", channel="edge").core == "hz 0.4.0 follows edge: its newest build is installed."
+
+
+def test_edge_preview_follows_the_release_wheel_and_changes_token_for_a_new_candidate(tmp_path):
+    releases = FakeChannels(highest="0.9.98", edge="0.9.99rc9")
+    service = UpdateService(tool(tmp_path, AT_VERSION, FakeUv("0.9.99rc8")), releases)
+    plan = service.plan(current="0.9.99rc8", channel="edge")
+    assert plan.latest == "0.9.99rc9"
+    assert plan.core == "hz 0.9.99rc8 → 0.9.99rc9"
+    assert releases.edge_asked == 1
+    assert not releases.asked
+    releases.edge = "0.9.99rc10"
+    assert service.plan(current="0.9.99rc8", channel="edge").token != plan.token
+    assert service.plan(current="0.9.99rc8", channel="stable").latest == "0.9.98"
+    assert releases.edge_asked == 2
+
+
+def test_edge_preview_does_not_claim_to_be_current_when_the_release_lookup_fails(tmp_path):
+    class Offline(FakeChannels):
+        def edge_release(self, timeout):
+            msg = "offline"
+            raise HeinzelError(msg)
+
+    service = UpdateService(tool(tmp_path, AT_VERSION, FakeUv("0.4.0")), Offline())
+    plan = service.plan(current="0.4.0", channel="edge")
+    assert plan.latest is None
+    assert "couldn't be asked" in plan.core
 
 
 def test_the_plan_tells_current_pins_followers_and_branches_apart(tmp_path):
