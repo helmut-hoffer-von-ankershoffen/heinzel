@@ -1,0 +1,233 @@
+"""When automatic updates ask again: within minutes after a check failed, at once after a repair (f2h7w, 4d0pr)."""
+
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+
+from heinzel.kernel import ReleaseSource
+from heinzel.modules.system.updater import _busy as busy_rules
+from heinzel.modules.system.updater._schedule_plan import failed
+from heinzel.modules.system.updater._schedule_retry import CHECK_RETRY
+from tests.unit.heads.web_auto_update_test import (
+    Receipt,
+    Releases,
+    Result,
+    _isolate_desktop_installation,  # noqa: F401 - the autouse fixture, for these tests too
+    advance,
+    updater,
+)
+
+pytestmark = pytest.mark.unit
+CADENCE = timedelta(minutes=35)
+"""The longest a check takes to come round: 30 minutes and at most 5 of jitter."""
+
+
+class Flaky(Releases):
+    """GitHub as a Mac that just woke sees it: the first `failures` asks time out."""
+
+    def __init__(self, failures: int) -> None:
+        super().__init__()
+        self.failures, self.asked = failures, 0
+
+    def latest_version(self, timeout):
+        self.asked += 1
+        if self.asked <= self.failures:
+            msg = "gh api repos/org/heinzel/releases timed out"
+            raise OSError(msg)
+        return super().latest_version(timeout)
+
+
+def _until(made, clock, seconds: int, done) -> None:
+    """Tick once a minute for `seconds`, or until `done()`."""
+    for _ in range(seconds // 60):
+        if done():
+            return
+        advance(made, clock, 60)
+
+
+def test_a_check_that_timed_out_is_asked_again_within_minutes_then_less_often(make_kernel, tmp_path):
+    made, clock, _, kernel = updater(make_kernel, tmp_path)
+    source = Flaky(failures=3)
+    kernel.bind(ReleaseSource, source)
+    _until(made, clock, 6 * 60, lambda: source.asked == 1)
+    assert source.asked == 1
+    asked_at = clock.now
+    _until(made, clock, 10 * 60, lambda: source.asked == 2)
+    assert clock.now - asked_at <= CHECK_RETRY + timedelta(minutes=1)
+    asked_at = clock.now
+    _until(made, clock, 10 * 60, lambda: source.asked == 3)
+    assert CHECK_RETRY * 2 <= clock.now - asked_at <= CHECK_RETRY * 2 + timedelta(minutes=1)
+    _until(made, clock, 20 * 60, lambda: source.asked == 4)
+    assert source.asked == 4
+    assert made.plan.core == "9.9.9"  # it answered: the news is there
+    _until(made, clock, 20 * 60, lambda: source.asked == 5)
+    assert source.asked == 4  # answered: back to the usual half hour
+
+
+def test_a_long_outage_stays_at_the_cadence_until_a_success_resets_the_retry(make_kernel, tmp_path):
+    made, clock, _, _ = updater(make_kernel, tmp_path)
+    for _ in range(64):
+        made._looked = (clock.now, False, False)
+        made._next_check = clock.now + CADENCE
+        made._after_check(clock.now, CADENCE)
+        clock.now = made._next_check
+    made._looked = (clock.now, False, False)
+    made._next_check = clock.now + CADENCE
+    made._after_check(clock.now, CADENCE)
+    assert made._next_check == clock.now + CADENCE
+
+    made._looked = (clock.now, True, True)
+    made._after_check(clock.now, CADENCE)
+    made._looked = (clock.now, False, False)
+    made._after_check(clock.now, CADENCE)
+    assert made._next_check == clock.now + CHECK_RETRY
+
+
+def _gate(tmp_path: Path) -> Path:
+    gate = tmp_path / "state" / "daemon" / "mutation-pending.json"
+    gate.parent.mkdir(parents=True)
+    gate.write_text("{}")
+    return gate
+
+
+def test_a_failure_from_a_stale_gate_is_retried_at_the_next_check_once_a_repair_removed_it(make_kernel, tmp_path):
+    busy = busy_rules.InstallationBusyError("Another installation change requires recovery before an automatic update.")
+    outcomes: list[object] = [busy]
+    made, clock, calls, _ = updater(make_kernel, tmp_path)
+
+    def update(news):
+        calls["update"] += 1
+        outcome = outcomes.pop(0) if outcomes else Result(updated=True, after="9.9.9")
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    made._run_update = update
+    gate = _gate(tmp_path)
+    advance(made, clock, 5 * 60)
+    clock.now += busy_rules.BUSY_LIMIT
+    advance(made, clock, 1)
+    advance(made, clock, 30)
+    assert calls == {"restart": 0, "update": 1}
+    failed_at = made.plan.failed_at
+    assert made.plan.retry_at == failed_at + timedelta(hours=6)
+    assert made.plan.failed_gate
+    advance(made, clock, int(CADENCE.total_seconds()))  # the gate is still there: the six hours stand
+    assert made.plan.retry_at == failed_at + timedelta(hours=6)
+    gate.unlink()  # `hz system doctor fix` archived it
+    _until(made, clock, int(CADENCE.total_seconds()) + 120, lambda: calls["update"] == 2)
+    assert calls == {"restart": 1, "update": 2}
+    assert clock.now - failed_at < timedelta(hours=2)
+    assert made.plan.retry_at is None
+    assert made.plan.failed_target is None
+
+
+@pytest.mark.parametrize("repair", ["reinstall", "gate", "unchanged"])
+def test_restart_into_the_old_version_remembers_what_a_repair_can_change(make_kernel, tmp_path, monkeypatch, repair):
+    tool = ["generation-1"]
+    monkeypatch.setattr(Receipt, "startup_fingerprint", lambda _self: tool[0])
+    made, clock, _, _ = updater(make_kernel, tmp_path)
+    advance(made, clock, 5 * 60)
+    advance(made, clock, 30)
+    assert made.plan.restarting_to == "9.9.9"
+    made._applying.close()  # the previous process exited for the restart, releasing its apply lock
+    gate = _gate(tmp_path) if repair == "gate" else None
+    old, _, _, _ = updater(make_kernel, tmp_path)
+    assert old.plan.failed_tool == "generation-1"
+    assert old.plan.failed_gate == (gate is not None)
+    deadline = old.plan.retry_at
+    assert deadline == old.plan.failed_at + timedelta(hours=6)
+
+    if gate is not None:
+        gate.unlink()
+    elif repair == "reinstall":
+        tool[0] = "generation-2"
+    again, clock, calls, _ = updater(make_kernel, tmp_path)
+    _until(again, clock, int(CADENCE.total_seconds()) + 120, lambda: calls["update"] == 1)
+    if repair == "unchanged":
+        assert calls["update"] == 0
+        assert again.plan.retry_at == deadline
+    else:
+        assert calls["update"] == 1
+        assert again.plan.retry_at is None
+
+
+@pytest.mark.parametrize("reinstalled", [True, False])
+def test_a_failure_waits_six_hours_unless_the_tool_was_reinstalled_since(
+    make_kernel, tmp_path, monkeypatch, reinstalled
+):
+    tool = ["generation-1"]
+    monkeypatch.setattr(Receipt, "startup_fingerprint", lambda _self: tool[0], raising=False)
+    outcomes = [Result(updated=False, after="1.0.0", message="The new hz didn't start.")]
+    made, clock, calls, _ = updater(make_kernel, tmp_path)
+
+    def update(news):
+        calls["update"] += 1
+        return outcomes.pop(0) if outcomes else Result(updated=True, after="9.9.9")
+
+    made._run_update = update
+    advance(made, clock, 5 * 60)
+    advance(made, clock, 30)
+    assert calls["update"] == 1
+    failed_at = made.plan.failed_at
+    assert made.plan.failed_tool == "generation-1"
+    if reinstalled:
+        tool[0] = "generation-2"  # `uvx --from heinzel@latest hz-install` laid the tool down again
+    _until(made, clock, int(CADENCE.total_seconds()) + 120, lambda: calls["update"] == 2)
+    if reinstalled:
+        assert calls["update"] == 2
+        assert clock.now - failed_at < timedelta(hours=1)
+    else:
+        assert calls["update"] == 1
+        assert made.plan.retry_at == failed_at + timedelta(hours=6)
+
+
+def test_a_reinstall_respects_a_postponement_saved_by_another_window(make_kernel, tmp_path, monkeypatch):
+    tool = ["generation-1"]
+    monkeypatch.setattr(Receipt, "startup_fingerprint", lambda _self: tool[0])
+    made, clock, calls, _ = updater(make_kernel, tmp_path, outcome=RuntimeError("uv failed"))
+    advance(made, clock, 5 * 60)
+    advance(made, clock, 30)
+    retry = made.plan.retry_at
+    assert retry is not None
+    assert calls["update"] == 1
+    other, _, _, _ = updater(make_kernel, tmp_path)
+    other.postpone()
+    window = other.plan.window_at
+    assert window == retry + timedelta(hours=1)
+    tool[0] = "generation-2"
+    advance(made, clock, int(CADENCE.total_seconds()))
+    assert made.plan.window_at == window
+    assert made.plan.apply_at is None
+    clock.now = retry
+    advance(made, clock, 1)
+    assert made.plan.apply_at is None
+    clock.now = window
+    advance(made, clock, 0)
+    advance(made, clock, 30)
+    assert calls["update"] == 2
+
+
+@pytest.mark.parametrize(("target", "delay"), [("9.9.10", 0), ("9.9.9", 60)])
+def test_a_repair_proof_cannot_clear_a_replacement_failure(make_kernel, tmp_path, monkeypatch, target, delay):
+    monkeypatch.setattr(Receipt, "startup_fingerprint", lambda _self: "generation-1")
+    made, clock, _, _ = updater(make_kernel, tmp_path, outcome=RuntimeError("uv failed"))
+    advance(made, clock, 5 * 60)
+    advance(made, clock, 30)
+    assert made.plan.failed_target == "9.9.9"
+    other, _, _, _ = updater(make_kernel, tmp_path)
+
+    def repaired():
+        # A second server records a failure between the first server's read and its locked edit.
+        with other._editing() as plan:
+            plan.core = target
+            failed(plan, "uv failed", clock.now + timedelta(seconds=delay), "1.0.0")
+            plan.failed_tool = "generation-1"
+        return "generation-2"
+
+    monkeypatch.setattr(made, "_tool", repaired)
+    made._clear_repaired(clock.now + timedelta(minutes=5))
+    assert made.plan.failed_target == target
+    assert made.plan.retry_at == clock.now + timedelta(hours=6, seconds=delay)
+    assert made.plan.window_at == made.plan.retry_at

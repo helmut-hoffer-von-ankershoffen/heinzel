@@ -10,6 +10,8 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from heinzel.kernel import CorePin, Installation, PluginRelease
+from heinzel.modules.system.plugin._sources import PluginSource
+from heinzel.modules.system.updater import _adapter_tags
 from heinzel.modules.system.updater._plugin_releases import PyPIPluginReleases
 from heinzel.modules.system.updater._schedule_policy import AgeGate
 from tests.unit.runtime.updater.plugin_releases_test import API as TAG_API
@@ -151,6 +153,21 @@ def test_a_plan_carries_the_cutoff_of_an_at_once_plugin_only(tmp_path):
 
 
 OWNER = "helmut-hoffer-von-ankershoffen"
+
+
+@pytest.mark.parametrize(
+    ("owner", "repository", "permitted"),
+    [
+        (OWNER, "heinzel-plugins", True),
+        (OWNER.upper(), "Heinzel-Plugins.git", True),
+        (OWNER, "heinzel-plugins.git.git", False),
+        (OWNER.replace("k", "\N{KELVIN SIGN}"), "heinzel-plugins", False),
+    ],
+)
+def test_edge_owner_matches_the_ascii_repository_after_removing_the_clone_suffix_once(owner, repository, permitted):
+    source = PluginSource(kind="git", name=None, url=f"https://github.com/{owner}/{repository}")
+    assert _adapter_tags.owned(source.github) is permitted
+    assert _adapter_tags.owned(source.github, allowed=_adapter_tags.REPOSITORIES) is permitted
 
 
 def own_pin(repository):

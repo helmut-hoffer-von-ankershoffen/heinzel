@@ -11,9 +11,9 @@ import subprocess
 import sys
 from functools import cache
 from pathlib import Path
+from typing import NamedTuple
 
 import pytest
-import yaml
 
 from heinzel.testing import scaled
 from tests.unit.ci_test import (
@@ -66,7 +66,8 @@ def ci_selection(tmp_path_factory, ci_contexts_paths):
         partial.replace(answer)
         return frozenset(found)
 
-    return select
+    yield select
+    _ci_ok.cache_clear()
 
 
 def _make_ci_paths(tmp_path_factory, *, with_contexts):
@@ -279,8 +280,8 @@ def test_everything_else_runs_the_app_jobs(tmp_path, ci_paths, event, changed):
     assert "site_only=false" in _changes_outputs(tmp_path, ci_paths, event, changed)
 
 
-def test_nightly_uses_the_normal_full_workload_with_separate_maintenance(tmp_path, ci_contexts_paths):
-    selected = dict(line.split("=", 1) for line in _changes_outputs(tmp_path, ci_contexts_paths, "schedule", ""))
+def test_nightly_uses_the_normal_full_workload_with_separate_maintenance(ci_selection):
+    selected = dict(line.split("=", 1) for line in ci_selection("schedule", "", release=False))
     assert selected["homepage_only"] == selected["site_only"] == "false"
     assert selected["core"] == selected["upgrade"] == "true"
     outputs = {"changes": {**selected, "scheduled_maintenance": "true", "full_ci": "true", "lane": "all"}}
@@ -294,8 +295,8 @@ def test_nightly_uses_the_normal_full_workload_with_separate_maintenance(tmp_pat
 @pytest.mark.parametrize(
     "changed", ["CHANGELOG.md\npyproject.toml\n", "docs/guides/install.md\n", "plugins/example/file.py\n"]
 )
-def test_release_candidates_force_the_whole_matrix_for_every_changed_scope(tmp_path, ci_contexts_paths, changed):
-    outputs = _changes_outputs(tmp_path, ci_contexts_paths, "pull_request", changed, release=True)
+def test_release_candidates_force_the_whole_matrix_for_every_changed_scope(ci_selection, changed):
+    outputs = ci_selection("pull_request", changed, release=True)
     assert {
         "upgrade=true",
         "macos_full=true",
@@ -483,7 +484,7 @@ def test_an_ordinary_pr_selects_upgrade_and_macos_cells(ci_selection, path):
 )
 @pytest.mark.timeout(15)  # bash subprocesses with their own budget
 def test_ci_ok_replays_the_selected_and_skipped_inventory_of_an_ordinary_pr(ci_selection, path):
-    """Replay CI OK with the workflow's actual selected/skipped inventory (one subprocess pair per case)."""
+    """Replay CI OK with the workflow's actual selected/skipped inventory."""
     selected = path not in UPGRADE_SKIPPED_PATHS
     changed = path + "\n"
     run = _selection_run(ci_selection, "pull_request", changed)
@@ -551,7 +552,7 @@ def test_an_integration_pr_selects_the_full_candidate_matrix_for_any_paths(tmp_p
 def _selection_run(  # noqa: PLR0913 - independent event, path and job fixture inputs
     ci_selection, event, changed, *, release=False, plugins="True", skipped_job=None
 ):
-    """Evaluate every job `if` on the real selector output, then run CI OK's own script for this case."""
+    """Evaluate every job `if` on the real selector output, then check the resulting CI OK inputs."""
     jobs = _ci_jobs()
     selected = dict(line.split("=", 1) for line in ci_selection(event, changed, release=release) if "=" in line)
     lane = "linux" if event == "push" else "all"
@@ -610,9 +611,28 @@ def _selection_run(  # noqa: PLR0913 - independent event, path and job fixture i
         "PLUGIN_PATHS": changes["plugins"],
         "LANE": lane,
     }
-    return subprocess.run(
-        ["bash", "-c", step["run"]], env=env, capture_output=True, text=True, timeout=scaled(30), check=False
+    return _ci_ok(step["run"], tuple(env.items()), Path.cwd())
+
+
+class _Verdict(NamedTuple):
+    returncode: int
+    stdout: str
+    stderr: str
+
+
+@cache
+def _ci_ok(script: str, environment: tuple[tuple[str, str], ...], cwd: Path) -> _Verdict:
+    """Different paths often produce the same inventory. Replay the real script once per exact input per worker."""
+    run = subprocess.run(
+        ["bash", "-c", script],
+        env=dict(environment),
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        timeout=scaled(30),
+        check=False,
     )
+    return _Verdict(run.returncode, run.stdout, run.stderr)
 
 
 SELECTION_PATHS = [
@@ -841,15 +861,8 @@ def test_shared_selector_rejects_ambiguous_homepage_filename(tmp_path, ci_paths,
         ("workflow_dispatch", "apple/App/Info.plist\n", False, True),
     ],
 )
-def test_template_runs_when_the_change_can_affect_its_inputs(  # noqa: PLR0913, PLR0917 - independent test axes
-    tmp_path, ci_contexts_paths, event, changed, release, expected
-):
-    selected = dict(
-        line.split("=", 1)
-        for line in _changes_outputs(tmp_path, ci_contexts_paths, event, changed, release=release)
-        if "=" in line
-    )
-    workflow = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+def test_template_runs_when_the_change_can_affect_its_inputs(ci_selection, event, changed, release, expected):
+    selected = dict(line.split("=", 1) for line in ci_selection(event, changed, release=release) if "=" in line)
     outputs = {
         "changes": {
             **selected,
@@ -859,7 +872,7 @@ def test_template_runs_when_the_change_can_affect_its_inputs(  # noqa: PLR0913, 
             "lane": "linux" if event == "push" else "all",
         }
     }
-    assert _evaluate_job_if(workflow["jobs"]["template"]["if"], event, outputs, None) is expected
+    assert _evaluate_job_if(_ci_jobs()["template"]["if"], event, outputs, None) is expected
 
 
 # PR #1148 changed an attention service and its test only, yet ran every macOS job: the services context was in the
