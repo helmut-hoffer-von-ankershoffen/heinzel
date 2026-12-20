@@ -153,24 +153,39 @@ async function assertTouchTarget(locator, description, name) {
 
 async function assertContained(page, locator, name) {
   await locator.waitFor();
-  await locator.scrollIntoViewIfNeeded();
-  await page.waitForFunction(
-    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  // WebKit can keep reporting an animated ancestor as unstable even when the target is already
+  // on screen. Scroll natively, then require a settled, visible box in the actual visual viewport.
+  await locator.evaluate((element) =>
+    element.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" }),
   );
-  await page.waitForFunction(
-    (element) => {
-      const box = element.getBoundingClientRect(),
-        viewport = visualViewport;
-      return (
-        box.left >= (viewport?.offsetLeft ?? 0) - 1 &&
-        box.top >= (viewport?.offsetTop ?? 0) - 1 &&
-        box.right <= (viewport?.offsetLeft ?? 0) + (viewport?.width ?? innerWidth) + 1 &&
-        box.bottom <= (viewport?.offsetTop ?? 0) + (viewport?.height ?? innerHeight) + 1
-      );
-    },
-    await locator.elementHandle(),
-    { timeout: 5000 },
-  );
+  // Keep the previous box in the page so each animation-frame poll can stay synchronous.
+  const sample = await locator.evaluateHandle((element) => ({ element, previous: null }));
+  try {
+    const settled = await page.waitForFunction(
+      (sample) => {
+        const { element, previous } = sample;
+        const box = element.getBoundingClientRect(),
+          viewport = visualViewport;
+        sample.previous = box;
+        return (
+          previous !== null &&
+          element.isConnected &&
+          box.width > 0 &&
+          box.height > 0 &&
+          ["left", "top", "right", "bottom"].every((key) => Math.abs(previous[key] - box[key]) < 0.5) &&
+          box.left >= (viewport?.offsetLeft ?? 0) - 1 &&
+          box.top >= (viewport?.offsetTop ?? 0) - 1 &&
+          box.right <= (viewport?.offsetLeft ?? 0) + (viewport?.width ?? innerWidth) + 1 &&
+          box.bottom <= (viewport?.offsetTop ?? 0) + (viewport?.height ?? innerHeight) + 1
+        );
+      },
+      sample,
+      { polling: "raf", timeout: 5000 },
+    );
+    await settled.dispose();
+  } finally {
+    await sample.dispose();
+  }
   // DOM and visualViewport share layout coordinates; Playwright boundingBox can normalize pinch-pan offsets.
   const box = await locator.evaluate((element) => element.getBoundingClientRect().toJSON());
   const visible = await page.evaluate(() => ({
