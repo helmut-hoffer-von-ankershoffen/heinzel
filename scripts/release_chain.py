@@ -2501,20 +2501,77 @@ def candidates_cut_on_branches(channels: str) -> bool:
     return CANDIDATE_CHANNEL in re.split(r"[,\s]+", channels.strip())
 
 
-def retired_candidate_pr(result: dict[str, str], channels: str) -> dict[str, str]:
-    """`result`, or a refusal when it would cut a release candidate by release PR after candidates moved to branches.
+def load_cut_module() -> Any:  # noqa: ANN401 - the reviewed cut script, loaded by path
+    """scripts/release_cut.py, whose `ready` reads the same tag rulesets back."""
+    spec = importlib.util.spec_from_file_location("_release_chain_cut", Path(__file__).with_name("release_cut.py"))
+    assert spec  # noqa: S101 - the file is part of this checkout
+    assert spec.loader  # noqa: S101
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
 
-    Only a new cut is refused; finals, and a release already in flight, keep their path.
+
+def rc_tag_rules_in_force(read: Callable[[str], Any]) -> bool:
+    """Whether an active tag ruleset restricts creation of `refs/tags/v*rc*` (B3'), read as `ready` reads it.
+
+    Any active tag ruleset with a `creation` rule on `v*rc*` or `v*` counts, whoever may bypass it: the job token of
+    release-tag.yml cannot push the tag of an rc release PR once creation is restricted.
+
+    Raises:
+        Exception: The rulesets cannot be read (the caller fails closed).
     """
-    if result.get("phase") != "cut" or not is_rc(result.get("version") or "0.0.0"):
+    cut = load_cut_module()
+    for one in cut.active_rulesets(read).values():
+        refs = one["conditions"]["ref_name"]
+        if one.get("target") != "tag":
+            continue
+        if any(rule["type"] == "creation" for rule in one.get("rules") or []) and any(
+            cut.covers(str(pattern), cut.RC_TAGS) for pattern in refs["include"]
+        ):
+            return True
+    return False
+
+
+def rc_release_pr_refusal(version: str, channels: str, read: Callable[[str], Any] | None = None) -> str:
+    """Why a release PR of `version` must not go on ("" when it may): an rc once its path is retired.
+
+    An rc release PR is refused when RELEASE_CHANNELS names `edge` or the rc tag creation rule (B3') is in force, since
+    release-tag.yml could not push its tag; an unreadable ruleset refuses too (fail closed). Finals are never refused.
+    """
+    if not is_rc(version):
+        return ""
+    if candidates_cut_on_branches(channels):
+        return (
+            f"v{version} is a release candidate: candidates are cut on their own release branch "
+            "(candidate.yml, `sm release rc`), never by a release PR, since RELEASE_CHANNELS names edge"
+        )
+    try:
+        in_force = rc_tag_rules_in_force(read or get)
+    except Exception as exc:  # noqa: BLE001 - any failure to read the settings refuses
+        return (
+            f"v{version} is a release candidate and the tag rulesets cannot be read ({type(exc).__name__}): "
+            "refusing its release PR (fail closed); candidates are cut with candidate.yml, never by a release PR"
+        )
+    if in_force:
+        return (
+            f"v{version} is a release candidate: creation of v*rc* tags is restricted (B3'), so release-tag.yml "
+            "could not push its tag; close the release PR, candidates are cut with candidate.yml, never by a release PR"
+        )
+    return ""
+
+
+def retired_candidate_pr(
+    result: dict[str, str], channels: str, read: Callable[[str], Any] | None = None
+) -> dict[str, str]:
+    """`result`, or a refusal when it would cut or merge an rc release PR after candidates moved to branches.
+
+    Phases `cut` and `candidate` (a release PR already in flight) are refused; finals keep their path.
+    """
+    if result.get("phase") not in {"cut", "candidate"} or not is_rc(result.get("version") or "0.0.0"):
         return result
-    if not candidates_cut_on_branches(channels):
-        return result
-    reason = (
-        f"v{result['version']} is a release candidate: candidates are cut on their own release branch "
-        "(candidate.yml, `sm release rc`), never by a release PR, since RELEASE_CHANNELS names edge"
-    )
-    return step_plan(result["version"], "refused", reason)
+    reason = rc_release_pr_refusal(result["version"], channels, read)
+    return step_plan(result["version"], "refused", reason) if reason else result
 
 
 def cmd_plan(args: argparse.Namespace) -> int:
@@ -2602,6 +2659,9 @@ def cmd_merge(args: argparse.Namespace) -> int:
     if not re.fullmatch(r"[1-9][0-9]*", chain_run) or os.environ.get("GITHUB_RUN_ATTEMPT") != "1":
         msg = "the release merge and its defer-Latest receipt must be from the chain's first attempt"
         raise ChainError(msg)
+    if refusal := rc_release_pr_refusal(args.version, os.environ.get("RELEASE_CHANNELS", "")):
+        say(f"error: {refusal}")
+        return 1
     proof = (args.candidate_head, args.candidate_tree, args.candidate_run)
     sha = poll(
         "required checks", lambda: merge(get, args.pr, args.version, token, proof, chain_run=chain_run), args.wait
