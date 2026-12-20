@@ -140,6 +140,23 @@ def test_the_plan_survives_the_state_file_but_a_countdown_does_not():
     assert Plan.from_json({"postponements": -3, "window_at": "not a time"}) == Plan()
 
 
+def test_opening_updates_does_not_restart_the_countdown_but_an_install_still_holds_it():
+    path = "/api/stream/system/update"
+    plan = pending()
+    auto.step(plan, START, busy=False)
+    due = plan.apply_at
+    assert due is not None
+    preview = routes.counts_as_work("POST", path, "preview=true")
+    assert auto.step(plan, START + timedelta(seconds=5), busy=preview) is False
+    assert plan.apply_at == due
+    for query in ("", "preview=false", "preview=true&preview=false", "preview=true&yes=true"):
+        assert routes.counts_as_work("POST", path, query)
+    assert routes.counts_as_work("POST", "/api/stream/other/action", "preview=true")
+    assert routes.counts_as_work("DELETE", path, "preview=true")
+    assert auto.step(plan, due, busy=routes.counts_as_work("POST", path)) is False
+    assert plan.apply_at is None
+
+
 def test_only_requests_that_change_state_count_as_work():
     assert routes.counts_as_work("POST", "/api/heinzel/answer-chat")
     assert routes.counts_as_work("POST", "/mcp")  # an outside agent's write holds off an update like the app's own
