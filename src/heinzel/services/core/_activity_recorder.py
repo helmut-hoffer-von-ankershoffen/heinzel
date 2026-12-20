@@ -14,7 +14,6 @@ import inspect
 import threading
 from collections.abc import AsyncIterator, Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from concurrent.futures.thread import _worker as _pool_worker
 from contextlib import AbstractContextManager, nullcontext
 from contextvars import ContextVar
 from functools import partial
@@ -91,6 +90,8 @@ _click: ContextVar[str | None] = globals().get("_click") or ContextVar("hz_click
 
 Kept across a reload of this module, so a thread marked before it resets the variable it set.
 """
+_submitting: ContextVar[bool] = globals().get("_submitting") or ContextVar("hz_pool_submitting", default=False)
+"""True while a thread pool takes a task in this context: the worker it may start then is not marked."""
 
 
 def clicked() -> str | None:
@@ -141,14 +142,18 @@ def _inherit() -> None:
     plain = ThreadPoolExecutor.prepare_context.__func__  # type: ignore[attr-defined]  # a classmethod's function
 
     def marked_start(thread: threading.Thread) -> None:
-        if (mark := _click.get()) is not None and getattr(thread, "_target", None) is not _pool_worker:
+        if (mark := _click.get()) is not None and not _submitting.get():
             setattr(thread, "run", partial(_carried, mark, thread.run))  # noqa: B010 - the instance, not the class
         start(thread)
 
     def marked_submit(pool: ThreadPoolExecutor, fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - forwards a task
-        if getattr(type(pool).prepare_context, "__func__", None) is not plain:
-            return submit(pool, fn, *args, **kwargs)
-        return submit(pool, _carried, _click.get(), fn, *args, **kwargs)
+        token = _submitting.set(True)  # the only thread a pool starts in here is its own worker
+        try:
+            if getattr(type(pool).prepare_context, "__func__", None) is not plain:
+                return submit(pool, fn, *args, **kwargs)
+            return submit(pool, _carried, _click.get(), fn, *args, **kwargs)
+        finally:
+            _submitting.reset(token)
 
     setattr(marked_start, "hz_click_inherits", True)  # noqa: B010 - a marker on the function
     setattr(threading.Thread, "start", marked_start)  # noqa: B010 - replaces the method for every thread
