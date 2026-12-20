@@ -22,6 +22,44 @@ REASON_LIMIT = 300
 UNANSWERED = "The owned job has not reported a matching ready web server."
 """`WebStatus.problem` of a loaded job whose server does not answer on its control channel."""
 WEB_CHECK = "web launcher"
+BRIDGE_RETRY_SECONDS = 3.0
+"""How long attach asks again when the server refuses the bridge token: a desktop app that just quit may still be
+connected for a moment, until the server sees its socket close."""
+BRIDGE_POLL_SECONDS = 0.1
+BRIDGE_REFUSED = "Another program holds the browser bridge, so the built-in browser is off."
+"""The one line `hz ui attach` prints when the server keeps another program's bridge: under 80 characters, so a
+terminal or the desktop app's pipe never wraps it."""
+
+
+class BridgeRefusedError(HeinzelError):
+    """The service runs and `url` opens it, but it kept another program's browser bridge; not a failed attach."""
+
+    def __init__(self, url: str) -> None:
+        """Carry the session link the attach already has."""
+        super().__init__(BRIDGE_REFUSED)
+        self.url = url
+
+
+def register_bridge(
+    control: Callable[[str], dict[str, JsonValue]],
+    bridge: str,
+    url: str,
+    timing: tuple[Callable[[], float], Callable[[float], None]],
+) -> None:
+    """Register the desktop app's bridge token with the live server, asking again while a connected desktop holds it.
+
+    The server refuses another token while a desktop is connected (bead ei58y); the app's own token is always taken.
+    `timing` is the clock and the sleep.
+
+    Raises:
+        BridgeRefusedError: If the server still refuses it after `BRIDGE_RETRY_SECONDS`; it carries `url`.
+    """
+    clock, sleep = timing
+    deadline = clock() + BRIDGE_RETRY_SECONDS
+    while control(f"bridge {bridge}").get("bridge") is not True:
+        if clock() >= deadline:
+            raise BridgeRefusedError(url)
+        sleep(BRIDGE_POLL_SECONDS)
 
 
 class Verified(Protocol):

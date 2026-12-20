@@ -667,7 +667,7 @@ class WebService(WebRegistration):
         token, registered with the live server over its owner-only control socket, never written down.
 
         Raises:
-            HeinzelError: If the service can't be installed, loaded, made ready or registered with.
+            HeinzelError: If the service can't be installed, loaded or made ready; `BridgeRefusedError` with the link.
         """
         self._prepare_attachment(port)
         deadline = self._clock() + READY_SECONDS
@@ -692,9 +692,8 @@ class WebService(WebRegistration):
             if record is None or status.pid is None:
                 msg = "The web service changed while attaching. Inspect `hz ui status`."
                 raise HeinzelError(msg)
-            if self._control(record, status.pid, f"bridge {bridge}").get("bridge") is not True:
-                msg = "The web service refused the desktop app's browser bridge."
-                raise HeinzelError(msg)
+            pid = status.pid
+            support.register_bridge(lambda q: self._control(record, pid, q), bridge, url, (self._clock, self._sleep))
         return url
 
     def recover_transition(self) -> WebChange | None:

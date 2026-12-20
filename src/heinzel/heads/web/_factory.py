@@ -17,6 +17,7 @@ from heinzel.heads._route_schema import serialize_routes
 from heinzel.heads._stream import StreamProgress
 from heinzel.heads.web import _terminal
 from heinzel.heads.web._auto_update import Activity, as_work, counts_as_work
+from heinzel.heads.web._browser_bridge import BridgeSlot  # noqa: TC001 - get_type_hints resolves the string annotation
 from heinzel.heads.web._chatgpt_signin import local_callback_navigation
 from heinzel.heads.web._compress import ViewCompression, view_sources
 from heinzel.heads.web._ranges import FILMS, film_response
@@ -244,7 +245,7 @@ def build(  # noqa: PLR0913 - all but the kernel by keyword
     restart: Callable[[], None] | None = None,
     stopping: Stopping | None = None,
     mcp_tokens: web.McpTokens | None = None,
-    bridge_token: str | Callable[[], str | None] | None = None,
+    bridge_token: "BridgeSlot | str | Callable[[], str | None] | None" = None,
 ) -> FastAPI:
     """The app `hz ui serve` serves: the built web app at `/` and the web head's API, behind the token, at `/api`.
 
@@ -258,7 +259,8 @@ def build(  # noqa: PLR0913 - all but the kernel by keyword
         stopping: Ends the notice stream and the terminals when the server stops; None where nothing stops it.
         mcp_tokens: The tokens of outside agents for `/mcp` (ADR 0162); the user's by default.
         bridge_token: What the desktop app's browser socket must present (ADR 0162); None refuses every such socket;
-            a callable reads the token a desktop app registered by `hz ui attach`.
+            a callable reads the token a desktop app registered by `hz ui attach`; a `BridgeSlot` also refuses another
+            token while a desktop is connected.
 
     Raises:
         HeinzelError: If `static` holds no built app.

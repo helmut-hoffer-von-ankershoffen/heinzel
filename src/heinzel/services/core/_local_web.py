@@ -54,7 +54,10 @@ class PersistentWeb:
 
     open_local: Callable[[], str | None]
     attach: Callable[[int, str | None], str] | None = None
-    """Ensure the owned service runs and return its session link (`hz ui attach`); None where it can't."""
+    """Ensure the owned service runs and return its session link (`hz ui attach`); None where it can't.
+
+    A `HeinzelError` with a `url` attribute is not a failure: the service runs at that link, without the part the
+    error names (a browser bridge another program holds)."""
 
 
 @dataclass(frozen=True, slots=True)

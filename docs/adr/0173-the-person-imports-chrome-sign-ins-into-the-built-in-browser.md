@@ -22,8 +22,12 @@ where may a value go?
 ## Decision Drivers
 
 - Only the person starts an import or an undo; no agent, Heinzel, token, paired device or the daemon can.
-- The person decides in a place no local process can answer: the desktop app's own native dialog, per import and
-  per removal, bound to the sites it shows. A terminal's y/N and the web session token can both be scripted.
+- The person decides in the desktop app's own native dialog, per import and per removal, bound to the sites it
+  shows. A terminal's y/N and the web session token can both be scripted. Limit, until the import moves into the
+  signed desktop app (bead ei58y): a program running as the same macOS user can register its own browser-bridge
+  token while no desktop app is connected, and it can cause that moment (a service restart, ending the app), then
+  answer that dialog's question itself. While the desktop app is connected, the service refuses another token, and
+  every replacement or refusal is logged.
 - The person agrees per site, after seeing every site, is told that agents can then act as them there, and sees the
   key being read in macOS's own dialog.
 - A value goes from Chrome's file into the built-in browser's own store and nowhere else: never a log, an answer,
@@ -158,8 +162,12 @@ data (ADR 0140) still removes everything.
 ### Consequences
 
 - Good, because the person signs in to chosen sites once, from Settings or the terminal, and can take each back.
-- Good, because no agent path reaches the import, every import and removal is decided in a native dialog no local
-  process can answer, and macOS shows the key being read.
+- Good, because no agent path reaches the import, every import and removal is decided in the desktop app's native
+  dialog, and macOS shows the key being read.
+- Bad, because the dialog does not stop a program of the same macOS user: it can take the browser bridge while the
+  desktop app is not connected, and it can cause that moment (a service restart, ending the app), and answer the
+  consent itself (bead ei58y). Such a program can already read Chrome's cookie file and ask for its key directly,
+  behind the same macOS prompt; the bridge only spares it hz's dialog.
 - Bad, because the values pass through the hz process and, from a terminal, the relay socket; both are the
   person's own processes, trusted as ADR 0117 trusts them.
 - Bad, because agents then use those sessions in their own tabs (ADR 0162): Heinzels and outside agents can act as the

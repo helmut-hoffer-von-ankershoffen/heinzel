@@ -1,8 +1,10 @@
 """The web head's end of the browser bridge: who may connect as the desktop, and what crosses it (ADR 0162)."""
 
 import json
+import logging
 import re
 import threading
+import time
 
 import pytest
 from fastapi import FastAPI
@@ -10,7 +12,7 @@ from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from heinzel.heads import _kit, web
-from heinzel.heads.web import _browser_bridge
+from heinzel.heads.web import _browser_bridge, _serve
 from heinzel.kernel._browser import NEEDS_DESKTOP, BrowserBridge, BrowserCommand, BrowserError
 from heinzel.testing import scaled
 
@@ -316,3 +318,159 @@ def test_the_cookie_consent_dialog_may_wait_for_the_person(client, bridge, monke
     thread.join(scaled(5))
     assert outcome == {"result": {"allowed": False}}
     socket.close()
+
+
+OTHER = "o" * 43
+"""Another program's bridge token."""
+MALFORMED = "not!a~bridge~token~qz7"
+"""A token the slot refuses as malformed; no unrelated log record holds this string."""
+
+
+@pytest.fixture
+def slot_client(bridge, monkeypatch):
+    monkeypatch.setattr(_kit, "LOOPBACK", _kit.LOOPBACK | {"testserver"})
+    slot = _browser_bridge.BridgeSlot(SESSION, TOKEN)
+    app = FastAPI()
+    _browser_bridge.add_route(app, token=slot, port=None, bridge=lambda: bridge)
+    return slot, TestClient(app)
+
+
+def events(caplog) -> list[tuple[str, object]]:
+    """The bridge's audit events, each with its refusal reason."""
+    found = [record for record in caplog.records if record.name == "heinzel.browser.bridge"]
+    return [(getattr(record, "event", ""), getattr(record, "reason", None)) for record in found]
+
+
+def wait_until(condition) -> None:
+    """Poll until the server saw the socket close: its cleanup runs on the server's loop."""
+    pause = threading.Event()
+    end = time.monotonic() + scaled(5)
+    while not condition() and time.monotonic() < end:
+        pause.wait(scaled(0.01))
+    assert condition()
+
+
+def test_no_other_program_replaces_the_token_while_the_desktop_is_connected(slot_client, bridge, caplog):
+    slot, client = slot_client
+    caplog.set_level(logging.INFO)
+    socket = desktop(client)
+    assert slot.connected
+    assert slot.register(OTHER) is False
+    assert slot.current() == TOKEN
+    # The connected desktop keeps the browser: a command still reaches it.
+    thread, outcome = ask(bridge)
+    frame = json.loads(socket.receive_text())
+    socket.send_text(json.dumps({"id": frame["id"], "ok": True, "result": {}}))
+    thread.join(scaled(5))
+    assert outcome == {"result": {}}
+    # The other token opens nothing.
+    with connect(client) as other:
+        other.send_text(json.dumps({**HELLO, "token": OTHER}))
+        with pytest.raises(WebSocketDisconnect) as closed:
+            other.receive_text()
+    assert closed.value.code == 1008
+    assert events(caplog) == [("browser.bridge.refused", "desktop-connected")]
+    socket.close()
+
+
+def test_the_same_desktop_registers_and_reconnects_while_connected(slot_client, bridge):
+    slot, client = slot_client
+    first = desktop(client)
+    # `hz ui attach` again with its own token (a lost service, a probe), then a new socket.
+    assert slot.register(TOKEN) is True
+    second = desktop(client)
+    with pytest.raises(WebSocketDisconnect):
+        first.receive_text()
+    assert slot.current() == TOKEN
+    assert bridge.available
+    second.close()
+    wait_until(lambda: not slot.connected)
+
+
+def test_a_restarted_desktop_with_a_new_token_takes_over_once_the_old_one_left(slot_client, bridge, caplog):
+    slot, client = slot_client
+    caplog.set_level(logging.INFO)
+    socket = desktop(client)
+    socket.close()
+    wait_until(lambda: not slot.connected and not bridge.available)
+    assert slot.register(OTHER) is True
+    assert slot.current() == OTHER
+    with connect(client) as fresh:
+        fresh.send_text(json.dumps({**HELLO, "token": OTHER}))
+        assert json.loads(fresh.receive_text()) == READY
+        assert slot.connected
+    assert ("browser.bridge.replaced", None) in events(caplog)
+
+
+def test_a_web_restart_hands_the_registered_desktop_token_to_its_successor(monkeypatch):
+    # A service the desktop attached to later (no token at start) hands the registered token on when it restarts.
+    first = _browser_bridge.BridgeSlot(SESSION, None)
+    assert first.register(TOKEN) is True
+    executed = []
+    monkeypatch.delenv(web.BROWSER_BRIDGE, raising=False)
+    handover = _serve._Handover(
+        None, SESSION, first.current, lambda *call: executed.append(call), pending=lambda: False
+    )
+    handover._replace()
+    [(_executable, _command, environment)] = executed
+    successor = _browser_bridge.BridgeSlot(SESSION, environment[web.BROWSER_BRIDGE])
+    assert successor.current() == TOKEN
+    assert successor.register(TOKEN) is True  # the desktop's re-attach is taken
+    assert successor.admit(OTHER) is False
+    # A crash restart hands nothing on; the desktop's own token fills the empty slot.
+    forgotten = _browser_bridge.BridgeSlot(SESSION, None)
+    assert forgotten.register(TOKEN) is True
+    assert forgotten.current() == TOKEN
+
+
+def test_a_socket_opened_under_an_older_token_cannot_take_over_a_connected_desktop(slot_client, bridge, caplog):
+    # The hello is checked against the token current when it arrives, not when the socket opened (ei58y F2).
+    slot, client = slot_client
+    caplog.set_level(logging.INFO)
+    with connect(client) as early:  # opened under TOKEN, hello held back
+        assert slot.register(OTHER) is True  # nobody connected yet: the real app's new token
+        with connect(client) as real:
+            real.send_text(json.dumps({**HELLO, "token": OTHER}))
+            assert json.loads(real.receive_text()) == READY
+            early.send_text(json.dumps(HELLO))
+            with pytest.raises(WebSocketDisconnect) as closed:
+                early.receive_text()
+            assert closed.value.code == 1008
+            assert slot.current() == OTHER
+            # The real desktop still holds the browser: a command reaches it.
+            thread, outcome = ask(bridge)
+            frame = json.loads(real.receive_text())
+            real.send_text(json.dumps({"id": frame["id"], "ok": True, "result": {}}))
+            thread.join(scaled(5))
+            assert outcome == {"result": {}}
+            assert slot.register(TOKEN) is False
+    wait_until(lambda: not slot.connected)
+
+
+def test_an_abrupt_disconnect_frees_the_slot(slot_client, bridge):
+    slot, client = slot_client
+    socket = desktop(client)
+    assert slot.connected
+    socket.send({"type": "websocket.disconnect", "code": 1006})  # the peer vanished: no close frame
+    wait_until(lambda: not slot.connected and not bridge.available)
+    assert slot.register(OTHER) is True
+
+
+def test_bridge_slot_logs_never_carry_a_token(slot_client, caplog):
+    slot, client = slot_client
+    caplog.set_level(logging.DEBUG)
+    socket = desktop(client)
+    assert slot.register(OTHER) is False
+    assert slot.register(MALFORMED) is False
+    socket.close()
+    wait_until(lambda: not slot.connected)
+    assert slot.register(OTHER) is True
+    assert [event for event, _reason in events(caplog)] == [
+        "browser.bridge.refused",
+        "browser.bridge.refused",
+        "browser.bridge.replaced",
+    ]
+    for record in caplog.records:
+        shown = f"{record.getMessage()} {vars(record)}"
+        for token in (TOKEN, OTHER, SESSION, MALFORMED):
+            assert token not in shown

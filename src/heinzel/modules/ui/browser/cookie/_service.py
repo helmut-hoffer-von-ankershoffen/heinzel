@@ -12,7 +12,10 @@ the desktop app (`cookies_consent`); its main process shows the sites, their cou
 means, and only on the person's click answers a one-time grant bound to those sites. Each hand-over (`cookies_set`,
 `cookies_remove`) carries that grant; this process and the desktop both refuse a hand-over without a live grant, of
 the wrong purpose, or with a cookie outside the granted sites, and the grant ends with the hand-over
-(`cookies_end`) or after five minutes. A new import or removal asks again.
+(`cookies_end`) or after five minutes. A new import or removal asks again. What this does not hold back: the grant
+comes from whoever holds the browser bridge, and a program running as the same macOS user can take the bridge while
+no desktop app is connected (`BridgeSlot` refuses it only while one is), and it can cause that moment (a service
+restart, ending the app), and answer the consent itself (bead ei58y).
 
 What happens: a dry run lists the profile's sites from hosts alone. An import asks macOS for Chrome's Safe Storage
 password (macOS shows its own prompt), derives the key, decrypts only the chosen sites' cookies, drops the key and
