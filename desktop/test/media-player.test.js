@@ -32,6 +32,7 @@ function fixture({ answer = () => ({ ready: true, state: 1, error: false }), pla
     const contents = Object.assign(new EventEmitter(), { preferences, isDestroyed: () => dead, mainFrame: { top: null },
       close: () => { dead = true; calls.push(["close"]); }, getURL: () => url,
       loadURL: async (target, options) => { url = target; calls.push(["load", target, options]); },
+      send: (channel, payload) => calls.push(["send", channel, payload]),
       reload: () => {}, navigationHistory: { canGoBack: () => false, canGoForward: () => false,
         clear: () => calls.push(["history-clear"]) },
       setWebRTCIPHandlingPolicy: () => {}, setWindowOpenHandler: (handler) => { contents.popup = handler; },
@@ -375,6 +376,40 @@ test("production player owns local controls without a second media guest", async
   assert.throws(() => f.player.chromeHandle(event, { action: "play" }));
   await f.play({ action: "close" });
   assert.equal(controls.webContents.isDestroyed(), true);
+});
+
+test("a browser overlap becomes visible only behind the ready local player and follows its removal", async () => {
+  const f = fixture();
+  await f.browse({ action: "navigate", url: "https://example.org/" });
+  const guest = f.views[0];
+  const browser = { action: "layout", bounds: { x: 200, y: 0, width: 600, height: 600 },
+    playerCutout: { x: 200, y: 50, width: 250, height: 400 } };
+  await f.browse(browser);
+  assert.equal(guest.getVisible(), false);
+  await f.play({ action: "open", video: VIDEO });
+  f.views[1].webContents.emit("did-stop-loading");
+  const scene = { action: "floatingLayout", title: "Test station", card: { x: 100, y: 50, width: 350, height: 400 },
+    media: { x: 101, y: 100, width: 348, height: 200 }, bounds: { x: 101, y: 300, width: 348, height: 140 } };
+  await f.play(scene);
+  assert.equal(guest.getVisible(), true);
+  assert.equal(f.views[2].getVisible(), true);
+  // A stale browser request beyond the actual local controls cannot expose the guest.
+  await f.browse({ ...browser, playerCutout: { ...browser.playerCutout, width: 251 } });
+  assert.equal(guest.getVisible(), false);
+  await f.browse(browser);
+  await f.play({ action: "chromeHide" });
+  assert.equal(guest.getVisible(), false);
+  await f.browse({ action: "layout", bounds: browser.bounds });
+  assert.equal(guest.getVisible(), true);
+  assert.equal(f.views[0], guest);
+  assert.equal(f.views.length, 3);
+  await f.browse(browser);
+  await f.play(scene);
+  f.views[2].webContents.emit("render-process-gone");
+  assert.equal(guest.getVisible(), false);
+  await f.play(scene);
+  assert.equal(guest.getVisible(), true);
+  assert.equal(f.views.length, 4, "only the crashed local controls were replaced");
 });
 
 test("a player built while browsing data is wiped loads its embed only after the wipe, once", async () => {

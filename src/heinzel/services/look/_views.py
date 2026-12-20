@@ -5,9 +5,10 @@ import os
 import re
 import stat
 import sys
+import threading
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Protocol, cast
+from typing import BinaryIO, Protocol, cast
 
 MAX_VIEW_FILE = 4 * 1024 * 1024
 MAX_VIEW_FILES = 400
@@ -71,6 +72,48 @@ def is_film(name: str) -> bool:
     return PurePosixPath(name).suffix.lower() in VIEW_FILMS
 
 
+def _limited(handle: BinaryIO, limit: int, kind: str, name: str) -> bytes:
+    content = handle.read(limit + 1)
+    if len(content) > limit:
+        msg = f"A view {kind} exceeds {limit // (1024 * 1024)} MiB: {name}"
+        raise ValueError(msg)
+    return content
+
+
+def _file_identity(handle: BinaryIO) -> tuple[int, ...]:
+    info = os.fstat(handle.fileno())
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+class _FilmCache:
+    """One immutable snapshot, reused only after reopening the current regular file through the checked path."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.snapshot: tuple[tuple[int, ...], bytes, str] | None = None
+
+    def read(self, handle: BinaryIO, limit: int, name: str) -> bytes:
+        with self.lock:
+            identity = _file_identity(handle)
+            if self.snapshot and self.snapshot[0] == identity and len(self.snapshot[1]) <= limit:
+                return self.snapshot[1]
+            self.snapshot = None
+            content = _limited(handle, limit, "film", name)
+            if _file_identity(handle) != identity:
+                msg = "View film changed during read"
+                raise ValueError(msg)
+            self.snapshot = identity, content, hashlib.sha256(content).hexdigest()
+            return content
+
+    def digest(self, content: bytes) -> str:
+        # Another request may have replaced the snapshot, or the historical reader hook supplied different bytes.
+        snapshot = self.snapshot
+        return snapshot[2] if snapshot and snapshot[1] is content else hashlib.sha256(content).hexdigest()
+
+
+_films = _FilmCache()
+
+
 def _read(root: Path, name: str) -> bytes:
     film = is_film(name)
     limit = _source.source.MAX_VIEW_FILM if film else _source.source.MAX_VIEW_FILE
@@ -86,12 +129,7 @@ def _read(root: Path, name: str) -> bytes:
             if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
                 msg = "A view asset must be a regular file"
                 raise ValueError(msg)
-            content = handle.read(limit + 1)
-        if len(content) > limit:
-            kind = "film" if film else "asset"
-            msg = f"A view {kind} exceeds {limit // (1024 * 1024)} MiB: {name}"
-            raise ValueError(msg)
-        return content
+            return _films.read(handle, limit, name) if film else _limited(handle, limit, "asset", name)
     finally:
         os.close(directory)
 
@@ -130,7 +168,7 @@ def _bundle(directory: Path, entry: str) -> tuple[tuple[tuple[str, str], ...], s
             ):
                 msg = "View bundle exceeds its file or total size limit"
                 raise ValueError(msg)
-            file_digest = hashlib.sha256(content).hexdigest()
+            file_digest = _films.digest(content)
             files.append((name, file_digest))
             # One line per file, of a checked name (no NUL, no newline) and its own digest: the fingerprint names
             # exactly one set of (name, content), however the bytes of the files fall.
@@ -156,7 +194,7 @@ def read_view_asset(view: ViewAssets, name: str) -> bytes:
         msg = "No declared view asset"
         raise ValueError(msg)
     content = _source.source.read_bundle_file(view.directory, name)
-    if hashlib.sha256(content).hexdigest() != expected:
+    if _films.digest(content) != expected:
         msg = "View asset changed after discovery; rebuild the plugin and restart"
         raise ValueError(msg)
     return content
