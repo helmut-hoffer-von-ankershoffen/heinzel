@@ -64,6 +64,18 @@ enum LiveActivityController {
         }
     }
 
+    /// With no answer from hz: ends a countdown hz no longer serves, so it does not stay. One that hz extended
+    /// meanwhile may start again.
+    static func endExpired(now: Date, defaults: UserDefaults = .standard) async {
+        for activity in Activity<MeetingActivity>.activities
+            where activity.attributes.id.hasPrefix(countdownPrefix) {
+            guard let object = activity.attributes.open(activity.content.state)?.attention,
+                  CountdownPresentation.expiredOffline(object, now: now) else { continue }
+            await activity.end(nil, dismissalPolicy: .immediate)
+            if defaults.string(forKey: startedKey) == activity.attributes.id { defaults.removeObject(forKey: startedKey) }
+        }
+    }
+
     /// Off the main actor: an activity is not sendable, so it is looked up and changed in one place.
     private nonisolated static func change(_ id: String, to content: ActivityContent<LiveSealedState>, live: Bool) async {
         for activity in Activity<MeetingActivity>.activities where activity.attributes.id == id {
@@ -238,12 +250,16 @@ final class AttentionPhone: ObservableObject {
     /// Reads and applies. Call on foreground, on background refresh and every `AttentionClient.pollInterval`.
     @discardableResult
     func refresh() async -> AttentionObject? {
-        guard let link = await link() else { return object }
-        switch await link.client.read(token: link.token, workspaceID: link.workspaceID) {
-        case .received(let response): await apply(response.object, link: link)
-        case .off: await apply(nil, link: link)
-        case .rejected, .unavailable: break
+        if let link = await link() {
+            switch await link.client.read(token: link.token, workspaceID: link.workspaceID) {
+            case .received(let response): await apply(response.object, link: link); return object
+            case .off: await apply(nil, link: link); return object
+            case .rejected, .unavailable: break
+            }
         }
+        let now = Date.now
+        if let object, CountdownPresentation.expiredOffline(object, now: now) { self.object = nil }
+        await LiveActivityController.endExpired(now: now)
         return object
     }
 
