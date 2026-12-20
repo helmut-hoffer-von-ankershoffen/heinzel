@@ -153,15 +153,22 @@ async function assertTouchTarget(locator, description, name) {
 
 async function assertContained(page, locator, name) {
   await locator.waitFor();
-  await locator.scrollIntoViewIfNeeded();
-  await page.waitForFunction(
-    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  // WebKit can keep reporting an animated ancestor as unstable even when the target is already
+  // on screen. Scroll natively, then require a settled, visible box in the actual visual viewport.
+  await locator.evaluate((element) =>
+    element.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" }),
   );
   await page.waitForFunction(
-    (element) => {
+    async (element) => {
+      const first = element.getBoundingClientRect();
+      await new Promise((resolve) => requestAnimationFrame(resolve));
       const box = element.getBoundingClientRect(),
         viewport = visualViewport;
       return (
+        element.isConnected &&
+        box.width > 0 &&
+        box.height > 0 &&
+        ["left", "top", "right", "bottom"].every((key) => Math.abs(first[key] - box[key]) < 0.5) &&
         box.left >= (viewport?.offsetLeft ?? 0) - 1 &&
         box.top >= (viewport?.offsetTop ?? 0) - 1 &&
         box.right <= (viewport?.offsetLeft ?? 0) + (viewport?.width ?? innerWidth) + 1 &&
