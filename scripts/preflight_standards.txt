@@ -4,6 +4,10 @@ tests/unit/**/standards_test.py
 tests/unit/**/*logging_standards_test.py
 tests/unit/documentation_test.py
 tests/unit/public_api_test.py
+# Cross-cutting hygiene: source-to-documentation checks, settings copy and local server fixtures.
+tests/unit/settings_restart_test.py
+tests/unit/settings_ux_test.py
+tests/unit/local_http_test.py
 # The push hook's fallback when a change maps to no test (configuration, workflows): it runs this one file.
 tests/unit/scoped_checks_test.py
 # Structure ratchets: the Makefile's PUSH_RATCHETS (a test keeps them listed here).
