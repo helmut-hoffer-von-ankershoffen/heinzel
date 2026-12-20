@@ -225,7 +225,9 @@ try {
         if (form === "phone") {
           // The phone starts in the compact rail: its speaker popover must fit the narrow window too (xccg5).
           await page.getByRole("button", { name: "Expand navigation" }).waitFor();
-          await page.getByRole("button", { name: /^Choose a soundscape/ }).click();
+          const speaker = page.getByRole("button", { name: /^Choose a soundscape/ });
+          await inWindow(speaker, `${where} rail speaker beside the floating album`);
+          await speaker.click();
           const sound = page.getByRole("dialog", { name: "Sound", exact: true });
           await sound.getByRole("slider").first().waitFor();
           await inWindow(sound, `${where} rail popover`);

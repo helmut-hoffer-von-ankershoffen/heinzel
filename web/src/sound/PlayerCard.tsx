@@ -343,6 +343,7 @@ export function PlayerCard({
   // media varies with the title, the controls and the help line).
   const [heightCap, setHeightCap] = useState<number | null>(null);
   const [cardHeight, setCardHeight] = useState<number | null>(null);
+  const [footerInset, setFooterInset] = useState(0);
   // The top bar's lower edge: the floating card stays below it.
   const [bandTop, setBandTop] = useState(0);
   const requested = pref.width ?? WIDTH;
@@ -354,6 +355,11 @@ export function PlayerCard({
     }
     const measure = () => {
       const element = card.current;
+      // The compact rail stacks its footer controls vertically. Its dock slot marks their top edge.
+      const rail = registeredSlot?.dataset.soundCompact === "true" && !registeredSlot.hidden ? registeredSlot : null;
+      const railBox = rail?.getBoundingClientRect();
+      const bounds = viewportBounds();
+      setFooterInset(railBox && railBox.bottom > bounds.top ? bounds.top + bounds.height - railBox.bottom + 8 : 0);
       const stage = element?.querySelector<HTMLElement>("[data-player-stage]");
       if (!element || !stage) return setHeightCap(null);
       const width = stage.getBoundingClientRect().width;
@@ -379,16 +385,23 @@ export function PlayerCard({
     measure();
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
     if (card.current) observer?.observe(card.current);
+    if (registeredSlot?.nextElementSibling) observer?.observe(registeredSlot.nextElementSibling);
     const unwatch = watchViewport(measure);
     return () => {
       observer?.disconnect();
       unwatch();
     };
-  }, [docked]);
+  }, [docked, registeredSlot]);
   const initialPosition = pref.x === null || pref.y === null;
   // The first place is above the bottom bar; a card too tall for that (a landscape phone) moves down toward the margin,
   // never up over the top bar.
-  const bottom = Math.max(8, Math.min(68, viewport.height / 6, viewport.height - bandTop - 8 - (cardHeight ?? 0)));
+  const bottom = Math.max(
+    8,
+    Math.min(
+      Math.max(footerInset, Math.min(68, viewport.height / 6)),
+      viewport.height - bandTop - 8 - (cardHeight ?? 0),
+    ),
+  );
   const floatingStyle = initialPosition
     ? { left: Math.min(12, viewport.width - geometry.width), bottom }
     : { left: pref.x ?? 0, top: pref.y ?? 0 };
