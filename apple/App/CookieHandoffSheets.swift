@@ -1,42 +1,13 @@
 import SwiftUI
 
-/// The UI hooks of the cookie hand-off (bead qb6uo): the code both screens show before the Mac app and the phone pin
-/// each other's key, and the per-batch consent on the phone. Behind the flag `cookie_handoff`; nothing presents them
-/// in Release yet. TODO(owner): all copy here is neutral placeholder wording until the owner decides the flow text.
-struct CookiePinSheet: View {
-    /// The six digits from `CookiePinning.code`, the same on both screens when nobody swapped a key.
-    let code: String
-    /// The other end's name as this device will pin it.
-    let peer: String
-    let confirm: () -> Void
-    let cancel: () -> Void
-
-    var body: some View {
-        VStack(spacing: 16) {
-            // TODO(owner): title and explanation of the code comparison.
-            Text("Compare this code").font(.headline)
-            Text(peer).font(.subheadline).foregroundStyle(.secondary)
-            Text(Self.grouped(code))
-                .font(.system(size: 40, weight: .semibold, design: .monospaced))
-                .accessibilityIdentifier("cookie-pin-code")
-            // TODO(owner): wording of what matching means.
-            Text("It must match the code on the other device.").font(.footnote).multilineTextAlignment(.center)
-            HStack {
-                Button("Cancel", role: .cancel, action: cancel)
-                Button("Codes match", action: confirm).prominentButtonStyle()
-            }
-        }
-        .padding()
-    }
-
-    /// "123 456": easier to compare at a glance.
-    static func grouped(_ code: String) -> String { String(code.prefix(3)) + " " + String(code.dropFirst(3)) }
-}
-
+/// The phone's consent for one verified cookie hand-off batch (bead qb6uo). Behind the flag `cookie_handoff`; nothing
+/// presents it in Release yet. Keys are pinned on first enable with no code to compare (owner 2026-12-20), so there
+/// is no pairing sheet. "Always allow" shows only once the person allowed a batch of this Mac and site before
+/// (`CookieHandoff.consent`). TODO(owner): the wording of this sheet.
 struct CookieConsentSheet: View {
     let batch: CookieHandoff.Batch
-    let allow: () -> Void
-    let decline: () -> Void
+    let offerAlways: Bool
+    let answer: (CookieHandoff.Answer) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -46,8 +17,11 @@ struct CookieConsentSheet: View {
             Text("From \(batch.senderName)").font(.subheadline).foregroundStyle(.secondary)
             Text("\(batch.cookies.count) cookies").font(.footnote)
             HStack {
-                Button("Not now", role: .cancel, action: decline)
-                Button("Allow", action: allow).prominentButtonStyle()
+                Button("Not now", role: .cancel) { answer(.decline) }
+                if offerAlways {
+                    Button("Always allow") { answer(.allowAlways) }
+                }
+                Button("Allow") { answer(.allow) }.prominentButtonStyle()
             }
         }
         .padding()

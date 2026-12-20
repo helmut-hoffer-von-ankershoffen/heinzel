@@ -9,7 +9,8 @@ import WebKit
 /// and the device id. Inside the seal: the exact payload bytes, an Ed25519 signature over them bound to this device
 /// and its key (`CookieHandoffTrust.signed`), and the signer's key id. The phone verifies the signature against the
 /// Mac key it pinned itself (`CookiePinning`), never a key Core names, then the order (`seq`, batch id) and the age;
-/// only a batch that passes all of it may ask the person. Allow approves that one batch, once.
+/// only a batch that passes all of it may ask the person. Allow approves that one batch, once; after one allowed batch
+/// of a sender and site the person may choose "always allow" for that pair (owner 2026-12-20, `CookieConsentGrants`).
 ///
 /// Dark: the whole hand-off is behind the flag `cookie_handoff` (`enabled`), off in Release until the Mac side reads
 /// Chrome's cookies in the signed Swift app (bead ei58y). A flag in Core is not the gate: nothing opens without a
@@ -122,7 +123,7 @@ enum CookieHandoff {
     }
 
     /// The app's one way in: refused whole while the flag is off, then `open`. Only its result may raise the consent
-    /// sheet; `answer` records the person's choice for that one batch.
+    /// sheet (`consent`); `answer` records the outcome for that one batch.
     static func receive(
         _ sealed: String, key: Curve25519.KeyAgreement.PrivateKey, device: String,
         senders: CookiePinStore, ledger: CookieReplayLedger, now: Date, enabled: Bool = CookieHandoff.enabled
@@ -131,10 +132,33 @@ enum CookieHandoff {
         return try open(sealed, key: key, device: device, senders: senders, ledger: ledger, now: now)
     }
 
-    /// Consent is one use: Allow or not, the batch is recorded and never asks again; true when it may be written.
-    static func answer(_ batch: Batch, allow: Bool, ledger: CookieReplayLedger) -> Bool {
-        ledger.record(batch)
-        return allow
+    /// What the phone does with a verified batch: write it (a standing grant covers it) or ask, offering "always
+    /// allow" only once the person allowed a batch of this sender and site before.
+    enum Consent: Equatable, Sendable {
+        case granted
+        case ask(offerAlways: Bool)
+    }
+
+    static func consent(for batch: Batch, ledger: CookieReplayLedger, grants: CookieConsentGrants) -> Consent {
+        if grants.isAlwaysAllowed(sender: batch.sender, site: batch.site) { return .granted }
+        return .ask(offerAlways: ledger.hasAllowed(sender: batch.sender, site: batch.site))
+    }
+
+    enum Answer: Equatable, Sendable { case allow, allowAlways, decline }
+
+    /// Records the person's answer (or the standing grant) for this one batch; true when it may be written. Every
+    /// batch is recorded, so none asks or writes twice. "Always allow" counts only where it was offered; before
+    /// that it is one Allow.
+    static func answer(
+        _ batch: Batch, _ answer: Answer, ledger: CookieReplayLedger, grants: CookieConsentGrants
+    ) -> Bool {
+        let consent = consent(for: batch, ledger: ledger, grants: grants)
+        let allowed = answer != .decline
+        if answer == .allowAlways, consent == .ask(offerAlways: true) {
+            grants.allowAlways(sender: batch.sender, site: batch.site)
+        }
+        ledger.record(batch, allowed: allowed)
+        return allowed
     }
 
     /// A lower-case DNS name of two labels or more; the phone has no suffix list, the Mac checks the registrable domain.
@@ -221,14 +245,14 @@ enum CookieHandoff {
 }
 
 /// How long a handed-off cookie may live on the phone (bead qb6uo, Q3). Applied on the phone, never taken from the
-/// batch: a session cookie stays session-only; a persistent one is capped; a site the Mac classes as money or email
-/// is stricter. Shortening a cookie here does not end the session at the site.
+/// batch; a session cookie stays session-only in every mode. The default keeps the source expiry (owner 2026-12-20);
+/// `capped` (30 days, session-only for money and email sites) and `sessionOnly` stay as settings. Shortening a cookie
+/// here does not end the session at the site.
 struct CookieLifetimePolicy: Equatable, Sendable {
     enum Mode: String, Sendable { case capped, original, sessionOnly }
 
-    /// TODO(owner): the privacy default (review qb6uo Q3). The one line to change: `.capped` (recommended),
-    /// `.original` or `.sessionOnly`.
-    static let ownerDefault = CookieLifetimePolicy(mode: .capped)
+    /// The default, in one line (owner 2026-12-20: keep the source expiry; WebKit itself caps at about 400 days).
+    static let ownerDefault = CookieLifetimePolicy(mode: .original)
     /// The setting a person may choose; unset or unknown means `ownerDefault`.
     static let settingKey = "HeinzelCookieHandoffLifetime"
     static let cap: TimeInterval = 30 * 24 * 3600

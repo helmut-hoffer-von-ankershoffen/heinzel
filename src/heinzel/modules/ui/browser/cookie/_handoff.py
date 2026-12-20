@@ -1,7 +1,8 @@
 """Imported cookies of one site, signed and sealed for one paired iPhone or iPad (bead qb6uo); dark behind a flag.
 
 The product end is the signed Swift Mac app (`apple/Shared/CookieHandoffTrust.swift`): it pins the phone's hand-off
-key, signs with its own Ed25519 key and seals; the phone opens only what its pinned Mac signed. This module is that
+key on first enable (trust on first use, owner 2026-12-20), signs with its own Ed25519 key and seals; the phone pins
+that key the same way and opens only what its pinned Mac signed. This module is that
 format's Python counterpart for tests and fixtures, as `open_batch` always was: Core never holds a signing key that
 the phone trusts, because a key Core can use is a key any program of the same user can use (bead ei58y).
 
@@ -36,7 +37,6 @@ FEATURE: Final = "cookie_handoff"
 SUITE: Final = hpke.Suite(hpke.KEM.X25519, hpke.KDF.HKDF_SHA256, hpke.AEAD.CHACHA20_POLY1305)
 INFO: Final = b"heinzel-cookies-v1"
 SIGNATURE: Final = b"heinzel-cookies-sig-v1"
-PIN: Final = b"heinzel-cookies-pin-v1"
 VERSION: Final = 2
 MAX_COOKIES: Final = 100
 """Cookies in one batch: one site's sign-in fits; more is refused, not cut."""
@@ -74,12 +74,6 @@ def key_id(public_key: ed25519.Ed25519PublicKey) -> str:
 def signed_bytes(payload: bytes, device: str, recipient: bytes) -> bytes:
     """What the Mac signs: bound to the device and its key, so a batch for one phone is not re-sealed for another."""
     return SIGNATURE + b"\x00" + device.encode() + b"\x00" + hashlib.sha256(recipient).digest() + b"\x00" + payload
-
-
-def pin_code(mac: bytes, phone: bytes, device: str) -> str:
-    """The six digits both screens show before the Mac app and the phone pin each other's key."""
-    digest = hashlib.sha256(PIN + b"\x00" + mac + b"\x00" + phone + b"\x00" + device.encode()).digest()
-    return f"{int.from_bytes(digest[:4], 'big') % 1_000_000:06d}"
 
 
 def belongs(site: str, host: str) -> bool:

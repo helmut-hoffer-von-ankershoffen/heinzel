@@ -2,11 +2,11 @@ import CryptoKit
 import Foundation
 import Security
 
-/// Who may seal cookies for whom (bead qb6uo, review changes 1 to 3). Neither end takes the other's key from Core:
-/// when the person first switches the hand-off on for a device, the Mac app pins the phone's hand-off key and the
-/// phone pins the Mac app's signing key, each in its own Keychain, after the person compared one short code shown on
-/// both screens (`CookiePinning.code`). From then on the Mac seals only to its pin and the phone opens only what its
-/// pinned Mac signed, so a program that rewrites Core's device list or serves the page changes nothing.
+/// Who may seal cookies for whom (bead qb6uo, review changes 1 to 3). When the person first switches the hand-off on
+/// for a device, the Mac app pins the phone's hand-off key and the phone pins the Mac app's signing key, each in its
+/// own Keychain: trust on first use, with no code to compare (owner 2026-12-20). From then on the Mac seals only to
+/// its pin and the phone opens only what its pinned Mac signed; another key for a pinned device or Mac is refused, so a
+/// program that later rewrites Core's device list or serves the page changes nothing.
 enum CookieHandoffTrust {
     static let signatureLabel = Data("heinzel-cookies-sig-v1".utf8)
 
@@ -42,22 +42,9 @@ protocol CookiePinStore {
 }
 
 enum CookiePinning {
-    enum Refusal: Error, Equatable { case badKey, alreadyPinned, storeFailed }
+    enum Refusal: Error, Equatable { case alreadyPinned, storeFailed }
 
-    /// The six digits both screens show before either end pins: from the Mac signing key, the phone's hand-off key
-    /// and the device id, so a key swapped on the way shows another code on one of the screens.
-    static func code(
-        mac: Curve25519.Signing.PublicKey, phone: Curve25519.KeyAgreement.PublicKey, device: String
-    ) -> String {
-        let digest = SHA256.hash(
-            data: Data("heinzel-cookies-pin-v1".utf8) + Data([0]) + mac.rawRepresentation + Data([0])
-                + phone.rawRepresentation + Data([0]) + Data(device.utf8)
-        )
-        let number = Data(digest).prefix(4).reduce(UInt32(0)) { $0 << 8 | UInt32($1) } % 1_000_000
-        return String(format: "%06u", number)
-    }
-
-    /// The Mac's side, after the person confirmed the code: the phone's key under its device id.
+    /// The Mac's side, at first enable: the phone's key under its device id.
     static func pinPhone(
         device: String, key: Curve25519.KeyAgreement.PublicKey, name: String, in store: CookiePinStore
     ) throws {
@@ -65,7 +52,7 @@ enum CookiePinning {
         try pin(record, in: store)
     }
 
-    /// The phone's side, after the person confirmed the code: the Mac app's signing key under its key id.
+    /// The phone's side, at first enable: the Mac app's signing key under its key id.
     static func pinMac(key: Curve25519.Signing.PublicKey, name: String, in store: CookiePinStore) throws {
         let record = CookiePin(
             id: CookieHandoffTrust.keyID(key), role: .sender, key: key.rawRepresentation, name: name
@@ -82,6 +69,12 @@ enum CookiePinning {
         guard store.add(pin) else { throw Refusal.storeFailed }
     }
 
+    /// The phone forgets a Mac: its pin and every "always allow" it held; its batches are then refused.
+    static func forgetSender(_ id: String, pins: CookiePinStore, grants: CookieConsentGrants) {
+        pins.remove(id)
+        grants.revokeAll(sender: id)
+    }
+
     /// The phone key a Mac seals to: only the pin, never a key from Core's device record.
     static func recipient(device: String, in store: CookiePinStore) -> Curve25519.KeyAgreement.PublicKey? {
         guard let pin = store.pinned(device), pin.role == .recipient else { return nil }
@@ -93,12 +86,14 @@ enum CookiePinning {
 /// window. A batch is recorded once the person answered it, Allow or not, so it never asks twice.
 protocol CookieReplayLedger: AnyObject {
     func isNew(sender: String, site: String, seq: Int, batch: String) -> Bool
-    func record(sender: String, site: String, seq: Int, batch: String, at: Date)
+    func record(sender: String, site: String, seq: Int, batch: String, at: Date, allowed: Bool)
+    /// Whether the person allowed a batch of this sender and site before: only then is "always allow" offered.
+    func hasAllowed(sender: String, site: String) -> Bool
 }
 
 extension CookieReplayLedger {
-    func record(_ batch: CookieHandoff.Batch) {
-        record(sender: batch.sender, site: batch.site, seq: batch.seq, batch: batch.id, at: batch.at)
+    func record(_ batch: CookieHandoff.Batch, allowed: Bool) {
+        record(sender: batch.sender, site: batch.site, seq: batch.seq, batch: batch.id, at: batch.at, allowed: allowed)
     }
 }
 
@@ -106,6 +101,7 @@ extension CookieReplayLedger {
 struct CookieReplayState: Codable, Equatable, Sendable {
     var seqs: [String: Int] = [:]
     var seen: [String: Double] = [:]
+    var allowed: Set<String> = []
 
     static func scope(_ sender: String, _ site: String) -> String { sender + "\u{0}" + site }
 
@@ -113,9 +109,12 @@ struct CookieReplayState: Codable, Equatable, Sendable {
         seen[batch] == nil && seq > (seqs[Self.scope(sender, site)] ?? 0)
     }
 
-    mutating func record(sender: String, site: String, seq: Int, batch: String, at: Date) {
+    func hasAllowed(sender: String, site: String) -> Bool { allowed.contains(Self.scope(sender, site)) }
+
+    mutating func record(sender: String, site: String, seq: Int, batch: String, at: Date, allowed: Bool) {
         let scope = Self.scope(sender, site)
         seqs[scope] = max(seqs[scope] ?? 0, seq)
+        if allowed { self.allowed.insert(scope) }
         // A batch id older than the window can no longer open (`maxAge`), so it need not be kept.
         let horizon = at.timeIntervalSince1970 - CookieHandoff.maxAge - CookieHandoff.maxSkew
         seen = seen.filter { $0.value >= horizon }
@@ -130,9 +129,11 @@ final class CookieMemoryLedger: CookieReplayLedger {
         state.isNew(sender: sender, site: site, seq: seq, batch: batch)
     }
 
-    func record(sender: String, site: String, seq: Int, batch: String, at: Date) {
-        state.record(sender: sender, site: site, seq: seq, batch: batch, at: at)
+    func record(sender: String, site: String, seq: Int, batch: String, at: Date, allowed: Bool) {
+        state.record(sender: sender, site: site, seq: seq, batch: batch, at: at, allowed: allowed)
     }
+
+    func hasAllowed(sender: String, site: String) -> Bool { state.hasAllowed(sender: sender, site: site) }
 }
 
 final class CookieDefaultsLedger: CookieReplayLedger {
@@ -153,10 +154,52 @@ final class CookieDefaultsLedger: CookieReplayLedger {
         state.isNew(sender: sender, site: site, seq: seq, batch: batch)
     }
 
-    func record(sender: String, site: String, seq: Int, batch: String, at: Date) {
+    func record(sender: String, site: String, seq: Int, batch: String, at: Date, allowed: Bool) {
         var next = state
-        next.record(sender: sender, site: site, seq: seq, batch: batch, at: at)
+        next.record(sender: sender, site: site, seq: seq, batch: batch, at: at, allowed: allowed)
         state = next
+    }
+
+    func hasAllowed(sender: String, site: String) -> Bool { state.hasAllowed(sender: sender, site: site) }
+}
+
+/// "Always allow this site from this Mac" (owner 2026-12-20): a standing consent per (pinned sender, site), offered
+/// only after the person allowed one batch of that pair, listed with the handed-off sites and revocable there.
+/// A batch it covers still passes every check of `CookieHandoff.open`; only the sheet is skipped.
+protocol CookieConsentGrants: AnyObject {
+    func isAlwaysAllowed(sender: String, site: String) -> Bool
+    func allowAlways(sender: String, site: String)
+    func revoke(sender: String, site: String)
+    /// Every grant of a sender: when its pin is forgotten.
+    func revokeAll(sender: String)
+    /// The grants as (sender, site), for the handed-off sites list.
+    func all() -> [(sender: String, site: String)]
+}
+
+final class CookieDefaultsGrants: CookieConsentGrants {
+    static let key = "HeinzelCookieHandoffAlwaysAllow"
+    private let defaults: UserDefaults
+
+    init(_ defaults: UserDefaults = .standard) { self.defaults = defaults }
+
+    private var scopes: Set<String> {
+        get { Set(defaults.stringArray(forKey: Self.key) ?? []) }
+        set { defaults.set(newValue.sorted(), forKey: Self.key) }
+    }
+
+    func isAlwaysAllowed(sender: String, site: String) -> Bool {
+        scopes.contains(CookieReplayState.scope(sender, site))
+    }
+
+    func allowAlways(sender: String, site: String) { scopes.insert(CookieReplayState.scope(sender, site)) }
+    func revoke(sender: String, site: String) { scopes.remove(CookieReplayState.scope(sender, site)) }
+    func revokeAll(sender: String) { scopes = scopes.filter { !$0.hasPrefix(sender + "\u{0}") } }
+
+    func all() -> [(sender: String, site: String)] {
+        scopes.sorted().compactMap { scope in
+            let parts = scope.split(separator: "\u{0}", maxSplits: 1).map(String.init)
+            return parts.count == 2 ? (parts[0], parts[1]) : nil
+        }
     }
 }
 

@@ -16,6 +16,10 @@ struct CookieHandoffTests {
 
     static func seed(_ label: String) -> Data { Data(SHA256.hash(data: Data(label.utf8))) }
 
+    static func grants() -> CookieDefaultsGrants {
+        CookieDefaultsGrants(UserDefaults(suiteName: "cookie-handoff-probe-\(UUID().uuidString)")!)
+    }
+
     static func refused(_ expected: CookieHandoff.Refusal, _ body: () throws -> Any) {
         do {
             _ = try body()
@@ -33,9 +37,6 @@ struct CookieHandoffTests {
         let sealed = fixture["sealed"] as! String
         let at = Date(timeIntervalSince1970: fixture["at"] as! Double)
         let now = at.addingTimeInterval(60)
-        // Both ends compute the same code from the same keys; Python wrote it into the fixture.
-        precondition(CookiePinning.code(mac: mac.publicKey, phone: key.publicKey, device: device)
-            == fixture["code"] as! String)
 
         // No pin, no batch: nothing is even read, so nothing can ask the person.
         let pins = CookieMemoryPins()
@@ -77,7 +78,7 @@ struct CookieHandoffTests {
         precondition((try? CookieHandoff.open(huge, key: key, device: device, senders: pins, ledger: ledger,
                                               now: now)) == nil)
         // Consent is one use: once answered (here: declined), the same batch never asks again.
-        precondition(!CookieHandoff.answer(batch, allow: false, ledger: ledger))
+        precondition(!CookieHandoff.answer(batch, .decline, ledger: ledger, grants: grants()))
         refused(.replayed) { try CookieHandoff.open(sealed, key: key, device: device, senders: pins, ledger: ledger,
                                                      now: now) }
         return batch
@@ -146,7 +147,7 @@ struct CookieHandoffTests {
         let ledger = CookieMemoryLedger()
         let first = try! open(forge(body(seq: 5), signer: mac, recipient: key.publicKey, device: device),
                               ledger: ledger)
-        precondition(CookieHandoff.answer(first, allow: true, ledger: ledger))
+        precondition(CookieHandoff.answer(first, .allow, ledger: ledger, grants: grants()))
         for seq in [4, 5] {
             refused(.replayed) {
                 try open(forge(body(seq: seq), signer: mac, recipient: key.publicKey, device: device), ledger: ledger)
@@ -210,7 +211,7 @@ struct CookieHandoffTests {
             let batch = try! CookieHandoff.open(sealed, key: phone, device: device, senders: phonePins, ledger: ledger,
                                                 now: now)
             precondition(batch.seq == expected && batch.kind == "money")
-            precondition(CookieHandoff.answer(batch, allow: true, ledger: ledger))
+            precondition(CookieHandoff.answer(batch, .allow, ledger: ledger, grants: grants()))
         }
     }
 
@@ -219,7 +220,12 @@ struct CookieHandoffTests {
         let far = now.addingTimeInterval(400 * 24 * 3600)
         let soon = now.addingTimeInterval(3600)
         let capped = CookieLifetimePolicy(mode: .capped)
-        precondition(CookieLifetimePolicy.ownerDefault == capped)
+        // Owner 2026-12-20: the default keeps the source expiry; a session cookie stays session-only.
+        let kept = CookieLifetimePolicy.ownerDefault
+        precondition(kept.mode == .original)
+        precondition(kept.expiry(of: nil, kind: "money", now: now) == nil)
+        precondition(kept.expiry(of: far, kind: nil, now: now) == far)
+        precondition(kept.expiry(of: far, kind: "email", now: now) == far)
         precondition(capped.expiry(of: nil, kind: nil, now: now) == nil)
         precondition(capped.expiry(of: far, kind: nil, now: now) == now.addingTimeInterval(30 * 24 * 3600))
         precondition(capped.expiry(of: soon, kind: "sign-in", now: now) == soon)
@@ -238,12 +244,13 @@ struct CookieHandoffTests {
     static func testTheLedgerKeepsItsState() {
         let defaults = UserDefaults(suiteName: "cookie-handoff-probe-\(UUID().uuidString)")!
         let at = Date(timeIntervalSince1970: 1_000_000)
-        CookieDefaultsLedger(defaults).record(sender: "s", site: "a.example", seq: 3, batch: "b1", at: at)
+        CookieDefaultsLedger(defaults).record(sender: "s", site: "a.example", seq: 3, batch: "b1", at: at, allowed: true)
         let again = CookieDefaultsLedger(defaults)
         precondition(!again.isNew(sender: "s", site: "a.example", seq: 3, batch: "b2"))
         precondition(!again.isNew(sender: "s", site: "a.example", seq: 9, batch: "b1"))
         precondition(again.isNew(sender: "s", site: "a.example", seq: 4, batch: "b2"))
         precondition(again.isNew(sender: "t", site: "a.example", seq: 1, batch: "b3"))
+        precondition(again.hasAllowed(sender: "s", site: "a.example") && !again.hasAllowed(sender: "t", site: "a.example"))
     }
 
     @MainActor
@@ -258,16 +265,75 @@ struct CookieHandoffTests {
         let stored = await store.httpCookieStore.allCookies()
         let test = stored.first { $0.name == "hz_test" }!
         precondition(test.value == "fixture-signed-in-7f3a" && test.domain == ".cookie-fixture.example" && test.isSecure)
-        // Its 2100 expiry is capped at 30 days from the hand-off.
-        precondition(abs(test.expiresDate!.timeIntervalSince(now) - 30 * 24 * 3600) < 2)
+        // The default keeps the source expiry (2100), so it is not cut to 30 days; WebKit's own cap is about 400 days.
+        precondition(test.expiresDate!.timeIntervalSince(now) > 300 * 24 * 3600, "expiry \(test.expiresDate!)")
         let session = stored.first { $0.name == "hz_session" }!
         precondition(session.isHTTPOnly && session.isSessionOnly && session.domain == "cookie-fixture.example")
+    }
+
+    static func testAlwaysAllowIsOfferedAfterOneAllowedBatchAndIsRevocable() {
+        let key = Curve25519.KeyAgreement.PrivateKey()
+        let mac = Curve25519.Signing.PrivateKey()
+        let device = "3c9d2a71-5b6e-4f80-9a1b-2c3d4e5f6a7b"
+        let pins = CookieMemoryPins()
+        // Trust on first use: the first enable pins the Mac with no code; the same key again is a no-op.
+        try! CookiePinning.pinMac(key: mac.publicKey, name: "Mac", in: pins)
+        try! CookiePinning.pinMac(key: mac.publicKey, name: "Mac", in: pins)
+        let sender = CookieHandoffTrust.keyID(mac.publicKey)
+        let ledger = CookieMemoryLedger()
+        let grants = grants()
+        let now = Date(timeIntervalSince1970: 120)
+        var seq = 0
+        func next(_ site: String = "a.example") -> CookieHandoff.Batch {
+            seq += 1
+            let sealed = forge(body(site: site, seq: seq, cookies: [cookie("https://\(site)/")]), signer: mac,
+                               recipient: key.publicKey, device: device)
+            return try! CookieHandoff.open(sealed, key: key, device: device, senders: pins, ledger: ledger, now: now)
+        }
+        // The first batch is per batch only; asking "always" there counts as one Allow.
+        let first = next()
+        precondition(CookieHandoff.consent(for: first, ledger: ledger, grants: grants) == .ask(offerAlways: false))
+        precondition(CookieHandoff.answer(first, .allowAlways, ledger: ledger, grants: grants))
+        precondition(!grants.isAlwaysAllowed(sender: sender, site: "a.example"))
+        // A declined batch does not unlock the offer for another site.
+        let other = next("b.example")
+        precondition(!CookieHandoff.answer(other, .decline, ledger: ledger, grants: grants))
+        precondition(CookieHandoff.consent(for: next("b.example"), ledger: ledger, grants: grants)
+            == .ask(offerAlways: false))
+        // After one allowed batch of this Mac and site, the sheet offers it; choosing it grants that pair only.
+        let second = next()
+        precondition(CookieHandoff.consent(for: second, ledger: ledger, grants: grants) == .ask(offerAlways: true))
+        precondition(CookieHandoff.answer(second, .allowAlways, ledger: ledger, grants: grants))
+        precondition(grants.all().map(\.site) == ["a.example"])
+        let third = next()
+        precondition(CookieHandoff.consent(for: third, ledger: ledger, grants: grants) == .granted)
+        precondition(CookieHandoff.answer(third, .allow, ledger: ledger, grants: grants))
+        // A granted pair still gets every check: the same batch again is refused.
+        refused(.replayed) {
+            try CookieHandoff.open(forge(body(seq: third.seq, batch: third.id), signer: mac, recipient: key.publicKey,
+                                         device: device), key: key, device: device, senders: pins, ledger: ledger,
+                                   now: now)
+        }
+        // Another Mac never inherits it.
+        precondition(!grants.isAlwaysAllowed(sender: "another-mac", site: "a.example"))
+        // Revoked in the handed-off sites list: the next batch asks again.
+        grants.revoke(sender: sender, site: "a.example")
+        precondition(CookieHandoff.consent(for: next(), ledger: ledger, grants: grants) == .ask(offerAlways: true))
+        // Forgetting the Mac drops its pin and every grant; its batches are then refused unread.
+        grants.allowAlways(sender: sender, site: "a.example")
+        CookiePinning.forgetSender(sender, pins: pins, grants: grants)
+        precondition(grants.all().isEmpty)
+        refused(.unknownSender) {
+            try CookieHandoff.open(forge(body(seq: 99), signer: mac, recipient: key.publicKey, device: device),
+                                   key: key, device: device, senders: pins, ledger: ledger, now: now)
+        }
     }
 
     static func main() async {
         let batch = testThePythonSealedBatchOpensFromThePinnedMacAlone()
         testOnlyThePinnedMacSigningForThisPhoneIsAccepted()
         testTheMacSealsOnlyToItsPinnedPhoneKey()
+        testAlwaysAllowIsOfferedAfterOneAllowedBatchAndIsRevocable()
         testTheLifetimePolicy()
         testTheLedgerKeepsItsState()
         await testTheBatchLandsInTheStoreAndIsReadBack(batch)

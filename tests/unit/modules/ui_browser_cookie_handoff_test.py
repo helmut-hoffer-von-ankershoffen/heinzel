@@ -20,7 +20,6 @@ from heinzel.modules.ui.browser.cookie._handoff import (
     belongs,
     handoff_enabled,
     open_batch,
-    pin_code,
     seal_batch,
 )
 from heinzel.modules.ui.browser.cookie._wire import WireCookie
@@ -154,24 +153,13 @@ def test_a_batch_needs_one_device_one_registrable_site_a_bounded_count_and_an_or
         seal_batch(public(key), device, site, [cookie()] * count, at=60.0, signing_key=mac, seq=seq)
 
 
-def test_the_pin_code_is_six_digits_and_changes_with_any_key() -> None:
-    mac, phone = b"\x01" * 32, b"\x02" * 32
-    code = pin_code(mac, phone, DEVICE)
-    assert len(code) == 6
-    assert code.isdigit()
-    assert pin_code(b"\x03" * 32, phone, DEVICE) != code
-    assert pin_code(mac, b"\x03" * 32, DEVICE) != code
-
-
 def test_the_shared_fixture_opens_here_as_the_app_opens_it() -> None:
-    """The Swift probe opens the same fixture with CryptoKit: one suite, one `info`, one signature, one pin code."""
+    """The Swift probe opens the same fixture with CryptoKit: one suite, one `info`, one signature."""
     fixture = json.loads(FIXTURE.read_text(encoding="utf-8"))
     key = x25519.X25519PrivateKey.from_private_bytes(hashlib.sha256(fixture["label"].encode()).digest())
     mac = ed25519.Ed25519PrivateKey.from_private_bytes(hashlib.sha256(fixture["mac_label"].encode()).digest())
     assert public(key) == fixture["public_key"]
     assert _b64(mac.public_key().public_bytes_raw()) == fixture["mac_public_key"]
-    raw = (mac.public_key().public_bytes_raw(), key.public_key().public_bytes_raw())
-    assert pin_code(*raw, fixture["device"]) == fixture["code"]
     opened = open_batch(key, fixture["device"], fixture["sealed"], mac.public_key())
     assert opened == {
         "v": 2,
