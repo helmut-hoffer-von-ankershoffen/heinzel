@@ -10,7 +10,18 @@ import hashlib
 from dataclasses import dataclass
 from typing import Any
 
-from scripts.release_candidate import REPOSITORY, CandidateError, expected_jobs, release_version, require, valid_sha
+from scripts.release_candidate import (
+    RC_VERSION,
+    REPOSITORY,
+    CandidateError,
+    expected_jobs,
+    focused_jobs,
+    raw_diff_files,
+    release_files_only,
+    release_version,
+    require,
+    valid_sha,
+)
 
 CHANGE_EVENTS = frozenset({"pull_request", "push"})
 BASELINE_EVENTS = frozenset({"workflow_dispatch", "schedule"})
@@ -48,6 +59,17 @@ class CandidatePlan:
     version: str
     expected_jobs: tuple[tuple[str, str], ...]  # The verifier checks the conditional quarantine lane separately.
     coverage_floor: int = 80
+    # An rc whose diff to its base is the release bump alone may show this focused inventory instead, admitted only
+    # on a base that passed main's full push run and macOS lane (release_candidate.focused_base). Empty: full only.
+    focused_jobs: tuple[tuple[str, str], ...] = ()
+
+
+def release_bump(raw_diff: bytes) -> bool:
+    """Whether a raw `git diff-tree -z` diff is the release bump alone: release files modified in place."""
+    try:
+        return release_files_only(raw_diff_files(raw_diff.decode()))
+    except (CandidateError, UnicodeDecodeError):
+        return False
 
 
 def plan_workload(
@@ -110,7 +132,12 @@ def plan_workload(
             and release_version("pull_request", repository, "", {"pull_request": pr}) == version,
             "candidate requires the canonical open release PR at the exact source",
         )
-        return CandidatePlan(version, tuple(sorted(expected_jobs(event).items())))
+        bump = RC_VERSION.fullmatch(version) is not None and release_bump(raw_diff)
+        return CandidatePlan(
+            version,
+            tuple(sorted(expected_jobs(event).items())),
+            focused_jobs=tuple(sorted(focused_jobs(event).items())) if bump else (),
+        )
 
     require(
         (base != head and bool(raw_diff)) or (event in BASELINE_EVENTS and base == head and not raw_diff),

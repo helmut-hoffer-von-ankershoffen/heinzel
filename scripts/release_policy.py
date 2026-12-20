@@ -34,6 +34,7 @@ from scripts.release_candidate import (
     REPOSITORY,
     WORKFLOW,
     expected_jobs,
+    focused_jobs,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -108,9 +109,18 @@ def policy(root: Path = ROOT, listing: list[str] | None = None) -> dict[str, obj
         }
         for event, inventory in jobs.items()
     }
+    # The focused inventory a release candidate of the release bump alone may show instead (release_candidate.py).
+    focused = {
+        event: {
+            conclusion: sorted(name for name, expected in focused_jobs(event).items() if expected == conclusion)
+            for conclusion in ("skipped", "success")
+        }
+        for event in EVENTS
+    }
     name = aggregate(workflow)
     for event in EVENTS:
         require(jobs[event].get(name) == "success", f"{name} is not a required success job on {event}")
+        require(focused_jobs(event).get(name) == "success", f"{name} is not a required focused job on {event}")
     tests = sorted({job for event in EVENTS for job in split[event]["success"] if TEST_JOB.fullmatch(job)})
     for lane in LANES:
         require(LANE_NAME.fullmatch(lane), f"focused lane {lane!r} is not a plain lane name")
@@ -118,6 +128,7 @@ def policy(root: Path = ROOT, listing: list[str] | None = None) -> dict[str, obj
         "aggregate": name,
         "expected_jobs": split,
         "focused_job": focused_job(workflow),
+        "focused_jobs": focused,
         # Candidate jobs that run but never refuse a candidate, whatever they conclude: readers judge them apart.
         # The quarantine lane is its own section of this file, and sm refuses a job named in both.
         "nonblocking_jobs": sorted(NONBLOCKING_JOBS - {QUARANTINE_PLAN, QUARANTINE_IDLE, *QUARANTINE_RUNS}),
