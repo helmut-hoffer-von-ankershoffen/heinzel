@@ -142,6 +142,37 @@ def test_publish_on_the_push_of_a_protected_release_tag_is_admitted_with_both_ru
     assert conditions.calls == [("source", TAG, SHA), ("base", PARENT)]  # the base rule judges the stamp's parent
 
 
+@pytest.mark.parametrize("candidate", ["v1.2.3rc1", "v0.9.100rc12"])
+def test_publish_on_the_push_of_a_protected_candidate_tag_is_admitted_with_both_rules(policy, candidate):
+    """A candidate cut on release/vX.Y.ZrcN (candidate.yml) signs at its own tag, under the same two rules."""
+    conditions = Conditions()
+    ref = f"refs/tags/{candidate}"
+    env = _tag_env(GITHUB_REF=ref, GITHUB_WORKFLOW_REF=f"{REPO}/{PUBLISH}@{ref}")
+    assert policy.admit(env, "publish", SHA, source=conditions.source, base=conditions.base) == SHA
+    assert conditions.calls == [("source", candidate, SHA), ("base", PARENT)]
+
+
+@pytest.mark.parametrize(
+    ("changes", "reason"),
+    [
+        ({"GITHUB_REF_PROTECTED": "false"}, "tag is not protected"),  # no ruleset yet: never signed
+        ({"GITHUB_EVENT_NAME": "workflow_dispatch"}, "only on the push"),
+        ({"GITHUB_WORKFLOW_REF": f"{REPO}/{PUBLISH}@refs/tags/v1.2.3"}, "at that tag"),  # the final's workflow
+        ({"GITHUB_WORKFLOW_REF": f"{REPO}/{PUBLISH}@refs/heads/release/v1.2.3rc1"}, "at that tag"),
+        ({"GITHUB_REF_TYPE": "branch"}, "not a tag"),
+    ],
+)
+def test_a_candidate_tag_run_that_breaks_any_rule_is_refused_before_a_condition_is_read(policy, changes, reason):
+    conditions = Conditions()
+    ref = "refs/tags/v1.2.3rc1"
+    env = {**_tag_env(GITHUB_REF=ref, GITHUB_WORKFLOW_REF=f"{REPO}/{PUBLISH}@{ref}"), **changes}
+    with pytest.raises(policy.PolicyError, match=reason):
+        policy.admit(env, "publish", SHA, source=conditions.source, base=conditions.base)
+    with pytest.raises(policy.PolicyError, match="only from main"):  # TestFlight never runs at a tag
+        policy.admit({**env, "GITHUB_REF_PROTECTED": "true"}, "testflight", SHA, source=conditions.source)
+    assert conditions.calls == []
+
+
 @pytest.mark.parametrize(
     ("surface", "changes", "reviewed", "reason"),
     [
@@ -206,7 +237,13 @@ def test_a_tag_run_that_breaks_any_rule_is_refused_before_a_condition_is_read(
 @pytest.mark.parametrize(
     "ref",
     [
-        "refs/tags/v1.2.3rc1",  # candidates come with the release tooling for them (ADR 0114 step 4)
+        "refs/tags/v1.2.3rc0",  # a candidate counts from 1
+        "refs/tags/v1.2.3rc01",
+        "refs/tags/v1.2.3rc",
+        "refs/tags/v1.2.3-rc1",
+        "refs/tags/v1.2.3rc1-probe",
+        "refs/tags/v0.0.0rc0-ruleset-probe",  # the settings note's probe tag never signs
+        "refs/heads/release/v1.2.3rc1",
         "refs/tags/v1.2",
         "refs/tags/v01.2.3",
         "refs/tags/v1.2.3-hotfix",
@@ -260,13 +297,13 @@ def test_main_runs_never_read_the_tag_conditions(policy):
 
 
 def test_the_tag_shape_is_the_one_of_the_release_source_check(policy):
-    """The final shape of the source check; a tag run never signs a release candidate (it is cut on main)."""
-    candidate = "(?:rc([1-9][0-9]*))?"
+    """The full shape of the source check, finals and candidates: a cut candidate signs at its own tag (Core C3)."""
     tag = policy.script("pypi_release").TAG.pattern
-    assert tag.endswith(candidate)
-    source = tag.removesuffix(candidate).replace("(", "(?:").replace("[0-9]", r"\d")
+    source = tag.replace("(?:rc(", "(?:rc").replace("*))?", "*)?").replace("(", "(?:").replace("(?:?:", "(?:")
+    source = source.replace("[0-9]", r"\d")
     assert policy.TAG_REF.pattern == f"refs/tags/({source})"
-    assert not policy.TAG_REF.fullmatch("refs/tags/v1.2.3rc1")
+    assert policy.TAG_REF.fullmatch("refs/tags/v1.2.3rc1")[1] == "v1.2.3rc1"
+    assert policy.TAG_REF.fullmatch("refs/tags/v1.2.3")[1] == "v1.2.3"
     assert policy.TAG_REF.flags & re.ASCII  # so that \d is 0 to 9 only, as [0-9] in the source check
     assert not policy.TAG_REF.fullmatch("refs/tags/v1.2.\u0663")  # an Arabic-Indic digit is no version number
 
