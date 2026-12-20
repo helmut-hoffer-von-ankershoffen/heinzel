@@ -1,6 +1,7 @@
 """Owned child output remains checked after graceful teardown needs a forced kill."""
 
 import ast
+import json
 import subprocess
 import sys
 from types import SimpleNamespace
@@ -8,6 +9,7 @@ from types import SimpleNamespace
 import psutil
 import pytest
 
+from heinzel.services.core._private_control import private_write
 from heinzel.testing import scaled
 from tests.e2e import _ui_service
 from tests.e2e._ui_service import RunningService
@@ -228,7 +230,7 @@ def owned_fixture(monkeypatch, tmp_path):
     clock = SimpleNamespace(value=10.0)
     child = SimpleNamespace(pid=4242, poll=lambda: None)
     service = SimpleNamespace(_control=lambda *args: None, directory=tmp_path, runtime=tmp_path / "runtime.json")
-    service.runtime.touch()
+    private_write(service.runtime, json.dumps({"pid": child.pid}))
     fixture = RunningService(service, SimpleNamespace(), [], {})
     monkeypatch.setattr(_ui_service.time, "monotonic", lambda: clock.value)
     monkeypatch.setattr(_ui_service.subprocess, "Popen", lambda *args, **kwargs: child)
@@ -374,41 +376,51 @@ def test_successful_readiness_keeps_existing_gate_without_any_cpu_or_native_quer
     assert clock.value == 10.0 + elapsed
 
 
-def test_cold_readiness_waits_for_publication_before_authenticated_status(monkeypatch, tmp_path):
-    fixture, _child, clock = owned_fixture(monkeypatch, tmp_path)
+@pytest.mark.parametrize("publication", [None, '{"pid": 4241}', '{"pid": "4242"}', "{"])
+def test_cold_readiness_waits_for_the_owned_child_before_authenticated_status(publication, monkeypatch, tmp_path):
+    fixture, child, clock = owned_fixture(monkeypatch, tmp_path)
     runtime = fixture.service.runtime
-    runtime.unlink()
+    if publication is None:
+        runtime.unlink()
+    else:
+        private_write(runtime, publication)
     reads = []
+    unready = SimpleNamespace(ready=False)
     current = SimpleNamespace(ready=True, instance="new")
 
     def status():
         reads.append(clock.value)
-        assert runtime.exists()
-        return current
+        return current if clock.value >= 15.0 else unready
 
     def wait(seconds):
         assert seconds == 0.02
         clock.value += 1.0
         if clock.value == 14.0:
-            runtime.touch()
+            private_write(runtime, json.dumps({"pid": child.pid}))
 
     fixture.service.status = status
     monkeypatch.setattr(_ui_service.threading, "Event", lambda: SimpleNamespace(wait=wait))
     assert fixture.ready() is current
-    assert reads == [14.0]
+    assert reads == [14.0, 15.0]
 
 
-def test_unpublished_runtime_cannot_use_diagnostic_status_as_late_success(monkeypatch, tmp_path):
-    fixture, _child, clock = owned_fixture(monkeypatch, tmp_path)
-    fixture.service.runtime.unlink()
+@pytest.mark.parametrize("publication", [None, '{"pid": 4241}'])
+def test_unpublished_runtime_cannot_use_diagnostic_status_as_late_success(publication, monkeypatch, tmp_path):
+    fixture, child, clock = owned_fixture(monkeypatch, tmp_path)
+    if publication is None:
+        fixture.service.runtime.unlink()
+    else:
+        private_write(fixture.service.runtime, publication)
     reads = []
 
     def status():
         reads.append(clock.value)
-        return SimpleNamespace(ready=True, instance="too-late", model_dump_json=lambda: '{"ready":true}')
+        return SimpleNamespace(ready=clock.value >= 22.0, instance="too-late", model_dump_json=lambda: "{}")
 
     def wait(_seconds):
         clock.value += 1.0
+        if clock.value == 22.0:
+            private_write(fixture.service.runtime, json.dumps({"pid": child.pid}))
 
     fixture.service.status = status
     monkeypatch.setattr(_ui_service.threading, "Event", lambda: SimpleNamespace(wait=wait))
