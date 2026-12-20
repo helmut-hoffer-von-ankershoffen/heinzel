@@ -12,7 +12,7 @@ struct MeetingLiveActivity: Widget {
         ActivityConfiguration(for: MeetingActivity.self) { context in
             let content = context.attributes.open(context.state)
             if let object = content?.attention {
-                CountdownBanner(object: object, workspace: context.attributes.scope)
+                CountdownBanner(object: object, workspace: context.attributes.scope, stale: context.isStale)
                     .widgetURL(NativeRoute.workspace.url)
             } else {
                 MeetingBanner(meeting: MeetingPresentation(content, stale: context.isStale), id: context.attributes.id)
@@ -23,7 +23,7 @@ struct MeetingLiveActivity: Widget {
             let content = context.attributes.open(context.state)
             let meeting = MeetingPresentation(content, stale: context.isStale)
             let object = content?.attention
-            let countdown = object.map { CountdownPresentation($0) }
+            let countdown = object.map { CountdownPresentation($0, now: CountdownPresentation.drawn($0, stale: context.isStale)) }
             let tint = countdown.flatMap { CountdownPalette.tint($0.shown.colour) }
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
@@ -97,9 +97,10 @@ private enum CountdownPalette {
 private struct CountdownBanner: View {
     let object: AttentionObject
     let workspace: String
+    let stale: Bool
 
     var body: some View {
-        let countdown = CountdownPresentation(object)
+        let countdown = CountdownPresentation(object, now: CountdownPresentation.drawn(object, stale: stale))
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 10) {
                 CountdownPortrait(speaker: object.speaker, workspace: workspace, size: countdown.heinzelSize)

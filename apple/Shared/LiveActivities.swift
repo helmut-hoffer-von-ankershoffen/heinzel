@@ -252,6 +252,23 @@ struct CountdownPresentation: Equatable {
         return now.timeIntervalSince1970 >= last
     }
 
+    /// How long a live countdown stays on the Lock Screen after its target: hz's own window (see `expiredOffline`).
+    static let grace: TimeInterval = 15 * 60
+    /// How long an explicit answer (joined, declined, ended, missed) leaves it.
+    static let answerGrace: TimeInterval = 30
+
+    /// When the system removes a live countdown on its own: the later of target and start, plus the grace.
+    static func dismissal(_ object: AttentionObject, now: Date, grace: TimeInterval? = nil) -> Date {
+        let last = Double(max(object.target, object.nextStart ?? object.target))
+        return Date(timeIntervalSince1970: last + (grace ?? Self.grace))
+    }
+
+    /// The instant to draw for: a stale activity was last drawn before its target, so it is drawn as of the redraw
+    /// time at the earliest and never reads as before it.
+    static func drawn(_ object: AttentionObject, now: Date = .now, stale: Bool) -> Date {
+        stale ? max(now, redraw(object)) : now
+    }
+
     /// When the system should draw the activity once more without the app: at the target, or when Join opens.
     static func redraw(_ object: AttentionObject) -> Date {
         let epoch = object.mode == .going ? (object.nextStart ?? object.target) - joinLead : object.target
