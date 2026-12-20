@@ -217,6 +217,10 @@ export function FooterItem({
     setFocused(false);
     setPinned(false);
   };
+  const leave = () => {
+    close();
+    openOverflow?.(false);
+  };
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: hover and focus only show what the button opens on click
     <span
@@ -315,7 +319,7 @@ export function FooterItem({
             }}
             onFocus={() => setFocused(true)}
           >
-            <PaneLeave.Provider value={close}>
+            <PaneLeave.Provider value={leave}>
               <section
                 data-footer-pane=""
                 aria-label={paneName ?? label}
