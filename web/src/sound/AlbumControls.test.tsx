@@ -1,12 +1,14 @@
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { shell } from "@/test/fixtures";
 import { mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
+import { AlbumControls } from "./AlbumControls";
 import { ALBUM_TITLE, type AlbumAction, type AlbumSnapshot } from "./album";
 import { DRAWER_EVENT, registerDrawerSlot, registerSlot, resetDock, setDocked } from "./dock";
 import { resetSound, resume, soundState } from "./store";
+import { ALBUM_SURFACE_CHANGE } from "./useAlbumSurface";
 
 const downloading: AlbumSnapshot = {
   phase: "downloading",
@@ -706,4 +708,49 @@ describe("Share in the player header (q0h28)", () => {
     expect(await screen.findByRole("status", { name: "Link copied" })).toHaveTextContent("Link copied");
     Reflect.deleteProperty(navigator, "clipboard");
   });
+});
+
+it("keeps the adopted album picker in its card and restores the ordinary selector on return", async () => {
+  const album = vi.fn(async (_action: AlbumAction) => downloading);
+  vi.stubGlobal("heinzelDesktop", { album });
+  const frame = document.createElement("iframe");
+  document.body.append(frame);
+  const local = frame.contentDocument;
+  if (!local) throw new Error("Missing presentation document");
+  const container = document.createElement("div");
+  document.body.append(container);
+  const view = render(<AlbumControls showCover={false} showTrackPicker={false} onDismissTrackPicker={() => {}} />, {
+    container,
+  });
+  try {
+    await waitFor(() => expect(within(container).getByRole("combobox")).toBeEnabled());
+    act(() => {
+      local.body.append(container);
+      window.dispatchEvent(new Event(ALBUM_SURFACE_CHANGE));
+    });
+    const trigger = within(container).getByRole("button", { name: "Choose album track" });
+    expect(trigger).toHaveAttribute("title", "Choose album track");
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    const list = within(container).getByRole("group", { name: "Tracks" });
+    const selected = within(list).getByRole("button", { name: "Berlin Morning" });
+    expect(local.activeElement).toBe(selected);
+    fireEvent.keyDown(selected, { key: "End" });
+    const last = within(list).getByRole("button", { name: "Berlin Evening" });
+    expect(local.activeElement).toBe(last);
+    fireEvent.click(last);
+    expect(album).toHaveBeenCalledWith("select", { trackID: "berlin-evening" });
+    expect(local.activeElement).toBe(trigger);
+    fireEvent.click(trigger);
+    fireEvent.keyDown(within(container).getByRole("group", { name: "Tracks" }), { key: "Escape" });
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    act(() => {
+      document.body.append(container);
+      window.dispatchEvent(new Event(ALBUM_SURFACE_CHANGE));
+    });
+    expect(within(container).getByRole("combobox")).toBeVisible();
+  } finally {
+    view.unmount();
+    frame.remove();
+    container.remove();
+  }
 });

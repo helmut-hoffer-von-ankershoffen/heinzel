@@ -67,6 +67,20 @@ export function browserBounds(value, size) {
   return { x: value.x, y: value.y, width: value.width, height: value.height };
 }
 
+/** Convert both edges from workspace CSS pixels to host coordinates, including fractional zoom. */
+export function surfaceBounds(rect, window, zoom) {
+  const size = window.getContentSize();
+  const css = browserBounds(rect, size.map((n) => n / zoom));
+  const x = Math.round(css.x * zoom), y = Math.round(css.y * zoom);
+  return browserBounds({ x, y, width: Math.round((css.x + css.width) * zoom) - x,
+    height: Math.round((css.y + css.height) * zoom) - y }, size);
+}
+
+export function containsBounds(outer, inner) {
+  return outer && inner && outer.x <= inner.x && outer.y <= inner.y &&
+    outer.x + outer.width >= inner.x + inner.width && outer.y + outer.height >= inner.y + inner.height;
+}
+
 /** A bounded view snapshot; it never includes a page address or contents. */
 export function nativeSurfaceDiagnostics(window, guest, { browser = false, shown = false } = {}) {
   const focused = window.isFocused();

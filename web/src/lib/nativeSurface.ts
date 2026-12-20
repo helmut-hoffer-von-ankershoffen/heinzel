@@ -5,7 +5,7 @@ import { viewportBounds } from "@/lib/viewport";
 /** One desktop bridge for a native surface: the sidebar browser's or the media player's. */
 export type SurfaceBridge = (request: Record<string, unknown>) => Promise<unknown>;
 
-const OVERLAYS =
+export const NATIVE_OVERLAYS =
   '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="tooltip"], dialog[open], .viewport-popover, [popover]';
 
 /**
@@ -18,7 +18,7 @@ export function useNativeSurface(
   send: SurfaceBridge | undefined,
   poll?: () => void,
   name?: "browser" | "player",
-  supportsPlayerCutout = false,
+  supportsPlayerCutout: boolean | "player-chrome" = false,
 ): boolean {
   const [bridgeFailed, setBridgeFailed] = useState(false);
   const refresh = useRef(poll);
@@ -73,19 +73,26 @@ export function useNativeSurface(
       const box = element.getBoundingClientRect();
       // The player card contains its own surface and can sit beside another. Other overlays still hide every
       // native view, including their backdrops, so a modal cannot leave a guest interactive behind it.
+      const bounds = {
+        x: Math.round(box.x),
+        y: Math.round(box.y),
+        width: Math.floor(box.width),
+        height: Math.floor(box.height),
+      };
       let cutout: { x: number; y: number; width: number; height: number } | undefined;
-      const overlay = Array.from(document.querySelectorAll(OVERLAYS)).some((node) => {
+      const overlay = Array.from(document.querySelectorAll(NATIVE_OVERLAYS)).some((node) => {
         if (node.closest("[hidden], [inert]")) return false;
         if (!node.hasAttribute("data-native-surface-container")) return node.getClientRects().length > 0;
         if (node.contains(element)) return false;
         for (const rect of node.getClientRects()) {
-          const left = Math.floor(Math.max(rect.left, box.left));
-          const top = Math.floor(Math.max(rect.top, box.top));
-          const right = Math.ceil(Math.min(rect.right, box.right));
-          const bottom = Math.ceil(Math.min(rect.bottom, box.bottom));
-          if (rect.left >= box.right || rect.right <= box.left || rect.top >= box.bottom || rect.bottom <= box.top)
-            continue;
+          const left = Math.max(bounds.x, Math.floor(rect.left));
+          const top = Math.max(bounds.y, Math.floor(rect.top));
+          const right = Math.min(bounds.x + bounds.width, Math.ceil(rect.right));
+          const bottom = Math.min(bounds.y + bounds.height, Math.ceil(rect.bottom));
+          if (left >= right || top >= bottom) continue;
           if (!supportsPlayerCutout || name !== "browser" || node.getAttribute("data-dock") !== "floating" || cutout)
+            return true;
+          if (supportsPlayerCutout === "player-chrome" && !node.querySelector("[data-native-player-controls]"))
             return true;
           cutout = { x: left, y: top, width: right - left, height: bottom - top };
         }
@@ -112,12 +119,7 @@ export function useNativeSurface(
         {
           action: "layout",
           ...(cutout ? { playerCutout: cutout } : {}),
-          bounds: {
-            x: Math.round(box.x),
-            y: Math.round(box.y),
-            width: Math.floor(box.width),
-            height: Math.floor(box.height),
-          },
+          bounds,
         },
         "layout requested",
       );
