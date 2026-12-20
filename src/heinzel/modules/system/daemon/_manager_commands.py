@@ -18,12 +18,10 @@ from typing import Never
 from heinzel import HeinzelError
 from heinzel.kernel import ProcessOutcome
 from heinzel.kernel._lifecycle_repair import NeedsPersonError, PersonAction
-from heinzel.modules.system.daemon._units import LABEL
+from heinzel.modules.system.daemon._units import LABEL, STOP_SECONDS, THROTTLE_SECONDS
 
 MAX_SERVICE_MANAGER_OUTPUT = 1_000_000
 MANAGER_TIMEOUT = 5
-# launchd can defer a respawn for ten seconds (launchd.plist(5)); allow time for its reply as well.
-OWNED_KICKSTART_TIMEOUT = 15
 
 
 def launchctl_quiescent_output(output: str) -> bool:
@@ -66,8 +64,14 @@ def _manager_environment(command: list[str]) -> dict[str, str]:
 
 
 def _manager_deadline(command: list[str]) -> float:
-    own_kickstart = command == ["/bin/launchctl", "kickstart", f"gui/{os.getuid()}/{LABEL}"]
-    return time.monotonic() + (OWNED_KICKSTART_TIMEOUT if own_kickstart else MANAGER_TIMEOUT)
+    target = f"gui/{os.getuid()}/{LABEL}"
+    timeout = MANAGER_TIMEOUT
+    if command == ["/bin/launchctl", "kickstart", "-k", target]:
+        # A resident handover waits for the old supervisor to stop before launchd can respawn it.
+        timeout += STOP_SECONDS + THROTTLE_SECONDS
+    elif command == ["/bin/launchctl", "kickstart", target]:
+        timeout += THROTTLE_SECONDS
+    return time.monotonic() + timeout
 
 
 def bounded_manager_command(
