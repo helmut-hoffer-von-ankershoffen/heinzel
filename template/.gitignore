@@ -27,3 +27,7 @@ site/
 /.cache/
 # Catalog screenshots vendored from pinned checkouts before a docs build (scripts/site_vendor.py).
 /docs/assets/external/
+# Editor and merge leftovers: a sed -i -e backup, a conflict copy, a rejected hunk.
+*.*-e
+*.orig
+*.rej
