@@ -6,7 +6,9 @@ __lazy_modules__ = [
     "heinzel.modules.system.daemon._manager_commands",
     "heinzel.modules.system.daemon._mutation_scope",
     "heinzel.modules.system.daemon._ownership",
+    "heinzel.modules.system.daemon._recovery_files",
     "heinzel.modules.system.daemon._runtime",
+    "heinzel.modules.system.daemon._standard_install",
     "heinzel.modules.system.daemon._units",
 ]
 
@@ -53,7 +55,14 @@ from heinzel.modules.system.daemon._ownership import (
     systemd_owned,
     tick_environment,
 )
+from heinzel.modules.system.daemon._recovery_files import RecoveryFile, recovery_file
 from heinzel.modules.system.daemon._runtime import held, lock
+from heinzel.modules.system.daemon._standard_install import (
+    STANDARD,
+    interrupted_standard,
+    standard_record,
+    standard_unchanged,
+)
 from heinzel.modules.system.daemon._units import (
     LABEL,
     PLATFORMS,
@@ -334,7 +343,7 @@ class QuiescenceChecks:
     def _quiescent_snapshot(
         self,
         binary: Path,
-        token: str | None = None,
+        token: str | RecoveryFile | None = None,
         *,
         gate: Path | None = None,
         compatibility_gates: tuple[Path, ...] = (),
@@ -368,7 +377,7 @@ class QuiescenceChecks:
                 return False
             if token is None:
                 return _safely_absent(self.state_dir / "standard-install-pending.json")
-            return self._mutation_token_matches(token, "standard-install-pending.json")
+            return self._standard_matches(token, binary)
 
         self._quiescence_problem = "A previous daemon or installation transaction requires recovery."
         if not (pending_valid() and all(_safely_absent(path) for path in paths)):
@@ -521,13 +530,12 @@ class QuiescenceChecks:
             HeinzelError: If a lock is busy or daemon quiescence cannot be established.
         """
         with lock(self.state_dir / "lifecycle.lock") as lifecycle:
-            orphan = None
-            if lifecycle:
-                self._recover_abandoned_gates_locked()
-                orphan = self._orphaned_mutation()
-            if not lifecycle or (orphan is None and self._handover_pending()):
+            if not lifecycle:
                 msg = "The daemon lifecycle is changing or requires recovery."
                 raise HeinzelError(msg)
+            self._recover_abandoned_gates_locked()
+            orphan = self._orphaned_mutation()
+            previous = self._interrupted_standard(binary) if orphan is None and self._handover_pending() else None
             with lock(self.state_dir / "tick.lock") as tick:
                 if tick and self._platform == "linux" and self._linux_manager_identity() is None:
                     msg = (
@@ -539,7 +547,7 @@ class QuiescenceChecks:
                 if tick and self._platform == "darwin" and self._quiescence_installation is not None:
                     with suppress(OSError, ValueError, HeinzelError):  # the snapshot below still decides
                         self._recover_retained_unit(binary)
-                if not tick or not self._quiescent_snapshot(binary, orphan=orphan):
+                if not tick or not self._quiescent_snapshot(binary, previous, orphan=orphan):
                     if self._platform == "linux":
                         msg = (
                             "The daemon is not proven quiescent. In your Linux user session, check that the user "
@@ -562,24 +570,65 @@ class QuiescenceChecks:
                     self._replace_orphaned_mutation(binary, orphan)
                     (self.state_dir / CONSTRAINTS).unlink(missing_ok=True)
                     return
-                with self._pending_install(binary):
+                with self._pending_install(binary, previous):
                     yield None
 
+    def _interrupted_standard(self, binary: Path) -> RecoveryFile:
+        installation = self._quiescence_installation
+        if installation is not None and not _safely_absent(self.state_dir / STANDARD):
+            marker = interrupted_standard(self.state_dir, installation, binary, self._orphan_evidence())
+            if marker is not None:
+                return marker
+            msg = (
+                "The daemon lifecycle is changing or requires recovery. After the earlier installer and its processes "
+                "exit, retry with `uvx --from heinzel@latest hz-install` using the same tool directories. "
+                "Restart the machine first if the earlier process group persists. "
+                "A legacy or conflicting record requires inspection."
+            )
+        else:
+            msg = "The daemon lifecycle is changing or requires recovery."
+        raise HeinzelError(msg)
+
     @contextmanager
-    def _pending_install(self, binary: Path) -> Generator[None]:
-        """Keep the standard-install marker over the install; a failed one that changed nothing leaves none."""
+    def _pending_install(self, binary: Path, previous: RecoveryFile | None) -> Generator[None]:
+        """Keep the Standard fence over the install, transferring it to the retry's writer group.
+
+        Raises:
+            HeinzelError: If the selected installation or the expected marker changed.
+        """
         name = "standard-install-pending.json"
         token = secrets.token_hex(32)
-        self._write_state(name, {"token": token})
+        installation = self._quiescence_installation
+        if installation is None or not (
+            _safely_absent(self.state_dir / name)
+            if previous is None
+            else standard_unchanged(previous, installation.prefix, binary)
+        ):
+            msg = "The installer transaction changed; explicit recovery is required."
+            raise HeinzelError(msg)
+        data = standard_record(
+            self.state_dir, installation.prefix, binary, token, os.getpgrp(), self._host_boot_evidence()[0] or ""
+        )
+        self._write_state(name, data)
+        marker = recovery_file(self.state_dir / name)
+        if marker.content != (json.dumps(data, indent=2) + "\n").encode():
+            msg = "The installer transaction changed; explicit recovery is required."
+            raise HeinzelError(msg)
         before = self._installed_generation()
         try:
             yield
         except BaseException:
             unchanged = before is not None and self._installed_generation() == before
-            if unchanged and self._mutation_token_matches(token, name):
+            if previous is None and unchanged and standard_unchanged(marker, installation.prefix, binary):
                 (self.state_dir / name).unlink()
             raise
-        self._finish_quiescent_install(binary, token)
+        self._finish_quiescent_install(binary, marker)
+
+    def _standard_matches(self, token: RecoveryFile | str, binary: Path) -> bool:
+        if isinstance(token, RecoveryFile):
+            installation = self._quiescence_installation
+            return installation is not None and standard_unchanged(token, installation.prefix, binary)
+        return self._mutation_token_matches(token, STANDARD)
 
     def _installed_generation(self) -> str | None:
         """The tool's fingerprint; None when there is none to compare, such as before a first install."""
@@ -590,10 +639,10 @@ class QuiescenceChecks:
         except (OSError, HeinzelError):
             return None
 
-    def _finish_quiescent_install(self, binary: Path, token: str) -> None:
+    def _finish_quiescent_install(self, binary: Path, token: str | RecoveryFile) -> None:
         installation = self._quiescence_installation
         name = "standard-install-pending.json"
-        if installation is None or not self._mutation_token_matches(token, name):
+        if installation is None or not self._standard_matches(token, binary):
             msg = "The installer transaction changed; explicit recovery is required."
             raise HeinzelError(msg)
         fingerprint = installation.startup_fingerprint()
@@ -604,7 +653,7 @@ class QuiescenceChecks:
             or not self._quiescent_snapshot(binary, token)
             or installation.startup_fingerprint() != fingerprint
             or not installation.startup_state_matches()
-            or not self._mutation_token_matches(token, name)
+            or not self._standard_matches(token, binary)
         ):
             msg = "The installation or daemon could not be verified; explicit recovery is required."
             raise HeinzelError(msg)
@@ -620,6 +669,12 @@ class QuiescenceChecks:
             if not lifecycle or not tick:
                 msg = "The daemon lifecycle is changing; retry recovery."
                 raise HeinzelError(msg)
+            installation = self._quiescence_installation
+            if installation is not None:
+                marker = interrupted_standard(self.state_dir, installation, binary, self._orphan_evidence())
+                if marker is not None:
+                    self._finish_quiescent_install(binary, marker)
+                    return
             try:
                 with _open_verified_handover_file(self.state_dir / "standard-install-pending.json") as handle:
                     data = json.loads(handle.read(256))
