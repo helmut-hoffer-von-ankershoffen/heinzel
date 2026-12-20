@@ -32,6 +32,7 @@ from heinzel.kernel import (
     DaemonInstallationLifecycle,
     DaemonMutationScope,
     Installation,
+    NotifierHeadRefresh,
     WebHeadRefresh,
     subprocess_environment,
 )
@@ -77,6 +78,7 @@ class UpdateCore:
         lifecycle: DaemonInstallationLifecycle | None = None,
         require_lifecycle: bool = False,
         web: WebHeadRefresh | None = None,
+        notifier: NotifierHeadRefresh | None = None,
         clock: Callable[[], float] | None = None,
         sleep: Callable[[float], None] | None = None,
         clocks: Clock = SYSTEM_CLOCK,
@@ -131,6 +133,7 @@ class UpdateCore:
         self._lifecycle = lifecycle
         self._require_lifecycle = require_lifecycle
         self._web = web
+        self._notifier = notifier
         self._clock, self._sleep = clock or clocks.monotonic, sleep or clocks.sleep
         self._runner = runner
         self._state = state

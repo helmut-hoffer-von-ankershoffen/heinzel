@@ -217,6 +217,8 @@ class Schedule(SchedulePluginNews, ScheduleRetry, ScheduleBusy):
         if self.plan.restarting_to is not None:
             with self._editing() as plan:
                 if plan.restarting_to == version:
+                    if plan.core == version:
+                        self._refresh_restarted_notifier()
                     _schedule_edge.done(plan, success_message(version))
                 elif plan.restarting_to is not None:
                     failed(plan, failure_message(version), now, version)
@@ -224,6 +226,13 @@ class Schedule(SchedulePluginNews, ScheduleRetry, ScheduleBusy):
         with self._editing() as plan:
             self._forget_installed_plugins(plan)
             settle(plan, version, now)
+
+    def _refresh_restarted_notifier(self) -> None:
+        """Finish a Core upgrade even when the previous updater could not refresh the notifier."""
+        from heinzel.kernel import NotifierHeadRefresh  # noqa: PLC0415 - only the restarted kernel needs the port
+
+        if self._kernel.provides(NotifierHeadRefresh):
+            self._kernel.resolve(NotifierHeadRefresh).refresh(None)
 
     # Settings and conditions ----------------------------------------------------------------------------------------
 

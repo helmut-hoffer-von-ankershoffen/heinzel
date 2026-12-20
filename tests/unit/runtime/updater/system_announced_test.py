@@ -9,6 +9,7 @@ import fcntl
 import json
 import os
 import stat
+import subprocess
 import sys
 from contextlib import contextmanager, nullcontext
 from dataclasses import replace
@@ -18,12 +19,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from heinzel import HeinzelError, Progress, Settings
+from heinzel import HeinzelError, Progress, Settings, Status
 from heinzel.heads.web._auto_update import AutoUpdater
-from heinzel.kernel import CorePin, DaemonHandoverPlan, DaemonHandoverRequest, Installation
+from heinzel.kernel import CorePin, DaemonHandoverPlan, DaemonHandoverRequest, Installation, NotifierHeadRefresh
 from heinzel.kernel.install._installation import _core_by_tag
 from heinzel.kernel.install._installation_mutations import installation_mutation_pending
 from heinzel.modules.system import recover_announced
+from heinzel.modules.system.notify import _upkeep
+from heinzel.modules.system.notify._app_health import app_checks
+from heinzel.modules.system.notify._macos import BUNDLED, EXECUTABLE, NotifierApp
 from heinzel.modules.system.updater import _announced as announced
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
 from heinzel.modules.system.updater._announced import Announcement, ToolSnapshot, environment_versions
@@ -558,6 +562,43 @@ def test_an_edge_release_never_moves_an_installation_pinned_on_purpose(tmp_path,
     edge = replace(news("9.9.10rc1"), digest="d" * 64)
     result = update.apply_announced(edge, current="1.0.0", folder=tmp_path / "state", trial=lambda v: True)
     assert (result.updated, result.refused, runs) == (False, True, [])
+
+
+def test_core_upgrade_replaces_the_installed_notifier_before_doctor_or_delivery(tmp_path, monkeypatch):
+    update, tool, _, _ = service(tmp_path, monkeypatch)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.delenv("HZ_DESKTOP_ISOLATED", raising=False)
+    relative = BUNDLED.relative_to(BUNDLED.parents[5])
+    bundled = tool.prefix / SITE / relative
+
+    def run(command):
+        assert command[0] in {"/bin/launchctl", "/usr/bin/xattr"}
+        return subprocess.CompletedProcess(command, 1, "", "")
+
+    app = NotifierApp(tmp_path / "home", bundled=bundled, runner=run)
+    old = app.path / EXECUTABLE
+    old.parent.mkdir(parents=True)
+    old.write_bytes(b"notifier from hz 1.0.0")
+    newest = bundled / EXECUTABLE
+    newest.parent.mkdir(parents=True)
+    newest.write_bytes(b"notifier from hz 9.9.9")
+    monkeypatch.setattr(app, "status", lambda: "authorized")
+
+    def notifier(*, bundled):
+        assert bundled == app.bundled
+        return app
+
+    monkeypatch.setattr(_upkeep, "NotifierApp", notifier)
+    update._notifier = NotifierHeadRefresh(_upkeep.refresh_notifier)
+    assert app_checks(app)[0].status is Status.DEGRADED
+
+    result = update.apply_announced(news(), current="1.0.0", folder=tmp_path / "state", trial=lambda _: True)
+
+    assert result.updated
+    assert result.after == "9.9.9"
+    assert old.read_bytes() == newest.read_bytes()
+    assert app_checks(app)[0].status is Status.UP
+    assert any(head.head == "notifier" and head.status == "verified" for head in result.heads)
 
 
 def test_a_dependency_that_moves_is_put_back_and_continuity_holds(tmp_path, monkeypatch):

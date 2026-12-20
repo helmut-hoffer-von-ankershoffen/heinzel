@@ -58,5 +58,13 @@ class WebHeadRefresh:
     the command that finishes it when it can't."""
 
 
+@dataclass(frozen=True, slots=True)
+class NotifierHeadRefresh:
+    """Refresh an existing native notifier from the installed Core package without launching it."""
+
+    refresh: Callable[[Path | None], HeadRefresh | None]
+    """Pass the new installation's site-packages, or None when already running the installed code."""
+
+
 # The kernel path stays the home of every class and function (pickles, resident processes).
 _publish_namespace(globals(), "heinzel.kernel._head_refresh")
