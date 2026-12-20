@@ -268,7 +268,7 @@ struct WorkspaceVersionObservation: Codable, Equatable {
 
 extension WorkspaceVersionObservation {
     /// Record a version read live from a listed workspace as its newest sighting. A repeat of the same version
-    /// within a minute is not written again, so the list's minute-by-minute reads do not rewrite storage each time.
+    /// within a minute is not written again, so periodic reads do not rewrite storage each time.
     static func seen(_ version: String, origin: String, at now: Date, into values: inout [String: Self]) -> Bool {
         seen(WorkspacePublicVersion(version: version), origin: origin, at: now, into: &values)
     }
@@ -749,6 +749,7 @@ struct WorkspaceReachabilityLedger {
     mutating func forget(_ origin: URL) {
         entries.removeValue(forKey: origin)
         probing.remove(origin)
+        liveVersions.removeValue(forKey: origin)
     }
 
     mutating func reset() {
@@ -778,17 +779,24 @@ struct WorkspaceReachabilityLedger {
     /// The whole live answer: version, installed release and channel.
     func liveRelease(_ origin: URL, now: Date) -> WorkspacePublicVersion? {
         guard isReachable(origin, now: now), let live = liveVersions[origin],
-              now.timeIntervalSince(live.at) <= 10 * 60 else { return nil }
+              live.at <= now, now < live.at + Self.versionLifetime else { return nil }
         return live.release
     }
 
     /// How often a listed, reachable workspace is asked for its version while the list stays visible.
-    static let versionInterval: TimeInterval = 60
+    static let versionInterval: TimeInterval = 30
+    /// Allow for a 10 s server cache and a 5 s request within a minute of freshness.
+    static let versionLifetime: TimeInterval = 45
+
+    /// A slow pass over other hosts must not extend an old version's lifetime on screen.
+    func nextVersionExpiry(after now: Date) -> Date? {
+        liveVersions.values.map { $0.at + Self.versionLifetime }.filter { $0 > now }.min()
+    }
 
     /// `force` is set when the list appears or is pulled to refresh: every reachable row reads its version again.
     func needsVersionRead(_ origin: URL, now: Date, force: Bool = false) -> Bool {
         guard !force, let live = liveVersions[origin] else { return true }
-        return now.timeIntervalSince(live.at) >= Self.versionInterval
+        return now < live.at || now.timeIntervalSince(live.at) >= Self.versionInterval
     }
 
     /// One pass over the listed workspaces: probe each and, in the same task, read the release of every one that
