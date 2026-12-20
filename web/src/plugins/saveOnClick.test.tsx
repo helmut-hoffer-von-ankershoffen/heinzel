@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Providers, queryClient } from "@/app/providers";
-import { dismissOperation, getRun, resetOperationRun, startOperation } from "@/lib/operationRun";
+import { dismissOperation, getRun, requestOperation, resetOperationRun, startOperation } from "@/lib/operationRun";
 import { expectAccessible } from "@/test/render";
 import { GESTURE_MS, genuineClick, pressedControl, SAVED_MS, SaveToast, type useGesture } from "./saveOnClick";
 import { InstalledView, type ViewEntry, type ViewProps } from "./Views";
@@ -63,9 +63,12 @@ describe("a genuine click", () => {
     const [button, pick, box, area, field, link, text, editable] = document.body.querySelectorAll("*");
     for (const control of [button, pick, box]) expect(pressedControl(control ?? null)).toBe(true);
     for (const other of [area, field, link, text, editable]) expect(pressedControl(other ?? null)).toBe(false);
-    expect(pressedControl(button ?? null, "Enter")).toBe(true);
-    expect(pressedControl(button ?? null, " ")).toBe(true);
-    expect(pressedControl(button ?? null, "a")).toBe(false);
+    // A key on a native control is no press of its own: the browser clicks it, and that click is the one press.
+    for (const native of [button, box])
+      for (const key of ["Enter", " "]) expect(pressedControl(native ?? null, key)).toBe(false);
+    expect(pressedControl(pick ?? null, "Enter")).toBe(true);
+    expect(pressedControl(pick ?? null, " ")).toBe(true);
+    expect(pressedControl(pick ?? null, "a")).toBe(false);
     for (const typing of [area, field, editable]) expect(pressedControl(typing ?? null, " ")).toBe(false);
   });
 
@@ -76,8 +79,8 @@ describe("a genuine click", () => {
     activation(true);
     const { result } = renderHook(() => realUseGesture());
     const { onClickCapture, onKeyDownCapture } = result.current.handlers;
-    document.body.innerHTML = "<button>Save</button><textarea></textarea>";
-    const [button, area] = document.body.querySelectorAll("*");
+    document.body.innerHTML = '<button>Save</button><textarea></textarea><div role="button">Pick</div>';
+    const [button, area, pick] = document.body.querySelectorAll("*");
     const event = (isTrusted: boolean, target: Element | null | undefined, key?: string) =>
       ({ nativeEvent: { isTrusted }, target, key }) as never;
     onClickCapture(event(false, button));
@@ -86,8 +89,15 @@ describe("a genuine click", () => {
     onClickCapture(event(true, button));
     expect(result.current.take(true)).toBe(true);
     expect(result.current.take(true)).toBe(false);
-    onKeyDownCapture(event(true, button, "Enter"));
+    onKeyDownCapture(event(true, pick, "Enter"));
     expect(result.current.take(false)).toBe(false);
+    expect(result.current.take(true)).toBe(false);
+    // Space on a button: its key down is no press, the browser's click after it is the one press.
+    onKeyDownCapture(event(true, button, " "));
+    expect(result.current.take(true)).toBe(false);
+    onKeyDownCapture(event(true, button, " "));
+    onClickCapture(event(true, button));
+    expect(result.current.take(true)).toBe(true);
     expect(result.current.take(true)).toBe(false);
   });
 });
@@ -184,12 +194,16 @@ const Desk = ({ submit }: ViewProps) => (
   </button>
 );
 
-/** The web head: each write streams its result, or fails with `failures` first; every request is kept. */
-function server(failures: string[] = []) {
+/**
+ * The web head: each write streams its result, or fails with `failures` first; every request is kept. With `held`,
+ * each write waits until the test resolves it.
+ */
+function server(failures: string[] = [], held?: Array<() => void>) {
   const requests: Request[] = [];
   const fetched = vi.fn(async (input: Request) => {
     requests.push(input.clone());
     if (input.url.includes("/api/stream/")) {
+      if (held) await new Promise<void>((resolve) => held.push(resolve));
       const failure = failures.shift();
       if (failure) return Response.json({ error: failure }, { status: 400 });
       return new Response(`event: result\ndata: ${JSON.stringify({ data: "saved" })}\n\n`, {
@@ -203,13 +217,15 @@ function server(failures: string[] = []) {
   return { requests, streams };
 }
 
-function mount(entry: ViewEntry, component: (props: ViewProps) => React.ReactNode = Desk) {
+function mount(entry: ViewEntry, component: (props: ViewProps) => React.ReactNode = Desk, also?: ViewEntry) {
   const client = queryClient();
   client.setQueryData(["view-factory", entry.id, entry.bundle], () => component);
+  if (also) client.setQueryData(["view-factory", also.id, also.bundle], () => component);
   return render(
     <Providers client={client}>
       <MemoryRouter>
         <InstalledView entry={entry} onClose={() => undefined} />
+        {also && <InstalledView entry={also} onClose={() => undefined} />}
       </MemoryRouter>
     </Providers>,
   );
@@ -301,6 +317,62 @@ describe("a view's write that saves on click", () => {
     act(() => dismissOperation());
     await waitFor(() => expect((settled.error as Error).message).toBe("Cancelled"));
     expect(streams()).toHaveLength(1);
+  });
+
+  it("saves one at a time across views: a second view's click save goes to the dialog", async () => {
+    const held: Array<() => void> = [];
+    const { streams } = server([], held);
+    const other = {
+      ...entryWith("click"),
+      id: "example:shelf",
+      title: "Shelf",
+      bundle: "/plugin-assets/example/2/index.js",
+    };
+    mount(entryWith("click"), Desk, other);
+    const [first, second] = await screen.findAllByRole("button", { name: "Save note" });
+    await userEvent.click(first as HTMLElement);
+    await waitFor(() => expect(held).toHaveLength(1));
+    await userEvent.click(second as HTMLElement);
+    expect(await screen.findByRole("dialog", { name: "Save a note." })).toBeInTheDocument();
+    act(() => dismissOperation());
+    await waitFor(() => expect((settled.error as Error).message).toBe("Cancelled"));
+    act(() => held.shift()?.());
+    await waitFor(() => expect(settled.result).toBe("saved"));
+    expect(streams()).toHaveLength(1);
+  });
+
+  it("holds a click save while the dialog asks about a write", async () => {
+    const { streams } = server();
+    mount(entryWith("click"));
+    requestOperation({ ...call, consent: null });
+    await userEvent.click(await screen.findByRole("button", { name: "Save note" }));
+    expect((await waitFor(() => settled.error as Error)).message).toBe("Another change is being confirmed or running");
+    expect(streams()).toHaveLength(0);
+    act(() => dismissOperation());
+  });
+
+  it("runs no Retry while another view's click save runs", async () => {
+    const held: Array<() => void> = [];
+    const { streams } = server(["The disk is full"], held);
+    const other = {
+      ...entryWith("click"),
+      id: "example:shelf",
+      title: "Shelf",
+      bundle: "/plugin-assets/example/2/index.js",
+    };
+    mount(entryWith("click"), Desk, other);
+    const [first, second] = await screen.findAllByRole("button", { name: "Save note" });
+    await userEvent.click(first as HTMLElement);
+    await waitFor(() => expect(held).toHaveLength(1));
+    act(() => held.shift()?.());
+    expect(await screen.findByRole("alert")).toHaveTextContent("Not saved: The disk is full");
+    await userEvent.click(second as HTMLElement);
+    await waitFor(() => expect(held).toHaveLength(1));
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(streams()).toHaveLength(2);
+    act(() => held.shift()?.());
+    await waitFor(() => expect(settled.result).toBe("saved"));
+    expect(streams()).toHaveLength(2);
   });
 
   it("shows the exact command as always for a write that may never save on click", async () => {

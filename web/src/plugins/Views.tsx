@@ -15,7 +15,15 @@ import { Button } from "@/components/ui/button";
 import { openLink } from "@/lib/openLink";
 import { confirmOperation, LONG_FORM_VALUE, plainCall, saveOnClickChosen } from "@/lib/operationRun";
 import { NotFound } from "@/pages/Profile";
-import { runOnClick, SaveToast, type Saving, useGesture } from "./saveOnClick";
+import {
+  clickSaveFree,
+  holdClickSave,
+  releaseClickSave,
+  runOnClick,
+  SaveToast,
+  type Saving,
+  useGesture,
+} from "./saveOnClick";
 import { ViewPlaceholder } from "./ViewPlaceholder";
 
 export type ViewEntry = {
@@ -291,12 +299,14 @@ export function InstalledView({
   const closeToast = React.useCallback(() => setSaving(null), []);
   const visibleRef = React.useRef(visible);
   visibleRef.current = visible;
-  const busy = React.useRef(false);
-  /** Run a write without the dialog: the server allowed it and a real press in this view asked for it now. */
+  /**
+   * Run a write without the dialog: the server allowed it and a real press in this view asked for it now. One click
+   * save at a time across all views; Retry waits its turn too, and never runs while the dialog asks or runs a write.
+   */
   const save = (call: SchemaOperationCall): Promise<unknown> => {
     const label = oneLine(call.confirm ?? call.summary, SUMMARY_LENGTH);
     const attempt = async (): Promise<unknown> => {
-      busy.current = true;
+      if (!holdClickSave()) throw new Error("Another change is being saved, confirmed or running");
       setSaving({ stage: "saving", label });
       try {
         const result = await runOnClick(call);
@@ -308,7 +318,7 @@ export function InstalledView({
         setSaving({ stage: "failed", label, error: message, retry: () => void attempt().catch(() => undefined) });
         throw error;
       } finally {
-        busy.current = false;
+        releaseClickSave();
       }
     };
     return attempt();
@@ -320,7 +330,7 @@ export function InstalledView({
    */
   const ask = async (call: SchemaOperationCall): Promise<unknown> => {
     const pressed = gesture.take(visibleRef.current);
-    if (call.consent === "click" && pressed && !busy.current) return save(call);
+    if (call.consent === "click" && pressed && clickSaveFree()) return save(call);
     if (!call.consent_operation) return confirmOperation(call);
     // A copy: the mark and the person's choice belong to this question, not to the call the server listed.
     const shown = plainCall({ ...call });
