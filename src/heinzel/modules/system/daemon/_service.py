@@ -77,6 +77,7 @@ from heinzel.modules.system.daemon import _schedule as schedule
 from heinzel.modules.system.daemon._abandoned_mutation import host_boot, mutation_record
 from heinzel.modules.system.daemon._alarming import alarming_jobs
 from heinzel.modules.system.daemon._handover_files import handover_absolute_path as _handover_absolute_path
+from heinzel.modules.system.daemon._handover_files import handover_pending as _files_pending
 from heinzel.modules.system.daemon._handover_files import invalid_handover as _invalid_handover
 from heinzel.modules.system.daemon._handover_files import safely_absent as _safely_absent
 from heinzel.modules.system.daemon._handover_files import verified_handover_file as _open_verified_handover_file
@@ -972,7 +973,11 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
                 return None
             try:
                 return recover_abandoned_mutation(
-                    self.state_dir.parent, self._quiescence_installation, evidence, self._clock
+                    self.state_dir.parent,
+                    self._quiescence_installation,
+                    evidence,
+                    self._clock,
+                    completed_before=self._completed_before_mutation,
                 )
             except (OSError, HeinzelError):
                 logger.warning("An abandoned installation mutation could not be archived; it stays pending.")
@@ -983,15 +988,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
             host_maintenance_gate(self._quiescence_installation.prefix)
         ):
             return True
-        for name in ("handover-pending.json", "mutation-pending.json", "standard-install-pending.json"):
-            try:
-                (self.state_dir / name).lstat()
-            except FileNotFoundError:
-                continue
-            except OSError:
-                return True
-            return True
-        return False
+        return _files_pending(self.state_dir)
 
     def _handover_marker_valid(self, recorded: dict[str, str | int], *, polled: bool = False) -> bool:
         handover_id = recorded.get("handover_id")

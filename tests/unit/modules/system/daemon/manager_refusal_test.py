@@ -7,7 +7,7 @@ import pytest
 from heinzel import HeinzelError
 from heinzel.modules.system.daemon import _manager_commands
 from heinzel.modules.system.daemon._manager_commands import launchd_disabled, require_manager_change
-from heinzel.modules.system.daemon._units import LABEL
+from heinzel.modules.system.daemon._units import LABEL, STOP_SECONDS, THROTTLE_SECONDS
 
 pytestmark = pytest.mark.unit
 
@@ -20,6 +20,24 @@ def no_wait(monkeypatch):
 DOMAIN = "gui/501"
 SERVICE = f"{DOMAIN}/{LABEL}"
 BOOTSTRAP = ["/bin/launchctl", "bootstrap", DOMAIN, "/fixture/daemon.plist"]
+
+
+@pytest.mark.parametrize(
+    ("arguments", "extra_seconds"),
+    [
+        (["kickstart", "-k", SERVICE], STOP_SECONDS + THROTTLE_SECONDS),
+        (["kickstart", SERVICE], THROTTLE_SECONDS),
+        (["kickstart", "-k", f"gui/502/{LABEL}"], 0),
+        (["kickstart", "-k", f"{DOMAIN}/other"], 0),
+        (["print", SERVICE], 0),
+        (["bootout", SERVICE], 0),
+    ],
+)
+def test_owned_resident_handover_allows_the_configured_stop_and_respawn(monkeypatch, arguments, extra_seconds):
+    monkeypatch.setattr(_manager_commands.os, "getuid", lambda: 501)
+    monkeypatch.setattr(_manager_commands.time, "monotonic", lambda: 100.0)
+    deadline = _manager_commands._manager_deadline(["/bin/launchctl", *arguments])
+    assert deadline == 100.0 + _manager_commands.MANAGER_TIMEOUT + extra_seconds
 
 
 class Launchd:

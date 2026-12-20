@@ -1,13 +1,16 @@
 """The daemon's handover request: ask the running unit to hand over, then observe and assess it."""
 
 __lazy_modules__ = [
+    "heinzel.modules.system._handover",
     "heinzel.modules.system.daemon._handover_files",
     "heinzel.modules.system.daemon._mutation_scope",
+    "heinzel.modules.system.daemon._recovery_files",
     "heinzel.modules.system.daemon._runtime",
     "heinzel.modules.system.daemon._units",
 ]
 
 import hashlib
+import json
 import os
 import re
 import secrets
@@ -28,6 +31,7 @@ from heinzel.kernel import (
     DaemonHandoverRequest,
     Installation,
 )
+from heinzel.modules.system._handover import PendingHandoverError
 from heinzel.modules.system.daemon._handover_files import (
     invalid_handover as _invalid_handover,
 )
@@ -35,12 +39,14 @@ from heinzel.modules.system.daemon._handover_files import (
     verified_handover_file as _open_verified_handover_file,
 )
 from heinzel.modules.system.daemon._mutation_scope import MutationHandover
+from heinzel.modules.system.daemon._recovery_files import recovery_file
 from heinzel.modules.system.daemon._runtime import lock
 from heinzel.modules.system.daemon._units import LABEL, SYSTEMD_NAME
 from heinzel.ports import ServiceManager
 
 if TYPE_CHECKING:
     import subprocess
+    from collections.abc import Mapping
     from pathlib import Path
 
 STALE_TICKS = 3
@@ -53,7 +59,7 @@ MAX_BOOT_IDENTITY = 128
 MAX_OBSERVATION_BYTES = 128 * 1024
 
 
-def heartbeat_covers(heartbeat: dict[str, str | int], tick_at: str, version: str) -> bool:
+def heartbeat_covers(heartbeat: "Mapping[str, object]", tick_at: str, version: str) -> bool:
     last_tick = heartbeat.get("last_tick")
     if not isinstance(last_tick, str) or heartbeat.get("version") != version:
         return False
@@ -61,6 +67,27 @@ def heartbeat_covers(heartbeat: dict[str, str | int], tick_at: str, version: str
         return datetime.fromisoformat(last_tick) >= datetime.fromisoformat(tick_at)
     except (ValueError, TypeError):
         return False
+
+
+def _completed_request(content: bytes, result: DaemonHandoverObservation) -> bool:
+    """Only the exact private request form that can be committed by a manager-bound tick."""
+    data = TypeAdapter(dict[str, object]).validate_json(content, strict=True)
+    if content != (json.dumps(data, indent=2) + "\n").encode():
+        return False
+    birth = {"birth_ticks", "birth_hz", "birth_ns_dev", "birth_ns_ino"}
+    fields = {"request_id", "boot", "unit_signature", *birth}
+    if "mutation_binding" in data:
+        fields.add("mutation_binding")
+        if not isinstance(data["mutation_binding"], str) or not re.fullmatch(r"[a-f0-9]{64}", data["mutation_binding"]):
+            return False
+    return (
+        set(data) == fields
+        and all(type(value := data[k]) is int and value >= 0 for k in birth)
+        and isinstance(data["boot"], str)
+        and 0 < len(data["boot"]) <= MAX_BOOT_IDENTITY
+        and data["request_id"] == result.request_id
+        and data["unit_signature"] == result.old_unit_signature
+    )
 
 
 class HandoverRequests:
@@ -112,6 +139,7 @@ class HandoverRequests:
 
         Raises:
             HeinzelError: If the manager rejects the request or service files cannot be inspected.
+            PendingHandoverError: If a mutation-bound request was written but its result is uncertain.
         """
         if type(previous) is not DaemonHandoverPlan:
             msg = "The pre-change daemon observation is invalid."
@@ -142,23 +170,30 @@ class HandoverRequests:
             data["mutation_binding"] = mutation.binding(data)
         self._write_state("handover-request.json", data)
         try:
-            if self._read_state("install.json").get("mode") == "resident":
-                # The supervisor drains on SIGTERM; the manager starts the new version (ADR 0169).
-                self._service_manager().kickstart(
-                    ManagerJob(LABEL if self._platform == "darwin" else f"{SYSTEMD_NAME}.service"), force=True
-                )
-            else:
-                self._service_manager().kickstart(
-                    ManagerJob(LABEL if self._platform == "darwin" else f"{SYSTEMD_NAME}.timer")
-                )
+            self._kickstart_handover()
         except ManagerRefused as exc:
             msg = f"The daemon handover request failed: {exc.detail}"
             raise HeinzelError(msg) from exc
+        except HeinzelError as exc:
+            if mutation is None:
+                raise
+            raise PendingHandoverError(str(exc), request_id, mutation.generation) from exc
         return DaemonHandoverRequest(
             requested=True,
             reason="The manager accepted the request; a later service tick must establish what ran.",
             request_id=request_id,
         )
+
+    def _kickstart_handover(self) -> None:
+        if self._read_state("install.json").get("mode") == "resident":
+            # The supervisor drains on SIGTERM; the manager starts the new version (ADR 0169).
+            self._service_manager().kickstart(
+                ManagerJob(LABEL if self._platform == "darwin" else f"{SYSTEMD_NAME}.service"), force=True
+            )
+        else:
+            self._service_manager().kickstart(
+                ManagerJob(LABEL if self._platform == "darwin" else f"{SYSTEMD_NAME}.timer")
+            )
 
     def _service_manager(self) -> ServiceManager:
         """Launchd or systemd for the daemon's own job, every command through the owned manager gate."""
@@ -169,6 +204,36 @@ class HandoverRequests:
         return SystemdServiceManager(
             self.owned_manager_command, base=["/usr/bin/systemctl", "--user"], subject="daemon"
         )
+
+    def _completed_before_mutation(self, marker_ns: int) -> str | None:
+        """Fingerprint of a completed handover predating the abandoned change, never authority to run that tool."""
+        try:
+            request = recovery_file(self.state_dir / "handover-request.json")
+            install = recovery_file(self.state_dir / "install.json")
+            observed = recovery_file(self.state_dir / "handover-observation.json")
+            if (
+                not request.modified_ns <= install.modified_ns <= observed.modified_ns < marker_ns
+                or len(observed.content) > MAX_OBSERVATION_BYTES
+            ):
+                return None
+            record = TypeAdapter(dict[str, object])
+            recorded = record.validate_json(install.content, strict=True)
+            heartbeat = record.validate_json(recovery_file(self.state_dir / "heartbeat.json").content, strict=True)
+            result = TypeAdapter(DaemonHandoverObservation).validate_json(observed.content, strict=True)
+            if (
+                not _completed_request(request.content, result)
+                or not re.fullmatch(r"[a-f0-9]{64}", result.request_id)
+                or not re.fullmatch(r"[a-f0-9]{64}", result.fingerprint)
+                or not re.fullmatch(r"[a-f0-9]{64}", result.old_unit_signature)
+                or recorded.get("handover_id") != result.request_id
+                or recorded.get("version") != result.version
+                or result.new_unit_signature != self._handover_signature()
+                or not heartbeat_covers(heartbeat, result.tick_at, result.version)
+            ):
+                return None
+        except (OSError, ValueError, TypeError, RecursionError, HeinzelError):
+            return None
+        return result.fingerprint
 
     def handover_observation(self, request_id: str) -> DaemonHandoverObservation | None:
         """Read the current request's manager-bound tick observation, or remain pending."""
