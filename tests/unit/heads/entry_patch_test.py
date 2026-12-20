@@ -565,7 +565,7 @@ def test_web_build_resolves_the_moved_facade_hooks(make_kernel, monkeypatch):
     monkeypatch.setattr(web, "api_app", lambda *args, **kwargs: seen.append("api") or api_app(*args, **kwargs))
     monkeypatch.setattr(web, "add_views", lambda *args: seen.append("views") or add_views(*args))
     monkeypatch.setattr(web, "secure", lambda *args: seen.append("secure") or secure(*args))
-    harness = WebHarness(make_kernel(builtins=True), port=8000, token="session-token", static=None)
+    harness = WebHarness(make_kernel(), port=8000, token="session-token", static=None)
     assert seen == ["api", "views"]
     with harness.client() as client:
         client.get("/api/openapi.json", headers={"Authorization": "Bearer session-token"})
