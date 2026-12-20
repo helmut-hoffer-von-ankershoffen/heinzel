@@ -131,16 +131,21 @@ describe("Onboarding", { timeout: 20_000 }, () => {
       finish = resolve;
     });
     mockApi({ ...answers, "/api/org/show": () => pending });
-    renderAt("/doctor");
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    });
-    expect(screen.queryByRole("dialog", { name: "Set up hz" })).not.toBeInTheDocument();
-    finish(profile);
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 600));
-    });
-    expect(screen.queryByRole("dialog", { name: "Set up hz" })).not.toBeInTheDocument();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      renderAt("/doctor");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(50);
+      });
+      expect(screen.queryByRole("dialog", { name: "Set up hz" })).not.toBeInTheDocument();
+      await act(async () => {
+        finish(profile);
+        await vi.advanceTimersByTimeAsync(600);
+      });
+      expect(screen.queryByRole("dialog", { name: "Set up hz" })).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("does not reopen setup when a healthy profile refresh fails", async () => {

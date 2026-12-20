@@ -6,7 +6,7 @@ Heinzelmännchen stands on the shoulders of giants. Every package below is open 
 people who chose to share their work with all of us, and `hz` would not exist without them. **Thank you.**
 
 This is every package `hz` ships to its users, with its license and the license text it comes with:
-62 Python packages that install with `hz` and its first-party plugins on macOS and Linux, and 146
+62 Python packages that install with `hz` and its first-party plugins on macOS and Linux, and 147
 JavaScript packages bundled into its web app. Tools that only build or test `hz` are not distributed, so they are not
 listed, though we are just as grateful for them. Licenses are checked against
 [.license-allowlist](.license-allowlist) by `make audit`.
@@ -24,8 +24,8 @@ Installed with `hz`: the runtime dependencies of the core and of every first-par
 | [cffi](#cffi-211) | 2.1.1 | MIT-0 |
 | [click](#click-850) | 8.5.0 | BSD-3-Clause |
 | [croniter](#croniter-700) | 7.0.0 | MIT |
-| [cryptography](#cryptography-5002) | 50.0.2 | Apache-2.0 OR BSD-3-Clause |
-| [fastapi](#fastapi-01650) | 0.165.0 | MIT |
+| [cryptography](#cryptography-5101) | 51.0.1 | Apache-2.0 OR BSD-3-Clause |
+| [fastapi](#fastapi-01680) | 0.168.0 | MIT |
 | [genai-prices](#genai-prices-0113) | 0.1.13 | MIT |
 | [griffelib](#griffelib-241) | 2.4.1 | ISC |
 | [h11](#h11-0160) | 0.16.0 | MIT |
@@ -47,7 +47,7 @@ Installed with `hz`: the runtime dependencies of the core and of every first-par
 | [more-itertools](#more-itertools-1121) | 11.2.1 | MIT |
 | [opentelemetry-api](#opentelemetry-api-1452) | 1.45.2 | Apache-2.0 |
 | [packaging](#packaging-263) | 26.3 | Apache-2.0 OR BSD-2-Clause |
-| [platformdirs](#platformdirs-4149) | 4.14.9 | MIT |
+| [platformdirs](#platformdirs-41410) | 4.14.10 | MIT |
 | [pluggy](#pluggy-170) | 1.7.0 | MIT |
 | [psutil](#psutil-722) | 7.2.2 | BSD-3-Clause |
 | [pycparser](#pycparser-312) | 3.12 | BSD-3-Clause |
@@ -55,7 +55,7 @@ Installed with `hz`: the runtime dependencies of the core and of every first-par
 | [pydantic-ai-slim](#pydantic-ai-slim-2610) | 2.61.0 | MIT |
 | [pydantic-core](#pydantic-core-2505) | 2.50.5 | MIT |
 | [pydantic-graph](#pydantic-graph-2610) | 2.61.0 | MIT |
-| [pydantic-settings](#pydantic-settings-2163) | 2.16.3 | MIT |
+| [pydantic-settings](#pydantic-settings-2164) | 2.16.4 | MIT |
 | [pygments](#pygments-2210) | 2.21.0 | BSD-2-Clause |
 | [pyjwt](#pyjwt-2151) | 2.15.1 | MIT |
 | [python-dateutil](#python-dateutil-300) | 3.0.0 | Apache-2.0 OR BSD |
@@ -77,7 +77,7 @@ Installed with `hz`: the runtime dependencies of the core and of every first-par
 | [typing-inspection](#typing-inspection-044) | 0.4.4 | MIT |
 | [tzdata](#tzdata-20265) | 2026.5 | Apache-2.0 |
 | [uv](#uv-0137) | 0.13.7 | MIT OR Apache-2.0 |
-| [uvicorn](#uvicorn-0550) | 0.55.0 | BSD-3-Clause |
+| [uvicorn](#uvicorn-0560) | 0.56.0 | BSD-3-Clause |
 | [wsproto](#wsproto-132) | 1.3.2 | MIT |
 
 ### annotated-doc 0.0.5
@@ -310,7 +310,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 </details>
 
-### cryptography 50.0.2
+### cryptography 51.0.1
 
 - License: Apache-2.0 OR BSD-3-Clause
 - Homepage: <https://github.com/pyca/cryptography/>
@@ -566,7 +566,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 </details>
 
-### fastapi 0.165.0
+### fastapi 0.168.0
 
 - License: MIT
 - Homepage: <https://github.com/fastapi/fastapi>
@@ -1699,7 +1699,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 </details>
 
-### platformdirs 4.14.9
+### platformdirs 4.14.10
 
 - License: MIT
 - Homepage: <https://github.com/tox-dev/platformdirs>
@@ -1985,7 +1985,7 @@ SOFTWARE.
 
 </details>
 
-### pydantic-settings 2.16.3
+### pydantic-settings 2.16.4
 
 - License: MIT
 - Homepage: <https://github.com/pydantic/pydantic-settings>
@@ -3622,7 +3622,7 @@ SOFTWARE.
 
 </details>
 
-### uvicorn 0.55.0
+### uvicorn 0.56.0
 
 - License: BSD-3-Clause
 - Homepage: <https://github.com/Kludex/uvicorn>
@@ -3723,8 +3723,8 @@ Bundled into the web app that `hz ui` serves: the production dependencies of [we
 | [d3-timer](#d3-timer-301) | 3.0.1 | ISC |
 | [d3-transition](#d3-transition-301) | 3.0.1 | ISC |
 | [d3-zoom](#d3-zoom-300) | 3.0.0 | ISC |
-| [@dagrejs/dagre](#dagrejsdagre-314) | 3.1.4 | MIT |
-| [@dagrejs/graphlib](#dagrejsgraphlib-408) | 4.0.8 | MIT |
+| [@dagrejs/dagre](#dagrejsdagre-315) | 3.1.5 | MIT |
+| [@dagrejs/graphlib](#dagrejsgraphlib-410) | 4.1.0 | MIT |
 | [debug](#debug-443) | 4.4.3 | MIT |
 | [decode-named-character-reference](#decode-named-character-reference-130) | 1.3.0 | MIT |
 | [dequal](#dequal-203) | 2.0.3 | MIT |
@@ -3743,7 +3743,7 @@ Bundled into the web app that `hz ui` serves: the production dependencies of [we
 | [is-hexadecimal](#is-hexadecimal-201) | 2.0.1 | MIT |
 | [is-plain-obj](#is-plain-obj-410) | 4.1.0 | MIT |
 | [longest-streak](#longest-streak-310) | 3.1.0 | MIT |
-| [lucide-react](#lucide-react-1880) | 1.88.0 | ISC |
+| [lucide-react](#lucide-react-1910) | 1.91.0 | ISC |
 | [markdown-table](#markdown-table-304) | 3.0.4 | MIT |
 | [mdast-util-find-and-replace](#mdast-util-find-and-replace-303) | 3.0.3 | MIT |
 | [mdast-util-from-markdown](#mdast-util-from-markdown-210) | 2.1.0 | MIT |
@@ -3794,13 +3794,14 @@ Bundled into the web app that `hz ui` serves: the production dependencies of [we
 | [openapi-typescript-helpers](#openapi-typescript-helpers-010) | 0.1.0 | MIT |
 | [parse-entities](#parse-entities-402) | 4.0.2 | MIT |
 | [property-information](#property-information-720) | 7.2.0 | MIT |
-| [@radix-ui/react-compose-refs](#radix-uireact-compose-refs-116) | 1.1.6 | MIT |
-| [@radix-ui/react-slot](#radix-uireact-slot-151) | 1.5.1 | MIT |
+| [@radix-ui/react-compose-refs](#radix-uireact-compose-refs-117) | 1.1.7 | MIT |
+| [@radix-ui/react-slot](#radix-uireact-slot-153) | 1.5.3 | MIT |
+| [@radix-ui/utils](#radix-uiutils-005) | 0.0.5 | MIT |
 | [react](#react-1931) | 19.3.1 | MIT |
 | [react-compiler-runtime](#react-compiler-runtime-100) | 1.0.0 | MIT |
 | [react-dom](#react-dom-1931) | 19.3.1 | MIT |
 | [react-markdown](#react-markdown-1010) | 10.1.0 | MIT |
-| [react-router](#react-router-853) | 8.5.3 | MIT |
+| [react-router](#react-router-854) | 8.5.4 | MIT |
 | [remark-gfm](#remark-gfm-401) | 4.0.1 | MIT |
 | [remark-parse](#remark-parse-1100) | 11.0.0 | MIT |
 | [remark-rehype](#remark-rehype-1112) | 11.1.2 | MIT |
@@ -3813,8 +3814,8 @@ Bundled into the web app that `hz ui` serves: the production dependencies of [we
 | [style-to-object](#style-to-object-1014) | 1.0.14 | MIT |
 | [supports-color](#supports-color-1022) | 10.2.2 | MIT |
 | [tailwind-merge](#tailwind-merge-373) | 3.7.3 | MIT |
-| [@tanstack/query-core](#tanstackquery-core-51085) | 5.108.5 | MIT |
-| [@tanstack/react-query](#tanstackreact-query-51085) | 5.108.5 | MIT |
+| [@tanstack/query-core](#tanstackquery-core-51087) | 5.108.7 | MIT |
+| [@tanstack/react-query](#tanstackreact-query-51087) | 5.108.7 | MIT |
 | [trim-lines](#trim-lines-301) | 3.0.1 | MIT |
 | [trough](#trough-220) | 2.2.0 | MIT |
 | [@types/d3-color](#typesd3-color-313) | 3.1.3 | MIT |
@@ -3844,8 +3845,8 @@ Bundled into the web app that `hz ui` serves: the production dependencies of [we
 | [vfile-message](#vfile-message-403) | 4.0.3 | MIT |
 | [@xterm/addon-fit](#xtermaddon-fit-0110) | 0.11.0 | MIT |
 | [@xterm/xterm](#xtermxterm-600) | 6.0.0 | MIT |
-| [@xyflow/react](#xyflowreact-1303) | 13.0.3 | MIT |
-| [@xyflow/system](#xyflowsystem-101) | 1.0.1 | MIT |
+| [@xyflow/react](#xyflowreact-1310) | 13.1.0 | MIT |
+| [@xyflow/system](#xyflowsystem-102) | 1.0.2 | MIT |
 | [zustand](#zustand-510) | 5.1.0 | MIT |
 | [zwitch](#zwitch-204) | 2.0.4 | MIT |
 
@@ -4661,7 +4662,7 @@ THIS SOFTWARE.
 
 </details>
 
-### @dagrejs/dagre 3.1.4
+### @dagrejs/dagre 3.1.5
 
 - License: MIT
 - Homepage: <https://github.com/dagrejs/dagre#readme>
@@ -4693,7 +4694,7 @@ THE SOFTWARE.
 
 </details>
 
-### @dagrejs/graphlib 4.0.8
+### @dagrejs/graphlib 4.1.0
 
 - License: MIT
 - Homepage: <https://github.com/dagrejs/graphlib#readme>
@@ -5552,7 +5553,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 </details>
 
-### lucide-react 1.88.0
+### lucide-react 1.91.0
 
 - License: ISC
 - Homepage: <https://lucide.dev>
@@ -7356,7 +7357,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 </details>
 
-### @radix-ui/react-compose-refs 1.1.6
+### @radix-ui/react-compose-refs 1.1.7
 
 - License: MIT
 - Homepage: <https://radix-ui.com/primitives>
@@ -7390,7 +7391,41 @@ SOFTWARE.
 
 </details>
 
-### @radix-ui/react-slot 1.5.1
+### @radix-ui/react-slot 1.5.3
+
+- License: MIT
+- Homepage: <https://radix-ui.com/primitives>
+
+<details>
+<summary>License text</summary>
+
+```text
+MIT License
+
+Copyright (c) 2022 WorkOS
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+</details>
+
+### @radix-ui/utils 0.0.5
 
 - License: MIT
 - Homepage: <https://radix-ui.com/primitives>
@@ -7533,7 +7568,7 @@ SOFTWARE.
 
 </details>
 
-### react-router 8.5.3
+### react-router 8.5.4
 
 - License: MIT
 - Homepage: <https://github.com/remix-run/react-router#readme>
@@ -7971,7 +8006,7 @@ SOFTWARE.
 
 </details>
 
-### @tanstack/query-core 5.108.5
+### @tanstack/query-core 5.108.7
 
 - License: MIT
 - Homepage: <https://tanstack.com/query>
@@ -8005,7 +8040,7 @@ SOFTWARE.
 
 </details>
 
-### @tanstack/react-query 5.108.5
+### @tanstack/react-query 5.108.7
 
 - License: MIT
 - Homepage: <https://tanstack.com/query>
@@ -9024,7 +9059,7 @@ THE SOFTWARE.
 
 </details>
 
-### @xyflow/react 13.0.3
+### @xyflow/react 13.1.0
 
 - License: MIT
 - Homepage: <https://reactflow.dev>
@@ -9058,7 +9093,7 @@ SOFTWARE.
 
 </details>
 
-### @xyflow/system 1.0.1
+### @xyflow/system 1.0.2
 
 - License: MIT
 - Homepage: <https://github.com/xyflow/xyflow#readme>

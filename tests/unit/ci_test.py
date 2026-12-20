@@ -2008,9 +2008,9 @@ def test_the_test_matrix_keeps_the_whole_output_of_a_failure():
     ("host", "level", "sessions", "step_timeout"),
     [
         ("Darwin", "unit", ["660"], "720"),
-        ("Darwin", "integration", ["420", "420"], None),
+        ("Darwin", "integration", ["420"] * 4, None),
         ("Linux", "unit", ["420"], "420"),
-        ("Linux", "integration", ["420", "420"], "420"),
+        ("Linux", "integration", ["420"] * 4, "420"),
     ],
 )
 def test_only_macos_unit_gets_a_longer_test_parallel_budget(host, level, sessions, step_timeout):
@@ -2024,6 +2024,9 @@ def test_only_macos_unit_gets_a_longer_test_parallel_budget(host, level, session
     ).stdout
     assert re.findall(r"--session-timeout=(\d+)", plan) == sessions
     assert re.findall(r"STEP_TIMEOUT=(\d+)", plan) == ([step_timeout] if step_timeout else [])
+    # Integration: the four lanes cut by measured cost (tests/integration_lanes.py), one session each (bead 4okm1).
+    lanes = re.findall(r"--integration-half=(\d) --integration-shards=(\d)", plan)
+    assert lanes == ([(str(lane), "4") for lane in range(1, 5)] if level == "integration" else [])
 
 
 SITE_ONLY_PATHS = [

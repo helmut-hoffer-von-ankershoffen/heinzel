@@ -298,7 +298,8 @@ test: ## Run unit and integration tests with coverage on adaptive workers (PARAL
 		"coverage-xml=uv run coverage xml -q"
 	@uv run --quiet coverage report --format=total | xargs printf '  coverage %s%%\n'
 
-# CI measures the same suite in three jobs (COVERAGE_PART unit, integration-1, integration-2) and combines their data.
+# CI measures the same suite in three jobs (COVERAGE_PART unit, integration-1, integration-2) and combines their data;
+# integration-1 runs lanes 1 and 2 of test-parallel's four, integration-2 lanes 3 and 4.
 COVERAGE_PART ?= unit
 COVERAGE_HALF = $(filter 1 2,$(subst integration-,,$(COVERAGE_PART)))
 test-cover: ## One part (COVERAGE_PART) of make test's measured suite, its data left as .coverage.<part> (CI's coverage-tests)
@@ -324,11 +325,11 @@ endif
 ifeq ($(PARALLEL_HOST_OS),Linux)
 PARALLEL_STEPS := @STEP_TIMEOUT=420 $(patsubst @%,%,$(STEPS))
 endif
-# CI's macOS cells each run two of four sessions (INTEGRATION_SESSIONS); everything else runs halves 1 and 2.
-INTEGRATION_SESSIONS ?= 1 2
-INTEGRATION_SHARDS ?= 2
-# The integration level runs as two sequential pytest sessions (--integration-half 1 and 2), each under its own cap,
-# in the one CI job, so the job names and counts stay as they were.
+# The integration level runs as four sequential pytest sessions (--integration-half 1 to 4 of four lanes cut by each
+# file's measured cost, tests/integration/lane_costs.toml), each under its own cap, in the one CI job, so the job names
+# and counts stay as they were. INTEGRATION_SESSIONS picks some of them.
+INTEGRATION_SESSIONS ?= 1 2 3 4
+INTEGRATION_SHARDS ?= 4
 test-parallel: ## Unit and integration tests on adaptive workers (PARALLEL_WORKERS), stopping after 25 failures; no coverage (the CI test matrix)
 	@echo "Runner: $$(getconf _NPROCESSORS_ONLN) CPUs"
 	$(PARALLEL_STEPS) $(if $(filter-out integration,$(TEST_LEVELS)),"tests=uv run pytest -m '($(TEST_LEVELS)) and not perf' -n $(PARALLEL_WORKERS) --maxfail=25 -q --session-timeout=$(UNIT_SESSION_TIMEOUT) --durations=20",$(foreach half,$(INTEGRATION_SESSIONS),"integration-$(half)=uv run pytest -m '(integration) and not perf' --integration-half=$(half) $(if $(filter-out 2,$(INTEGRATION_SHARDS)),--integration-shards=$(INTEGRATION_SHARDS) )-n $(PARALLEL_WORKERS) --maxfail=25 -q --session-timeout=420 --durations=20"))

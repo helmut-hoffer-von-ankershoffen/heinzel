@@ -97,6 +97,7 @@ def acme() -> Module:  # noqa: C901 - one test module with every kind of source 
         effect=RunOperation(operation="sync", arguments={"dry_run": True}),
         source="report",
         badge=lambda result: result["open"],
+        badge_label=" Open  reviews ",
     )
     module.action("gone", label="Gone", icon="zap", effect=RunOperation(operation="nothing"))
     return module
@@ -147,6 +148,8 @@ def test_an_operation_effect_carries_the_call_the_server_built(service):
 
 def test_actions_get_their_badge_and_call_or_a_problem(service):
     gone, sync = [e for e in service.actions() if e.module == "acme"]  # same order: by id
+    assert sync.badge_label == "Open reviews"
+    assert gone.badge_label is None
     assert (sync.label, sync.icon, sync.badge, sync.slots) == ("Sync reviews", "zap", 3, {"header": True})
     assert isinstance(sync.effect, RunOperation)
     assert sync.effect.call is not None

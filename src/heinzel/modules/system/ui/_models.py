@@ -95,6 +95,7 @@ class ActionEntry(Entry):
     icon_src: str | None = Field(default=None, description="The plugin's own icon, drawn instead of `icon`.")
     effect: Effect | None = Field(default=None, description="What a click does; none when it can't work (`problem`).")
     badge: Badge | None = Field(default=None, description="A count (0 shows none) or up to four characters.")
+    badge_label: str | None = Field(default=None, description="What the badge measures, without its current value.")
 
 
 class WidgetEntry(Entry):

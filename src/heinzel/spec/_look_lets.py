@@ -13,7 +13,7 @@ from datetime import timedelta
 from types import MappingProxyType
 from typing import Any, cast, get_args
 
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from heinzel.spec._basic_lets import Let
 from heinzel.spec._contribution_items import MAX_ICON_NAME, NavSettings, View, WidgetAction, _NavData
@@ -30,6 +30,7 @@ from heinzel.spec._contributions import (
     OpenUrl,
     Size,
     Slot,
+    Text,
 )
 from heinzel.spec._effects import Effect, RunCommand, RunOperation
 from heinzel.spec._lets import NAME_PATTERN
@@ -186,6 +187,8 @@ class ActionLet(ContributionLet):
     effect: Navigate | OpenUrl | RunOperation | RunCommand
     source: str | None = None
     badge: View | None = None
+    badge_label: str | None = None
+    """What the badge measures, without its current value."""
     plugin_icon: str | None = None
     """An icon of the plugin's own (`<package>/icons/<name>.svg`), drawn instead of `icon` where the app can."""
 
@@ -210,6 +213,11 @@ class ActionLet(ContributionLet):
         if (self.source is None) != (self.badge is None):
             msg = f"The action {self.name!r}: a badge needs a source to view, and a source a badge"
             raise ValueError(msg)
+        if self.badge_label is not None:
+            if self.badge is None:
+                msg = f"The action {self.name!r}: a badge label needs a badge"
+                raise ValueError(msg)
+            object.__setattr__(self, "badge_label", TypeAdapter(Text).validate_python(self.badge_label))
         if self.source is not None:
             _source("action", self.name, self.source)
 
