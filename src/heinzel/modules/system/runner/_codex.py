@@ -267,7 +267,8 @@ class CodexAccess:
         """
         if self._execute is not run_bounded:
             return self._status()
-        return remembered(f"codex:{self._settings.codex_executable}", self._status)
+        # Keyed by what PATH resolves to now, so a changed PATH or a new install is never answered from the old one.
+        return remembered(f"codex:{self._which(self._settings.codex_executable)}", self._status)
 
     def _status(self) -> AccessStatus:
         models = [self._settings.codex_model] if self._settings.codex_model else []
