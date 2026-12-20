@@ -63,8 +63,12 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
         return .seconds(min(40, seconds * Double.random(in: 0.9...1.1)))
     }
 
-    /// The exact arguments: the app only ever attaches. Tests check that `serve` never appears.
-    static let attachArguments = ["ui", "attach"]
+    /// The exact arguments: the app only ever attaches. Tests check that `serve` never appears. The browser-bridge
+    /// token goes to the command on stdin, never in arguments or the environment; Core registers it only while the
+    /// flag `app_cookie_import` is on (bead ei58y), so without the flag nothing changes.
+    static let attachArguments = ["ui", "attach", "--bridge-token-stdin"]
+    /// The app's end of Core's browser bridge for the person's Chrome cookie import; it serves nothing else.
+    private lazy var cookieBridge = ChromeCookieBridge(store: { IntegratedBrowser.guestStore() })
     /// The supported restart of the owned service; never `serve`.
     static let restartArguments = ["ui", "restart"]
 
@@ -202,18 +206,23 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
         }
         defer { try? reasonHandle.close(); try? FileManager.default.removeItem(at: reasonFile) }
         child.executableURL = URL(fileURLWithPath: executable)
+        let stdin = Pipe()
         child.arguments = Self.attachArguments
-        child.standardInput = FileHandle.nullDevice
+        child.standardInput = stdin
         child.standardOutput = stdout
         child.standardError = reasonHandle
         let environment = cliEnvironment(home: home)
-        child.environment = environment
+        child.environment = environment.merging(["HZ_CALLER": ChromeCookieBridge.caller]) { $1 }
         let exited = AsyncStream<Int32>.makeStream()
         child.terminationHandler = { process in
             exited.continuation.yield(process.terminationReason == .exit ? process.terminationStatus : -1)
             exited.continuation.finish()
         }
         try child.run()
+        // A command that ended before it read must not end the app with SIGPIPE.
+        _ = fcntl(stdin.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+        try? stdin.fileHandleForWriting.write(contentsOf: Data((cookieBridge.token + "\n").utf8))
+        try? stdin.fileHandleForWriting.close()
         let output = startupLine(from: stdout.fileHandleForReading)
 
         do {
@@ -242,6 +251,7 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
                 return endpoint
             }
             attached = (executable, environment)
+            cookieBridge.connect(origin: endpoint.origin)
             return endpoint
         } catch {
             // Only the one-shot attach command is ours to end; the service it reached keeps running.

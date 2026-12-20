@@ -1,0 +1,329 @@
+#if os(macOS)
+import Foundation
+
+/// The signed Mac app's end of the browser bridge for the person's Chrome cookie import (bead ei58y, ADR 0173).
+///
+/// Core sends bridge frames `{id, command, agent, args}`; this answers `{id, ok, result}` or `{id, ok, error}`. It
+/// takes the person's cookie commands only, for the agent `person:cookie-import`:
+///
+///     cookies_probe   {}                                         -> {imports: true}
+///     cookies_consent {purpose, profile?, sites: [{site, cookies, kind}], seconds}
+///                                                                -> {allowed: false} or {allowed: true, grant}
+///     cookies_import  {grant, profile, sites}                    -> {sites: [{site, imported, skipped}], ledger}
+///     cookies_remove  {grant, cookies: [{url, name}]}            -> {removed}
+///     cookies_end     {grant}                                    -> {}
+///
+/// Who decides is the person, in this app's own dialog (`ask`): only its click issues a grant, and the grant is
+/// bound to the purpose, the profile and the sites that dialog listed. `cookies_set` (cookie values from outside)
+/// is refused always: this app reads Chrome's key and decrypts itself, and no value enters or leaves it over the
+/// bridge. Every command for tabs is refused too: this app does not drive the browser for agents.
+///
+/// An import whose Keychain question took longer than Core waits for the answer is dropped before anything is
+/// written, and an import whose answer could not be sent is taken out again (`undelivered`), so no cookie stays in
+/// the browser that Core has no undo record for.
+actor ChromeCookieTaker {
+    static let agent = "person:cookie-import"
+    static let dialogSites = 25
+    static let maxConsentSeconds = 100
+    static let maxCookies = 500
+    static let cooldown: TimeInterval = 10
+    /// Core waits 60 seconds for an answer; an import that is not ready to write by then writes nothing.
+    static let importDeadline: TimeInterval = 45
+    static let agentsAct = "Heinzels and other agents that use the built-in browser can then act as you on these sites."
+    static let kinds = ["email": "email", "money": "bank or payments", "sign-in": "sign-in provider"]
+
+    struct Failure: Error, Equatable {
+        let code: String
+        let message: String
+
+        static let invalid = Failure(code: "invalid", message: "Invalid cookie hand-over.")
+        static let noGrant = Failure(code: "invalid", message: "This cookie hand-over has no grant from the dialog.")
+        static let noTabs = Failure(code: "failed", message: "The Heinzel Mac app does not open tabs for agents.")
+        static let noValues = Failure(
+            code: "invalid", message: "The Heinzel Mac app takes no cookie values; it imports from Chrome itself."
+        )
+    }
+
+    struct ConsentSite: Sendable, Equatable {
+        let site: String
+        let cookies: Int
+        let kind: String?
+    }
+
+    struct Consent: Sendable, Equatable {
+        let purpose: ChromeCookieGrants.Purpose
+        let profile: String?
+        let seconds: Int
+        let sites: [ConsentSite]
+    }
+
+    /// What the native dialog shows.
+    struct Dialog: Sendable, Equatable {
+        let title: String
+        let message: String
+        let detail: String
+        let confirm: String
+    }
+
+    struct Removal: Sendable, Equatable {
+        let url: String
+        let name: String
+    }
+
+    /// Everything outside this type: the dialog, the Keychain, the browser's cookie store, the clock, and whether
+    /// this running app is the released, signed one the Keychain's "Always Allow" may bind to.
+    struct Effects: Sendable {
+        var ask: @Sendable (Dialog, Int) async -> Bool
+        var password: @Sendable () throws -> Data
+        var write: @Sendable (_ site: String, _ cookies: [ChromeCookieImport.Cookie]) async -> Set<Int>
+        var remove: @Sendable ([Removal]) async -> Int
+        var now: @Sendable () -> Date
+        var released: @Sendable () -> Bool
+    }
+
+    private let rules: ChromeCookieSites?
+    private let chrome: URL
+    private let grants: ChromeCookieGrants
+    private let effects: Effects
+    private var asking = false
+    private var quietUntil = Date.distantPast
+    private var lastImport: (id: String, cookies: [Removal])?
+
+    init(rules: ChromeCookieSites?, chrome: URL, grants: ChromeCookieGrants = ChromeCookieGrants(), effects: Effects) {
+        self.rules = rules
+        self.chrome = chrome
+        self.grants = grants
+        self.effects = effects
+    }
+
+    // MARK: frames
+
+    /// The answer frame to one frame of Core, or nil for a frame that is none of the bridge protocol.
+    func answer(frame data: Data) async -> Data? {
+        guard let frame = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              Set(frame.keys) == ["id", "command", "agent", "args"], let id = frame["id"] as? String,
+              let command = frame["command"] as? String, let agent = frame["agent"] as? [String: Any],
+              let args = frame["args"] as? [String: Any] else { return nil }
+        var out: [String: Any] = ["id": id]
+        do {
+            guard command.hasPrefix("cookies_") else { throw Failure.noTabs }
+            guard agent["id"] as? String == Self.agent, agent["kind"] as? String == "person" else {
+                throw Failure.invalid
+            }
+            out["ok"] = true
+            out["result"] = try await run(command, args, id: id)
+        } catch {
+            let failure = error as? Failure ?? Self.failure(error)
+            out["ok"] = false
+            out["result"] = nil
+            out["error"] = ["code": failure.code, "message": failure.message]
+        }
+        return try? JSONSerialization.data(withJSONObject: out, options: [.sortedKeys])
+    }
+
+    /// The answer to the import `id` did not reach Core, so Core has no undo record: take its cookies out again.
+    func undelivered(id: String) async {
+        guard let last = lastImport, last.id == id else { return }
+        lastImport = nil
+        if !last.cookies.isEmpty { _ = await effects.remove(last.cookies) }
+    }
+
+    static func failure(_ error: Error) -> Failure {
+        let text: String
+        switch error as? ChromeCookieImport.Refusal {
+        case .notGranted: return .noGrant
+        case .malformed, .badProfile, .badSite: return .invalid
+        case .keychainMissing:
+            text = "Chrome keeps no Safe Storage password in this Mac's Keychain; open Chrome once, then try again."
+        case .keychainDenied: text = "macOS did not allow reading Chrome's key, so nothing was imported."
+        case .keychain: text = "macOS could not read Chrome's key, so nothing was imported."
+        case .noDatabase: text = "This Chrome profile has no cookie file, so nothing was imported."
+        case .oldDatabase: text = "This Chrome profile's cookie file is from an old Chrome; update Chrome, then try again."
+        case .unreadableDatabase, .none: text = "Chrome's cookie file could not be read, so nothing was imported."
+        }
+        return Failure(code: "failed", message: text)
+    }
+
+    // MARK: commands
+
+    private func run(_ command: String, _ args: [String: Any], id: String) async throws -> [String: Any] {
+        switch command {
+        case "cookies_probe":
+            guard args.isEmpty else { throw Failure.invalid }
+            return ["imports": true]
+        case "cookies_consent": return try await consent(args)
+        case "cookies_import": return try await importCookies(args, id: id)
+        case "cookies_remove": return try await remove(args)
+        case "cookies_end":
+            guard Set(args.keys) == ["grant"], let grant = args["grant"] as? String else { throw Failure.invalid }
+            grants.end(grant)
+            return [:]
+        case "cookies_set": throw Failure.noValues
+        default: throw Failure.invalid
+        }
+    }
+
+    private func consent(_ args: [String: Any]) async throws -> [String: Any] {
+        guard let rules else {
+            throw Failure(code: "failed", message: "This Heinzel app has no list of site names, so it imports nothing.")
+        }
+        guard let request = Self.consentRequest(args, rules: rules) else {
+            throw Failure(code: "invalid", message: "Invalid cookie consent.")
+        }
+        if request.purpose == .import, !effects.released() {
+            throw Failure(
+                code: "failed",
+                message: "Only the released, signed Heinzel app reads Chrome's key; this build does not, so nothing was imported."
+            )
+        }
+        if asking { throw Failure(code: "rate", message: "The app is already asking about cookies.") }
+        if effects.now() < quietUntil {
+            throw Failure(code: "rate", message: "The app asks about cookies again in a few seconds.")
+        }
+        asking = true
+        grants.clear()  // a new question ends any earlier grant
+        let allowed = await effects.ask(Self.dialog(request), request.seconds)
+        asking = false
+        guard allowed else {
+            quietUntil = effects.now().addingTimeInterval(Self.cooldown)  // no loop of questions after a Cancel
+            return ["allowed": false]
+        }
+        let token = grants.issue(
+            purpose: request.purpose, profile: request.profile, sites: request.sites.map(\.site), now: effects.now()
+        )
+        return ["allowed": true, "grant": token]
+    }
+
+    private func importCookies(_ args: [String: Any], id: String) async throws -> [String: Any] {
+        guard let rules, effects.released() else { throw Failure.noGrant }
+        let started = effects.now()
+        let (request, outcome) = try ChromeCookieImport.prepare(
+            args, grants: grants, rules: rules, chrome: chrome, password: effects.password, now: started
+        )
+        guard effects.now().timeIntervalSince(started) <= Self.importDeadline else {
+            throw Failure(code: "timeout", message: "macOS's question took too long, so nothing was imported. Try again.")
+        }
+        var refused: [String: Set<Int>] = [:]
+        var written: [Removal] = []
+        for site in request.sites {
+            guard let cookies = outcome.cookies[site], !cookies.isEmpty else { continue }
+            let failed = await effects.write(site, cookies).intersection(cookies.indices)
+            refused[site] = failed
+            written += cookies.enumerated().filter { !failed.contains($0.offset) }
+                .map { Removal(url: $0.element.url, name: $0.element.name) }
+        }
+        lastImport = (id, written)
+        return ChromeCookieImport.answer(sites: request.sites, outcome: outcome, refused: refused)
+    }
+
+    private func remove(_ args: [String: Any]) async throws -> [String: Any] {
+        guard let rules, Set(args.keys) == ["grant", "cookies"], let grant = args["grant"] as? String,
+              let items = args["cookies"] as? [[String: Any]], (1...Self.maxCookies).contains(items.count)
+        else { throw Failure.invalid }
+        var removals: [Removal] = []
+        var sites: Set<String> = []
+        for item in items {
+            guard Set(item.keys) == ["url", "name"], let url = item["url"] as? String, let name = item["name"] as? String,
+                  name.utf8.count <= ChromeCookieImport.valueLimit, let host = Self.host(ofURL: url),
+                  let site = rules.site(of: host) else { throw Failure(code: "invalid", message: "Invalid cookie removal.") }
+            removals.append(Removal(url: url, name: name))
+            sites.insert(site)
+        }
+        guard grants.covers(grant, removing: sites, now: effects.now()) else { throw Failure.noGrant }
+        return ["removed": await effects.remove(removals)]
+    }
+
+    // MARK: shapes and words
+
+    /// The host of `http(s)://host/path` in Core's ledger alphabet, or nil.
+    static func host(ofURL url: String) -> String? {
+        guard url.utf8.count <= 2048 else { return nil }
+        for scheme in ["https://", "http://"] where url.hasPrefix(scheme) {
+            let rest = url.dropFirst(scheme.count)
+            guard let slash = rest.firstIndex(of: "/") else { return nil }
+            let host = String(rest[..<slash])
+            return ChromeCookieImport.isSiteName(host) ? host : nil
+        }
+        return nil
+    }
+
+    /// The path of such a url, from its first slash.
+    static func path(ofURL url: String) -> String {
+        guard let scheme = url.range(of: "://"), let slash = url[scheme.upperBound...].firstIndex(of: "/") else {
+            return "/"
+        }
+        return String(url[slash...])
+    }
+
+    /// The checked consent request, or nil: exact keys, a known purpose, an import with its profile, 1 to 25
+    /// different sites that are each a registrable domain, sensitive ones first.
+    static func consentRequest(_ args: [String: Any], rules: ChromeCookieSites) -> Consent? {
+        var keys: Set<String> = ["purpose", "seconds", "sites"]
+        if args["profile"] != nil { keys.insert("profile") }
+        guard Set(args.keys) == keys, let purpose = (args["purpose"] as? String).flatMap(ChromeCookieGrants.Purpose.init),
+              let seconds = args["seconds"] as? Int, (1...maxConsentSeconds).contains(seconds),
+              let items = args["sites"] as? [[String: Any]], (1...dialogSites).contains(items.count) else { return nil }
+        let profile = args["profile"] as? String
+        if args["profile"] != nil { guard let profile, ChromeCookieImport.isProfile(profile) else { return nil } }
+        guard (purpose == .import) == (profile != nil) else { return nil }
+        var sites: [ConsentSite] = []
+        for item in items {
+            guard Set(item.keys) == ["cookies", "kind", "site"], let site = item["site"] as? String,
+                  ChromeCookieImport.isSiteName(site), rules.site(of: site) == site,
+                  !sites.contains(where: { $0.site == site }), let cookies = item["cookies"] as? Int,
+                  (0...100_000).contains(cookies) else { return nil }
+            let kind = item["kind"] as? String
+            guard item["kind"] is NSNull || kind.map({ kinds[$0] != nil }) == true else { return nil }
+            sites.append(ConsentSite(site: site, cookies: cookies, kind: kind))
+        }
+        sites.sort { ($0.kind == nil ? 1 : 0, $0.site) < ($1.kind == nil ? 1 : 0, $1.site) }
+        return Consent(purpose: purpose, profile: profile, seconds: seconds, sites: sites)
+    }
+
+    /// The words of the dialog: every site the grant covers, its count and kind, and what the import means.
+    static func dialog(_ consent: Consent) -> Dialog {
+        let shown = consent.sites.map { item in
+            "\(item.site): \(item.cookies == 1 ? "1 cookie" : "\(item.cookies) cookies")"
+                + (item.kind.flatMap { kinds[$0] }.map { " (\($0))" } ?? "")
+        }
+        let count = consent.sites.count == 1 ? "1 site" : "\(consent.sites.count) sites"
+        guard consent.purpose == .import else {
+            return Dialog(
+                title: "Remove imported sign-ins", message: "Remove the imported sign-ins of \(count)?",
+                detail: (["From the built-in browser:"] + shown + [
+                    "", "You are signed out of these sites there.", "Only allow this if you just asked for it yourself.",
+                ]).joined(separator: "\n"),
+                confirm: "Remove"
+            )
+        }
+        let sensitive = consent.sites.filter { $0.kind != nil }.count
+        var detail = ["From Chrome\(consent.profile.map { " (profile \($0))" } ?? "") into the built-in browser only:"]
+        detail += shown
+        detail += ["", "You are then signed in there as in Chrome. \(agentsAct)"]
+        if sensitive > 0 {
+            detail.append("\(sensitive == 1 ? "1 site reaches" : "\(sensitive) sites reach") email, money or other accounts.")
+        }
+        detail += [
+            "macOS then asks for Chrome's key and names Heinzel. Heinzel decrypts these cookies itself; the key and "
+                + "the cookie values leave this app for nothing but its own built-in browser.",
+            "Only allow this if you just started this import yourself.",
+        ]
+        return Dialog(
+            title: "Import sign-ins from Chrome", message: "Import Chrome sign-ins for \(count)?",
+            detail: detail.joined(separator: "\n"), confirm: "Import"
+        )
+    }
+
+    /// Whether this build may ask for Chrome's key: Developer ID signed, hardened runtime, and none of the
+    /// entitlements that let other code run or attach under its identity. A Debug or ad-hoc build is bound to its
+    /// code hash only and a debugger of the same user may attach to it, so it never asks.
+    static func released(developerID: Bool, hardenedRuntime: Bool, entitlements: [String: Any]) -> Bool {
+        let open = [
+            "com.apple.security.get-task-allow", "com.apple.security.cs.disable-library-validation",
+            "com.apple.security.cs.allow-dyld-environment-variables", "com.apple.security.cs.allow-unsigned-executable-memory",
+            "com.apple.security.cs.disable-executable-page-protection", "com.apple.security.cs.debugger",
+        ]
+        return developerID && hardenedRuntime && !open.contains { entitlements[$0] as? Bool == true }
+    }
+}
+#endif

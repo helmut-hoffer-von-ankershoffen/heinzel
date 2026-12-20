@@ -11,10 +11,13 @@ import SQLite3
 /// Safe Storage" itself, so the Keychain's "Always Allow" binds to this app's code signature, not to a Python
 /// interpreter any script can run. The key lives only for one import and is wiped after it.
 ///
-/// Only a grant this app's own dialog issued (`ChromeCookieGrants`) opens an import, and only for its sites: whoever
-/// sends the request learns names, counts and nothing else. The decrypted cookies are in the wire form Core's
-/// `WireCookie` and the iPhone hand-off (`CookieHandoffSender.seal`, bead qb6uo) both take, so the hand-off seals
-/// them here, in the same process, and Core carries ciphertext only.
+/// Only a grant this app's own dialog issued (`ChromeCookieGrants`) opens an import, once, for its profile and its
+/// sites: whoever sends the request learns names, counts and nothing else. A site is a registrable domain by the
+/// Public Suffix List (`ChromeCookieSites`), and a cookie is written only if Core's ledger can name it (`nameable`),
+/// so no cookie comes into the browser that Core's check of the answer would refuse and leave without an undo.
+/// The decrypted cookies are in the wire form Core's `WireCookie` and the iPhone hand-off
+/// (`CookieHandoffSender.seal`, bead qb6uo) both take (`Cookie.wire`), so the hand-off seals them here, in the same
+/// process, and Core carries ciphertext only.
 enum ChromeCookieImport {
     static let service = "Chrome Safe Storage"
     static let account = "Chrome"
@@ -22,8 +25,11 @@ enum ChromeCookieImport {
     static let rounds: UInt32 = 1003
     static let keyLength = 16
     static let iv = Data(repeating: 0x20, count: 16)
-    /// The cookie database version from which a value starts with the SHA-256 of its host.
+    /// The cookie database version from which a value starts with the SHA-256 of its host (Chrome 130, 2024).
+    /// Older databases are refused: without that hash nothing but "it is text" would tell a wrong key.
     static let hashedFrom = 24
+    /// Core's `LedgerEntry` limits: a cookie outside them is not written, because Core could not name it.
+    static let pathLimit = 1024
     /// Sites one dialog shows; Core asks in parts of at most this many.
     static let maxSites = 25
     static let valueLimit = 4096
@@ -31,7 +37,7 @@ enum ChromeCookieImport {
 
     enum Refusal: Error, Equatable {
         case malformed, notGranted, badProfile, badSite, keychainMissing, keychainDenied, keychain(OSStatus)
-        case noDatabase, unreadableDatabase
+        case noDatabase, unreadableDatabase, oldDatabase
     }
 
     struct Request: Equatable, Sendable {
@@ -54,23 +60,55 @@ enum ChromeCookieImport {
         let encrypted: Data
     }
 
-    /// The decrypted cookies of each chosen site, wire form, and what was left out per site.
-    struct Outcome {
-        var cookies: [String: [[String: Any]]]
+    /// One decrypted cookie, every attribute as Chrome stored it. `value` is never printed or logged.
+    struct Cookie: Sendable, Equatable {
+        /// The host without a leading dot, lower case.
+        let host: String
+        /// `.example.org` for a domain cookie; nil for a host-only one.
+        let domain: String?
+        let name: String
+        let value: String
+        let path: String
+        let secure: Bool
+        let httpOnly: Bool
+        let sameSite: String
+        let expires: Double?
+
+        var url: String { "\(secure ? "https" : "http")://\(host)\(path)" }
+
+        /// Core's `wire_cookie`, the hand-off's input.
+        var wire: [String: Any] {
+            var wire: [String: Any] = [
+                "url": url, "name": name, "value": value, "path": path, "secure": secure, "httpOnly": httpOnly,
+                "sameSite": sameSite,
+            ]
+            if let domain { wire["domain"] = domain }
+            if let expires { wire["expirationDate"] = expires }
+            return wire
+        }
+
+        /// Where the cookie is, for Core's ledger: never the value.
+        var ledger: [String: Any] { ["url": url, "name": name, "domain": domain ?? host, "path": path] }
+    }
+
+    /// The decrypted cookies of each chosen site and what was left out per site.
+    struct Outcome: Sendable {
+        var cookies: [String: [Cookie]]
         var skipped: [String: Int]
     }
 
     // MARK: the request
 
-    /// The checked `cookies_import` frame: a grant token, a profile Chrome names, 1 to 25 different site names.
-    static func request(_ frame: [String: Any]) throws -> Request {
+    /// The checked `cookies_import` frame: a grant token, a profile Chrome names, 1 to 25 different sites, each a
+    /// registrable domain by the Public Suffix List (`co.uk`, `github.io` and `mail.example.org` are refused).
+    static func request(_ frame: [String: Any], rules: ChromeCookieSites) throws -> Request {
         guard Set(frame.keys) == ["grant", "profile", "sites"], let grant = frame["grant"] as? String,
               grant.utf8.count == 43, grant.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "-_".contains($0)) }),
               let profile = frame["profile"] as? String, let sites = frame["sites"] as? [String],
               (1...maxSites).contains(sites.count), Set(sites).count == sites.count
         else { throw Refusal.malformed }
         guard isProfile(profile) else { throw Refusal.badProfile }
-        guard sites.allSatisfy(isSiteName) else { throw Refusal.badSite }
+        guard sites.allSatisfy({ isSiteName($0) && rules.site(of: $0) == $0 }) else { throw Refusal.badSite }
         return Request(grant: grant, profile: profile, sites: sites)
     }
 
@@ -82,17 +120,27 @@ enum ChromeCookieImport {
         return name == "Profile \(number)"
     }
 
-    /// A site name of two or more labels in lower case; Core sends registrable domains only.
+    /// A name in Core's alphabet for sites and ledger hosts: lower-case letters, digits, dots and hyphens.
     static func isSiteName(_ site: String) -> Bool {
-        let labels = site.split(separator: ".", omittingEmptySubsequences: false)
-        return site.utf8.count <= 253 && labels.count >= 2 && labels.allSatisfy { label in
-            !label.isEmpty && label.allSatisfy { $0.isASCII && ($0.isLowercase || $0.isNumber || $0 == "-") }
-        }
+        (1...253).contains(site.utf8.count) && !site.hasPrefix(".") && !site.hasSuffix(".") && !site.contains("..")
+            && site.allSatisfy { $0.isASCII && ($0.isLowercase || $0.isNumber || $0 == "-" || $0 == ".") }
     }
 
-    static func belongs(_ host: String, to site: String) -> Bool {
-        let bare = host.lowercased().drop { $0 == "." }
-        return bare == site || bare.hasSuffix("." + site)
+    /// The cookie Core's ledger can name, or nil: the host in the ledger's alphabet and inside `site`, a path that
+    /// starts with `/`, name, value and path within Core's limits. Anything else is skipped before it is written.
+    static func nameable(_ row: Row, value: String, site: String, rules: ChromeCookieSites) -> Cookie? {
+        let host = row.host.lowercased()
+        let bare = String(host.drop { $0 == "." })
+        guard isSiteName(bare), rules.site(of: bare) == site, row.path.hasPrefix("/"),
+              row.path.utf8.count <= pathLimit, row.name.utf8.count <= valueLimit, value.utf8.count <= valueLimit,
+              !(row.name + row.path).unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7f })
+        else { return nil }
+        return Cookie(
+            host: bare, domain: host.hasPrefix(".") ? "." + bare : nil, name: row.name, value: value, path: row.path,
+            secure: row.secure, httpOnly: row.httpOnly,
+            sameSite: [-1: "unspecified", 0: "no_restriction", 1: "lax", 2: "strict"][row.sameSite] ?? "unspecified",
+            expires: row.expires
+        )
     }
 
     // MARK: the Keychain and the cipher
@@ -116,8 +164,10 @@ enum ChromeCookieImport {
         }
     }
 
-    /// The 16-byte cookie key: PBKDF2-HMAC-SHA1 of the password, salt `saltysalt`, 1003 rounds.
-    static func deriveKey(_ password: Data) -> Data {
+    /// The 16-byte cookie key: PBKDF2-HMAC-SHA1 of the password, salt `saltysalt`, 1003 rounds. An empty password
+    /// (no item Chrome wrote) is a refusal, never a crash.
+    static func deriveKey(_ password: Data) throws -> Data {
+        guard !password.isEmpty else { throw Refusal.keychain(errSecParam) }
         var key = Data(count: keyLength)
         let status = key.withUnsafeMutableBytes { out in
             password.withUnsafeBytes { secret in
@@ -131,13 +181,13 @@ enum ChromeCookieImport {
                 }
             }
         }
-        precondition(status == kCCSuccess, "PBKDF2 with fixed parameters cannot fail")
+        guard status == kCCSuccess else { throw Refusal.keychain(errSecParam) }
         return key
     }
 
-    /// The plain value of one cookie, or nil when it is not Chrome's macOS format, does not decrypt, belongs to
-    /// another host or is no text.
-    static func decrypt(_ encrypted: Data, key: Data, host: String, version: Int) -> String? {
+    /// The plain value of one cookie, or nil when it is not Chrome's macOS format, does not decrypt, does not start
+    /// with the SHA-256 of its host (a wrong key, or a value moved from another host) or is no text.
+    static func decrypt(_ encrypted: Data, key: Data, host: String) -> String? {
         let prefix = encrypted.prefix(3)
         guard prefix == Data("v10".utf8) || prefix == Data("v11".utf8) else { return nil }
         let body = encrypted.dropFirst(3)
@@ -157,14 +207,14 @@ enum ChromeCookieImport {
                 }
             }
         }
-        defer { wipe(&out) }
-        guard status == kCCSuccess else { return nil }
-        var plain = out.prefix(moved)
-        if version >= hashedFrom {
-            guard plain.count >= 32, Data(plain.prefix(32)) == sha256(Data(host.utf8)) else { return nil }
-            plain = plain.dropFirst(32)
-        }
-        return String(data: Data(plain), encoding: .utf8)
+        // The slices end with this closure, so the buffer is zeroed in place, not a copy of it.
+        let text = { () -> String? in
+            guard status == kCCSuccess, moved >= 32, moved <= out.count,
+                  out.prefix(32) == sha256(Data(host.utf8)) else { return nil }
+            return String(data: out[32..<moved], encoding: .utf8)
+        }()
+        wipe(&out)
+        return text
     }
 
     static func sha256(_ data: Data) -> Data {
@@ -183,7 +233,17 @@ enum ChromeCookieImport {
 
     /// The profile's cookie database, copied with its journal into a folder only the person can enter, read
     /// read-only there and deleted afterwards: a running Chrome is neither locked nor changed. Only rows of `sites`.
-    static func read(profile folder: URL, sites: [String]) throws -> (version: Int, rows: [Row]) {
+    static func read(
+        profile folder: URL, sites: [String], rules: ChromeCookieSites
+    ) throws -> (version: Int, rows: [(site: String, row: Row)]) {
+        do { return try readCopy(profile: folder, sites: sites, rules: rules) } catch let refusal as Refusal {
+            throw refusal
+        } catch { throw Refusal.unreadableDatabase }
+    }
+
+    private static func readCopy(
+        profile folder: URL, sites: [String], rules: ChromeCookieSites
+    ) throws -> (version: Int, rows: [(site: String, row: Row)]) {
         let manager = FileManager.default
         guard let source = [folder.appending(path: "Network/Cookies"), folder.appending(path: "Cookies")].first(where: {
             (try? $0.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])).map {
@@ -210,17 +270,18 @@ enum ChromeCookieImport {
         let version = Int(try query(database, "SELECT value FROM meta WHERE key = 'version'").first?[0].text ?? "0") ?? 0
         let columns = "host_key, name, path, expires_utc, is_secure, is_httponly, samesite, has_expires, is_persistent, "
             + "top_frame_site_key, value, encrypted_value"
-        let rows = try query(database, "SELECT \(columns) FROM cookies").compactMap { item -> Row? in
-            guard let host = item[0].text, sites.contains(where: { belongs(host, to: $0) }) else { return nil }
+        let chosen = Set(sites)
+        let rows = try query(database, "SELECT \(columns) FROM cookies").compactMap { item -> (site: String, row: Row)? in
+            guard let host = item[0].text, let site = rules.site(of: host), chosen.contains(site) else { return nil }
             let persistent = (item[7].integer ?? 0) != 0 && (item[8].integer ?? 0) != 0
             let raw = item[3].integer ?? 0
-            return Row(
+            return (site, Row(
                 host: host, name: item[1].text ?? "", path: item[2].text.flatMap { $0.isEmpty ? nil : $0 } ?? "/",
                 expires: persistent && raw > 0 ? Double(raw) / 1_000_000 - windowsEpoch : nil,
                 secure: (item[4].integer ?? 0) != 0, httpOnly: (item[5].integer ?? 0) != 0,
                 sameSite: Int(item[6].integer ?? -1), partitioned: !(item[9].text ?? "").isEmpty,
                 value: item[10].text ?? "", encrypted: item[11].blob ?? Data()
-            )
+            ))
         }
         return (version, rows)
     }
@@ -259,59 +320,41 @@ enum ChromeCookieImport {
 
     // MARK: the import
 
-    /// The wire form of one cookie, every attribute as Chrome stored it: Core's `wire_cookie`, the hand-off's input.
-    static func wire(_ row: Row, value: String) -> [String: Any] {
-        let host = row.host.lowercased()
-        let bare = String(host.drop { $0 == "." })
-        var wire: [String: Any] = [
-            "url": "\(row.secure ? "https" : "http")://\(bare)\(row.path)", "name": row.name, "value": value,
-            "path": row.path, "secure": row.secure, "httpOnly": row.httpOnly,
-            "sameSite": ["-1": "unspecified", "0": "no_restriction", "1": "lax", "2": "strict"][String(row.sameSite)]
-                ?? "unspecified",
-        ]
-        if host.hasPrefix(".") { wire["domain"] = host }
-        if let expires = row.expires { wire["expirationDate"] = expires }
-        return wire
-    }
-
-    /// Ask the Keychain once, decrypt the sites' usable cookies, wipe the key and the password.
+    /// Ask the Keychain once and decrypt the sites' usable cookies. The derived key and this function's copy of the
+    /// password are zeroed afterwards (best effort: Foundation may hold other copies until it frees them); the
+    /// values live on in the returned cookies until the caller drops them.
     static func decrypt(
-        profile folder: URL, sites: [String], password: () throws -> Data, now: Date
+        profile folder: URL, sites: [String], rules: ChromeCookieSites, password: () throws -> Data, now: Date
     ) throws -> Outcome {
-        let (version, rows) = try read(profile: folder, sites: sites)
+        let (version, rows) = try read(profile: folder, sites: sites, rules: rules)
+        guard version >= hashedFrom else { throw Refusal.oldDatabase }
         var secret = try password()
-        var key = deriveKey(secret)
-        defer { wipe(&secret); wipe(&key) }
+        defer { wipe(&secret) }
+        var key = try deriveKey(secret)
+        defer { wipe(&key) }
         var outcome = Outcome(cookies: [:], skipped: [:])
-        for row in rows {
-            guard let site = sites.first(where: { belongs(row.host, to: $0) }) else { continue }
+        for (site, row) in rows {
             let usable = !row.partitioned && (row.expires.map { $0 > now.timeIntervalSince1970 } ?? true)
-            let value = usable ? (row.encrypted.isEmpty ? row.value : decrypt(row.encrypted, key: key, host: row.host, version: version)) : nil
-            guard let value, value.utf8.count <= valueLimit, row.name.utf8.count <= valueLimit else {
+            let value = usable ? (row.encrypted.isEmpty ? row.value : decrypt(row.encrypted, key: key, host: row.host)) : nil
+            guard let value, let cookie = nameable(row, value: value, site: site, rules: rules) else {
                 outcome.skipped[site, default: 0] += 1
                 continue
             }
-            outcome.cookies[site, default: []].append(wire(row, value: value))
+            outcome.cookies[site, default: []].append(cookie)
         }
         return outcome
     }
 
     /// The answer to Core: counts and the ledger (url, name, domain, path) of the cookies the browser took; never a
-    /// value. `refused` names the cookies the browser did not take, by site and index.
+    /// value. `refused` names the cookies the browser did not take, by site and index; an index no cookie has is
+    /// ignored.
     static func answer(sites: [String], outcome: Outcome, refused: [String: Set<Int>] = [:]) -> [String: Any] {
         var counts: [[String: Any]] = []
         var ledger: [[String: Any]] = []
         for site in sites {
             let cookies = outcome.cookies[site] ?? []
-            let failed = refused[site] ?? []
-            for (index, cookie) in cookies.enumerated() where !failed.contains(index) {
-                let url = cookie["url"] as? String ?? ""
-                let host = URL(string: url)?.host() ?? ""
-                ledger.append([
-                    "url": url, "name": cookie["name"] as? String ?? "",
-                    "domain": cookie["domain"] as? String ?? host, "path": cookie["path"] as? String ?? "/",
-                ])
-            }
+            let failed = (refused[site] ?? []).intersection(cookies.indices)
+            for (index, cookie) in cookies.enumerated() where !failed.contains(index) { ledger.append(cookie.ledger) }
             counts.append([
                 "site": site, "imported": cookies.count - failed.count,
                 "skipped": (outcome.skipped[site] ?? 0) + failed.count,
@@ -320,13 +363,13 @@ enum ChromeCookieImport {
         return ["sites": counts, "ledger": ledger]
     }
 
-    /// The whole `cookies_import`: the grant this app's dialog issued, the profile Chrome lists, the decrypt and the
-    /// write (`write` puts one site's cookies into the browser and names the indexes it refused), then names only.
-    static func handle(
-        _ frame: [String: Any], grants: ChromeCookieGrants, chrome: URL, password: () throws -> Data, now: Date,
-        write: (_ site: String, _ cookies: [[String: Any]]) -> Set<Int>
-    ) throws -> [String: Any] {
-        let request = try request(frame)
+    /// Everything of a `cookies_import` before the browser: the frame's shape, the grant this app's dialog issued
+    /// (taken, so it opens nothing again), the profile Chrome lists, and only then the Keychain and the decrypt.
+    static func prepare(
+        _ frame: [String: Any], grants: ChromeCookieGrants, rules: ChromeCookieSites, chrome: URL,
+        password: () throws -> Data, now: Date
+    ) throws -> (request: Request, outcome: Outcome) {
+        let request = try request(frame, rules: rules)
         guard grants.take(request.grant, profile: request.profile, sites: request.sites, now: now) else {
             throw Refusal.notGranted
         }
@@ -334,14 +377,24 @@ enum ChromeCookieImport {
         guard (try? folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else {
             throw Refusal.badProfile
         }
-        var outcome = try decrypt(profile: folder, sites: request.sites, password: password, now: now)
+        let outcome = try decrypt(profile: folder, sites: request.sites, rules: rules, password: password, now: now)
+        return (request, outcome)
+    }
+
+    /// The whole `cookies_import`: `prepare`, the write (`write` puts one site's cookies into the browser and names
+    /// the indexes it refused), then names only.
+    static func handle(
+        _ frame: [String: Any], grants: ChromeCookieGrants, rules: ChromeCookieSites, chrome: URL,
+        password: () throws -> Data, now: Date, write: (_ site: String, _ cookies: [Cookie]) -> Set<Int>
+    ) throws -> [String: Any] {
+        let (request, outcome) = try prepare(
+            frame, grants: grants, rules: rules, chrome: chrome, password: password, now: now
+        )
         var refused: [String: Set<Int>] = [:]
         for site in request.sites {
             if let cookies = outcome.cookies[site], !cookies.isEmpty { refused[site] = write(site, cookies) }
         }
-        let names = answer(sites: request.sites, outcome: outcome, refused: refused)
-        outcome.cookies.removeAll()
-        return names
+        return answer(sites: request.sites, outcome: outcome, refused: refused)
     }
 }
 
