@@ -16,7 +16,7 @@ sent:
 
 Everything else passes through untouched and unbuffered: event streams, other API answers, a request with a query,
 any method but GET (HEAD is not routed here), any status but 200, a body that is already encoded and a larger body.
-A request with a `Range` header gets the whole identity body, never a gzip one; only a film answers a range (`_ranges`).
+Films handle their own ranges, identity ETags and conditional requests at every allowed size (`_ranges`).
 Hashing and gzip of a body above `OFF_LOOP` run in a worker thread, never on the event loop.
 """
 
@@ -150,6 +150,7 @@ class ViewCompression:
                 length = headers.get("content-length", "")
                 if (
                     message["status"] != 200  # noqa: PLR2004 - HTTP OK
+                    or (kind == "asset" and headers.get("accept-ranges") == "bytes")  # films handle their own ETag
                     or "content-encoding" in headers
                     or (kind == "source" and not headers.get("content-type", "").startswith("application/json"))
                     or not length.isdigit()
