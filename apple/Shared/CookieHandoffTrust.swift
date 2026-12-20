@@ -3,12 +3,15 @@ import Foundation
 import Security
 
 /// Who may seal cookies for whom (bead qb6uo, review changes 1 to 3). When the person first switches the hand-off on
-/// for a device, the Mac app pins the phone's hand-off key and the phone pins the Mac app's signing key, each in its
-/// own Keychain: trust on first use, with no code to compare (owner 2026-12-20). From then on the Mac seals only to
-/// its pin and the phone opens only what its pinned Mac signed; another key for a pinned device or Mac is refused, so a
-/// program that later rewrites Core's device list or serves the page changes nothing.
+/// for a device, the Mac app pins the phone's hand-off key (by device id) and the phone pins the Mac app's signing key
+/// (by the paired workspace id), each in its own Keychain: trust on first use, with no code to compare (owner
+/// 2026-12-20). One key per device and one per workspace: any other key is refused until the person forgets the pin,
+/// so a program that later rewrites Core's device list or serves the page changes nothing. A pin is made only from a
+/// tap in native UI, never on a message of the page alone.
 enum CookieHandoffTrust {
     static let signatureLabel = Data("heinzel-cookies-sig-v1".utf8)
+    static let keyIDLength = 12
+    static let signatureLength = 64
 
     /// The bytes the Mac signs: the label, the device id and the recipient key's SHA-256, each after a zero byte, then
     /// the exact payload. A batch signed for one phone cannot be re-sealed for another.
@@ -17,14 +20,20 @@ enum CookieHandoffTrust {
             + Data(SHA256.hash(data: recipient.rawRepresentation)) + Data([0]) + payload
     }
 
-    /// A signing key's id: the first 12 bytes of its SHA-256, base64url; the batch names its signer by it.
-    static func keyID(_ key: Curve25519.Signing.PublicKey) -> String {
-        Data(SHA256.hash(data: key.rawRepresentation).prefix(12)).base64URL
+    static func keyIDBytes(_ key: Curve25519.Signing.PublicKey) -> Data {
+        Data(SHA256.hash(data: key.rawRepresentation).prefix(keyIDLength))
     }
+
+    /// A signing key's id: the first 12 bytes of its SHA-256, base64url; ledger and grants name a sender by it.
+    static func keyID(_ key: Curve25519.Signing.PublicKey) -> String { keyIDBytes(key).base64URL }
+
+    /// The sealed plaintext: a fixed layout (12 bytes key id, 64 bytes signature, then the payload), so nothing is
+    /// parsed before the signature is checked.
+    static func envelope(keyID: Data, signature: Data, payload: Data) -> Data { keyID + signature + payload }
 }
 
 /// One pinned key: the Mac's record of a phone (`recipient`, by device id) or the phone's record of a Mac (`sender`,
-/// by key id). The name shown on a sheet is this record's, never a name a batch or Core sends.
+/// by workspace id). The name shown on a sheet is this record's, never a name a batch or Core sends.
 struct CookiePin: Codable, Equatable, Sendable {
     enum Role: String, Codable, Sendable { case sender, recipient }
 
@@ -32,6 +41,10 @@ struct CookiePin: Codable, Equatable, Sendable {
     let role: Role
     let key: Data
     let name: String
+
+    var signingKey: Curve25519.Signing.PublicKey? {
+        role == .sender ? try? Curve25519.Signing.PublicKey(rawRepresentation: key) : nil
+    }
 }
 
 protocol CookiePinStore {
@@ -52,27 +65,42 @@ enum CookiePinning {
         try pin(record, in: store)
     }
 
-    /// The phone's side, at first enable: the Mac app's signing key under its key id.
-    static func pinMac(key: Curve25519.Signing.PublicKey, name: String, in store: CookiePinStore) throws {
-        let record = CookiePin(
-            id: CookieHandoffTrust.keyID(key), role: .sender, key: key.rawRepresentation, name: name
-        )
-        try pin(record, in: store)
+    /// The phone's side, at first enable from a tap in native UI: the Mac app's signing key under the paired
+    /// workspace's id, one per workspace. A new pin starts with no grants and no earlier Allow for that key (a restored
+    /// phone brings its defaults back but not its Keychain pins).
+    static func pinMac(
+        workspace: String, key: Curve25519.Signing.PublicKey, name: String, in store: CookiePinStore,
+        grants: CookieConsentGrants, ledger: CookieReplayLedger
+    ) throws {
+        let record = CookiePin(id: workspace, role: .sender, key: key.rawRepresentation, name: name)
+        if try pin(record, in: store) {
+            grants.revokeAll(sender: CookieHandoffTrust.keyID(key))
+            ledger.forgetAllowed(sender: CookieHandoffTrust.keyID(key))
+        }
     }
 
-    private static func pin(_ pin: CookiePin, in store: CookiePinStore) throws {
+    /// True when the pin was made now; false when the same key was already pinned.
+    @discardableResult
+    private static func pin(_ pin: CookiePin, in store: CookiePinStore) throws -> Bool {
         if let existing = store.pinned(pin.id) {
             // The same key again is a no-op; another key needs Forget first, never an overwrite.
             guard existing.key == pin.key, existing.role == pin.role else { throw Refusal.alreadyPinned }
-            return
+            return false
         }
         guard store.add(pin) else { throw Refusal.storeFailed }
+        return true
     }
 
-    /// The phone forgets a Mac: its pin and every "always allow" it held; its batches are then refused.
-    static func forgetSender(_ id: String, pins: CookiePinStore, grants: CookieConsentGrants) {
-        pins.remove(id)
-        grants.revokeAll(sender: id)
+    /// The phone forgets a workspace's Mac: its pin, every "always allow" it held and its earlier Allows, so a new pin
+    /// starts asking per batch again. Its order (`seq`, seen ids) is kept: an old batch stays refused.
+    static func forgetSender(
+        workspace: String, pins: CookiePinStore, grants: CookieConsentGrants, ledger: CookieReplayLedger
+    ) {
+        if let key = pins.pinned(workspace)?.signingKey {
+            grants.revokeAll(sender: CookieHandoffTrust.keyID(key))
+            ledger.forgetAllowed(sender: CookieHandoffTrust.keyID(key))
+        }
+        pins.remove(workspace)
     }
 
     /// The phone key a Mac seals to: only the pin, never a key from Core's device record.
@@ -89,9 +117,15 @@ protocol CookieReplayLedger: AnyObject {
     func record(sender: String, site: String, seq: Int, batch: String, at: Date, allowed: Bool)
     /// Whether the person allowed a batch of this sender and site before: only then is "always allow" offered.
     func hasAllowed(sender: String, site: String) -> Bool
+    /// Drops the earlier Allows of a sender (Forget, or a new pin); its order is kept.
+    func forgetAllowed(sender: String)
 }
 
 extension CookieReplayLedger {
+    func isNew(_ batch: CookieHandoff.Batch) -> Bool {
+        isNew(sender: batch.sender, site: batch.site, seq: batch.seq, batch: batch.id)
+    }
+
     func record(_ batch: CookieHandoff.Batch, allowed: Bool) {
         record(sender: batch.sender, site: batch.site, seq: batch.seq, batch: batch.id, at: batch.at, allowed: allowed)
     }
@@ -110,6 +144,8 @@ struct CookieReplayState: Codable, Equatable, Sendable {
     }
 
     func hasAllowed(sender: String, site: String) -> Bool { allowed.contains(Self.scope(sender, site)) }
+
+    mutating func forgetAllowed(sender: String) { allowed = allowed.filter { !$0.hasPrefix(sender + "\u{0}") } }
 
     mutating func record(sender: String, site: String, seq: Int, batch: String, at: Date, allowed: Bool) {
         let scope = Self.scope(sender, site)
@@ -134,6 +170,7 @@ final class CookieMemoryLedger: CookieReplayLedger {
     }
 
     func hasAllowed(sender: String, site: String) -> Bool { state.hasAllowed(sender: sender, site: site) }
+    func forgetAllowed(sender: String) { state.forgetAllowed(sender: sender) }
 }
 
 final class CookieDefaultsLedger: CookieReplayLedger {
@@ -161,6 +198,31 @@ final class CookieDefaultsLedger: CookieReplayLedger {
     }
 
     func hasAllowed(sender: String, site: String) -> Bool { state.hasAllowed(sender: sender, site: site) }
+
+    func forgetAllowed(sender: String) {
+        var next = state
+        next.forgetAllowed(sender: sender)
+        state = next
+    }
+}
+
+/// The batches waiting for the person's answer: at most one per (sender, site), the newest. An older batch than the
+/// one waiting is dropped, and a newer one replaces it, so a sheet never brings back older cookies.
+struct CookieWaitingBatches {
+    private(set) var waiting: [String: CookieHandoff.Batch] = [:]
+
+    /// True when the batch now waits; false when a newer one of its sender and site already does.
+    mutating func offer(_ batch: CookieHandoff.Batch) -> Bool {
+        let scope = CookieReplayState.scope(batch.sender, batch.site)
+        if let current = waiting[scope], current.seq >= batch.seq { return false }
+        waiting[scope] = batch
+        return true
+    }
+
+    /// The waiting batch of a sender and site, removed.
+    mutating func take(sender: String, site: String) -> CookieHandoff.Batch? {
+        waiting.removeValue(forKey: CookieReplayState.scope(sender, site))
+    }
 }
 
 /// "Always allow this site from this Mac" (owner 2026-12-20): a standing consent per (pinned sender, site), offered
@@ -170,7 +232,7 @@ protocol CookieConsentGrants: AnyObject {
     func isAlwaysAllowed(sender: String, site: String) -> Bool
     func allowAlways(sender: String, site: String)
     func revoke(sender: String, site: String)
-    /// Every grant of a sender: when its pin is forgotten.
+    /// Every grant of a sender: when its pin is forgotten or made anew.
     func revokeAll(sender: String)
     /// The grants as (sender, site), for the handed-off sites list.
     func all() -> [(sender: String, site: String)]
@@ -217,14 +279,26 @@ final class CookieMemoryPins: CookiePinStore {
     func remove(_ id: String) { pins[id] = nil }
 }
 
-/// Pins in this app's own Keychain: no shared access group (the notification extension never sees them), never
-/// synced, readable only while the device is unlocked.
+/// Pins in this app's own Keychain group, in the data-protection Keychain on macOS too (never the login keychain,
+/// where another program of the same user could replace an item): not the push or widget group the extensions share,
+/// never synced, readable only while the device is unlocked.
 struct CookieKeychainPins: CookiePinStore {
     static let service = "team.heinzel.cookie-pin"
+    /// The app's own group, `$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)`.
+    let accessGroup: String
 
-    private func query(_ id: String) -> [String: Any] {
+    /// The store of this build: the team prefix of its push group and its bundle id; nil (no pins, so nothing opens)
+    /// when the build has neither.
+    static var current: CookieKeychainPins? {
+        guard let push = PushKeyStore.current?.accessGroup, let bundle = Bundle.main.bundleIdentifier,
+              let prefix = push.split(separator: ".").first else { return nil }
+        return CookieKeychainPins(accessGroup: "\(prefix).\(bundle)")
+    }
+
+    func query(_ id: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Self.service,
-         kSecAttrAccount as String: id, kSecAttrSynchronizable as String: false]
+         kSecAttrAccount as String: id, kSecAttrSynchronizable as String: false,
+         kSecAttrAccessGroup as String: accessGroup, kSecUseDataProtectionKeychain as String: true]
     }
 
     func pinned(_ id: String) -> CookiePin? {
@@ -248,33 +322,62 @@ struct CookieKeychainPins: CookiePinStore {
     func remove(_ id: String) { SecItemDelete(query(id) as CFDictionary) }
 }
 
-/// The Mac app's end: its Ed25519 signing key and a counter per (device, site). It seals only to a pinned phone key.
+/// The Mac app's order of batches per (device, site). Each `seq` is above the last one kept and at least the time in
+/// milliseconds, so a lost counter (a reinstall that kept the signing key) still sends batches the phone accepts.
+final class CookieSeqCounter {
+    static let key = "HeinzelCookieHandoffSeq"
+    private let defaults: UserDefaults
+
+    init(_ defaults: UserDefaults = .standard) { self.defaults = defaults }
+
+    func next(device: String, site: String, now: Date) -> Int {
+        var all = defaults.dictionary(forKey: Self.key) as? [String: Int] ?? [:]
+        let scope = device + "\u{0}" + site
+        let seq = max((all[scope] ?? 0) + 1, Int(now.timeIntervalSince1970 * 1000))
+        all[scope] = seq
+        defaults.set(all, forKey: Self.key)
+        return seq
+    }
+}
+
+/// The Mac app's end: its Ed25519 signing key and its counter. It seals only to a pinned phone key, only with the
+/// flag on, and checks what the phone checks, plus the registrable domain the phone cannot (it has no suffix list).
 struct CookieHandoffSender {
-    enum Refusal: Error, Equatable { case notPinned, badSite, tooLarge }
+    enum Refusal: Error, Equatable { case disabled, notPinned, badSite, badCookies, foreignCookie, tooLarge }
 
     let signing: Curve25519.Signing.PrivateKey
     let pins: CookiePinStore
-    /// The next `seq` for a device and site, kept by the Mac app; it must only grow.
-    let nextSeq: (_ device: String, _ site: String) -> Int
+    let counter: CookieSeqCounter
+    /// Whether a site is exactly one registrable domain: the importer's Public Suffix List check (bead ei58y).
+    let registrable: (String) -> Bool
+    var enabled: Bool = CookieHandoff.enabled
 
     /// The cookies (wire form, as the importer reads them) of one site, signed and sealed for one pinned device.
     func seal(device: String, site: String, kind: String?, cookies: [[String: Any]], now: Date) throws -> String {
+        guard enabled else { throw Refusal.disabled }
         guard let recipient = CookiePinning.recipient(device: device, in: pins) else { throw Refusal.notPinned }
-        guard CookieHandoff.isSiteName(site) else { throw Refusal.badSite }
+        guard CookieHandoff.isSiteName(site), registrable(site) else { throw Refusal.badSite }
+        guard (1...CookieHandoff.maxCookies).contains(cookies.count) else { throw Refusal.badCookies }
+        for cookie in cookies {
+            guard let text = cookie["url"] as? String, let url = URL(string: text), url.scheme == "https",
+                  let host = url.host()?.lowercased() else { throw Refusal.badCookies }
+            let domain = cookie["domain"] as? String
+            guard CookieHandoff.belongs(host, to: site), domain.map({ CookieHandoff.belongs($0, to: site) }) ?? true
+            else { throw Refusal.foreignCookie }
+        }
         var object: [String: Any] = [
             "v": CookieHandoff.version, "type": "cookies", "site": site, "at": now.timeIntervalSince1970,
             "batch": Data((0..<16).map { _ in UInt8.random(in: 0...255) }).base64URL,
-            "seq": nextSeq(device, site), "cookies": cookies,
+            "seq": counter.next(device: device, site: site, now: now), "cookies": cookies,
         ]
         if let kind { object["kind"] = kind }
         let payload = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
         let signature = try signing.signature(
             for: CookieHandoffTrust.signed(payload: payload, device: device, recipient: recipient)
         )
-        let envelope = try JSONSerialization.data(withJSONObject: [
-            "payload": payload.base64URL, "sig": signature.base64URL,
-            "key": CookieHandoffTrust.keyID(signing.publicKey),
-        ], options: [.sortedKeys])
+        let envelope = CookieHandoffTrust.envelope(
+            keyID: CookieHandoffTrust.keyIDBytes(signing.publicKey), signature: signature, payload: payload
+        )
         var sender = try HPKE.Sender(
             recipientKey: recipient, ciphersuite: CookieHandoff.suite, info: CookieHandoff.info(device: device)
         )

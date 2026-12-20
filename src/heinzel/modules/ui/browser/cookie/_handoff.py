@@ -8,10 +8,11 @@ the phone trusts, because a key Core can use is a key any program of the same us
 
 The layout: HPKE base mode, DHKEM(X25519, HKDF-SHA256), HKDF-SHA256 and ChaCha20-Poly1305, `info` =
 "heinzel-cookies-v1", a zero byte and the device id; the encapsulated key first, then the ciphertext, base64url. The
-plaintext is `{"key", "payload", "sig"}`: the exact payload bytes (base64url), an Ed25519 signature over
-"heinzel-cookies-sig-v1", the device id and the SHA-256 of the recipient key (each after a zero byte) and the payload,
-and the signer's key id. The payload holds `v`, `type`, `site`, `kind`, `batch` (16 random bytes), `seq` (rising per
-device and site), `at` and the cookies; the phone refuses a batch id it saw or a `seq` not above the last.
+plaintext is a fixed layout, so the phone parses nothing before the signature: the signer's key id (12 bytes), an
+Ed25519 signature (64 bytes) over "heinzel-cookies-sig-v1", the device id and the SHA-256 of the recipient key (each
+after a zero byte) and the payload, then the exact payload bytes. The payload holds `v`, `type`, `site`, `kind`,
+`batch` (16 random bytes), `seq` (rising per device and site), `at` and the cookies; the phone refuses a batch id it
+saw or a `seq` not above the last.
 """
 
 __lazy_modules__ = ["heinzel.modules.ui.browser.cookie._sites"]
@@ -66,9 +67,13 @@ def _info(device: str) -> bytes:
     return INFO + b"\x00" + device.encode()
 
 
-def key_id(public_key: ed25519.Ed25519PublicKey) -> str:
-    """A signing key's id: the first 12 bytes of its SHA-256, base64url."""
-    return _b64(hashlib.sha256(public_key.public_bytes_raw()).digest()[:12])
+KEY_ID_LENGTH: Final = 12
+SIGNATURE_LENGTH: Final = 64
+
+
+def key_id(public_key: ed25519.Ed25519PublicKey) -> bytes:
+    """A signing key's id: the first 12 bytes of its SHA-256."""
+    return hashlib.sha256(public_key.public_bytes_raw()).digest()[:KEY_ID_LENGTH]
 
 
 def signed_bytes(payload: bytes, device: str, recipient: bytes) -> bytes:
@@ -122,13 +127,9 @@ def seal_batch(  # noqa: PLR0913 - the format's fields, all named
     }
     payload = json.dumps(content, separators=(",", ":"), sort_keys=True).encode()
     recipient = _unb64(public_key)
-    envelope = {
-        "key": key_id(signing_key.public_key()),
-        "payload": _b64(payload),
-        "sig": _b64(signing_key.sign(signed_bytes(payload, device, recipient))),
-    }
+    envelope = key_id(signing_key.public_key()) + signing_key.sign(signed_bytes(payload, device, recipient)) + payload
     key = x25519.X25519PublicKey.from_public_bytes(recipient)
-    sealed = _b64(SUITE.encrypt(json.dumps(envelope, separators=(",", ":")).encode(), key, info=_info(device)))
+    sealed = _b64(SUITE.encrypt(envelope, key, info=_info(device)))
     if len(sealed) > MAX_SEALED:
         msg = "The cookies of this site are too large to hand off at once."
         raise HeinzelError(msg)
@@ -144,11 +145,12 @@ def open_batch(
         cryptography.exceptions.InvalidSignature: If `signer` did not sign it for this device and key.
         ValueError: If the envelope names another signer.
     """
-    envelope = json.loads(SUITE.decrypt(_unb64(sealed), private_key, info=_info(device)))
-    if envelope["key"] != key_id(signer):
+    envelope = SUITE.decrypt(_unb64(sealed), private_key, info=_info(device))
+    if envelope[:KEY_ID_LENGTH] != key_id(signer):
         msg = "signed by another key"
         raise ValueError(msg)
-    payload = _unb64(envelope["payload"])
-    signer.verify(_unb64(envelope["sig"]), signed_bytes(payload, device, private_key.public_key().public_bytes_raw()))
+    signature = envelope[KEY_ID_LENGTH : KEY_ID_LENGTH + SIGNATURE_LENGTH]
+    payload = envelope[KEY_ID_LENGTH + SIGNATURE_LENGTH :]
+    signer.verify(signature, signed_bytes(payload, device, private_key.public_key().public_bytes_raw()))
     opened: dict[str, object] = json.loads(payload)
     return opened

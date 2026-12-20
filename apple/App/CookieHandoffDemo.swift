@@ -59,12 +59,14 @@ struct CookieHandoffDemo: ViewModifier {
         let pins = CookieMemoryPins()
         let ledger = CookieMemoryLedger()
         let grants = CookieDefaultsGrants(UserDefaults(suiteName: "cookie-handoff-demo")!)
+        let workspace = "cookie-fixture-workspace"
         do {
-            try CookiePinning.pinMac(key: keys.mac.publicKey, name: "Fixture Mac", in: pins)
+            try CookiePinning.pinMac(workspace: workspace, key: keys.mac.publicKey, name: "Fixture Mac", in: pins,
+                                     grants: grants, ledger: ledger)
             // The fixture was sealed at a fixed time; the demo checks age against that time, not the clock.
             let now = Date(timeIntervalSince1970: defaults.double(forKey: "HeinzelDemoCookieAt") + 60)
             let batch = try CookieHandoff.receive(
-                sealed, key: keys.phone, device: device, senders: pins, ledger: ledger, now: now
+                sealed, key: keys.phone, device: device, workspace: workspace, senders: pins, ledger: ledger, now: now
             )
             guard CookieHandoff.consent(for: batch, ledger: ledger, grants: grants) == .ask(offerAlways: false),
                   CookieHandoff.answer(batch, .allow, ledger: ledger, grants: grants) else { return nil }
@@ -73,19 +75,20 @@ struct CookieHandoffDemo: ViewModifier {
             )
             let again: String
             do {
-                _ = try CookieHandoff.receive(sealed, key: keys.phone, device: device, senders: pins, ledger: ledger,
-                                              now: now)
+                _ = try CookieHandoff.receive(sealed, key: keys.phone, device: device, workspace: workspace,
+                                              senders: pins, ledger: ledger, now: now)
                 again = "opened (wrong)"
             } catch { again = "refused (\(error))" }
             // The Mac's end with the fixture key: a second batch, sealed to the pinned phone key.
             let macPins = CookieMemoryPins()
             try CookiePinning.pinPhone(device: device, key: keys.phone.publicKey, name: "Fixture phone", in: macPins)
-            let sender = CookieHandoffSender(signing: keys.mac, pins: macPins) { _, _ in batch.seq + 1 }
+            let counter = CookieSeqCounter(UserDefaults(suiteName: "cookie-handoff-demo-seq")!)
+            let sender = CookieHandoffSender(signing: keys.mac, pins: macPins, counter: counter) { $0 == site }
             let cookie: [String: Any] = ["url": "https://\(site)/", "name": "hz_test", "value": "fixture-second-2b",
                                          "path": "/", "secure": true, "httpOnly": false, "sameSite": "lax"]
             let sealedNext = try sender.seal(device: device, site: site, kind: nil, cookies: [cookie], now: now)
-            let next = try CookieHandoff.receive(sealedNext, key: keys.phone, device: device, senders: pins,
-                                                 ledger: ledger, now: now)
+            let next = try CookieHandoff.receive(sealedNext, key: keys.phone, device: device, workspace: workspace,
+                                                 senders: pins, ledger: ledger, now: now)
             let offer = CookieHandoff.consent(for: next, ledger: ledger, grants: grants)
             return ("Pinned \(batch.senderName) on first use. Batch \(batch.seq) for \(batch.site): "
                 + "\(written.count) of \(batch.cookies.count) read back from the Browser store. Same batch again: "

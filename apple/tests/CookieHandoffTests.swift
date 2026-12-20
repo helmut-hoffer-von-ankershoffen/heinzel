@@ -16,6 +16,17 @@ struct CookieHandoffTests {
 
     static func seed(_ label: String) -> Data { Data(SHA256.hash(data: Data(label.utf8))) }
 
+    /// The paired workspace the phone pins the Mac under.
+    static let ws = "workspace-a"
+
+    static func defaults() -> UserDefaults { UserDefaults(suiteName: "cookie-handoff-probe-\(UUID().uuidString)")! }
+
+    static func pin(_ mac: Curve25519.Signing.PrivateKey, in pins: CookiePinStore, workspace: String = ws,
+                    grants: CookieConsentGrants = grants(), ledger: CookieReplayLedger = CookieMemoryLedger()) throws {
+        try CookiePinning.pinMac(workspace: workspace, key: mac.publicKey, name: "Mac", in: pins, grants: grants,
+                                 ledger: ledger)
+    }
+
     static func grants() -> CookieDefaultsGrants {
         CookieDefaultsGrants(UserDefaults(suiteName: "cookie-handoff-probe-\(UUID().uuidString)")!)
     }
@@ -41,22 +52,26 @@ struct CookieHandoffTests {
         // No pin, no batch: nothing is even read, so nothing can ask the person.
         let pins = CookieMemoryPins()
         let ledger = CookieMemoryLedger()
-        refused(.unknownSender) { try CookieHandoff.open(sealed, key: key, device: device, senders: pins,
+        refused(.unknownSender) { try CookieHandoff.open(sealed, key: key, device: device, workspace: ws, senders: pins,
                                                           ledger: ledger, now: now) }
-        // A recipient pin under the sender's id is not a sender.
-        _ = pins.add(CookiePin(id: CookieHandoffTrust.keyID(mac.publicKey), role: .recipient,
-                               key: mac.publicKey.rawRepresentation, name: "x"))
-        refused(.unknownSender) { try CookieHandoff.open(sealed, key: key, device: device, senders: pins,
+        // A recipient pin under the workspace id is not a sender.
+        _ = pins.add(CookiePin(id: ws, role: .recipient, key: mac.publicKey.rawRepresentation, name: "x"))
+        refused(.unknownSender) { try CookieHandoff.open(sealed, key: key, device: device, workspace: ws, senders: pins,
                                                           ledger: ledger, now: now) }
-        pins.remove(CookieHandoffTrust.keyID(mac.publicKey))
-        try! CookiePinning.pinMac(key: mac.publicKey, name: "Fixture Mac", in: pins)
+        pins.remove(ws)
+        try! CookiePinning.pinMac(workspace: ws, key: mac.publicKey, name: "Fixture Mac", in: pins, grants: grants(),
+                                  ledger: ledger)
         // Pinning the same key again is a no-op.
-        try! CookiePinning.pinMac(key: mac.publicKey, name: "Fixture Mac", in: pins)
+        try! CookiePinning.pinMac(workspace: ws, key: mac.publicKey, name: "Fixture Mac", in: pins, grants: grants(),
+                                  ledger: ledger)
+        // Pinned for another workspace only: not a sender here.
+        refused(.unknownSender) { try CookieHandoff.open(sealed, key: key, device: device, workspace: "workspace-b",
+                                                          senders: pins, ledger: ledger, now: now) }
 
         // The flag is off: refused before anything else.
-        refused(.disabled) { try CookieHandoff.receive(sealed, key: key, device: device, senders: pins,
+        refused(.disabled) { try CookieHandoff.receive(sealed, key: key, device: device, workspace: ws, senders: pins,
                                                         ledger: ledger, now: now, enabled: false) }
-        let batch = try! CookieHandoff.receive(sealed, key: key, device: device, senders: pins, ledger: ledger,
+        let batch = try! CookieHandoff.receive(sealed, key: key, device: device, workspace: ws, senders: pins, ledger: ledger,
                                                now: now, enabled: true)
         precondition(batch.site == "cookie-fixture.example" && batch.senderName == "Fixture Mac")
         precondition(batch.seq == 1 && batch.id == fixture["batch"] as! String)
@@ -64,22 +79,22 @@ struct CookieHandoffTests {
         precondition(batch.cookies[0].domain == ".cookie-fixture.example" && !batch.cookies[0].httpOnly)
         precondition(batch.cookies[1].domain == nil && batch.cookies[1].httpOnly && batch.cookies[1].expires == nil)
         // Another device or key cannot open it; a stale or future batch is refused.
-        precondition((try? CookieHandoff.open(sealed, key: key, device: "other", senders: pins, ledger: ledger,
+        precondition((try? CookieHandoff.open(sealed, key: key, device: "other", workspace: ws, senders: pins, ledger: ledger,
                                               now: now)) == nil)
-        precondition((try? CookieHandoff.open(sealed, key: .init(), device: device, senders: pins, ledger: ledger,
+        precondition((try? CookieHandoff.open(sealed, key: .init(), device: device, workspace: ws, senders: pins, ledger: ledger,
                                               now: now)) == nil)
         for late in [at.addingTimeInterval(24 * 3600 + 1), at.addingTimeInterval(-301)] {
-            refused(.stale) { try CookieHandoff.open(sealed, key: key, device: device, senders: pins, ledger: ledger,
+            refused(.stale) { try CookieHandoff.open(sealed, key: key, device: device, workspace: ws, senders: pins, ledger: ledger,
                                                       now: late) }
         }
-        precondition((try? CookieHandoff.open("not base64!", key: key, device: device, senders: pins,
+        precondition((try? CookieHandoff.open("not base64!", key: key, device: device, workspace: ws, senders: pins,
                                               ledger: ledger, now: now)) == nil)
         let huge = String(repeating: "A", count: CookieHandoff.maxSealed + 1)
-        precondition((try? CookieHandoff.open(huge, key: key, device: device, senders: pins, ledger: ledger,
+        precondition((try? CookieHandoff.open(huge, key: key, device: device, workspace: ws, senders: pins, ledger: ledger,
                                               now: now)) == nil)
         // Consent is one use: once answered (here: declined), the same batch never asks again.
         precondition(!CookieHandoff.answer(batch, .decline, ledger: ledger, grants: grants()))
-        refused(.replayed) { try CookieHandoff.open(sealed, key: key, device: device, senders: pins, ledger: ledger,
+        refused(.replayed) { try CookieHandoff.open(sealed, key: key, device: device, workspace: ws, senders: pins, ledger: ledger,
                                                      now: now) }
         return batch
     }
@@ -94,10 +109,9 @@ struct CookieHandoffTests {
         let signature = try! signer.signature(for: CookieHandoffTrust.signed(
             payload: payload, device: signedDevice ?? device, recipient: signedKey ?? recipient
         ))
-        let envelope = try! JSONSerialization.data(withJSONObject: [
-            "payload": payload.base64URL, "sig": signature.base64URL,
-            "key": CookieHandoffTrust.keyID(claim ?? signer.publicKey),
-        ])
+        let envelope = CookieHandoffTrust.envelope(
+            keyID: CookieHandoffTrust.keyIDBytes(claim ?? signer.publicKey), signature: signature, payload: payload
+        )
         var sender = try! HPKE.Sender(recipientKey: recipient, ciphersuite: CookieHandoff.suite,
                                       info: CookieHandoff.info(device: device))
         return (sender.encapsulatedKey + (try! sender.seal(envelope))).base64URL
@@ -121,12 +135,18 @@ struct CookieHandoffTests {
         let mac = Curve25519.Signing.PrivateKey()
         let device = "3c9d2a71-5b6e-4f80-9a1b-2c3d4e5f6a7b"
         let pins = CookieMemoryPins()
-        try! CookiePinning.pinMac(key: mac.publicKey, name: "Mac", in: pins)
+        try! pin(mac, in: pins)
         let now = Date(timeIntervalSince1970: 120)
         func open(_ sealed: String, ledger: CookieReplayLedger = CookieMemoryLedger()) throws -> CookieHandoff.Batch {
-            try CookieHandoff.open(sealed, key: key, device: device, senders: pins, ledger: ledger, now: now)
+            try CookieHandoff.open(sealed, key: key, device: device, workspace: ws, senders: pins, ledger: ledger, now: now)
         }
         precondition((try? open(forge(body(), signer: mac, recipient: key.publicKey, device: device))) != nil)
+        // A truncated envelope is refused before anything is parsed.
+        refused(.malformed) {
+            var sender = try HPKE.Sender(recipientKey: key.publicKey, ciphersuite: CookieHandoff.suite,
+                                         info: CookieHandoff.info(device: device))
+            return try open((sender.encapsulatedKey + (try sender.seal(Data(repeating: 1, count: 76)))).base64URL)
+        }
         // Anyone with the phone's public key can seal; a key that is not pinned is no sender.
         let stranger = Curve25519.Signing.PrivateKey()
         refused(.unknownSender) { try open(forge(body(), signer: stranger, recipient: key.publicKey, device: device)) }
@@ -185,12 +205,10 @@ struct CookieHandoffTests {
         let mac = Curve25519.Signing.PrivateKey()
         let device = "3c9d2a71-5b6e-4f80-9a1b-2c3d4e5f6a7b"
         let macPins = CookieMemoryPins()
-        var seqs: [String: Int] = [:]
-        let sender = CookieHandoffSender(signing: mac, pins: macPins) { device, site in
-            seqs[device + site, default: 0] += 1
-            return seqs[device + site]!
-        }
-        let now = Date(timeIntervalSince1970: 120)
+        let counter = CookieSeqCounter(defaults())
+        let sender = CookieHandoffSender(signing: mac, pins: macPins, counter: counter,
+                                         registrable: { !["co.uk", "github.io"].contains($0) }, enabled: true)
+        let now = Date(timeIntervalSince1970: 0.001)
         let cookies = [cookie("https://a.example/")]
         do {
             _ = try sender.seal(device: device, site: "a.example", kind: nil, cookies: cookies, now: now)
@@ -203,14 +221,33 @@ struct CookieHandoffTests {
                                        name: "Phone", in: macPins)
             preconditionFailure("a pin was replaced")
         } catch { precondition(error as? CookiePinning.Refusal == .alreadyPinned) }
+        // The Mac checks what the phone cannot: flag, registrable domain, count, HTTPS and belonging.
+        func refusedSeal(_ expected: CookieHandoffSender.Refusal, _ sender: CookieHandoffSender = sender,
+                         site: String = "a.example", cookies: [[String: Any]] = cookies) {
+            do {
+                _ = try sender.seal(device: device, site: site, kind: nil, cookies: cookies, now: now)
+                preconditionFailure("sealed, expected \(expected)")
+            } catch { precondition(error as? CookieHandoffSender.Refusal == expected, "\(error)") }
+        }
+        var off = sender
+        off.enabled = false
+        refusedSeal(.disabled, off)
+        refusedSeal(.badSite, site: "co.uk", cookies: [cookie("https://x.co.uk/")])
+        refusedSeal(.badSite, site: "github.io", cookies: [cookie("https://x.github.io/")])
+        refusedSeal(.badSite, site: "example", cookies: [cookie("https://example/")])
+        refusedSeal(.badCookies, cookies: [])
+        refusedSeal(.badCookies, cookies: Array(repeating: cookie("https://a.example/"), count: 101))
+        refusedSeal(.badCookies, cookies: [cookie("http://a.example/")])
+        refusedSeal(.foreignCookie, cookies: [cookie("https://a.example/"), cookie("https://b.example/")])
+        refusedSeal(.foreignCookie, cookies: [cookie("https://a.example/", domain: ".example")])
         let phonePins = CookieMemoryPins()
-        try! CookiePinning.pinMac(key: mac.publicKey, name: "Mac", in: phonePins)
+        try! pin(mac, in: phonePins)
         let ledger = CookieMemoryLedger()
         for expected in 1...2 {
             let sealed = try! sender.seal(device: device, site: "a.example", kind: "money", cookies: cookies, now: now)
-            let batch = try! CookieHandoff.open(sealed, key: phone, device: device, senders: phonePins, ledger: ledger,
+            let batch = try! CookieHandoff.open(sealed, key: phone, device: device, workspace: ws, senders: phonePins, ledger: ledger,
                                                 now: now)
-            precondition(batch.seq == expected && batch.kind == "money")
+            precondition(batch.seq == expected && batch.kind == "money", "seq \(batch.seq)")
             precondition(CookieHandoff.answer(batch, .allow, ledger: ledger, grants: grants()))
         }
     }
@@ -233,7 +270,7 @@ struct CookieHandoffTests {
         precondition(capped.expiry(of: far, kind: "email", now: now) == nil)
         precondition(CookieLifetimePolicy(mode: .original).expiry(of: far, kind: "money", now: now) == far)
         precondition(CookieLifetimePolicy(mode: .sessionOnly).expiry(of: far, kind: nil, now: now) == nil)
-        let defaults = UserDefaults(suiteName: "cookie-handoff-probe-\(UUID().uuidString)")!
+        let defaults = defaults()
         precondition(CookieLifetimePolicy.current(defaults) == .ownerDefault)
         defaults.set("sessionOnly", forKey: CookieLifetimePolicy.settingKey)
         precondition(CookieLifetimePolicy.current(defaults).mode == .sessionOnly)
@@ -242,7 +279,7 @@ struct CookieHandoffTests {
     }
 
     static func testTheLedgerKeepsItsState() {
-        let defaults = UserDefaults(suiteName: "cookie-handoff-probe-\(UUID().uuidString)")!
+        let defaults = defaults()
         let at = Date(timeIntervalSince1970: 1_000_000)
         CookieDefaultsLedger(defaults).record(sender: "s", site: "a.example", seq: 3, batch: "b1", at: at, allowed: true)
         let again = CookieDefaultsLedger(defaults)
@@ -276,19 +313,19 @@ struct CookieHandoffTests {
         let mac = Curve25519.Signing.PrivateKey()
         let device = "3c9d2a71-5b6e-4f80-9a1b-2c3d4e5f6a7b"
         let pins = CookieMemoryPins()
-        // Trust on first use: the first enable pins the Mac with no code; the same key again is a no-op.
-        try! CookiePinning.pinMac(key: mac.publicKey, name: "Mac", in: pins)
-        try! CookiePinning.pinMac(key: mac.publicKey, name: "Mac", in: pins)
         let sender = CookieHandoffTrust.keyID(mac.publicKey)
         let ledger = CookieMemoryLedger()
         let grants = grants()
+        // Trust on first use: the first enable pins the Mac with no code; the same key again is a no-op.
+        try! pin(mac, in: pins, grants: grants, ledger: ledger)
+        try! pin(mac, in: pins, grants: grants, ledger: ledger)
         let now = Date(timeIntervalSince1970: 120)
         var seq = 0
         func next(_ site: String = "a.example") -> CookieHandoff.Batch {
             seq += 1
             let sealed = forge(body(site: site, seq: seq, cookies: [cookie("https://\(site)/")]), signer: mac,
                                recipient: key.publicKey, device: device)
-            return try! CookieHandoff.open(sealed, key: key, device: device, senders: pins, ledger: ledger, now: now)
+            return try! CookieHandoff.open(sealed, key: key, device: device, workspace: ws, senders: pins, ledger: ledger, now: now)
         }
         // The first batch is per batch only; asking "always" there counts as one Allow.
         let first = next()
@@ -311,7 +348,7 @@ struct CookieHandoffTests {
         // A granted pair still gets every check: the same batch again is refused.
         refused(.replayed) {
             try CookieHandoff.open(forge(body(seq: third.seq, batch: third.id), signer: mac, recipient: key.publicKey,
-                                         device: device), key: key, device: device, senders: pins, ledger: ledger,
+                                         device: device), key: key, device: device, workspace: ws, senders: pins, ledger: ledger,
                                    now: now)
         }
         // Another Mac never inherits it.
@@ -319,14 +356,103 @@ struct CookieHandoffTests {
         // Revoked in the handed-off sites list: the next batch asks again.
         grants.revoke(sender: sender, site: "a.example")
         precondition(CookieHandoff.consent(for: next(), ledger: ledger, grants: grants) == .ask(offerAlways: true))
-        // Forgetting the Mac drops its pin and every grant; its batches are then refused unread.
+        // Forgetting the Mac drops its pin, every grant and its earlier Allows; its batches are then refused unread.
         grants.allowAlways(sender: sender, site: "a.example")
-        CookiePinning.forgetSender(sender, pins: pins, grants: grants)
+        CookiePinning.forgetSender(workspace: ws, pins: pins, grants: grants, ledger: ledger)
         precondition(grants.all().isEmpty)
         refused(.unknownSender) {
             try CookieHandoff.open(forge(body(seq: 99), signer: mac, recipient: key.publicKey, device: device),
-                                   key: key, device: device, senders: pins, ledger: ledger, now: now)
+                                   key: key, device: device, workspace: ws, senders: pins, ledger: ledger, now: now)
         }
+        // Pinned again: the first batch asks per batch again, its old order still holds.
+        try! pin(mac, in: pins, grants: grants, ledger: ledger)
+        precondition(CookieHandoff.consent(for: next(), ledger: ledger, grants: grants) == .ask(offerAlways: false))
+        // A restored phone brings grants back but not the pin: a new pin of that key starts without them.
+        grants.allowAlways(sender: sender, site: "a.example")
+        let restored = CookieMemoryPins()
+        try! pin(mac, in: restored, grants: grants, ledger: ledger)
+        precondition(grants.all().isEmpty)
+    }
+
+    static func testASecondMacKeyForAPinnedWorkspaceIsRefusedUntilForget() {
+        let key = Curve25519.KeyAgreement.PrivateKey()
+        let device = "3c9d2a71-5b6e-4f80-9a1b-2c3d4e5f6a7b"
+        let first = Curve25519.Signing.PrivateKey()
+        let second = Curve25519.Signing.PrivateKey()
+        let pins = CookieMemoryPins()
+        let grants = grants()
+        let ledger = CookieMemoryLedger()
+        try! pin(first, in: pins, grants: grants, ledger: ledger)
+        do {
+            try pin(second, in: pins, grants: grants, ledger: ledger)
+            preconditionFailure("a second Mac key was pinned for the workspace")
+        } catch { precondition(error as? CookiePinning.Refusal == .alreadyPinned) }
+        let now = Date(timeIntervalSince1970: 120)
+        refused(.unknownSender) {
+            try CookieHandoff.open(forge(body(), signer: second, recipient: key.publicKey, device: device), key: key,
+                                   device: device, workspace: ws, senders: pins, ledger: ledger, now: now)
+        }
+        // Another workspace may pin its own Mac; it does not become a sender here.
+        try! pin(second, in: pins, workspace: "workspace-b", grants: grants, ledger: ledger)
+        refused(.unknownSender) {
+            try CookieHandoff.open(forge(body(), signer: second, recipient: key.publicKey, device: device), key: key,
+                                   device: device, workspace: ws, senders: pins, ledger: ledger, now: now)
+        }
+        CookiePinning.forgetSender(workspace: ws, pins: pins, grants: grants, ledger: ledger)
+        try! pin(second, in: pins, grants: grants, ledger: ledger)
+        precondition((try? CookieHandoff.open(forge(body(), signer: second, recipient: key.publicKey, device: device),
+                                              key: key, device: device, workspace: ws, senders: pins, ledger: ledger,
+                                              now: now)) != nil)
+    }
+
+    static func testAnswerChecksTheOrderAgain() {
+        let key = Curve25519.KeyAgreement.PrivateKey()
+        let mac = Curve25519.Signing.PrivateKey()
+        let device = "3c9d2a71-5b6e-4f80-9a1b-2c3d4e5f6a7b"
+        let pins = CookieMemoryPins()
+        try! pin(mac, in: pins)
+        let ledger = CookieMemoryLedger()
+        let grants = grants()
+        let now = Date(timeIntervalSince1970: 120)
+        func open(_ seq: Int) -> CookieHandoff.Batch {
+            try! CookieHandoff.open(forge(body(seq: seq), signer: mac, recipient: key.publicKey, device: device),
+                                    key: key, device: device, workspace: ws, senders: pins, ledger: ledger, now: now)
+        }
+        // Both open while neither is answered; allowing 5 then 4 must not write the older cookies last.
+        let five = open(5)
+        let four = open(4)
+        precondition(CookieHandoff.answer(five, .allow, ledger: ledger, grants: grants))
+        precondition(!CookieHandoff.answer(four, .allow, ledger: ledger, grants: grants))
+        // The same batch answered twice is written once.
+        precondition(!CookieHandoff.answer(five, .allow, ledger: ledger, grants: grants))
+        // Waiting batches: one per sender and site, the newest.
+        var waiting = CookieWaitingBatches()
+        let six = open(6)
+        let seven = open(7)
+        precondition(waiting.offer(seven))
+        precondition(!waiting.offer(six))
+        precondition(waiting.take(sender: seven.sender, site: seven.site) == seven)
+        precondition(waiting.take(sender: seven.sender, site: seven.site) == nil)
+    }
+
+    static func testTheMacCounterOnlyGrows() {
+        let store = defaults()
+        let counter = CookieSeqCounter(store)
+        let now = Date(timeIntervalSince1970: 1_000)
+        let a = counter.next(device: "d", site: "a.example", now: now)
+        let b = counter.next(device: "d", site: "a.example", now: now)
+        precondition(a == 1_000_000 && b == 1_000_001)
+        // A lost counter (reinstall that kept the key) still starts above what the phone saw, as time moved on.
+        store.removeObject(forKey: CookieSeqCounter.key)
+        precondition(CookieSeqCounter(store).next(device: "d", site: "a.example", now: now.addingTimeInterval(1)) > b)
+    }
+
+    static func testThePinsAreInTheAppsOwnDataProtectionKeychain() {
+        // Not the login keychain on macOS, not a group the extensions share: the query names both.
+        let query = CookieKeychainPins(accessGroup: "ABCDEFGHIJ.team.heinzel.apple").query("workspace-a")
+        precondition(query[kSecUseDataProtectionKeychain as String] as? Bool == true)
+        precondition(query[kSecAttrAccessGroup as String] as? String == "ABCDEFGHIJ.team.heinzel.apple")
+        precondition(query[kSecAttrSynchronizable as String] as? Bool == false)
     }
 
     static func main() async {
@@ -334,6 +460,10 @@ struct CookieHandoffTests {
         testOnlyThePinnedMacSigningForThisPhoneIsAccepted()
         testTheMacSealsOnlyToItsPinnedPhoneKey()
         testAlwaysAllowIsOfferedAfterOneAllowedBatchAndIsRevocable()
+        testASecondMacKeyForAPinnedWorkspaceIsRefusedUntilForget()
+        testAnswerChecksTheOrderAgain()
+        testTheMacCounterOnlyGrows()
+        testThePinsAreInTheAppsOwnDataProtectionKeychain()
         testTheLifetimePolicy()
         testTheLedgerKeepsItsState()
         await testTheBatchLandsInTheStoreAndIsReadBack(batch)

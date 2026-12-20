@@ -6,9 +6,10 @@ import WebKit
 
 /// Imported cookies of one site, sealed on the Mac for this device alone and signed by the Mac app (bead qb6uo). The
 /// same HPKE suite and layout as a push (ADR 0176, `PushSeal`), with its own `info`: "heinzel-cookies-v1", a zero byte
-/// and the device id. Inside the seal: the exact payload bytes, an Ed25519 signature over them bound to this device
-/// and its key (`CookieHandoffTrust.signed`), and the signer's key id. The phone verifies the signature against the
-/// Mac key it pinned itself (`CookiePinning`), never a key Core names, then the order (`seq`, batch id) and the age;
+/// and the device id. Inside the seal, in a fixed layout: the signer's key id, an Ed25519 signature bound to this
+/// device and its key (`CookieHandoffTrust.signed`), and the exact payload bytes. The phone verifies the signature
+/// against the Mac key it pinned itself for the workspace (`CookiePinning`), never a key Core names, then the order
+/// (`seq`, batch id) and the age;
 /// only a batch that passes all of it may ask the person. Allow approves that one batch, once; after one allowed batch
 /// of a sender and site the person may choose "always allow" for that pair (owner 2026-12-20, `CookieConsentGrants`).
 ///
@@ -77,11 +78,11 @@ enum CookieHandoff {
         return host == site || host.hasSuffix("." + site)
     }
 
-    /// The batch, opened with this device's key and checked whole, in this order: the signature against a pinned
-    /// sender (nothing else is read before it), the payload, the age, that it is newer than every batch of that
-    /// sender and site, the site and every cookie. Nothing is recorded: `ledger.record` follows the person's answer.
+    /// The batch, opened with this device's key and checked whole, in this order: the signature against the Mac key
+    /// pinned for this workspace (nothing is parsed before it), the payload, the age, that it is newer than every batch
+    /// of that sender and site, the site and every cookie. Nothing is recorded: `answer` records it.
     static func open(
-        _ sealed: String, key: Curve25519.KeyAgreement.PrivateKey, device: String,
+        _ sealed: String, key: Curve25519.KeyAgreement.PrivateKey, device: String, workspace: String,
         senders: CookiePinStore, ledger: CookieReplayLedger, now: Date
     ) throws -> Batch {
         guard sealed.utf8.count <= maxSealed, let data = Data(base64URL: sealed),
@@ -90,15 +91,15 @@ enum CookieHandoff {
             privateKey: key, ciphersuite: suite, info: info(device: device),
             encapsulatedKey: data.prefix(encapsulatedKeyLength)
         )
-        let plain = try recipient.open(data.dropFirst(encapsulatedKeyLength))
-        guard let envelope = try JSONSerialization.jsonObject(with: plain) as? [String: Any],
-              let keyID = envelope["key"] as? String, let sigText = envelope["sig"] as? String,
-              let signature = Data(base64URL: sigText), let payloadText = envelope["payload"] as? String,
-              let payload = Data(base64URL: payloadText) else { throw Refusal.malformed }
-        guard let pin = senders.pinned(keyID), pin.role == .sender,
-              let signer = try? Curve25519.Signing.PublicKey(rawRepresentation: pin.key) else {
-            throw Refusal.unknownSender
-        }
+        let plain = Data(try recipient.open(data.dropFirst(encapsulatedKeyLength)))
+        let head = CookieHandoffTrust.keyIDLength + CookieHandoffTrust.signatureLength
+        guard plain.count > head else { throw Refusal.malformed }
+        let named = plain.prefix(CookieHandoffTrust.keyIDLength)
+        let signature = plain.dropFirst(CookieHandoffTrust.keyIDLength).prefix(CookieHandoffTrust.signatureLength)
+        let payload = Data(plain.dropFirst(head))
+        guard let pin = senders.pinned(workspace), let signer = pin.signingKey,
+              CookieHandoffTrust.keyIDBytes(signer) == named else { throw Refusal.unknownSender }
+        let keyID = CookieHandoffTrust.keyID(signer)
         let bound = CookieHandoffTrust.signed(payload: payload, device: device, recipient: key.publicKey)
         guard signer.isValidSignature(signature, for: bound) else { throw Refusal.badSignature }
 
@@ -125,11 +126,12 @@ enum CookieHandoff {
     /// The app's one way in: refused whole while the flag is off, then `open`. Only its result may raise the consent
     /// sheet (`consent`); `answer` records the outcome for that one batch.
     static func receive(
-        _ sealed: String, key: Curve25519.KeyAgreement.PrivateKey, device: String,
+        _ sealed: String, key: Curve25519.KeyAgreement.PrivateKey, device: String, workspace: String,
         senders: CookiePinStore, ledger: CookieReplayLedger, now: Date, enabled: Bool = CookieHandoff.enabled
     ) throws -> Batch {
         guard enabled else { throw Refusal.disabled }
-        return try open(sealed, key: key, device: device, senders: senders, ledger: ledger, now: now)
+        return try open(sealed, key: key, device: device, workspace: workspace, senders: senders, ledger: ledger,
+                        now: now)
     }
 
     /// What the phone does with a verified batch: write it (a standing grant covers it) or ask, offering "always
@@ -146,12 +148,13 @@ enum CookieHandoff {
 
     enum Answer: Equatable, Sendable { case allow, allowAlways, decline }
 
-    /// Records the person's answer (or the standing grant) for this one batch; true when it may be written. Every
-    /// batch is recorded, so none asks or writes twice. "Always allow" counts only where it was offered; before
-    /// that it is one Allow.
+    /// Records the person's answer (or the standing grant) for this one batch; true when it may be written. The order
+    /// is checked again first: a batch answered before, or older than one answered since it opened, is never written.
+    /// "Always allow" counts only where it was offered; before that it is one Allow.
     static func answer(
         _ batch: Batch, _ answer: Answer, ledger: CookieReplayLedger, grants: CookieConsentGrants
     ) -> Bool {
+        guard ledger.isNew(batch) else { return false }
         let consent = consent(for: batch, ledger: ledger, grants: grants)
         let allowed = answer != .decline
         if answer == .allowAlways, consent == .ask(offerAlways: true) {
@@ -161,7 +164,8 @@ enum CookieHandoff {
         return allowed
     }
 
-    /// A lower-case DNS name of two labels or more; the phone has no suffix list, the Mac checks the registrable domain.
+    /// A lower-case DNS name of two labels or more. The phone has no suffix list; the Mac app's sender also requires
+    /// exactly one registrable domain (`CookieHandoffSender.registrable`).
     static func isSiteName(_ site: String) -> Bool {
         let labels = site.split(separator: ".", omittingEmptySubsequences: false)
         return site.count <= 253 && labels.count >= 2 && labels.allSatisfy { label in

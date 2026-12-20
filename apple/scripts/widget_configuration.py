@@ -36,8 +36,10 @@ APP_MODES = ["screen-capture", "audio", "remote-notification"]
 SOURCE_REVISION = "HeinzelSourceRevision"
 DEBUG_ONLY_MARKERS = (
     b"CookieHandoffDemo",
-    b"HeinzelDemoCookieHandoff",
+    b"HeinzelDemoCookie",
+    b"HeinzelFeatureCookieHandoff",
     b"heinzel-cookie-fixture-v1",
+    b"heinzel-cookie-fixture-mac-v1",
     b"cookie-fixture.example",
 )
 """Strings only the Debug cookie hand-off demo holds (bead qb6uo): a fixture key anyone can derive and no consent."""
