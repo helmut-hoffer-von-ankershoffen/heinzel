@@ -25,6 +25,9 @@ if __name__ == "__main__":
 from scripts.ci_paths import not_ci
 from scripts.focused_plan import LANES
 from scripts.release_candidate import (
+    FOCUSED_SCOPE,
+    FULL_MAIN_MACOS,
+    FULL_MAIN_PUSH,
     NONBLOCKING_JOBS,
     QUARANTINE_IDLE,
     QUARANTINE_PLAN,
@@ -129,6 +132,11 @@ def policy(root: Path = ROOT, listing: list[str] | None = None) -> dict[str, obj
         "expected_jobs": split,
         "focused_job": focused_job(workflow),
         "focused_jobs": focused,
+        # What a focused candidate's base must have run with success itself, and the files its diff may touch: the
+        # constants release_candidate.focused_base and release_files_only apply, so sm applies the identical rule.
+        "focused_base_macos_jobs": sorted(FULL_MAIN_MACOS),
+        "focused_base_push_jobs": sorted(FULL_MAIN_PUSH),
+        "focused_scope": sorted(FOCUSED_SCOPE),
         # Candidate jobs that run but never refuse a candidate, whatever they conclude: readers judge them apart.
         # The quarantine lane is its own section of this file, and sm refuses a job named in both.
         "nonblocking_jobs": sorted(NONBLOCKING_JOBS - {QUARANTINE_PLAN, QUARANTINE_IDLE, *QUARANTINE_RUNS}),

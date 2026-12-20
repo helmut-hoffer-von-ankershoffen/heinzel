@@ -1370,3 +1370,25 @@ def test_verify_reads_the_release_files_and_refuses_a_focused_run_of_more_than_t
     else:
         with pytest.raises(candidate.CandidateError, match="more than the version bump"):
             candidate.verify(get, download, expected, pins)
+
+
+FOCUSED_BUMP_CASES = json.loads((ROOT / "tests/fixtures/release/focused_bump_cases.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("case", FOCUSED_BUMP_CASES["cases"], ids=lambda case: case["name"])
+def test_the_shared_bump_vectors_read_as_steuermaschine_reads_them(case):
+    """The same vectors, byte-identical, run against sm's predicate in its repository: both sides agree on each."""
+    files = case["files"]
+    statuses = {path: row["status"] for path, row in files.items()}
+
+    def blob(path, ref):
+        return files[path]["base" if ref == BASE else "head"]
+
+    focused = candidate.release_bump_only(statuses, blob, BASE, HEAD)
+    assert ("focused" if focused else "full") == case["expect"]
+
+
+def test_the_shared_bump_vectors_name_the_policy_scope():
+    manifest = json.loads((ROOT / "scripts/release_policy.json").read_text(encoding="utf-8"))
+    assert manifest["focused_scope"] == sorted(candidate.FOCUSED_SCOPE)
+    assert {case["expect"] for case in FOCUSED_BUMP_CASES["cases"]} == {"focused", "full"}

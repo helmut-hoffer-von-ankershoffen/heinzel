@@ -102,12 +102,15 @@ def test_check_refuses_a_stale_or_missing_manifest(release_policy, monkeypatch, 
 
 
 def test_manifest_has_exactly_the_keys_the_release_tooling_parses(manifest):
-    # focused_jobs: sm's core_policy.py must list it among its keys before this manifest reaches main.
+    # focused_*: sm's core_policy.py must list them among its keys before this manifest reaches main.
     assert sorted(manifest) == [
         "aggregate",
         "expected_jobs",
+        "focused_base_macos_jobs",
+        "focused_base_push_jobs",
         "focused_job",
         "focused_jobs",
+        "focused_scope",
         "lanes",
         "nonblocking_jobs",
         "not_ci",
@@ -384,3 +387,14 @@ def test_focused_jobs_name_the_recorders_focused_inventory_for_release_bump_cand
         assert not set(split["success"]) & set(split["skipped"])
         assert manifest["aggregate"] in split["success"]
         assert set(split["success"]) < set(manifest["expected_jobs"][event]["success"])
+
+
+def test_focused_base_and_scope_are_the_constants_core_itself_applies(manifest):
+    """sm reads these lists instead of deriving its own: the base jobs of focused_base, the scope of the bump rule."""
+    from scripts import release_candidate as candidate
+
+    assert manifest["focused_base_push_jobs"] == sorted(candidate.FULL_MAIN_PUSH)
+    assert manifest["focused_base_macos_jobs"] == sorted(candidate.FULL_MAIN_MACOS)
+    assert manifest["focused_scope"] == sorted(candidate.FOCUSED_SCOPE)
+    assert "copier.yml" not in manifest["focused_scope"]
+    assert not set(manifest["focused_base_push_jobs"]) & set(manifest["focused_base_macos_jobs"])
