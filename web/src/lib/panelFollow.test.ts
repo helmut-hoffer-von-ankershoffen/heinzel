@@ -30,7 +30,7 @@ function layout() {
   scroller.append(page, panel);
   document.body.append(scroller);
   const stop = followPanel(scroller, page, panel, "smooth");
-  return { scroller, panel, scrollTo, stop, grow: (change: number) => (height += change) };
+  return { scroller, page, panel, scrollTo, stop, grow: (change: number) => (height += change) };
 }
 
 it("moves the scroll to the panel's new top when the page above it finishes loading", () => {
@@ -60,6 +60,28 @@ it.each(["wheel", "touchstart", "pointerdown", "keydown"])("stops following once
   resized();
   expect(view.scrollTo).not.toHaveBeenCalled();
   expect(disconnected).toHaveBeenCalled();
+});
+
+it.each([
+  ["page", "summary"],
+  ["page", "input"],
+  ["panel", "button"],
+] as const)("stops an in-flight native reveal when a %s %s is pressed", (container, tag) => {
+  const view = layout();
+  const control = document.createElement(tag);
+  view[container].append(control);
+  view.grow(950);
+  resized();
+  view.scroller.scrollTop = 3493;
+  view.scroller.scrollLeft = 7;
+  control.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, isPrimary: true }));
+  expect(view.scrollTo.mock.calls).toEqual([
+    [{ top: 5950, behavior: "smooth" }],
+    [{ top: 3493, left: 7, behavior: "instant" }],
+  ]);
+  view.grow(50);
+  resized();
+  expect(view.scrollTo).toHaveBeenCalledTimes(2);
 });
 
 it("does nothing once the panel left the scroller", () => {
