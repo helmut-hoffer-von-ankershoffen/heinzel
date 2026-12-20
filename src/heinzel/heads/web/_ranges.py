@@ -12,13 +12,14 @@ The address names the bundle's fingerprint and the file is served only with its 
 address never mixes two contents; the ETag is the one the view compression gives the whole body.
 """
 
-import hashlib
 import re
+from collections.abc import Mapping
 from typing import Literal
 
 from fastapi import Response
 
 from heinzel.heads.web._assets import IMMUTABLE_PRIVATE
+from heinzel.heads.web._compress import matched_etag
 
 FILMS = {".mp4": "video/mp4", ".m4a": "audio/mp4"}
 """A view's films by suffix (any case), with their type: mp4 only. The kernel's `VIEW_FILMS` bounds the same files;
@@ -26,11 +27,6 @@ a test keeps the two equal. Kept here, not imported, so this head loads beside a
 PARTIAL = 206
 UNSATISFIABLE = 416
 _RANGE = re.compile(r"bytes=(\d{0,19})-(\d{0,19})")
-
-
-def film_tag(content: bytes) -> str:
-    """The film's strong ETag: the one `ViewCompression` sends with the whole body."""
-    return f'"{hashlib.sha256(content).hexdigest()[:32]}"'
 
 
 def requested_range(header: str | None, size: int) -> tuple[int, int] | Literal[False] | None:
@@ -48,12 +44,15 @@ def requested_range(header: str | None, size: int) -> tuple[int, int] | Literal[
     return (start, min(int(last), size - 1) if last else size - 1) if start < size else False
 
 
-def film_response(content: bytes, media: str, range_header: str | None, if_range: str | None) -> Response:
+def film_response(content: bytes, media: str, digest: str, request: Mapping[str, str]) -> Response:
     """The film, whole or the one range asked for, with what a `<video>` needs to seek."""
-    tag = film_tag(content)
+    tag = f'"{digest[:32]}"'
     size = len(content)
     headers = {"Accept-Ranges": "bytes", "Cache-Control": IMMUTABLE_PRIVATE, "ETag": tag}
-    wanted = requested_range(range_header, size) if if_range is None or if_range.strip() == tag else None
+    if matched_etag(request.get("if-none-match", ""), [tag]):
+        return Response(status_code=304, headers=headers)
+    if_range = request.get("if-range")
+    wanted = requested_range(request.get("range"), size) if if_range is None or if_range.strip() == tag else None
     if wanted is False:
         refused = {"Accept-Ranges": "bytes", "Cache-Control": "no-store", "Content-Range": f"bytes */{size}"}
         return Response(status_code=UNSATISFIABLE, headers=refused)
@@ -61,4 +60,4 @@ def film_response(content: bytes, media: str, range_header: str | None, if_range
         return Response(content, media_type=media, headers=headers)
     start, end = wanted
     headers["Content-Range"] = f"bytes {start}-{end}/{size}"
-    return Response(content[start : end + 1], status_code=PARTIAL, media_type=media, headers=headers)
+    return Response(memoryview(content)[start : end + 1], status_code=PARTIAL, media_type=media, headers=headers)

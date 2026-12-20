@@ -599,6 +599,20 @@ def test_other_media_are_not_films(make_kernel, tmp_path, name):
     assert "accept-ranges" not in answer.headers
 
 
+def test_large_film_revalidates_before_answering_a_range(make_kernel, tmp_path):
+    film = b"x" * (4 * MIB + 1)
+    client = _client(_film_view(make_kernel, tmp_path, {"clip.mp4": film}))
+    url = _base(client) + "clip.mp4"
+    first = client.get(url, headers={"Range": "bytes=0-1"})
+    assert (first.status_code, first.content) == (206, b"xx")
+    tag = first.headers["etag"]
+    for conditional in ({"If-None-Match": tag}, {"If-None-Match": f"W/{tag}", "Range": "bytes=99-100"}):
+        response = client.get(url, headers=conditional)
+        assert (response.status_code, response.content, response.headers["etag"]) == (304, b"", tag)
+    (tmp_path / "gallery" / "clip.mp4").write_bytes(b"y" * len(film))
+    assert client.get(url, headers={"If-None-Match": tag}).status_code == 404
+
+
 def test_a_film_may_hold_32_mib_to_the_byte(make_kernel, tmp_path):
     exact = _film_view(make_kernel, tmp_path / "exact", {"clip.mp4": b"\x00" * (32 * MIB)})
     client = _client(exact)
