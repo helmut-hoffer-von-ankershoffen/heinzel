@@ -7,6 +7,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -919,6 +920,37 @@ def test_a_github_utc_timestamp_is_read_on_every_python_a_runner_may_have(stamp)
 # ------------------------------------------------------------------ the focused inventory of a release-bump rc
 RC = "0.9.18rc1"
 BUMP = {"pyproject.toml": "modified", "uv.lock": "modified", "CHANGELOG.md": "modified"}
+OLD = "0.9.17"
+RELEASE_FILES = {
+    "pyproject.toml": (
+        '[project]\nname = "heinzel"\nversion = "{v}"\ndependencies = [\n    "croniter>=6.0",\n]\n\n'
+        '[tool.bumpversion]\ncurrent_version = "{v}"\n'
+    ),
+    "uv.lock": (
+        '[[package]]\nname = "croniter"\nversion = "6.0.0"\n\n'
+        '[[package]]\nname = "heinzel"\nversion = "{v}"\nsource = {{ editable = "." }}\n'
+    ),
+    "CHANGELOG.md": "# Changelog\n\n## {v}\n",
+    "agent-skills/.claude-plugin/plugin.json": '{{\n  "name": "heinzel",\n  "version": "{v}",\n  "homepage": "x"\n}}\n',
+    "scripts/acceptance/run_acceptance.py": 'FOREGROUND_UI = {{\n    "0.9.16": ("ui", "serve"),\n{line}}}\n',
+}
+"""The release files of an rc bump from OLD to RC, in the shape of v0.9.99rc16 (31a37952)."""
+
+
+def release_text(path, version, line=None):
+    """`path` at `version`: run_acceptance.py gains its mapping line from RC on."""
+    if path == candidate.ACCEPTANCE and line is None:
+        line = f'    "{version}": ("ui", "serve"),\n' if version != OLD else ""
+    return RELEASE_FILES[path].format(v=version, line=line or "")
+
+
+def release_blobs(head=HEAD, **after):
+    """`blob(path, ref)` of a bump: OLD everywhere but at `head`, where `after` overrides a file's new text."""
+    return lambda path, ref: after.get(path, release_text(path, RC)) if ref == head else release_text(path, OLD)
+
+
+def _contents(text):
+    return {"type": "file", "encoding": "base64", "content": base64.b64encode(text.encode()).decode()}
 
 
 def focused_evidence(event="pull_request", version=RC, jobs="focused", scope=BUMP):
@@ -1022,6 +1054,9 @@ def test_verify_reads_the_release_diff_and_holds_a_focused_base_to_main(monkeypa
 
     def get(path):
         reads.append(path)
+        if path.startswith("contents/") and path.split("?")[0].removeprefix("contents/") in RELEASE_FILES:
+            name, ref = path.removeprefix("contents/").split("?ref=")
+            return _contents(release_blobs()(name, ref))
         return _compare() if path == f"compare/{BASE}...{HEAD}" else serve(path)
 
     checked = []
@@ -1069,48 +1104,91 @@ def test_verify_of_a_full_run_reads_no_release_diff_and_no_base():
 
 
 PARENT = "5" * 40
+ANCESTOR = "6" * 40
+DOCS_ONLY_PUSH = (
+    "Main batch admission",
+    "Secret scan",
+    "Changed paths",
+    "Quarantine registry",
+    "Dispatch the coalesced macOS main run",
+    "Plugin SDK candidate",
+    "Plugin template",
+    "Sonar ratings",
+    "Upgrade in place (published to candidate, Linux)",
+    "CI OK",
+)
+"""The ten successes of main's real prose-only push run 49129098266 (811d61bb): every test and coverage job skipped."""
 
 
-def _main(push=("completed", "success", 1), macos=("completed", "success", 1)):
-    """A GitHub where `PARENT` is main's head with the given push run and macOS lane (None: none ran)."""
-    runs = []
-    for number, (kind, state) in enumerate((("push", push), ("macos", macos)), 2):
+def _jobs(passed, skipped=()):
+    rows = [{"name": name, "conclusion": "success"} for name in passed]
+    rows += [{"name": name, "conclusion": "skipped"} for name in skipped]
+    return {"total_count": len(rows), "jobs": [row | {"id": index} for index, row in enumerate(rows, 1)]}
+
+
+FULL_PUSH = _jobs([*candidate.FULL_MAIN_PUSH, "CI OK"])
+FULL_MACOS = _jobs([*candidate.FULL_MAIN_MACOS, "CI OK"])
+DOCS_PUSH = _jobs(DOCS_ONLY_PUSH, candidate.FULL_MAIN_PUSH)
+DOCS_MACOS = _jobs(["CI OK"], candidate.FULL_MAIN_MACOS)
+
+
+def _main(
+    push=("completed", "success", 1),
+    macos=("completed", "success", 1),
+    push_jobs=FULL_PUSH,
+    macos_jobs=FULL_MACOS,
+    ancestor=None,
+):
+    """A GitHub where `PARENT` is main's head with the given push run and macOS lane (None: none ran).
+
+    `ancestor`: the push run of PARENT's parent ANCESTOR, a code commit with a full workload (None: no parent).
+    """
+    runs = {PARENT: [], ANCESTOR: []}
+    jobs = {}
+    rows = [(PARENT, "push", push, push_jobs, 2), (PARENT, "macos", macos, macos_jobs, 3)]
+    if ancestor is not None:
+        rows.append((ANCESTOR, "push", ancestor, FULL_PUSH, 1))
+    for sha, kind, state, inventory, number in rows:
         if state is None:
             continue
         status, conclusion, attempt = state
-        runs.append(
+        jobs[number] = inventory
+        runs[sha].append(
             {
                 "id": number,
                 "run_attempt": attempt,
                 "status": status,
                 "conclusion": conclusion if status == "completed" else None,
                 "event": "push" if kind == "push" else "workflow_dispatch",
-                "display_title": f"CI macOS main {PARENT}" if kind == "macos" else "ci",
-                "head_sha": PARENT,
+                "display_title": f"CI macOS main {sha}" if kind == "macos" else "ci",
+                "head_sha": sha,
                 "head_branch": "main",
                 "path": candidate.WORKFLOW,
                 "head_repository": {"full_name": candidate.REPOSITORY},
             }
         )
 
+    answers = {"branches/main": {"commit": {"sha": PARENT}}}
+    for sha, listed in runs.items():
+        parents = [{"sha": ANCESTOR}] if sha == PARENT and ancestor is not None else []
+        answers[f"commits/{sha}"] = {"sha": sha, "commit": {"tree": {"sha": TREE}}, "parents": parents}
+        answers[f"runs:{sha}"] = {"total_count": len(listed), "workflow_runs": listed}
+
     def read(path):
-        if path == "branches/main":
-            return {"commit": {"sha": PARENT}}
-        if path == f"commits/{PARENT}":
-            return {"sha": PARENT, "commit": {"tree": {"sha": TREE}}, "parents": []}
-        if path.startswith(f"actions/workflows/ci.yml/runs?head_sha={PARENT}"):
-            return {"total_count": len(runs), "workflow_runs": runs}
+        if path.startswith("actions/workflows/ci.yml/runs?head_sha="):
+            return answers[f"runs:{path.split('=')[1].split('&')[0]}"]
         if "/jobs?" in path:
-            return {"total_count": 1, "jobs": [{"id": 9, "name": "CI OK", "conclusion": "success"}]}
+            return jobs[int(path.split("/")[2])]
         if path.startswith("contents/"):
             return {}  # no recorder at main: only the base's own push run counts
-        raise KeyError(path)
+        return answers[path]
 
     return read
 
 
 def test_a_base_with_its_own_green_push_run_and_macos_lane_is_admitted():
     candidate.focused_base(_main(), lambda _: b"", PARENT)
+    candidate.focused_base(_main(ancestor=("completed", "success", 1)), lambda _: b"", PARENT)
 
 
 @pytest.mark.parametrize(
@@ -1129,11 +1207,68 @@ def test_an_untested_or_red_base_refuses_the_focused_inventory(runs):
         candidate.focused_base(_main(**runs), lambda _: b"", PARENT)
 
 
-def _select(version=RC, diff=None, base_ok=True):
+@pytest.mark.parametrize(
+    "ancestor",
+    [
+        None,  # a prose-only base on its own
+        ("completed", "failure", 2),  # the review's reproduction: a code commit red after its retry under it
+        ("in_progress", None, 1),  # the code commit under it still running
+        ("completed", "success", 1),  # even a green code commit under it: the base's own runs must be full
+    ],
+)
+def test_a_prose_only_base_whose_push_run_skipped_the_workload_is_refused(ancestor):
+    """F1: a docs-only main commit passes `CI OK` with every test and coverage job skipped (run 49129098266); its
+    verdict is `pass` and `red` never looks below it, so only the full-workload rule refuses it."""
+    read = _main(push_jobs=DOCS_PUSH, ancestor=ancestor)
+    rules = candidate.sibling("release_base")
+    push, macos = rules.main_runs(read, PARENT)
+    assert rules.verdict(push) == rules.verdict(macos) == "pass"  # what admitted it before
+    with pytest.raises(candidate.CandidateError, match=r"no full main push run .*Coverage"):
+        candidate.focused_base(read, lambda _: b"", PARENT)
+
+
+@pytest.mark.parametrize("missing", ["Coverage", "Test (ubuntu-24.04, Python 3.15, integration)", "Performance tests"])
+def test_a_base_with_one_workload_job_skipped_or_missing_is_refused(missing):
+    skipped = _jobs([name for name in [*candidate.FULL_MAIN_PUSH, "CI OK"] if name != missing], [missing])
+    absent = _jobs([name for name in [*candidate.FULL_MAIN_PUSH, "CI OK"] if name != missing])
+    for push_jobs in (skipped, absent):
+        with pytest.raises(candidate.CandidateError, match=re.escape(missing)):
+            candidate.focused_base(_main(push_jobs=push_jobs), lambda _: b"", PARENT)
+
+
+def test_a_base_whose_macos_lane_skipped_its_suites_is_refused():
+    with pytest.raises(candidate.CandidateError, match=r"no full main macOS lane .*macOS tests"):
+        candidate.focused_base(_main(macos_jobs=DOCS_MACOS), lambda _: b"", PARENT)
+
+
+def test_the_full_main_workload_is_what_ci_runs_unconditionally_on_a_core_change():
+    """Each required job is in the full inventory and gated in ci.yml only by the Core candidate condition, never by a
+    path selector (contracts, electron, upgrade, plugins), so every main push of a Core change runs it."""
+    full = candidate.expected_jobs("workflow_dispatch")
+    assert all(full[name] == "success" for name in candidate.FULL_MAIN_PUSH | candidate.FULL_MAIN_MACOS)
+    assert set(candidate.MAC_JOBS) == candidate.FULL_MAIN_MACOS
+    workflow = yaml.safe_load((ROOT / candidate.WORKFLOW).read_text())
+    gates = {}
+    for job in workflow["jobs"].values():
+        name = re.sub(r"\$\{\{.*?\}\}", "*", str(job.get("name", "")))
+        gates[name] = str(job.get("if", ""))
+    for name in candidate.FULL_MAIN_PUSH | candidate.FULL_MAIN_MACOS:
+        gate = next(
+            (gate for template, gate in gates.items() if re.fullmatch(re.escape(template).replace(r"\*", ".+"), name)),
+            None,
+        )
+        assert gate is not None, name
+        if name in candidate.FULL_MAIN_MACOS:
+            continue  # the macOS lane runs them all on main; a PR's path selectors are alternatives in their gate
+        for selector in ("outputs.contracts", "outputs.electron", "outputs.upgrade", "outputs.plugins"):
+            assert selector not in gate, (name, selector)
+
+
+def _select(version=RC, diff=None, base_ok=True, files=BUMP, **after):
     payload = {"pull_request": pr()}
     payload["pull_request"].update(title=f"chore(release): v{version}")
     payload["pull_request"]["head"]["ref"] = f"release/v{version}"
-    raw = diff if diff is not None else "".join(f":100644 100644 {'1' * 40} {'2' * 40} M\0{name}\0" for name in BUMP)
+    raw = diff if diff is not None else "".join(f":100644 100644 {'1' * 40} {'2' * 40} M\0{name}\0" for name in files)
     reads = _main() if base_ok else _main(macos=None)
     payload["pull_request"]["base"]["sha"] = PARENT
     return candidate.focused_release(
@@ -1141,6 +1276,7 @@ def _select(version=RC, diff=None, base_ok=True):
         read=reads,
         download=lambda _: b"",
         diff=lambda base, head: raw if (base, head) == (PARENT, HEAD) else "",
+        show=release_blobs(**after),
     )
 
 
@@ -1160,3 +1296,77 @@ def test_the_selector_picks_the_focused_inventory_for_an_rc_of_the_release_bump_
 )
 def test_the_selector_keeps_the_full_inventory_on_any_doubt(case):
     assert _select(**case) is False
+
+
+ALL_BUMP = dict.fromkeys(RELEASE_FILES, "modified")
+
+
+def test_the_selector_reads_each_release_file_and_admits_the_version_bump_alone():
+    assert _select(files=ALL_BUMP) is True
+    show = release_blobs()
+    assert candidate.release_bump_only(ALL_BUMP, show, PARENT, HEAD)
+
+
+DEPENDENCY = release_text("pyproject.toml", RC).replace("croniter>=6.0", "croniter>=5.0")
+
+
+@pytest.mark.parametrize(
+    "after",
+    [
+        {"pyproject.toml": DEPENDENCY},  # a dependency moved with the bump
+        {"pyproject.toml": release_text("pyproject.toml", RC) + "[tool.pytest]\naddopts = '-k x'\n"},  # a setting
+        {"pyproject.toml": release_text("pyproject.toml", OLD)},  # no version change at all
+        {"uv.lock": release_text("uv.lock", RC).replace('version = "6.0.0"', 'version = "6.0.1"')},  # another package
+        {"uv.lock": release_text("uv.lock", OLD).replace('version = "6.0.0"', f'version = "{RC}"')},  # wrong entry
+        {"scripts/acceptance/run_acceptance.py": release_text(candidate.ACCEPTANCE, RC) + "import os\n"},  # extra line
+        {
+            "scripts/acceptance/run_acceptance.py": release_text(  # the new line is not shaped like the one above
+                candidate.ACCEPTANCE, RC, line=f'    "{RC}": __import__("os").system("x"),\n'
+            )
+        },
+        {
+            "scripts/acceptance/run_acceptance.py": release_text(  # a line for another version
+                candidate.ACCEPTANCE, RC, line='    "0.9.99": ("ui", "serve"),\n'
+            )
+        },
+        {
+            "agent-skills/.claude-plugin/plugin.json": release_text(
+                "agent-skills/.claude-plugin/plugin.json", RC
+            ).replace('"x"', '"y"')
+        },
+    ],
+)
+def test_a_release_file_that_changes_more_than_the_version_needs_the_full_inventory(after):
+    """F2: the release files are judged by content, not by name: anything beyond the version bump is full."""
+    assert _select(files=ALL_BUMP, **after) is False
+    assert not candidate.release_bump_only(ALL_BUMP, release_blobs(**after), PARENT, HEAD)
+
+
+def test_a_final_bump_touching_copier_yml_is_never_focused():
+    """A1: copier.yml changes only with a final, and its job (Plugin template) is skipped in the focused inventory."""
+    assert "copier.yml" in candidate.RELEASE_SCOPE
+    assert not candidate.release_files_only(BUMP | {"copier.yml": "modified"})
+
+
+@pytest.mark.parametrize("pyproject", [None, DEPENDENCY])
+def test_verify_reads_the_release_files_and_refuses_a_focused_run_of_more_than_the_bump(monkeypatch, pyproject):
+    value = focused_evidence()
+    value.pop("scope")
+    serve, download, pins = _serve(value, [_artifact(10, candidate.ARTIFACT, "2026-01-01T00:05:00Z")])
+    blob = release_blobs(**({"pyproject.toml": pyproject} if pyproject else {}))
+
+    def get(path):
+        if path == f"compare/{BASE}...{HEAD}":
+            return _compare(scope=ALL_BUMP)
+        if path.startswith("contents/") and path.split("?")[0].removeprefix("contents/") in RELEASE_FILES:
+            name, ref = path.removeprefix("contents/").split("?ref=")
+            return _contents(blob(name, ref))
+        return serve(path)
+
+    monkeypatch.setattr(candidate, "focused_base", lambda *_: None)
+    expected = candidate.ExpectedCandidate(RUN, PR, HEAD, TREE)
+    if pyproject is None:
+        assert candidate.verify(get, download, expected, pins)["inventory"] == "focused"
+    else:
+        with pytest.raises(candidate.CandidateError, match="more than the version bump"):
+            candidate.verify(get, download, expected, pins)

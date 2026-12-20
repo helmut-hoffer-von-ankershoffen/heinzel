@@ -15,7 +15,7 @@ import os
 import re
 import sys
 import zlib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from subprocess import CalledProcessError
 from typing import TYPE_CHECKING, Any
@@ -32,6 +32,8 @@ from scripts.release_candidate import (
     CandidateError,
     command,
     dispatch_pull,
+    raw_diff_files,
+    release_bump_only,
     release_version,
     require,
     unique_object,
@@ -382,6 +384,28 @@ def _selections(plan: dict[str, Any], commit: str) -> dict[str, tuple[str, ...]]
     return selected
 
 
+def release_file(path: str, ref: str) -> str:
+    """One release file at `ref` in the caller's checkout."""
+    require(valid_sha(ref), "missing exact Git identity")
+    return git("show", f"{ref}:{path}").decode()
+
+
+def focused_by_content(source: WorkloadSource, workload: CandidatePlan) -> CandidatePlan:
+    """Keep a plan's focused inventory only when the release files changed by the version bump alone, in content.
+
+    The plan judges the diff by file name; a dependency, setting or logic change inside a release file needs the
+    full inventory (release_candidate.release_bump_only), and so does any doubt reading the files.
+    """
+    if not workload.focused_jobs:
+        return workload
+    try:
+        files = raw_diff_files(source.raw_diff.decode())
+        bump = release_bump_only(files, release_file, source.base, source.head)
+    except (CandidateError, CalledProcessError, OSError, UnicodeDecodeError):
+        bump = False
+    return workload if bump else replace(workload, focused_jobs=())
+
+
 def resolve(  # noqa: PLR0913 - independent source, dispatch, base and transport boundaries
     source: WorkloadSource,
     commit: str,
@@ -400,7 +424,7 @@ def resolve(  # noqa: PLR0913 - independent source, dispatch, base and transport
     if release_version(source.event, source.repository, source.ref.removeprefix("refs/heads/"), source.payload):
         workload = plan_workload(source, dispatch_pr=dispatch_pr)
         if isinstance(workload, CandidatePlan):
-            return workload
+            return focused_by_content(source, workload)
         message = "canonical candidate source did not resolve to the full inventory"
         raise CandidateError(message)
     require(valid_sha(commit), "missing exact tested checkout")
