@@ -207,7 +207,7 @@ def serve(  # noqa: PLR0913 - the options of `hz ui serve`, one lifecycle
             static=static,
             restart=restart_server if restartable else None,
             stopping=stopping,
-            bridge_token=bridge.current,
+            bridge_token=bridge,
         )
     except BaseException:
         sock.close()
