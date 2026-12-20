@@ -1003,11 +1003,6 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
             except OSError:
                 return False
             return False
-        fingerprint = self._continuity_fingerprint
-        tool = self._quiescence_installation
-        # Status is asked every few seconds and may take the tool's kept fingerprint; admitting a change never does.
-        if polled and tool is not None and fingerprint == getattr(tool, "startup_fingerprint", None):
-            fingerprint = tool.polled_fingerprint
         try:
             path = self.state_dir / "handover-observation.json"
             with path.open("rb") as source:
@@ -1022,7 +1017,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
                 and request.get("request_id") == handover_id
                 and request.get("unit_signature") == observation.old_unit_signature
                 and _heartbeat_covers(heartbeat, observation.tick_at, observation.version)
-                and fingerprint is not None
+                and (fingerprint := self._marker_fingerprint(polled)) is not None
                 and fingerprint() == observation.fingerprint
                 and observation.version == recorded.get("version")
                 and observation.new_unit_signature == self._handover_signature()
