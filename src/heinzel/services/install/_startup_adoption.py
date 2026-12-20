@@ -99,6 +99,8 @@ class CoreRelease:
     url: str | None = None
     """The release's own wheel URL when the bytes were read from it with the digest GitHub names (the edge channel,
     ADR 0114): the receipt and the core's source record may name it. None for a wheel a verified profile names."""
+    targets: Mapping[str, str] = field(default_factory=lambda: cast("dict[str, str]", {}))
+    """Each script's entry point as the wheel's `entry_points.txt` writes it: `module:function`."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -446,9 +448,67 @@ def _require_release_bytes(
             _refuse(f"{key} is not the file the release wheel of heinzel {release.version} has")
     own = {(base / folder / name).as_posix() for name in _INSTALLER_FILES}
     own |= {f"bin/{name}" for name in release.scripts}
+    for name in sorted(release.scripts):
+        if f"bin/{name}" in installed:
+            _require_script_form(release, prefix, name)
     extra = sorted(set(installed) - set(wheel) - own)
     if extra:
         _refuse(f"{extra[0]} is listed by the installed heinzel but is not in its release wheel")
+
+
+_SCRIPT_LIMIT = 16 * 1024
+_ENTRY_POINT = re.compile(r"\s*([A-Za-z_][\w.]*):([A-Za-z_][\w.]*)\s*(?:\[[^\]]*\])?\s*")
+
+
+def _script_text(prefix: Path, name: str) -> str:
+    """The text of `bin/name` read without following a link, or a refusal when it is not a small regular file."""
+    key = f"bin/{name}"
+    try:
+        fd = os.open(prefix / key, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except OSError:
+        _refuse(f"{key} can't be read as the script uv writes")
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > _SCRIPT_LIMIT:
+            _refuse(f"{key} is not the script uv writes")
+        data = os.read(fd, _SCRIPT_LIMIT + 1)
+    finally:
+        os.close(fd)
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        _refuse(f"{key} is not the script uv writes")
+
+
+def _require_script_form(release: CoreRelease, prefix: Path, name: str) -> None:
+    """`bin/name` must be exactly the script uv writes for the entry point the release wheel names, no other code.
+
+    The shebang names the tool's own Python (a long path goes through `/bin/sh` and `exec`, as uv writes it), the
+    body imports the entry point's module and exits with its function.
+
+    Raises:
+        AdoptionRefusedError: If the script differs from that form, or the wheel names no entry point for it.
+    """
+    key = f"bin/{name}"
+    match = _ENTRY_POINT.fullmatch(release.targets.get(name, ""))
+    if match is None:
+        _refuse(f"{key} has no entry point in the release wheel to hold it to")
+    module, function = match.groups()
+    first = function.split(".", 1)[0]
+    text = _script_text(prefix, name)
+    homes = {str(prefix), str(prefix.resolve())}
+    python = r"(?:" + "|".join(re.escape(f"{home}/bin/") for home in homes) + r")python[0-9.]*"
+    head = rf"(?:#!{python}\n|#!/bin/sh\n'''exec' '{python}' \"\$0\" \"\$@\"\n' '''\n)"
+    tail = (
+        "# -*- coding: utf-8 -*-\nimport sys\n"
+        f"from {module} import {first}\n"
+        'if __name__ == "__main__":\n'
+        '    if sys.argv[0].endswith("-script.pyw"):\n        sys.argv[0] = sys.argv[0][:-11]\n'
+        '    elif sys.argv[0].endswith(".exe"):\n        sys.argv[0] = sys.argv[0][:-4]\n'
+        f"    sys.exit({function}())\n"
+    )
+    if re.fullmatch(head + re.escape(tail), text) is None:
+        _refuse(f"{key} is not the script uv writes for {module}:{function}")
 
 
 def _reached(distributions: Mapping[str, _Distribution], roots: list[Requirement]) -> set[str]:
