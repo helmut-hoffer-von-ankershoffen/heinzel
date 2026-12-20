@@ -43,11 +43,11 @@ it("commits a pointer scrub once on release", () => {
   const onSeek = vi.fn();
   render(<AlbumProgress transfer={ready} position={position} onSeek={onSeek} onTransfer={vi.fn()} />);
   const slider = screen.getByRole("slider", { name: "Seek in track" });
-  fireEvent.pointerDown(slider);
+  fireEvent.pointerDown(slider, { pointerId: 1, pointerType: "mouse" });
   fireEvent.change(slider, { target: { value: "90" } });
   fireEvent.change(slider, { target: { value: "100" } });
   expect(onSeek).not.toHaveBeenCalled();
-  fireEvent.pointerUp(slider);
+  fireEvent.pointerUp(slider, { pointerId: 1, pointerType: "mouse" });
   expect(onSeek).toHaveBeenCalledExactlyOnceWith(100);
 });
 

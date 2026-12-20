@@ -1173,7 +1173,8 @@ def test_partition_evidence_requires_each_exact_body_once(tmp_path, problem):
 def test_real_partition_runner_rejects_incomplete_successful_pytest_runs(tmp_path, mode):
     """Run only the six real bounded cases; no E2E directory is collected or body executed."""
     parameter = mixed.LOCAL_PARTITION_TESTS[0] + "[arguments0]"
-    environment = dict(os.environ, PYTEST_ADDOPTS="")
+    # Keep nested pytest cleanup away from other runs sharing the system temp directory.
+    environment = dict(os.environ, PYTEST_ADDOPTS="", PYTEST_DEBUG_TEMPROOT=str(tmp_path))
     if mode == "filtered-parameter":
         environment["PYTEST_ADDOPTS"] = f"--deselect={parameter}"
     elif mode == "filtered-assertion":

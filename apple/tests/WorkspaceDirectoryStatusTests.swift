@@ -130,6 +130,10 @@ private final class TestClock: @unchecked Sendable {
         unchanged("round started")
         for (origin, probe) in zip(origins, [online, online, offline]) {
             ledger.record(probe, for: origin, at: clock)
+            if probe.reachability == .online {
+                precondition(ledger.needsVersionRead(origin, now: clock))
+                ledger.recordVersion("0.9.67", for: origin, at: clock)
+            }
             unchanged("recorded \(origin)")
             clock += 5
         }
@@ -250,6 +254,27 @@ private final class TestClock: @unchecked Sendable {
         precondition(WorkspaceRecoveryToggle.step(recovery: nil, loadFailure: .signIn, confirmed: false) == .none)
         precondition(WorkspaceRecoveryToggle.step(recovery: nil, loadFailure: nil, confirmed: true) == .none)
         print("PASS: pause and resume after a failed first load loads the workspace again")
+    }
+
+    static func verifyImmediateReadd() {
+        let origin = URL(string: "https://air.example")!
+        let sibling = URL(string: "https://mini.example")!
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        var ledger = WorkspaceReachabilityLedger()
+        for host in [origin, sibling] {
+            ledger.record(WorkspaceHostProbe(.online, nil), for: host, at: now)
+            ledger.recordVersion("0.9.57", for: host, at: now)
+        }
+        // The host restarts before the next scheduled read. Add it back with a fresh link.
+        ledger.forget(origin)
+        precondition(ledger.needsVersionRead(origin, now: now + 1), "Re-adding must probe immediately")
+        ledger.record(WorkspaceHostProbe(.online, nil), for: origin, at: now + 1)
+        precondition(ledger.liveVersion(origin, now: now + 1) == nil)
+        precondition(ledger.liveVersion(sibling, now: now + 1) == "0.9.57")
+        let answer = Endpoint.publicVersion(from: Data(#"{"version":"0.9.58"}"#.utf8))
+        ledger.recordVersion(answer!, for: origin, at: now + 1)
+        precondition(ledger.liveVersion(origin, now: now + 1) == "0.9.58")
+        print("PASS: re-adding a workspace reads its restarted host's version immediately")
     }
 
     /// Removal: an iCloud entry leaves iCloud Keychain first; a failed delete keeps the row. Fake Keychain only.
@@ -390,6 +415,25 @@ private final class TestClock: @unchecked Sendable {
         precondition(shownAtRecord == "v0.9.99rc7 · Edge", shownAtRecord ?? "-")
         precondition(reads.now == Date.distantPast + 1, "only the online row is read")
         precondition(records[pro.absoluteString]?.release == rc7, "the sighting keeps the channel and installed release")
+        // The probe keeps succeeding but the release read fails. Do not refresh its timestamp.
+        let observed = records[pro.absoluteString]!.observedAt
+        let expires = ledger.nextVersionExpiry(after: observed)!
+        precondition(expires == observed + 45)
+        precondition(ledger.needsVersionRead(pro, now: observed + 30))
+        ledger.record(WorkspaceHostProbe(.online, nil), for: pro, at: observed + 30)
+        precondition(ledger.liveRelease(pro, now: expires - 1) == rc7)
+        precondition(ledger.nextVersionExpiry(after: expires) == nil)
+        precondition(ledger.isReachable(pro, now: expires) && ledger.liveRelease(pro, now: expires) == nil)
+        let stale = WorkspaceDirectoryEntry.list(
+            [RecentWorkspace(address: pro.absoluteString, hostName: "Pro", lastUsed: expires, source: .iCloud)],
+            ledger: ledger, network: true, recorded: records, now: expires, needsSignIn: { _, _ in false },
+            session: { _ in nil }).first!
+        precondition(stale.versionText.hasPrefix("v0.9.99rc7 · Edge · last seen "), stale.versionText)
+        let next = WorkspacePublicVersion(version: "0.9.99rc7", installed: "0.9.99rc8", channel: "edge")
+        ledger.recordVersion(next, for: pro, at: expires)
+        precondition(ledger.liveRelease(pro, now: expires) == next)
+        precondition(ledger.liveRelease(pro, now: expires - 1) == nil)
+        precondition(ledger.needsVersionRead(pro, now: expires - 1))
         // Later, out of reach: the recorded release, its channel, and an honest "last seen".
         let later = clock.now + 3_600
         let entry = WorkspaceDirectoryEntry.list(
@@ -397,7 +441,7 @@ private final class TestClock: @unchecked Sendable {
             ledger: ledger, network: true, recorded: records, now: later, needsSignIn: { _, _ in false },
             session: { _ in nil }).first!
         precondition(entry.versionText.hasPrefix("v0.9.99rc7 · Edge · last seen "), entry.versionText)
-        // A row that need not be read again this minute is not read.
+        // A row that need not be read again this pass is not read.
         let again = TestClock(.distantPast)
         await WorkspaceReachabilityLedger.checkAll([pro], now: { clock.now }, needsRead: [],
                                                    prober: prober, reader: { _ in again.advance(1); return nil },
@@ -565,6 +609,7 @@ private final class TestClock: @unchecked Sendable {
         verifyRefreshKeepsRows()
         verifySelectedRow()
         verifyRemoval()
+        verifyImmediateReadd()
         verifyPauseAfterFailedFirstLoad()
         verifyVersionLabel()
         verifyOnlineRowReadsItsVersionLive()

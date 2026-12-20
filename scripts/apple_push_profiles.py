@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --quiet --script
 # /// script
 # requires-python = ">=3.15"
-# dependencies = ["cryptography==50.0.2", "pyjwt==2.15.1"]  # pyjwt[crypto]: ES256 needs cryptography
+# dependencies = ["cryptography==51.0.1", "pyjwt==2.15.1"]  # pyjwt[crypto]: ES256 needs cryptography
 # ///
 """Provision the iOS app and its extensions: App IDs, capabilities (push, ADR 0176; App Groups) and profiles.
 

@@ -31,6 +31,22 @@ def built_ins() -> Kernel:
     return kernel
 
 
+@pytest.fixture(scope="module")
+def all_entries(built_ins):
+    # The catalog describes every result with Pydantic. Build each shared view once per isolated kernel.
+    return tuple(tools(built_ins))
+
+
+@pytest.fixture(scope="module")
+def mcp_entries(built_ins):
+    return tuple(tools(built_ins, head="mcp"))
+
+
+@pytest.fixture(scope="module")
+def mcp_document(built_ins, mcp_entries):
+    return mcp_reference(list(mcp_entries), served_mcp_tools(built_ins))
+
+
 def test_every_format_renders_the_same_operations(built_ins):
     entries = tools(built_ins, modules=["system.config"])
     assert {e.module for e in entries} == {"system.config"}
@@ -42,8 +58,8 @@ def test_every_format_renders_the_same_operations(built_ins):
     assert "### `system.config` show" in render(entries, "markdown")
 
 
-def test_head_columns_say_where_an_operation_runs(built_ins):
-    by_name = {(e.module, e.name): e for e in tools(built_ins)}
+def test_head_columns_say_where_an_operation_runs(all_entries):
+    by_name = {(e.module, e.name): e for e in all_entries}
     show = by_name["system.config", "show"]
     assert show.heads.cli == "hz system config show"
     assert show.heads.mcp == "system_config_show"
@@ -58,18 +74,24 @@ def test_head_columns_say_where_an_operation_runs(built_ins):
     assert selection.heads.web == "POST /api/org/calendar-selection"
     assert selection.read_only
     # An operation only the web app reaches has no CLI command, no MCP tool and no REST endpoint.
-    web_only = [e for e in tools(built_ins) if e.heads.web and not (e.heads.cli or e.heads.mcp or e.heads.rest)]
+    web_only = [e for e in all_entries if e.heads.web and not (e.heads.cli or e.heads.mcp or e.heads.rest)]
     assert web_only
 
 
-def test_head_filter_keeps_only_that_heads_operations(built_ins):
-    mcp = tools(built_ins, head="mcp")
-    assert mcp
-    assert all(e.heads.mcp for e in mcp)
-    data = yaml.safe_load(render(mcp, "yaml", "mcp"))
+@pytest.mark.parametrize("head", ["cli", "rest", "web"])
+def test_head_filter_keeps_only_that_heads_operations(built_ins, all_entries, head):
+    entries = tools(built_ins, head=head)
+    assert entries
+    assert all(getattr(e.heads, head) for e in entries)
+    assert entries == [e for e in all_entries if getattr(e.heads, head)]
+
+
+def test_mcp_filter_includes_only_its_head_and_each_input_schema(mcp_entries):
+    assert mcp_entries
+    assert all(e.heads.mcp for e in mcp_entries)
+    data = yaml.safe_load(render(list(mcp_entries), "yaml", "mcp"))
+    assert [d["heads"]["mcp"] for d in data] == [e.heads.mcp for e in mcp_entries]
     assert all(set(d["heads"]) == {"mcp"} and d["input_schema"]["type"] == "object" for d in data)
-    assert all(e.heads.cli for e in tools(built_ins, head="cli"))
-    assert all(e.heads.rest for e in tools(built_ins, head="rest"))
 
 
 def test_parameters_carry_type_default_and_description(built_ins):
@@ -88,15 +110,13 @@ def test_the_operation_runs_through_the_kernel(built_ins):
     assert result.count == len(yaml.safe_load(result.text))
 
 
-def test_committed_mcp_reference_is_current(built_ins):
-    served = served_mcp_tools(built_ins)
-    text = mcp_reference(tools(built_ins, head="mcp"), served)
-    assert (DOCS / "MCP_REFERENCE.md").read_text(encoding="utf-8") == text
+def test_committed_mcp_reference_is_current(mcp_document):
+    assert (DOCS / "MCP_REFERENCE.md").read_text(encoding="utf-8") == mcp_document
 
 
-def test_the_mcp_reference_is_what_the_served_server_lists(built_ins):
+def test_the_mcp_reference_is_what_the_served_server_lists(built_ins, mcp_entries, mcp_document):
     served = served_mcp_tools(built_ins)
-    text = mcp_reference(tools(built_ins, head="mcp"), served)
+    text = mcp_document
     assert [m for m in re.findall(r"^## `([^`]+)`", text, re.MULTILINE) if m not in served] == []
     assert re.findall(r"^## `([^`]+)`", text, re.MULTILINE) == list(served)
     assert "system_runner_chat_confirm_authorized_mcp" not in served  # chat only, so not in the reference
@@ -105,7 +125,7 @@ def test_the_mcp_reference_is_what_the_served_server_lists(built_ins):
     assert "approval_proof" not in text.split("## `heinzel_schedule_control`")[1].split("\n## `")[0]
     # Every served name that is no current tool is a deprecated alias, and every alias is in the reference. ADR 0180
     # removed the last built-in aliases (the `workflow` names); tests/integration/renamed_module_test.py keeps one.
-    current = {t.heads.mcp for t in tools(built_ins, head="mcp")}
+    current = {t.heads.mcp for t in mcp_entries}
     deprecated = [n for n, t in served.items() if t.description.startswith("Deprecated")]
     assert sorted(deprecated) == sorted(set(served) - current)
     assert all(f"## `{n}`" in text for n in deprecated)
@@ -116,16 +136,9 @@ def test_an_unknown_module_is_an_error(built_ins):
         tools(built_ins, modules=["nosuch"])
 
 
-def test_the_web_head_can_be_asked_for(built_ins):
-    web = tools(built_ins, head="web")
-    assert web
-    assert all(e.heads.web for e in web)
-
-
-def test_the_mcp_reference_lists_each_tool_with_its_input_schema(built_ins):
-    text = mcp_reference(tools(built_ins, head="mcp"), served_mcp_tools(built_ins))
-    assert "## `system_config_show`" in text
-    assert '"properties"' in text
+def test_the_mcp_reference_lists_each_tool_with_its_input_schema(mcp_document):
+    assert "## `system_config_show`" in mcp_document
+    assert '"properties"' in mcp_document
 
 
 def test_the_four_generated_references_are_named_for_the_generator(tmp_path):
@@ -144,8 +157,7 @@ def test_the_four_generated_references_are_named_for_the_generator(tmp_path):
     }
 
 
-def test_no_operation_is_listed_that_no_head_serves(built_ins):
+def test_no_operation_is_listed_that_no_head_serves(all_entries):
     """An operation the MCP server leaves to a chat's own pipe has no column at all, so it is not listed."""
-    listed = tools(built_ins)
-    assert all(any(e.heads.model_dump().values()) for e in listed)
-    assert "confirm-authorized-mcp" not in {e.name for e in listed if e.module == "system.runner.chat"}
+    assert all(any(e.heads.model_dump().values()) for e in all_entries)
+    assert "confirm-authorized-mcp" not in {e.name for e in all_entries if e.module == "system.runner.chat"}

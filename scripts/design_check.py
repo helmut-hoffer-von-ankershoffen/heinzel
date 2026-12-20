@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.15"
-# dependencies = ["playwright==1.65.2"]
+# dependencies = ["playwright==1.66.0"]
 # ///
 """Computed-style check: the built Pages site and the running app against design/tokens.json.
 

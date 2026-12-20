@@ -113,8 +113,14 @@ def repository(base: str) -> tuple[str, str]:
     return urllib.parse.unquote(owner), urllib.parse.unquote(repository)
 
 
-def owned(repository: tuple[str, str] | None) -> bool:
-    """Whether a GitHub repository (owner, name) is one of `OWNER_REPOSITORIES`, matched whole."""
+def owned(
+    repository: tuple[str, str] | None,
+    *,
+    allowed: frozenset[tuple[str, str]] = OWNER_REPOSITORIES,
+) -> bool:
+    """Match an already parsed GitHub owner and repository by ASCII spelling, ignoring case."""
     if repository is None:
         return False
-    return (repository[0].lower(), repository[1].lower().removesuffix(".git")) in OWNER_REPOSITORIES
+    owner, name = repository
+    # PluginSource.github has already removed the clone URL's .git suffix.
+    return owner.isascii() and name.isascii() and (owner.lower(), name.lower()) in allowed
