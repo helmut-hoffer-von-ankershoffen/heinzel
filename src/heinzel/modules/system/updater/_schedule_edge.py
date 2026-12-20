@@ -18,7 +18,7 @@ from datetime import UTC, datetime, timedelta
 
 from packaging.version import InvalidVersion, Version
 
-from heinzel.kernel import EdgeRelease, NotifierHeadRefresh, ReleaseCache, ReleaseSource, Settings
+from heinzel.kernel import EdgeRelease, ReleaseCache, ReleaseSource, Settings
 from heinzel.kernel._logging import step as log_step
 from heinzel.modules.system.updater._schedule_kernel import UpdateKernel
 from heinzel.modules.system.updater._schedule_plan import ACCEPTANCE_EVENT, TIMEOUT, Plan, found, success_message
@@ -87,6 +87,8 @@ class CoreCheck:
 
 def restarted(plan: Plan, version: str, kernel: UpdateKernel) -> None:
     """Finish a Core upgrade even when the previous updater could not refresh the notifier."""
+    from heinzel.kernel import NotifierHeadRefresh  # noqa: PLC0415 - old kernels import this file during replacement
+
     if plan.core == version and kernel.provides(NotifierHeadRefresh):
         kernel.resolve(NotifierHeadRefresh).refresh(None)
     done(plan, success_message(version))
