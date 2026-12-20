@@ -2488,16 +2488,52 @@ def parser() -> argparse.ArgumentParser:
     return top
 
 
+CANDIDATE_CHANNEL = "edge"
+"""The value of the repository variable RELEASE_CHANNELS that switches candidates to their own release branch."""
+
+
+def candidates_cut_on_branches(channels: str) -> bool:
+    """Whether RELEASE_CHANNELS names `edge`, so candidates are cut by candidate.yml and no longer by a release PR.
+
+    scripts/release_cut.py `ready` requires the same value (the last owner switch, V1); retiring candidate release PRs
+    belongs to the step of the tag rulesets (settings note, B3').
+    """
+    return CANDIDATE_CHANNEL in re.split(r"[,\s]+", channels.strip())
+
+
+def retired_candidate_pr(result: dict[str, str], channels: str) -> dict[str, str]:
+    """`result`, or a refusal when it would cut a release candidate by release PR after candidates moved to branches.
+
+    Only a new cut is refused; finals, and a release already in flight, keep their path.
+    """
+    if result.get("phase") != "cut" or not is_rc(result.get("version") or "0.0.0"):
+        return result
+    if not candidates_cut_on_branches(channels):
+        return result
+    reason = (
+        f"v{result['version']} is a release candidate: candidates are cut on their own release branch "
+        "(candidate.yml, `sm release rc`), never by a release PR, since RELEASE_CHANNELS names edge"
+    )
+    return step_plan(result["version"], "refused", reason)
+
+
 def cmd_plan(args: argparse.Namespace) -> int:
     """Decide what this run does; a dry run reports the gate instead of waiting for it."""
+    channels = os.environ.get("RELEASE_CHANNELS", "")
     if args.dry_run:
         result, lines = dry_plan(get, args.version, tip=args.tip, pinned=args.pinned)
+        result = retired_candidate_pr(result, channels)
     elif args.pinned:
         say("error: a plan pinned to a cut SHA is a dry run only")
         return 1
     else:
-        result = poll("main tip CI", lambda: plan(get, args.version, auto=args.auto, tip=args.tip), args.wait)
+        result = retired_candidate_pr(
+            poll("main tip CI", lambda: plan(get, args.version, auto=args.auto, tip=args.tip), args.wait), channels
+        )
         lines = []
+        if result["phase"] == "refused":
+            say(f"error: {result['reason']}")
+            return 1
     say(("dry run: " if args.dry_run else "") + result["reason"])
     for line in lines:
         say("  " + line)

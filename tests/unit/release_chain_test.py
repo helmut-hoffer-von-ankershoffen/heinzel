@@ -1560,6 +1560,41 @@ def test_plan_cuts_a_release_candidate_by_its_exact_version():
     )
 
 
+@pytest.mark.parametrize(
+    ("channels", "version", "refused"),
+    [
+        ("edge", "0.9.54rc1", True),
+        ("stable, edge", "0.9.54rc1", True),
+        ("edge", "0.9.54", False),  # finals keep the release PR
+        ("", "0.9.54rc1", False),  # before the owner's last switch, a candidate still has its release PR
+        ("stable", "0.9.54rc1", False),
+        ("edgy", "0.9.54rc1", False),
+    ],
+)
+def test_a_candidate_release_pr_is_retired_once_candidates_are_cut_on_their_branch(
+    monkeypatch, capsys, channels, version, refused
+):
+    monkeypatch.setattr(chain, "get", reader(routes()))
+    monkeypatch.setattr(chain, "main_gate", lambda *_: "Linux push 7")
+    monkeypatch.setenv("RELEASE_CHANNELS", channels)
+    phases = []
+    monkeypatch.setattr(chain, "output", lambda found: phases.append(found["phase"]))
+    code = chain.main(["plan", "--tip", TIP, "--version", version, "--wait", "0"])
+    out = capsys.readouterr().out
+    assert code == (1 if refused else 0), out
+    assert ("never by a release PR" in out) is refused
+    assert phases == ([] if refused else ["cut"])  # a refused real plan outputs nothing: no job after it runs
+    assert chain.main(["plan", "--tip", TIP, "--version", version, "--dry-run"]) == 0
+    assert phases[-1] == ("refused" if refused else "cut")
+
+
+def test_the_chain_reads_the_channel_switch_where_it_plans():
+    workflow = (ROOT / ".github/workflows/release-chain.yml").read_text()
+    plan = workflow[workflow.index("      - id: plan\n") : workflow.index("\n  cut:")]
+    assert "          RELEASE_CHANNELS: ${{ vars.RELEASE_CHANNELS }}" in plan
+    assert "scripts/release_chain.py plan" in plan
+
+
 def test_a_release_title_in_an_unrelated_commit_body_does_not_block_a_cut():
     data = routes(commits=["fix: keep a release note\n\nchore(release): v0.9.54 (#9)"])
     assert chain.plan(reader(data), "", auto=False, tip=TIP)["phase"] == "cut"
