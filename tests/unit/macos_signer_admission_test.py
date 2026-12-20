@@ -177,3 +177,57 @@ def test_core_caller_passes_only_named_signing_inputs():
             "HEINZEL_MAC_WIDGET_PROFILE_B64",
         )
     }
+
+
+def _publish_jobs():
+    return yaml.safe_load((ROOT / ".github/workflows/publish.yml").read_text())["jobs"]
+
+
+CANDIDATE_TAG_PUSH = (
+    "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, 'rc')"
+)
+
+
+def test_a_candidates_tag_run_skips_only_the_release_pr_binding_and_stays_a_pre_release():
+    steps = _publish_jobs()["publish"]["steps"]
+    latest = next(step for step in steps if step.get("id") == "latest")
+    assert f"!({CANDIDATE_TAG_PUSH})" in latest["if"]
+    assert "scripts/release_latest.py" in latest["run"]  # every other run still binds its release PR
+    release = next(step for step in steps if step.get("name") == "Create the GitHub release")["run"]
+    assert "*rc*) latest=(--prerelease --latest=false) ;;" in release  # on create and on publish
+    assert release.count('"${latest[@]}"') == 2
+
+
+def _tail_guard(tmp_path, tag):
+    guard = next(
+        step["run"] for step in _publish_jobs()["tail"]["steps"] if step.get("name") == "Only a candidate's own tag run"
+    )
+    tmp_path.mkdir()
+    env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "GIT_CONFIG_GLOBAL": os.devnull, "TAG": tag}
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, env=env, check=True, timeout=scaled(5))
+    subprocess.run(
+        ["git", "-c", "user.name=F", "-c", "user.email=f@example.invalid", "commit", "--allow-empty", "-qm", "x"],
+        cwd=tmp_path,
+        env=env,
+        check=True,
+        timeout=scaled(5),
+    )
+    sha = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=tmp_path, env=env, text=True, timeout=scaled(5)
+    ).strip()
+    env |= {"GITHUB_SHA": sha, "GITHUB_REF": f"refs/tags/{tag}"}
+    return subprocess.run(["bash", "-eu", "-c", guard], cwd=tmp_path, env=env, check=False, timeout=scaled(5))
+
+
+def test_only_a_candidates_own_tag_run_starts_its_tail_from_publish(tmp_path):
+    job = _publish_jobs()["tail"]
+    assert job["needs"] == "publish"
+    assert CANDIDATE_TAG_PUSH in job["if"]
+    assert "needs.publish.result == 'success'" in job["if"]
+    assert job["permissions"] == {"contents": "read", "actions": "write", "statuses": "write"}
+    runs = "\n".join(step.get("run", "") for step in job["steps"])
+    assert 'gh workflow run release-tail.yml -R "$GITHUB_REPOSITORY" --ref main -f version="${TAG#v}"' in runs
+    assert "secrets." not in str(job)
+    assert _tail_guard(tmp_path / "rc", "v1.2.3rc1").returncode == 0
+    for tag in ("v1.2.3", "v1.2.3rc0", "v1.2.3-rc1", "v0.0.0rc0-ruleset-probe"):  # a final keeps Release tag's tail
+        assert _tail_guard(tmp_path / tag, tag).returncode != 0, tag
