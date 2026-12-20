@@ -16,7 +16,7 @@ sent:
 
 Everything else passes through untouched and unbuffered: event streams, other API answers, a request with a query,
 any method but GET (HEAD is not routed here), any status but 200, a body that is already encoded and a larger body.
-A request with a `Range` header gets the whole identity body, never a gzip one, since these routes serve no ranges.
+A request with a `Range` header gets the whole identity body, never a gzip one; only a film answers a range (`_ranges`).
 Hashing and gzip of a body above `OFF_LOOP` run in a worker thread, never on the event loop.
 """
 

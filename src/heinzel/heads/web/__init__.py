@@ -134,15 +134,20 @@ OK = 200
 SPLASH_SCRIPT = "'sha256-JVUEuicvI/AfBERQXDLXpEEPtcrdJe03yief1rkzoEY='"
 """The one inline script allowed, by its hash: the splash's in `web/index.html`, which paints the last theme before the
 app loads (ADR 0046). A test recomputes it from the file, so a changed script fails until this changes with it."""
-CSP = (
+STRICT = (
     f"default-src 'none'; script-src 'self' {SPLASH_SCRIPT}; style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data: https://raw.githubusercontent.com; "
     "font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; "
     "form-action 'none'; frame-ancestors 'none'"
 )
+"""Every directive of `CSP` but the media one, which `page_csp` writes once, with any media origin it admits."""
+MEDIA_SELF = "media-src 'self'"
+"""A `<video>` or `<audio>` may play this origin's files: a plugin view's films (`/plugin-assets/...`, mp4 only)."""
+CSP = f"{STRICT}; {MEDIA_SELF}"
 """Only this origin, for everything; no frames, no forms posting elsewhere, and no inline script but the splash's, by
 hash. Inline styles are allowed because the terminal (xterm.js) writes its measurements into `<style>` elements, and
-the splash's critical CSS is one."""
+the splash's critical CSS is one. Media only from this origin: the one directive a plugin's film needs; nothing it
+plays can run script or reach elsewhere."""
 CSP_HEADER = "Content-Security-Policy"
 SECURITY_HEADERS = {
     CSP_HEADER: CSP,
@@ -154,8 +159,8 @@ SECURITY_HEADERS = {
 }
 """How others may treat our answers; none of them limits what the page embeds. Never add COEP `require-corp`: it
 would block the stream soundscape's player (ADR 0058) and tracks from a media host (ADR 0166)."""
-PAGE_WIDENINGS = (f"{CSP}; frame-src ", f"{CSP}; media-src ")
-"""How the page's own policy may begin (`page_csp`): the strict one, then frames, media or both."""
+PAGE_WIDENINGS = (f"{STRICT}; frame-src ", f"{CSP} ")
+"""How the page's own policy may begin (`page_csp`): the strict one, then frames, more media origins or both."""
 NO_CACHE = frozenset({"sw.js", "manifest.webmanifest", "favicon.svg", "offline.html", "boot-retry.js"})
 """Top-level files a browser must check for a new version every time: the service worker, the manifest and the shell
 the worker keeps (the offline page and its retry script), so a new build's worker never keeps an older build's copy."""
