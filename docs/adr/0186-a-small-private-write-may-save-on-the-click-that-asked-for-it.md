@@ -126,7 +126,24 @@ click and show it for every other write. Integration tests drive a declared acti
 web head, keep both operations off the unauthenticated REST head and show that an agent over MCP can do neither. The
 plugin template's test checks that `agents="never"` doesn't depend on the hz version.
 
-At run time a click operation may use no capability, also through another module's service: while it runs the kernel marks it, every capability call in that context is refused, and so is any call from a thread that carries no run mark while a click runs. Its result is turned into plain data inside the mark, a generator or awaitable is refused. The mark stops calls, not data flow: a value a service read earlier, or a job of the same module that declares `requires=`, is not covered.
+At run time a click operation may use no capability, also through another module's service. The kernel marks the
+context the click runs in, and the mark follows what the click starts: a thread or timer started from a marked context
+is marked for its whole life, and a task given to a thread pool (`concurrent.futures.ThreadPoolExecutor`, so also
+`asyncio.to_thread` and `run_in_executor`) runs under the mark of the context that submitted it; an asyncio task or
+callback copies its context as always. Every capability call in a marked context is refused, during the click and
+after it returned, also through `Kernel.call` and for hz's own adapter access (`self_chat`, `ai_models`). A click's
+result is turned into plain data inside the mark; a generator or awaitable is refused.
+
+The mark is in the context only; there is no process-wide state. Work that does not descend from a click is never
+refused, whatever click runs or hangs elsewhere. A pool worker serves each task under its submitter's mark, so a
+shared pool is not spoilt by a click that happened to start its worker. A long-lived thread that a click is the first
+to start (a service built lazily inside a click that starts its own worker) stays refused until hz restarts: refusal
+is the chosen side there.
+
+The check catches honest mistakes; it is not a boundary, since a plugin runs in-process. Not covered: a value a
+service read earlier; a job of the same module that declares `requires=`; work a click hands to a thread that was
+already running through a queue or event of its own (data flow, like the first two); a thread started below
+`threading.Thread.start` (`_thread.start_new_thread`); another process.
 
 ## More Information
 

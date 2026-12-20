@@ -12,10 +12,12 @@ one, and whenever the kill switch `[hz] activity_sampling` is off, the recorder 
 
 import inspect
 import threading
-from collections.abc import AsyncIterator, Callable, Generator, Iterator
-from contextlib import AbstractContextManager, contextmanager, nullcontext
+from collections.abc import AsyncIterator, Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import AbstractContextManager, nullcontext
 from contextvars import ContextVar
-from typing import TYPE_CHECKING
+from functools import partial
+from typing import TYPE_CHECKING, Any
 
 from pydantic_core import to_jsonable_python
 
@@ -83,47 +85,67 @@ def credit(bucket: BucketKey, cpu_seconds: float) -> None:
 _owners: dict[str, tuple[str, str | None]] = {}
 """`distribution:module` owners as an operation bucket's name and plugin, parsed once each."""
 
-_FREE = ""
-"""The mark of a run that is no click: `Kernel.call` sets it, so work with no mark at all is known as a stray."""
 _click: ContextVar[str | None] = ContextVar("hz_click_operation", default=None)
-"""None: no run marked here; `_FREE`: a run that is no click; otherwise the name of the click operation running."""
-_clicks = 0
-_clicks_lock = threading.Lock()
+"""The name of the click operation this context runs for or descends from, else None (ADR 0186)."""
 
 
 def clicked() -> str | None:
-    """Why a capability may not be used here, or None: a click runs in this context, or one runs and this is a stray.
+    """Why a capability may not be used here, or None: this context runs a click or descends from one.
 
-    A stray is work with no mark that a thread or pool started without copying the context; while any click runs in
-    the process it fails closed, so that a click can't reach a capability from another thread (ADR 0186).
+    The mark lives in the context alone, so work that descends from no click is never refused, whatever else runs.
+    A thread started from a marked context and a task submitted to a thread pool from one carry it for good, also
+    after the click returned (`_inherit`).
     """
     mark = _click.get()
-    if mark:
-        return f"{mark} runs on a click, so it"
-    if mark is None and _clicks:
-        return "A click is running, and this work is not marked as its own run, so it"
-    return None
+    return f"{mark} runs on a click, so it" if mark else None
 
 
 def operation(owner: str | None) -> AbstractContextManager[None]:
-    """Mark a run, and charge the current thread's CPU time to the module that owns the running operation or job.
+    """Charge the current thread's CPU time to the module that owns the running operation or job.
 
     `owner` is `distribution:module`, as the kernel records each operation's and job's function; a core module has no
-    plugin. `Kernel.call` runs this on every call, so it costs a dict lookup before the label's own two. A run inside
-    a click stays a click; any other run is marked free.
+    plugin. `Kernel.call` runs this on every call, so it costs a dict lookup before the label's own two. It never
+    touches the click mark: a run inside a click, or on a thread a click started, stays a click's.
     """
-    return _marked(_label(owner))
+    return _label(owner)
 
 
-@contextmanager
-def _marked(label_: AbstractContextManager[None]) -> Generator[None]:
-    token = _click.set(_FREE) if _click.get() is None else None
+def _carried[**P, R](mark: str | None, call: Callable[P, R], /, *args: P.args, **kwargs: P.kwargs) -> R:
+    """Run `call` under the mark of the context that handed it over, whatever the running thread carries itself."""
+    token = _click.set(mark)
     try:
-        with label_:
-            yield
+        return call(*args, **kwargs)
     finally:
-        if token is not None:
-            _click.reset(token)
+        _click.reset(token)
+
+
+def _inherit() -> None:
+    """Make the click mark follow the work a click starts: new threads and thread pool tasks, once per process.
+
+    A new thread starts with an empty context and a pool worker runs whatever is submitted, so without this a click
+    would lose its mark by starting a thread. `Thread.start` from a marked context marks the new thread for its whole
+    life (a `Timer` and a pool worker are threads); `ThreadPoolExecutor.submit` gives each task the mark of the context
+    that submitted it, None included, so a worker a click happened to start still serves unmarked callers. A caller
+    with no mark pays one context variable read per thread start and one small call per task.
+    """
+    start, submit = threading.Thread.start, ThreadPoolExecutor.submit
+    if getattr(start, "hz_click_inherits", False):
+        return
+
+    def marked_start(thread: threading.Thread) -> None:
+        if (mark := _click.get()) is not None:
+            setattr(thread, "run", partial(_carried, mark, thread.run))  # noqa: B010 - the instance, not the class
+        start(thread)
+
+    def marked_submit(pool: ThreadPoolExecutor, fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - forwards a task
+        return submit(pool, _carried, _click.get(), fn, *args, **kwargs)
+
+    setattr(marked_start, "hz_click_inherits", True)  # noqa: B010 - a marker on the function
+    setattr(threading.Thread, "start", marked_start)  # noqa: B010 - replaces the method for every thread
+    setattr(ThreadPoolExecutor, "submit", marked_submit)  # noqa: B010 - replaces the method for every pool
+
+
+_inherit()
 
 
 def _label(owner: str | None) -> AbstractContextManager[None]:
@@ -147,10 +169,7 @@ def running[R](operation: "OperationLet", call: Callable[[], R]) -> R:
     """
     if operation.consent != "click":
         return call()
-    global _clicks  # noqa: PLW0603 - a process-wide count of click runs in progress
     token = _click.set(operation.name)
-    with _clicks_lock:
-        _clicks += 1
     try:
         result = call()
         if isinstance(result, Iterator | AsyncIterator) or inspect.isawaitable(result):
@@ -162,6 +181,4 @@ def running[R](operation: "OperationLet", call: Callable[[], R]) -> R:
             msg = f"{operation.name} runs on a click and returned something that is not plain data"
             raise HeinzelError(msg) from error
     finally:
-        with _clicks_lock:
-            _clicks -= 1
         _click.reset(token)

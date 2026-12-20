@@ -1,9 +1,11 @@
 """A small private write may save on the click that asked for it, never by the page's own say (ADR 0186)."""
 
+import asyncio
 import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from functools import partial
 from typing import Annotated, Any
 
 import pytest
@@ -17,6 +19,7 @@ from heinzel.modules.system.ui import UiService
 from heinzel.modules.system.ui import save_on_click as save_on_click_operation
 from heinzel.modules.system.ui import saves_on_click as saves_on_click_operation
 from heinzel.modules.system.ui._click import click_owner
+from heinzel.services.core import _activity_recorder as activity
 from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
@@ -369,15 +372,81 @@ def test_a_click_cannot_reach_a_capability_by_thread_pool_or_late_result(make_ke
         kernel.invoke(operation)
 
 
-def test_a_non_click_run_on_another_thread_still_works_while_a_click_is_held(make_kernel):
-    held, release, outcome = threading.Event(), threading.Event(), []
+class Later:
+    """What a click left running: each attempt waits for `go`, then reads through the service and notes the outcome."""
+
+    def __init__(self) -> None:
+        self.go, self.outcomes, self.done = threading.Event(), [], threading.Semaphore(0)
+        self.pool = ThreadPoolExecutor(1)
+
+    def attempt(self, call: Callable[[], Any]) -> None:
+        self.go.wait(scaled(5))
+        try:
+            self.outcomes.append(call())
+        except HeinzelError as error:
+            self.outcomes.append(str(error))
+        self.done.release()
+
+
+def leaving(how: str, later: Later, kernel_of: Callable[[], Any]) -> Module:
+    """Module `a`: a click operation that starts work, does not wait for it and returns."""
+    module = Module("a", "A.")
+
+    def grandchild(call: Callable[[], Any]) -> None:
+        threading.Thread(target=later.attempt, args=(call,), daemon=True).start()
+
+    @module.operation(read_only=False, private=True, agents="never", reversible=True, consent="click")
+    def poke(peek: Peek) -> int:
+        """Start the read and leave."""
+        match how:
+            case "thread":
+                threading.Thread(target=later.attempt, args=(peek.count,), daemon=True).start()
+            case "timer":
+                threading.Timer(0, later.attempt, args=(peek.count,)).start()
+            case "pool":
+                later.pool.submit(later.attempt, peek.count)
+            case "thread-of-a-thread":
+                threading.Thread(target=grandchild, args=(peek.count,), daemon=True).start()
+            case "pool-of-a-thread":
+                threading.Thread(target=later.pool.submit, args=(later.attempt, peek.count), daemon=True).start()
+            case "kernel-call":
+                run = partial(kernel_of().call, lambda: peek.count())  # noqa: PLW0108 - a function the kernel calls
+                threading.Thread(target=later.attempt, args=(run,), daemon=True).start()
+            case "adapter-itself":
+                run = partial(kernel_of()._capabilities.instance, "calendar", "fake")
+                threading.Thread(target=later.attempt, args=(run,), daemon=True).start()
+        return 1
+
+    return module
+
+
+@pytest.mark.parametrize(
+    "how", ["thread", "timer", "pool", "thread-of-a-thread", "pool-of-a-thread", "kernel-call", "adapter-itself"]
+)
+def test_work_a_click_started_is_refused_after_the_click_returned(make_kernel, how):
+    later = Later()
+    kernel = make_kernel(a=leaving(how, later, lambda: kernel), b=calendar_service())
+    operation = next(let for _, let in kernel.lets(OperationLet) if let.name == "poke")
+    with kernel.resolve(CurrentUser).local("cli"):
+        assert kernel.invoke(operation) == 1
+    later.go.set()  # only now, with no click running anywhere, does the work the click left behind read
+    assert later.done.acquire(timeout=scaled(5))
+    assert len(later.outcomes) == 1
+    assert "poke runs on a click" in str(later.outcomes[0])
+    # The pool worker the click started serves a caller that descends from no click.
+    assert later.pool.submit(kernel.resolve(Peek).count).result(scaled(5)) == 2
+    later.pool.shutdown()
+
+
+def test_a_click_that_hangs_refuses_nobody_else(make_kernel):
+    held, release = threading.Event(), threading.Event()
     module = Module("a", "A.")
 
     @module.operation(read_only=False, private=True, agents="never", reversible=True, consent="click")
     def hold() -> int:
         """Wait."""
         held.set()
-        release.wait(scaled(5))
+        release.wait(scaled(30))
         return 1
 
     @module.operation(read_only=False, private=True)
@@ -388,21 +457,62 @@ def test_a_non_click_run_on_another_thread_still_works_while_a_click_is_held(mak
     kernel = make_kernel(a=module, b=calendar_service())
     operations = {let.name: let for _, let in kernel.lets(OperationLet)}
     current = kernel.resolve(CurrentUser)
+    peek = kernel.resolve(Peek)
 
     def click() -> None:
         with current.local("cli"):
             kernel.invoke(operations["hold"])
 
+    def in_a_pool_inside_a_run() -> int:
+        with ThreadPoolExecutor(1) as inner:
+            return inner.submit(peek.count).result()
+
     clicker = threading.Thread(target=click)
     clicker.start()
     assert held.wait(scaled(5))
     try:
+        # None of these descends from the click: an operation, a service called with no kernel run around it, the
+        # same on a plain thread and on a plain pool, a kernel call on a thread, and hz's own adapter access.
         with current.local("cli"):
-            outcome.append(kernel.invoke(operations["other"]))
+            assert kernel.invoke(operations["other"]) == 2
+        assert peek.count() == 2
+        assert _in_a_thread(peek.count) == 2
+        assert _in_a_thread(lambda: kernel.call(in_a_pool_inside_a_run)) == 2
+        with ThreadPoolExecutor(1) as pool:
+            assert pool.submit(peek.count).result() == 2
+            assert pool.submit(asyncio.run, asyncio.to_thread(peek.count)).result() == 2
+        assert _in_a_thread(lambda: kernel._capabilities.instance("calendar", "fake"))[0].let.adapter == "fake"
     finally:
         release.set()
         clicker.join()
-    assert outcome == [2]
+
+
+def test_a_pool_task_runs_under_its_submitter_s_mark_not_the_worker_s(make_kernel):
+    # A shared pool whose worker a click started: the click's task is refused, an unrelated caller's task is not.
+    pool, asked = ThreadPoolExecutor(1), []
+    module = Module("a", "A.")
+
+    @module.operation(read_only=False, private=True, agents="never", reversible=True, consent="click")
+    def poke(peek: Peek) -> int:
+        """Ask the shared pool."""
+        asked.append(pool.submit(peek.count))
+        return 1
+
+    kernel = make_kernel(a=module, b=calendar_service())
+    operation = next(let for _, let in kernel.lets(OperationLet) if let.name == "poke")
+    with kernel.resolve(CurrentUser).local("cli"):
+        kernel.invoke(operation)
+    with pytest.raises(HeinzelError, match="poke runs on a click"):
+        asked[0].result(scaled(5))
+    assert pool.submit(kernel.resolve(Peek).count).result(scaled(5)) == 2
+    pool.shutdown()
+
+
+def test_the_mark_is_wired_into_threads_and_pools_once():
+    start, submit = threading.Thread.start, ThreadPoolExecutor.submit
+    activity._inherit()
+    assert (threading.Thread.start, ThreadPoolExecutor.submit) == (start, submit)
+    assert activity.clicked() is None
 
 
 def _in_a_thread(call: Callable[[], Any]) -> Any:
