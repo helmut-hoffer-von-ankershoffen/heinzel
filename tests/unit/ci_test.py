@@ -3070,6 +3070,27 @@ LINUX_ONLY_JOBS = (
 MAIN_MACOS_GROUP = "ci-main-macos"
 
 
+@pytest.mark.parametrize(
+    ("event", "lane", "runner"),
+    [
+        ("push", "", "ubuntu-24.04-arm"),
+        ("workflow_dispatch", "macos", "ubuntu-24.04-arm"),
+        ("workflow_dispatch", "all", "ubuntu-24.04"),
+        ("pull_request", "", "ubuntu-24.04"),
+        ("schedule", "", "ubuntu-24.04"),
+    ],
+)
+def test_only_main_lane_setup_moves_to_hosted_arm(monkeypatch, event, lane, runner):
+    monkeypatch.syspath_prepend(str(REPO))
+    from scripts import main_schedule_policy
+
+    jobs = _ci_jobs()
+    context = {"github.event_name": event, "inputs.lane": lane}
+    for name in ("admission", "changes"):
+        assert main_schedule_policy.value(jobs[name]["runs-on"], context) == runner
+    assert jobs["macos-main"]["runs-on"] == "ubuntu-24.04-arm"
+
+
 def test_main_lanes_gate_every_platform_job():
     jobs = _ci_jobs()
     for name in LINUX_ONLY_JOBS:
