@@ -332,6 +332,12 @@ def slot_client(bridge, monkeypatch):
     return slot, TestClient(app)
 
 
+def events(caplog) -> list[tuple[str, object]]:
+    """The bridge's audit events, each with its refusal reason."""
+    found = [record for record in caplog.records if record.name == "heinzel.browser.bridge"]
+    return [(getattr(record, "event", ""), getattr(record, "reason", None)) for record in found]
+
+
 def wait_until(condition) -> None:
     done = threading.Event()
     deadline = scaled(5)
@@ -343,7 +349,7 @@ def wait_until(condition) -> None:
 
 def test_no_other_program_replaces_the_token_while_the_desktop_is_connected(slot_client, bridge, caplog):
     slot, client = slot_client
-    caplog.set_level(logging.INFO, logger=_browser_bridge.__name__)
+    caplog.set_level(logging.INFO)
     socket = desktop(client)
     assert slot.connected
     assert slot.register(OTHER) is False
@@ -360,7 +366,7 @@ def test_no_other_program_replaces_the_token_while_the_desktop_is_connected(slot
         with pytest.raises(WebSocketDisconnect) as closed:
             other.receive_text()
     assert closed.value.code == 1008
-    assert "refused a new bridge token while a desktop app is connected" in caplog.text
+    assert events(caplog) == [("browser.bridge.refused", "desktop-connected")]
     socket.close()
 
 
@@ -380,7 +386,7 @@ def test_the_same_desktop_registers_and_reconnects_while_connected(slot_client, 
 
 def test_a_restarted_desktop_with_a_new_token_takes_over_once_the_old_one_left(slot_client, bridge, caplog):
     slot, client = slot_client
-    caplog.set_level(logging.INFO, logger=_browser_bridge.__name__)
+    caplog.set_level(logging.INFO)
     socket = desktop(client)
     socket.close()
     wait_until(lambda: not slot.connected and not bridge.available)
@@ -390,7 +396,7 @@ def test_a_restarted_desktop_with_a_new_token_takes_over_once_the_old_one_left(s
         fresh.send_text(json.dumps({**HELLO, "token": OTHER}))
         assert json.loads(fresh.receive_text()) == READY
         assert slot.connected
-    assert "a new bridge token replaced the previous one" in caplog.text
+    assert ("browser.bridge.replaced", None) in events(caplog)
 
 
 def test_a_web_restart_or_update_takes_the_desktop_token_again():
@@ -411,6 +417,12 @@ def test_bridge_slot_logs_never_carry_a_token(slot_client, caplog):
     socket.close()
     wait_until(lambda: not slot.connected)
     assert slot.register(OTHER) is True
-    assert caplog.records
-    for token in (TOKEN, OTHER, SESSION, "short"):
-        assert token not in caplog.text
+    assert [event for event, _reason in events(caplog)] == [
+        "browser.bridge.refused",
+        "browser.bridge.refused",
+        "browser.bridge.replaced",
+    ]
+    for record in caplog.records:
+        shown = f"{record.getMessage()} {vars(record)}"
+        for token in (TOKEN, OTHER, SESSION, "short"):
+            assert token not in shown

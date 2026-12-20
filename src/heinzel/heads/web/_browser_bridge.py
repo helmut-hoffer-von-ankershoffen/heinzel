@@ -44,7 +44,7 @@ import logging
 import re
 import secrets
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from typing import TYPE_CHECKING, Final, cast
 
 from fastapi import FastAPI, WebSocket
@@ -55,12 +55,14 @@ from heinzel.heads import _kit
 from heinzel.heads.web._shutdown import Stopping
 from heinzel.kernel import HeinzelError
 from heinzel.kernel._browser import NEEDS_DESKTOP, BrowserBridge, BrowserCommand, BrowserError
+from heinzel.kernel._logging import get_logger, log_event
 
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
 
 
-log = logging.getLogger(__name__)
+audit = get_logger("browser.bridge")
+"""Who registered, replaced or was refused the bridge token; never a token."""
 
 PATH: Final = "/api/browser-bridge"
 VERSION: Final = 1
@@ -140,20 +142,20 @@ class BridgeSlot:
         """Take a valid token from an attaching desktop app; False for a malformed one or another while connected."""
         valid = bridge_token(given, self._session)
         if valid is None:
-            log.warning("Browser bridge: refused a malformed bridge token.")
+            log_event(audit, "browser.bridge.refused", level=logging.WARNING, reason="malformed")
             return False
         with self._lock:
             if self._token is not None and hmac.compare_digest(valid.encode(), self._token.encode()):
                 return True
             if self._connected:
-                log.warning("Browser bridge: refused a new bridge token while a desktop app is connected.")
+                log_event(audit, "browser.bridge.refused", level=logging.WARNING, reason="desktop-connected")
                 return False
             replaced = self._token is not None
             self._token = valid
         if replaced:
-            log.warning("Browser bridge: a new bridge token replaced the previous one; no desktop app was connected.")
+            log_event(audit, "browser.bridge.replaced", level=logging.WARNING, connected=False)
         else:
-            log.info("Browser bridge: a bridge token was registered.")
+            log_event(audit, "browser.bridge.registered")
         return True
 
     @property
@@ -162,7 +164,7 @@ class BridgeSlot:
         return self._connected > 0
 
     @contextlib.contextmanager
-    def holding(self) -> Iterator[None]:
+    def holding(self) -> Generator[None]:
         """Count one connected desktop for as long as the block runs."""
         with self._lock:
             self._connected += 1
@@ -349,7 +351,7 @@ async def session(  # noqa: PLR0913 - the socket plus explicit authentication, t
     desktop = _Desktop(websocket)
     holder = current if current is not None else []
     if holder:
-        log.info("Browser bridge: a newer socket of the desktop app replaced the older one.")
+        log_event(audit, "browser.bridge.reconnected")
     for older in holder:
         older.replaced.set()
     holder[:] = [desktop]

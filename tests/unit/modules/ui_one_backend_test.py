@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from heinzel import HeinzelError, Status
-from heinzel.modules.system.lifecycle import _service
+from heinzel.modules.system.lifecycle import _web_support
 from heinzel.modules.system.lifecycle._runtime import runtime_checks
 from heinzel.modules.system.lifecycle._service import WebService
 from heinzel.modules.system.lifecycle._web_models import WebStatus
@@ -111,7 +111,7 @@ def test_attach_registers_the_bridge_token_over_the_control_socket(tmp_path):
 
 
 def test_attach_asks_again_while_a_desktop_that_just_quit_still_holds_the_bridge(tmp_path, monkeypatch):
-    monkeypatch.setattr(_service, "BRIDGE_RETRY_SECONDS", 100.0)  # the fake clock counts calls
+    monkeypatch.setattr(_web_support, "BRIDGE_RETRY_SECONDS", 100.0)  # the fake clock counts calls
     # The server refuses a new token while the old app's socket is still open; it closes a moment later.
     answers = iter([False, False, True])
 

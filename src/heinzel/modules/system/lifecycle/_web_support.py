@@ -20,6 +20,34 @@ REASON_LIMIT = 300
 UNANSWERED = "The owned job has not reported a matching ready web server."
 """`WebStatus.problem` of a loaded job whose server does not answer on its control channel."""
 WEB_CHECK = "web launcher"
+BRIDGE_RETRY_SECONDS = 3.0
+"""How long attach asks again when the server refuses the bridge token: a desktop app that just quit may still be
+connected for a moment, until the server sees its socket close."""
+BRIDGE_POLL_SECONDS = 0.1
+BRIDGE_REFUSED = (
+    "The web service refused the desktop app's browser bridge: another desktop app or local program holds it. "
+    "Quit the other one, then open the app again."
+)
+
+
+def register_bridge(
+    control: Callable[[str], dict[str, JsonValue]],
+    bridge: str,
+    clock: Callable[[], float],
+    sleep: Callable[[float], None],
+) -> None:
+    """Register the desktop app's bridge token with the live server, asking again while a connected desktop holds it.
+
+    The server refuses another token while a desktop is connected (bead ei58y); the app's own token is always taken.
+
+    Raises:
+        HeinzelError: If the server still refuses it after `BRIDGE_RETRY_SECONDS`.
+    """
+    deadline = clock() + BRIDGE_RETRY_SECONDS
+    while control(f"bridge {bridge}").get("bridge") is not True:
+        if clock() >= deadline:
+            raise HeinzelError(BRIDGE_REFUSED)
+        sleep(BRIDGE_POLL_SECONDS)
 
 
 class Verified(Protocol):

@@ -92,13 +92,6 @@ STOP_POLL_SECONDS = 0.05
 READY_SECONDS = 12.0
 """How long a restarted supervised web server may take to report ready: the owner's readiness bound (11-04)."""
 READY_POLL_SECONDS = 0.1
-BRIDGE_RETRY_SECONDS = 3.0
-"""How long attach asks again when the server refuses the bridge token: a desktop app that just quit may still be
-connected for a moment, until the server sees its socket close."""
-BRIDGE_REFUSED = (
-    "The web service refused the desktop app's browser bridge: another desktop app or local program holds it. "
-    "Quit the other one, then open the app again."
-)
 Runner = Callable[[Sequence[str]], subprocess.CompletedProcess[str]]
 
 
@@ -699,20 +692,9 @@ class WebService(WebRegistration):
             if record is None or status.pid is None:
                 msg = "The web service changed while attaching. Inspect `hz ui status`."
                 raise HeinzelError(msg)
-            self._register_bridge(record, status.pid, bridge)
+            pid = status.pid
+            support.register_bridge(lambda line: self._control(record, pid, line), bridge, self._clock, self._sleep)
         return url
-
-    def _register_bridge(self, record: dict[str, JsonValue], pid: int, bridge: str) -> None:
-        """Register `bridge` with the live server, asking again for `BRIDGE_RETRY_SECONDS` while it is refused.
-
-        Raises:
-            HeinzelError: If the server still refuses it; a connected desktop holds the bridge.
-        """
-        deadline = self._clock() + BRIDGE_RETRY_SECONDS
-        while self._control(record, pid, f"bridge {bridge}").get("bridge") is not True:
-            if self._clock() >= deadline:
-                raise HeinzelError(BRIDGE_REFUSED)
-            self._sleep(READY_POLL_SECONDS)
 
     def recover_transition(self) -> WebChange | None:
         """Finish a launcher migration or removal a sleep, shutdown or crash interrupted; None when none is pending.
