@@ -23,7 +23,8 @@ only with all of this evidence:
   and its copy of the tool folder has been put back or retired.
 
 The marker is not deleted: it is moved, with its exact bytes, to an archive beside it, after a receipt names the
-evidence.
+evidence. Only a matching startup checkpoint can also retire an older request whose completed handover proves it
+belongs to a different tool generation. The old request moves first, under both locks and with the same receipt.
 
 A tool that matches no checkpoint (rebuilt outside hz) cannot vouch for itself. Then only the standard installer may
 retire the marker: its owner provably ended and no rollback copy or other pending change remains. The marker fences
@@ -367,7 +368,12 @@ def _write_receipt(receipt: Path, facts: "dict[str, JsonValue]", status: str) ->
 
 
 def recover_abandoned_mutation(
-    state: Path, installation: Installation | None, observe: Callable[[], Evidence], clock: Callable[[], datetime]
+    state: Path,
+    installation: Installation | None,
+    observe: Callable[[], Evidence],
+    clock: Callable[[], datetime],
+    *,
+    completed_before: Callable[[int], str | None] | None = None,
 ) -> Path | None:
     """Archive a pending mutation marker whose owner provably ended; None when it stays (or there is none).
 
@@ -386,12 +392,25 @@ def recover_abandoned_mutation(
     if assessed is None:
         return None
     found, generation = assessed
-    archive, receipt, _ = _archive_paths(daemon, found.marker)
+    archive, receipt, request_archive = _archive_paths(daemon, found.marker)
     if not path_absent(archive):
         return None
     facts = _facts(found, installation, generation, clock, archive)
-    if found.handover is not None and found.handover.modified_ns >= found.marker.modified_ns:
-        facts["bound_handover_request"] = found.handover.facts()
+    retired = None
+    if found.handover is not None:
+        if found.handover.modified_ns >= found.marker.modified_ns:
+            facts["bound_handover_request"] = found.handover.facts()
+        elif (
+            completed_before is not None
+            and installation.startup_state_matches()
+            and (previous := completed_before(found.marker.modified_ns)) is not None
+            and previous != generation
+        ):
+            retired = previous
+            facts["retired_handover_request"] = found.handover.facts() | {
+                "archive": str(request_archive),
+                "fingerprint": previous,
+            }
     # The receipt exists before the move, so no archived marker is ever without one; it says whether the move landed.
     _write_receipt(receipt, facts, "archiving")
     if (
@@ -401,6 +420,19 @@ def recover_abandoned_mutation(
     ):
         msg = "The installation or handover request changed before recovering the mutation."
         raise HeinzelError(msg)
+    if retired is not None:
+        if (
+            completed_before is None
+            or completed_before(found.marker.modified_ns) != retired
+            or not installation.startup_state_matches()
+            or installation.startup_fingerprint() != generation
+            or not _other_gates_absent(state, installation)
+            or recovery_file(path) != found.marker
+        ):
+            msg = "The completed handover or installation changed during recovery."
+            raise HeinzelError(msg)
+        # Move the completed request first. An interruption leaves the mutation gate in place.
+        rename_exclusive(daemon / "handover-request.json", request_archive, expected_source=found.handover)
     rename_exclusive(path, archive, expected_source=found.marker)
     _write_receipt(receipt, facts, "archived")
     log_event(logger, "daemon.mutation.archived", level=logging.WARNING, reason=found.reason, receipt=receipt.name)
