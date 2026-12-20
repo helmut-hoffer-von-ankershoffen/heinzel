@@ -4,6 +4,7 @@ import json
 import logging
 import re
 import threading
+import time
 
 import pytest
 from fastapi import FastAPI
@@ -339,11 +340,11 @@ def events(caplog) -> list[tuple[str, object]]:
 
 
 def wait_until(condition) -> None:
-    done = threading.Event()
-    deadline = scaled(5)
-    while not condition() and deadline > 0:
-        done.wait(0.01)
-        deadline -= 0.01
+    """Poll until the server saw the socket close: its cleanup runs on the server's loop."""
+    pause = threading.Event()
+    end = time.monotonic() + scaled(5)
+    while not condition() and time.monotonic() < end:
+        pause.wait(scaled(0.01))
     assert condition()
 
 
