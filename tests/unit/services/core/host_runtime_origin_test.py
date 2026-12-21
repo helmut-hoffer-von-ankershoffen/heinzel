@@ -2,10 +2,8 @@
 
 import dataclasses
 import json
-import os
 import sys
 from importlib.util import spec_from_file_location
-from pathlib import Path
 
 import pytest
 
@@ -43,20 +41,6 @@ def test_is_submodule_only_for_packages_with_that_child():
     assert not is_submodule(json.decoder, "json.decoder.child")
 
 
-def test_one_seal_finds_each_real_folder_once(monkeypatch):
-    origins = HostRuntimeOrigins.current()
-    loaded = [module for name, module in sorted(sys.modules.items()) if name.startswith("heinzel.")]
-    specs = [module.__spec__ for module in loaded if module.__spec__ and module.__spec__.has_location]
-    resolved: list[str] = []
-    real = os.path.realpath
-    monkeypatch.setattr(os.path, "realpath", lambda path, **kwargs: resolved.append(str(path)) or real(path, **kwargs))
-    for _ in range(3):
-        assert all(origins.trusted(spec, spec.origin) for spec in specs)
-    folders = {Path(spec.origin).parent for spec in specs}
-    assert len(specs) > len(folders)
-    assert len(resolved) == len(set(resolved)) <= len(folders)
-
-
 @pytest.mark.parametrize("linked", ["file", "folder"])
 def test_a_link_into_the_host_does_not_make_a_foreign_file_trusted(tmp_path, linked):
     origins = HostRuntimeOrigins.current()
@@ -71,7 +55,7 @@ def test_a_link_into_the_host_does_not_make_a_foreign_file_trusted(tmp_path, lin
     else:
         (inside / "linked").symlink_to(foreign)
         origin = inside / "linked" / "json.py"
-    host = dataclasses.replace(origins, stdlib=os.path.realpath(inside), folders={})
+    host = dataclasses.replace(origins, stdlib=inside.resolve())
     spec = spec_from_file_location("json", origin)
     assert not host.trusted(spec, spec.origin)
     (inside / "json.py").unlink(missing_ok=True)
@@ -82,7 +66,7 @@ def test_a_link_into_the_host_does_not_make_a_foreign_file_trusted(tmp_path, lin
 
 def test_a_sibling_that_only_shares_the_start_of_a_name_and_site_packages_are_not_the_stdlib(tmp_path):
     root = tmp_path.resolve()
-    host = dataclasses.replace(HostRuntimeOrigins.current(), stdlib=str(root / "python"), folders={})
+    host = dataclasses.replace(HostRuntimeOrigins.current(), stdlib=root / "python")
     for folder, expected in (("python", True), ("python-other", False), ("python/site-packages", False)):
         (root / folder).mkdir(exist_ok=True)
         (root / folder / "json.py").write_text("")
@@ -90,31 +74,33 @@ def test_a_sibling_that_only_shares_the_start_of_a_name_and_site_packages_are_no
         assert host.trusted(spec, spec.origin) is expected
 
 
-@pytest.mark.parametrize("swapped", ["the folder", "its parent"])
+@pytest.mark.parametrize("swapped", ["the folder", "its parent", "the folder, moved away and linked to"])
 def test_a_folder_swapped_for_a_link_during_one_seal_is_refused(tmp_path, swapped):
+    """The same inode behind the link does not help: the file is not below the host's folder any more."""
     root = tmp_path.resolve()
     inside, foreign = root / "stdlib", root / "foreign"
-    for folder in (inside / "outer" / "inner", foreign / "inner"):
-        folder.mkdir(parents=True)
-        for name in ("json.py", "csv.py"):
-            (folder / name).write_text("")
-    host = dataclasses.replace(HostRuntimeOrigins.current(), stdlib=str(inside), folders={})
     folder = inside / "outer" / "inner"
+    for made in (folder, foreign / "inner"):
+        made.mkdir(parents=True)
+        for name in ("json.py", "csv.py"):
+            (made / name).write_text("")
+    host = dataclasses.replace(HostRuntimeOrigins.current(), stdlib=inside)
     first, second = (spec_from_file_location(name, folder / f"{name}.py") for name in ("json", "csv"))
     assert host.trusted(first, first.origin)
-    taken, target = (folder, foreign / "inner") if swapped == "the folder" else (inside / "outer", foreign)
+    taken = inside / "outer" if swapped == "its parent" else folder
+    target = {"the folder": foreign / "inner", "its parent": foreign}.get(swapped, root / "gone")
     taken.rename(root / "gone")
     taken.symlink_to(target)
     assert not host.trusted(second, second.origin)
     assert not host.trusted(first, first.origin)
 
 
-def test_a_module_about_to_run_is_resolved_from_the_root_even_if_its_folder_only_moved(tmp_path, monkeypatch):
+def test_a_module_in_a_stdlib_moved_away_and_linked_to_never_runs(tmp_path, monkeypatch):
     root = tmp_path.resolve()
     (root / "stdlib").mkdir()
     (root / "stdlib" / "mailbox.py").write_text("raise RuntimeError('must not run')")
     (root / "stdlib" / "csv.py").write_text("")
-    host = dataclasses.replace(HostRuntimeOrigins.current(), stdlib=str(root / "stdlib"), folders={})
+    host = dataclasses.replace(HostRuntimeOrigins.current(), stdlib=root / "stdlib")
     known = spec_from_file_location("csv", root / "stdlib" / "csv.py")
     assert host.trusted(known, known.origin)
     (root / "stdlib").rename(root / "moved")
