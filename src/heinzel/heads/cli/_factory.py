@@ -15,7 +15,9 @@ else:
     HeadKernel = getattr(_kernel, "HeadKernel", _kernel.Kernel)
 
 
-def build(kernel: HeadKernel, *, plain: bool = False, ui_only: bool = False) -> typer.Typer:
+def build(
+    kernel: HeadKernel, *, plain: bool = False, ui_only: bool = False, only: frozenset[str] | None = None
+) -> typer.Typer:
     """Build the `hz` command tree from the modules registered with the kernel.
 
     Args:
@@ -23,6 +25,7 @@ def build(kernel: HeadKernel, *, plain: bool = False, ui_only: bool = False) -> 
         plain: Help without Rich markup and footer, for the generated reference docs: every command listed, the ones
             for experts marked.
         ui_only: Build only the UI subtree for direct UI invocations; root discovery uses the complete tree.
+        only: Build only this command and the groups above it, as `command_at` names them.
     """
     from heinzel.heads import cli  # noqa: PLC0415 - live facade compatibility hooks
 
@@ -31,6 +34,10 @@ def build(kernel: HeadKernel, *, plain: bool = False, ui_only: bool = False) -> 
     if ui_only:
         mount.ui(app)
         cli.factory_mount_ui(app, mount.groups, kernel, cli.err_console)
+        return app
+    if only is not None:
+        mount.only = only
+        mount(app, None)
         return app
     from heinzel.heads.cli._app import desktop_group  # noqa: PLC0415 - only full CLI trees need desktop management
     from heinzel.heads.cli._chat import CHAT, chat_callback  # noqa: PLC0415 - only full CLI trees need these commands

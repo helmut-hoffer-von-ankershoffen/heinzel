@@ -9,6 +9,7 @@ Every collaborator resolves through the `heinzel.heads.cli` facade at call time,
 def main() -> None:
     """Entry point of the `hz` executable."""
     from heinzel.heads import cli  # noqa: PLC0415 - historical facade hooks, resolved per call
+    from heinzel.heads.cli._mount import command_at  # noqa: PLC0415 - imports the facade
 
     sys = cli.sys
     if sys.argv[1:3] == ["system", "uninstall"]:
@@ -32,14 +33,16 @@ def main() -> None:
         cli.build(kernel)(args=["--help"], standalone_mode=False)
         return
     try:
-        # Root discovery/help/version still build the complete tree. Click parses the same UI group,
-        # including service subcommands and invalid options, for an invocation beginning with `ui`.
+        # Root discovery and help still build the complete tree; a command written out in full builds only itself.
+        # Click parses the same UI group, including service subcommands and invalid options, for an invocation
+        # beginning with `ui`.
         ui_only = (
             sys.argv[1:2] == ["ui"]
             and any(record.module.name == "ui" for record in kernel.children(None))
             and not any(arg in {"--help", "-h", "--command-tree", "--version", "-V"} for arg in sys.argv[2:])
         )
-        app = cli.build(kernel, ui_only=True) if ui_only else cli.build(kernel)
+        only = None if ui_only else command_at(kernel, sys.argv[1:])
+        app = cli.build(kernel, **({"ui_only": True} if ui_only else {} if only is None else {"only": only}))
         app()
     finally:
         if check is not None:
