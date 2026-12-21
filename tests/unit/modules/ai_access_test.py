@@ -521,6 +521,21 @@ def test_the_cache_keeps_each_source_and_survives_a_broken_file(tmp_path):
     assert (tmp_path / "ai").stat().st_mode & 0o077 == 0
 
 
+def test_only_a_request_to_this_machine_skips_the_proxy_and_neither_follows_a_redirect(monkeypatch):
+    import heinzel.modules.ai.access._discovery as discovery
+
+    monkeypatch.setenv("https_proxy", "http://proxy.invalid:3128")
+    discovery._opener.cache_clear()
+    try:
+        for local in (True, False):
+            handlers = {type(handler).__name__: handler for handler in discovery._opener(local=local).handlers}
+            assert ("ProxyHandler" in handlers) is not local
+            assert "_NoRedirect" in handlers
+            assert "HTTPRedirectHandler" not in handlers
+    finally:
+        discovery._opener.cache_clear()
+
+
 def test_a_listing_too_large_is_refused_not_cut(monkeypatch):
     import heinzel.modules.ai.access._discovery as discovery
 
@@ -538,7 +553,7 @@ def test_a_listing_too_large_is_refused_not_cut(monkeypatch):
         def open(self, request, timeout):
             return Response()
 
-    monkeypatch.setattr(discovery, "LOCAL_OPENER", Opener())
+    monkeypatch.setattr(discovery, "_opener", lambda *, local: Opener() if local else None)
     with pytest.raises(ValueError, match="larger than"):
         discovery.fetch("http://localhost:1/v1/models", {})
 
