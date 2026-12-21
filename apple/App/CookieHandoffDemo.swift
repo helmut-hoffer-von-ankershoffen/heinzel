@@ -100,10 +100,17 @@ struct CookieHandoffDemo: ViewModifier {
 
     /// A page of the fixture site in the Browser panel's store: it names the cookies script can see.
     struct FixturePage: UIViewRepresentable {
+        final class Coordinator {
+            let gate = CookieHandoffNavigationGate(allowing: URL(string: "https://\(CookieHandoffDemo.site)/"))
+        }
+
+        func makeCoordinator() -> Coordinator { Coordinator() }
+
         func makeUIView(context: Context) -> WKWebView {
             let configuration = WKWebViewConfiguration()
             configuration.websiteDataStore = IntegratedBrowser.guestStore()
             let view = WKWebView(frame: .zero, configuration: configuration)
+            view.navigationDelegate = context.coordinator.gate
             view.accessibilityIdentifier = "cookie-fixture-page"
             let html = """
             <!doctype html><meta name="viewport" content="width=device-width">

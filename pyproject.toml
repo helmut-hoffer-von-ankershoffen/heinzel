@@ -352,7 +352,7 @@ extend-ignore-re = [
 ]
 
 [tool.typos.files]
-extend-exclude = ["ATTRIBUTIONS.md", "site", "plugins", "docs/impressum.md", "docs/datenschutz.md", "src/heinzel/modules/ui/browser/cookie/public_suffix_list.dat", "apple/tests/fixtures/push-sealed.json", "tests/fixtures/apple-music-chat-goldens.json"] # plugins own their sources and docs; the two German legal pages are not English; the Public Suffix List is domain names, not words; the push fixture is sealed bytes; the widget goldens are base64 fingerprints
+extend-exclude = ["ATTRIBUTIONS.md", "site", "plugins", "docs/impressum.md", "docs/datenschutz.md", "src/heinzel/modules/ui/browser/cookie/public_suffix_list.dat", "apple/tests/fixtures/push-sealed.json", "apple/tests/fixtures/cookie-handoff-sealed.json", "tests/fixtures/apple-music-chat-goldens.json"] # plugins own their sources and docs; the two German legal pages are not English; the Public Suffix List is domain names, not words; the push and cookie hand-off fixtures are sealed bytes (base64url ciphertext, not words); the widget goldens are base64 fingerprints
 
 [tool.importlinter]
 root_packages = ["heinzel"]

@@ -234,6 +234,8 @@ enum CookieHandoff {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = store
         let holder = WKWebView(frame: .zero, configuration: configuration)
+        let gate = CookieHandoffNavigationGate(allowing: nil)
+        holder.navigationDelegate = gate
         var sent: [Key: String] = [:]
         for cookie in batch.cookies {
             let expires = policy.expiry(of: cookie.expires, kind: batch.kind, now: now)
@@ -242,11 +244,34 @@ enum CookieHandoff {
             sent[Key(made)] = made.value
         }
         let stored = await store.httpCookieStore.allCookies()
-        withExtendedLifetime(holder) {}
+        withExtendedLifetime((holder, gate)) {}
         return Set(stored.filter { sent[Key($0)] == $0.value }.map(Key.init))
     }
     #endif
 }
+
+#if canImport(WebKit)
+/// Keeps a web view that exists for the cookie hand-off on the one page it was given: the holder view loads nothing
+/// (`allowing: nil`), the fixture page loads its own HTML once. Every other navigation is cancelled, so a script or a
+/// link cannot take the view (and the cookies in its store) to another site.
+final class CookieHandoffNavigationGate: NSObject, WKNavigationDelegate {
+    private let allowedURL: URL?
+    private var allowedOnce: Bool
+
+    init(allowing url: URL?) {
+        allowedURL = url
+        allowedOnce = url != nil
+    }
+
+    func webView(_: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+        guard allowedOnce, action.targetFrame?.isMainFrame == true, action.request.url == allowedURL else {
+            return .cancel
+        }
+        allowedOnce = false
+        return .allow
+    }
+}
+#endif
 
 /// How long a handed-off cookie may live on the phone (bead qb6uo, Q3). Applied on the phone, never taken from the
 /// batch; a session cookie stays session-only in every mode. The default keeps the source expiry (owner 2026-12-20);
