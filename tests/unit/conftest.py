@@ -4,8 +4,11 @@
 examples and takes the same time; `dev` explores new examples on every local run. `HYPOTHESIS_PROFILE` overrides.
 """
 
+import functools
 import os
+import sqlite3
 from importlib import import_module
+from typing import Any
 
 import pytest
 from hypothesis import settings
@@ -31,3 +34,24 @@ def pytest_collection_finish() -> None:
 def no_paid_model_requests(monkeypatch: pytest.MonkeyPatch) -> None:
     """Unit tests can use FunctionModel/TestModel, never a real paid provider by accident."""
     monkeypatch.setattr(models, "ALLOW_MODEL_REQUESTS", False)
+
+
+class _UnsyncedConnection(sqlite3.Connection):
+    """A connection that hands commits to the operating system and never waits until the disk has them."""
+
+    def execute(self, sql: str, *parameters: Any) -> sqlite3.Cursor:
+        return super().execute("PRAGMA synchronous = OFF" if sql == "PRAGMA synchronous = FULL" else sql, *parameters)
+
+
+@pytest.fixture
+def no_disk_waits(monkeypatch: pytest.MonkeyPatch) -> None:
+    """For tests of what the session store says, not of what survives a power cut: no write waits for the disk.
+
+    A sync takes as long as the disk's queue. On a hosted runner one took over 5 s and failed whichever test was in it.
+    """
+
+    def written(descriptor: int) -> None:
+        del descriptor
+
+    monkeypatch.setattr(os, "fsync", written)
+    monkeypatch.setattr(sqlite3, "connect", functools.partial(sqlite3.connect, factory=_UnsyncedConnection))
