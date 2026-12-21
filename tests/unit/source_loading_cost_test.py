@@ -2,6 +2,7 @@
 
 import ast
 import os
+import shutil
 import sys
 
 import pytest
@@ -48,7 +49,7 @@ def _package(tmp_path, name):
     return root
 
 
-def test_snapshots_a_captured_plugin_reads_and_parses_each_file_once(tmp_path, monkeypatch, reads, settled):
+def test_loading_a_captured_plugin_reads_and_parses_each_file_once(tmp_path, monkeypatch, reads, settled):
     root = _package(tmp_path, "cost_fixture")
     entry = installed_entry(root, "cost", root.name)
     monkeypatch.syspath_prepend(str(tmp_path))
@@ -72,6 +73,23 @@ def test_snapshots_a_captured_plugin_reads_and_parses_each_file_once(tmp_path, m
                 sys.meta_path.remove(loader)
 
 
+def _refused(snapshot, times=3):
+    """Every check in a row refuses, not only the first one that sees the change."""
+    for _ in range(times):
+        with pytest.raises(HeinzelError):
+            snapshot.verify()
+
+
+def _other_content(root):
+    (root / "part1.py").write_text("import json\nvalue = 'longer than before'\n")
+
+
+def _file_became_a_link(root):
+    path = root / "part1.py"
+    path.rename(root.parent / "moved.py")
+    path.symlink_to(root.parent / "moved.py")
+
+
 def _same_size_and_time(root):
     path = root / "part1.py"
     before = path.stat()
@@ -88,27 +106,73 @@ def _replaced(root):
     other.replace(path)
 
 
-@pytest.mark.parametrize(
-    "change",
-    [
-        _same_size_and_time,
-        _replaced,
-        lambda root: (root / "part1.py").unlink(),
-        lambda root: (root / "added.txt").write_text("new"),
-        lambda root: (root / "part1.py").rename(root / "part99.py"),
-        lambda root: (root / "link.py").symlink_to(root / "part1.py"),
-        lambda root: (root / "linked").symlink_to(root.parent, target_is_directory=True),
-        lambda root: (root / "native.so").write_bytes(b"x"),
-    ],
-    ids=["same-size-and-time", "replaced", "removed", "added", "renamed", "link", "linked-folder", "native"],
-)
-def test_every_change_of_a_settled_package_is_refused(tmp_path, settled, change):
+CHANGES = {
+    "content": _other_content,
+    "same-size-and-time": _same_size_and_time,
+    "replaced": _replaced,
+    "removed": lambda root: (root / "part1.py").unlink(),
+    "added": lambda root: (root / "added.txt").write_text("new"),
+    "renamed": lambda root: (root / "part1.py").rename(root / "part99.py"),
+    "link": lambda root: (root / "link.py").symlink_to(root / "part1.py"),
+    "became-a-link": _file_became_a_link,
+    "linked-folder": lambda root: (root / "linked").symlink_to(root.parent, target_is_directory=True),
+    "native": lambda root: (root / "native.so").write_bytes(b"x"),
+    "package-removed": lambda root: root.rename(root.parent / "gone"),
+}
+
+
+@pytest.mark.parametrize("change", CHANGES.values(), ids=CHANGES)
+def test_every_change_of_a_settled_package_is_refused_for_good(tmp_path, settled, change):
     root = _package(tmp_path, "changed_fixture")
     snapshot = SourceSnapshot.capture(root)
     snapshot.verify()
     change(root)
-    with pytest.raises(HeinzelError):
-        snapshot.verify()
+    _refused(snapshot)
+
+
+@pytest.mark.parametrize("change", CHANGES.values(), ids=CHANGES)
+def test_a_refused_package_stays_refused_when_its_files_come_back(tmp_path, settled, change):
+    root = _package(tmp_path, "restored_fixture")
+    backup = tmp_path / "backup"
+    shutil.copytree(root, backup)
+    snapshot = SourceSnapshot.capture(root)
+    change(root)
+    _refused(snapshot, times=1)
+    shutil.rmtree(root, ignore_errors=True)
+    shutil.copytree(backup, root)
+    SourceSnapshot.capture(root).verify()
+    _refused(snapshot)
+
+
+def test_a_change_seen_while_young_stays_refused_once_its_time_is_conclusive(tmp_path, monkeypatch):
+    root = _package(tmp_path, "young_fixture")
+    snapshot = SourceSnapshot.capture(root)
+    monkeypatch.setattr(snapshots, "_SETTLED_NS", 3_600 * 10**9)
+    _same_size_and_time(root)
+    _refused(snapshot, times=1)
+    monkeypatch.setattr(snapshots, "_SETTLED_NS", 0)
+    _refused(snapshot)
+
+
+def test_the_identity_of_different_bytes_is_never_remembered(tmp_path, settled):
+    root = _package(tmp_path, "identity_fixture")
+    snapshot = SourceSnapshot.capture(root)
+    known = dict(snapshot._known)
+    _same_size_and_time(root)
+    _refused(snapshot, times=1)
+    assert snapshot._known == known
+
+
+def test_a_check_that_could_not_read_refuses_only_that_time(tmp_path, monkeypatch, settled):
+    root = _package(tmp_path, "unreadable_fixture")
+    snapshot = SourceSnapshot.capture(root)
+    os.utime(root / "part1.py")
+    with monkeypatch.context() as patch:
+        patch.setattr(snapshots, "read_source", lambda _path: (_ for _ in ()).throw(OSError("busy")))
+        for _ in range(2):
+            with pytest.raises(OSError, match="busy"):
+                snapshot.verify()
+    snapshot.verify()
 
 
 def test_a_file_written_just_now_is_read_again_until_its_time_is_conclusive(tmp_path, monkeypatch, reads):

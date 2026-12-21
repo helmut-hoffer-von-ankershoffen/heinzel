@@ -42,7 +42,9 @@ captured package; missing runtime dependencies are never loaded on the plugin's 
 rechecked before use. A recheck reads a file again only when its device, inode, size, modification time or change time
 differs from when its bytes were last read, or when it had changed less than two seconds before that read; the set of
 files is listed every time. The kernel sets the change time, so a same-size replacement with a restored modification
-time is still seen. An ineligible plugin can still use ordinary discovery, but cannot use the source-guarded
+time is still seen. Two limits remain: a write through a shared memory map is seen only once it is synced, and a file
+system without a real change time shows a same-size write only by its modification time. Once a check has refused a
+package, it stays refused until a restart, also when the files come back. An ineligible plugin can still use ordinary discovery, but cannot use the source-guarded
 connected-read path. An embedder constructing `Kernel` without a source catalog retains responsibility for provider
 trust and does not obtain this guard.
 

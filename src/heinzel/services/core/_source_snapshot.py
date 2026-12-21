@@ -90,22 +90,24 @@ type _Identity = tuple[int, int, int, int, int]
 
 
 def _identity(entry: os.DirEntry[str]) -> _Identity:
-    """What changes with every write or replacement: the kernel sets the change time, and no program can set it back."""
+    """What changes with every ordinary write or replacement, as the kernel sets the change time and not the writer.
+
+    Two limits (ADR 0106): a write through a shared memory map shows only once it is synced, and a file system
+    without a real change time shows a same-size write only by its modification time.
+    """
     seen = entry.stat(follow_symlinks=False)
     return seen.st_dev, seen.st_ino, seen.st_size, seen.st_mtime_ns, seen.st_ctime_ns
 
 
-def _read_and_remember(name: str, entry: os.DirEntry[str], known: dict[str, _Identity]) -> bytes:
-    """Read one file; remember its identity from before the read, unless it was written only just now.
+def _read(entry: os.DirEntry[str]) -> tuple[bytes, _Identity | None]:
+    """Read one file, with its identity from before the read; None if it was written only just now.
 
-    A later write within the clock's resolution could leave such a young file with the same change time.
+    A later write within the clock's resolution could leave such a young file with the same change time. The caller
+    keeps the identity only for bytes it accepts.
     """
-    known.pop(name, None)
     before, now = _identity(entry), time.time_ns()
     data = read_source(Path(entry.path))
-    if now - before[-1] >= _SETTLED_NS:
-        known[name] = before
-    return data
+    return data, before if now - before[-1] >= _SETTLED_NS else None
 
 
 @dataclass(frozen=True)
@@ -114,8 +116,10 @@ class SourceSnapshot:
 
     root: Path
     files: tuple[tuple[str, bytes], ...]
-    _read: dict[str, _Identity] = field(default_factory=dict[str, _Identity], compare=False, repr=False)
-    """The identity each file had when its bytes were last read: while it stays, the bytes are the same."""
+    _known: dict[str, _Identity] = field(default_factory=dict[str, _Identity], compare=False, repr=False)
+    """The identity each file had when its bytes were last read and equal to the captured ones; never another's."""
+    _refused: list[str] = field(default_factory=list[str], compare=False, repr=False)
+    """Why the package was refused, once it was: only a restart captures it anew."""
 
     @classmethod
     def capture(cls, root: Path) -> "SourceSnapshot":
@@ -128,7 +132,9 @@ class SourceSnapshot:
         known: dict[str, _Identity] = {}
         size = 0
         for name, entry in _files(root):
-            files[name] = _read_and_remember(name, entry, known)
+            files[name], identity = _read(entry)
+            if identity is not None:
+                known[name] = identity
             size += len(files[name])
             if len(files) > _MAX_FILES or size > _MAX_BYTES:
                 msg = "Source package exceeds bounds"
@@ -141,22 +147,37 @@ class SourceSnapshot:
     def verify(self) -> None:
         """Compare the package on disk with the captured bytes; only files that changed since are read again.
 
-        An import verifies several times, so reading every file each time cost seconds of each start.
+        An import verifies several times, so reading every file each time cost seconds of each start. A refusal is
+        final for this snapshot, also when the files come back: what ran in between is unknown.
 
         Raises:
-            HeinzelError: If the package changed.
+            HeinzelError: If the package changed, now or at an earlier check.
+            OSError: If a file cannot be read; the next check tries again.
         """
+        if not self._refused:
+            try:
+                self._compare()
+            except HeinzelError as error:
+                self._refused.append(str(error))
+        if self._refused:
+            raise HeinzelError(self._refused[0])
+
+    def _compare(self) -> None:
         missing = dict(self.files)
+        changed = "Plugin source changed; restart is required"
         for name, entry in _files(self.root):
-            data = missing.pop(name, None)
-            if data is None or (
-                self._read.get(name) != _identity(entry) and _read_and_remember(name, entry, self._read) != data
-            ):
-                msg = "Plugin source changed; restart is required"
-                raise HeinzelError(msg)
+            captured = missing.pop(name, None)
+            if captured is None:
+                raise HeinzelError(changed)
+            if self._known.get(name) == _identity(entry):
+                continue
+            data, identity = _read(entry)
+            if data != captured:
+                raise HeinzelError(changed)
+            if identity is not None:
+                self._known[name] = identity
         if missing:
-            msg = "Plugin source changed; restart is required"
-            raise HeinzelError(msg)
+            raise HeinzelError(changed)
 
     @cached_property
     def imports(self) -> tuple[tuple[str, tuple[str, ...] | None], ...]:

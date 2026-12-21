@@ -46,7 +46,7 @@ MAX_CHILDREN = 4
 BACKOFF_FIRST = timedelta(seconds=1)
 BACKOFF_MAX = timedelta(minutes=15)
 QUARANTINE_AFTER = 5
-"""Failed runs in a row after which a task stops until a new version of hz or its plugin, or `resume-job`."""
+"""Failed runs in a row after which a task stops until another version of hz or its plugin, or `resume-job`."""
 MEMORY_LIMIT_MB = 512.0
 """A child above this resident memory is killed and its run recorded as failed."""
 DRAIN_SECONDS = 60.0
@@ -118,7 +118,7 @@ class Task:
     timeout: timedelta = timedelta(minutes=15)
     catch_up: CatchUp = CatchUp.LATEST
     release: str = ""
-    """The plugin and version the job comes from, empty for hz's own: an update of either may carry the fix."""
+    """The plugin and version the job comes from, empty for hz's own: another version may carry the fix."""
 
 
 @dataclass(slots=True)
@@ -129,7 +129,7 @@ class TaskState:
     failures: int = 0
     backoff_until: datetime | None = None
     quarantined: str | None = None
-    """The version of hz, and of the job's plugin, that quarantined it; a new version of either lifts it."""
+    """The version of hz, and of the job's plugin, that quarantined it; another version of either lifts it."""
     last_start: datetime | None = None
     last_end: datetime | None = None
     last_exit: int | None = None

@@ -268,7 +268,8 @@ def test_five_crashes_in_a_row_quarantine_a_task_until_the_next_version(make, cl
     assert later.states["org:resident"].quarantined is None
 
 
-def test_an_update_of_the_jobs_plugin_lifts_its_quarantine_and_no_other(make, clocks, spawner):
+@pytest.mark.parametrize("other", ["0.6.9", "0.6.4"], ids=["update", "downgrade"])
+def test_another_version_of_the_jobs_plugin_lifts_its_quarantine_and_no_other(make, clocks, spawner, other):
     def tasks(sm):
         return (
             Task(id="sm:release-notices", trigger="resident", release=f"heinzel-sm {sm}"),
@@ -285,7 +286,7 @@ def test_an_update_of_the_jobs_plugin_lifts_its_quarantine_and_no_other(make, cl
         clocks.advance(BACKOFF_MAX.total_seconds())
     assert [status.quarantined for status in scheduler.snapshot()] == [True, True]
     assert [status.quarantined for status in make(*tasks("0.6.5")).snapshot()] == [True, True]
-    updated = make(*tasks("0.6.9"))
+    updated = make(*tasks(other))
     assert [status.quarantined for status in updated.snapshot()] == [False, True]
     before = len(spawner.started)
     updated.step()

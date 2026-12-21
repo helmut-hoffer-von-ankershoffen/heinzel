@@ -55,7 +55,7 @@ isolates each run.
    receipts stay as in 0020; the scheduler's last slot per task is durable in `scheduler.json`, seeded from the
    ledger.
 4. **Crashes.** A failed or killed run backs off from 1 s, doubling, to at most 15 min. After 5 failures in a row the
-   task is quarantined until the next version of hz or of the job's plugin, or `hz system daemon resume-job ID`.
+   task is quarantined until another version of hz or of the job's plugin runs, or `hz system daemon resume-job ID`.
 5. **Loop.** The supervisor sleeps until the next due slot, at most 30 s, and writes `heartbeat.json` every loop.
    A wall clock that moved further than the monotonic clock is logged as a wake from sleep; slots are wall-clock, so
    missed ones follow `catch_up`.
