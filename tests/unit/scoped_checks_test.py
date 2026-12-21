@@ -538,17 +538,22 @@ def test_the_pre_push_hook_keeps_the_confidentiality_and_commit_checks():
 @pytest.mark.parametrize(
     ("path", "expected"),
     [
-        ("docs/guides/install.md", {"guides"}),
+        ("docs/guides/install.md", {"guides", "hints"}),
         ("docs/guides/install.md.bak", set()),
         ("docs/ARCHITECTURE.md", set()),
         ("web/src/main.tsx", set()),
         ("plugins/example/module.py", set()),
         ("tests/fixtures/example_test.py", {"standards"}),
         ("template/tests/conftest.py", {"standards"}),
-        ("tests/integration/managed_backend_broker_test.py", {"deadline_lint", "standards"}),
+        (
+            "tests/integration/managed_backend_broker_test.py",
+            {"deadline_lint", "standards", "lane_costs", "integration_halves"},
+        ),
+        ("tests/integration/lane_costs.toml", {"standards", "lane_costs", "integration_halves"}),
+        ("tests/integration_lanes.py", {"standards", "lane_costs", "integration_halves"}),
         ("tests/support/conftest.py", {"deadline_lint", "standards"}),
-        ("src/heinzel/modules/system/lifecycle/_service.py", {"standards", "guides", "ui_control_startup"}),
-        ("src/heinzel/modules/system/__init__.py", {"standards", "guides"}),
+        ("src/heinzel/modules/system/lifecycle/_service.py", {"standards", "guides", "hints", "ui_control_startup"}),
+        ("src/heinzel/modules/system/__init__.py", {"standards", "guides", "hints"}),
         (
             ".github/workflows/ci.yml",
             {"browser_runtime_setup", "ci_supervised", "ci", "ci_selection", "web_build", "e2e_lane_partition"},
@@ -702,7 +707,7 @@ def test_early_ci_guards_use_whole_owning_files_so_test_renames_do_not_break_pre
             "tests/unit/standards_test.py::test_documented_setting_variables_equal_the_registered_kernel_and_module_settings",
             "tests/unit/standards_test.py::test_tests_and_template_use_only_variables_something_reads",
         ],
-        ["tests/integration/guides_test.py"],
+        ["tests/integration/guides_test.py", "tests/integration/hints_test.py"],
         [
             "tests/unit/browser_runtime_setup_test.py",
             "tests/unit/ci_supervised_test.py",
