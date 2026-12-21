@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import axe from "axe-core";
 import { chromium, webkit } from "playwright-core";
+import { gotoWithRetry, netCode } from "./transient-goto.mjs";
 
 const [engineName, shots] = process.argv.slice(2);
 const url = readFileSync(0, "utf8").trim();
@@ -24,7 +25,7 @@ try {
   });
   stage = "open-settings";
   // Wait for the app's own controls below. A background resource need not finish for Settings to open.
-  const response = await page.goto(settings.href, { waitUntil: "domcontentloaded" });
+  const response = await gotoWithRetry(page, settings.href, { waitUntil: "domcontentloaded" });
   status = String(response?.status() ?? "missing");
   assert.ok(response?.ok());
   stage = "settings-dialog";
@@ -88,10 +89,9 @@ try {
   console.log(JSON.stringify({ replaced: true, profilePreserved: true, pagePreserved: true, restarts }));
 } catch (error) {
   // Never emit Playwright's raw message or location: both can contain the login fragment or a profile path.
-  const message = error instanceof Error ? error.message : "";
   const reason =
-    message.match(/net::ERR_(?:CONNECTION_(?:REFUSED|RESET|CLOSED)|ABORTED|EMPTY_RESPONSE|TIMED_OUT)\b/)?.[0] ??
-    (error instanceof Error && error.name === "TimeoutError" ? "timeout" : "unexpected");
+    netCode(error) ||
+    (error instanceof Error && error.name === "TimeoutError" ? "timeout" : `unexpected ${error?.name ?? typeof error}`);
   console.error(`WEB_RESTART_STAGE:${stage}`);
   console.error(`WEB_RESTART_ERROR:${reason} GET /?settings=web-server HTTP:${status}`);
   process.exitCode = 1;
