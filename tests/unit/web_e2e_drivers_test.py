@@ -62,7 +62,6 @@ LEGACY = frozenset(
         "titlebar.mjs",
         "ui.mjs",
         "view-form-submit.mjs",
-        "web-server-restart.mjs",
     }
 )
 """Drivers from before this rule that still open a page with a raw `page.goto`. The list only shrinks: a driver leaves
