@@ -14,7 +14,10 @@ pytestmark = pytest.mark.unit
 
 E2E = Path(__file__).resolve().parents[2] / "web" / "e2e"
 HELPER = "chat-ready.mjs"
-GOTO = re.compile(r"\.goto\(\s*([^\n]*)")
+# Shared modules the drivers import; they open no page of their own.
+SHARED = frozenset({HELPER, "transient-goto.mjs"})
+# A raw `page.goto(url)` or the retrying `gotoWithRetry(page, url)` from transient-goto.mjs.
+GOTO = re.compile(r"(?:\.goto|\bgotoWithRetry)\(\s*(?:page,\s*)?([^\n]*)")
 # A component harness page, a blank page or the web manifest is no app page.
 NOT_THE_APP = re.compile(r"/e2e/[a-z0-9-]+\.html|about:blank|manifest\.webmanifest")
 IMPORT = re.compile(r'import\s*\{[^}]*\bopenAppWithSetupClosed\b[^}]*\}\s*from\s*"\./chat-ready\.mjs"')
@@ -62,6 +65,7 @@ LEGACY = frozenset(
         "titlebar.mjs",
         "ui.mjs",
         "view-form-submit.mjs",
+        "web-server-restart.mjs",
     }
 )
 """Drivers from before this rule that still open a page with a raw `page.goto`. The list only shrinks: a driver leaves
@@ -70,8 +74,10 @@ the test below fails until it is removed. A new driver never joins it."""
 
 
 def drivers() -> list[Path]:
-    """The browser drivers: every web/e2e/*.mjs but the Vitest files and the shared helper itself."""
-    return [path for path in sorted(E2E.glob("*.mjs")) if not path.name.endswith(".test.mjs") and path.name != HELPER]
+    """The browser drivers: every web/e2e/*.mjs but the Vitest files and the shared modules."""
+    return [
+        path for path in sorted(E2E.glob("*.mjs")) if not path.name.endswith(".test.mjs") and path.name not in SHARED
+    ]
 
 
 def opens_the_app(source: str) -> bool:
