@@ -655,7 +655,9 @@ class SystemService:
 
     def info(self) -> SystemInfo:
         """Versions, interpreter, settings, modules and the sections modules contribute."""
-        installed = _installed_distributions()
+        # Without plugins only hz itself is looked up, by name.
+        external = any(not record.origin.builtin for record in self._kernel.modules)
+        installed = _installed_distributions() if external else {}
         modules = self.modules(installed)
         plugins = self._plugins(installed)
         log_event(logger, "system.info.read", outcome="ok", modules=len(modules), plugins=len(plugins))

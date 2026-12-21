@@ -5,6 +5,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.theme._paper",
 ]
 
+import contextlib
 import logging
 import os
 from concurrent.futures import ThreadPoolExecutor
@@ -13,7 +14,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
 from threading import Lock
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import ValidationError
 
@@ -453,7 +454,8 @@ def _zone() -> tuple[tzinfo, str]:
                 name = Config(files=(), data=content).section("org").get("timezone", name)
     for candidate in (name, local_timezone()):
         if isinstance(candidate, str) and is_timezone(candidate):
-            return ZoneInfo(candidate), candidate
+            with contextlib.suppress(ZoneInfoNotFoundError):  # its file is gone since the zones were listed
+                return ZoneInfo(candidate), candidate
     return ZoneInfo("UTC"), "UTC"
 
 

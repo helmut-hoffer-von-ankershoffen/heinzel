@@ -88,3 +88,38 @@ def test_a_sibling_that_only_shares_the_start_of_a_name_and_site_packages_are_no
         (root / folder / "json.py").write_text("")
         spec = spec_from_file_location("json", root / folder / "json.py")
         assert host.trusted(spec, spec.origin) is expected
+
+
+@pytest.mark.parametrize("swapped", ["the folder", "its parent"])
+def test_a_folder_swapped_for_a_link_during_one_seal_is_refused(tmp_path, swapped):
+    root = tmp_path.resolve()
+    inside, foreign = root / "stdlib", root / "foreign"
+    for folder in (inside / "outer" / "inner", foreign / "inner"):
+        folder.mkdir(parents=True)
+        for name in ("json.py", "csv.py"):
+            (folder / name).write_text("")
+    host = dataclasses.replace(HostRuntimeOrigins.current(), stdlib=str(inside), folders={})
+    folder = inside / "outer" / "inner"
+    first, second = (spec_from_file_location(name, folder / f"{name}.py") for name in ("json", "csv"))
+    assert host.trusted(first, first.origin)
+    taken, target = (folder, foreign / "inner") if swapped == "the folder" else (inside / "outer", foreign)
+    taken.rename(root / "gone")
+    taken.symlink_to(target)
+    assert not host.trusted(second, second.origin)
+    assert not host.trusted(first, first.origin)
+
+
+def test_a_module_about_to_run_is_resolved_from_the_root_even_if_its_folder_only_moved(tmp_path, monkeypatch):
+    root = tmp_path.resolve()
+    (root / "stdlib").mkdir()
+    (root / "stdlib" / "mailbox.py").write_text("raise RuntimeError('must not run')")
+    (root / "stdlib" / "csv.py").write_text("")
+    host = dataclasses.replace(HostRuntimeOrigins.current(), stdlib=str(root / "stdlib"), folders={})
+    known = spec_from_file_location("csv", root / "stdlib" / "csv.py")
+    assert host.trusted(known, known.origin)
+    (root / "stdlib").rename(root / "moved")
+    (root / "stdlib").symlink_to(root / "moved")
+    monkeypatch.syspath_prepend(str(root / "stdlib"))
+    monkeypatch.delitem(sys.modules, "mailbox", raising=False)
+    with pytest.raises(HeinzelError, match="origin is unverified"):
+        host.load("mailbox")

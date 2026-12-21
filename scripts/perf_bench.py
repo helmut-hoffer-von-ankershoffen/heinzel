@@ -2,9 +2,14 @@
 
     python scripts/perf_bench.py --hz base=/path/a/bin/hz --hz cand=/path/b/bin/hz --rounds 10 --idle 300
 
-Every variant gets its own empty HOME and HZ_* folders and its own port, without updates, native notifications or the
-keychain. Compare only variants with the same plugins. A loaded machine makes wall times noisy: the runs interleave and
-the report gives medians, but judge a change by `*_instructions` (macOS counts them per process) and CPU time first.
+Every variant gets its own empty HOME and HZ_* folders and its own port, without updates, native notifications, the
+keychain or the desktop app, and an environment without any token or socket of yours. On macOS each one also runs
+under `sandbox-exec`: it can start only its own Python and the system's basic tools, sees nothing below Homebrew,
+/usr/local, /Applications and ~/.local/bin, and reaches no network but itself. hz looks for tools in those folders on
+its own, so a short PATH alone would not keep them out. `--with-real-tools` drops that wall: plugins then run the real
+command line tools installed here, which may act as you. Compare only variants with the same plugins. A loaded machine
+makes wall times noisy: the runs interleave and the report gives medians, but judge a change by `*_instructions`
+(macOS counts them per process) and CPU time first.
 """
 
 import argparse
@@ -34,6 +39,13 @@ FOLDERS = (
     "HZ_CLAUDE_HOME",
     "GOOGLE_WORKSPACE_CLI_CONFIG_DIR",
 )
+KEPT = frozenset({"LANG", "LOGNAME", "SHELL", "TERM", "TMPDIR", "TZ", "USER"})
+"""The only variables of the caller a variant sees, with LC_*; nothing else is needed, and it may be a secret."""
+SYSTEM_FOLDERS = ("/usr/bin", "/bin", "/usr/sbin", "/sbin", "/usr/libexec")
+TOOL_FOLDERS = ("/opt/homebrew", "/opt/local", "/usr/local", "/Applications")
+ACTING = ("/usr/bin/open", "/usr/bin/osascript", "/usr/bin/security", "/usr/bin/ssh", "/bin/launchctl")
+"""System tools that act on the desktop, the keychain, other computers or the person's services."""
+STOP_SECONDS = 90
 VERSION = ("--version",)
 OPERATION = ("system", "bookmark", "list", "--json")
 ENDPOINTS = (  # what the web app asks when it opens (recorded with a browser, streams and the pairing call left out)
@@ -68,20 +80,73 @@ ENDPOINTS = (  # what the web app asks when it opens (recorded with a browser, s
 
 
 def sandbox(home: Path) -> dict[str, str]:
-    """An environment that reaches nothing of the person's own hz."""
-    kept = {k: v for k, v in os.environ.items() if not k.startswith(("HZ_", "PYTHON", "GOOGLE_", "XDG_"))}
+    """An environment with nothing of the caller's but the language and account names, and folders of its own."""
+    kept = {name: value for name, value in os.environ.items() if name in KEPT or name.startswith("LC_")}
     for name in FOLDERS:
         (home / name.lower()).mkdir(mode=0o700, parents=True, exist_ok=True)
         kept[name] = str(home / name.lower())
     return kept | {
         "HOME": str(home),
-        "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",  # none of the person's own tools, signed in as them
+        "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",  # hz adds Homebrew's folders itself; `wall` keeps those out
+        "XDG_CONFIG_HOME": str(home / ".config"),
+        "XDG_DATA_HOME": str(home / ".local" / "share"),
+        "XDG_STATE_HOME": str(home / ".local" / "state"),
+        "XDG_CACHE_HOME": str(home / ".cache"),
+        "HZ_DESKTOP_ISOLATED": "1",
         "HZ_UPDATE_CHECK": "false",
         "HZ_AUTO_UPDATE": "false",
         "HZ_SYSTEM_NOTIFY__NATIVE": "false",
         "HZ_SYSTEM_NOTIFY__DOCTOR": "false",
         "HZ_SYSTEM_CREDENTIAL__BACKEND": "environment",
     }
+
+
+def own_folders(hz: Path) -> tuple[Path, ...]:
+    """The environment `hz` is installed in and the Python that environment was made from."""
+    environment = hz.resolve().parent.parent
+    config = (environment / "pyvenv.cfg").read_text(encoding="utf-8")
+    home = next(
+        line.partition("=")[2].strip() for line in config.splitlines() if line.partition("=")[0].strip() == "home"
+    )
+    return environment, Path(home).resolve().parent
+
+
+def wall(own: tuple[Path, ...]) -> str:
+    """The `sandbox-exec` profile of one variant: only its own programs and the system's, and only the loopback."""
+
+    def below(folders: tuple[str, ...]) -> str:
+        return " ".join(f"(subpath {json.dumps(folder)})" for folder in folders)
+
+    mine = tuple(str(folder) for folder in own)
+    hidden = (*TOOL_FOLDERS, str(Path.home() / ".local" / "bin"))
+    return "\n".join(
+        (
+            "(version 1)",
+            "(allow default)",
+            f"(deny file-read* {below(hidden)})",
+            f"(allow file-read* {below(mine)})",
+            "(deny process-exec*)",
+            f"(allow process-exec* {below((*SYSTEM_FOLDERS, *mine))})",
+            f"(deny process-exec* {' '.join(f'(literal {json.dumps(tool)})' for tool in ACTING)})",
+            "(deny network-outbound)",
+            '(allow network-outbound (remote ip "localhost:*"))',
+        )
+    )
+
+
+def command(hz: str, *, real_tools: bool) -> tuple[str, ...]:
+    """What starts a variant: `hz` behind the wall, or bare when the caller asked for the real tools.
+
+    Raises:
+        SystemExit: If there is no wall on this system.
+    """
+    if real_tools:
+        return (hz,)
+    if sys.platform != "darwin":
+        msg = "Only macOS can keep the real command line tools out; pass --with-real-tools on a disposable machine."
+        raise SystemExit(msg)
+    script = Path(hz).resolve()
+    return ("/usr/bin/sandbox-exec", "-p", wall(own_folders(script)), str(script))
 
 
 class Usage:
@@ -113,7 +178,7 @@ class Usage:
             self.rss = self.footprint = int(fields[21]) * os.sysconf("SC_PAGE_SIZE") / 1e6
 
 
-def run_cli(hz: str, arguments: tuple[str, ...], environment: dict[str, str]) -> dict[str, float]:
+def run_cli(hz: tuple[str, ...], arguments: tuple[str, ...], environment: dict[str, str]) -> dict[str, float]:
     """One `hz` process from start to exit.
 
     Raises:
@@ -121,7 +186,11 @@ def run_cli(hz: str, arguments: tuple[str, ...], environment: dict[str, str]) ->
     """
     started = time.perf_counter()
     process = subprocess.Popen(  # noqa: S603 - the hz named on the command line
-        [hz, *arguments], env=environment, cwd=environment["HOME"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        [*hz, *arguments],
+        env=environment,
+        cwd=environment["HOME"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
     )
     os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOWAIT)
     wall = time.perf_counter() - started
@@ -131,7 +200,7 @@ def run_cli(hz: str, arguments: tuple[str, ...], environment: dict[str, str]) ->
     _, status, usage = os.wait4(process.pid, 0)
     process.returncode = os.waitstatus_to_exitcode(status)
     if process.returncode:
-        msg = f"{hz} {' '.join(arguments)} failed with {process.returncode}"
+        msg = f"{hz[-1]} {' '.join(arguments)} failed with {process.returncode}"
         raise RuntimeError(msg)
     return {
         "ms": wall * 1000,
@@ -144,12 +213,12 @@ def run_cli(hz: str, arguments: tuple[str, ...], environment: dict[str, str]) ->
 class Server:
     """A running `hz ui serve` or `hz system daemon serve` of one variant."""
 
-    def __init__(self, hz: str, arguments: tuple[str, ...], environment: dict[str, str], log: Path) -> None:
+    def __init__(self, hz: tuple[str, ...], arguments: tuple[str, ...], environment: dict[str, str], log: Path) -> None:
         """Start it; its output goes to `log`."""
         self.log = log
         with log.open("wb") as output:
             self.process = subprocess.Popen(  # noqa: S603 - the hz named on the command line
-                [hz, *arguments], env=environment, cwd=environment["HOME"], stdout=output, stderr=subprocess.STDOUT
+                [*hz, *arguments], env=environment, cwd=environment["HOME"], stdout=output, stderr=subprocess.STDOUT
             )
 
     def address(self) -> tuple[str, str]:
@@ -166,11 +235,17 @@ class Server:
         raise RuntimeError(msg)
 
     def stop(self) -> float:
-        """Stop it and return the CPU seconds of it and every child it waited for."""
+        """Stop it, by force if it does not end itself; return the CPU seconds of it and every child it waited for."""
         os.kill(self.process.pid, signal.SIGTERM)  # its zombie, unreaped, takes the signal too
-        _, status, usage = os.wait4(self.process.pid, 0)
-        self.process.returncode = os.waitstatus_to_exitcode(status)
-        return usage.ru_utime + usage.ru_stime
+        deadline = time.monotonic() + STOP_SECONDS
+        while True:
+            ended, status, usage = os.wait4(self.process.pid, os.WNOHANG)
+            if ended:
+                self.process.returncode = os.waitstatus_to_exitcode(status)
+                return usage.ru_utime + usage.ru_stime
+            if time.monotonic() > deadline:
+                os.kill(self.process.pid, signal.SIGKILL)
+            time.sleep(0.1)
 
 
 def percentile(values: list[float], share: float) -> float:
@@ -197,7 +272,9 @@ def fetch(base: str, token: str, endpoint: str) -> float:
     return (time.perf_counter() - started) * 1000
 
 
-def measure_cli(variants: dict[str, str], homes: dict[str, dict[str, str]], rounds: int) -> dict[str, dict[str, float]]:
+def measure_cli(
+    variants: dict[str, tuple[str, ...]], homes: dict[str, dict[str, str]], rounds: int
+) -> dict[str, dict[str, float]]:
     """The cli_* metrics: `hz --version` and one cheap read-only operation."""
     samples: dict[str, dict[str, list[dict[str, float]]]] = {name: {"start": [], "op": []} for name in variants}
     for turn in range(rounds + 1):  # the first round compiles bytecode and is dropped
@@ -216,10 +293,15 @@ def measure_cli(variants: dict[str, str], homes: dict[str, dict[str, str]], roun
     }
 
 
-def start(variants: dict[str, str], homes: dict[str, dict[str, str]], *arguments: str) -> dict[str, Server]:
-    """One running server per variant."""
-    log = f"{arguments[0]}.log"
-    return {name: Server(hz, arguments, homes[name], Path(homes[name]["HOME"], log)) for name, hz in variants.items()}
+def start(
+    running: dict[str, Server],
+    variants: dict[str, tuple[str, ...]],
+    homes: dict[str, dict[str, str]],
+    *arguments: str,
+) -> None:
+    """Start one server per variant; each is in `running` at once, so a later failure still stops it."""
+    for name, hz in variants.items():
+        running[name] = Server(hz, arguments, homes[name], Path(homes[name]["HOME"], f"{arguments[0]}.log"))
 
 
 def measure_api(web: dict[str, Server], rounds: int) -> dict[str, dict[str, float]]:
@@ -275,13 +357,14 @@ def measure_idle(groups: dict[str, dict[str, Server]], idle: float) -> dict[str,
 
 
 def measure_servers(
-    variants: dict[str, str], homes: dict[str, dict[str, str]], rounds: int, idle: float
+    variants: dict[str, tuple[str, ...]], homes: dict[str, dict[str, str]], rounds: int, idle: float
 ) -> dict[str, dict[str, float]]:
     """Every metric that needs a running web server or background service."""
-    groups = {"web": start(variants, homes, "ui", "serve", "--port", "0", "--no-browser")}
+    groups: dict[str, dict[str, Server]] = {"web": {}, "daemon": {}}
     try:
+        start(groups["web"], variants, homes, "ui", "serve", "--port", "0", "--no-browser")
         report = measure_api(groups["web"], rounds)
-        groups["daemon"] = start(variants, homes, "system", "daemon", "serve", "--foreground")
+        start(groups["daemon"], variants, homes, "system", "daemon", "serve", "--foreground")
         for name, values in measure_idle(groups, idle).items():
             report[name] |= values
     finally:
@@ -297,8 +380,14 @@ def main() -> None:
     parser.add_argument("--hz", action="append", required=True, metavar="NAME=PATH")
     parser.add_argument("--rounds", type=int, default=10)
     parser.add_argument("--idle", type=float, default=300, help="Seconds of the idle window; 0 skips the servers.")
+    parser.add_argument(
+        "--with-real-tools",
+        action="store_true",
+        help="Let plugins run the real command line tools installed here and use the network; they may act as you.",
+    )
     options = parser.parse_args()
-    variants = dict(value.split("=", 1) for value in options.hz)
+    named = dict(value.split("=", 1) for value in options.hz)
+    variants = {name: command(hz, real_tools=options.with_real_tools) for name, hz in named.items()}
     with tempfile.TemporaryDirectory(prefix="heinzel-bench-") as folder:
         homes = {name: sandbox(Path(folder).resolve() / name) for name in variants}
         report: dict[str, dict[str, float]] = measure_cli(variants, homes, options.rounds)
@@ -306,7 +395,17 @@ def main() -> None:
             for name, values in measure_servers(variants, homes, options.rounds, options.idle).items():
                 report[name] |= values
     rounded = {name: {key: round(value, 2) for key, value in values.items()} for name, values in report.items()}
-    print(json.dumps({"load": os.getloadavg()[0], "rounds": options.rounds, "variants": rounded}, indent=1))
+    print(
+        json.dumps(
+            {
+                "load": os.getloadavg()[0],
+                "rounds": options.rounds,
+                "real_tools": options.with_real_tools,
+                "variants": rounded,
+            },
+            indent=1,
+        )
+    )
 
 
 if __name__ == "__main__":

@@ -19,15 +19,23 @@ from typing import cast
 
 from heinzel.spec._errors import HeinzelError
 
+type _Folders = dict[str, tuple[tuple[int, int], str]]
+"""Real folders by the name they were asked for, each with the device and inode it had then."""
 
-def _real(path: str, folders: dict[str, str]) -> str:
-    """The real path of a file: whether it is a link is asked every time, where its folder really is only once."""
+
+def _real(path: str, folders: _Folders) -> str:
+    """The real path of a file; its folder is resolved again only when another one stands there."""
     folder, name = os.path.split(path)
     if name in {"", ".", ".."} or os.path.islink(path):  # noqa: PTH114 - thousands of answers at every start
         return os.path.realpath(path)
-    if folder not in folders:
-        folders[folder] = os.path.realpath(folder)
-    return os.path.join(folders[folder], name)  # noqa: PTH118 - as above
+    try:
+        seen = os.stat(folder)  # noqa: PTH116 - as above
+    except OSError:
+        return os.path.realpath(path)
+    identity = (seen.st_dev, seen.st_ino)
+    if folder not in folders or folders[folder][0] != identity:  # another folder, or a link to one, took its place
+        folders[folder] = (identity, os.path.realpath(folder))
+    return os.path.join(folders[folder][1], name)  # noqa: PTH118 - as above
 
 
 def _inside(path: str, folder: str) -> bool:
@@ -42,7 +50,7 @@ class HostRuntimeOrigins:
     site_roots: tuple[str, ...]
     core_root: str
     pydantic_files: frozenset[str]
-    folders: dict[str, str] = field(default_factory=dict[str, str], compare=False, repr=False)
+    folders: _Folders = field(default_factory=dict[str, tuple[tuple[int, int], str]], compare=False, repr=False)
     """Real folders by the name they were asked for: one seal asks a thousand times about a few dozen."""
 
     @classmethod
@@ -64,7 +72,7 @@ class HostRuntimeOrigins:
         if any(not isinstance(location, Path) for location in locations):
             msg = "The host pydantic manifest has unsupported locations"
             raise HeinzelError(msg)
-        folders: dict[str, str] = {}
+        folders: _Folders = {}
         return cls(
             os.path.realpath(sysconfig.get_path("stdlib")),
             tuple(os.path.realpath(sysconfig.get_path(key)) for key in ("purelib", "platlib")),
@@ -111,6 +119,7 @@ class HostRuntimeOrigins:
         Raises:
             HeinzelError: If the module is unavailable or its origin is unverified.
         """
+        self.folders.clear()  # this module is about to run, so its whole path is resolved anew
         try:
             spec = importlib.util.find_spec(name)
         except (ImportError, ValueError):
