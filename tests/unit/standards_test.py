@@ -134,6 +134,7 @@ CORE_ONLY = {  # path: why plugins don't get it
     "scripts/main_schedule_policy.md": "documents Core's scheduled main workload contract",
     "scripts/site_vendor.py": "vendors the Core site's catalog screenshots from pinned plugin checkouts",
     "scripts/lane_costs.py": "measures Core's integration lanes; plugin CI runs its integration tests in one session",
+    "scripts/perf_bench.py": "measures the core's own start, web server and background service; a plugin ships none",
     "scripts/main_batch.py": "validates only the core repository merge queue; plugin CI has no batch admissions",
     "scripts/quarantine.py": "reads core's tests/quarantine.toml for its non-blocking lane; plugin CI has no registry",
     "scripts/merge_gate.py": "judges a public repo's SonarCloud project; a new plugin has none until it is set up",
