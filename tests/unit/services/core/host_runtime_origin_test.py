@@ -1,7 +1,11 @@
 """Loading a declared host runtime module on first use never executes an unverified origin (tkvaq)."""
 
+import dataclasses
 import json
+import os
 import sys
+from importlib.util import spec_from_file_location
+from pathlib import Path
 
 import pytest
 
@@ -37,3 +41,50 @@ def test_is_submodule_only_for_packages_with_that_child():
     assert is_submodule(email, "email.quoprimime")
     assert not is_submodule(email, "email.tkvaq_missing")
     assert not is_submodule(json.decoder, "json.decoder.child")
+
+
+def test_one_seal_finds_each_real_folder_once(monkeypatch):
+    origins = HostRuntimeOrigins.current()
+    loaded = [module for name, module in sorted(sys.modules.items()) if name.startswith("heinzel.")]
+    specs = [module.__spec__ for module in loaded if module.__spec__ and module.__spec__.has_location]
+    resolved: list[str] = []
+    real = os.path.realpath
+    monkeypatch.setattr(os.path, "realpath", lambda path, **kwargs: resolved.append(str(path)) or real(path, **kwargs))
+    for _ in range(3):
+        assert all(origins.trusted(spec, spec.origin) for spec in specs)
+    folders = {Path(spec.origin).parent for spec in specs}
+    assert len(specs) > len(folders)
+    assert len(resolved) == len(set(resolved)) <= len(folders)
+
+
+@pytest.mark.parametrize("linked", ["file", "folder"])
+def test_a_link_into_the_host_does_not_make_a_foreign_file_trusted(tmp_path, linked):
+    origins = HostRuntimeOrigins.current()
+    foreign = tmp_path / "foreign"
+    foreign.mkdir()
+    (foreign / "json.py").write_text("")
+    inside = tmp_path / "stdlib"
+    inside.mkdir()
+    if linked == "file":
+        (inside / "json.py").symlink_to(foreign / "json.py")
+        origin = inside / "json.py"
+    else:
+        (inside / "linked").symlink_to(foreign)
+        origin = inside / "linked" / "json.py"
+    host = dataclasses.replace(origins, stdlib=os.path.realpath(inside), folders={})
+    spec = spec_from_file_location("json", origin)
+    assert not host.trusted(spec, spec.origin)
+    (inside / "json.py").unlink(missing_ok=True)
+    (inside / "json.py").write_text("")
+    spec = spec_from_file_location("json", inside / "json.py")
+    assert host.trusted(spec, spec.origin)
+
+
+def test_a_sibling_that_only_shares_the_start_of_a_name_and_site_packages_are_not_the_stdlib(tmp_path):
+    root = tmp_path.resolve()
+    host = dataclasses.replace(HostRuntimeOrigins.current(), stdlib=str(root / "python"), folders={})
+    for folder, expected in (("python", True), ("python-other", False), ("python/site-packages", False)):
+        (root / folder).mkdir(exist_ok=True)
+        (root / folder / "json.py").write_text("")
+        spec = spec_from_file_location("json", root / folder / "json.py")
+        assert host.trusted(spec, spec.origin) is expected
