@@ -8,6 +8,7 @@ __lazy_modules__ = [
 import json
 import os
 import re
+from collections.abc import Callable
 from pathlib import Path
 from uuid import UUID
 
@@ -42,9 +43,16 @@ def _group_exists(group: int) -> bool:
 
 
 def interrupted_standard(
-    directory: Path, installation: Installation, binary: Path, evidence: Evidence
+    directory: Path,
+    installation: Installation,
+    binary: Path,
+    evidence: Evidence,
+    handover_settled: Callable[[], bool],
 ) -> RecoveryFile | None:
-    """Pick only an exact Standard marker whose whole writer group (including uv) can no longer run."""
+    """Pick only an exact Standard marker whose whole writer group (including uv) can no longer run.
+
+    A completed handover's request beside it is history (`handover_settled`); one the daemon still owes blocks.
+    """
     path = directory / STANDARD
     try:
         marker = recovery_file(path)
@@ -69,12 +77,12 @@ def interrupted_standard(
         state = directory.parent
         gates = (
             *installation_mutation_paths(installation.prefix, state),
-            directory / "handover-request.json",
             directory / "handover-pending.json",
             state / "auto-update/before-update.partial",
             state / "auto-update/after-update",
         )
-        return marker if all(path_absent(gate) for gate in gates if gate != path) else None
+        clear = all(path_absent(gate) for gate in gates if gate != path)
+        return marker if clear and handover_settled() else None
     except (OSError, KeyError, TypeError, ValueError, HeinzelError):
         return None
 

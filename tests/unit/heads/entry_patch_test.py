@@ -651,8 +651,9 @@ def test_web_serve_resolves_every_lifecycle_hook_and_hands_over_on_restart(monke
     ((executable, command, environment),) = executed
     assert executable == sys.executable
     assert command == [sys.executable, "-m", "heinzel", "ui", "serve"]
-    assert environment[web.RESUME].endswith(":" + "t" * 32)
-    os.close(int(environment[web.RESUME].partition(":")[0]))
+    listening, _, token = (web._serve.accept(environment[web.RESUME], None)[0] or "").partition(":")
+    assert token == "t" * 32
+    os.close(int(listening))
 
 
 def test_web_serve_refuses_an_unbuilt_app_through_the_facade_error(monkeypatch, tmp_path):

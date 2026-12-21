@@ -8,7 +8,7 @@ __lazy_modules__ = [
 
 from datetime import datetime, timedelta, tzinfo
 
-from heinzel import HeinzelError
+from heinzel import Check, HeinzelError, Status
 from heinzel.modules.system.daemon import _schedule as schedule
 from heinzel.modules.system.daemon._ledger import Ledger
 from heinzel.modules.system.daemon._models import Disposition, JobInfo
@@ -23,15 +23,38 @@ def alarming_jobs(jobs: list[JobInfo], ledger: Ledger, now: datetime, zone: tzin
     `status().failing` still names every job whose last run failed. The doctor, the notice it raises and the tray
     wait for the second failed run in a row, so one unreachable feed doesn't degrade the whole installation, or
     for that one failure to grow older than two of the job's own periods, so a daily job isn't calm for two days.
+    A quarantined job always counts: it doesn't run any more, and a killed run leaves no receipt that says so.
     """
     failing: list[str] = []
     for job in jobs:
+        if job.quarantine is not None:
+            failing.append(job.job)
+            continue
         if job.problem is None and job.last_disposition is not Disposition.FAILED:
             continue
         if job.problem is None and _failed_once_after_success(ledger, job.job) and not _overdue(job, now, zone):
             continue
         failing.append(job.job)
     return failing
+
+
+def job_checks(jobs: list[JobInfo], ledger: Ledger, now: datetime, zone: tzinfo) -> list[Check]:
+    """The doctor's findings about jobs: each quarantined one with why and what lifts it, then the failing ones."""
+    checks = [
+        Check(name=f"job {job.job}", status=Status.DEGRADED, detail=job.quarantine.text, fix=job.quarantine.lifted_by)
+        for job in jobs
+        if job.quarantine is not None
+    ]
+    if failing := alarming_jobs([job for job in jobs if job.quarantine is None], ledger, now, zone):
+        checks.append(
+            Check(
+                name="jobs",
+                status=Status.DEGRADED,
+                detail=f"failing: {', '.join(failing)}",
+                fix="See `hz system daemon jobs` and `hz system daemon logs`",
+            )
+        )
+    return checks
 
 
 def _failed_once_after_success(ledger: Ledger, job: str) -> bool:

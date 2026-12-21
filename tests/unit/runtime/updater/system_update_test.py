@@ -213,7 +213,9 @@ def test_the_latest_release_installed_changes_nothing(tmp_path):
 def test_never_moves_back_to_a_lower_release(tmp_path):
     uv = FakeUv("0.5.0")
     service = UpdateService(installation(tmp_path, f'git = "{REPO}?rev=v0.5.0"', uv), FakeReleases("0.4.0"))
-    assert service.update(current="0.5.0").message == "hz 0.5.0 is up to date (releases)."
+    assert service.update(current="0.5.0").message == (
+        "hz 0.5.0 is newer than stable 0.4.0, so it stays until stable catches up. It is never downgraded."
+    )
     assert uv.commands == []
 
 
@@ -1853,7 +1855,7 @@ def test_someone_elses_wheel_stays_pinned_on_edge():
     [
         ("stable", "edge", "0.4.0", "moves hz 0.4.0 to edge 0.5.0rc1"),
         ("edge", "stable", "0.5.0rc1", "stays until stable catches up"),
-        ("edge", "stable", "0.4.0", "moves hz 0.4.0 to stable 0.4.0"),
+        ("edge", "stable", "0.4.0", "hz 0.4.0 stays: it is the newest release on stable."),
         ("stable", "stable", "0.4.0", "Nothing changes"),
         ("release", "stable", "0.4.0", "Nothing changes"),
     ],

@@ -240,12 +240,17 @@ def test_json_carries_before_after_latest_and_the_pin(app, env, monkeypatch):
     }
 
 
+LATEST = stable_latest(__version__)
+STANDS = "newest release" if __version__ == LATEST else f"stays, newer than {LATEST}"
+"""How the installed hz stands to the newest stable release: a release candidate is never called that."""
+
+
 def test_the_latest_release_installed_is_said_not_silent(app, env, monkeypatch):
     github_releases(monkeypatch, f"v{stable_latest(__version__)}")  # an rc is never its own Latest (ADR 0114)
     result = runner.invoke(app, ["system", "update"], env={"COLUMNS": "200"})
     assert result.exit_code == 0, result.output
     assert result.stdout.rstrip().splitlines() == [
-        f" ✓ {'hz ' + __version__:<27}newest release",
+        f" ✓ {'hz ' + __version__:<27}{STANDS}",
         "Everything is up to date.",
     ]
     assert uv_log(env) == []
@@ -262,7 +267,7 @@ def test_the_output_names_the_next_automatic_check_and_what_it_holds_back(make_k
     result = runner.invoke(app, ["system", "update"], env={"COLUMNS": "80"})
     assert result.exit_code == 0, result.output
     assert result.stdout.rstrip().splitlines() == [
-        f" ✓ {'hz ' + __version__:<27}newest release",
+        f" ✓ {'hz ' + __version__:<27}{STANDS}",
         "Everything is up to date.",
         f"Next automatic update check: {at.astimezone():%Y-%m-%d %H:%M %Z}.",
         "Not accepted by automatic updates yet:",

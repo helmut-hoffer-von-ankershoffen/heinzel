@@ -925,7 +925,7 @@ it.each(["edge", "main"])(
       "/api/system/config/show": { ...config, settings: [autoUpdate, followed] },
       "/api/auto-update": { ...autoOn, core_held: null, message: null },
     });
-    const core = `hz 0.1.0 follows ${channel}: its newest build is installed.`;
+    const core = channel === "edge" ? "hz 0.1.0 → 0.3.0rc1" : "hz 0.1.0 moves to the newest commit of main.";
     vi.mocked(readUpdatePlan).mockResolvedValue({ ...updatePlan, core, token: "channel-plan" });
     const user = userEvent.setup();
     renderAt("/");

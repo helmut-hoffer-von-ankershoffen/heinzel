@@ -200,8 +200,11 @@ def launchd_disabled(output: str) -> bool:
     return re.search(rf'(?m)^\s*"{re.escape(LABEL)}" => (disabled|true)\s*$', output) is not None
 
 
-BOOTOUT_SECONDS = 10.0
-"""How long a bootout may take to finish: launchd returns before the job has gone."""
+BOOTOUT_SECONDS = 95.0
+"""How long a bootout may take to finish: launchd returns before the job has gone, at the latest after the
+`ExitTimeOut` the resident supervisor has to drain (`STOP_SECONDS`), plus launchd's own bookkeeping."""
+STOPPING = frozenset({0, 36})
+"""What `launchctl bootout` exits with while the job stops: accepted, or EINPROGRESS ("Operation now in progress")."""
 BOOTOUT_POLL_SECONDS = 0.2
 
 
@@ -236,6 +239,8 @@ def require_manager_change(run: Callable[[list[str]], subprocess.CompletedProces
     if result.returncode == 0:
         return
     words = manager_words(result)
+    if command[:2] == [LAUNCHCTL, "bootout"] and result.returncode in STOPPING and booted_out(run, command[2]):
+        return
     if command[:2] != [LAUNCHCTL, "bootstrap"]:
         msg = f"The verified user manager refused the daemon change ({words})."
         raise HeinzelError(msg)
@@ -243,10 +248,10 @@ def require_manager_change(run: Callable[[list[str]], subprocess.CompletedProces
     service = f"{domain}/{LABEL}"
     if run([LAUNCHCTL, "print", service]).returncode == 0:
         stopped = run([LAUNCHCTL, "bootout", service])
-        if stopped.returncode == 0 and not booted_out(run, service):
+        if stopped.returncode in STOPPING and not booted_out(run, service):
             msg = f"launchd still lists the daemon {BOOTOUT_SECONDS:g} seconds after its bootout ({words})."
             raise HeinzelError(msg)
-        retry = run(command) if stopped.returncode == 0 else stopped
+        retry = run(command) if stopped.returncode in STOPPING else stopped
         if retry.returncode == 0:
             return
         msg = f"launchd still had the daemon loaded and would not replace it ({words}; then {manager_words(retry)})."

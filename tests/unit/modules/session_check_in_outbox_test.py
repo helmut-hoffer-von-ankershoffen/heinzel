@@ -13,7 +13,7 @@ from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import SessionCosts
 from heinzel.modules.heinzel._session_repository import PersonalSessionRepository
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
 
 AT = datetime(2026, 11, 14, 12, 0, tzinfo=UTC)
 CHECKPOINT = "checkin-outbox"

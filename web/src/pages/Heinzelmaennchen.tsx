@@ -106,7 +106,13 @@ export function Heinzelmaennchen() {
                           {heinzel.last_run ? format.dateTime(heinzel.last_run) : t("heinzel.never")}
                         </td>
                         <td className="p-2 text-muted-foreground">
-                          {heinzel.next_run ? format.dateTime(heinzel.next_run) : t("heinzel.byHand")}
+                          {heinzel.quarantine ? (
+                            <span className="text-bad">{t("heinzel.quarantined", { why: heinzel.quarantine })}</span>
+                          ) : heinzel.next_run ? (
+                            format.dateTime(heinzel.next_run)
+                          ) : (
+                            t("heinzel.byHand")
+                          )}
                         </td>
                         <td className="p-2">
                           {heinzel.drafts > 0 ? (

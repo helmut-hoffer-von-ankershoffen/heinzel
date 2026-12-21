@@ -1841,7 +1841,8 @@ def test_matrices_and_mac_jobs_keep_every_workload_and_failure_required():
         assert job["if"] == (
             "needs.changes.outputs.full_ci == 'true' && "
             "(needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true') "
-            "&& needs.changes.outputs.lane != 'macos'"
+            + ("" if name == "test" else "&& needs.changes.outputs.release_only != 'true' ")
+            + "&& needs.changes.outputs.lane != 'macos'"
         )
         assert job["strategy"]["fail-fast"] is False
     for name in ("test", "e2e", *MAC_JOBS):
@@ -2075,6 +2076,7 @@ def test_site_only_skips_exactly_the_app_test_jobs_and_ci_ok_waits_for_site_test
         selected = (
             "needs.changes.outputs.full_ci == 'true' && "
             "(needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true')"
+            + ("" if name == "test" else " && needs.changes.outputs.release_only != 'true'")  # the unit cell runs
             + (f" && needs.changes.outputs.lane != '{lane}'" if lane else "")
         )
         # Coverage also judges after a failed measuring job: a skipped Coverage would read as "nothing to cover".
@@ -3099,10 +3101,14 @@ def test_main_lanes_gate_every_platform_job():
         assert condition.endswith(" && needs.changes.outputs.lane != 'macos'"), name
     for name in MACOS_JOBS:
         assert jobs[name]["if"].split(" # ")[0].endswith(" && needs.changes.outputs.lane != 'linux'"), name
-    for name in ("setup", "test", "e2e", "electron", "quarantine"):
+    for name in ("setup", "e2e", "electron", "quarantine"):
         assert jobs[name]["strategy"]["matrix"]["exclude"] == (
             "${{ fromJSON(needs.changes.outputs.lane_exclude || '[]') }}"
         ), name
+    assert jobs["test"]["strategy"]["matrix"]["exclude"] == (  # a focused release candidate runs the unit cell alone
+        "${{ fromJSON(needs.changes.outputs.release_only == 'true' && '[{\"levels\":\"integration\"}]' "
+        "|| needs.changes.outputs.lane_exclude || '[]') }}"
+    )
     assert "lane" not in jobs["build"]["if"]  # the macOS lane builds the wheel with the notifier it just built
     assert "lane" not in jobs["macos-smoke"]["if"]  # pull requests only
 
@@ -3708,3 +3714,65 @@ def test_the_candidate_desktop_archive_step_tags_a_final_and_a_release_candidate
     assert re.fullmatch(tag_pattern.removeprefix("^").removesuffix("$"), derived)
     for malformed in (f"v{version}rc0", "v0.9.99rc01", "v0.9.99.dev1", "0.9.99"):
         assert not re.fullmatch(tag_pattern.removeprefix("^").removesuffix("$"), malformed)
+
+
+FOCUSED_RELEASE_RUNS = {
+    "admission", "changes", "dependency-review", "commits", "lint", "secrets", "audit", "test", "macos-apps", "build",
+    "core-wheel", "upgrade", "release-candidate-source", "quarantine-registry", "sonar-ratings",
+}  # fmt: skip
+
+
+def _release_selection(release_only: str) -> dict[str, dict[str, str]]:
+    changes = {
+        "full_ci": "true", "lane": "all", "core": "true", "site_only": "false", "surface_only": "false",
+        "upgrade": "true", "macos_full": "true", "apple_build": "true", "notifier": "true", "electron": "true",
+        "full_matrix": "true", "full_release": "true", "contracts": "true", "plugins": "false", "focused_mode": "",
+        "homepage_only": "false", "apple_only": "false", "release_only": release_only,
+    }  # fmt: skip
+    return {"changes": changes}
+
+
+def _passed(need: str) -> str:
+    return "success" if need in ("admission", "changes") else "skipped"
+
+
+@pytest.mark.parametrize("release_only", ["true", "false"])
+def test_a_focused_release_candidate_runs_exactly_the_focused_inventory(release_only):
+    """ci.yml's job conditions select what scripts/release_candidate.py focused_jobs names, and nothing more."""
+    spec = importlib.util.spec_from_file_location("ci_test_release_candidate", REPO / "scripts/release_candidate.py")
+    assert spec
+    assert spec.loader
+    candidate = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(candidate)
+    jobs = _ci_jobs()
+    outputs = _release_selection(release_only)
+    runs = {
+        name
+        for name, job in jobs.items()
+        if name == "ci-ok" or _evaluate_job_if(job.get("if", "True"), "pull_request", outputs, _passed)
+    }
+    if release_only == "false":
+        assert {"e2e", "macos-tests", "macos-web", "macos-supervised", "electron", "coverage"} <= runs
+        return
+    assert runs == FOCUSED_RELEASE_RUNS | {"ci-ok"}
+    success = {name for name, state in candidate.focused_jobs("pull_request").items() if state == "success"}
+    # The quarantine registry is judged with its lane (release_candidate.quarantine_lane), the test cell by name.
+    named = {jobs[name].get("name", name) for name in runs} - {jobs["test"]["name"], candidate.QUARANTINE_REGISTRY}
+    assert named | {candidate.UNIT_CELL} == success
+    exclude = jobs["test"]["strategy"]["matrix"]["exclude"]
+    assert "needs.changes.outputs.release_only == 'true' && '[{\"levels\":\"integration\"}]'" in exclude
+    # The Mac apps job keeps its CLI end-to-end suite, the app builds and the archive Publish promotes.
+    for flag in ("MAC_E2E", "MAC_NOTIFIER", "MAC_APPLE", "MAC_ELECTRON"):
+        assert _mac_flag("macos-apps", flag, "pull_request", outputs["changes"]), flag
+
+
+def test_ci_ok_holds_a_focused_release_candidate_to_its_own_inventory():
+    focused = " ".join(FOCUSED_RELEASE_RUNS)
+    env = {"FULL_RELEASE": "true", "FULL_MATRIX": "true", "HEAD_REF": "release/v0.9.18rc1", "PLUGINS": "False"}
+    assert _ci_ok_run(focused, **env, RELEASE_ONLY="true")[0] == 0
+    assert _ci_ok_run(focused, **env, RELEASE_ONLY="false")[0] != 0  # a full candidate needs everything
+    assert _ci_ok_run(focused, **env | {"FULL_RELEASE": "false"}, RELEASE_ONLY="true")[0] != 0  # not a candidate
+    for job in ("upgrade", "macos-apps", "build", "test", "release-candidate-source"):
+        code, out = _ci_ok_run(focused.replace(job, ""), **env, RELEASE_ONLY="true")
+        assert code != 0, job
+        assert f"Required full CI job did not pass: {job}" in out

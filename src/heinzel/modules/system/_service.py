@@ -19,6 +19,7 @@ import urllib.error
 import urllib.parse
 from collections import defaultdict
 from datetime import UTC, date, datetime
+from email.parser import HeaderParser
 from pathlib import Path
 from typing import Any, Literal, cast, override
 from urllib.parse import urlsplit
@@ -553,10 +554,10 @@ def installed_releases(
     return GitHubReleases(repository_of(requirements[0] if requirements else None), channel, cache_dir)
 
 
-def _installed_on(distribution: str) -> datetime | None:
+def _installed_on(distribution: importlib.metadata.Distribution | str) -> datetime | None:
     """The moment a distribution was installed here: the change time of its METADATA file; None if it can't be read."""
     try:
-        dist = importlib.metadata.distribution(distribution)
+        dist = importlib.metadata.distribution(distribution) if isinstance(distribution, str) else distribution
         metadata = next((file for file in dist.files or [] if file.name == "METADATA"), None)
         if metadata is None:
             return None
@@ -565,10 +566,12 @@ def _installed_on(distribution: str) -> datetime | None:
         return None
 
 
-def _source_of(distribution: str) -> Literal["PyPI", "git", "path"]:
+def _source_of(distribution: importlib.metadata.Distribution | str) -> Literal["PyPI", "git", "path"]:
     """Where a distribution was installed from, per its `direct_url.json` (PEP 610); no such file means an index."""
     try:
-        text = source_record(importlib.metadata.distribution(distribution)) or "{}"
+        if isinstance(distribution, str):
+            distribution = importlib.metadata.distribution(distribution)
+        text = source_record(distribution) or "{}"
         parsed: object = json.loads(text)
     except (importlib.metadata.PackageNotFoundError, ValueError):
         return "PyPI"
@@ -583,11 +586,19 @@ def _source_of(distribution: str) -> Literal["PyPI", "git", "path"]:
 logger = logging.getLogger(__name__)
 
 
+def _name(distribution: importlib.metadata.Distribution) -> str | None:
+    """The name its metadata gives, without parsing the long description after the headers."""
+    text = distribution.read_text("METADATA")
+    if not text:
+        return distribution.metadata.get("Name")
+    return str(HeaderParser().parsestr(text.partition("\n\n")[0]).get("Name") or "")
+
+
 def _installed_distributions() -> dict[str, importlib.metadata.Distribution]:
     """Every installed distribution by canonical name; of two with one name, the one an import would find."""
     found: dict[str, importlib.metadata.Distribution] = {}
     for distribution in importlib.metadata.distributions():
-        if name := distribution.metadata.get("Name"):
+        if name := _name(distribution):
             found.setdefault(canonicalize_name(name), distribution)
     return found
 
@@ -599,10 +610,9 @@ class SystemService:
         """Create the service; the kernel is injected."""
         self._kernel = kernel
 
-    def modules(self) -> list[ModuleInfo]:
-        """Every registered module with the lets it advertises."""
+    def modules(self, installed: dict[str, importlib.metadata.Distribution] | None = None) -> list[ModuleInfo]:
+        """Every registered module with the lets it advertises; `installed` is a listing the caller already has."""
         infos: list[ModuleInfo] = []
-        installed: dict[str, importlib.metadata.Distribution] | None = None
         for record in self._kernel.modules:
             lets: dict[str, list[str]] = defaultdict(list)
             for let in record.module.lets:
@@ -626,26 +636,30 @@ class SystemService:
             )
         return infos
 
-    def _plugins(self) -> list[InstalledPlugin]:
+    def _plugins(self, installed: dict[str, importlib.metadata.Distribution]) -> list[InstalledPlugin]:
         """One entry per installed plugin distribution (a distribution may ship several modules), by name."""
         found: dict[str, InstalledPlugin] = {}
         for record in self._kernel.modules:
             origin = record.origin
             if not origin.builtin and origin.distribution not in found:
+                here = installed.get(canonicalize_name(origin.distribution), origin.distribution)
                 found[origin.distribution] = InstalledPlugin(
                     name=origin.distribution,
                     version=origin.version,
-                    source=_source_of(origin.distribution),
+                    source=_source_of(here),
                     repository=origin.url,
-                    installed_from=installed_from(origin.distribution),
-                    installed=_installed_on(origin.distribution),
+                    installed_from=installed_from(here),
+                    installed=_installed_on(here),
                 )
         return sorted(found.values(), key=lambda plugin: plugin.name)
 
     def info(self) -> SystemInfo:
         """Versions, interpreter, settings, modules and the sections modules contribute."""
-        modules = self.modules()
-        plugins = self._plugins()
+        # Without plugins only hz itself is looked up, by name.
+        external = any(not record.origin.builtin for record in self._kernel.modules)
+        installed = _installed_distributions() if external else {}
+        modules = self.modules(installed)
+        plugins = self._plugins(installed)
         log_event(logger, "system.info.read", outcome="ok", modules=len(modules), plugins=len(plugins))
         return SystemInfo(
             version=__version__,
@@ -653,7 +667,7 @@ class SystemService:
             python_version=platform.python_version(),
             python_executable=sys.executable,
             platform=platform.platform(),
-            installed=_installed_on("heinzel"),
+            installed=_installed_on(installed.get("heinzel", "heinzel")),
             installation="uv tool" if (Path(sys.prefix) / "uv-receipt.toml").is_file() else "environment",
             settings=self._kernel.settings.model_dump(mode="json"),
             modules=modules,

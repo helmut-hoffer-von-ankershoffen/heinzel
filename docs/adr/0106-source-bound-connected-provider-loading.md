@@ -39,8 +39,17 @@ Captured plugin code may to import only already-loaded host runtime modules and 
 after builtin discovery. It checks standard-library origins and loaders, the installed Pydantic manifest, and the
 trusted running core's source root. A scoped import function returns the exact sealed objects or loads the plugin's
 captured package; missing runtime dependencies are never loaded on the plugin's behalf. Sealed objects and specs are
-rechecked before use. An ineligible plugin can still use ordinary discovery, but cannot use the source-guarded
-connected-read path. An embedder constructing `Kernel` without a source catalog retains responsibility for provider
+rechecked before use. A recheck reads a file again only when its device, inode, size, modification time or change time
+differs from when its bytes were last read, or when it had changed less than two seconds before that read; the set of
+files is listed every time. The kernel sets the change time, so a same-size replacement with a restored modification
+time is still seen. Two limits remain: a write through a shared memory map may not be seen, even after a sync, and a file
+system without a real change time shows a same-size write only by its modification time. On macOS such a mapped write
+was seen once the map was closed. On ext4 the change time is expected to move at the first write to a clean page and not
+at the sync, so a second write to a page that is still dirty can stay unseen; this was not tested. Every check refuses while the
+package differs from the captured bytes; a refusal forgets what was seen, so files that come back are accepted only
+after their bytes were compared again. An ineligible plugin can still use ordinary discovery, but cannot use the source-guarded
+connected-read path. When the reason is a folder or file that cannot be read, the start logs a warning that names it and
+`hz system doctor` reports it. An embedder constructing `Kernel` without a source catalog retains responsibility for provider
 trust and does not obtain this guard.
 
 The public `captured_source_active()` predicate reports whether its exact calling module is executing under the host's

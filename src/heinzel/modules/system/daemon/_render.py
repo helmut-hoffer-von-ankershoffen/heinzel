@@ -62,7 +62,8 @@ def render_jobs(jobs: list[JobInfo]) -> RenderableType:
         table.add_column(column, overflow="fold")
     for job in jobs:
         last = "never" if job.last_disposition is None else f"{MARKS[job.last_disposition]} {job.last_as_of}"
-        upcoming = f"[red]{escape(job.problem)}[/red]" if job.problem else str(job.next_run)
+        stopped = job.problem or (job.quarantine.text if job.quarantine else None)
+        upcoming = f"[red]{escape(stopped)}[/red]" if stopped else str(job.next_run)
         table.add_row(escape(job.job), escape(job.schedule), upcoming, last, escape(job.summary))
     return table
 

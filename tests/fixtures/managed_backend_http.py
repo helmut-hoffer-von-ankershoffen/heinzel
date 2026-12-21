@@ -7,7 +7,9 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-fd, token = os.environ["HEINZEL_UI_RESUME"].split(":")
+fd, pipe = os.environ["HEINZEL_UI_RESUME"].split(":pipe-")
+with os.fdopen(int(pipe), "rb") as handed_over:
+    token = json.load(handed_over)["token"]
 sock = socket.socket(fileno=int(fd))
 instance = os.urandom(16).hex()
 APP_HTML = (

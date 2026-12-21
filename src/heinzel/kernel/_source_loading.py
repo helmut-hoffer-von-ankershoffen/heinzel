@@ -1,14 +1,12 @@
 """Host source continuity for declared connected providers; separate from access and publisher trust."""
 
-import ast
 import builtins
 import hashlib
 import importlib.abc
 import importlib.util
 import io
 import json
-import os
-import stat
+import logging
 import sys
 import zipfile
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -32,107 +30,11 @@ from heinzel.kernel._connected_read import (
 from heinzel.kernel._discovery import walk
 from heinzel.kernel._errors import HeinzelError
 from heinzel.kernel._kernel import Kernel, ModuleRecord, Origin
+from heinzel.kernel._logging import log_event
 from heinzel.services.core._host_runtime_origin import HostRuntimeOrigins, is_submodule
+from heinzel.services.core._source_snapshot import SourceSnapshot, UnreadableSourceError
 
-_MAX_FILES = 256
-_MAX_BYTES = 2_000_000
-
-
-def _read_source(path: Path) -> bytes:
-    """Read stable regular source bytes.
-
-    Raises:
-        HeinzelError: If source is unsuitable or changed while read.
-    """
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    with os.fdopen(fd, "rb") as source:
-        before = os.fstat(source.fileno())
-        if not stat.S_ISREG(before.st_mode) or before.st_size > _MAX_BYTES:
-            msg = "Source file is unsupported"
-            raise HeinzelError(msg)
-        data = source.read(_MAX_BYTES + 1)
-        after = os.fstat(source.fileno())
-    if len(data) != before.st_size or (
-        before.st_dev,
-        before.st_ino,
-        before.st_size,
-        before.st_mtime_ns,
-        before.st_ctime_ns,
-    ) != (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns):
-        msg = "Source changed while inspected"
-        raise HeinzelError(msg)
-    return data
-
-
-def _validate_path(path: Path) -> None:
-    """Refuse linked files and native code.
-
-    Raises:
-        HeinzelError: If the path is unsupported.
-    """
-    if path.is_symlink():
-        msg = "Source package contains a linked file"
-        raise HeinzelError(msg)
-    if path.suffix in {".so", ".pyd", ".dll", ".dylib"}:
-        msg = "Native plugin code is unsupported"
-        raise HeinzelError(msg)
-
-
-def _snapshot(root: Path) -> dict[str, bytes]:
-    """Capture a bounded Python-only package tree.
-
-    Raises:
-        HeinzelError: If the tree is unavailable, unsupported or changed.
-    """
-    if root.is_symlink() or not root.is_dir():
-        msg = "Source package is unavailable"
-        raise HeinzelError(msg)
-    result: dict[str, bytes] = {}
-    for directory, names, files in os.walk(root, followlinks=False):
-        base = Path(directory)
-        for name in names:
-            if (base / name).is_symlink():
-                msg = "Source package contains a linked directory"
-                raise HeinzelError(msg)
-        names[:] = [name for name in names if name != "__pycache__"]
-        for name in files:
-            path = base / name
-            _validate_path(path)
-            data = _read_source(path)
-            result[path.relative_to(root).as_posix()] = data
-            if len(result) > _MAX_FILES or sum(map(len, result.values())) > _MAX_BYTES:
-                msg = "Source package exceeds bounds"
-                raise HeinzelError(msg)
-    if "__init__.py" not in result:
-        msg = "Source package has no initializer"
-        raise HeinzelError(msg)
-    return result
-
-
-@dataclass(frozen=True)
-class SourceSnapshot:
-    """Immutable observed source bytes and a deterministic continuity digest."""
-
-    root: Path
-    files: tuple[tuple[str, bytes], ...]
-
-    @classmethod
-    def capture(cls, root: Path) -> "SourceSnapshot":
-        return cls(root, tuple(sorted(_snapshot(root).items())))
-
-    def verify(self) -> None:
-        if tuple(sorted(_snapshot(self.root).items())) != self.files:
-            msg = "Plugin source changed; restart is required"
-            raise HeinzelError(msg)
-
-    def digest(self) -> str:
-        digest = hashlib.sha256()
-        for name, data in self.files:
-            digest.update(len(name.encode()).to_bytes(4, "big"))
-            digest.update(name.encode())
-            digest.update(len(data).to_bytes(8, "big"))
-            digest.update(data)
-        return digest.hexdigest()
+logger = logging.getLogger(__name__)
 
 
 def _check_dependencies(snapshot: SourceSnapshot, package: str, approved: frozenset[str]) -> None:
@@ -142,20 +44,9 @@ def _check_dependencies(snapshot: SourceSnapshot, package: str, approved: frozen
         HeinzelError: If a declared external import is not in the approved set.
     """
     allowed = set(sys.stdlib_module_names) | set(approved) | {package}
-    for name, data in snapshot.files:
-        if not name.endswith(".py"):
-            continue
-        tree = ast.parse(data, filename=name)
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                dependencies = [alias.name.split(".")[0] for alias in node.names]
-            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-                dependencies = [node.module.split(".")[0]]
-            else:
-                continue
-            if any(dependency not in allowed for dependency in dependencies):
-                msg = "Plugin declares an unapproved runtime dependency"
-                raise HeinzelError(msg)
+    if any(name.split(".", maxsplit=1)[0] not in allowed for name, _ in snapshot.imports):
+        msg = "Plugin declares an unapproved runtime dependency"
+        raise HeinzelError(msg)
 
 
 class SealedRuntime:
@@ -172,7 +63,8 @@ class SealedRuntime:
         self.paths: dict[str, tuple[str, ...] | None] = {}
         self.origins = HostRuntimeOrigins.current()
         self.approved = approved
-        self._scan(snapshot)
+        for name, attrs in snapshot.imports:
+            self._seal_import(name, attrs or ())
 
     def _seal(self, name: str) -> ModuleType:
         module = sys.modules.get(name)
@@ -207,23 +99,7 @@ class SealedRuntime:
             self.paths[name] = None
         return module
 
-    def _scan(self, snapshot: SourceSnapshot) -> None:
-        for filename, data in snapshot.files:
-            if not filename.endswith(".py"):
-                continue
-            for node in ast.walk(ast.parse(data, filename=filename)):
-                if isinstance(node, ast.Import):
-                    names = [alias.name for alias in node.names]
-                    attrs: list[str] = []
-                elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-                    names = [node.module]
-                    attrs = [alias.name for alias in node.names]
-                else:
-                    continue
-                for name in names:
-                    self._seal_import(name, attrs)
-
-    def _seal_import(self, name: str, attrs: list[str]) -> None:
+    def _seal_import(self, name: str, attrs: Sequence[str]) -> None:
         top = name.split(".", maxsplit=1)[0]
         if top == self.package:
             return
@@ -246,7 +122,7 @@ class SealedRuntime:
     def _seal_attribute(self, name: str, attr: str) -> None:
         module = self.modules[name]
         if attr != "*" and attr not in vars(module) and is_submodule(module, f"{name}.{attr}"):
-            self._seal_import(f"{name}.{attr}", [])
+            self._seal_import(f"{name}.{attr}", ())
         if attr == "*" or attr not in vars(module):
             msg = f"A declared host runtime attribute is not already loaded: {name}.{attr}"
             raise HeinzelError(msg)
@@ -457,7 +333,9 @@ class CapturedEntry:
             msg = "The source-bound module record changed"
             raise HeinzelError(msg)
         if self.entry.dist is not None:
-            _validate_distribution_source(self.entry, self.finder.snapshot.root, self.origin, self.require_declaration)
+            _validate_distribution_source(
+                self.entry, self.finder.snapshot.root, self.origin, self.require_declaration, self.finder.snapshot
+            )
         self.finder.snapshot.verify()
         if self.finder.runtime is not None:
             self.finder.runtime.verify()
@@ -489,11 +367,13 @@ def capture_entry(
     root: Path,
     origin: Origin,
     approved_runtime: frozenset[str] = frozenset(),
+    snapshot: SourceSnapshot | None = None,
 ) -> CapturedEntry:
     """Load an exact selected entry point from captured source before its package is imported.
 
     The caller must derive the selected package and source root from trusted host discovery.
     This creates no access authority; external imports use the already-loaded sealed runtime.
+    `snapshot` is what the host already read of `root`; it is verified here instead of read again.
 
     Raises:
         HeinzelError: If the entry point is unsuitable or returns an unbound package.
@@ -501,7 +381,10 @@ def capture_entry(
     if entry.module != entry.value or "." in entry.module:
         msg = "The source-bound entry point must name one root package"
         raise HeinzelError(msg)
-    snapshot = SourceSnapshot.capture(root)
+    if snapshot is None or snapshot.root != root:
+        snapshot = SourceSnapshot.capture(root)
+    else:
+        snapshot.verify()
     _check_dependencies(snapshot, entry.module, approved_runtime)
     if not root.is_absolute():
         msg = "The host source root must be absolute"
@@ -539,7 +422,14 @@ class CaptureCatalog:
     def __init__(self) -> None:
         self._entries: dict[str, tuple[EntryPoint, Path, Origin, frozenset[str], bool, CapturedEntry]] = {}
 
-    def capture(self, entry: EntryPoint, root: Path, origin: Origin, approved_runtime: frozenset[str]) -> CapturedEntry:
+    def capture(
+        self,
+        entry: EntryPoint,
+        root: Path,
+        origin: Origin,
+        approved_runtime: frozenset[str],
+        snapshot: SourceSnapshot | None = None,
+    ) -> CapturedEntry:
         """Reuse the host's exact capture, or capture a fresh not-yet-imported entry point.
 
         Raises:
@@ -562,7 +452,7 @@ class CaptureCatalog:
             loaded = sys.modules.get(entry.module)
             _check_entry_loaded(loaded, captured.finder)
             return captured
-        captured = capture_entry(entry, root, origin, approved_runtime)
+        captured = capture_entry(entry, root, origin, approved_runtime, snapshot)
         self._entries[entry.module] = (entry, root, origin, approved_runtime, captured.require_declaration, captured)
         return captured
 
@@ -663,9 +553,11 @@ def _has_declaration(entry: EntryPoint) -> bool:
 
 
 def _validate_distribution_source(
-    entry: EntryPoint, root: Path, origin: Origin, require_declaration: bool = False
+    entry: EntryPoint, root: Path, origin: Origin, require_declaration: bool, snapshot: SourceSnapshot
 ) -> None:
     """Bind the selected installed distribution's manifest to the exact source package.
+
+    `snapshot` is the package as captured: only its file names count here, its bytes are verified by the caller.
 
     Raises:
         HeinzelError: If the distribution, manifest or selected root cannot be established.
@@ -705,7 +597,6 @@ def _validate_distribution_source(
             msg = "The installed distribution has an unsupported source location"
             raise HeinzelError(msg)
         manifest.add(location.resolve())
-    snapshot = SourceSnapshot.capture(root)
     if any((root / name).resolve() not in manifest for name, _ in snapshot.files):
         msg = "The selected source graph is not covered by the distribution manifest"
         raise HeinzelError(msg)
@@ -728,6 +619,12 @@ class SourceDiscovery:
         self._installed = installed
         self._catalog = CaptureCatalog()
         self._captured: dict[str, CapturedEntry] = {}
+        self._unreadable: dict[str, str] = {}
+
+    @property
+    def unreadable(self) -> Mapping[str, str]:
+        """The plugins, by entry point, without connected reads as part of their source can't be read, with what."""
+        return MappingProxyType(self._unreadable)
 
     @property
     def catalog(self) -> CaptureCatalog:
@@ -758,16 +655,21 @@ class SourceDiscovery:
                     require_declaration = True
         if reviewed is None or entry.module != reviewed.package:
             return None
+        self._unreadable.pop(entry.name, None)
         try:
-            _validate_distribution_source(entry, reviewed.root, origin, require_declaration)
             snapshot = SourceSnapshot.capture(reviewed.root)
+            _validate_distribution_source(entry, reviewed.root, origin, require_declaration, snapshot)
             _check_dependencies(snapshot, entry.module, reviewed.approved_runtime)
             SealedRuntime(snapshot, entry.module, reviewed.approved_runtime)
+        except UnreadableSourceError as exc:  # the ordinary import may work, so say what is lost and why
+            self._unreadable[entry.name] = str(exc)
+            log_event(logger, "kernel.source.unreadable", level=logging.WARNING, plugin=entry.name, problem=str(exc))
+            return None
         except (HeinzelError, OSError, SyntaxError, ValueError):
             return None
         preloaded = entry.module in sys.modules
         try:
-            capture = self._catalog.capture(entry, reviewed.root, origin, reviewed.approved_runtime)
+            capture = self._catalog.capture(entry, reviewed.root, origin, reviewed.approved_runtime, snapshot)
         except (HeinzelError, OSError, SyntaxError, ValueError):
             if preloaded:
                 return None

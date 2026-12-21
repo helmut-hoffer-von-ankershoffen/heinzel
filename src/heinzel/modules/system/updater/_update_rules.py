@@ -233,10 +233,11 @@ def install_message(  # noqa: PLR0913 - report the resolved version and how the 
         if index_lookup_failed:
             why = f": {lookup_failure}" if lookup_failure else "."
             return f"hz {current} stays installed. The newest stable release could not be checked{why}"
-        if latest is not None and Version(latest) > parse_version(current):
-            return (
+        if latest is not None and parse_version(latest) != parse_version(current):
+            kept = (
                 f"hz {current} stays installed. The newest stable release is {latest}. uv kept the existing selection."
             )
+            return kept if is_newer(latest, current) else stays_line(current, latest, channel or "stable")
         return f"hz {current} is up to date{f' ({channel})' if channel else ''}."
     if explicit_source:
         return f"Installed hz {after} from {target}; this process is running hz {current}."
@@ -264,17 +265,31 @@ def index_preferred_release(pin: CorePin, current: str, latest: str | None, cons
     return latest
 
 
+def is_newer(latest: str, current: str) -> bool:
+    """Whether an update moves hz `current` to `latest`: it never moves back."""
+    return parse_version(latest) > parse_version(current)
+
+
+def stays_line(current: str, latest: str, channel: str) -> str:
+    """Why hz `current` stays when `latest`, the newest release on `channel`, is not newer.
+
+    The plan, `hz system channel` and the update all say this, so they can't contradict each other.
+    """
+    on = "edge" if channel == "edge" else "stable"
+    if parse_version(latest) == parse_version(current):
+        return f"hz {current} stays: it is the newest release on {on}."
+    if on == "edge":
+        return f"hz {current} stays: it is newer than the newest release on edge, {latest}."
+    return f"hz {current} is newer than stable {latest}, so it stays until stable catches up. It is never downgraded."
+
+
 def core_line(current: str, latest: str | None, channel: str) -> str:
     """What happens to hz itself, in one line of the plan."""
     if channel == "main":
-        return f"hz {current} follows main: its newest build is installed."
+        return f"hz {current} moves to the newest commit of main."
     if latest is None:
         return f"hz {current}: the newest release couldn't be asked; the update asks again."
-    if parse_version(latest) > parse_version(current):
-        return f"hz {current} → {latest}"
-    if channel == "edge":
-        return f"hz {current} follows edge: its newest build is installed."
-    return f"hz {current} is the newest release."
+    return f"hz {current} → {latest}" if is_newer(latest, current) else stays_line(current, latest, channel)
 
 
 def plan_token(latest: str | None, plans: Sequence[PluginPlan]) -> str:

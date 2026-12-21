@@ -78,7 +78,10 @@ class HeinzelSummary(ContractSummary):
     unmet: list[str] = Field(description="Requirements no bound adapter serves; why it is blocked.")
     last_run: datetime | None = Field(description="When its newest draft was rendered; none if it never ran.")
     next_run: datetime | None = Field(
-        description="When your daemon runs it next, in local time; none unless scheduled."
+        description="When your daemon runs it next, in local time; none unless scheduled, or while quarantined."
+    )
+    quarantine: str | None = Field(
+        default=None, description="Since when and why your daemon no longer runs it after repeated failures."
     )
     drafts: int = Field(description="How many drafts it has kept.")
 

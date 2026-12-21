@@ -28,7 +28,7 @@ page.on("console", (m) => note(`console ${m.type()} ${m.text().slice(0, 200)}`))
 await context.exposeFunction("hzDiag", (line) => note(`page ${line}`));
 await context.addInitScript(() => {
   const report = (line) => window.hzDiag?.(line);
-  for (const type of ["focusin", "focusout", "keydown", "change"])
+  for (const type of ["focusin", "focusout", "keydown", "change", "pointerdown", "pointerup", "click"])
     document.addEventListener(
       type,
       (e) =>
@@ -61,9 +61,11 @@ try {
   await page.goto(url.href);
   const setup = page.getByRole("dialog", { name: "Set up hz" });
   await setup.getByLabel("Handle", { exact: true }).fill("mira");
-  await setup.getByLabel("Handle", { exact: true }).press("Enter");
+  // On the phone Enter leaves the field. On the desktop the press on the time zone button does, as a person's: the
+  // handle's save must not move the button before the release, or the click and the time zone are lost.
+  if (viewport === "phone") await setup.getByLabel("Handle", { exact: true }).press("Enter");
   await setup.getByLabel("Role", { exact: true }).selectOption("engineer");
-  await setup.getByRole("button", { name: /Use this browser's/ }).click();
+  await setup.getByRole("button", { name: /Use this browser's/ }).click({ delay: 80 });
   await setup.getByRole("button", { name: "Next", exact: true }).waitFor();
   // Read the genuine backend after the UI's writes; never report the session credential.
   const token = new URLSearchParams(url.hash.slice(1)).get("token");

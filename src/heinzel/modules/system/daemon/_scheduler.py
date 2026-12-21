@@ -25,7 +25,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
-from typing import IO, Literal, Protocol, cast
+from typing import IO, TYPE_CHECKING, Literal, Protocol, cast
 
 from heinzel import CatchUp
 from heinzel.kernel._logging import log_event
@@ -33,6 +33,9 @@ from heinzel.modules.system.daemon import _schedule as schedule
 from heinzel.modules.system.daemon._runtime import write_private
 from heinzel.services.core import _activity_recorder as activity
 from heinzel.spec._activity import BucketKey
+
+if TYPE_CHECKING:
+    from psutil import Process
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +46,7 @@ MAX_CHILDREN = 4
 BACKOFF_FIRST = timedelta(seconds=1)
 BACKOFF_MAX = timedelta(minutes=15)
 QUARANTINE_AFTER = 5
-"""Failed runs in a row after which a task stops until the next version or `resume-job`."""
+"""Failed runs in a row after which a task stops until another version of hz or its plugin, or `resume-job`."""
 MEMORY_LIMIT_MB = 512.0
 """A child above this resident memory is killed and its run recorded as failed."""
 DRAIN_SECONDS = 60.0
@@ -114,6 +117,8 @@ class Task:
     overlap: Literal["skip", "queue"] = "skip"
     timeout: timedelta = timedelta(minutes=15)
     catch_up: CatchUp = CatchUp.LATEST
+    release: str = ""
+    """The plugin and version the job comes from, empty for hz's own: another version may carry the fix."""
 
 
 @dataclass(slots=True)
@@ -124,13 +129,18 @@ class TaskState:
     failures: int = 0
     backoff_until: datetime | None = None
     quarantined: str | None = None
-    """The version that quarantined it; a new version lifts it."""
+    """The version of hz, and of the job's plugin, that quarantined it; another version of either lifts it."""
+    quarantined_at: datetime | None = None
     last_start: datetime | None = None
     last_end: datetime | None = None
     last_exit: int | None = None
     last_error: str | None = None
     skipped: int = 0
     restart_at: datetime | None = None
+
+    def lift(self) -> None:
+        """End the quarantine and the backoff."""
+        self.quarantined, self.quarantined_at, self.failures, self.backoff_until = None, None, 0, None
 
     def dump(self) -> dict[str, str | int | None]:
         """As JSON."""
@@ -139,6 +149,7 @@ class TaskState:
             "failures": self.failures,
             "backoff_until": _iso(self.backoff_until),
             "quarantined": self.quarantined,
+            "quarantined_at": _iso(self.quarantined_at),
             "last_start": _iso(self.last_start),
             "last_end": _iso(self.last_end),
             "last_exit": self.last_exit,
@@ -152,11 +163,13 @@ class TaskState:
         """From JSON; what is missing or malformed falls back to its default."""
         failures, skipped, last_exit = data.get("failures"), data.get("skipped"), data.get("last_exit")
         quarantined, error = data.get("quarantined"), data.get("last_error")
+        since = _parse(data.get("quarantined_at")) or _parse(data.get("last_end"))  # older files lack the time
         return cls(
             last_slot=_parse(data.get("last_slot")),
             failures=failures if type(failures) is int and failures >= 0 else 0,
             backoff_until=_parse(data.get("backoff_until")),
             quarantined=quarantined if isinstance(quarantined, str) else None,
+            quarantined_at=since if isinstance(quarantined, str) else None,
             last_start=_parse(data.get("last_start")),
             last_end=_parse(data.get("last_end")),
             last_exit=last_exit if type(last_exit) is int else None,
@@ -195,6 +208,7 @@ class TaskStatus:
     error: str | None
     since: datetime | None = None
     """When its oldest running run started."""
+    quarantined_since: datetime | None = None
 
     def dump(self) -> dict[str, object]:
         """As JSON."""
@@ -210,6 +224,7 @@ class TaskStatus:
             "overdue": self.overdue,
             "error": self.error,
             "since": _iso(self.since),
+            "quarantined_since": _iso(self.quarantined_since),
         }
 
 
@@ -252,7 +267,7 @@ class Scheduler:
     """By resident or not: refusals in a row, which lengthen the wait; an admitted start clears them."""
 
     def __post_init__(self) -> None:
-        """Load the durable state; a quarantine from another version is lifted."""
+        """Load the durable state; a quarantine from another version of hz or of the job's plugin is lifted."""
         stored: dict[str, object] = {}
         if self.state_path is not None:
             try:
@@ -264,8 +279,8 @@ class Scheduler:
         for task in self.tasks:
             item = stored.get(task.id)
             state = TaskState.load(cast("dict[str, object]", item)) if isinstance(item, dict) else TaskState()
-            if state.quarantined is not None and state.quarantined != self.version:
-                state.quarantined, state.failures, state.backoff_until = None, 0, None
+            if state.quarantined is not None and state.quarantined != self._release_of(task):
+                state.lift()
             self.states[task.id] = state
             self.running[task.id] = []
             self.queue[task.id] = deque()
@@ -321,7 +336,7 @@ class Scheduler:
         state = self.states.get(task_id)
         if state is None:
             return False
-        state.quarantined, state.failures, state.backoff_until = None, 0, None
+        state.lift()
         self.save()
         return True
 
@@ -352,6 +367,7 @@ class Scheduler:
                     overdue=overdue,
                     error=state.last_error,
                     since=min((run.started for run in runs), default=None),
+                    quarantined_since=state.quarantined_at,
                 )
             )
         return result
@@ -491,7 +507,9 @@ class Scheduler:
         if error is not None:
             self._failed(task_id, state, now, error)
             return
-        state.failures, state.backoff_until, state.last_error = 0, None, None
+        state.failures, state.backoff_until = 0, None
+        if state.quarantined is None:  # a parallel run that worked doesn't lift it, so its reason stays
+            state.last_error = None
         if run.slot is None:  # a resident task: start it again, throttled
             wait = timedelta(0)
             if code == EXIT_INACTIVE:
@@ -506,7 +524,8 @@ class Scheduler:
         backoff = min(BACKOFF_FIRST * 2 ** (state.failures - 1), BACKOFF_MAX)
         state.backoff_until = now + backoff
         if state.failures >= QUARANTINE_AFTER:
-            state.quarantined = self.version
+            state.quarantined = self._release_of(next(task for task in self.tasks if task.id == task_id))
+            state.quarantined_at = state.quarantined_at or now
             log_event(
                 logger,
                 "daemon.task.quarantined",
@@ -526,6 +545,9 @@ class Scheduler:
             )
 
     # Helpers ----------------------------------------------------------------------------------------------------------
+
+    def _release_of(self, task: Task) -> str:
+        return f"{self.version} {task.release}".rstrip()
 
     def _notice_wake(self, now: datetime, mono: float) -> None:
         if self._last_wall is not None and self._last_monotonic is not None:
@@ -590,6 +612,7 @@ class ProcessChild:
     def __init__(self, process: subprocess.Popen[bytes]) -> None:
         """Watch `process`."""
         self._process = process
+        self._tree: list[Process] | None = None
 
     @property
     def pid(self) -> int:
@@ -617,9 +640,8 @@ class ProcessChild:
         import psutil  # noqa: PLC0415 - only the resident service measures children
 
         try:
-            parent = psutil.Process(self._process.pid)
             total = 0.0
-            for process in [parent, *parent.children(recursive=True)]:
+            for process in self._look(again=False):
                 with contextlib.suppress(psutil.Error):  # one that ended meanwhile counts nothing
                     times = cast("tuple[float, ...]", process.cpu_times())  # user and system are the first two
                     total += times[0] + times[1]
@@ -632,11 +654,24 @@ class ProcessChild:
         import psutil  # noqa: PLC0415 - only the resident service measures children
 
         try:
-            parent = psutil.Process(self._process.pid)
-            processes = [parent, *parent.children(recursive=True)]
-            return sum(process.memory_info().rss for process in processes) / 1_000_000
+            return sum(process.memory_info().rss for process in self._look(again=True)) / 1_000_000
         except psutil.Error:
             return None
+
+    def _look(self, *, again: bool) -> "list[Process]":
+        """The child and its descendants; the CPU time takes the ones its memory was just read from.
+
+        Finding descendants lists every process of the machine, once a second while a child runs.
+        """
+        import psutil  # noqa: PLC0415 - only the resident service measures children
+
+        found, self._tree = self._tree, None
+        if again or found is None:
+            parent = psutil.Process(self._process.pid)
+            found = [parent, *parent.children(recursive=True)]
+        if again:
+            self._tree = found
+        return found
 
 
 @dataclass(frozen=True, slots=True)

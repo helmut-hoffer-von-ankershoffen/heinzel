@@ -10,7 +10,7 @@ from heinzel.modules.heinzel._connected_read_set_inputs import ReadSetCall, set_
 from heinzel.modules.heinzel._session_models import MessageRequest
 from tests.unit.modules.connected_read_set_approval_test import _prepare
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
 pytest_plugins = ("tests.unit.modules.connected_grants_test",)
 
 

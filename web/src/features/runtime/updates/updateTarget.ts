@@ -56,8 +56,9 @@ export type Context = {
   mode?: Mode;
 };
 
+/** The release hz moves to, as the plan says; a plan of an older server has no target, only the newest release. */
 const coreTarget = (plan: SchemaUpdatePlan): string | null =>
-  plan.latest && plan.latest !== plan.current ? plan.latest : null;
+  plan.target !== undefined ? plan.target : plan.latest && plan.latest !== plan.current ? plan.latest : null;
 
 /** "Heinzelmännchen 0.9.94 and heinzel-sm 0.4.5", or a count once more than one plugin moves. */
 function what(core: string | null, plugins: Change[]): string {

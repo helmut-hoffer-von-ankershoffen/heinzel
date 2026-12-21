@@ -4,7 +4,6 @@ import json
 import re
 from collections.abc import Callable
 from typing import Annotated, Any, ClassVar, Literal, Self, cast, get_args
-from zoneinfo import available_timezones
 
 from pydantic import (
     BaseModel,
@@ -20,6 +19,7 @@ from pydantic import (
 from pydantic_settings import NoDecode
 
 from heinzel import ModuleSettings
+from heinzel.spec._timezones import is_timezone
 
 ROLES = (
     "engineer",
@@ -90,7 +90,7 @@ def role_problem(role: str, roles: tuple[str, ...] = ROLES) -> str | None:
 
 def timezone_problem(name: str) -> str | None:
     """Why `name` isn't an IANA time zone, or None when it is."""
-    return None if name in available_timezones() else f"{name!r} is not an IANA time zone, e.g. Europe/Berlin"
+    return None if is_timezone(name) else f"{name!r} is not an IANA time zone, e.g. Europe/Berlin"
 
 
 def parse_hours(value: object) -> tuple[int, int]:

@@ -64,12 +64,14 @@ def desktop_executable(kernel: "_head_view.HeadKernel") -> Path:
 
 
 def _eligible_for_refresh(kernel: "_head_view.HeadKernel") -> bool:
+    """Whether automatic updates move this hz, on stable or edge, so that its desktop app follows when it quits."""
     settings = kernel.config.reread().settings(Settings, KERNEL_SECTION)
-    if not settings.update_check or not settings.auto_update or settings.update_channel != "stable":
+    if not settings.update_check or not settings.auto_update or settings.update_channel == "main":
         return False
     pin = kernel.resolve(Installation).core_pin()
     return pin is not None and (
-        (pin.kind == "release" and pin.git is not None)
+        (settings.update_channel == "edge" and pin.is_edge)
+        or (pin.kind == "release" and pin.git is not None)
         or (pin.kind in {"index", "default"} and pin.git is None and not (pin.ref or "").startswith("=="))
     )
 

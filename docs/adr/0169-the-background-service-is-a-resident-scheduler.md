@@ -55,7 +55,7 @@ isolates each run.
    receipts stay as in 0020; the scheduler's last slot per task is durable in `scheduler.json`, seeded from the
    ledger.
 4. **Crashes.** A failed or killed run backs off from 1 s, doubling, to at most 15 min. After 5 failures in a row the
-   task is quarantined until the next version or `hz system daemon resume-job ID`.
+   task is quarantined until another version of hz or of the job's plugin runs, or `hz system daemon resume-job ID`.
 5. **Loop.** The supervisor sleeps until the next due slot, at most 30 s, and writes `heartbeat.json` every loop.
    A wall clock that moved further than the monotonic clock is logged as a wake from sleep; slots are wall-clock, so
    missed ones follow `catch_up`.
@@ -65,7 +65,8 @@ isolates each run.
    the handover as a manager-bound tick did. `tick.lock` is held while any child runs, so quiescence checks hold.
 7. **Status.** `DaemonStatus` gains `mode`, `supervisor{pid,since,version}`, `tasks[{id,trigger,next,running,last,
    failing,rss_mb}]`, `keeping[{label,memory_mb,since}]` and `overdue`; the Background service pane shows why it keeps
-   running.
+   running. A quarantined job has no next run anywhere: the doctor, the job list and `failing` name it with since when,
+   why and what lifts it, read from the heartbeat, as a killed run leaves no receipt.
 8. **Default.** `install` writes the resident unit unless `--mode tick` is given; `daemon.mode = "tick"` keeps the
    tick. A changed unit is never replaced; status and doctor report it.
    [ADR 0180](0180-updates-start-from-0-9-66-or-later.md) removed the automatic move of an installed tick unit.

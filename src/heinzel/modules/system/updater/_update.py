@@ -81,6 +81,7 @@ from heinzel.modules.system.updater._update_rules import (
     UpdateChannel,
     added_options,
     core_line,
+    is_newer,
     log,
     plan_token,
     plugin_plan,
@@ -619,6 +620,7 @@ class UpdateService(UpdateChannels):
         return UpdatePlan(
             current=current,
             latest=latest,
+            target=latest if latest is not None and channel != "main" and is_newer(latest, current) else None,
             core=core_line(current, latest, channel),
             plugins=plans,
             desktop=self._desktop_installed(),

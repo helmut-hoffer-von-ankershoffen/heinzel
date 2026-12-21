@@ -123,6 +123,7 @@ def test_information_and_back_preserve_the_same_surface(workspace_information_pr
         [str(workspace_information_probe)], capture_output=True, text=True, check=True, timeout=scaled(15)
     )
     assert "PASS: Mac footer stays at bottom center" in result.stdout
+    assert "PASS: large text at the smallest window scrolls the whole page" in result.stdout
     assert "PASS: information and Back keep the original directory and geometry for both surface sizes" in result.stdout
 
 

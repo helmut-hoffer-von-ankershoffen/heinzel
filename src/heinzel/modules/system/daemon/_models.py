@@ -98,6 +98,20 @@ class TickReport(BaseModel):
     runs: list[JobRun] = Field(description="The jobs that were due, or asked for, and what became of them.")
 
 
+class Quarantine(BaseModel):
+    """Why the background service no longer runs a job, and what lets it run again."""
+
+    since: datetime | None = Field(description="When the job was stopped; None if that wasn't recorded.")
+    reason: str = Field(description="What went wrong in the run that stopped it.")
+    lifted_by: str = Field(description="What lets it run again, with the command that does it now.")
+
+    @property
+    def text(self) -> str:
+        """Since when and why, in one line."""
+        since = f" since {self.since:%Y-%m-%d %H:%M}" if self.since else ""
+        return f"quarantined{since}: {self.reason}"
+
+
 class JobInfo(BaseModel):
     """A job as `hz system daemon jobs` lists it."""
 
@@ -108,10 +122,15 @@ class JobInfo(BaseModel):
     timeout_seconds: float = Field(description="How long one run may take.")
     retries: int = Field(description="Retries within a tick after a failure.")
     catch_up: CatchUp = Field(description="What happens to missed slots: latest, all or skip.")
-    next_run: datetime | None = Field(description="The next slot; None if the schedule is invalid.")
+    next_run: datetime | None = Field(
+        description="The next slot; None if the schedule is invalid or the job is quarantined."
+    )
     last_disposition: Disposition | None = Field(description="How its last run ended; None if it never ran.")
     last_as_of: datetime | None = Field(description="The slot or time of its last run.")
     problem: str | None = Field(default=None, description="Why the job can't run, e.g. an invalid schedule.")
+    quarantine: Quarantine | None = Field(
+        default=None, description="Set while the background service no longer runs the job after repeated failures."
+    )
     trigger: str = Field(default="cron", description="What starts it: cron, every (an interval) or resident.")
     every_seconds: float | None = Field(default=None, description="Seconds between its slots, for an interval job.")
     max_parallel: int = Field(default=1, description="How many of its runs the resident service runs at once.")
@@ -169,6 +188,7 @@ class TaskInfo(BaseModel):
     overdue: bool = Field(default=False, description="Due for longer than two minutes without running.")
     error: str | None = Field(default=None, description="What went wrong in its last failed run.")
     since: datetime | None = Field(default=None, description="When its oldest running run started.")
+    quarantined_since: datetime | None = Field(default=None, description="When it was quarantined, if it is.")
 
 
 class Keeping(BaseModel):
@@ -207,11 +227,12 @@ class DaemonStatus(BaseModel):
         description="Interval recorded by that manager-bound tick; none if it was not recorded.",
     )
     jobs: int = Field(description="How many jobs are registered.")
-    failing: list[str] = Field(description="Jobs whose last run failed or that can't run.")
+    failing: list[str] = Field(description="Jobs whose last run failed, that can't run or that are quarantined.")
     alarming: list[str] = Field(
         default_factory=list[str],
-        description="The failing jobs the doctor and the tray report: two failed runs in a row, a failed first run, "
-        "or one failure older than two of the job's periods; one failure right after a good run is not yet a problem.",
+        description="The failing jobs the doctor and the tray report: a quarantined job, two failed runs in a row, "
+        "a failed first run, or one failure older than two of the job's periods; one failure right after a good run "
+        "is not yet a problem.",
     )
     version: str | None = Field(
         default=None,

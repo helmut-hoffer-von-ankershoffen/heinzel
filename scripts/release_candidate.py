@@ -4,6 +4,10 @@
 # ///
 """Bind one full release-candidate CI run to its exact source tree and complete latest-attempt job inventory.
 
+A final always runs the full inventory. A release candidate (rc) whose diff to its base is the release bump alone
+(RELEASE_SCOPE) runs the focused inventory (focused_jobs), admitted only on a base that passed main's full push run and
+its macOS lane itself (focused_base).
+
 A run may have at most MAX_ATTEMPTS attempts: every job of its latest attempt is green, and a job that did not pass
 on attempt 1 passed on a later attempt of the same run, head and tree. A competing run on the head is never chosen.
 """
@@ -13,6 +17,7 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -72,6 +77,84 @@ CONSUMERS = (
     "weather",
     "zoom",
 )
+RELEASE_SCOPE = frozenset(
+    {
+        "CHANGELOG.md",
+        "agent-skills/.claude-plugin/plugin.json",
+        "copier.yml",
+        "pyproject.toml",
+        "scripts/acceptance/run_acceptance.py",
+        "uv.lock",
+    }
+)
+"""The files a release PR may change, each modified in place: scripts/release_chain.py's RELEASE_SCOPE (a unit test
+keeps them equal). A release candidate whose diff to its base stays inside them runs the focused inventory."""
+FOCUSED_SCOPE = RELEASE_SCOPE - {"copier.yml"}
+"""The release files a focused candidate's diff may touch: a final alone changes copier.yml, and the one job that
+exercises it (Plugin template) is skipped in the focused inventory."""
+ACCEPTANCE = "scripts/acceptance/run_acceptance.py"
+BUMP_LINES = {
+    "pyproject.toml": r'(?:version|current_version) = "{v}"',
+    "uv.lock": r'version = "{v}"',
+    "agent-skills/.claude-plugin/plugin.json": r'\s*"version": "{v}",?',
+}
+"""Per versioned release file, the only line form a bump may change: the old version, then the new one in its place."""
+LOCK_PROJECT = 'name = "heinzel"'
+"""The project's own entry in uv.lock: its version line follows this line; no other package's version may move."""
+PROJECT_VERSION = re.compile(r'^version = "([^"\n]+)"$', re.MULTILINE)
+ACCEPTANCE_ENTRY = re.compile(r'(\s*)"([^"]+)": (.+)')
+RELEASE_BUMP = frozenset({"pyproject.toml", "uv.lock"})
+"""The version and the lock: every release diff changes both."""
+RC_VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)rc[1-9][0-9]*")
+UNIT_CELL = "Test (ubuntu-24.04, Python 3.15, unit)"
+FOCUSED_SUCCESS = frozenset(
+    {
+        "Main batch admission",
+        "Changed paths",
+        "Secret scan",
+        "Dependency audit",
+        "Lint, contracts and types",
+        UNIT_CELL,
+        MAC_APPS,
+        "Build",
+        "Plugin SDK candidate",
+        "Upgrade in place (published to candidate, Linux)",
+        SOURCE_JOB,
+        "CI OK",
+    }
+)
+"""What a focused release candidate runs (ci.yml `release_only`): the policy checks, the Linux unit cell, the Mac apps
+build with the CLI end-to-end suite, the wheel, the in-place upgrade and the source record. A pull request event adds
+its commit, dependency and Sonar checks, as the full inventory does."""
+SKIPPED_MATRICES = {
+    "make setup (": "make setup (${{ matrix.os }})",
+    "Coverage tests (": "Coverage tests (${{ matrix.part }})",
+    "End-to-end ": "End-to-end ${{ matrix.suite }} (${{ matrix.os }})",
+    "Electron (": "Electron (${{ matrix.os }})",
+    "Consumer (": "Consumer (${{ matrix.name }})",
+}
+"""A matrix job whose `if` is false shows once, under its unexpanded name (focused_gate.py SKIPPED_TEMPLATES)."""
+FULL_MAIN_PUSH = frozenset(
+    {
+        "Lint, contracts and types",
+        "Dependency audit",
+        *(f"make setup ({runner})" for runner in ("ubuntu-24.04", "ubuntu-24.04-arm")),
+        *(f"Test (ubuntu-24.04, Python 3.15, {level})" for level in ("unit", "integration")),
+        "Coverage tests (unit)",
+        "Coverage tests (integration-1)",
+        "Coverage tests (integration-2)",
+        "Coverage",
+        "Performance tests",
+        "Browser image",
+        *(f"End-to-end {suite} (ubuntu-24.04)" for suite in ("supervised", "cli", "web-1", "web-2", "web-3", "web-4")),
+        "Build",
+    }
+)
+"""The jobs a push run to `main` runs on every Core change, each of which must have succeeded (not been skipped) on a
+focused candidate's base: a prose-only push passes with all of them skipped. Path-selected jobs (Electron, consumers,
+in-place upgrade) are not required. A unit test holds each name to ci.yml's unconditional Core gate."""
+FULL_MAIN_MACOS = frozenset(MAC_JOBS)
+"""The jobs the macOS main lane runs on every Core change, each of which must have succeeded on a focused base."""
 
 
 class CandidateError(ValueError):
@@ -226,6 +309,58 @@ def select_release() -> bool:
     return True
 
 
+def github_read(path: str) -> Any:  # noqa: ANN401 - the GitHub JSON response is validated by each reader
+    """One read-only GitHub API call on the owner repository."""
+    return json.loads(command(["gh", "api", f"repos/{REPOSITORY}/{path}"]))
+
+
+def github_artifact(artifact_id: int) -> bytes:
+    """One artifact archive of the owner repository."""
+    return command(["gh", "api", f"repos/{REPOSITORY}/actions/artifacts/{artifact_id}/zip"])
+
+
+def git_diff(base: str, head: str) -> str:
+    """The raw tree diff of `head` against `base` in this checkout."""
+    return command(["git", "diff", "--raw", "-z", "--no-abbrev", "--no-renames", base, head]).decode()
+
+
+def git_show(path: str, ref: str) -> str:
+    """One file at `ref` in this checkout."""
+    require(path in RELEASE_SCOPE and valid_sha(ref), "invalid release file request")
+    return command(["git", "show", f"{ref}:{path}"]).decode()
+
+
+def focused_release(
+    context_: tuple[str, str, str, dict[str, Any]],
+    *,
+    read: Callable[[str], Any] = github_read,
+    download: Callable[[int], bytes] = github_artifact,
+    diff: Callable[[str, str], str] = git_diff,
+    show: Callable[[str, str], str] = git_show,
+) -> bool:
+    """Whether a selected candidate runs the focused inventory; any doubt keeps the full one.
+
+    Focused: an rc whose diff to its base is the release bump alone, on a base that passed main's full push run and
+    its macOS lane itself.
+    """
+    event, repository, ref, payload = context_
+    version = release_version(event, repository, ref, payload)
+    if not (version and RC_VERSION.fullmatch(version)):
+        return False
+    try:
+        pr = payload["pull_request"] if event == "pull_request" else dispatch_pull(os.environ["GITHUB_SHA"], ref, read)
+        base, head = pr["base"]["sha"], pr["head"]["sha"]
+        require(valid_sha(base) and valid_sha(head), "invalid release identity")
+        files = raw_diff_files(diff(base, head))
+        require(release_bump_only(files, show, base, head), "the diff to its base is more than the release bump")
+        focused_base(read, download, base)
+    except (CandidateError, subprocess.SubprocessError, OSError, LookupError, TypeError, ValueError) as exc:
+        print(f"full candidate inventory: {exc}", file=sys.stderr)
+        return False
+    print(f"focused candidate inventory: v{version} changes only the release files of the tested base {base[:9]}")
+    return True
+
+
 def context() -> tuple[str, str, str, dict[str, Any]]:
     """Read only the public Actions event identity, never a token or workflow grant."""
     return (
@@ -337,6 +472,148 @@ def expected_jobs(event: str) -> dict[str, str]:
         ("Conventional commits", "Dependency review", "Sonar ratings")
     )
     return dict.fromkeys(success, "success") | dict.fromkeys(skipped, "skipped")
+
+
+def focused_jobs(event: str) -> dict[str, str]:
+    """The focused inventory of a release candidate whose diff to its base is the release bump alone.
+
+    Every job of the full inventory is named: FOCUSED_SUCCESS (and the event's own pull request checks) succeed, the
+    integration cell is left out of the test matrix, and every other job is skipped, a matrix under its unexpanded
+    name. Only `validate` admits it, for an rc version with a release-only diff on a fully tested base.
+    """
+    full = expected_jobs(event)
+    success = FOCUSED_SUCCESS | {
+        name for name in ("Conventional commits", "Dependency review", "Sonar ratings") if full[name] == "success"
+    }
+    require(success <= set(full), "a focused job is not in the full inventory")
+    inventory = dict.fromkeys(success, "success")
+    for name in full:
+        if name in success or name.startswith("Test ("):  # the unit cell runs, the integration cell is excluded
+            continue
+        template = next((value for prefix, value in SKIPPED_MATRICES.items() if name.startswith(prefix)), name)
+        inventory[template] = "skipped"
+    return inventory
+
+
+def release_files_only(files: dict[str, str]) -> bool:
+    """Whether a diff (path to status) is the release bump alone: release files modified in place, version and lock."""
+    return (
+        bool(files)
+        and all(status == "modified" for status in files.values())
+        and set(files) <= FOCUSED_SCOPE
+        and set(files) >= RELEASE_BUMP
+    )
+
+
+def bump_only(path: str, before: str, after: str, old: str, new: str) -> bool:
+    """Whether one release file changed by the version bump alone, from `old` to `new`.
+
+    CHANGELOG.md may change freely; a versioned file only on its version lines (BUMP_LINES; in uv.lock only the
+    project's own entry); run_acceptance.py by exactly one added mapping line for `new`, shaped like the line above it.
+    """
+    if path == "CHANGELOG.md":
+        return True
+    lines, changed = before.split("\n"), after.split("\n")
+    if path == ACCEPTANCE:
+        index = next((i for i, (a, b) in enumerate(zip(lines, changed, strict=False)) if a != b), len(lines))
+        if len(changed) != len(lines) + 1 or index == 0 or changed[:index] + changed[index + 1 :] != lines:
+            return False
+        above, added = ACCEPTANCE_ENTRY.fullmatch(changed[index - 1]), ACCEPTANCE_ENTRY.fullmatch(changed[index])
+        return bool(above and added and added[2] == new and (added[1], added[3]) == (above[1], above[3]))
+    pattern = BUMP_LINES.get(path)
+    if pattern is None or len(lines) != len(changed) or lines == changed:
+        return False
+    form = re.compile(pattern.replace("{v}", re.escape(old)))
+    return all(
+        form.fullmatch(line)
+        and after_line == line.replace(f'"{old}"', f'"{new}"')
+        and (path != "uv.lock" or (index > 0 and lines[index - 1] == LOCK_PROJECT))
+        for index, (line, after_line) in enumerate(zip(lines, changed, strict=True))
+        if line != after_line
+    )
+
+
+def release_bump_only(files: dict[str, str], blob: Callable[[str, str], str], base: str, head: str) -> bool:
+    """Whether a diff is the release bump alone by name (release_files_only) and by content (bump_only).
+
+    `blob(path, ref)` reads one file at `base` or `head`; the versions are the project versions of pyproject.toml.
+    """
+    if not release_files_only(files):
+        return False
+    versions = [PROJECT_VERSION.search(blob("pyproject.toml", ref)) for ref in (base, head)]
+    if versions[0] is None or versions[1] is None or versions[0][1] == versions[1][1]:
+        return False
+    old, new = versions[0][1], versions[1][1]
+    return all(
+        path == "CHANGELOG.md" or bump_only(path, blob(path, base), blob(path, head), old, new) for path in files
+    )
+
+
+def raw_diff_files(raw: str) -> dict[str, str]:
+    """Path to status from `git diff --raw -z --no-abbrev --no-renames`: `modified` for an in-place change, else other.
+
+    Raises:
+        CandidateError: The output cannot be parsed.
+    """
+    records = raw.split("\0")
+    if records and records[-1] == "":
+        records.pop()
+    require(len(records) % 2 == 0, "cannot parse the release diff")
+    return {
+        records[index + 1]: (
+            "modified" if re.fullmatch(r":(100644|100755) \1 [0-9a-f]{40} [0-9a-f]{40} M", records[index]) else "other"
+        )
+        for index in range(0, len(records), 2)
+    }
+
+
+def sibling(name: str) -> Any:  # noqa: ANN401 - a reviewed sibling script loaded by path
+    """A sibling release script of this checkout, loaded by path (it runs under `python3 -I` too)."""
+    spec = importlib.util.spec_from_file_location(f"_release_candidate_{name}", Path(__file__).with_name(f"{name}.py"))
+    require(spec is not None and spec.loader is not None, f"scripts/{name}.py cannot be loaded")
+    assert spec is not None  # noqa: S101 - narrowed by the require above
+    assert spec.loader is not None  # noqa: S101
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def focused_base(get: Callable[[str], Any], download: Callable[[int], bytes], parent: str) -> None:
+    """The base of a focused candidate passed `main`'s full push run and its macOS lane itself, and `main` is not red.
+
+    `check_base` of scripts/release_signing_policy.py (tested tree, not known red), and on `parent` itself the newest
+    decisive push run and macOS main lane both passed with `CI OK` and ran their full workload (FULL_MAIN_PUSH,
+    FULL_MAIN_MACOS: each job succeeded, none skipped): the focused inventory leans on them. A base whose own runs
+    skipped that workload (a prose-only push) is refused outright, never resolved to an ancestor: fail closed.
+
+    Raises:
+        CandidateError: Either run did not pass on the parent, the base rule refuses, or the evidence is unreadable.
+    """
+    require(valid_sha(parent), "invalid focused candidate base")
+    try:
+        rules = sibling("release_base")
+        sibling("release_signing_policy").check_base(rules, get, download, parent)
+        push, macos = rules.main_runs(get, parent)
+    except CandidateError:
+        raise
+    except Exception as exc:
+        msg = f"the base {parent[:9]} of a focused candidate is not admitted: {type(exc).__name__}: {exc}"
+        raise CandidateError(msg) from exc
+    require(
+        rules.verdict(push) == "pass" and rules.verdict(macos) == "pass",
+        f"the base {parent[:9]} of a focused candidate has no passed main push run and macOS lane of its own",
+    )
+    for kind, runs, required in (("push run", push, FULL_MAIN_PUSH), ("macOS lane", macos, FULL_MAIN_MACOS)):
+        run = rules.deciding_pass(runs)
+        require(run is not None, f"the base {parent[:9]} of a focused candidate has no deciding passed main {kind}")
+        concluded = {job.get("name"): job.get("conclusion") for job in job_inventory(get, run.id, run.attempt)}
+        missing = sorted(name for name in required if concluded.get(name) != "success")
+        require(
+            not missing,
+            f"the base {parent[:9]} of a focused candidate has no full main {kind} of its own "
+            f"(not passed: {', '.join(missing)}); cut the full candidate",
+        )
 
 
 QUARANTINE_REGISTRY = "Quarantine registry"
@@ -655,6 +932,15 @@ def validate(evidence: dict[str, Any], expected: ExpectedCandidate, approved_sou
     complete = jobs
     jobs = quarantine_lane(jobs, run["id"], expected_head, run["run_attempt"])
     inventory = expected_jobs(event)
+    # A release candidate (rc) whose diff to its base is the release bump alone may show the focused inventory; a
+    # final, or any other diff, only the full one. verify() then holds its base to main's full push run and macOS lane.
+    focused = (
+        {job.get("name") for job in jobs} != set(inventory)
+        and RC_VERSION.fullmatch(str(version)) is not None
+        and release_files_only(evidence.get("scope") or {})
+    )
+    if focused:
+        inventory = focused_jobs(event)
     require(
         len(jobs) == len(inventory) and {job.get("name") for job in jobs} == set(inventory),
         "missing, extra or short-matrix candidate jobs",
@@ -698,7 +984,7 @@ def validate(evidence: dict[str, Any], expected: ExpectedCandidate, approved_sou
         "updated_at": finished,
         "workflow_wall_seconds": duration,
         "sources": approved_sources,
-    }
+    } | ({"inventory": "focused"} if focused else {})
 
 
 def discover(get: Callable[[str], Any], expected_head: str) -> int:
@@ -739,6 +1025,41 @@ def discover(get: Callable[[str], Any], expected_head: str) -> int:
         require(data["workflow_runs"], "truncated candidate run listing")
     message = "candidate run listing exceeded bound"
     raise CandidateError(message)
+
+
+def release_diff(get: Callable[[str], Any], base: str, head: str) -> dict[str, str]:
+    """Path to status of the release head against its base, read from GitHub (the head must contain the base).
+
+    Raises:
+        CandidateError: The comparison is unreadable, truncated or the head does not descend from the base.
+    """
+    require(valid_sha(base) and valid_sha(head), "invalid release diff identity")
+    data = get(f"compare/{base}...{head}")
+    require(
+        isinstance(data, dict)
+        and data.get("status") == "ahead"
+        and data.get("behind_by") == 0
+        and isinstance(data.get("files"), list)
+        and 0 < len(data["files"]) < 300  # noqa: PLR2004 - GitHub lists at most 300 files of a comparison
+        and all(isinstance(row, dict) and isinstance(row.get("filename"), str) for row in data["files"]),
+        "cannot read the release diff against its base",
+    )
+    return {row["filename"]: str(row.get("status")) for row in data["files"]}
+
+
+def release_blob(get: Callable[[str], Any], path: str, ref: str) -> str:
+    """One release file at commit `ref`, read from GitHub.
+
+    Raises:
+        CandidateError: The path is no release file, or the answer is no complete file.
+    """
+    require(path in RELEASE_SCOPE and valid_sha(ref), "invalid release file request")
+    data = get(f"contents/{path}?ref={ref}")
+    require(
+        isinstance(data, dict) and data.get("encoding") == "base64" and data.get("type") == "file",
+        f"cannot read {path} at {ref[:9]}",
+    )
+    return base64.b64decode("".join(data["content"].split()), validate=True).decode()
 
 
 def source_bytes(get: Callable[[str], Any], path: str, ref: str) -> bytes:
@@ -850,6 +1171,20 @@ def verify(
         "malformed candidate source identities",
     )
     pr = get(f"pulls/{pr_number}")
+    scope = None
+    event = run.get("event")
+    if event in ("pull_request", "workflow_dispatch"):
+        try:
+            names = {job.get("name") for job in quarantine_lane(inventory, run_id, expected_head, final)}
+        except CandidateError:
+            names = set()  # validate() refuses the lane with its own reason
+        if names == set(focused_jobs(event)):
+            base = expected.merged[1] if expected.merged is not None else (pr.get("base") or {}).get("sha")
+            scope = release_diff(get, str(base), expected_head)
+            require(
+                release_bump_only(scope, lambda path, ref: release_blob(get, path, ref), str(base), expected_head),
+                "the release diff changes more than the version bump: a focused inventory is refused, run the full one",
+            )
     head = get(f"commits/{expected_head}")
     source = get(f"commits/{proof['source_commit']}")
     for path, digest in approved_sources.items():
@@ -859,10 +1194,21 @@ def verify(
         )
     require(get(f"actions/runs/{run_id}") == run, "candidate run changed during evidence collection")
     result = validate(
-        {"run": run, "jobs": inventory, "attempts": attempts, "proof": proof, "pr": pr, "source": source, "head": head},
+        {
+            "run": run,
+            "jobs": inventory,
+            "attempts": attempts,
+            "proof": proof,
+            "pr": pr,
+            "source": source,
+            "head": head,
+            "scope": scope,
+        },
         expected,
         approved_sources,
     )
+    if result.get("inventory") == "focused":
+        focused_base(get, download, result["base"])
     reran = {row["job"]: row["attempt"] for row in result["reruns"]}
     result["artifacts"] = {
         name: binding | {"attempt": reran.get(binding["job"], 1)} for name, binding in apps.items()
@@ -888,12 +1234,15 @@ def main() -> int:
     args = parser.parse_args()
     if args.command == "select":
         selected = select_release()
-        event, repository, _ref, payload = context()
+        event, repository, ref, payload = context()
         matrix = selected or integration_pull(event, repository, payload)
+        focused = selected and focused_release((event, repository, ref, payload))
         with args.output.open("a") as output:
             output.write(f"full_release={str(selected).lower()}\n")
             # The full candidate matrix: a release candidate, or an integration PR that predicts one (L10).
             output.write(f"full_matrix={str(matrix).lower()}\n")
+            # A release candidate of the release bump alone on a fully tested base: the focused inventory.
+            output.write(f"focused_release={str(focused).lower()}\n")
     elif args.command == "verify":
 
         def get(path: str) -> Any:  # noqa: ANN401 - the GitHub JSON response is validated at the evidence boundary

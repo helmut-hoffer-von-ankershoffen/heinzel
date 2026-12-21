@@ -6742,7 +6742,7 @@
         "description": "Whether the daemon is installed, loaded and healthy.",
         "properties": {
           "alarming": {
-            "description": "The failing jobs the doctor and the tray report: two failed runs in a row, a failed first run, or one failure older than two of the job's periods; one failure right after a good run is not yet a problem.",
+            "description": "The failing jobs the doctor and the tray report: a quarantined job, two failed runs in a row, a failed first run, or one failure older than two of the job's periods; one failure right after a good run is not yet a problem.",
             "items": {
               "type": "string"
             },
@@ -6775,7 +6775,7 @@
             "title": "Executable"
           },
           "failing": {
-            "description": "Jobs whose last run failed or that can't run.",
+            "description": "Jobs whose last run failed, that can't run or that are quarantined.",
             "items": {
               "type": "string"
             },
@@ -9924,8 +9924,20 @@
                 "type": "null"
               }
             ],
-            "description": "When your daemon runs it next, in local time; none unless scheduled.",
+            "description": "When your daemon runs it next, in local time; none unless scheduled, or while quarantined.",
             "title": "Next Run"
+          },
+          "quarantine": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Since when and why your daemon no longer runs it after repeated failures.",
+            "title": "Quarantine"
           },
           "schedule": {
             "anyOf": [
@@ -10765,7 +10777,7 @@
                 "type": "null"
               }
             ],
-            "description": "The next slot; None if the schedule is invalid.",
+            "description": "The next slot; None if the schedule is invalid or the job is quarantined.",
             "title": "Next Run"
           },
           "problem": {
@@ -10779,6 +10791,17 @@
             ],
             "description": "Why the job can't run, e.g. an invalid schedule.",
             "title": "Problem"
+          },
+          "quarantine": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Quarantine"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set while the background service no longer runs the job after repeated failures."
           },
           "retries": {
             "description": "Retries within a tick after a failure.",
@@ -16833,6 +16856,41 @@
         "title": "Pushed",
         "type": "object"
       },
+      "Quarantine": {
+        "description": "Why the background service no longer runs a job, and what lets it run again.",
+        "properties": {
+          "lifted_by": {
+            "description": "What lets it run again, with the command that does it now.",
+            "title": "Lifted By",
+            "type": "string"
+          },
+          "reason": {
+            "description": "What went wrong in the run that stopped it.",
+            "title": "Reason",
+            "type": "string"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the job was stopped; None if that wasn't recorded.",
+            "title": "Since"
+          }
+        },
+        "required": [
+          "since",
+          "reason",
+          "lifted_by"
+        ],
+        "title": "Quarantine",
+        "type": "object"
+      },
       "Question": {
         "description": "An answerable, stored question; answering it grants no new permission.",
         "properties": {
@@ -22100,6 +22158,19 @@
             "title": "Quarantined",
             "type": "boolean"
           },
+          "quarantined_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it was quarantined, if it is.",
+            "title": "Quarantined Since"
+          },
           "rss_mb": {
             "anyOf": [
               {
@@ -24401,7 +24472,7 @@
                 "type": "null"
               }
             ],
-            "description": "The newest stable release, when it could be asked.",
+            "description": "The newest release on the channel, when it could be asked.",
             "title": "Latest"
           },
           "plugins": {
@@ -24411,6 +24482,18 @@
             },
             "title": "Plugins",
             "type": "array"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The release Heinzelmännchen moves to; none when it stays, or follows main, which names none.",
+            "title": "Target"
           },
           "token": {
             "default": "",
@@ -34885,7 +34968,7 @@
     },
     "/system/daemon/jobs": {
       "get": {
-        "description": "List every job with its schedule, next slot and last run.",
+        "description": "List every job with its schedule, next slot and last run, or why it is quarantined.",
         "operationId": "system_daemon_jobs",
         "responses": {
           "200": {
@@ -34903,7 +34986,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "List every job with its schedule, next slot and last run.",
+        "summary": "List every job with its schedule, next slot and last run, or why it is quarantined.",
         "tags": [
           "system"
         ]

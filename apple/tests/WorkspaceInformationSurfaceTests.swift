@@ -122,6 +122,40 @@ private struct ObserveView: NSViewRepresentable {
         }
     }
 
+    /// Large text makes the brand and the device checks so tall that a pinned footer would leave the directory a slit.
+    /// The page then scrolls as a whole: every row, then the footer, can be reached.
+    @MainActor static func checkCrowdedStart(size: CGSize) async throws {
+        let observations = Observations()
+        let layout = WorkspaceStartLayout {
+            Text("Heinzelmännchen").frame(height: 140)
+                .background(ObserveView { view, _ in observations.brand = view })
+        } heading: {
+            Text("Workspaces").frame(height: 44)
+        } rows: {
+            VStack(spacing: 0) {
+                ForEach(0..<9, id: \.self) { index in Text("Workspace " + String(index)).frame(height: 60) }
+            }.background(ObserveView { view, _ in observations.rows = view })
+        } footer: {
+            Text("Device checks").frame(width: 92, height: 220)
+                .background(ObserveView { view, _ in observations.footer = view })
+        }
+        .environment(\.dynamicTypeSize, .accessibility5)
+        let host = NSHostingView(rootView: layout.frame(width: size.width, height: size.height))
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        try await wait { observations.footer?.window === window && observations.rows?.window === window }
+        guard let scroll = observations.rows?.enclosingScrollView, let document = scroll.documentView else {
+            preconditionFailure("A crowded page must scroll")
+        }
+        precondition(scroll.contentSize.height >= 120, "The directory is squeezed to an unreadable slit")
+        precondition(observations.footer?.enclosingScrollView === scroll, "The footer covers the directory")
+        for view in [observations.brand, observations.rows, observations.footer] {
+            precondition(document.bounds.insetBy(dx: -1, dy: -1).contains(view!.convert(view!.bounds, to: document)))
+        }
+    }
+
     @MainActor static func main() async throws {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
@@ -135,6 +169,8 @@ private struct ObserveView: NSViewRepresentable {
                                            typeSize: rows == 24 ? .accessibility2 : .large)
             }
         }
+        try await checkCrowdedStart(size: CGSize(width: 550, height: 440))
+        print("PASS: large text at the smallest window scrolls the whole page instead of hiding the directory")
         print("PASS: Mac footer stays at bottom center in empty and scrolling directories")
         try await exercise(width: 320, height: 600)
         try await exercise(width: 460, height: 340)

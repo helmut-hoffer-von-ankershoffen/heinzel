@@ -20,7 +20,7 @@ from heinzel.kernel._head_refresh import HeadRefresh
 from heinzel.modules import system
 from heinzel.modules.system._models import PluginPlan, PluginUpdate, UpdatePlan, UpdateResult
 from heinzel.modules.system._render import plan_text, render_update
-from heinzel.modules.system.updater import _update_core, _update_heads, _update_rules
+from heinzel.modules.system.updater import _update_channels, _update_core, _update_heads, _update_rules
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
 from heinzel.modules.system.updater._plugin_releases import PinnedPlugins, PyPIPluginReleases
 from heinzel.modules.system.updater._plugin_standing import standing
@@ -708,6 +708,16 @@ def test_transcript_a_nothing_new():
     ]
 
 
+def test_a_candidate_on_stable_is_not_called_the_newest_release():
+    result = result_of(before="0.9.99rc18", after="0.9.99rc18", latest="0.9.98", plugins=[])
+    assert render_update(result).plain.splitlines()[0].split(maxsplit=3)[1:] == [
+        "hz",
+        "0.9.99rc18",
+        "stays, newer than 0.9.98",
+    ]
+    assert "newest release" in render_update(result_of(after="local build", latest="0.9.98")).plain
+
+
 def test_transcript_b_updates():
     quiet = PLUGINS_QUIET[:15]
     result = result_of(
@@ -1008,8 +1018,51 @@ def test_the_plan_says_when_hz_is_the_newest_release_or_follows_a_channel(tmp_pa
     uv = FakeUv("0.4.0")
     target = tool(tmp_path, AT_VERSION, uv)
     service = UpdateService(target, FakeChannels(edge="0.4.0"))
-    assert service.plan(current="0.4.0").core == "hz 0.4.0 is the newest release."
-    assert service.plan(current="0.4.0", channel="edge").core == "hz 0.4.0 follows edge: its newest build is installed."
+    assert service.plan(current="0.4.0").core == "hz 0.4.0 stays: it is the newest release on stable."
+    assert service.plan(current="0.4.0", channel="edge").core == "hz 0.4.0 stays: it is the newest release on edge."
+    main = service.plan(current="0.4.0", channel="main")
+    assert (main.core, main.target) == ("hz 0.4.0 moves to the newest commit of main.", None)
+
+
+@pytest.mark.parametrize(
+    ("current", "channel", "target", "says"),
+    [
+        ("0.9.98", "edge", "0.9.99rc18", "0.9.99rc18"),
+        ("0.9.99rc18", "edge", None, "hz 0.9.99rc18 stays: it is the newest release on edge."),
+        ("0.9.99rc19", "edge", None, "hz 0.9.99rc19 stays: it is newer than the newest release on edge, 0.9.99rc18."),
+        ("0.9.97", "stable", "0.9.98", "0.9.98"),
+        ("0.9.98", "stable", None, "hz 0.9.98 stays: it is the newest release on stable."),
+        (
+            "0.9.99rc18",
+            "stable",
+            None,
+            "hz 0.9.99rc18 is newer than stable 0.9.98, so it stays until stable catches up. It is never downgraded.",
+        ),
+    ],
+)
+def test_the_plan_and_the_channel_say_the_same_about_the_newest_release(tmp_path, current, channel, target, says):
+    releases = FakeChannels(highest="0.9.98", edge="0.9.99rc18")
+    service = UpdateService(tool(tmp_path, AT_VERSION, FakeUv(current)), releases)
+    plan = service.plan(current=current, channel=channel)
+    summary = service.channel_summary(channel, current)
+    if target is None:
+        assert plan.core == says
+        assert summary == f"You are on {channel}. {says}"
+    else:
+        assert plan.core == f"hz {current} → {says}"
+        assert f"The next update moves hz {current} to {channel} {says}" in summary
+    assert plan.target == target
+
+
+def test_the_channel_says_what_the_plan_just_learned_although_its_own_answer_is_kept(tmp_path, monkeypatch):
+    monkeypatch.setattr(_update_channels, "_edge_today", {})
+    releases = FakeChannels(highest="0.9.98", edge="0.9.99rc17")
+    releases.repository = "owner/name"
+    service = UpdateService(tool(tmp_path, AT_VERSION, FakeUv("0.9.98")), releases)
+    assert service.edge_today() == ("0.9.99rc17", True)
+    releases.edge = "0.9.99rc18"
+    assert service.plan(current="0.9.98", channel="edge").target == "0.9.99rc18"
+    assert "edge 0.9.99rc18" in service.channel_summary("edge", "0.9.98")
 
 
 def test_edge_preview_follows_the_release_wheel_and_changes_token_for_a_new_candidate(tmp_path):

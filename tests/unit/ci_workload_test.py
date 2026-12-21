@@ -187,3 +187,47 @@ def test_fork_release_pr_and_release_named_tag_can_only_use_focused_scope(router
     tag = "refs/tags/release/v0.9.34"
     scope = focused_scope(router, "workflow_dispatch", tag)
     assert route(router, "workflow_dispatch", tag, dispatch_pr=release_pr(router), focused=scope) == scope
+
+
+def _bump(*names, status="M", old="100644"):
+    return b"".join(f":{old} 100644 {'c' * 40} {'d' * 40} {status}\0{name}\0".encode() for name in names)
+
+
+BUMP_DIFF = _bump("CHANGELOG.md", "pyproject.toml", "uv.lock")
+
+
+def _release(router, version, diff, event="pull_request"):
+    pr = release_pr(router)
+    pr["title"] = f"chore(release): v{version}"
+    pr["head"]["ref"] = f"release/v{version}"
+    if event == "pull_request":
+        return route(router, payload={"pull_request": pr}, raw_diff=diff)
+    return route(router, event, f"refs/heads/release/v{version}", dispatch_pr=pr, raw_diff=diff)
+
+
+@pytest.mark.parametrize("event", ["pull_request", "workflow_dispatch"])
+def test_an_rc_of_the_release_bump_alone_may_show_the_focused_inventory(router, event):
+    from scripts import release_candidate
+
+    result = _release(router, "0.9.34rc1", BUMP_DIFF, event)
+    assert dict(result.expected_jobs) == release_candidate.expected_jobs(event)  # the full one stays admissible
+    assert dict(result.focused_jobs) == release_candidate.focused_jobs(event)
+    assert "Coverage" not in {name for name, state in result.focused_jobs if state == "success"}
+
+
+@pytest.mark.parametrize(
+    ("version", "diff"),
+    [
+        ("0.9.34", BUMP_DIFF),  # a final keeps the full inventory alone
+        ("0.9.34rc1", BUMP_DIFF + _bump("src/heinzel/kernel/_kernel.py")),  # any other file
+        ("0.9.34rc1", _bump("CHANGELOG.md", "pyproject.toml", "uv.lock", status="A", old="000000")),  # added
+        ("0.9.34rc1", _bump("CHANGELOG.md", "pyproject.toml")),  # no lock change
+        ("0.9.34rc1", b"\xff not a raw diff"),
+    ],
+)
+def test_a_final_or_any_other_diff_names_only_the_full_inventory(router, version, diff):
+    from scripts import release_candidate
+
+    result = _release(router, version, diff)
+    assert result.focused_jobs == ()
+    assert dict(result.expected_jobs) == release_candidate.expected_jobs("pull_request")

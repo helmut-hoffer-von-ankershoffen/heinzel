@@ -1,6 +1,7 @@
 """HeinzelService with test-only adapters and a fake agent runner: never a real agent, never the network."""
 
 import hashlib
+import io
 import json
 import os
 import re
@@ -11,11 +12,13 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from rich.console import Console
 
 from heinzel import (
     AgentResult,
     Config,
     CurrentUser,
+    DaemonAttestation,
     Event,
     FreeBusy,
     HeinzelError,
@@ -40,6 +43,7 @@ from heinzel import (
 from heinzel.kernel._approval import ApprovalIntent, ApprovalRecord, approval_proof_hash, arguments_hash
 from heinzel.modules.heinzel import HeinzelService, HeinzelSettings
 from heinzel.modules.heinzel import _service as service_module
+from heinzel.modules.heinzel._render import render_list
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_jobs import autonomous_jobs
 from heinzel.modules.heinzel._session_models import HeinzelAppearance, SessionCosts
@@ -1611,6 +1615,22 @@ def test_each_heinzelmaennchen_has_a_state_and_its_next_run(make, dirs):
     assert [(h.name, h.state, h.unmet) for h in blocked if h.name == "weekly-digest"] == [
         ("weekly-digest", "blocked", ["tracker:read"])
     ]
+
+
+def test_a_heinzelmaennchen_the_daemon_quarantined_has_no_next_run_and_says_why(make, dirs, monkeypatch):
+    put(dirs[0])
+    why = "quarantined since 2026-12-17 10:00: killed: ran longer than 0:15:00"
+    service = make()
+    [job] = [f"heinzel:{service.job_name(contract)}" for contract in service.contracts()]
+    daemon = DaemonAttestation(status=lambda: pytest.fail("not asked"), quarantined=lambda: {job: why})
+    resolve = service._kernel.resolve
+    monkeypatch.setattr(service._kernel, "resolve", lambda kind: daemon if kind is DaemonAttestation else resolve(kind))
+    listing = service.listing()
+    [listed] = listing.heinzelmaennchen
+    assert (listed.next_run, listed.quarantine) == (None, why)
+    console = Console(width=300, record=True, file=io.StringIO())
+    console.print(render_list(listing))
+    assert why in console.export_text()
 
 
 def test_listing_filters_by_state_contract_and_artifact(make, dirs):

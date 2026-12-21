@@ -34,6 +34,7 @@ from heinzel.modules.org._models import (
     handle_problem,
     parse_hours,
 )
+from heinzel.spec._timezones import is_timezone
 
 NONE = "none"
 MAX_MATCHES = 15
@@ -180,7 +181,7 @@ def ask_timezone(prompter: Prompter, default: str | None) -> str:
     """An IANA time zone, found by part of its name (`berlin`, `new york`); an empty answer takes `default`."""
     while True:
         query = prompter.text("Time zone, a city or region such as Berlin", default=default, key=KEY)
-        if query in available_timezones():
+        if is_timezone(query):
             return query
         matches = search(query)
         if len(matches) == 1:

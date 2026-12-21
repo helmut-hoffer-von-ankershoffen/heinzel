@@ -17,6 +17,7 @@ from heinzel.modules.system.daemon._scheduler import (
     RESIDENT_THROTTLE,
     Scheduler,
     Task,
+    TaskState,
 )
 from heinzel.services.core import _activity_recorder as activity
 from heinzel.spec._activity import BucketKey
@@ -266,6 +267,31 @@ def test_five_crashes_in_a_row_quarantine_a_task_until_the_next_version(make, cl
         state_path=tmp_path / "scheduler.json",
     )
     assert later.states["org:resident"].quarantined is None
+
+
+@pytest.mark.parametrize("other", ["0.6.9", "0.6.4"], ids=["update", "downgrade"])
+def test_another_version_of_the_jobs_plugin_lifts_its_quarantine_and_no_other(make, clocks, spawner, other):
+    def tasks(sm):
+        return (
+            Task(id="sm:release-notices", trigger="resident", release=f"heinzel-sm {sm}"),
+            Task(id="issues:watch", trigger="resident", release="heinzel-issues 0.3.3"),
+        )
+
+    scheduler = make(*tasks("0.6.5"))
+    for _ in range(QUARANTINE_AFTER):
+        scheduler.step()
+        for _task, _slot, child in spawner.started:
+            child.code = 1
+        clocks.advance(1)
+        scheduler.step()
+        clocks.advance(BACKOFF_MAX.total_seconds())
+    assert [status.quarantined for status in scheduler.snapshot()] == [True, True]
+    assert [status.quarantined for status in make(*tasks("0.6.5")).snapshot()] == [True, True]
+    updated = make(*tasks(other))
+    assert [status.quarantined for status in updated.snapshot()] == [False, True]
+    before = len(spawner.started)
+    updated.step()
+    assert spawner.ids()[before:] == ["sm:release-notices"]
 
 
 def test_resume_lifts_a_quarantine(make, clocks, spawner):
@@ -629,3 +655,34 @@ def test_a_clock_set_back_does_not_hold_refused_starts(make, clocks, spawner):
     clocks.advance(1)
     scheduler.step()
     assert spawner.ids() == ["org:resident"]
+
+
+def test_a_quarantine_keeps_its_time_and_reason_until_it_is_lifted(make, clocks, spawner):
+    task = Task(id="example:often", trigger="every", every=timedelta(seconds=1), max_parallel=2)
+    scheduler = make(task)
+    state = scheduler.states[task.id]
+    state.failures = QUARANTINE_AFTER - 1
+    scheduler.step()
+    clocks.advance(1)
+    scheduler.step()
+    clocks.advance(1)
+    scheduler.step()
+    failing, working = (child for _task, _slot, child in spawner.started)
+    failing.code = 1
+    scheduler.step()
+    since = clocks.now
+    clocks.advance(60)
+    working.code = 0  # a parallel run that still worked
+    scheduler.step()
+    [status] = scheduler.snapshot()
+    assert (status.quarantined, status.quarantined_since, status.error) == (True, since, "exited with 1")
+    [stored] = make(task).snapshot()
+    assert stored.quarantined_since == since
+    scheduler.resume(task.id)
+    assert scheduler.snapshot()[0].quarantined_since is None
+
+
+def test_a_quarantine_from_before_its_time_was_kept_counts_from_the_last_run():
+    ended = "2026-12-17T10:00:00+01:00"
+    assert TaskState.load({"quarantined": "1.0", "last_end": ended}).quarantined_at == datetime.fromisoformat(ended)
+    assert TaskState.load({"last_end": ended}).quarantined_at is None

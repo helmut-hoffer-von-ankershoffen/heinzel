@@ -257,6 +257,17 @@ def verdict(runs: Iterable[Run]) -> str | None:
     return "running" if going else None
 
 
+def deciding_pass(runs: list[Run]) -> Run | None:
+    """The run whose pass decides `verdict(runs) == "pass"`: the newest completed one that passed with `CI OK`."""
+    if verdict(runs) != "pass":
+        return None
+    return next(
+        run
+        for run in sorted(runs, key=lambda run: run.id, reverse=True)
+        if run.status == "completed" and run.conclusion == "success" and run.gate
+    )
+
+
 def anchor(commit: Commit) -> bool:
     """A passed `main` push run with `CI OK` on this commit itself."""
     return verdict(commit.push) == "pass"

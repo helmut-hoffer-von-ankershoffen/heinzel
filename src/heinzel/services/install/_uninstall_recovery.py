@@ -461,17 +461,12 @@ def _properties(output: str) -> dict[str, str]:
     return values
 
 
-def manager_properties(output: str) -> dict[str, str]:
-    """Expose the same bounded unique-property grammar to in-process maintenance guards."""
-    return _properties(output)
+manager_properties = _properties
+"""The same bounded unique-property grammar for in-process maintenance guards."""
 
 
 def manager_identity_matches(values: dict[str, str], expected: dict[str, Any], unit: str) -> bool:
     """Share the exact standalone retained-unit identity check with the host coordinator."""
-    return _loaded_identity(values, expected, unit)
-
-
-def _loaded_identity(values: dict[str, str], expected: dict[str, Any], unit: str) -> bool:
     if (
         values.get("Id") != unit
         or values.get("FragmentPath") != expected["fragment"]
@@ -489,6 +484,9 @@ def _loaded_identity(values: dict[str, str], expected: dict[str, Any], unit: str
     return values.get("WorkingDirectory") == expected["directory"] and (
         "environment" not in expected or _environment_identity(values.get("Environment", ""), expected["environment"])
     )
+
+
+_loaded_identity = manager_identity_matches
 
 
 def _environment_identity(raw: str, wanted: dict[str, str]) -> bool:
@@ -561,12 +559,19 @@ def _owned_unlink(row: dict[str, Any]) -> None:
     if not os.path.lexists(path):
         return
     _verify_owned(row)
+    if target := row.get("archive"):  # an answered daemon handover is kept, never deleted
+        Path(target).parent.mkdir(mode=0o700, exist_ok=True)
+        physical(Path(target).parent)
     descriptor = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         if list(identity(os.stat(path.name, dir_fd=descriptor, follow_symlinks=False))) != row["identity"]:
             msg = "Integration file was replaced before cleanup"
             raise ValueError(msg)
-        os.unlink(path.name, dir_fd=descriptor)
+        if target:
+            os.rename(path.name, target, src_dir_fd=descriptor)
+            sync(Path(target).parent)
+        else:
+            os.unlink(path.name, dir_fd=descriptor)
         os.fsync(descriptor)
     finally:
         os.close(descriptor)
@@ -642,8 +647,7 @@ def require_gates(journal: dict[str, Any]) -> None:
             raise ValueError(msg)
 
 
-def _require_gate(journal: dict[str, Any]) -> None:
-    require_gates(journal)
+_require_gate = require_gates
 
 
 def _finished_targets(journal: dict[str, Any]) -> None:
@@ -710,11 +714,6 @@ def finish_gate_cleanup(journal: dict[str, Any], path: Path, *, terminal: bool =
         sync(gate.parent)
     journal["phase"] = "complete"
     write(path, journal)
-
-
-def _resume_finished(journal: dict[str, Any], path: Path) -> None:
-    managers_absent(journal)
-    finish_gate_cleanup(journal, path, terminal=True)
 
 
 def _complete_prepared_gates(journal: dict[str, Any]) -> None:
@@ -858,7 +857,8 @@ def recover(directory: Path, expected: str = EXPECTED_AUTHORITY) -> dict[str, An
     with _locks(journal):
         _complete_prepared_gates(journal)
         if not _gate_authority(journal):
-            _resume_finished(journal, path)
+            managers_absent(journal)
+            finish_gate_cleanup(journal, path, terminal=True)
             return journal
         managers_absent(journal)
         for row in journal["files"]:

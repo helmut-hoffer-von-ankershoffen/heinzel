@@ -37,6 +37,7 @@ from heinzel.modules.system.updater._announced import Announcement, environment_
 from heinzel.modules.system.updater._plugin_releases import PyPIPluginReleases
 from heinzel.modules.system.updater._update import UpdateService
 from heinzel.testing import TIMEOUTS, scaled
+from tests.fixtures.installed_profile import automatic_update, mac, recover, uninstall  # noqa: F401
 
 pytestmark = [pytest.mark.integration, pytest.mark.real_system]
 
@@ -764,3 +765,56 @@ def test_real_uv_keeps_following_the_index_after_a_plugin_update_falls_back(
         )
         assert updated.updated, updated.message
         assert environment_versions(installation.prefix)["heinzel-clock"] == "2.0.0"
+
+
+@pytest.mark.parametrize("ending", ["one run", "recovery", "left by 0.9.98"])
+@pytest.mark.timeout(180)
+def test_a_fresh_install_works_after_an_update_and_an_uninstall(mac, monkeypatch, ending):  # noqa: F811 - the imported fixture
+    """What a person made stays byte for byte; `left by 0.9.98`: its recovery kept the answered request in place."""
+    assert mac.install() == 0
+    mac.daemon(mac.installed()).install(timedelta(minutes=5), notifier=False, mode="resident")
+    mine = {
+        mac.settings.data_dir / "sessions/work.json": "my work",
+        mac.settings.state_dir / "identity.json": "this Mac",
+        Path(os.environ["HZ_CONFIG_HOME"]) / "config.toml": '[hz]\nlanguage = "de"\n',
+    }
+    for path, text in mine.items():
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        path.write_text(text)
+        path.chmod(0o600)
+    request = automatic_update(mac)
+    state = mac.settings.state_dir / "daemon"
+
+    if ending == "one run":
+        assert uninstall(mac).daemon_removed
+    else:
+
+        def interrupted(*_args, **_kwargs):
+            raise KeyboardInterrupt
+
+        with monkeypatch.context() as patch:
+            patch.setattr(Installation, "uninstall_offline", interrupted)
+            with pytest.raises(KeyboardInterrupt):
+                uninstall(mac)
+        recover(mac)
+    assert not mac.target.prefix.exists()
+    assert not mac.launchd.registered
+    assert not (state / "handover-request.json").exists()
+    (archive,) = state.glob("uninstall-*")
+    assert (archive / "handover-request.json").read_bytes() == request
+    if ending == "left by 0.9.98":
+        shutil.move(archive / "handover-request.json", state)
+        shutil.rmtree(archive)
+
+    assert mac.install() == 0
+
+    selected = mac.installed()
+    assert selected.startup_state_matches()
+    assert not (state / "handover-request.json").exists()
+    service = mac.daemon(selected)
+    service.install(timedelta(minutes=5), notifier=False, mode="resident")
+    service.tick()
+    assert service.status().loaded
+    assert not service.status().version_mismatch
+    assert {path: path.read_text() for path in mine} == mine
+    automatic_update(mac)  # and the next update is an ordinary one

@@ -10,7 +10,6 @@ __lazy_modules__ = [
 ]
 
 import hashlib
-import json
 import os
 import re
 import secrets
@@ -32,6 +31,7 @@ from heinzel.kernel import (
     Installation,
 )
 from heinzel.modules.system._handover import PendingHandoverError
+from heinzel.modules.system.daemon import _handover_answer
 from heinzel.modules.system.daemon._handover_files import (
     invalid_handover as _invalid_handover,
 )
@@ -57,8 +57,8 @@ MAX_HANDOVER_FILE_BYTES = 256 * 1024
 MAX_HANDOVER_CONTRIBUTIONS = 512
 MAX_HANDOVER_TEXT = 512
 HANDOVER_ROW_FIELDS = 3
-MAX_BOOT_IDENTITY = 128
-MAX_OBSERVATION_BYTES = 128 * 1024
+MAX_BOOT_IDENTITY = _handover_answer.MAX_BOOT_IDENTITY
+MAX_OBSERVATION_BYTES = _handover_answer.MAX_OBSERVATION_BYTES
 
 
 def heartbeat_covers(heartbeat: "Mapping[str, object]", tick_at: str, version: str) -> bool:
@@ -69,27 +69,6 @@ def heartbeat_covers(heartbeat: "Mapping[str, object]", tick_at: str, version: s
         return datetime.fromisoformat(last_tick) >= datetime.fromisoformat(tick_at)
     except (ValueError, TypeError):
         return False
-
-
-def _completed_request(content: bytes, result: DaemonHandoverObservation) -> bool:
-    """Only the exact private request form that can be committed by a manager-bound tick."""
-    data = TypeAdapter(dict[str, object]).validate_json(content, strict=True)
-    if content != (json.dumps(data, indent=2) + "\n").encode():
-        return False
-    birth = {"birth_ticks", "birth_hz", "birth_ns_dev", "birth_ns_ino"}
-    fields = {"request_id", "boot", "unit_signature", *birth}
-    if "mutation_binding" in data:
-        fields.add("mutation_binding")
-        if not isinstance(data["mutation_binding"], str) or not re.fullmatch(r"[a-f0-9]{64}", data["mutation_binding"]):
-            return False
-    return (
-        set(data) == fields
-        and all(type(value := data[k]) is int and value >= 0 for k in birth)
-        and isinstance(data["boot"], str)
-        and 0 < len(data["boot"]) <= MAX_BOOT_IDENTITY
-        and data["request_id"] == result.request_id
-        and data["unit_signature"] == result.old_unit_signature
-    )
 
 
 class HandoverRequests:
@@ -103,6 +82,7 @@ class HandoverRequests:
         _uid: Callable[[], int]
         state_dir: Path
 
+        def owned_handover_command(self, command: list[str]) -> subprocess.CompletedProcess[str]: ...
         def _current_birth_fence(self) -> dict[str, int] | None: ...
         def _current_boot_identity(self) -> str | None: ...
         def _handover_pending(self) -> bool: ...
@@ -242,10 +222,10 @@ class HandoverRequests:
             )
 
     def _service_manager(self) -> ServiceManager:
-        """Launchd or systemd for the daemon's own job, every command through the owned manager gate."""
+        """Launchd or systemd for a handover of the daemon's own job, every command through the owned manager gate."""
         if self._platform == "darwin":
             return LaunchdServiceManager(
-                self.owned_manager_command, uid=self._uid(), base=["/bin/launchctl"], subject="daemon"
+                self.owned_handover_command, uid=self._uid(), base=["/bin/launchctl"], subject="daemon"
             )
         return SystemdServiceManager(
             self.owned_manager_command, base=["/usr/bin/systemctl", "--user"], subject="daemon"
@@ -267,7 +247,7 @@ class HandoverRequests:
             heartbeat = record.validate_json(recovery_file(self.state_dir / "heartbeat.json").content, strict=True)
             result = TypeAdapter(DaemonHandoverObservation).validate_json(observed.content, strict=True)
             if (
-                not _completed_request(request.content, result)
+                not _handover_answer.completed_request(request.content, result)
                 or not re.fullmatch(r"[a-f0-9]{64}", result.request_id)
                 or not re.fullmatch(r"[a-f0-9]{64}", result.fingerprint)
                 or not re.fullmatch(r"[a-f0-9]{64}", result.old_unit_signature)

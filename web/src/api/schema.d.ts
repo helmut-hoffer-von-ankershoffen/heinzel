@@ -2978,8 +2978,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List every job with its schedule, next slot and last run.
-         * @description List every job with its schedule, next slot and last run.
+         * List every job with its schedule, next slot and last run, or why it is quarantined.
+         * @description List every job with its schedule, next slot and last run, or why it is quarantined.
          */
         get: operations["system_daemon_jobs"];
         put?: never;
@@ -9121,7 +9121,7 @@ export interface components {
         DaemonStatus: {
             /**
              * Alarming
-             * @description The failing jobs the doctor and the tray report: two failed runs in a row, a failed first run, or one failure older than two of the job's periods; one failure right after a good run is not yet a problem.
+             * @description The failing jobs the doctor and the tray report: a quarantined job, two failed runs in a row, a failed first run, or one failure older than two of the job's periods; one failure right after a good run is not yet a problem.
              */
             alarming?: string[];
             /**
@@ -9136,7 +9136,7 @@ export interface components {
             executable: string | null;
             /**
              * Failing
-             * @description Jobs whose last run failed or that can't run.
+             * @description Jobs whose last run failed, that can't run or that are quarantined.
              */
             failing: string[];
             /**
@@ -10821,9 +10821,14 @@ export interface components {
             namespace: "me" | "team" | "path";
             /**
              * Next Run
-             * @description When your daemon runs it next, in local time; none unless scheduled.
+             * @description When your daemon runs it next, in local time; none unless scheduled, or while quarantined.
              */
             next_run: string | null;
+            /**
+             * Quarantine
+             * @description Since when and why your daemon no longer runs it after repeated failures.
+             */
+            quarantine?: string | null;
             /**
              * Schedule
              * @description Its cron expression; none if it runs only by hand.
@@ -11326,7 +11331,7 @@ export interface components {
             max_parallel: number;
             /**
              * Next Run
-             * @description The next slot; None if the schedule is invalid.
+             * @description The next slot; None if the schedule is invalid or the job is quarantined.
              */
             next_run: string | null;
             /**
@@ -11334,6 +11339,8 @@ export interface components {
              * @description Why the job can't run, e.g. an invalid schedule.
              */
             problem?: string | null;
+            /** @description Set while the background service no longer runs the job after repeated failures. */
+            quarantine?: components["schemas"]["Quarantine"] | null;
             /**
              * Retries
              * @description Retries within a tick after a failure.
@@ -14795,6 +14802,27 @@ export interface components {
             segments: number;
         };
         /**
+         * Quarantine
+         * @description Why the background service no longer runs a job, and what lets it run again.
+         */
+        Quarantine: {
+            /**
+             * Lifted By
+             * @description What lets it run again, with the command that does it now.
+             */
+            lifted_by: string;
+            /**
+             * Reason
+             * @description What went wrong in the run that stopped it.
+             */
+            reason: string;
+            /**
+             * Since
+             * @description When the job was stopped; None if that wasn't recorded.
+             */
+            since: string | null;
+        };
+        /**
          * Question
          * @description An answerable, stored question; answering it grants no new permission.
          */
@@ -17984,6 +18012,11 @@ export interface components {
              */
             quarantined: boolean;
             /**
+             * Quarantined Since
+             * @description When it was quarantined, if it is.
+             */
+            quarantined_since?: string | null;
+            /**
              * Rss Mb
              * @description Memory of its running children, in MB.
              */
@@ -19275,7 +19308,7 @@ export interface components {
             desktop_variant?: ("native" | "electron") | null;
             /**
              * Latest
-             * @description The newest stable release, when it could be asked.
+             * @description The newest release on the channel, when it could be asked.
              */
             latest: string | null;
             /**
@@ -19283,6 +19316,11 @@ export interface components {
              * @description Each installed plugin.
              */
             plugins?: components["schemas"]["PluginPlan"][];
+            /**
+             * Target
+             * @description The release Heinzelmännchen moves to; none when it stays, or follows main, which names none.
+             */
+            target?: string | null;
             /**
              * Token
              * @description Names exactly this plan. Pass it back as `plan` with `yes`: the update then installs what was shown, or changes nothing and answers with the new plan if a release appeared in between.
@@ -21428,6 +21466,7 @@ export type SchemaPublishStatus = components['schemas']['PublishStatus'];
 export type SchemaPushDeviceView = components['schemas']['PushDeviceView'];
 export type SchemaPushStatus = components['schemas']['PushStatus'];
 export type SchemaPushed = components['schemas']['Pushed'];
+export type SchemaQuarantine = components['schemas']['Quarantine'];
 export type SchemaQuestion = components['schemas']['Question'];
 export type SchemaReadSetEntry = components['schemas']['ReadSetEntry'];
 export type SchemaReadSetProposal = components['schemas']['ReadSetProposal'];

@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from scripts.ci_workload import WorkloadSource
+from scripts.ci_workload import CandidatePlan, WorkloadSource
 from scripts.focused_coverage import (
     FLOOR,
     MAX_FILE,
@@ -54,6 +54,7 @@ from scripts.release_candidate import (
     WORKFLOW,
     CandidateError,
     expected_jobs,
+    focused_base,
     job_inventory,
     quarantine_lane,
     release_version,
@@ -566,6 +567,34 @@ def full_pr_inputs(source: GateSource, base: str, authorization: dict[str, Any] 
         and all(actual[path] == baseline[path] for path in FULL_EXECUTION_INPUTS if path != "Makefile"),
         "full PR authorization must cover the exact change and only a reviewed Makefile execution input",
     )
+
+
+def focused_candidate(
+    gate: Gate, source: GateSource, scope: CandidatePlan, read: Callable[[str], bytes]
+) -> list[str] | None:
+    """The notes of a focused release candidate, or None when the run shows the full inventory.
+
+    An rc whose diff to its base is the release bump alone (the plan names its focused inventory) may run that
+    inventory instead of the full one: every job as named, the successful ones checked, and its base held to main's
+    own full push run and macOS lane, whose Coverage job measured the whole project on the base.
+
+    Raises:
+        CandidateError: The run shows the focused inventory but a job or the base does not meet it.
+    """
+    inventory = dict(scope.focused_jobs)
+    if not inventory:
+        return None
+    jobs = quarantine_lane(jobs_for(gate, source), source.run["id"], source.source.head)
+    if {job["name"] for job in jobs} != set(inventory):
+        return None  # the full inventory: judged as before
+    require(len(jobs) == len(inventory), "focused candidate job inventory repeats a job")
+    for job in jobs:
+        require(job["conclusion"] == inventory[job["name"]], "focused candidate job did not meet its conclusion")
+        if job["conclusion"] == "success":
+            _check(gate, source, job)
+    base = source.source.base
+    focused_base(gate.github, lambda artifact: read(f"actions/artifacts/{artifact}/zip"), base)
+    return [f"Scope: the release bump of v{scope.version} alone on the base {base[:9]}, tested by main's full runs."]
 
 
 def selected_pr_registry(manifest: str, slots: tuple[str, ...], key: str) -> str:
@@ -1106,8 +1135,12 @@ def verify(  # noqa: PLR0913 - one linear verdict; the notes only describe it
             source.source.payload["pull_request"],
             pr_base_limit=None if candidate else snapshot[2],
         )
+    focused = focused_candidate(gate, source, scope, read) if candidate and isinstance(scope, CandidatePlan) else None
     if full_jobs is not None and full_jobs.homepage_only:
         verdict = "Homepage presentation scope passed site and policy checks"
+    elif focused is not None:
+        notes.extend(focused)
+        verdict = "Focused release candidate: whole-project coverage measured by its base's main run"
     elif not isinstance(scope, Scope):
         jobs = [
             job

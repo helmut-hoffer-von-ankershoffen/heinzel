@@ -22,6 +22,16 @@ describe("Heinzelmännchen", () => {
     expect(screen.getByRole("heading", { name: "Heinzelmännchen" })).toBeInTheDocument();
   });
 
+  it("says why a quarantined Heinzelmännchen has no next run", async () => {
+    const [first] = heinzelmaennchen.heinzelmaennchen;
+    const quarantine = "quarantined since 2026-12-17 10:00: exited with 1";
+    const stopped = { ...first, next_run: null, quarantine };
+    mockApi({ ...shell, "/api/heinzel/list": { ...heinzelmaennchen, heinzelmaennchen: [stopped] } });
+    renderAt("/heinzel");
+    expect(await screen.findByText(`none, ${quarantine}`)).toBeInTheDocument();
+    expect(screen.queryByText("when you wake it")).not.toBeInTheDocument();
+  });
+
   it("is accessible", async () => {
     mockApi(shell);
     const { container } = renderAt("/heinzel");
