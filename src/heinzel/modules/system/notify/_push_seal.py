@@ -2,6 +2,7 @@
 
 import base64
 import functools
+import importlib
 import re
 from typing import TYPE_CHECKING
 
@@ -40,6 +41,19 @@ def _suite() -> "hpke.Suite":
     from cryptography.hazmat.primitives import hpke  # noqa: PLC0415 - most processes never push: 2 MB less in each
 
     return hpke.Suite(hpke.KEM.X25519, hpke.KDF.HKDF_SHA256, hpke.AEAD.CHACHA20_POLY1305)
+
+
+def load_cipher() -> None:
+    """Import everything a push needs, so that sending one no longer reads hz's files, which an update replaces.
+
+    Call it before a notice is marked as sent: a mark is never taken back.
+
+    Raises:
+        ImportError: If the files are being replaced at this moment; the next call tries again.
+    """
+    for name in ("ed25519", "x25519"):
+        importlib.import_module(f"cryptography.hazmat.primitives.asymmetric.{name}")
+    _suite()
 
 
 def seal(public_key: str, device: str, plaintext: bytes) -> str:

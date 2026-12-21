@@ -54,7 +54,7 @@ from heinzel.modules.system.notify._push_payload import (
     device_plaintext,
     no_offer,
 )
-from heinzel.modules.system.notify._push_seal import b64, open_sealed, seal, unb64
+from heinzel.modules.system.notify._push_seal import b64, load_cipher, open_sealed, seal, unb64
 
 __all__ = ["b64", "open_sealed", "seal", "unb64"]
 
@@ -403,6 +403,7 @@ class Pusher:
         """This install's Ed25519 key for the relay, made once, kept 0600."""
         from cryptography.hazmat.primitives.asymmetric import ed25519  # noqa: PLC0415 - as in _push_seal
 
+        load_cipher()
         self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         path = self.directory / "install.key"
         try:
@@ -623,6 +624,16 @@ class Pusher:
             if state["devices"].get(device.device) == device.model_dump_json():
                 state["devices"][device.device] = device.model_copy(update=update).model_dump_json()
 
+    @staticmethod
+    def _can_seal() -> bool:
+        """Whether a push can be sealed now; asked before anything is marked as sent, so a refusal loses nothing."""
+        try:
+            load_cipher()
+        except Exception as exc:  # noqa: BLE001 - half replaced files fail in any way; the next call tries again
+            log_event(_EVENTS, "notify.push.unavailable", level=logging.WARNING, problem=type(exc).__name__)
+            return False
+        return True
+
     def send(
         self,
         notices: Sequence[Notice],
@@ -637,7 +648,7 @@ class Pusher:
         Never raises for the relay: a failure is logged and the rest wait for the next notice.
         """
         devices = self.pushable()
-        if not devices:
+        if not devices or not self._can_seal():
             return 0, []
         relay = self.relay()
         pushed, to_mac = 0, list[str]()
@@ -676,7 +687,7 @@ class Pusher:
         All steps of one countdown share an opaque collapse id. Never raises for the relay.
         """
         devices = [d for d in self.pushable() if d.platform == "ios"]
-        if not devices:
+        if not devices or not self._can_seal():
             return 0
         key = f"{alert.object}:{alert.offset}:{alert.due}"
         with self.ledger.locked() as state:
@@ -695,7 +706,7 @@ class Pusher:
         if not self.ledger.path.exists():
             return 0
         with self.ledger.locked() as state:
-            if notice_id not in state["sent"] or notice_id in state["cleared"]:
+            if notice_id not in state["sent"] or notice_id in state["cleared"] or not self._can_seal():
                 return 0
             state["cleared"][notice_id] = "1"
             targets = set(json.loads(state["sent"][notice_id]).get("devices", [])) - {by}
@@ -717,10 +728,10 @@ class Pusher:
                 for n in notices
                 if n.id in state["sent"] and n.id not in state["cleared"] and seen(n)
             }
+            if not pending or not self._can_seal():
+                return 0
             for notice_id in pending:
                 state["cleared"][notice_id] = "1"
-        if not pending:
-            return 0
         relay, sent = self.relay(), 0
         for device in self.pushable():
             ids = sorted(i for i, targets in pending.items() if device.device in targets)
