@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { basename, join } from "node:path";
 import { chromium, webkit } from "playwright-core";
 import { publishJson } from "./atomic-json.mjs";
+import { scaled } from "./timing.mjs";
 
 const require = createRequire(import.meta.url);
 
@@ -50,7 +51,7 @@ export const heinzelComposer = (page) =>
  */
 export async function openDetails(page, { show = "chat" } = {}) {
   const chat = page.getByRole("complementary", { name: "Chat" });
-  await heinzelComposer(page).waitFor({ timeout: 30000 });
+  await heinzelComposer(page).waitFor({ timeout: scaled(30000) });
   const heading = page.getByRole("heading", { level: 1, name: /, your Heinzel$/ });
   const opened = !(await heading.isVisible());
   const before = new URL(page.url()).pathname;
@@ -61,7 +62,7 @@ export async function openDetails(page, { show = "chat" } = {}) {
       .getByRole("button", { name: /^About / })
       .click();
   }
-  await heading.waitFor({ timeout: 30000 });
+  await heading.waitFor({ timeout: scaled(30000) });
   // On a phone a new address selects the Page tab; with Chat selected the page stays above the chat, both in reach.
   // That selection runs just after the page renders (before any tap of a person's, which React handles after it), so
   // when About opened the page, wait for it to land before choosing Chat; else a slow runner chooses first and loses.
@@ -72,7 +73,7 @@ export async function openDetails(page, { show = "chat" } = {}) {
   const pageTab = page.getByRole("tab", { name: "Page", exact: true });
   const navigated = new URL(page.url()).pathname !== before;
   if (navigated && (await pageTab.count()))
-    await page.getByRole("tab", { name: "Page", exact: true, selected: true }).waitFor({ timeout: 30000 });
+    await page.getByRole("tab", { name: "Page", exact: true, selected: true }).waitFor({ timeout: scaled(30000) });
   if (show === "chat" && (await chatTab.count()) && !(await heinzelComposer(page).isVisible())) {
     await chatTab.press("Enter");
     await page.getByRole("tab", { name: "Chat", exact: true, selected: true }).waitFor();
@@ -128,14 +129,14 @@ const hiddenBy = (node) => {
 /** A section of the Heinzel's page must be visible within 10 s; if not, fail with what hides it, not 30 s later in an action. */
 export async function requireShown(locator, label) {
   try {
-    await locator.waitFor({ state: "visible", timeout: 10000 });
+    await locator.waitFor({ state: "visible", timeout: scaled(10000) });
   } catch (error) {
     nudges.checked += 1;
     if (await locator.evaluate(quirkRestyled).catch(() => false)) {
       nudges.restyled += 1;
       process.stderr.write(`requireShown: restyled ${label} after the WebKit visibility quirk\n`);
       if (
-        await locator.waitFor({ state: "visible", timeout: 5000 }).then(
+        await locator.waitFor({ state: "visible", timeout: scaled(5000) }).then(
           () => true,
           () => false,
         )
@@ -172,9 +173,16 @@ export async function openOrCreateHeinzel(page, text) {
   const name = chat.getByLabel("What do you call it?");
   const composer = heinzelComposer(page);
   const chatTab = page.getByRole("tab", { name: "Chat", exact: true });
-  await name.or(composer).or(chatTab).first().waitFor({ timeout: 30000 });
+  await name
+    .or(composer)
+    .or(chatTab)
+    .first()
+    .waitFor({ timeout: scaled(30000) });
   if (!(await name.isVisible()) && !(await composer.isVisible())) await chatTab.click();
-  await name.or(composer).first().waitFor({ timeout: 30000 });
+  await name
+    .or(composer)
+    .first()
+    .waitFor({ timeout: scaled(30000) });
   if (await name.isVisible()) return createHeinzelWith(page, text);
   await appTakesInput(page);
   await composer.fill(text);
@@ -220,10 +228,10 @@ export async function revealChat(page) {
 export async function openAppWithSetupClosed(page, url) {
   const profileAnswered = page.waitForResponse(
     (response) => new URL(response.url()).pathname === "/api/org/show" && response.ok(),
-    { timeout: 30000 },
+    { timeout: scaled(30000) },
   );
   await page.goto(url.href);
-  await page.locator("#splash").waitFor({ state: "hidden", timeout: 30000 });
+  await page.locator("#splash").waitFor({ state: "hidden", timeout: scaled(30000) });
   const profile = await (await profileAnswered).json();
   if (profile.complete === false)
     throw new Error(
@@ -234,7 +242,7 @@ export async function openAppWithSetupClosed(page, url) {
   const setup = page.getByRole("dialog", { name: "Set up hz" });
   if (await setup.isVisible()) {
     await setup.getByRole("button", { name: "Close setup" }).click();
-    await setup.waitFor({ state: "hidden", timeout: 15000 });
+    await setup.waitFor({ state: "hidden", timeout: scaled(15000) });
   }
   await appTakesInput(page);
 }
@@ -257,7 +265,7 @@ export async function appTakesInput(page) {
       return root !== null && !root.hasAttribute("inert") && document.getElementById("splash")?.hidden !== false;
     },
     null,
-    { timeout: 15000 },
+    { timeout: scaled(15000) },
   );
 }
 
@@ -269,13 +277,16 @@ export async function createHeinzelWith(page, text) {
   const chat = page.getByRole("complementary", { name: "Chat" });
   const name = chat.getByLabel("What do you call it?");
   const chatTab = page.getByRole("tab", { name: "Chat", exact: true });
-  await name.or(chatTab).first().waitFor({ timeout: 30000 });
+  await name
+    .or(chatTab)
+    .first()
+    .waitFor({ timeout: scaled(30000) });
   await appTakesInput(page);
   if (!(await name.isVisible())) await chatTab.press("Enter");
-  await name.waitFor({ timeout: 30000 });
+  await name.waitFor({ timeout: scaled(30000) });
   const sent = page.waitForRequest(
     (request) => request.method() === "POST" && new URL(request.url()).pathname === "/api/heinzel/new-chat",
-    { timeout: 15000 },
+    { timeout: scaled(15000) },
   );
   await chat.getByRole("button", { name: "Start", exact: true }).click();
   await sent.catch(async () => {
@@ -288,7 +299,7 @@ export async function createHeinzelWith(page, text) {
     throw new Error(`Start sent no creation request: ${JSON.stringify(state)}`);
   });
   const composer = heinzelComposer(page);
-  await composer.waitFor({ timeout: 30000 });
+  await composer.waitFor({ timeout: scaled(30000) });
   await composer.fill(text);
   assert.equal(await composer.inputValue(), text, "The composer did not take the first message");
 }
@@ -344,8 +355,8 @@ export async function checkUntilKept(checkbox, unlocks, { timeout = 15000 } = {}
   let last = "no attempt";
   while (Date.now() < deadline) {
     try {
-      if (!(await checkbox.isChecked())) await checkbox.check({ timeout: 3000 });
-      await unlocks.waitFor({ state: "visible", timeout: 1000 });
+      if (!(await checkbox.isChecked())) await checkbox.check({ timeout: scaled(3000) });
+      await unlocks.waitFor({ state: "visible", timeout: scaled(1000) });
       if ((await checkbox.isChecked()) && (await unlocks.isEnabled())) return;
       last = "the box or what it unlocks did not stay";
     } catch (error) {
