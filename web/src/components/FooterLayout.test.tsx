@@ -237,6 +237,36 @@ describe("single-instance overflow", () => {
     expect(await screen.findByRole("region", { name: "Daemon" })).toBeInTheDocument();
   });
 
+  it("does not take focus back when the person already moved into a detail", async () => {
+    const user = userEvent.setup();
+    measuredFooter(
+      220,
+      <FooterItem
+        label="Daemon"
+        state="ok"
+        text="Daemon"
+        actions={<PaneAction icon={ListChecks}>Inspect</PaneAction>}
+      />,
+    );
+    const more = await screen.findByRole("button", { name: "More status items" });
+    // Hold the frame in which the opened list takes focus: a busy page delivers it after the next click or key.
+    const held: FrameRequestCallback[] = [];
+    const frames = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => held.push(callback));
+    await user.click(more);
+    const list = await screen.findByRole("region", { name: "More status items" });
+    await user.click(within(list).getByRole("button", { name: "Daemon" }));
+    const action = within(await screen.findByRole("region", { name: "Daemon" })).getByRole("button", {
+      name: "Inspect",
+    });
+    action.focus();
+    expect(held.length).toBeGreaterThan(0);
+    frames.mockRestore();
+    act(() => {
+      for (const callback of held) callback(performance.now());
+    });
+    expect(action).toHaveFocus();
+  });
+
   it("keeps the pinned trigger focused when the last items move out of More", async () => {
     const user = userEvent.setup();
     const { resize } = measuredFooter(
@@ -254,6 +284,29 @@ describe("single-instance overflow", () => {
     await resize(500);
     await waitFor(() => expect(popup).not.toBeInTheDocument());
     expect(trigger).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("returns focus to the pinned trigger when the footer was not shown yet during the move", async () => {
+    const user = userEvent.setup();
+    const { resize } = measuredFooter(
+      220,
+      <FooterItem label="Computer resources" state="ok" text="CPU">
+        <p>Resource details</p>
+      </FooterItem>,
+    );
+    await user.click(await screen.findByRole("button", { name: "More status items" }));
+    const popup = await screen.findByRole("region", { name: "More status items" });
+    await waitFor(() => expect(popup).toHaveFocus());
+    const trigger = within(popup).getByRole("button", { name: "Computer resources" });
+    await user.click(trigger);
+    // Between the phone and the desktop layout the footer has no box for a moment, and a browser refuses the focus.
+    const refused = vi.spyOn(trigger, "focus").mockImplementationOnce(() => {});
+    await resize(500);
+    await waitFor(() => expect(popup).not.toBeInTheDocument());
+    expect(refused).toHaveBeenCalled();
+    await waitFor(() => expect(trigger).toHaveFocus());
     await user.keyboard("{Escape}");
     expect(trigger).toHaveAttribute("aria-expanded", "false");
   });
