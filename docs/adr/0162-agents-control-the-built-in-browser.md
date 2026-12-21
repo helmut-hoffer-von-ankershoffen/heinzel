@@ -270,7 +270,8 @@ window size, and any tool that drives the YouTube player.
 
 1. **Bridge.** The Electron main process opens one WebSocket to the daemon's web head and authenticates with its
    own bridge token, not the session token. The main process makes that token and hands it only to the service it
-   starts, in `HEINZEL_UI_BROWSER_BRIDGE`; it is in no page, URL, file or API answer. The session token is refused,
+   attaches to, on standard input and the owner-only control socket; a restart passes it on through an inherited pipe.
+   It is in no argument, environment, page, URL, file or API answer. The session token is refused,
    and a service the desktop did not start refuses every bridge socket. The daemon sends commands, the desktop
    answers; both sides check exact keys, as `hz:browser` does today. A kernel service `BrowserBridge` is what the operations call; without a connected
    desktop it raises the "needs the desktop app" error. The web page is not in this path and sees no page content.

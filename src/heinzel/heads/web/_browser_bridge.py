@@ -10,11 +10,11 @@ request (a loopback Host on our port, our own Origin, no cross-site `Sec-Fetch-S
 web app (ADR 0084) is not enough here. The first frame must be exactly
 `{"hello": "hz-browser-bridge", "version": 1, "token": <the bridge token>}`.
 
-The bridge token is not the session token. The desktop app's main process makes it and hands it to the service it
-starts in the variable `HEINZEL_UI_BROWSER_BRIDGE`, which `hz ui serve` reads and removes at start (and passes on
-when it restarts itself). It is in no page, no URL, no file and no API answer, so a script in the web app, which
-holds the session token, cannot pose as the browser; neither can a paired device (ADR 0046). A service that was not
-started by the desktop app has no bridge token, and this route then refuses everyone. hz answers
+The bridge token is not the session token. The desktop app's main process makes it and registers it over the owner-only
+control socket (`hz ui attach --bridge-token-stdin`); a service that restarts itself passes it on through a pipe
+(`_resume`). It is in no argument, no environment, no page, no URL, no file and no API answer, so a script in the web
+app, which holds the session token, cannot pose as the browser; neither can a paired device (ADR 0046). A service that
+no desktop app attached to has no bridge token, and this route then refuses everyone. hz answers
 `{"ready": true, "version": 1}`. A newer socket with the same token (the same desktop reconnecting) replaces the
 older one, whose socket is closed.
 

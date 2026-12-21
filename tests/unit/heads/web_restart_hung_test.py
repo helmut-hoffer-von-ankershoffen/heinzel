@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from heinzel.heads import web
-from heinzel.heads.web import _shutdown
+from heinzel.heads.web import _resume, _shutdown
 from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
@@ -66,4 +66,4 @@ def test_a_server_that_never_stops_is_replaced_all_the_same(monkeypatch, tmp_pat
     web.serve(kernel, static=None, execute=execute)
 
     assert while_running == [True]
-    assert executed[0][2][web.RESUME] == "7:" + "t" * 32
+    assert _resume.accept(executed[0][2][web.RESUME], None) == ("7:" + "t" * 32, None)

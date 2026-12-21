@@ -11,8 +11,9 @@ import threading
 from collections.abc import Callable, MutableMapping
 from pathlib import Path
 from types import ModuleType
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Protocol, cast
 
+from heinzel.heads.web._resume import accept, offer
 from heinzel.heads.web._self_heal import heal_command, healing
 from heinzel.heads.web._shutdown import Stopping, restart_deadline
 from heinzel.kernel import installation_mutation_pending
@@ -118,11 +119,14 @@ class _Handover:
         web = _head()
         executable = web.sys.executable
         command = [executable, "-m", "heinzel", *web.sys.argv[1:]]
-        # The desktop app does not start the new process, so its bridge token travels with the socket and the token.
-        resume = {web.RESUME: f"{self.fd}:{self.token}"} | (
-            {web.BROWSER_BRIDGE: given} if (given := self.bridge()) else {}
-        )
-        self.execute(executable, command, {**web.os.environ, **resume})
+        # The desktop app does not start the new process, so its bridge token travels with the socket and the token:
+        # through a pipe, since any program of this user can read the environment a process started with.
+        resume, reader = offer(cast("int", self.fd), self.token, self.bridge())
+        try:
+            self.execute(executable, command, {**web.os.environ, web.RESUME: resume})
+        except BaseException:
+            web.os.close(reader)
+            raise
 
 
 class _Bytecode(Protocol):
@@ -173,9 +177,10 @@ def serve(  # noqa: PLR0913 - the options of `hz ui serve`, one lifecycle
     os = web.os
     if static is not None and not (static / "index.html").is_file():
         raise web.HeinzelError(web.NOT_BUILT)  # before binding a port, so nothing is left open
-    # Read and removed at once, so nothing this process starts inherits the token.
-    sock, token, resumed = web._session(os.environ.pop(web.RESUME, None), port, waiting)  # noqa: SLF001
-    bridge = web._browser_bridge.BridgeSlot(token, os.environ.pop(web.BROWSER_BRIDGE, None))  # noqa: SLF001
+    # Read and removed at once, so nothing this process starts inherits a token.
+    resume, bridge_token = accept(os.environ.pop(web.RESUME, None), os.environ.pop(web.BROWSER_BRIDGE, None))
+    sock, token, resumed = web._session(resume, port, waiting)  # noqa: SLF001
+    bridge = web._browser_bridge.BridgeSlot(token, bridge_token)  # noqa: SLF001
     browser = browser and not resumed
     bound = int(sock.getsockname()[1])
     handover = _Handover(

@@ -320,6 +320,33 @@ def bind_listener(port: int) -> tuple[socket.socket, socket.socket]:
     return listener, reservation
 
 
+def start_worker(
+    worker: Path, profile: Path, environment: dict[str, str], listener: int, token: str
+) -> subprocess.Popen[bytes]:
+    """Start the checked worker with the inherited listener and a pipe that holds its session token.
+
+    Any program of this user can read the environment a process started with, so that names the descriptors only.
+    """
+    reader, writer = os.pipe()
+    try:
+        try:
+            os.write(writer, json.dumps({"token": token, "bridge": None}).encode())
+        finally:
+            os.close(writer)
+        return subprocess.Popen(  # noqa: S603 - checked deployment worker with inherited owned descriptors, no shell
+            [sys.executable, "-I", "-S", "-B", str(worker)],
+            cwd=profile,
+            env={**environment, "HEINZEL_UI_RESUME": f"{listener}:pipe-{reader}"},
+            stdin=subprocess.PIPE,
+            stdout=sys.stderr,
+            stderr=sys.stderr,
+            pass_fds=(listener, reader),
+            start_new_session=True,
+        )
+    finally:
+        os.close(reader)
+
+
 def main() -> int:
     """Retain the exclusive socket across a bounded worker crash/restart lifecycle.
 
@@ -352,7 +379,6 @@ def main() -> int:
     }
     environment.update(
         {
-            "HEINZEL_UI_RESUME": f"{listener.fileno()}:{token}",
             "PYTHONUNBUFFERED": "1",
             "PYTHONDONTWRITEBYTECODE": "1",
             "HZ_CONFIG_HOME": str(profile / "config"),
@@ -375,16 +401,7 @@ def main() -> int:
                     announce("failed", nonce=options.nonce, reason="backend-crash-loop")
                     break
                 starts.append(time.monotonic())
-                worker = subprocess.Popen(  # noqa: S603 - checked deployment worker with inherited owned descriptor, no shell
-                    [sys.executable, "-I", "-S", "-B", str(worker_path)],
-                    cwd=profile,
-                    env=environment,
-                    stdin=subprocess.PIPE,
-                    stdout=sys.stderr,
-                    stderr=sys.stderr,
-                    pass_fds=(listener.fileno(),),
-                    start_new_session=True,
-                )
+                worker = start_worker(worker_path, profile, environment, listener.fileno(), token)
                 reported = None
             identity = probe(port, token, str(options.version), str(options.ui_sha256))
             if closed.is_set():

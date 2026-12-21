@@ -166,12 +166,13 @@ NO_CACHE = frozenset({"sw.js", "manifest.webmanifest", "favicon.svg", "offline.h
 the worker keeps (the offline page and its retry script), so a new build's worker never keeps an older build's copy."""
 mimetypes.add_type("application/manifest+json", ".webmanifest")
 RESUME = "HEINZEL_UI_RESUME"
-"""How a restarting `hz ui serve` hands its listening socket and token to the process it becomes: `<fd>:<token>`. A
-variable of this process only, read and removed at start; never a setting, so no file can set it."""
+"""How a restarting `hz ui serve` hands its listening socket and tokens to the process it becomes: the numbers of two
+inherited descriptors, the socket and a pipe with the tokens (`_resume`), never a token itself. A variable of this
+process only, read and removed at start; never a setting, so no file can set it."""
 TOKEN_PATTERN = re.compile(r"^[A-Za-z0-9_-]{32,}$")
 BROWSER_BRIDGE = "HEINZEL_UI_BROWSER_BRIDGE"
-"""The bridge token the desktop app hands the service it starts, for its browser socket (ADR 0162). Like `RESUME`, a
-variable of this process only, read and removed at start, so no shell, agent or page under it ever sees it."""
+"""The browser-bridge token (ADR 0162) as versions before the pipe of `_resume` handed it on, still read at start for
+an update from one. Other programs of the same user can read it, so nothing in the product writes it any more."""
 Execute = Callable[[str, list[str], dict[str, str]], object]
 """Replaces the process: `os.execve`, or a fake in tests."""
 

@@ -201,6 +201,22 @@ def test_retained_listener_recovers_a_crashed_worker_with_same_origin_and_new_ve
         close(process)
 
 
+def test_the_worker_starts_without_its_session_token_in_the_environment(tmp_path):
+    worker = WORKER.replace("fd, pipe =", "STARTED = dict(os.environ)\nfd, pipe =").replace(
+        "threading.Thread(target=parent_closed",
+        'sys.stderr.write(json.dumps(STARTED) + "\\n")\nthreading.Thread(target=parent_closed',
+    )
+    process = launch(tmp_path, worker=worker)
+    try:
+        ready = event(process)
+        identity(ready)  # the token it was handed works
+        started = json.loads(process.stderr.readline())
+        assert ":pipe-" in started["HEINZEL_UI_RESUME"]
+        assert not any(parse_qs(urlsplit(ready["url"]).fragment)["token"][0] in value for value in started.values())
+    finally:
+        close(process)
+
+
 def test_stopped_controller_can_reopen_its_stable_origin_without_waiting(tmp_path):
     first = launch(tmp_path)
     try:
