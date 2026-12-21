@@ -13,9 +13,16 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol
 
+from heinzel.services.install import _continuity_records
+from heinzel.services.install._continuity_records import DIRECTORY as _DIRECTORY
+from heinzel.services.install._continuity_records import FLAGS as _FLAGS
+from heinzel.services.install._continuity_records import PENDING as _PENDING
+from heinzel.services.install._continuity_records import RECORD as _RECORD
 from heinzel.services.install._interpreter_refusal import RESTORE
 from heinzel.services.install._interpreter_refusal import unverified as _unverified
 from heinzel.spec._errors import HeinzelError
+
+kept_records, put_back_records = _continuity_records.kept_records, _continuity_records.put_back_records  # moved there
 
 
 class _ChangedError(HeinzelError):
@@ -26,9 +33,7 @@ class _Digest(Protocol):
     def update(self, data: bytes, /) -> None: ...
 
 
-class _Both:
-    """One walk's bytes into both digests: the startup and the content fingerprint differ only before the walk."""
-
+class _Both:  # one walk's bytes into both digests: the startup and content fingerprints differ only before it
     def __init__(self, startup: _Digest, content: _Digest) -> None:
         self.startup, self.content = startup, content
 
@@ -37,12 +42,8 @@ class _Both:
         self.content.update(data)
 
 
-_RECORD = ".heinzel-startup-state"
-_PENDING = ".heinzel-startup-pending"
 _MAX_FILES = 100_000
 _MAX_BYTES = 2_000_000_000
-_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-_DIRECTORY = _FLAGS | os.O_DIRECTORY
 _SETTLE_NS = 2_000_000_000
 _REUSE_NS = 60_000_000_000
 _SNAPSHOTS = 3
@@ -328,22 +329,16 @@ def _stable(  # noqa: PLR0913 - one walk, its three observation modes
     receipt: bytes | None = None,
     folder_identity: bool = True,
 ) -> str:
-    def read() -> str:
-        if not folder_identity:
-            return _snapshot(prefix, folder_identity=False)
-        if receipt is not None:
-            return _snapshot(prefix, strict_identity=strict_identity, receipt=receipt)
-        return _snapshot(prefix, strict_identity=True) if strict_identity else _snapshot(prefix)
-
-    return _agreed(authority, target, read)
+    if not folder_identity:
+        return _agreed(authority, target, lambda: _snapshot(prefix, folder_identity=False))
+    if receipt is not None:
+        return _agreed(authority, target, lambda: _snapshot(prefix, strict_identity=strict_identity, receipt=receipt))
+    return _agreed(
+        authority, target, lambda: _snapshot(prefix, strict_identity=True) if strict_identity else _snapshot(prefix)
+    )
 
 
 def _agreed[T](authority: Callable[[], object], target: object, read: Callable[[], T]) -> T:
-    """Two consecutive equal reads under the same authority, in at most `_ATTEMPTS` reads.
-
-    Raises:
-        HeinzelError: If no two consecutive reads agree, or the authority changed.
-    """
     previous: T | None = None
     changed: _ChangedError | None = None
     completed = 0
@@ -368,6 +363,16 @@ def _agreed[T](authority: Callable[[], object], target: object, read: Callable[[
     raise HeinzelError(msg)
 
 
+def _physical(prefix: Path, *, private: bool) -> None:
+    if prefix.resolve(strict=True) != prefix:
+        msg = "The installation prefix must be a physical path."
+        raise HeinzelError(msg)
+    info = prefix.stat()
+    if private and (info.st_uid != os.getuid() or info.st_mode & 0o022):
+        msg = "The installation prefix is not privately owned."
+        raise HeinzelError(msg)
+
+
 def fingerprint(
     prefix: Path, authority: Callable[[], object], *, strict_identity: bool = False, receipt: bytes | None = None
 ) -> str:
@@ -386,13 +391,7 @@ def fingerprint(
     """
     try:
         target = authority()
-        if prefix.resolve(strict=True) != prefix:
-            msg = "The installation prefix must be a physical path."
-            raise HeinzelError(msg)
-        info = prefix.stat()
-        if info.st_uid != os.getuid() or info.st_mode & 0o022:
-            msg = "The installation prefix is not privately owned."
-            raise HeinzelError(msg)
+        _physical(prefix, private=True)
         if strict_identity or receipt is not None:
             return _stable(prefix, authority, target, strict_identity=strict_identity, receipt=receipt)
         metadata = _metadata(prefix) if prefix in _seen else None
@@ -409,24 +408,17 @@ def fingerprint(
 
 
 def fingerprints(prefix: Path, authority: Callable[[], object]) -> tuple[str, str]:
-    """`fingerprint` and `content_fingerprint` of one installation, from one pair of reads instead of two.
+    """`fingerprint` and `content_fingerprint`, each exactly its own value, from one walk per read instead of two.
 
-    Both come from the same walk with the same refusals; they differ only in the tool folder's identity, which the
-    first one counts. Each is exactly the value its own function returns, and two consecutive reads must agree on
-    both. Right after a put-back no earlier read can be reused, so this halves what the recovery reads.
+    The walk and its refusals are the same; only the first counts the tool folder's identity. Two consecutive reads
+    must agree on both. Right after a put-back nothing can be reused, so this halves what recovery reads.
 
     Raises:
         HeinzelError: If the installation cannot be inspected safely.
     """
     try:
         target = authority()
-        if prefix.resolve(strict=True) != prefix:
-            msg = "The installation prefix must be a physical path."
-            raise HeinzelError(msg)
-        info = prefix.stat()
-        if info.st_uid != os.getuid() or info.st_mode & 0o022:
-            msg = "The installation prefix is not privately owned."
-            raise HeinzelError(msg)
+        _physical(prefix, private=True)
         metadata = _metadata(prefix) if prefix in _seen else None
         value = _agreed(authority, target, lambda: _snapshot_both(prefix))
     except (OSError, ValueError) as exc:
@@ -448,9 +440,7 @@ def content_fingerprint(prefix: Path, authority: Callable[[], object]) -> str:
     """
     try:
         target = authority()
-        if prefix.resolve(strict=True) != prefix:
-            msg = "The installation prefix must be a physical path."
-            raise HeinzelError(msg)
+        _physical(prefix, private=False)
         return _stable(prefix, authority, target, folder_identity=False)
     except (OSError, ValueError) as exc:
         msg = "Cannot inspect the owned installation safely."
@@ -731,64 +721,6 @@ def _confirm_record(prefix: Path, authority: Callable[[], object], expected: obj
         raise HeinzelError(msg) from exc
     if not confirmed:
         raise HeinzelError(msg)
-
-
-def kept_records(prefix: Path) -> dict[str, bytes]:
-    """The continuity record and pending marker as they are, so an install that recreates the tool keeps them.
-
-    uv recreates the tool folder when the interpreter changes, which deletes both. Only private regular files of this
-    user are read; anything else is left out, so it is never written back.
-    """
-    kept: dict[str, bytes] = {}
-    try:
-        directory = os.open(prefix, _DIRECTORY)
-    except OSError:
-        return kept
-    try:
-        for name in (_RECORD, _PENDING):
-            try:
-                fd = os.open(name, _FLAGS, dir_fd=directory)
-            except OSError:
-                continue
-            try:
-                info = os.fstat(fd)
-                if stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and not info.st_mode & 0o077:
-                    kept[name] = os.read(fd, 4096)
-            finally:
-                os.close(fd)
-    finally:
-        os.close(directory)
-    return kept
-
-
-def put_back_records(prefix: Path, kept: dict[str, bytes]) -> None:
-    """Write back each kept record the install deleted, exactly as it was; an existing one is never replaced.
-
-    The bytes still name the generation recorded before the install, so they match only once that generation is
-    back (a restore), exactly as when the folder had been updated in place.
-
-    Raises:
-        OSError: If a record can't be written back.
-    """
-    if not kept:
-        return
-    directory = os.open(prefix, _DIRECTORY)
-    try:
-        for name in (_PENDING, _RECORD):  # the marker first: a record never stands alone without its marker
-            if name not in kept:
-                continue
-            try:
-                fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory)
-            except FileExistsError:
-                continue
-            try:
-                os.write(fd, kept[name])
-                os.fsync(fd)
-            finally:
-                os.close(fd)
-        os.fsync(directory)
-    finally:
-        os.close(directory)
 
 
 def external_python(path: Path) -> tuple[str, str, tuple[int, ...]]:

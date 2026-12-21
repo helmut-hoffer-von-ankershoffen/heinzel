@@ -46,6 +46,7 @@ from heinzel.services.install import _receipt_policy as _policy
 from heinzel.services.install._polled import PolledViews
 from heinzel.services.install._receipt_overrides import OVERRIDE_ERROR, without_verified_overrides
 from heinzel.services.install._receipt_policy import ToolConstraintPolicy as _ToolConstraintPolicy
+from heinzel.services.install._tool_fingerprints import ToolFingerprints
 from heinzel.services.install._uv_locate import find_uv, missing_uv_message, with_search_path
 from heinzel.spec._errors import HeinzelError
 
@@ -118,7 +119,7 @@ def _run_exact(command: Sequence[str], environment: Mapping[str, str]) -> subpro
         return subprocess.CompletedProcess(command, 124, "", "Offline removal timed out; inspect its local outcome.")
 
 
-class Installation(_tool_commands.ToolCommands, PolledViews):
+class Installation(_tool_commands.ToolCommands, PolledViews, ToolFingerprints):
     """The environment Heinzelmännchen runs in, and the commands that install into it. Injected by type."""
 
     def __init__(
@@ -181,22 +182,6 @@ class Installation(_tool_commands.ToolCommands, PolledViews):
             HeinzelError: If the installation cannot be inspected safely.
         """
         return _installation_continuity.fingerprint(self.prefix, self._continuity_authority)
-
-    def content_fingerprint(self) -> str:
-        """The startup fingerprint without the tool folder's own identity, which a change of interpreter renews.
-
-        Raises:
-            HeinzelError: If the installation cannot be inspected safely.
-        """
-        return _installation_continuity.content_fingerprint(self.prefix, self._continuity_authority)
-
-    def startup_and_content_fingerprints(self) -> tuple[str, str]:
-        """`startup_fingerprint` and `content_fingerprint`, read together: each file once per read, not twice.
-
-        Raises:
-            HeinzelError: If the installation cannot be inspected safely.
-        """
-        return _installation_continuity.fingerprints(self.prefix, self._continuity_authority)
 
     def remove_tool_overrides(self, *, expected: str, overrides: Mapping[str, Path]) -> str:
         """Remove exactly the independently verified transient wheel overrides, without recording continuity.

@@ -903,7 +903,7 @@ def test_a_tampered_file_changes_both_fingerprints_read_together(tool, change):
     before = tool.startup_and_content_fingerprints()
     package = tool.prefix / "lib/site-packages/example/__init__.py"
     if change == "bytes":
-        package.write_text("initial packagE")
+        package.write_text("changed package")
     elif change == "mode":
         package.chmod(0o700)
     elif change == "added file":
