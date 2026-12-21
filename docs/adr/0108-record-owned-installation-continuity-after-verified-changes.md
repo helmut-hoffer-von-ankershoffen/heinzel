@@ -49,7 +49,8 @@ respect the person's current installation without inventing publisher trust or e
      are looked at before the walk, after it under that lock, and again right before the record.
   2. The installed core is a release whose wheel is at hand with the sha256 a verified profile names: the verified
      app wheel of the installed standard-app profile, or the wheel the published release of exactly that version
-     carries, fetched before any lock within one deadline. The installed core's `RECORD` lists exactly that wheel's
+     carries, fetched before the continuity writer lock is taken (the update's or the doctor's maintenance locks are
+     held meanwhile) within one deadline of at most 120 s. The installed core's `RECORD` lists exactly that wheel's
      files with the wheel's hashes and sizes, and beside them only what an installer writes itself (its notes in the
      metadata folder, one script per entry point). With item 4 the installed core is that wheel's bytes. A core
      whose release wheel cannot be had is not adopted: a version number alone names no bytes.
