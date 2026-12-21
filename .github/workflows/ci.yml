@@ -1035,7 +1035,7 @@ jobs:
     name: macOS web end-to-end
     needs: changes
     if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true')) && needs.changes.outputs.lane != 'linux' # Core candidate-only
-    runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","heinzel-mac-ci"]') || 'macos-latest' }} # heinzel-mac: trusted events only, fork PRs stay hosted
+    runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && (vars.MAC_FAST_LABEL == 'on' && fromJSON('["self-hosted","heinzel-mac-ci","heinzel-mac-fast"]') || fromJSON('["self-hosted","heinzel-mac-ci"]')) || 'macos-latest' }} # heinzel-mac: trusted events only, fork PRs stay hosted
     timeout-minutes: 50 # setup, browsers and two web sessions (web-1, web-3), each with its own prepare, one after another
     env:
       HZ_TEST_TIMEOUT_SCALE: "3"
@@ -1096,7 +1096,7 @@ jobs:
     name: macOS supervised and web end-to-end
     needs: changes
     if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true')) && needs.changes.outputs.lane != 'linux' # Core candidate-only
-    runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","heinzel-mac-ci"]') || 'macos-latest' }} # heinzel-mac: trusted events only, fork PRs stay hosted
+    runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && (vars.MAC_FAST_LABEL == 'on' && fromJSON('["self-hosted","heinzel-mac-ci","heinzel-mac-fast"]') || fromJSON('["self-hosted","heinzel-mac-ci"]')) || 'macos-latest' }} # heinzel-mac: trusted events only, fork PRs stay hosted
     timeout-minutes: 40 # setup, browsers, the supervised session and two web sessions, each with its own prepare, one after another
     env:
       HZ_TEST_TIMEOUT_SCALE: "3"

@@ -11,14 +11,24 @@ on) sends them to the hosted `macos-latest`. Fork pull requests and dispatches b
 and stay hosted.
 """
 
-TRUSTED = (
+_TRUSTED_EVENT = (
     "vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || "
     "github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && "
     "github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' "
-    "&& (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && "
-    'fromJSON(\'["self-hosted","heinzel-mac-ci"]\')'
+    "&& (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]')))"
+)
+TRUSTED = _TRUSTED_EVENT + ' && fromJSON(\'["self-hosted","heinzel-mac-ci"]\')'
+# The long end-to-end jobs (macos-web, macos-supervised) prefer the fast hosts (the Mac mini Pro and the Mac mini): they
+# ask for heinzel-mac-fast, which only those hosts register, so the slower Air takes what fits. Until the owner sets the
+# repository variable MAC_FAST_LABEL to on (after the hosts register the label) they route like every CI job, so a
+# missing label never leaves a job waiting for a runner that does not exist.
+TRUSTED_FAST = (
+    _TRUSTED_EVENT
+    + ' && (vars.MAC_FAST_LABEL == \'on\' && fromJSON(\'["self-hosted","heinzel-mac-ci","heinzel-mac-fast"]\')'
+    ' || fromJSON(\'["self-hosted","heinzel-mac-ci"]\'))'
 )
 HOSTED_OR_SELF_HOSTED = f"${{{{ {TRUSTED} || 'macos-latest' }}}}"
+FAST_OR_HOSTED = f"${{{{ {TRUSTED_FAST} || 'macos-latest' }}}}"
 
 
 def selected(os: str) -> str:

@@ -7,7 +7,15 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tests._mac_runner import HOSTED_OR_SELF_HOSTED, RELEASE, RELEASE_HOSTED_OR_SELF_HOSTED, TRUSTED, selected
+from tests._mac_runner import (
+    FAST_OR_HOSTED,
+    HOSTED_OR_SELF_HOSTED,
+    RELEASE,
+    RELEASE_HOSTED_OR_SELF_HOSTED,
+    TRUSTED,
+    TRUSTED_FAST,
+    selected,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -15,6 +23,8 @@ REPO = Path(__file__).resolve().parents[2]
 WORKFLOWS = REPO / ".github" / "workflows"
 SELF_HOSTED = ["self-hosted", "heinzel-mac"]  # release jobs: the hosts allowed to run them
 CI_SELF_HOSTED = ["self-hosted", "heinzel-mac-ci"]  # CI jobs: every host
+FAST_SELF_HOSTED = [*CI_SELF_HOSTED, "heinzel-mac-fast"]  # long end-to-end jobs: the fast hosts only
+FAST_JOBS = {("ci.yml", "macos-web"), ("ci.yml", "macos-supervised")}
 SAME = "helmut-hoffer-von-ankershoffen/heinzel"
 OWNER = "helmut-hoffer-von-ankershoffen"
 
@@ -36,6 +46,7 @@ def evaluate(expression: str, **case: str):
         "vars.SELF_HOSTED_MAC": case.get("gate", "on"),
         "github.event_name": event,
         "github.event.pull_request.head.repo.full_name": case.get("head", SAME) if event == "pull_request" else "",
+        "vars.MAC_FAST_LABEL": case.get("fast", "on"),
         "github.repository": case.get("repo", SAME),
         "github.ref": case.get("ref", "refs/heads/main"),
         "github.repository_owner": OWNER,
@@ -68,11 +79,12 @@ def test_no_macos_job_names_a_hosted_or_self_hosted_label_outside_the_routing():
         if workflow in RELEASE_SECRETS:
             assert runs_on == RELEASE_HOSTED_OR_SELF_HOSTED, (workflow, job)
             continue
-        assert runs_on in (HOSTED_OR_SELF_HOSTED, selected("matrix.os"), selected("inputs.os")), (workflow, job)
+        allowed = (HOSTED_OR_SELF_HOSTED, selected("matrix.os"), selected("inputs.os"), FAST_OR_HOSTED)
+        assert runs_on in allowed, (workflow, job)
 
 
 def test_every_known_macos_job_without_release_secrets_is_routed():
-    routed = {(w, j) for w, j, r in _runs_on() if isinstance(r, str) and TRUSTED in r}
+    routed = {(w, j) for w, j, r in _runs_on() if isinstance(r, str) and (TRUSTED in r or TRUSTED_FAST in r)}
     assert len(routed) == 16
     assert {("ci.yml", "macos-tests"), ("ci.yml", "macos-smoke"), ("edge.yml", "notifier")} <= routed
     assert {("ci.yml", "macos-web"), ("ci.yml", "macos-supervised"), ("ci.yml", "macos-apps")} <= routed
@@ -135,6 +147,30 @@ def test_release_routing_by_event(case, expected):
 )
 def test_routing_by_event(expression, case, expected):
     assert evaluate(expression, **case) == expected
+
+
+def test_only_the_long_end_to_end_jobs_ask_for_the_fast_hosts():
+    """The Air is slower: macos-web and macos-supervised ran near their limit on it while faster VMs idled."""
+    fast = {(w, j) for w, j, r in _runs_on() if isinstance(r, str) and TRUSTED_FAST in r}
+    assert fast == FAST_JOBS
+
+
+@pytest.mark.parametrize(
+    ("case", "expected"),
+    [
+        ({"event": "pull_request", "head": SAME}, FAST_SELF_HOSTED),
+        ({"event": "push"}, FAST_SELF_HOSTED),
+        ({"event": "schedule"}, FAST_SELF_HOSTED),
+        ({"event": "workflow_dispatch", "actor": "github-actions[bot]"}, FAST_SELF_HOSTED),
+        ({"event": "push", "fast": ""}, CI_SELF_HOSTED),  # the switch is unset: every host, as before
+        ({"event": "push", "fast": "off"}, CI_SELF_HOSTED),
+        ({"event": "pull_request", "head": "someone/heinzel"}, "macos-latest"),  # a fork stays hosted
+        ({"event": "workflow_dispatch", "actor": "a-collaborator"}, "macos-latest"),
+        ({"event": "push", "gate": "off"}, "macos-latest"),  # the owner's manual switch still wins
+    ],
+)
+def test_fast_routing_by_event(case, expected):
+    assert evaluate(FAST_OR_HOSTED, **case) == expected
 
 
 def test_linux_cells_of_a_routed_matrix_stay_on_their_runner():
