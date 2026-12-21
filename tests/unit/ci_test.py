@@ -246,6 +246,7 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
             "promotes the release candidate's macOS apps by sha256 and tree instead of building them again"
         ),
         'test "v$(uv version --short)" = "$TAG"': "refuses a tag that doesn't match the project version",
+        "shopt -s extglob": "refuses a candidate tail job on a tag that is no vX.Y.ZrcN, before the hold gate",
         'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"': (
             "binds the checkout to the run's commit, then the one release source check before tooling (ADR 0114)"
         ),
