@@ -19,12 +19,14 @@ and an exact admitted commit (`--reviewed`). Then exactly two ref shapes are adm
 - **`refs/heads/main`, protected** (every release cut on `main`): a push or dispatch event and the official caller
   workflow at `main` (`release-tag.yml` for Publish, `release-ios.yml` for TestFlight). Publish signs the commit it
   runs on; Release iOS uploads the release tag's commit, which its job binds by the release source rule first.
-- **`refs/tags/vX.Y.Z`, protected, Publish only** (a release-branch release, ADR 0114): the push of that tag, the
-  workflow `publish.yml` at that same tag, the admitted commit equal to the run's commit, the release source rule
-  (`scripts/pypi_release.py`: this checkout is the tag, one stamp commit on `release/vX.Y.Z` whose parent is on
-  `main`, release files only) and the base rule on the stamp's parent (`scripts/release_base.py`: its tree is tested
-  and `main` is not known red at it). A tag on a `main` commit is not signed by its own tag run: Release tag at
-  `main` signs it. A condition that cannot be read refuses.
+- **`refs/tags/vX.Y.Z` or `refs/tags/vX.Y.ZrcN`, protected, Publish only** (a release-branch release, ADR 0114; a
+  candidate cut by `candidate.yml` is one): the push of that tag, the workflow `publish.yml` at that same tag, the
+  admitted commit equal to the run's commit, the release source rule (`scripts/pypi_release.py`: this checkout is the
+  tag, one stamp commit on `release/<tag>` whose parent is on `main`, release files only) and the base rule on the
+  stamp's parent (`scripts/release_base.py`: its tree is tested and `main` is not known red at it). A tag on a `main`
+  commit is not signed by its own tag run: Release tag at `main` signs it. A condition that cannot be read refuses.
+  GitHub admits a tag run to the environment only once the owner's settings protect the tag (the settings note,
+  B3' and B5'); until then this shape is never reached with the secrets.
 
 Exit 0 admitted, 1 refused with the reason.
 """
@@ -49,8 +51,8 @@ MAIN = "refs/heads/main"
 CALLERS = {"publish": "release-tag.yml", "testflight": "release-ios.yml"}
 TAG_WORKFLOW = "publish.yml"
 """The workflow of a release tag's own run; only Publish signs there."""
-TAG_REF = re.compile(r"refs/tags/(v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))", re.ASCII)
-"""A final release tag, the same shape as `TAG` in scripts/pypi_release.py (a unit test keeps them equal).
+TAG_REF = re.compile(r"refs/tags/(v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:rc[1-9]\d*)?)", re.ASCII)
+"""A release tag, final or candidate: the shape of `TAG` in scripts/pypi_release.py (a unit test keeps them equal).
 
 ASCII: `\\d` is the digits 0 to 9 only, never another script's digits."""
 EVENTS = frozenset({"push", "workflow_dispatch"})

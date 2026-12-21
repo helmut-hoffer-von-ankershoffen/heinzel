@@ -2488,16 +2488,109 @@ def parser() -> argparse.ArgumentParser:
     return top
 
 
+CANDIDATE_CHANNEL = "edge"
+"""The value of the repository variable RELEASE_CHANNELS that switches candidates to their own release branch."""
+
+
+def candidates_cut_on_branches(channels: str) -> bool:
+    """Whether RELEASE_CHANNELS names `edge`, so candidates are cut by candidate.yml and no longer by a release PR.
+
+    scripts/release_cut.py `ready` requires the same value (the last owner switch, V1); retiring candidate release PRs
+    belongs to the step of the tag rulesets (settings note, B3').
+    """
+    return CANDIDATE_CHANNEL in re.split(r"[,\s]+", channels.strip())
+
+
+def load_cut_module() -> Any:  # noqa: ANN401 - the reviewed cut script, loaded by path
+    """scripts/release_cut.py, whose `ready` reads the same tag rulesets back."""
+    spec = importlib.util.spec_from_file_location("_release_chain_cut", Path(__file__).with_name("release_cut.py"))
+    assert spec  # noqa: S101 - the file is part of this checkout
+    assert spec.loader  # noqa: S101
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def rc_tag_rules_in_force(read: Callable[[str], Any]) -> bool:
+    """Whether an active tag ruleset restricts creation of `refs/tags/v*rc*` (B3'), read as `ready` reads it.
+
+    Any active tag ruleset with a `creation` rule on `v*rc*` or `v*` counts, whoever may bypass it: the job token of
+    release-tag.yml cannot push the tag of an rc release PR once creation is restricted.
+
+    Raises:
+        Exception: The rulesets cannot be read (the caller fails closed).
+    """
+    cut = load_cut_module()
+    for one in cut.active_rulesets(read).values():
+        refs = one["conditions"]["ref_name"]
+        if one.get("target") != "tag":
+            continue
+        if any(rule["type"] == "creation" for rule in one.get("rules") or []) and any(
+            cut.covers(str(pattern), cut.RC_TAGS) for pattern in refs["include"]
+        ):
+            return True
+    return False
+
+
+def rc_release_pr_refusal(version: str, channels: str, read: Callable[[str], Any] | None = None) -> str:
+    """Why a release PR of `version` must not go on ("" when it may): an rc once its path is retired.
+
+    An rc release PR is refused when RELEASE_CHANNELS names `edge` or the rc tag creation rule (B3') is in force, since
+    release-tag.yml could not push its tag; an unreadable ruleset refuses too (fail closed). Finals are never refused.
+    """
+    if not is_rc(version):
+        return ""
+    if candidates_cut_on_branches(channels):
+        return (
+            f"v{version} is a release candidate: candidates are cut on their own release branch "
+            "(candidate.yml, `sm release rc`), never by a release PR, since RELEASE_CHANNELS names edge"
+        )
+    try:
+        in_force = rc_tag_rules_in_force(read or get)
+    except Exception as exc:  # noqa: BLE001 - any failure to read the settings refuses
+        return (
+            f"v{version} is a release candidate and the tag rulesets cannot be read ({type(exc).__name__}): "
+            "refusing its release PR (fail closed); candidates are cut with candidate.yml, never by a release PR"
+        )
+    if in_force:
+        return (
+            f"v{version} is a release candidate: creation of v*rc* tags is restricted (B3'), so release-tag.yml "
+            "could not push its tag; close the release PR, candidates are cut with candidate.yml, never by a release PR"
+        )
+    return ""
+
+
+def retired_candidate_pr(
+    result: dict[str, str], channels: str, read: Callable[[str], Any] | None = None
+) -> dict[str, str]:
+    """`result`, or a refusal when it would cut or merge an rc release PR after candidates moved to branches.
+
+    Phases `cut` and `candidate` (a release PR already in flight) are refused; finals keep their path.
+    """
+    if result.get("phase") not in {"cut", "candidate"} or not is_rc(result.get("version") or "0.0.0"):
+        return result
+    reason = rc_release_pr_refusal(result["version"], channels, read)
+    return step_plan(result["version"], "refused", reason) if reason else result
+
+
 def cmd_plan(args: argparse.Namespace) -> int:
     """Decide what this run does; a dry run reports the gate instead of waiting for it."""
+    channels = os.environ.get("RELEASE_CHANNELS", "")
     if args.dry_run:
         result, lines = dry_plan(get, args.version, tip=args.tip, pinned=args.pinned)
+        result = retired_candidate_pr(result, channels)
     elif args.pinned:
         say("error: a plan pinned to a cut SHA is a dry run only")
         return 1
     else:
-        result = poll("main tip CI", lambda: plan(get, args.version, auto=args.auto, tip=args.tip), args.wait)
+        result = retired_candidate_pr(
+            poll("main tip CI", lambda: plan(get, args.version, auto=args.auto, tip=args.tip), args.wait), channels
+        )
         lines = []
+        if result["phase"] == "refused":
+            say(f"error: {result['reason']}")
+            return 1
     say(("dry run: " if args.dry_run else "") + result["reason"])
     for line in lines:
         say("  " + line)
@@ -2566,6 +2659,9 @@ def cmd_merge(args: argparse.Namespace) -> int:
     if not re.fullmatch(r"[1-9][0-9]*", chain_run) or os.environ.get("GITHUB_RUN_ATTEMPT") != "1":
         msg = "the release merge and its defer-Latest receipt must be from the chain's first attempt"
         raise ChainError(msg)
+    if refusal := rc_release_pr_refusal(args.version, os.environ.get("RELEASE_CHANNELS", "")):
+        say(f"error: {refusal}")
+        return 1
     proof = (args.candidate_head, args.candidate_tree, args.candidate_run)
     sha = poll(
         "required checks", lambda: merge(get, args.pr, args.version, token, proof, chain_run=chain_run), args.wait

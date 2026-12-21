@@ -375,11 +375,10 @@ def test_the_signing_policy_is_read_from_the_stamped_tree_not_from_main(monkeypa
     ]
 
 
-def test_todays_signing_policy_keeps_the_cut_a_dry_run():
-    """Until Publish signs at an rc tag (Core PR C3), a candidate tag would start a Publish that refuses it."""
-    assert cut.ready(settings(), TAG, "edge", ROOT) == [
-        f"the stamped tree's signing policy does not sign refs/tags/{TAG} in Publish"
-    ]
+def test_todays_signing_policy_signs_the_candidate_tag_so_only_the_settings_gate_the_cut():
+    """Core C3: Publish signs at an rc tag; only the owner's settings, each on its own, keep the cut a dry run."""
+    assert cut.ready(settings(), TAG, "edge", ROOT) == []
+    assert cut.ready(settings(), TAG, "", ROOT) == ["repository variable RELEASE_CHANNELS does not name edge"]
 
 
 def test_a_tree_without_a_signing_policy_keeps_the_cut_a_dry_run(tmp_path):
