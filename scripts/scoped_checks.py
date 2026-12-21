@@ -686,6 +686,12 @@ def early_guard_commands(changed: list[str]) -> list[list[str]]:
         )
         for path in changed
     )
+    # A new, renamed or removed integration file needs its row in the lane cost table: hosted CI fails without it
+    # (scripts/lane_costs.py --check, run by lane_costs_test). The cheap table checks only, not the real collection.
+    lanes = any(
+        path.startswith("tests/integration/") or path in {"tests/integration_lanes.py", "scripts/lane_costs.py"}
+        for path in changed
+    )
     ci = any(
         path
         in {
@@ -728,8 +734,16 @@ def early_guard_commands(changed: list[str]) -> list[list[str]]:
         if "tests/e2e/_ui_service.py" in changed:
             fixture_guards.append("tests/unit/ui_service_fixture_test.py")
         groups.append(fixture_guards)
+    if lanes:
+        groups.append(
+            [
+                "tests/unit/lane_costs_test.py",
+                "tests/integration/integration_halves_test.py::test_the_cost_table_names_exactly_the_integration_files",
+            ]
+        )
     if guides:
-        groups.append(["tests/integration/guides_test.py"])
+        # Guides and hints parse the real command tree: a renamed command, option or setting in a help or hint text.
+        groups.append(["tests/integration/guides_test.py", "tests/integration/hints_test.py"])
     if ci:
         groups.extend(
             [

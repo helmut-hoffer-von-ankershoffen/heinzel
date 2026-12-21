@@ -54,7 +54,7 @@ def test_model_drift_blocks_credentials_status_and_network(operation, changed):
     access.status = status
     result = getattr(access, operation)()
     assert "settings changed" in result.detail
-    assert result.fix == "Restart Heinzel before testing."
+    assert result.fix == "Test again: the next test loads the saved settings. If this repeats, restart Heinzel."
     credentials.get.assert_not_called()
     get.assert_not_called()
     build.assert_not_called()
@@ -138,7 +138,7 @@ def test_gateway_drift_blocks_resolution_and_processes(operation, changed):
     access = GatewayAccess(GATEWAY, run=run, which=which, current_settings=lambda: GATEWAY.model_copy(update=changed))
     result = getattr(access, operation)()
     assert "changed" in result.detail
-    assert result.fix == "Restart Heinzel before testing."
+    assert result.fix == "Test again: the next test loads the saved settings. If this repeats, restart Heinzel."
     run.assert_not_called()
     which.assert_not_called()
 

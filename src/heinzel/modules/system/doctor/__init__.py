@@ -204,8 +204,13 @@ def process_activity(result: _activity.ActivityOverview) -> WidgetViews | None:
 
 
 @module.health
-def core(kernel: Kernel, settings: Settings) -> list[Check]:
-    """Heinzelmännchen's own checks: Python, uv, the installation, plugins and its directories."""
+def core(kernel: Kernel) -> list[Check]:
+    """Heinzelmännchen's own checks: Python, uv, the installation, plugins and its directories.
+
+    The `[hz]` settings as the files say now (`Kernel.fresh_settings`): a long-running head's doctor sees a value
+    `hz system config set` wrote after it started.
+    """
+    settings = kernel.fresh_settings()
     receipt = Path(sys.prefix) / "uv-receipt.toml"
     checks = [
         Check(name="hostname", status=Status.UP, detail=gethostname()),
