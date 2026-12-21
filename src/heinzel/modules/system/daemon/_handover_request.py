@@ -49,6 +49,8 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
 
+    from heinzel.modules.system.daemon._ownership import ManagerState
+
 STALE_TICKS = 3
 """A daemon that missed this many intervals in a row is reported as degraded."""
 MAX_HANDOVER_FILE_BYTES = 256 * 1024
@@ -110,6 +112,8 @@ class HandoverRequests:
         def _write_state(self, name: str, data: dict[str, str | int]) -> None: ...
         def capture_handover(self) -> DaemonHandoverPlan: ...
         def owned_manager_command(self, command: list[str]) -> subprocess.CompletedProcess[str]: ...
+        def owned_manager_state(self, binary: Path, *, inspection: bool = False) -> ManagerState: ...
+        def _shim(self, *, dry_run: bool) -> Path: ...
         def owned_unit_state(self, binary: Path, *, allow_absent: bool = False) -> bool: ...
 
     def _marker_fingerprint(self, polled: bool) -> Callable[[], str | None] | None:
@@ -168,6 +172,24 @@ class HandoverRequests:
             data.update({f"birth_{key}": value for key, value in fence.items()})
         if mutation is not None:
             data["mutation_binding"] = mutation.binding(data)
+        self._send_handover_request(previous, data, mutation)
+        return DaemonHandoverRequest(
+            requested=True,
+            reason="The manager accepted the request; a later service tick must establish what ran.",
+            request_id=request_id,
+        )
+
+    def _send_handover_request(
+        self, previous: DaemonHandoverPlan, data: dict[str, str | int], mutation: MutationHandover | None
+    ) -> None:
+        """Write the request and ask the manager; an unanswered mutation-bound request is settled from actual state.
+
+        Raises:
+            HeinzelError: If the manager rejects the request, or an unbound request is unanswered.
+            PendingHandoverError: If a mutation-bound request stays uncertain after its actual state was observed.
+        """
+        request_id = str(data["request_id"])
+        before = self._manager_activation() if mutation is not None else None
         self._write_state("handover-request.json", data)
         try:
             self._kickstart_handover()
@@ -177,12 +199,36 @@ class HandoverRequests:
         except HeinzelError as exc:
             if mutation is None:
                 raise
-            raise PendingHandoverError(str(exc), request_id, mutation.generation) from exc
-        return DaemonHandoverRequest(
-            requested=True,
-            reason="The manager accepted the request; a later service tick must establish what ran.",
-            request_id=request_id,
-        )
+            if not self._uncertain_request_settled(previous, request_id, before):
+                raise PendingHandoverError(str(exc), request_id, mutation.generation) from exc
+
+    def _manager_activation(self) -> tuple[bool, int | None] | None:
+        """The owned job's activation and process id as its manager reports them now; None when that is unknown."""
+        try:
+            state = self.owned_manager_state(self._shim(dry_run=False).parent)
+        except (OSError, HeinzelError):
+            return None
+        return state.active, state.pid
+
+    def _uncertain_request_settled(
+        self, previous: DaemonHandoverPlan, request_id: str, before: tuple[bool, int | None] | None
+    ) -> bool:
+        """After an unanswered manager request, decide from the manager's actual state instead of leaving it fenced.
+
+        A new process of the owned job proves the manager acted on the request. If the job still runs the process it
+        ran before (or none), the request is repeated once, but only while this request and the unchanged owned unit
+        are still the ones on disk. Anything unknown, changed or still unanswered stays pending.
+        """
+        after = self._manager_activation()
+        if before is None or after is None or not after[0] or not self._request_still_owned(previous, request_id):
+            return False
+        if after[1] is not None and after[1] != before[1]:
+            return True
+        try:
+            self._kickstart_handover()
+        except (OSError, HeinzelError):
+            return False
+        return True
 
     def _kickstart_handover(self) -> None:
         if self._read_state("install.json").get("mode") == "resident":
@@ -318,6 +364,16 @@ class HandoverRequests:
             and sorted(observed.contributions) == sorted(expected_contributions)
         )
         return DaemonHandoverAssessment(status="matched" if matched else "mismatched", observed=observed)
+
+    def _request_still_owned(self, previous: DaemonHandoverPlan, request_id: str) -> bool:
+        """Whether this request and the unchanged owned unit it was made for are still the ones on disk."""
+        try:
+            return (
+                self._read_state("handover-request.json").get("request_id") == request_id
+                and self._handover_signature() == previous.unit_signature
+            )
+        except (OSError, HeinzelError):
+            return False
 
     def _request_unit_matches(self, request: dict[str, str | int]) -> bool:
         signature = request.get("unit_signature")

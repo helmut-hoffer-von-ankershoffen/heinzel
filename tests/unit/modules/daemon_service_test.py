@@ -3466,3 +3466,103 @@ def test_only_a_mutation_bound_request_exposes_its_identity_on_an_uncertain_repl
     assert caught.value.generation == owner.generation
     assert caught.value.request_id == service._read_state("handover-request.json")["request_id"]
     assert owner.token not in str(caught.value)
+
+
+class _LateManager:
+    """A launchd whose `kickstart` replies too late (bounded probe timed out) and may or may not act (82t2x)."""
+
+    def __init__(self, service, runner, acts: list[int | None], answers: list[bool]) -> None:
+        self.service, self.runner, self.acts, self.answers = service, runner, acts, answers
+        self.kickstarts = 0
+
+    def __call__(self, command):
+        from heinzel.kernel import ProcessOutcome
+
+        if "kickstart" not in command:
+            return self.runner.probe(command)
+        self.runner.commands.append(list(command))
+        self.kickstarts += 1
+        respawned = self.acts.pop(0)
+        if respawned is not None:
+            self.runner.pid = respawned
+        return ProcessOutcome(0, "", "") if self.answers.pop(0) else ProcessOutcome(None, "", "")
+
+
+def _uncertain_handover(make, bin_dir, monkeypatch, script, mode="tick"):
+    from heinzel.modules.system.daemon._mutation_scope import MutationHandover
+
+    runner = Runner(bin_dir)
+    service = make(platform="darwin", runner=runner, mode=mode)
+    service.install(timedelta(minutes=5))
+    runner.pid = 100
+    before = service.capture_handover()
+    late = _LateManager(service, runner, *script)
+    monkeypatch.setattr(service, "_quiescence_probe", late)
+    return service, before, late, MutationHandover("a" * 64, "b" * 64)
+
+
+@pytest.mark.parametrize("mode", ["tick", "resident"])
+def test_an_unanswered_request_the_manager_acted_on_is_accepted_without_a_second_request(
+    make, bin_dir, monkeypatch, mode
+):
+    service, before, late, owner = _uncertain_handover(make, bin_dir, monkeypatch, ([200], [False]), mode)
+    result = service._request_handover_locked(before, owner)
+    assert result.requested
+    assert result.request_id == service._read_state("handover-request.json")["request_id"]
+    assert late.kickstarts == 1
+
+
+@pytest.mark.parametrize("respawned", [None, 100])
+def test_an_unanswered_request_with_the_old_process_left_is_asked_once_more(make, bin_dir, monkeypatch, respawned):
+    service, before, late, owner = _uncertain_handover(make, bin_dir, monkeypatch, ([respawned, 300], [False, True]))
+    result = service._request_handover_locked(before, owner)
+    assert result.requested
+    assert late.kickstarts == 2
+
+
+def test_a_second_unanswered_request_stays_pending(make, bin_dir, monkeypatch):
+    from heinzel.modules.system._handover import PendingHandoverError
+
+    service, before, late, owner = _uncertain_handover(make, bin_dir, monkeypatch, ([None, None], [False, False]))
+    with pytest.raises(PendingHandoverError, match="uncertain") as caught:
+        service._request_handover_locked(before, owner)
+    assert caught.value.request_id == service._read_state("handover-request.json")["request_id"]
+    assert late.kickstarts == 2
+
+
+def test_an_unanswered_request_is_not_repeated_once_another_request_replaced_it(make, bin_dir, monkeypatch):
+    from heinzel.modules.system._handover import PendingHandoverError
+
+    service, before, late, owner = _uncertain_handover(make, bin_dir, monkeypatch, ([None, None], [False, True]))
+    late.acts = [None]
+    original = late.__call__
+
+    def replaced(command):
+        outcome = original(command)
+        if "kickstart" in command:
+            service._write_state("handover-request.json", {"request_id": "c" * 64})
+        return outcome
+
+    monkeypatch.setattr(service, "_quiescence_probe", replaced)
+    with pytest.raises(PendingHandoverError):
+        service._request_handover_locked(before, owner)
+    assert late.kickstarts == 1
+
+
+def test_an_unanswered_request_is_not_repeated_when_the_manager_state_is_unknown(make, bin_dir, monkeypatch):
+    from heinzel.modules.system._handover import PendingHandoverError
+
+    service, before, late, owner = _uncertain_handover(make, bin_dir, monkeypatch, ([None, None], [False, True]))
+    original = late.__call__
+
+    def unknown(command):
+        from heinzel.kernel import ProcessOutcome
+
+        if late.kickstarts and "print" in command:
+            return ProcessOutcome(None, "", "")
+        return original(command)
+
+    monkeypatch.setattr(service, "_quiescence_probe", unknown)
+    with pytest.raises(PendingHandoverError):
+        service._request_handover_locked(before, owner)
+    assert late.kickstarts == 1
