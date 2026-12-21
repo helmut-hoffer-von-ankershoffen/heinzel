@@ -117,6 +117,25 @@ print(json.dumps({{
     }
 
 
+@pytest.mark.parametrize(
+    ("home", "refused"),
+    [("tools/bin", True), ("tools/opt/python@3.15/bin", True), ("bin", True), ("uv/cpython/bin", False)],
+)
+def test_a_python_among_other_tools_would_open_the_wall_and_is_refused(bench, tmp_path, monkeypatch, home, refused):
+    root = tmp_path.resolve()
+    monkeypatch.setattr(bench, "TOOL_FOLDERS", (str(root / "tools"),))
+    script = root / "venv" / "bin" / "hz"
+    for folder in (script.parent, root / home):
+        folder.mkdir(parents=True)
+    script.write_text("")
+    (root / "venv" / "pyvenv.cfg").write_text(f"home = {root / home}\nversion_info = 3.15.1\n")
+    if refused:
+        with pytest.raises(SystemExit, match="Python of uv"):
+            bench.own_folders(script)
+    else:
+        assert bench.own_folders(script) == (root / "venv", root / "uv" / "cpython")
+
+
 def test_a_server_that_ignores_the_stop_signal_is_killed(bench, tmp_path, monkeypatch):
     monkeypatch.setattr(bench, "STOP_SECONDS", 0)
     code = (

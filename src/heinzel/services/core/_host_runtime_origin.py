@@ -6,10 +6,9 @@ only when its spec already has a verified host origin, so a shadowing file on `s
 """
 
 import importlib.util
-import os
 import sys
 import sysconfig
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from importlib import machinery
 from importlib.machinery import ModuleSpec
 from importlib.metadata import distribution
@@ -19,39 +18,15 @@ from typing import cast
 
 from heinzel.spec._errors import HeinzelError
 
-type _Folders = dict[str, tuple[tuple[int, int], str]]
-"""Real folders by the name they were asked for, each with the device and inode it had then."""
-
-
-def _real(path: str, folders: _Folders) -> str:
-    """The real path of a file; its folder is resolved again only when another one stands there."""
-    folder, name = os.path.split(path)
-    if name in {"", ".", ".."} or os.path.islink(path):  # noqa: PTH114 - thousands of answers at every start
-        return os.path.realpath(path)
-    try:
-        seen = os.stat(folder)  # noqa: PTH116 - as above
-    except OSError:
-        return os.path.realpath(path)
-    identity = (seen.st_dev, seen.st_ino)
-    if folder not in folders or folders[folder][0] != identity:  # another folder, or a link to one, took its place
-        folders[folder] = (identity, os.path.realpath(folder))
-    return os.path.join(folders[folder][1], name)  # noqa: PTH118 - as above
-
-
-def _inside(path: str, folder: str) -> bool:
-    return path == folder or path.startswith(folder.rstrip(os.sep) + os.sep)
-
 
 @dataclass(frozen=True)
 class HostRuntimeOrigins:
     """Where this process's own stdlib, core and pydantic files live."""
 
-    stdlib: str
-    site_roots: tuple[str, ...]
-    core_root: str
-    pydantic_files: frozenset[str]
-    folders: _Folders = field(default_factory=dict[str, tuple[tuple[int, int], str]], compare=False, repr=False)
-    """Real folders by the name they were asked for: one seal asks a thousand times about a few dozen."""
+    stdlib: Path
+    site_roots: tuple[Path, ...]
+    core_root: Path
+    pydantic_files: frozenset[Path]
 
     @classmethod
     def current(cls) -> "HostRuntimeOrigins":
@@ -72,13 +47,11 @@ class HostRuntimeOrigins:
         if any(not isinstance(location, Path) for location in locations):
             msg = "The host pydantic manifest has unsupported locations"
             raise HeinzelError(msg)
-        folders: _Folders = {}
         return cls(
-            os.path.realpath(sysconfig.get_path("stdlib")),
-            tuple(os.path.realpath(sysconfig.get_path(key)) for key in ("purelib", "platlib")),
-            os.path.dirname(os.path.realpath(core_file)),  # noqa: PTH120 - compared as text below
-            frozenset(_real(str(location), folders) for location in locations),
-            folders,
+            Path(sysconfig.get_path("stdlib")).resolve(),
+            tuple(Path(sysconfig.get_path(key)).resolve() for key in ("purelib", "platlib")),
+            Path(core_file).resolve().parent,
+            frozenset(location.resolve() for location in locations if isinstance(location, Path)),
         )
 
     def trusted(self, spec: ModuleSpec, file: object) -> bool:
@@ -98,16 +71,17 @@ class HostRuntimeOrigins:
         if not isinstance(origin, str) or file != origin:
             msg = "A host runtime origin changed"
             raise HeinzelError(msg)
-        path = _real(origin, self.folders)
+        path = Path(origin).resolve()
         top = spec.name.split(".")[0]
         valid = (
-            (top == "heinzel" and _inside(path, self.core_root))
+            (top == "heinzel" and path.is_relative_to(self.core_root))
             or (top == "pydantic" and path in self.pydantic_files)
             or (
                 top in sys.stdlib_module_names
-                and _inside(path, self.stdlib)
-                and not any(_inside(path, site) for site in self.site_roots)
-                and not {"site-packages", "dist-packages"}.intersection(Path(path[len(self.stdlib) :]).parts)
+                and path.is_relative_to(self.stdlib)
+                and not any(path.is_relative_to(site) for site in self.site_roots)
+                and "site-packages" not in path.relative_to(self.stdlib).parts
+                and "dist-packages" not in path.relative_to(self.stdlib).parts
             )
         )
         loaders = (machinery.SourceFileLoader, machinery.SourcelessFileLoader, machinery.ExtensionFileLoader)
@@ -119,7 +93,6 @@ class HostRuntimeOrigins:
         Raises:
             HeinzelError: If the module is unavailable or its origin is unverified.
         """
-        self.folders.clear()  # this module is about to run, so its whole path is resolved anew
         try:
             spec = importlib.util.find_spec(name)
         except (ImportError, ValueError):
