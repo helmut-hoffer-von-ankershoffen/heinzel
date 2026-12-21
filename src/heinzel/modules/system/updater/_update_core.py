@@ -339,10 +339,10 @@ class UpdateCore:
 
     def _fingerprints(self, *, include_content: bool = False) -> "Before":
         """The generation before an install and, for a portable rollback, what its content must match."""
-        generation = self._installation.startup_fingerprint()
         if not include_content and not self._installation.changes_interpreter:
-            return Before(generation)
-        return Before(generation, self._installation.content_fingerprint(), self._installation.startup_state_matches())
+            return Before(self._installation.startup_fingerprint())
+        generation, content = self._installation.startup_and_content_fingerprints()
+        return Before(generation, content, self._installation.startup_state_matches())
 
     def needed_python(self, version: str | None) -> str | None:
         """The newer Python (`X.Y`) release `version` requires than this one runs on; None if this one will do.

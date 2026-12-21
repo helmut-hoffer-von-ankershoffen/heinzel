@@ -190,6 +190,14 @@ class Installation(_tool_commands.ToolCommands, PolledViews):
         """
         return _installation_continuity.content_fingerprint(self.prefix, self._continuity_authority)
 
+    def startup_and_content_fingerprints(self) -> tuple[str, str]:
+        """`startup_fingerprint` and `content_fingerprint`, read together: each file once per read, not twice.
+
+        Raises:
+            HeinzelError: If the installation cannot be inspected safely.
+        """
+        return _installation_continuity.fingerprints(self.prefix, self._continuity_authority)
+
     def remove_tool_overrides(self, *, expected: str, overrides: Mapping[str, Path]) -> str:
         """Remove exactly the independently verified transient wheel overrides, without recording continuity.
 

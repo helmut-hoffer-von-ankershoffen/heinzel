@@ -26,6 +26,17 @@ class _Digest(Protocol):
     def update(self, data: bytes, /) -> None: ...
 
 
+class _Both:
+    """One walk's bytes into both digests: the startup and the content fingerprint differ only before the walk."""
+
+    def __init__(self, startup: _Digest, content: _Digest) -> None:
+        self.startup, self.content = startup, content
+
+    def update(self, data: bytes, /) -> None:
+        self.startup.update(data)
+        self.content.update(data)
+
+
 _RECORD = ".heinzel-startup-state"
 _PENDING = ".heinzel-startup-pending"
 _MAX_FILES = 100_000
@@ -121,8 +132,9 @@ class Observation:
         self.prefix = prefix
         self.strict_identity = strict_identity
         self.receipt = receipt
-        self.digest = hashlib.sha256()
-        self.digest.update(b"heinzel-installation-continuity-v1\0" + os.fsencode(prefix) + b"\0")
+        self.hash = hashlib.sha256()
+        self.hash.update(b"heinzel-installation-continuity-v1\0" + os.fsencode(prefix) + b"\0")
+        self.digest: _Digest = self.hash
         self.budget = [0, 0]
 
     def visit(self, directory: int, relative: str) -> None:
@@ -242,7 +254,7 @@ def _metadata(prefix: Path) -> tuple[str, int] | None:
             os.close(root)
     except (HeinzelError, OSError, ValueError):
         return None
-    return observation.digest.hexdigest(), observation.newest
+    return observation.hash.hexdigest(), observation.newest
 
 
 def _settle(prefix: Path, target: object, before: tuple[str, int] | None, value: str) -> None:
@@ -283,7 +295,22 @@ def _snapshot(
         observation.visit(root, "")
     finally:
         os.close(root)
-    return observation.digest.hexdigest()
+    return observation.hash.hexdigest()
+
+
+def _snapshot_both(prefix: Path) -> tuple[str, str]:
+    """`_snapshot(prefix)` and `_snapshot(prefix, folder_identity=False)` from one walk: the same bytes, read once."""
+    observation = Observation(prefix)
+    content = observation.hash.copy()
+    root = os.open(prefix, _DIRECTORY)
+    try:
+        info = os.fstat(root)
+        observation.hash.update(f"{info.st_dev}:{info.st_ino}\0".encode("ascii"))
+        observation.digest = _Both(observation.hash, content)
+        observation.visit(root, "")
+    finally:
+        os.close(root)
+    return observation.hash.hexdigest(), content.hexdigest()
 
 
 def _require_authority(authority: Callable[[], object], target: object) -> None:
@@ -301,18 +328,29 @@ def _stable(  # noqa: PLR0913 - one walk, its three observation modes
     receipt: bytes | None = None,
     folder_identity: bool = True,
 ) -> str:
-    previous = None
+    def read() -> str:
+        if not folder_identity:
+            return _snapshot(prefix, folder_identity=False)
+        if receipt is not None:
+            return _snapshot(prefix, strict_identity=strict_identity, receipt=receipt)
+        return _snapshot(prefix, strict_identity=True) if strict_identity else _snapshot(prefix)
+
+    return _agreed(authority, target, read)
+
+
+def _agreed[T](authority: Callable[[], object], target: object, read: Callable[[], T]) -> T:
+    """Two consecutive equal reads under the same authority, in at most `_ATTEMPTS` reads.
+
+    Raises:
+        HeinzelError: If no two consecutive reads agree, or the authority changed.
+    """
+    previous: T | None = None
     changed: _ChangedError | None = None
     completed = 0
     for attempt in range(_ATTEMPTS):
         _require_authority(authority, target)
         try:
-            if not folder_identity:
-                current = _snapshot(prefix, folder_identity=False)
-            elif receipt is not None:
-                current = _snapshot(prefix, strict_identity=strict_identity, receipt=receipt)
-            else:
-                current = _snapshot(prefix, strict_identity=True) if strict_identity else _snapshot(prefix)
+            current = read()
         except _ChangedError as exc:  # something wrote while it was read; a later pair of reads must still agree
             changed, previous = exc, None
             time.sleep(_RETRY_SECONDS * (attempt + 1))
@@ -367,6 +405,35 @@ def fingerprint(
         raise HeinzelError(msg) from exc
     else:
         _settle(prefix, target, metadata, value)
+        return value
+
+
+def fingerprints(prefix: Path, authority: Callable[[], object]) -> tuple[str, str]:
+    """`fingerprint` and `content_fingerprint` of one installation, from one pair of reads instead of two.
+
+    Both come from the same walk with the same refusals; they differ only in the tool folder's identity, which the
+    first one counts. Each is exactly the value its own function returns, and two consecutive reads must agree on
+    both. Right after a put-back no earlier read can be reused, so this halves what the recovery reads.
+
+    Raises:
+        HeinzelError: If the installation cannot be inspected safely.
+    """
+    try:
+        target = authority()
+        if prefix.resolve(strict=True) != prefix:
+            msg = "The installation prefix must be a physical path."
+            raise HeinzelError(msg)
+        info = prefix.stat()
+        if info.st_uid != os.getuid() or info.st_mode & 0o022:
+            msg = "The installation prefix is not privately owned."
+            raise HeinzelError(msg)
+        metadata = _metadata(prefix) if prefix in _seen else None
+        value = _agreed(authority, target, lambda: _snapshot_both(prefix))
+    except (OSError, ValueError) as exc:
+        msg = "Cannot inspect the owned installation safely."
+        raise HeinzelError(msg) from exc
+    else:
+        _settle(prefix, target, metadata, value[0])
         return value
 
 
