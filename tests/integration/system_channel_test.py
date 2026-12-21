@@ -1,28 +1,25 @@
-"""`hz system channel --to ... --yes` as a real process in an isolated HZ home (the setting is `hz.update_channel`).
+"""`hz system channel --to ... --yes` in an isolated HZ home (the setting is `hz.update_channel`).
 
-A bare `update_channel` was refused as unknown (bead vdyxb). Each command is its own process, as for a user.
+A bare `update_channel` was refused as unknown (bead vdyxb). Each command boots its own kernel from the configuration
+on disk, as a new `hz` process does, so a switch has to survive into the next command. The commands run in-process:
+a separate process escaped the suite's offline fakes and asked PyPI and github.com for edge's release on every call,
+which took longer than the test's timeout on a loaded runner (bead jprz3).
 """
 
 import json
-import subprocess
-import sys
 
 import pytest
+from typer.testing import CliRunner
 
-from heinzel.testing import scaled
+from heinzel.heads.cli import build
+from heinzel.kernel import boot
 
 pytestmark = pytest.mark.integration
 
 
 def hz(*args: str) -> tuple[int, dict]:
-    done = subprocess.run(
-        [sys.executable, "-m", "heinzel", *args, "--json"],
-        capture_output=True,
-        text=True,
-        timeout=scaled(120),
-        check=False,
-    )
-    return done.returncode, json.loads(done.stdout)
+    result = CliRunner().invoke(build(boot()), [*args, "--json"])
+    return result.exit_code, json.loads(result.output)
 
 
 def test_the_channel_switches_both_ways_through_the_command_and_stays():
