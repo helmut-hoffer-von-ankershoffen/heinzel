@@ -183,11 +183,12 @@ class QuiescenceChecks:
         else:
             return True
 
-    def owned_manager_command(self, command: list[str]) -> subprocess.CompletedProcess[str]:
+    def owned_manager_command(self, command: list[str], *, handover: bool = False) -> subprocess.CompletedProcess[str]:
         """Use only the fixed, bounded manager in this verified user session, before and after the request.
 
-        On macOS that is the desktop session. Reading or restarting exactly this daemon's job also works from the
-        user's other sessions (SSH), while the same desktop login is proven before and after the request.
+        On macOS that is the desktop session. Only the `handover` of a verified package change may also read or restart
+        exactly this daemon's job from the user's other sessions (SSH), while the same desktop login is proven before
+        and after the request. Every other caller refuses there at its first read, before it writes a gate.
 
         Raises:
             HeinzelError: If manager authority changes or the request cannot be observed completely.
@@ -196,23 +197,35 @@ class QuiescenceChecks:
         if self._platform not in PLATFORMS or not command or command[0] != expected:
             msg = "The daemon request is not addressed to the fixed local user manager."
             raise HeinzelError(msg)
-        identity = self._manager_identity(command)
+        identity = self._manager_identity(command, handover=handover)
         if identity is None:
-            msg = "The daemon's user service manager cannot be verified; nothing was changed."
+            # A handover's restart follows the package change, so there something was changed.
+            kept = (
+                "the daemon was not asked to restart" if handover and "kickstart" in command else "nothing was changed"
+            )
+            msg = f"The daemon's user service manager cannot be verified; {kept}."
             raise HeinzelError(msg)
         result = self._quiescence_probe(command)
-        if self._manager_identity(command) != identity or result.truncated or result.returncode is None:
+        if (
+            self._manager_identity(command, handover=handover) != identity
+            or result.truncated
+            or result.returncode is None
+        ):
             msg = "The daemon manager request is uncertain; inspect its actual state before retrying."
             raise HeinzelError(msg)
         return subprocess.CompletedProcess(command, result.returncode, result.stdout, result.stderr)
 
-    def _manager_identity(self, command: list[str]) -> tuple[int, ...] | str | None:
+    def owned_handover_command(self, command: list[str]) -> subprocess.CompletedProcess[str]:
+        """`owned_manager_command` for the handover of a verified package change, the only one SSH may serve."""
+        return self.owned_manager_command(command, handover=True)
+
+    def _manager_identity(self, command: list[str], *, handover: bool) -> tuple[int, ...] | str | None:
         """The verified manager session that may serve `command`, to compare before and after; None when unproven."""
         if self._platform == "linux":
             return self._linux_manager_identity()
         if self._mac_session_verified():
             return "Aqua"
-        return self._mac_login_identity() if self._own_job_request(command) else None
+        return self._mac_login_identity() if handover and self._own_job_request(command) else None
 
     def _own_job_request(self, command: list[str]) -> bool:
         """Whether `command` only reads or restarts exactly this daemon's job, named in this user's gui domain."""
@@ -274,11 +287,12 @@ class QuiescenceChecks:
         present = not all(_safely_absent(path) for path in (*self._unit_paths(), self.state_dir / "install.json"))
         return (present or allow_absent) and self._quiescence_unit_state(binary)
 
-    def owned_manager_state(self, binary: Path, *, inspection: bool = False) -> ManagerState:
+    def owned_manager_state(self, binary: Path, *, inspection: bool = False, handover: bool = False) -> ManagerState:
         """Observe an owned registration and activation, or verified absence, with its current tick PID.
 
         With `inspection` (status only) a loaded job is read from any session of this user, SSH included; absence
-        still needs the desktop session, whose `list` is the only complete evidence of it.
+        still needs the desktop session, whose `list` is the only complete evidence of it. With `handover` (a verified
+        package change only) the loaded job is read as `owned_manager_command` allows it.
 
         Raises:
             HeinzelError: If files, manager argv/profile or user-session authority cannot be verified.
@@ -290,6 +304,8 @@ class QuiescenceChecks:
         environment = tick_environment(executable, self._profile)
         if self._platform == "darwin":
             read = self.owned_manager_inspection if inspection else self.owned_manager_command
+            if handover:
+                read = self.owned_handover_command
             result = read(["/bin/launchctl", "print", f"gui/{self._uid()}/{LABEL}"])
             if result.returncode != 0:
                 records = self.owned_manager_command(["/bin/launchctl", "list"])

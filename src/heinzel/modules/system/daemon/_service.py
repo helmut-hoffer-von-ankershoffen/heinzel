@@ -723,7 +723,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
             return DaemonHandoverPlan(active=False, platform=self._platform, unit_signature=None)
         signature = self._handover_signature()
         binary = self._shim(dry_run=False).parent
-        state = self.owned_manager_state(binary)
+        state = self.owned_manager_state(binary, handover=True)
         return DaemonHandoverPlan(state.active, self._platform, signature)
 
     @contextmanager

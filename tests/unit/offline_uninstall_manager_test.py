@@ -310,8 +310,7 @@ def test_inspection_over_ssh_reads_only_this_users_exact_gui_job(tmp_path, answe
     exact = ["/bin/launchctl", "print", f"gui/{uid}/{LABEL}"]
     if answer_uid == "own":
         assert service.owned_manager_inspection(exact).returncode == 0
-        # The refused restart asked once, read-only, for a proven desktop login (none here); it never ran itself.
-        assert ran == [["/bin/launchctl", "print", f"gui/{uid}"], exact]
+        assert ran == [exact]
     else:
         with pytest.raises(HeinzelError, match="cannot be verified; nothing was changed"):
             service.owned_manager_inspection(exact)

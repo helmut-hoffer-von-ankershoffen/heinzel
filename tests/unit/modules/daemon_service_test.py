@@ -2213,13 +2213,101 @@ def test_a_change_over_ssh_refuses_another_manager_user_and_a_changed_login(make
     desktop = service._quiescence_probe
 
     _over_ssh(service, [_gui_domain()], manager_uid="0\n")
-    with pytest.raises(HeinzelError, match="cannot be verified; nothing was changed"):
-        service.owned_manager_command(command)
+    with pytest.raises(HeinzelError, match="cannot be verified; the daemon was not asked to restart"):
+        service.owned_manager_command(command, handover=True)
 
+    for after in (_gui_domain(handle=100777), "", "unreadable"):  # another login, none, or no answer to trust
+        service._quiescence_probe = desktop
+        _over_ssh(service, [_gui_domain(), after])
+        with pytest.raises(HeinzelError, match="uncertain; inspect its actual state"):
+            service.owned_manager_command(command, handover=True)
+
+
+def _daemon_state(service):
+    """Every file of the daemon's state and definitions with its bytes; a lock file says nothing about the state."""
+    roots = (service.state_dir, service.unit_dir)
+    files = (path for root in roots for path in root.rglob("*") if path.is_file() and path.suffix != ".lock")
+    return {path: path.read_bytes() for path in files}
+
+
+@pytest.mark.parametrize("mode", ["tick", "resident"])
+@pytest.mark.parametrize("change", ["install", "uninstall", "restart", "repair", "offline removal"])
+def test_every_service_change_over_ssh_refuses_before_it_writes_anything(make, bin_dir, mode, change):
+    """Only a package change hands over by SSH: uninstall once wrote its gate, then had `bootout` refused (#1438)."""
+    runner = Runner(bin_dir)
+    service = make(runner=runner, mode=mode)
+    service.install(timedelta(minutes=5))
+    asked = _over_ssh(service, [_gui_domain()])
+    service._desktop_session = service._launchd_session
+    before = _daemon_state(service)
+    runner.commands.clear()
+
+    def remove_offline():
+        with service.offline_removal_guard(bin_dir):
+            pytest.fail("an offline removal must not begin")
+
+    changes = {
+        "install": lambda: service.install(timedelta(minutes=10)),
+        "uninstall": service.uninstall,
+        "restart": service.restart,
+        "repair": service._restart_for_repair,
+        "offline removal": remove_offline,
+    }
+    with pytest.raises(HeinzelError, match="cannot be verified; nothing was changed"):
+        changes[change]()
+
+    assert _daemon_state(service) == before  # the error is true
+    assert not list(service.state_dir.glob("*pending*"))
+    assert not service._handover_pending()
+    assert runner.verbs() == []
+    assert ["/bin/launchctl", "print", "gui/501"] not in asked  # no exception was even considered
+
+
+def test_a_daemon_paused_and_resumed_over_ssh_asks_no_manager_and_leaves_no_gate(make, bin_dir):
+    service = make(runner=Runner(bin_dir))
+    service.install(timedelta(minutes=5))
+    before = _daemon_state(service)
+    asked = _over_ssh(service, [_gui_domain()])
+    assert service.pause().paused
+    assert not service.resume().paused
+    assert _daemon_state(service) == before
+    assert asked == []
+
+
+def test_after_a_refused_uninstall_over_ssh_the_desktop_can_still_uninstall(make, bin_dir):
+    service = make(runner=Runner(bin_dir))
+    service.install(timedelta(minutes=5))
+    desktop = service._quiescence_probe
+    _over_ssh(service, [_gui_domain()])
+    with pytest.raises(HeinzelError, match="nothing was changed"):
+        service.uninstall()
     service._quiescence_probe = desktop
-    _over_ssh(service, [_gui_domain(), _gui_domain(handle=100777)])
-    with pytest.raises(HeinzelError, match="uncertain; inspect its actual state"):
-        service.owned_manager_command(command)
+    assert service.uninstall().removed
+
+
+def test_a_login_that_ends_before_the_handover_says_the_daemon_was_not_asked(make, bin_dir):
+    """The package has changed by then, so "nothing was changed" would be false; its gate stays for recovery."""
+    from heinzel.modules.system._handover import PendingHandoverError
+
+    runner = Runner(bin_dir)
+    service = make(runner=runner)
+    service.install(timedelta(minutes=5))
+    service._continuity_fingerprint = lambda: "a" * 64
+    # Two captures read the login before and after; the restart then finds none.
+    _over_ssh(service, [_gui_domain()] * 4 + [""])
+    runner.commands.clear()
+
+    def attempt():
+        with service.mutation_guard(lambda: True, lambda: "b" * 64) as scope:
+            plan = scope.capture()
+            scope.verified_complete("a" * 64)
+            scope.request(plan)
+
+    with pytest.raises(PendingHandoverError, match="the daemon was not asked to restart") as refused:
+        attempt()
+    assert "nothing was changed" not in str(refused.value)
+    assert (service.state_dir / "mutation-pending.json").exists()
+    assert not [command for command in runner.commands if "kickstart" in command]
 
 
 @pytest.mark.parametrize(
@@ -2242,8 +2330,9 @@ def test_every_other_manager_command_over_ssh_stays_desktop_only(make, bin_dir, 
     service.install(timedelta(minutes=5))
     command = ["/bin/launchctl", *arguments]
     asked = _over_ssh(service, [_gui_domain()])
-    with pytest.raises(HeinzelError, match="cannot be verified; nothing was changed"):
-        service.owned_manager_command(command)
+    for handover in (False, True):
+        with pytest.raises(HeinzelError, match="cannot be verified"):
+            service.owned_manager_command(command, handover=handover)
     assert command not in asked
 
 

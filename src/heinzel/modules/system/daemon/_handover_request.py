@@ -101,6 +101,7 @@ class HandoverRequests:
         _uid: Callable[[], int]
         state_dir: Path
 
+        def owned_handover_command(self, command: list[str]) -> subprocess.CompletedProcess[str]: ...
         def _current_birth_fence(self) -> dict[str, int] | None: ...
         def _current_boot_identity(self) -> str | None: ...
         def _handover_pending(self) -> bool: ...
@@ -196,10 +197,10 @@ class HandoverRequests:
             )
 
     def _service_manager(self) -> ServiceManager:
-        """Launchd or systemd for the daemon's own job, every command through the owned manager gate."""
+        """Launchd or systemd for a handover of the daemon's own job, every command through the owned manager gate."""
         if self._platform == "darwin":
             return LaunchdServiceManager(
-                self.owned_manager_command, uid=self._uid(), base=["/bin/launchctl"], subject="daemon"
+                self.owned_handover_command, uid=self._uid(), base=["/bin/launchctl"], subject="daemon"
             )
         return SystemdServiceManager(
             self.owned_manager_command, base=["/usr/bin/systemctl", "--user"], subject="daemon"
