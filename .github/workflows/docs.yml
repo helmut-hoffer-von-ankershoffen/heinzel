@@ -69,7 +69,7 @@ jobs:
           persist-credentials: false
           # The exact event commit on main and in pull requests; a dispatch from another branch builds main.
           ref: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && github.sha || 'main' }}
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.10" # exact: required-version in pyproject.toml is a range
           enable-cache: false # this job pushes a branch, and a poisoned cache must not be able to reach it (zizmor)
@@ -115,7 +115,7 @@ jobs:
           persist-credentials: false
           # The exact event commit on main and in pull requests; a dispatch from another branch builds main.
           ref: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && github.sha || 'main' }}
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.10" # exact: required-version in pyproject.toml is a range
           enable-cache: false # the site is published, and a poisoned cache must not be able to reach it (zizmor)

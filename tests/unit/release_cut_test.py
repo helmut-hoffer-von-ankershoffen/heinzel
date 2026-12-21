@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -71,6 +72,43 @@ RELEASE_FILES = (
     "src/heinzel/heads/_release_source.py",
     "scripts/pypi_release.py",
 )
+PIN = "0.9.99rc16"
+ROW = re.compile(r'^    "([^"]+)": \("ui", "serve"\),\n', re.MULTILINE)
+HEADING = re.compile(r"^## \[([^\]]+)\]\(", re.MULTILINE)
+
+
+def newer(version: str) -> bool:
+    try:
+        return cut.order(f"v{version}") > cut.order(f"v{PIN}")
+    except ValueError:
+        return False
+
+
+def unstamped(name: str, data: bytes) -> bytes:
+    """Core's real release file as main held it at PIN: whatever the checkout is (main, a stamped release tree)."""
+    if name == cut.CHANGELOG:  # drop every section above PIN
+        text = data.decode()
+        starts = [(found.start(), found[1]) for found in HEADING.finditer(text)]
+        ends = [start for start, _ in starts[1:]] + [len(text)]
+        for (start, version), end in reversed(list(zip(starts, ends, strict=True))):
+            if newer(version):
+                text = text[:start] + text[end:]
+        return text.encode()
+    if name == "scripts/acceptance/run_acceptance.py":  # drop the acceptance rows above PIN
+        return ROW.sub(lambda row: "" if newer(row[1]) else row[0], data.decode()).encode()
+    if name in cut.STAMPED:  # pin the version
+        now = cut.script("release_source").project_version((ROOT / "pyproject.toml").read_bytes())
+        return data.replace(f'"{now}"'.encode(), f'"{PIN}"'.encode())
+    return data
+
+
+def test_the_fixture_is_unstamped_at_the_pin_on_a_stamped_tree():
+    """A release pull request's tree (stamped past PIN) gives the same fixture shape as main."""
+    table = 'FOREGROUND_UI = {\n    "0.9.99rc16": ("ui", "serve"),\n    "0.9.99rc17": ("ui", "serve"),\n}\n'
+    acceptance = unstamped("scripts/acceptance/run_acceptance.py", table.encode()).decode()
+    assert acceptance == 'FOREGROUND_UI = {\n    "0.9.99rc16": ("ui", "serve"),\n}\n'
+    log = "# Changelog\n\n" + "".join(SECTION.format(v=v).lstrip("\n") for v in ("0.9.99rc18", "0.9.99rc17", PIN))
+    assert [found[1] for found in HEADING.finditer(unstamped(cut.CHANGELOG, log.encode()).decode())] == [PIN]
 
 
 @pytest.fixture
@@ -92,11 +130,8 @@ def repo(tmp_path, monkeypatch):
     rule = cut.script("release_source")
     for name in RELEASE_FILES:
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
-        data = (ROOT / name).read_bytes()
-        now = rule.project_version((ROOT / "pyproject.toml").read_bytes())
-        if name in cut.STAMPED and now != "0.9.99rc16":  # pin the fixture's version, whatever main says today
-            data = data.replace(f'"{now}"'.encode(), b'"0.9.99rc16"')
-        (tmp_path / name).write_bytes(data)
+        (tmp_path / name).write_bytes(unstamped(name, (ROOT / name).read_bytes()))
+    assert rule.project_version((tmp_path / "pyproject.toml").read_bytes()) == PIN
     git("add", ".")
     git("commit", "-m", "chore(release): v0.9.99rc16 (#1401)")
     git("tag", "-a", "v0.9.99rc16", "-m", "v0.9.99rc16")
@@ -334,7 +369,7 @@ def test_rules_widened_back_to_every_v_tag_still_pass(signs_rc):
 def test_the_signing_policy_is_read_from_the_stamped_tree_not_from_main(monkeypatch, tmp_path):
     """Publish on the tag runs the base's policy: main may sign rc tags while the base does not yet (Core C3)."""
     main = cut.script("release_signing_policy")
-    monkeypatch.setattr(main, "TAG_REF", __import__("re").compile(r"refs/tags/(v\d+\.\d+\.\d+(?:rc\d+)?)"))
+    monkeypatch.setattr(main, "TAG_REF", re.compile(r"refs/tags/(v\d+\.\d+\.\d+(?:rc\d+)?)"))
     assert cut.ready(settings(), TAG, "edge", policy_tree(tmp_path, rc=False)) == [
         f"the stamped tree's signing policy does not sign refs/tags/{TAG} in Publish"
     ]

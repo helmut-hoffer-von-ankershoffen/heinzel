@@ -719,7 +719,15 @@ def early_guard_commands(changed: list[str]) -> list[list[str]]:
         # The selector cases start the real selector each: their own session and deadline, not a share of the first.
         groups.append(["tests/unit/ci_selection_test.py"])
     if fixture:
-        groups.append(["tests/unit/standards_test.py::test_tests_and_template_use_only_variables_something_reads"])
+        fixture_guards = [
+            "tests/unit/standards_test.py::test_documented_setting_variables_equal_the_registered_kernel_and_module_settings",
+            "tests/unit/standards_test.py::test_tests_and_template_use_only_variables_something_reads",
+        ]
+        if "src/heinzel/modules/system/lifecycle/_service.py" in changed:
+            fixture_guards.append("tests/unit/modules/ui_control_startup_test.py")
+        if "tests/e2e/_ui_service.py" in changed:
+            fixture_guards.append("tests/unit/ui_service_fixture_test.py")
+        groups.append(fixture_guards)
     if guides:
         groups.append(["tests/integration/guides_test.py"])
     if ci:

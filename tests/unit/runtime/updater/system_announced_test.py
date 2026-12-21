@@ -402,6 +402,35 @@ def test_interrupted_update_can_be_recovered_through_a_symlinked_parent(tmp_path
     assert tool.startup_state_matches()
 
 
+@pytest.mark.parametrize(("folder", "expected"), [("kept", [True]), ("recreated", [False, True])])
+def test_a_put_back_checks_continuity_once_unless_it_records_it_again(tmp_path, monkeypatch, folder, expected):
+    """Right after a put-back each check reads the whole tool twice, so the next start must not repeat a match."""
+    update, tool, _, _ = service(tmp_path, monkeypatch)
+    state = tmp_path / "state"
+    if folder == "recreated":
+        interrupt_after_prefix_replacement(update, tool, state, monkeypatch)
+    else:
+
+        def install_in_place(*args, **kwargs):
+            install(tool.prefix, {"heinzel": "9.9.9", "heinzel-clock": "1.0.0", "urllib3": "2.0.0"})
+            raise UpdateInterrupted
+
+        monkeypatch.setattr(tool, "run", install_in_place)
+        with pytest.raises(UpdateInterrupted):
+            update.apply_announced(news(), current="1.0.0", folder=state / "auto-update", trial=lambda _: True)
+    checks = []
+    repaired = Installation.repaired_startup_state_matches
+
+    def counted(installation):
+        checks.append(result := repaired(installation))
+        return result
+
+    monkeypatch.setattr(Installation, "repaired_startup_state_matches", counted)
+    assert update.recover_announced(state / "auto-update")
+    assert checks == expected
+    assert tool.startup_state_matches()
+
+
 def test_interrupted_update_refuses_a_symlinked_tool_directory(tmp_path, monkeypatch):
     update, tool, _, _ = service(tmp_path, monkeypatch)
     state = tmp_path / "state"
