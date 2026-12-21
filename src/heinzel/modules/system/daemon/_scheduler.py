@@ -12,7 +12,6 @@ one means the machine slept; that is logged, and missed slots follow the task's 
 __lazy_modules__ = [
     "heinzel.modules.system.daemon",
     "heinzel.modules.system.daemon._runtime",
-    "psutil",
 ]
 
 import contextlib
@@ -26,9 +25,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
-from typing import IO, Literal, Protocol, cast
-
-import psutil
+from typing import IO, TYPE_CHECKING, Literal, Protocol, cast
 
 from heinzel import CatchUp
 from heinzel.kernel._logging import log_event
@@ -36,6 +33,9 @@ from heinzel.modules.system.daemon import _schedule as schedule
 from heinzel.modules.system.daemon._runtime import write_private
 from heinzel.services.core import _activity_recorder as activity
 from heinzel.spec._activity import BucketKey
+
+if TYPE_CHECKING:
+    from psutil import Process
 
 logger = logging.getLogger(__name__)
 
@@ -598,7 +598,7 @@ class ProcessChild:
     def __init__(self, process: subprocess.Popen[bytes]) -> None:
         """Watch `process`."""
         self._process = process
-        self._tree: list[psutil.Process] | None = None
+        self._tree: list[Process] | None = None
 
     @property
     def pid(self) -> int:
@@ -623,6 +623,8 @@ class ProcessChild:
 
     def cpu_seconds(self) -> float | None:
         """User and system CPU time of the child and its descendants, in seconds."""
+        import psutil  # noqa: PLC0415 - only the resident service measures children
+
         try:
             total = 0.0
             for process in self._look(again=False):
@@ -635,16 +637,20 @@ class ProcessChild:
 
     def rss_mb(self) -> float | None:
         """Resident memory of the child and its descendants."""
+        import psutil  # noqa: PLC0415 - only the resident service measures children
+
         try:
             return sum(process.memory_info().rss for process in self._look(again=True)) / 1_000_000
         except psutil.Error:
             return None
 
-    def _look(self, *, again: bool) -> list[psutil.Process]:
+    def _look(self, *, again: bool) -> "list[Process]":
         """The child and its descendants; the CPU time takes the ones its memory was just read from.
 
         Finding descendants lists every process of the machine, once a second while a child runs.
         """
+        import psutil  # noqa: PLC0415 - only the resident service measures children
+
         found, self._tree = self._tree, None
         if again or found is None:
             parent = psutil.Process(self._process.pid)

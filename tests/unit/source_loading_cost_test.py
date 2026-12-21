@@ -7,9 +7,10 @@ import sys
 import pytest
 
 from heinzel.kernel import Origin
-from heinzel.kernel import _source_loading as loading
 from heinzel.kernel._errors import HeinzelError
-from heinzel.kernel._source_loading import ReviewedSource, SourceDiscovery, SourceSnapshot
+from heinzel.kernel._source_loading import ReviewedSource, SourceDiscovery
+from heinzel.services.core import _source_snapshot as snapshots
+from heinzel.services.core._source_snapshot import SourceSnapshot
 from tests._source_distribution_fixture import installed_entry
 
 pytestmark = pytest.mark.unit
@@ -21,20 +22,20 @@ MODULES = 12
 def reads(monkeypatch):
     """The files whose bytes were read, in order."""
     seen = []
-    read = loading._read_source
+    read = snapshots.read_source
 
     def counted(path):
         seen.append(path.name)
         return read(path)
 
-    monkeypatch.setattr(loading, "_read_source", counted)
+    monkeypatch.setattr(snapshots, "read_source", counted)
     return seen
 
 
 @pytest.fixture
 def settled(monkeypatch):
     """Treat files as written long ago, as those of an installed plugin are."""
-    monkeypatch.setattr(loading, "_SETTLED_NS", 0)
+    monkeypatch.setattr(snapshots, "_SETTLED_NS", 0)
 
 
 def _package(tmp_path, name):
@@ -47,7 +48,7 @@ def _package(tmp_path, name):
     return root
 
 
-def test_loading_a_captured_plugin_reads_and_parses_each_file_once(tmp_path, monkeypatch, reads, settled):
+def test_snapshots_a_captured_plugin_reads_and_parses_each_file_once(tmp_path, monkeypatch, reads, settled):
     root = _package(tmp_path, "cost_fixture")
     entry = installed_entry(root, "cost", root.name)
     monkeypatch.syspath_prepend(str(tmp_path))
@@ -112,12 +113,12 @@ def test_every_change_of_a_settled_package_is_refused(tmp_path, settled, change)
 
 def test_a_file_written_just_now_is_read_again_until_its_time_is_conclusive(tmp_path, monkeypatch, reads):
     root = _package(tmp_path, "fresh_fixture")
-    monkeypatch.setattr(loading, "_SETTLED_NS", 3_600 * 10**9)
+    monkeypatch.setattr(snapshots, "_SETTLED_NS", 3_600 * 10**9)
     snapshot = SourceSnapshot.capture(root)
     reads.clear()
     snapshot.verify()
     assert len(reads) == MODULES + 1
-    monkeypatch.setattr(loading, "_SETTLED_NS", 0)
+    monkeypatch.setattr(snapshots, "_SETTLED_NS", 0)
     snapshot.verify()  # read once more, and now remembered
     reads.clear()
     snapshot.verify()

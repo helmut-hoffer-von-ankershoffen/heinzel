@@ -19,9 +19,9 @@ from heinzel.kernel._source_loading import (
     SealedRuntime,
     SourceBinding,
     SourceOnlyFinder,
-    SourceSnapshot,
     open_source_lease,
 )
+from heinzel.services.core._source_snapshot import SourceSnapshot
 from heinzel.testing import scaled
 from tests._source_distribution_fixture import installed_entry
 
