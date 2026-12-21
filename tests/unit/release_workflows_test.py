@@ -227,6 +227,7 @@ RELEASE_JOBS = [
     ("publish.yml", "electron-developer-id"),
     ("publish.yml", "electron-notary-resume"),
     ("publish.yml", "publish"),
+    ("publish.yml", "tail"),
     ("pypi.yml", "verify"),
     ("release-ios.yml", "testflight"),
 ]

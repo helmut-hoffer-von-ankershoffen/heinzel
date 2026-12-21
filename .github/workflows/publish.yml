@@ -699,11 +699,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: refs/tags/${{ github.ref_name }}
+          fetch-depth: 0 # the source rule reads the ancestry
           persist-credentials: false
+      - name: Bind the exact official core source before tooling
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA" # the tooling below is this run's own commit
+          python3 -I scripts/pypi_release.py checkout "$TAG" > /dev/null # the one release source check (ADR 0114)
       - name: Only a candidate's own tag run
         run: |
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          [[ "$GITHUB_REF" == "refs/tags/$TAG" && "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)rc[1-9][0-9]*$ ]] \
+          shopt -s extglob # shape only: the source check above is the one place that judges the release rule
+          [[ "$GITHUB_REF" == "refs/tags/$TAG" && "$TAG" == v+([0-9]).+([0-9]).+([0-9])rc[1-9]*([0-9]) ]] \
             || { echo "error: $GITHUB_REF is no release candidate tag run" >&2; exit 1; }
       - name: Hold gate
         env:
