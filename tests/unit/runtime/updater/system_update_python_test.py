@@ -246,6 +246,9 @@ class Recreated:
     def content_fingerprint(self):
         return self.content
 
+    def startup_and_content_fingerprints(self):
+        return self.generation, self.content
+
     def startup_state_matches(self):
         return True
 

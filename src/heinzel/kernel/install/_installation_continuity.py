@@ -17,4 +17,6 @@ tool_python = _installation_continuity.tool_python
 
 # Explicit re-exports advertise the historical API to static consumers. Runtime
 # imports still share the service module's globals, caches and patchpoints.
+# Frozen: a published release's updater imports this file from the new tree while
+# its own, older service module is resident; a name added here breaks that update.
 sys.modules[__name__] = _installation_continuity
