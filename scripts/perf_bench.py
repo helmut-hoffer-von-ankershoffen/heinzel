@@ -101,14 +101,30 @@ def sandbox(home: Path) -> dict[str, str]:
     }
 
 
+def hidden() -> tuple[Path, ...]:
+    """The folders of other command line tools, which no variant may see, by name and by where they really are."""
+    named = (*map(Path, TOOL_FOLDERS), Path.home() / ".local" / "bin")
+    return tuple(dict.fromkeys((*named, *(folder.resolve() for folder in named))))
+
+
 def own_folders(hz: Path) -> tuple[Path, ...]:
-    """The environment `hz` is installed in and the Python that environment was made from."""
+    """The environment `hz` is installed in and the Python that environment was made from.
+
+    Raises:
+        SystemExit: If opening one of them would open a folder with other tools too, as Homebrew's Python would.
+    """
     environment = hz.resolve().parent.parent
     config = (environment / "pyvenv.cfg").read_text(encoding="utf-8")
     home = next(
         line.partition("=")[2].strip() for line in config.splitlines() if line.partition("=")[0].strip() == "home"
     )
-    return environment, Path(home).resolve().parent
+    own = (environment, Path(home).resolve().parent)
+    for folder in own:
+        for tools in hidden():
+            if folder.is_relative_to(tools) or tools.is_relative_to(folder):
+                msg = f"{hz} runs from {folder}, which holds or is in {tools}: install it with a Python of uv's own."
+                raise SystemExit(msg)
+    return own
 
 
 def wall(own: tuple[Path, ...]) -> str:
@@ -118,12 +134,11 @@ def wall(own: tuple[Path, ...]) -> str:
         return " ".join(f"(subpath {json.dumps(folder)})" for folder in folders)
 
     mine = tuple(str(folder) for folder in own)
-    hidden = (*TOOL_FOLDERS, str(Path.home() / ".local" / "bin"))
     return "\n".join(
         (
             "(version 1)",
             "(allow default)",
-            f"(deny file-read* {below(hidden)})",
+            f"(deny file-read* {below(tuple(str(folder) for folder in hidden()))})",
             f"(allow file-read* {below(mine)})",
             "(deny process-exec*)",
             f"(allow process-exec* {below((*SYSTEM_FOLDERS, *mine))})",
