@@ -21,8 +21,10 @@ background actions under `/api/_web/device-action/`, checked in `_device_action`
 record, so forgetting the device forgets the key.
 """
 
-import base64
-import functools
+__lazy_modules__ = [
+    "heinzel.modules.system.notify._push_seal",
+]
+
 import hashlib
 import hmac
 import json
@@ -52,22 +54,22 @@ from heinzel.modules.system.notify._push_payload import (
     device_plaintext,
     no_offer,
 )
+from heinzel.modules.system.notify._push_seal import b64, open_sealed, seal, unb64
+
+__all__ = ["b64", "open_sealed", "seal", "unb64"]
 
 if TYPE_CHECKING:
-    from cryptography.hazmat.primitives import hpke
-    from cryptography.hazmat.primitives.asymmetric import ed25519, x25519
+    from cryptography.hazmat.primitives.asymmetric import ed25519
 
     from heinzel.modules.system.notify._models import NotifySettings
     from heinzel.services.core._attention import CountdownAlert
 
 type Signer = ed25519.Ed25519PrivateKey
-type Unsealer = x25519.X25519PrivateKey
 
 _EVENTS = get_logger("system.notify")
 
 FEATURE = "push_notices"
 RELAY_URL = "https://push.heinzel.team"
-INFO = b"heinzel-push-v1"
 WINDOW = timedelta(hours=1)
 """Only notices that became due this recently are pushed, so switching push on doesn't replay a backlog."""
 TIMEOUT = 10.0
@@ -117,47 +119,6 @@ class Relay(Protocol):
         `hint` is the device key's opaque hint, so a device with a key per workspace knows which one opens it.
         """
         ...
-
-
-def b64(data: bytes) -> str:
-    """base64url without padding."""
-    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
-
-
-def unb64(text: str) -> bytes:
-    """Bytes of base64url without padding.
-
-    Raises:
-        ValueError: If `text` isn't base64url.
-    """
-    if not re.fullmatch(r"[A-Za-z0-9_-]*", text):
-        msg = "not base64url"
-        raise ValueError(msg)
-    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
-
-
-def _info(device: str) -> bytes:
-    return INFO + b"\x00" + device.encode()
-
-
-@functools.cache
-def _suite() -> "hpke.Suite":
-    from cryptography.hazmat.primitives import hpke  # noqa: PLC0415 - most processes never push: 2 MB less in each
-
-    return hpke.Suite(hpke.KEM.X25519, hpke.KDF.HKDF_SHA256, hpke.AEAD.CHACHA20_POLY1305)
-
-
-def seal(public_key: str, device: str, plaintext: bytes) -> str:
-    """`plaintext` sealed for one device: HPKE's encapsulated key, then the ciphertext, base64url."""
-    from cryptography.hazmat.primitives.asymmetric import x25519  # noqa: PLC0415 - as in _suite
-
-    key = x25519.X25519PublicKey.from_public_bytes(unb64(public_key))
-    return b64(_suite().encrypt(plaintext, key, info=_info(device)))
-
-
-def open_sealed(private_key: Unsealer, device: str, sealed: str) -> bytes:
-    """What `seal` sealed for this device; for tests and fixtures, the apps open it with CryptoKit."""
-    return _suite().decrypt(unb64(sealed), private_key, info=_info(device))
 
 
 def signed_headers(key: Signer, method: str, path: str, body: bytes, timestamp: int) -> dict[str, str]:
@@ -338,7 +299,7 @@ def _check_action(action_key: str | None, scopes: Sequence[str], parent: str | N
             msg = "Action scopes need an action key"
             raise HeinzelError(msg)
         return
-    from cryptography.hazmat.primitives.asymmetric import ed25519  # noqa: PLC0415 - as in _suite
+    from cryptography.hazmat.primitives.asymmetric import ed25519  # noqa: PLC0415 - as in _push_seal
 
     try:
         ed25519.Ed25519PublicKey.from_public_bytes(unb64(action_key))
@@ -372,7 +333,7 @@ def _check(values: dict[str, str]) -> None:
     if len(given) != len(PUSH_FIELDS):
         msg = "A push registration needs the token, public key, topic and environment together"
         raise HeinzelError(msg)
-    from cryptography.hazmat.primitives.asymmetric import x25519  # noqa: PLC0415 - as in _suite
+    from cryptography.hazmat.primitives.asymmetric import x25519  # noqa: PLC0415 - as in _push_seal
 
     try:
         key = unb64(values["public_key"])
@@ -440,7 +401,7 @@ class Pusher:
 
     def install_key(self) -> Signer:
         """This install's Ed25519 key for the relay, made once, kept 0600."""
-        from cryptography.hazmat.primitives.asymmetric import ed25519  # noqa: PLC0415 - as in _suite
+        from cryptography.hazmat.primitives.asymmetric import ed25519  # noqa: PLC0415 - as in _push_seal
 
         self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         path = self.directory / "install.key"

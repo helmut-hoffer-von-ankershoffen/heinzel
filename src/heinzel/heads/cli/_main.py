@@ -41,8 +41,12 @@ def main() -> None:
             and any(record.module.name == "ui" for record in kernel.children(None))
             and not any(arg in {"--help", "-h", "--command-tree", "--version", "-V"} for arg in sys.argv[2:])
         )
-        only = None if ui_only else command_at(kernel, sys.argv[1:])
-        app = cli.build(kernel, **({"ui_only": True} if ui_only else {} if only is None else {"only": only}))
+        if ui_only:
+            app = cli.build(kernel, ui_only=True)
+        elif (only := command_at(kernel, sys.argv[1:])) is not None:
+            app = cli.build(kernel, only=only)
+        else:
+            app = cli.build(kernel)
         app()
     finally:
         if check is not None:
