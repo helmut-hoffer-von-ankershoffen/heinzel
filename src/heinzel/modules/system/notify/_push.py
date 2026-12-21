@@ -22,6 +22,7 @@ record, so forgetting the device forgets the key.
 """
 
 import base64
+import functools
 import hashlib
 import hmac
 import json
@@ -39,8 +40,6 @@ from http import HTTPStatus
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol
 
-from cryptography.hazmat.primitives import hpke
-from cryptography.hazmat.primitives.asymmetric import ed25519, x25519
 from pydantic import BaseModel, Field, ValidationError
 
 from heinzel import HeinzelError, Notice, NoticeKind
@@ -55,8 +54,14 @@ from heinzel.modules.system.notify._push_payload import (
 )
 
 if TYPE_CHECKING:
+    from cryptography.hazmat.primitives import hpke
+    from cryptography.hazmat.primitives.asymmetric import ed25519, x25519
+
     from heinzel.modules.system.notify._models import NotifySettings
     from heinzel.services.core._attention import CountdownAlert
+
+type Signer = ed25519.Ed25519PrivateKey
+type Unsealer = x25519.X25519PrivateKey
 
 _EVENTS = get_logger("system.notify")
 
@@ -68,7 +73,6 @@ WINDOW = timedelta(hours=1)
 TIMEOUT = 10.0
 COUNTDOWN_PER_HOUR = 20
 """Countdown steps pushed in any hour, at most: four countdowns of five steps."""
-SUITE = hpke.Suite(hpke.KEM.X25519, hpke.KDF.HKDF_SHA256, hpke.AEAD.CHACHA20_POLY1305)
 NEEDS_FEATURE = (
     f"Push notifications need the preview feature {FEATURE}: add it to `features` under [hz] in your user "
     f"configuration or set HZ_FEATURES={FEATURE}"
@@ -136,20 +140,27 @@ def _info(device: str) -> bytes:
     return INFO + b"\x00" + device.encode()
 
 
+@functools.cache
+def _suite() -> "hpke.Suite":
+    from cryptography.hazmat.primitives import hpke  # noqa: PLC0415 - most processes never push: 2 MB less in each
+
+    return hpke.Suite(hpke.KEM.X25519, hpke.KDF.HKDF_SHA256, hpke.AEAD.CHACHA20_POLY1305)
+
+
 def seal(public_key: str, device: str, plaintext: bytes) -> str:
     """`plaintext` sealed for one device: HPKE's encapsulated key, then the ciphertext, base64url."""
+    from cryptography.hazmat.primitives.asymmetric import x25519  # noqa: PLC0415 - as in _suite
+
     key = x25519.X25519PublicKey.from_public_bytes(unb64(public_key))
-    return b64(SUITE.encrypt(plaintext, key, info=_info(device)))
+    return b64(_suite().encrypt(plaintext, key, info=_info(device)))
 
 
-def open_sealed(private_key: x25519.X25519PrivateKey, device: str, sealed: str) -> bytes:
+def open_sealed(private_key: Unsealer, device: str, sealed: str) -> bytes:
     """What `seal` sealed for this device; for tests and fixtures, the apps open it with CryptoKit."""
-    return SUITE.decrypt(unb64(sealed), private_key, info=_info(device))
+    return _suite().decrypt(unb64(sealed), private_key, info=_info(device))
 
 
-def signed_headers(
-    key: ed25519.Ed25519PrivateKey, method: str, path: str, body: bytes, timestamp: int
-) -> dict[str, str]:
+def signed_headers(key: Signer, method: str, path: str, body: bytes, timestamp: int) -> dict[str, str]:
     """The headers that sign one relay request: the install, the time and Ed25519 over what the relay checks."""
     public = key.public_key().public_bytes_raw()
     text = f"heinzel-push-v1\n{method}\n{path}\n{timestamp}\n{hashlib.sha256(body).hexdigest()}".encode()
@@ -166,7 +177,7 @@ class HttpRelay:
     def __init__(
         self,
         base: str,
-        key: ed25519.Ed25519PrivateKey,
+        key: Signer,
         enrolled: Callable[[], bool],
         enrol: Callable[[], None],
         forget: Callable[[], None] = lambda: None,
@@ -327,6 +338,8 @@ def _check_action(action_key: str | None, scopes: Sequence[str], parent: str | N
             msg = "Action scopes need an action key"
             raise HeinzelError(msg)
         return
+    from cryptography.hazmat.primitives.asymmetric import ed25519  # noqa: PLC0415 - as in _suite
+
     try:
         ed25519.Ed25519PublicKey.from_public_bytes(unb64(action_key))
     except ValueError:
@@ -359,6 +372,8 @@ def _check(values: dict[str, str]) -> None:
     if len(given) != len(PUSH_FIELDS):
         msg = "A push registration needs the token, public key, topic and environment together"
         raise HeinzelError(msg)
+    from cryptography.hazmat.primitives.asymmetric import x25519  # noqa: PLC0415 - as in _suite
+
     try:
         key = unb64(values["public_key"])
         x25519.X25519PublicKey.from_public_bytes(key)
@@ -423,8 +438,10 @@ class Pusher:
                 for device in self.devices_in(state):
                     state["routes"][device.route] = ""
 
-    def install_key(self) -> ed25519.Ed25519PrivateKey:
+    def install_key(self) -> Signer:
         """This install's Ed25519 key for the relay, made once, kept 0600."""
+        from cryptography.hazmat.primitives.asymmetric import ed25519  # noqa: PLC0415 - as in _suite
+
         self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         path = self.directory / "install.key"
         try:
