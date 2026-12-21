@@ -13,7 +13,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
 from threading import Lock
-from zoneinfo import ZoneInfo, available_timezones
+from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError
 
@@ -49,6 +49,7 @@ from heinzel.modules.system.theme._models import (
     ThemeView,
 )
 from heinzel.modules.system.theme._paper import PAPER_THEME
+from heinzel.spec._timezones import is_timezone
 
 logger = logging.getLogger(__name__)
 
@@ -451,7 +452,7 @@ def _zone() -> tuple[tzinfo, str]:
             if file.scope != "project":
                 name = Config(files=(), data=content).section("org").get("timezone", name)
     for candidate in (name, local_timezone()):
-        if isinstance(candidate, str) and candidate in available_timezones():
+        if isinstance(candidate, str) and is_timezone(candidate):
             return ZoneInfo(candidate), candidate
     return ZoneInfo("UTC"), "UTC"
 

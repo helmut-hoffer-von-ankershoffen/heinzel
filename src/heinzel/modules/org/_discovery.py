@@ -15,11 +15,11 @@ import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
-from zoneinfo import available_timezones
 
 from pydantic import BaseModel, Field, ValidationError
 
 from heinzel.modules.org._models import CodingAgent, email_problem, github_problem
+from heinzel.spec._timezones import is_timezone
 
 TIMEOUT = 5.0
 LOCALTIME = Path("/etc/localtime")
@@ -106,7 +106,7 @@ def local_timezone() -> str | None:
     except OSError:
         return None
     _, found, name = target.partition("zoneinfo/")
-    return name if found and name in available_timezones() else None
+    return name if found and is_timezone(name) else None
 
 
 def claude_installed() -> bool:

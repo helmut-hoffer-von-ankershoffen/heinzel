@@ -29,6 +29,7 @@ from pydantic import (
 
 from heinzel.spec._lets import host_of
 from heinzel.spec._text import clean_text
+from heinzel.spec._timezones import is_timezone
 
 MAX_ARGUMENT_DEPTH = 8
 MAX_ARGUMENT_BYTES = 16_384
@@ -683,7 +684,7 @@ def _path(value: str) -> str:
 
 
 def _zone(value: str) -> str:
-    if value not in available_timezones():
+    if not is_timezone(value, available_timezones):
         msg = f"{value!r} isn't an IANA time zone, e.g. Europe/Berlin"
         raise ValueError(msg)
     return value
