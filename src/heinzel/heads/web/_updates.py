@@ -339,7 +339,7 @@ def _add_desktop_update(
                     restartable
                     and settings.auto_update
                     and settings.update_check
-                    and settings.update_channel == "stable"
+                    and settings.update_channel in {"stable", "edge"}
                 ):
                     raise HTTPException(status_code=409, detail="Automatic desktop updates are off.")
                 if busy():
