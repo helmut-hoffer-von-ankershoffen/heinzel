@@ -970,7 +970,8 @@ def test_an_automatic_update_waits_for_a_cli_update_on_the_same_state_folder(tmp
     service = UpdateService(tool(tmp_path, AT_VERSION, FakeUv("0.2.0")), FakeReleases("0.4.0"))
     service._state = FileInstallationState(tmp_path / "s")
     ran = threading.Event()
-    service._apply_announced = lambda *_a, **_k: ran.set()  # the apply itself is tested elsewhere
+    nothing = SimpleNamespace(updated=False)
+    service._apply_announced = lambda *_a, **_k: ran.set() or nothing  # the apply itself is tested elsewhere
     with FileInstallationState(tmp_path / "s").lock("update"):  # `hz system update` runs in another process
         worker = threading.Thread(target=lambda: service.apply_announced(object(), trial=lambda _v: True))
         worker.start()

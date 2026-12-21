@@ -3,6 +3,8 @@
 __lazy_modules__ = [
     "heinzel.modules.system._models",
     "heinzel.modules.system._service",
+    "heinzel.modules.system._startup_adoption",
+    "heinzel.modules.system.plugin._follow",
     "heinzel.modules.system.updater._adapter_state",
     "heinzel.modules.system.updater._busy",
     "heinzel.modules.system.updater._plugin_releases",
@@ -42,6 +44,8 @@ from heinzel.kernel._logging import log_event
 from heinzel.kernel.install._tool_python import PythonNeed, newer_python
 from heinzel.modules.system._models import UpdateResult
 from heinzel.modules.system._service import RELEASE_TIMEOUT
+from heinzel.modules.system._startup_adoption import HISTORY
+from heinzel.modules.system.plugin._follow import append, moved
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
 from heinzel.modules.system.updater._busy import InstallationBusyError
 from heinzel.modules.system.updater._plugin_releases import PinnedPlugins
@@ -69,6 +73,9 @@ UPDATE_LOCK_SECONDS = 600.0
 
 class UpdateCore:
     """The update service's seams and the checks every mutation shares."""
+
+    _data: Path | None = None
+    """The data folder; without one, no plugin history is followed."""
 
     def __init__(  # noqa: PLR0913 - the installation, its boundaries, its heads and the seams tests replace
         self,
@@ -310,6 +317,25 @@ class UpdateCore:
             return result
         self._handover = (plan, scope.request(plan))
         return result
+
+    def _follow_plugins(self, *, settled: bool = False) -> None:
+        """Record where the installed plugins are now, so `hz system plugin restore` offers these versions.
+
+        With `settled` only from a tool that is exactly as last recorded, not one another change is in the middle of.
+        The installation is done: a history that can't be written is logged and followed up at the next start.
+        """
+        if self._data is None:
+            return
+        history = self._data / HISTORY
+        try:
+            lines = moved(self._installation, history)
+            if not lines or (settled and not self._installation.startup_state_matches()):
+                return
+            append(history, lines)
+        except (HeinzelError, OSError, ValueError) as exc:
+            log_event(log, "update.plugins.not_recorded", level=logging.WARNING, error=str(exc))
+            return
+        log_event(log, "update.plugins.recorded", plugins=[line.distribution for line in lines])
 
     def _state_folder(self) -> Path:
         """The state folder of the installation, for what has to be kept beside it.

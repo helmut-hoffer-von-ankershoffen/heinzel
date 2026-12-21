@@ -146,6 +146,8 @@ class UpdateService(UpdateChannels):
         with self._across_processes("automatic"):
             self._undownloaded = None
             answer = self._apply_announced(announced, current=current, folder=folder, trial=trial)
+            if answer.updated:
+                self._follow_plugins()
         if self._undownloaded is not None:  # raised only here: inside, it would leave the mutation pending
             raise DownloadFailedError from self._undownloaded
         return answer
@@ -172,11 +174,13 @@ class UpdateService(UpdateChannels):
             return self.release_skipped()
 
     def recover_announced(self, folder: Path) -> bool:
-        """Recover an interrupted automatic update under the same lock used for all updates."""
-        if next(folder.glob("before-update*"), None) is None:
-            return False
-        with self._across_processes("automatic"):
-            return ToolSnapshot.recover_interrupted(self._installation, folder)
+        """Recover an interrupted automatic update under the same lock used for all updates; then follow the plugins."""
+        recovered = False
+        if next(folder.glob("before-update*"), None) is not None:
+            with self._across_processes("automatic"):
+                recovered = ToolSnapshot.recover_interrupted(self._installation, folder)
+        self._follow_plugins(settled=True)
+        return recovered
 
     def _record_added(
         self,
@@ -604,6 +608,7 @@ class UpdateService(UpdateChannels):
                 steps.fail(str(exc).splitlines()[0])
                 raise
             steps.installed(result)
+            self._follow_plugins()
             heads: list[HeadRefresh] = []
             steps.start("daemon")
             heads += self._service_heads(result, ran, daemon=daemon)

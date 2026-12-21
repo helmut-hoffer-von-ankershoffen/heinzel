@@ -508,6 +508,8 @@ def test_real_uv_moves_a_tagged_git_plugin_to_exactly_the_announced_commit(tool,
         "Adding heinzel-maps",
     )
     tool.record_startup_state(expected=tool.startup_fingerprint())
+    history = tmp_path / "data" / "plugins.jsonl"
+    history.parent.mkdir()
     second = plugin_commit(repository, "0.3.0")
     before = environment_versions(tool.prefix)
     now = datetime.now(UTC)
@@ -517,11 +519,12 @@ def test_real_uv_moves_a_tagged_git_plugin_to_exactly_the_announced_commit(tool,
         plugin_commits={"heinzel-maps": second},
         exclude_newer=now + timedelta(days=1),
     )
-    service = UpdateService(tool, None)  # type: ignore[arg-type] - no release source is asked
+    service = UpdateService(tool, None, data=history.parent)  # type: ignore[arg-type] - no release source is asked
     result = service.apply_announced(announced, current="1.0.0", folder=tmp_path / "state", trial=lambda v: True)
     assert result.updated, result.message
     versions = environment_versions(tool.prefix)
     assert versions["heinzel-maps"] == "0.3.0"
+    assert '"heinzel-clock==1.0.0"' in history.read_text()  # what a restore offers after a fresh install
     assert {k: v for k, v in versions.items() if k != "heinzel-maps"} == {
         k: v for k, v in before.items() if k != "heinzel-maps"
     }  # hz, heinzel-clock and fakedep stay, though 2.0.0 of each is there
