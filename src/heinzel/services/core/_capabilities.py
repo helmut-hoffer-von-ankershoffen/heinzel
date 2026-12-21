@@ -571,6 +571,18 @@ class Capabilities:
             self._instances[key] = instance
         return self._instances[key]
 
+    def forget(self, stale: Callable[[Callable[..., Any]], bool]) -> None:
+        """Drop what settings decided: every adapter's hosts and links, and each adapter built from stale settings.
+
+        The kernel calls it when a long-running head takes up changed settings: the next doctor, matrix or call
+        reads the hosts again and builds such an adapter afresh. Callers holding an old adapter keep it.
+        """
+        self._hosts.clear()
+        self._links.clear()
+        built = [key for key in self._instances if any(stale(a.let.factory) for a in self.adapters.get(key, []))]
+        for key in built:
+            self._instances.pop(key, None)
+
     def instance(self, capability: str, name: str) -> tuple[Adapter, object]:
         """The adapter `name` of `capability` itself, built once, for the kernel's own trusted callers (ADR 0159).
 
