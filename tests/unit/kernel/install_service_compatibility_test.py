@@ -100,3 +100,38 @@ def test_continuity_error_keeps_historical_pickle_identity() -> None:
     restored = pickle.loads(pickle.dumps(error))  # noqa: S301 - serialized by this test
     assert type(restored) is legacy._ChangedError
     assert restored.args == error.args
+
+
+# The public continuity API of the oldest release that may update in place (0.9.98). Its updater keeps this service
+# module resident and then imports the historical facade from the replaced tree.
+_PUBLISHED_API = (
+    "clear_stale_pending",
+    "content_fingerprint",
+    "external_python",
+    "fingerprint",
+    "kept_records",
+    "matches",
+    "put_back_records",
+    "record",
+    "replace_receipt",
+    "tool_python",
+)
+
+
+def test_the_new_facade_imports_over_a_published_release_s_resident_service(monkeypatch):
+    historical = "heinzel.kernel.install._installation_continuity"
+    current = "heinzel.services.install._installation_continuity"
+    resident = ModuleType(current)  # what 0.9.98 holds in memory: its own, older generation
+    resident.__dict__.update({name: getattr(service, name) for name in _PUBLISHED_API})
+    monkeypatch.setitem(sys.modules, current, resident)
+    monkeypatch.setattr(sys.modules["heinzel.services.install"], "_installation_continuity", resident)
+    package = sys.modules["heinzel.kernel.install"]
+    monkeypatch.delattr(package, "_installation_continuity")
+    path = Path(package.__file__).with_name("_installation_continuity.py")  # the facade's own file, not its alias
+    spec = importlib.util.spec_from_file_location(historical, path)
+    assert spec is not None
+    assert spec.loader is not None
+    facade = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, historical, facade)
+    spec.loader.exec_module(facade)  # AttributeError here when the facade names an API the release lacks
+    assert sys.modules[historical] is resident
