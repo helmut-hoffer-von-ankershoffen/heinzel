@@ -2,7 +2,6 @@
 
 import inspect
 import logging
-import threading
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
@@ -23,7 +22,7 @@ from heinzel.kernel._bindings import (
     Requester,
 )
 from heinzel.kernel._compose import ServiceSet, apply_host_services, default_services
-from heinzel.kernel._config import KERNEL_SECTION, Config, ModuleSettings, config_file_stamp
+from heinzel.kernel._config import KERNEL_SECTION, Config, ModuleSettings
 from heinzel.kernel._errors import HeinzelError
 from heinzel.kernel._identity import PRIVATE_READ, PRIVATE_WRITE, CurrentUser
 from heinzel.kernel._injection_types import injected_type as _injected_type
@@ -59,6 +58,7 @@ from heinzel.kernel.ai._playbooks import PlaybookLet
 from heinzel.kernel.install._installation import CORE_DISTRIBUTION
 from heinzel.kernel.session._self_chat import SelfChat
 from heinzel.services.core import _activity_recorder as activity
+from heinzel.services.core._live_settings import LiveSettings, merged_bindings
 from heinzel.services.core._operation_requester import operation_requester
 from heinzel.spec._signatures import parameter_signature
 
@@ -67,11 +67,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-LIVE_BINDINGS = frozenset({"agent_runner", "ai_access"})
-"""Bindings a person picks in Settings > AI: a long-running head re-reads them before each call, with no restart.
-
-Only these: other bindings decide which plugin's services and grants a head serves, and those checks expect them fixed.
-"""
 
 ADAPTER_ONLY_LETS = (ProviderLet, RequirementLet, SettingsLet, CredentialLet, LayerLet, PrerequisiteLet)
 """Lets that leave a module adapter-only: none of them runs code that could use the module's requirements, so its
@@ -179,11 +174,15 @@ class Kernel:
         # Built-ins first: a plugin that provides a built-in's type is the one skipped and reported, however it sorts.
         for record, service in sorted(self.lets(ServiceLet), key=_builtins_first):
             self._provide(service.provides, service.factory, record)
-        self._dependencies: dict[object, set[type[Any]]] = {}
-        """What each service and adapter resolved while it was built, so changed settings rebuild what read them."""
-        self._building = threading.local()
-        self._refreshing = threading.RLock()
-        self._file_settings = self._provide_settings()
+        self._live = LiveSettings(self.config)
+        for record, declared in sorted(self.lets(SettingsLet), key=_builtins_first):
+            renamed = record.module.renamed_from if record.parent is None else None
+            factory = partial(self.config.settings, declared.model, record.qualname, renamed_from=renamed)
+            self._provide(declared.model, factory, record)
+            if (
+                self._providers.get(declared.model) == record.qualname
+            ):  # files decide it: `hz ui serve` takes up changes
+                self._live.files[declared.model] = (record.qualname, renamed, factory)
         apply_host_services(
             services,
             self._instances,
@@ -209,7 +208,7 @@ class Kernel:
             requesters,
             owners,
             self.capability_settings,
-            self._build_adapter,
+            partial(self._live.build, self.call),
             unknown_keys=sorted(unknown),
             compiled=self._compiled_requesters,
             # Settings only, not `call`: hosts are read from configuration, never from services or credentials.
@@ -217,7 +216,6 @@ class Kernel:
         )
         # Modules get a view that reports; handles come only through declarations and injection (ADR 0028).
         self._instances[CapabilityView] = self._capabilities.view
-        self._config_stamp = config_file_stamp(self.config)
 
     @property
     def modules(self) -> tuple[ModuleRecord, ...]:
@@ -296,32 +294,16 @@ class Kernel:
         Raises:
             HeinzelError: If nothing provides `kind`.
         """
-        building: list[object] = self._building.__dict__.setdefault("stack", [])
-        if building:
-            self._dependencies.setdefault(building[-1], set()).add(kind)
+        self._live.used(kind)
         if kind not in self._instances:
             if kind not in self._factories:
                 msg = f"No module provides {kind.__name__}"
                 raise HeinzelError(msg)
-            self._dependencies.pop(kind, None)
-            instance = self._building_as(kind, self._factories[kind])
+            with self._live.building(kind):
+                instance = self.call(self._factories[kind])
             self._instances[kind] = instance
             self._factory_instances[kind] = instance
         return cast("T", self._instances[kind])
-
-    def _building_as(self, key: object, factory: Callable[..., Any]) -> Any:  # noqa: ANN401 - any service
-        """Call `factory`, recording under `key` everything it resolves meanwhile (`_dependencies`)."""
-        building: list[object] = self._building.__dict__.setdefault("stack", [])
-        building.append(key)
-        try:
-            return self.call(factory)
-        finally:
-            building.pop()
-
-    def _build_adapter(self, factory: Callable[..., Any]) -> Any:  # noqa: ANN401 - any adapter
-        """Build an adapter for `Capabilities`, recording the settings and services it reads."""
-        self._dependencies.pop(factory, None)
-        return self._building_as(factory, factory)
 
     def implementations[T](self, base: type[T]) -> list[T]:
         """Every registered service that subclasses `base`, built once, in a stable order (ADR 0120)."""
@@ -582,100 +564,25 @@ class Kernel:
         return [Requester(module, "job", let.name, let.requires) for module, let in jobs]
 
     def refresh_live_bindings(self) -> bool:
-        """Take up what the configuration files say now, if they changed: settings and the live bindings.
+        """Take up what the configuration files say now, if they changed (`_live_settings`): settings and runner.
 
-        `hz ui serve`, the daemon and the MCP server run for days. A runner picked in Settings > AI applies to the next
-        call without a restart (`LIVE_BINDINGS`), and so does every module setting `hz system config set` writes: the
-        settings are built again, and each service and adapter that read a changed one is rebuilt on its next use, so
-        doctor, its host checks and the operations see the change. Cheap when nothing changed: the files are only
-        looked at, not parsed. An unreadable file keeps everything as it is and logs why; a section a file now holds
-        invalid values for keeps its settings. Returns whether a binding changed.
+        `hz ui serve`, the daemon and the MCP server run for days: a module setting `hz system config set` writes, and
+        a runner or AI access picked in Settings > AI (`LIVE_BINDINGS`), apply to the next call without a restart, so
+        doctor and its host checks see them. Cheap when nothing changed: the files are only looked at, not parsed. An
+        unreadable file keeps everything as it is and logs why. Returns whether a binding changed.
         """
-        if config_file_stamp(self.config) == self._config_stamp:
-            return False
-        with self._refreshing:
-            stamp = config_file_stamp(self.config)
-            if stamp == self._config_stamp:
+        with self._live.lock:
+            if (reread := self._live.reread(self.config)) is None:
                 return False
-            self._config_stamp = stamp
-            try:
-                config = self.config.reread()
-                fresh = config.settings(CapabilitySettings, CAPABILITIES_SECTION)
-            except (HeinzelError, ValidationError) as exc:
-                log_event(
-                    logger,
-                    "kernel.bindings.refresh",
-                    level=logging.WARNING,
-                    outcome="error",
-                    error_type=type(exc).__name__,
-                    reason="configuration unreadable; bindings kept",
-                )
+            self.config, fresh = reread
+            self._instances[Config] = self.config
+            if stale := self._live.take_up(self.config, self._factories, self._instances, self._factory_instances):
+                self._capabilities.forget(stale.__contains__)
+                self._self_chat = None
+            updated, changed = merged_bindings(self.capability_settings, fresh)
+            if not changed:
                 return False
-            self._take_up_settings(config)
-            return self._take_up_bindings(fresh)
-
-    def _take_up_settings(self, config: Config) -> None:
-        """Build the module settings from `config`; forget every service and adapter that read one that changed."""
-        self.config = config
-        self._instances[Config] = config
-        changed: set[object] = set()
-        for model, (section, renamed, factory) in list(self._file_settings.items()):
-            if self._factories.get(model) is not factory:
-                continue  # replaced since; not the files' to decide
-            fresh_factory = partial(config.settings, model, section, renamed_from=renamed)
-            try:
-                fresh = fresh_factory()
-            except (HeinzelError, ValidationError) as exc:
-                log_event(
-                    logger,
-                    "kernel.settings.refresh",
-                    level=logging.WARNING,
-                    outcome="error",
-                    section=section,
-                    error_type=type(exc).__name__,
-                    reason="invalid values; settings kept",
-                )
-                continue
-            self._file_settings[model] = (section, renamed, fresh_factory)
-            self._factories[model] = fresh_factory
-            built = self._factory_instances.get(model)
-            if built is not None and self._instances.get(model) is built and fresh != built:
-                self._instances[model] = self._factory_instances[model] = fresh
-                changed.add(model)
-        if not changed:
-            return
-        stale = _stale(self._dependencies, changed)
-        for kind in stale - changed:
-            if isinstance(kind, type) and self._factory_instances.get(kind) is self._instances.get(kind):
-                self._instances.pop(kind, None)
-                self._factory_instances.pop(kind, None)
-        self._capabilities.forget(lambda factory: factory in stale)
-        self._self_chat = None
-        log_event(
-            logger,
-            "kernel.settings.refresh",
-            outcome="ok",
-            sections=",".join(
-                sorted(section for model, (section, _, _) in self._file_settings.items() if model in changed)
-            ),
-            rebuilt=len(stale - changed),
-        )
-
-    def _take_up_bindings(self, fresh: CapabilitySettings) -> bool:
-        current = self.capability_settings
-        changed = sorted(
-            name
-            for name in LIVE_BINDINGS
-            if getattr(fresh, name) != getattr(current, name) or fresh.configured(name) != current.configured(name)
-        )
-        if not changed:
-            return False
-        values = {name: getattr(current, name) for name in type(current).model_fields}
-        values |= {name: getattr(fresh, name) for name in LIVE_BINDINGS}
-        fields_set = (current.model_fields_set - LIVE_BINDINGS) | (fresh.model_fields_set & LIVE_BINDINGS)
-        updated = CapabilitySettings.model_construct(_fields_set=fields_set, **values)
-        self.capability_settings = updated
-        self._capabilities.settings = updated
+            self.capability_settings = self._capabilities.settings = updated
         log_event(
             logger,
             "kernel.bindings.refresh",
@@ -798,18 +705,6 @@ class Kernel:
             problem=problem,
         )
         self.errors[record.qualname] = f"Skipped: {problem}"
-
-    def _provide_settings(self) -> dict[type[ModuleSettings], tuple[str, str | None, Callable[[], ModuleSettings]]]:
-        """Provide each module's settings from the files; those it provides, with their section, to take up changes."""
-        provided: dict[type[ModuleSettings], tuple[str, str | None, Callable[[], ModuleSettings]]] = {}
-        for record, declared in sorted(self.lets(SettingsLet), key=_builtins_first):
-            renamed = record.module.renamed_from if record.parent is None else None
-            from_files = partial(self.config.settings, declared.model, record.qualname, renamed_from=renamed)
-            self._provide(declared.model, from_files, record)
-            if declared.model not in self._providers or self._providers[declared.model] != record.qualname:
-                continue  # another module provides this type
-            provided[declared.model] = (record.qualname, renamed, from_files)
-        return provided
 
     def _provide(self, kind: type[Any], factory: Callable[..., Any], record: ModuleRecord) -> None:
         if kind in self._factories or kind in self._instances:
@@ -1100,16 +995,3 @@ def __getattr__(name: str) -> object:
         return getattr(import_module("heinzel.spec._kernel_view"), name)
     msg = f"module {__name__!r} has no attribute {name!r}"
     raise AttributeError(msg)
-
-
-def _stale(dependencies: Mapping[object, set[type[Any]]], changed: set[object]) -> set[object]:
-    """`changed` and everything that resolved one of them while it was built, directly or through others."""
-    stale: set[object] = set(changed)
-    grew = True
-    while grew:
-        grew = False
-        for built, used in dependencies.items():
-            if built not in stale and used & stale:
-                stale.add(built)
-                grew = True
-    return stale
