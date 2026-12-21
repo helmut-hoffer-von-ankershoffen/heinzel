@@ -1,6 +1,6 @@
 [project]
 name = "heinzel"
-version = "0.9.99rc17"
+version = "0.9.99rc18"
 description = "An open-source crew of Heinzels that drafts your team's busywork and asks before anything leaves your machine."
 readme = "PYPI.md"
 authors = [{ name = "Helmut Hoffer von Ankershoffen", email = "helmut@heinzel.team" }]
@@ -241,7 +241,7 @@ example = "fix(cli): exit with code 1 when an operation fails"
 info = "Conventional commits with the types and scopes in docs/CODING_STANDARDS.md."
 
 [tool.bumpversion]
-current_version = "0.9.99rc17"
+current_version = "0.9.99rc18"
 # A release candidate is X.Y.ZrcN (N from 1, no leading zero); the final X.Y.Z has no rc part.
 parse = "^(?P<major>0|[1-9][0-9]*)\\.(?P<minor>0|[1-9][0-9]*)\\.(?P<patch>0|[1-9][0-9]*)(?:rc(?P<rc>[1-9][0-9]*))?\\Z"
 serialize = ["{major}.{minor}.{patch}rc{rc}", "{major}.{minor}.{patch}"]
@@ -352,7 +352,7 @@ extend-ignore-re = [
 ]
 
 [tool.typos.files]
-extend-exclude = ["ATTRIBUTIONS.md", "site", "plugins", "docs/impressum.md", "docs/datenschutz.md", "src/heinzel/modules/ui/browser/cookie/public_suffix_list.dat", "apple/tests/fixtures/push-sealed.json", "tests/fixtures/apple-music-chat-goldens.json"] # plugins own their sources and docs; the two German legal pages are not English; the Public Suffix List is domain names, not words; the push fixture is sealed bytes; the widget goldens are base64 fingerprints
+extend-exclude = ["ATTRIBUTIONS.md", "site", "plugins", "docs/impressum.md", "docs/datenschutz.md", "src/heinzel/modules/ui/browser/cookie/public_suffix_list.dat", "apple/tests/fixtures/push-sealed.json", "apple/tests/fixtures/cookie-handoff-sealed.json", "tests/fixtures/apple-music-chat-goldens.json"] # plugins own their sources and docs; the two German legal pages are not English; the Public Suffix List is domain names, not words; the push and cookie hand-off fixtures are sealed bytes (base64url ciphertext, not words); the widget goldens are base64 fingerprints
 
 [tool.importlinter]
 root_packages = ["heinzel"]

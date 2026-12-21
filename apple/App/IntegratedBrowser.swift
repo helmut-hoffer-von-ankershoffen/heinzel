@@ -177,7 +177,15 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
     private static let panes = NSHashTable<IntegratedBrowser>.weakObjects()
     private static let guestClear = GuestDataClear<([WKWebView], WKWebsiteDataStore)>()
     private static var clearFailed = false
-    static func guestStore() -> WKWebsiteDataStore { WKWebsiteDataStore(forIdentifier: storeID) }
+    private static var sharedStore: WKWebsiteDataStore?
+    /// The one store object of `storeID`: tabs, the cookie hand-off, clear and the proxy all use this instance, so a
+    /// write is seen by the open tabs (bead qb6uo). A new `storeID` (tests) makes a new one.
+    static func guestStore() -> WKWebsiteDataStore {
+        if let store = sharedStore, store.identifier == storeID { return store }
+        let store = WKWebsiteDataStore(forIdentifier: storeID)
+        sharedStore = store
+        return store
+    }
     private var tabs: [Tab] = []
     private var selected: Tab?
     private var surface: WKWebView? { selected?.view }

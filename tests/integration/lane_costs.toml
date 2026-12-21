@@ -20,6 +20,7 @@
 "integration/apple_audio_samples_test.py" = 0.1
 "integration/apple_browser_clear_test.py" = 0.1
 "integration/apple_chrome_cookie_import_test.py" = 1.7
+"integration/apple_cookie_handoff_test.py" = 4.9
 "integration/apple_default_browser_test.py" = 0.1
 "integration/apple_live_activities_test.py" = 0.1
 "integration/apple_local_service_test.py" = 0.1
@@ -242,6 +243,7 @@
 "integration/apple_audio_samples_test.py" = 0.9
 "integration/apple_browser_clear_test.py" = 6.5
 "integration/apple_chrome_cookie_import_test.py" = 1.7
+"integration/apple_cookie_handoff_test.py" = 4.9
 "integration/apple_default_browser_test.py" = 0.8
 "integration/apple_live_activities_test.py" = 2.3
 "integration/apple_local_service_test.py" = 5.4

@@ -28,6 +28,8 @@ FEATURES: dict[str, str] = {
     "signed by the device's action key (ADR 0183); a project's hz.toml can't switch it.",
     "app_cookie_import": "The signed Mac app reads Chrome's key and decrypts imported cookies itself; hz only names "
     "the sites and keeps the names (bead ei58y). Off, hz decrypts and hands the values to the desktop app.",
+    "cookie_handoff": "Hand one site's imported sign-in to a paired iPhone or iPad, signed by the Mac app and sealed "
+    "for that device (bead qb6uo); stays off until the Mac app reads Chrome's cookies itself.",
 }
 """Every flag and what it switches on; everything is off unless named in the setting `features`."""
 

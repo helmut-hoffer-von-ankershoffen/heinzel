@@ -455,3 +455,28 @@ def test_share_source_contract(tmp_path, monkeypatch):
     del objects["T"]
     with pytest.raises(ValueError, match="target is missing"):
         guard.check_share_source(tmp_path, objects, "push")
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Apple project parsing uses plutil")
+def test_the_project_compiles_no_debug_only_code_into_release():
+    """The cookie hand-off demo and other `#if DEBUG` hooks stay out of every Release configuration (bead qb6uo)."""
+    project = guard.APPLE / guard.PROJECT
+    objects = guard.json.loads(guard.output(["/usr/bin/plutil", "-convert", "json", "-o", "-", str(project)]))[
+        "objects"
+    ]
+    guard.check_release_conditions(objects)
+    release = next(
+        item for item in objects.values() if item.get("isa") == "XCBuildConfiguration" and item["name"] == "Release"
+    )
+    release["buildSettings"]["SWIFT_ACTIVE_COMPILATION_CONDITIONS"] = "$(inherited) DEBUG"
+    with pytest.raises(ValueError, match="DEBUG compilation condition"):
+        guard.check_release_conditions(objects)
+
+
+@pytest.mark.parametrize("marker", guard.DEBUG_ONLY_MARKERS)
+def test_an_archive_holding_a_debug_only_hook_is_refused(signed_archive, marker):
+    archive, app, _, _ = signed_archive
+    guard.check_archive(archive, "28", REVISION)
+    (app / "Heinzel").write_bytes(b"\x00binary\x00" + marker + b"\x00")
+    with pytest.raises(ValueError, match="Debug-only"):
+        guard.check_archive(archive, "28", REVISION)

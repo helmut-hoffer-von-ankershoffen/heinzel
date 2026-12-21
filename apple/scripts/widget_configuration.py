@@ -34,6 +34,15 @@ PUSH_KEYCHAIN = "team.heinzel.push"
 APS = "aps-environment"
 APP_MODES = ["screen-capture", "audio", "remote-notification"]
 SOURCE_REVISION = "HeinzelSourceRevision"
+DEBUG_ONLY_MARKERS = (
+    b"CookieHandoffDemo",
+    b"HeinzelDemoCookie",
+    b"HeinzelFeatureCookieHandoff",
+    b"heinzel-cookie-fixture-v1",
+    b"heinzel-cookie-fixture-mac-v1",
+    b"cookie-fixture.example",
+)
+"""Strings only the Debug cookie hand-off demo holds (bead qb6uo): a fixture key anyone can derive and no consent."""
 type Plist = dict[str, Any]
 
 
@@ -100,10 +109,29 @@ def output(command: list[str]) -> bytes:
     return result.stdout
 
 
+def check_release_conditions(objects: dict[str, Any]) -> None:
+    """No Release configuration compiles Debug-only code (`#if DEBUG`), at project or target level."""
+    for item in objects.values():
+        if item.get("isa") == "XCBuildConfiguration" and item.get("name") == "Release":
+            conditions = str(item.get("buildSettings", {}).get("SWIFT_ACTIVE_COMPILATION_CONDITIONS", "")).split()
+            require("DEBUG" not in conditions, "A Release configuration sets the DEBUG compilation condition")
+
+
+def check_no_debug_hooks(app: Path) -> None:
+    """No file of the archived app holds a Debug-only hook's marker."""
+    for path in sorted(app.rglob("*")):
+        if path.is_symlink() or not path.is_file():
+            continue
+        data = path.read_bytes()
+        for marker in DEBUG_ONLY_MARKERS:
+            require(marker not in data, f"The archive holds the Debug-only {marker.decode()} in {path.name}")
+
+
 def check_source(apple: Path) -> None:
     """Verify the exact iOS settings for each app and widget build configuration."""
     project = contained_path(apple, PROJECT)
     objects = json.loads(output(["/usr/bin/plutil", "-convert", "json", "-o", "-", str(project)]))["objects"]
+    check_release_conditions(objects)
     for name, (path, identifier) in TARGETS.items():
         (target,) = [obj for obj in objects.values() if obj.get("isa") == "PBXNativeTarget" and obj.get("name") == name]
         configs = objects[target["buildConfigurationList"]]["buildConfigurations"]
@@ -290,6 +318,7 @@ def check_archive(archive: Path, build: str, revision: str) -> str:
     if share_released(APPLE) or share.exists() or share.is_symlink():
         identities.add(check_share_archive(contained_path(app, "PlugIns/HeinzelShare.appex"), build, revision))
     require(len(identities) == 1, "App and widget must share a signing team and identifier prefix")
+    check_no_debug_hooks(app)
     return identities.pop()[0]
 
 
@@ -373,6 +402,8 @@ def main() -> None:
     modes.add_parser("source")
     verify = modes.add_parser("archive")
     publish = modes.add_parser("upload")
+    hooks = modes.add_parser("debug-hooks", help="refuse an .app holding a Debug-only hook")
+    hooks.add_argument("archive", type=Path, help="the .app bundle")
     for operation in (verify, publish):
         operation.add_argument("archive", type=Path)
         operation.add_argument("--build", required=True)
@@ -383,6 +414,8 @@ def main() -> None:
     try:
         if args.mode == "source":
             check_source(APPLE)
+        elif args.mode == "debug-hooks":
+            check_no_debug_hooks(args.archive)
         elif args.mode == "archive":
             check_archive(args.archive, args.build, args.revision)
         else:

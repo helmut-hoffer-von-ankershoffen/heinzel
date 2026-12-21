@@ -169,6 +169,7 @@ jobs:
           CUT_SHA: ${{ steps.mode.outputs.cut_sha }}
           AUTO: ${{ github.event_name == 'schedule' && '--auto' || '' }}
           DRY: ${{ steps.mode.outputs.dry == 'true' && '--dry-run' || '' }}
+          RELEASE_CHANNELS: ${{ vars.RELEASE_CHANNELS }} # names edge: a candidate is cut on its branch, never by PR
         run: |
           tip="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
           pinned=""
@@ -377,6 +378,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TOKEN: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.RELEASE_TOKEN || '' }}
+          RELEASE_CHANNELS: ${{ vars.RELEASE_CHANNELS }}
           PR: ${{ needs.cut.outputs.pr || needs.plan.outputs.pr }}
           VERSION: ${{ needs.plan.outputs.version }}
           CANDIDATE_HEAD: ${{ needs.candidate.outputs.head }}
