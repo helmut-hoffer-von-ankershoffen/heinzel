@@ -201,6 +201,11 @@ class ResidentService:
         from heinzel.modules.system.daemon import _schedule as schedule  # noqa: PLC0415 - small, avoids a cycle
 
         result: list[Task] = []
+        plugins = {
+            record.qualname: f"{record.origin.distribution} {record.origin.version}"
+            for record in self._kernel.modules
+            if not record.origin.builtin
+        }
         for job in self._jobs():
             let = job.let
             if let.trigger == "cron" and schedule.problem(let.schedule):
@@ -215,6 +220,7 @@ class ResidentService:
                     overlap=let.overlap,
                     timeout=let.timeout,
                     catch_up=let.catch_up,
+                    release=plugins.get(job.id.rpartition(":")[0], ""),
                 )
             )
         return result

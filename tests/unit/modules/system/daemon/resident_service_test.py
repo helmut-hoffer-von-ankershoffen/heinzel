@@ -257,6 +257,11 @@ def test_resume_job_is_consumed_by_the_next_loop(service, clock, tmp_path):
         service.resume_job("example:nothing")
 
 
+def test_a_plugins_task_names_the_release_it_comes_from(service):
+    releases = {task.id: task.release for task in service.tasks()}
+    assert releases["example:keeper"] == "heinzel-test 9.9.9"
+
+
 def test_a_quarantined_resident_task_never_stops_the_supervisor(make_kernel, settings, tmp_path, jobs, clock):
     """The notebook's daemon stopped 17 minutes after org:calendar-reminders was quarantined: not by the quarantine."""
     managed: list[list[str]] = []

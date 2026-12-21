@@ -12,6 +12,7 @@ one means the machine slept; that is logged, and missed slots follow the task's 
 __lazy_modules__ = [
     "heinzel.modules.system.daemon",
     "heinzel.modules.system.daemon._runtime",
+    "psutil",
 ]
 
 import contextlib
@@ -26,6 +27,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
 from typing import IO, Literal, Protocol, cast
+
+import psutil
 
 from heinzel import CatchUp
 from heinzel.kernel._logging import log_event
@@ -43,7 +46,7 @@ MAX_CHILDREN = 4
 BACKOFF_FIRST = timedelta(seconds=1)
 BACKOFF_MAX = timedelta(minutes=15)
 QUARANTINE_AFTER = 5
-"""Failed runs in a row after which a task stops until the next version or `resume-job`."""
+"""Failed runs in a row after which a task stops until a new version of hz or its plugin, or `resume-job`."""
 MEMORY_LIMIT_MB = 512.0
 """A child above this resident memory is killed and its run recorded as failed."""
 DRAIN_SECONDS = 60.0
@@ -114,6 +117,8 @@ class Task:
     overlap: Literal["skip", "queue"] = "skip"
     timeout: timedelta = timedelta(minutes=15)
     catch_up: CatchUp = CatchUp.LATEST
+    release: str = ""
+    """The plugin and version the job comes from, empty for hz's own: an update of either may carry the fix."""
 
 
 @dataclass(slots=True)
@@ -124,7 +129,7 @@ class TaskState:
     failures: int = 0
     backoff_until: datetime | None = None
     quarantined: str | None = None
-    """The version that quarantined it; a new version lifts it."""
+    """The version of hz, and of the job's plugin, that quarantined it; a new version of either lifts it."""
     last_start: datetime | None = None
     last_end: datetime | None = None
     last_exit: int | None = None
@@ -252,7 +257,7 @@ class Scheduler:
     """By resident or not: refusals in a row, which lengthen the wait; an admitted start clears them."""
 
     def __post_init__(self) -> None:
-        """Load the durable state; a quarantine from another version is lifted."""
+        """Load the durable state; a quarantine from another version of hz or of the job's plugin is lifted."""
         stored: dict[str, object] = {}
         if self.state_path is not None:
             try:
@@ -264,7 +269,7 @@ class Scheduler:
         for task in self.tasks:
             item = stored.get(task.id)
             state = TaskState.load(cast("dict[str, object]", item)) if isinstance(item, dict) else TaskState()
-            if state.quarantined is not None and state.quarantined != self.version:
+            if state.quarantined is not None and state.quarantined != self._release_of(task):
                 state.quarantined, state.failures, state.backoff_until = None, 0, None
             self.states[task.id] = state
             self.running[task.id] = []
@@ -506,7 +511,7 @@ class Scheduler:
         backoff = min(BACKOFF_FIRST * 2 ** (state.failures - 1), BACKOFF_MAX)
         state.backoff_until = now + backoff
         if state.failures >= QUARANTINE_AFTER:
-            state.quarantined = self.version
+            state.quarantined = self._release_of(next(task for task in self.tasks if task.id == task_id))
             log_event(
                 logger,
                 "daemon.task.quarantined",
@@ -526,6 +531,9 @@ class Scheduler:
             )
 
     # Helpers ----------------------------------------------------------------------------------------------------------
+
+    def _release_of(self, task: Task) -> str:
+        return f"{self.version} {task.release}".rstrip()
 
     def _notice_wake(self, now: datetime, mono: float) -> None:
         if self._last_wall is not None and self._last_monotonic is not None:
@@ -590,6 +598,7 @@ class ProcessChild:
     def __init__(self, process: subprocess.Popen[bytes]) -> None:
         """Watch `process`."""
         self._process = process
+        self._tree: list[psutil.Process] | None = None
 
     @property
     def pid(self) -> int:
@@ -614,12 +623,9 @@ class ProcessChild:
 
     def cpu_seconds(self) -> float | None:
         """User and system CPU time of the child and its descendants, in seconds."""
-        import psutil  # noqa: PLC0415 - only the resident service measures children
-
         try:
-            parent = psutil.Process(self._process.pid)
             total = 0.0
-            for process in [parent, *parent.children(recursive=True)]:
+            for process in self._look(again=False):
                 with contextlib.suppress(psutil.Error):  # one that ended meanwhile counts nothing
                     times = cast("tuple[float, ...]", process.cpu_times())  # user and system are the first two
                     total += times[0] + times[1]
@@ -629,14 +635,23 @@ class ProcessChild:
 
     def rss_mb(self) -> float | None:
         """Resident memory of the child and its descendants."""
-        import psutil  # noqa: PLC0415 - only the resident service measures children
-
         try:
-            parent = psutil.Process(self._process.pid)
-            processes = [parent, *parent.children(recursive=True)]
-            return sum(process.memory_info().rss for process in processes) / 1_000_000
+            return sum(process.memory_info().rss for process in self._look(again=True)) / 1_000_000
         except psutil.Error:
             return None
+
+    def _look(self, *, again: bool) -> list[psutil.Process]:
+        """The child and its descendants; the CPU time takes the ones its memory was just read from.
+
+        Finding descendants lists every process of the machine, once a second while a child runs.
+        """
+        found, self._tree = self._tree, None
+        if again or found is None:
+            parent = psutil.Process(self._process.pid)
+            found = [parent, *parent.children(recursive=True)]
+        if again:
+            self._tree = found
+        return found
 
 
 @dataclass(frozen=True, slots=True)
