@@ -15,6 +15,7 @@ import os
 import re
 import secrets
 import stat
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
@@ -28,6 +29,7 @@ from heinzel.kernel import (
     DaemonHandoverObservation,
     DaemonHandoverPlan,
     DaemonHandoverRequest,
+    Installation,
 )
 from heinzel.modules.system._handover import PendingHandoverError
 from heinzel.modules.system.daemon._handover_files import (
@@ -44,7 +46,7 @@ from heinzel.ports import ServiceManager
 
 if TYPE_CHECKING:
     import subprocess
-    from collections.abc import Callable, Mapping
+    from collections.abc import Mapping
     from pathlib import Path
 
 STALE_TICKS = 3
@@ -94,6 +96,7 @@ class HandoverRequests:
     if TYPE_CHECKING:
         _clock: Callable[[], datetime]
         _continuity_fingerprint: Callable[[], str | None] | None
+        _quiescence_installation: Installation | None
         _platform: str
         _uid: Callable[[], int]
         state_dir: Path
@@ -108,6 +111,13 @@ class HandoverRequests:
         def capture_handover(self) -> DaemonHandoverPlan: ...
         def owned_manager_command(self, command: list[str]) -> subprocess.CompletedProcess[str]: ...
         def owned_unit_state(self, binary: Path, *, allow_absent: bool = False) -> bool: ...
+
+    def _marker_fingerprint(self, polled: bool) -> Callable[[], str | None] | None:
+        """The continuity fingerprint; a status polled every few seconds may take the kept one, admission never."""
+        fingerprint, tool = self._continuity_fingerprint, self._quiescence_installation
+        if polled and tool is not None and fingerprint == tool.startup_fingerprint:
+            return tool.polled_fingerprint
+        return fingerprint
 
     def request_handover(self, previous: DaemonHandoverPlan) -> DaemonHandoverRequest:
         """Request a handover under the lifecycle writer lock.

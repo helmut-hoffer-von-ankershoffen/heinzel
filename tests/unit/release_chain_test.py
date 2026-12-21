@@ -1560,6 +1560,133 @@ def test_plan_cuts_a_release_candidate_by_its_exact_version():
     )
 
 
+@pytest.mark.parametrize(
+    ("channels", "version", "refused"),
+    [
+        ("edge", "0.9.54rc1", True),
+        ("stable, edge", "0.9.54rc1", True),
+        ("edge", "0.9.54", False),  # finals keep the release PR
+        ("", "0.9.54rc1", False),  # before the owner's last switch, a candidate still has its release PR
+        ("stable", "0.9.54rc1", False),
+        ("edgy", "0.9.54rc1", False),
+    ],
+)
+def test_a_candidate_release_pr_is_retired_once_candidates_are_cut_on_their_branch(
+    monkeypatch, capsys, channels, version, refused
+):
+    monkeypatch.setattr(chain, "get", reader(routes() | {"rulesets": []}))
+    monkeypatch.setattr(chain, "main_gate", lambda *_: "Linux push 7")
+    monkeypatch.setenv("RELEASE_CHANNELS", channels)
+    phases = []
+    monkeypatch.setattr(chain, "output", lambda found: phases.append(found["phase"]))
+    code = chain.main(["plan", "--tip", TIP, "--version", version, "--wait", "0"])
+    out = capsys.readouterr().out
+    assert code == (1 if refused else 0), out
+    assert ("never by a release PR" in out) is refused
+    assert phases == ([] if refused else ["cut"])  # a refused real plan outputs nothing: no job after it runs
+    assert chain.main(["plan", "--tip", TIP, "--version", version, "--dry-run"]) == 0
+    assert phases[-1] == ("refused" if refused else "cut")
+
+
+def tag_ruleset(pattern="refs/tags/v*rc*", rule="creation", enforcement="active"):
+    return {
+        "id": 5,
+        "enforcement": enforcement,
+        "target": "tag",
+        "conditions": {"ref_name": {"include": [pattern], "exclude": []}},
+        "rules": [{"type": rule}],
+        "bypass_actors": [{"actor_type": "DeployKey"}],
+    }
+
+
+def rulesets_read(*found, broken=False):
+    def read(path):
+        if broken:
+            msg = "boom"
+            raise chain.ChainError(msg)
+        if path.startswith("rulesets?"):
+            return [{"id": one["id"], "enforcement": one["enforcement"]} for one in found]
+        return next((one for one in found if path == f"rulesets/{one['id']}"), None)
+
+    return read
+
+
+@pytest.mark.parametrize("phase", ["cut", "candidate"])
+@pytest.mark.parametrize(
+    ("read", "channels", "refused"),
+    [
+        (rulesets_read(tag_ruleset()), "", "creation of v*rc* tags is restricted"),
+        (rulesets_read(tag_ruleset("refs/tags/v*")), "", "creation of v*rc* tags is restricted"),
+        (rulesets_read(broken=True), "", "cannot be read"),
+        (rulesets_read(), "edge", "RELEASE_CHANNELS names edge"),
+        (rulesets_read(), "", ""),
+        (rulesets_read(tag_ruleset(rule="update")), "", ""),  # B4a alone does not stop the tag push
+        (rulesets_read(tag_ruleset(enforcement="evaluate")), "", ""),
+    ],
+    ids=["rc-rule", "v-rule", "unreadable", "edge", "none", "update-only", "evaluate-only"],
+)
+def test_an_rc_release_pr_is_refused_by_the_tag_ruleset_in_every_phase_and_finals_are_not(
+    phase, read, channels, refused
+):
+    plan = chain.step_plan("0.9.54rc1", phase, "x")
+    result = chain.retired_candidate_pr(plan, channels, read)
+    assert (result["phase"] == "refused") is bool(refused)
+    assert refused in result["reason"] if refused else result == plan
+    final = chain.step_plan("0.9.54", phase, "x")
+    assert chain.retired_candidate_pr(final, channels, read) == final
+    assert chain.rc_release_pr_refusal("0.9.54", channels, read) == ""
+
+
+@pytest.mark.parametrize(
+    ("version", "read", "code"),
+    [
+        ("0.9.54rc1", rulesets_read(tag_ruleset()), 1),
+        ("0.9.54rc1", rulesets_read(broken=True), 1),
+        ("0.9.54", rulesets_read(tag_ruleset()), None),
+        ("0.9.54", rulesets_read(broken=True), None),
+    ],
+    ids=["rc-rule", "rc-unreadable", "final-rule", "final-unreadable"],
+)
+def test_merge_refuses_an_rc_release_pr_before_main_changes_and_never_a_final(monkeypatch, capsys, version, read, code):
+    monkeypatch.setattr(chain, "get", read)
+    monkeypatch.setenv("RELEASE_TOKEN", "t")
+    monkeypatch.setenv("GITHUB_RUN_ID", "5")
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
+    monkeypatch.setenv("RELEASE_CHANNELS", "")
+    reached = []
+
+    def stop(*_a, **_k):
+        reached.append(True)
+        msg = "reached the merge"
+        raise chain.ChainError(msg)
+
+    monkeypatch.setattr(chain, "merge", stop)
+    args = ["merge", "--pr", "7", "--version", version, "--candidate-head", "a" * 40]
+    args += ["--candidate-tree", "b" * 40, "--candidate-run", "9", "--wait", "0"]
+    if code is None:
+        assert chain.main(args) == 1
+        assert reached
+        assert "reached the merge" in capsys.readouterr().out
+    else:
+        assert chain.main(args) == code
+        assert not reached
+        assert "release candidate" in capsys.readouterr().out
+
+
+def test_the_chain_reads_the_channel_switch_where_it_plans():
+    workflow = (ROOT / ".github/workflows/release-chain.yml").read_text()
+    plan = workflow[workflow.index("      - id: plan\n") : workflow.index("\n  cut:")]
+    assert "          RELEASE_CHANNELS: ${{ vars.RELEASE_CHANNELS }}" in plan
+    assert "scripts/release_chain.py plan" in plan
+
+
+def test_the_merge_step_reads_the_channel_switch_where_it_merges():
+    workflow = (ROOT / ".github/workflows/release-chain.yml").read_text()
+    merge = workflow[workflow.index("      - id: merge\n") : workflow.index("\n      - name: Lift the freeze")]
+    assert "          RELEASE_CHANNELS: ${{ vars.RELEASE_CHANNELS }}" in merge
+    assert "scripts/release_chain.py merge" in merge
+
+
 def test_a_release_title_in_an_unrelated_commit_body_does_not_block_a_cut():
     data = routes(commits=["fix: keep a release note\n\nchore(release): v0.9.54 (#9)"])
     assert chain.plan(reader(data), "", auto=False, tip=TIP)["phase"] == "cut"

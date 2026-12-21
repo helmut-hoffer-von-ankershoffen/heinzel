@@ -12,6 +12,7 @@ from collections.abc import Callable, Iterable, Mapping
 from functools import partial
 from typing import Any, cast
 
+from heinzel.services.core import _activity_recorder as activity
 from heinzel.services.core._capability_routing import (
     _SCHEME,  # pyright: ignore[reportPrivateUsage]
     _SHOWN,  # pyright: ignore[reportPrivateUsage]
@@ -570,6 +571,18 @@ class Capabilities:
             self._instances[key] = instance
         return self._instances[key]
 
+    def forget(self, stale: Callable[[Callable[..., Any]], bool]) -> None:
+        """Drop what settings decided: every adapter's hosts and links, and each adapter built from stale settings.
+
+        The kernel calls it when a long-running head takes up changed settings: the next doctor, matrix or call
+        reads the hosts again and builds such an adapter afresh. Callers holding an old adapter keep it.
+        """
+        self._hosts.clear()
+        self._links.clear()
+        built = [key for key in self._instances if any(stale(a.let.factory) for a in self.adapters.get(key, []))]
+        for key in built:
+            self._instances.pop(key, None)
+
     def instance(self, capability: str, name: str) -> tuple[Adapter, object]:
         """The adapter `name` of `capability` itself, built once, for the kernel's own trusted callers (ADR 0159).
 
@@ -578,6 +591,9 @@ class Capabilities:
         Raises:
             HeinzelError: If no adapter or two adapters of `capability` have that name, or it can't be built.
         """
+        if (clicked := activity.clicked()) is not None:
+            msg = f"{clicked} can't use the {capability} adapter {name!r}: a click may touch only its own data."
+            raise HeinzelError(msg)
         candidates = self.adapters.get((capability, name), [])
         if len(candidates) != 1:
             why = "is installed" if not candidates else "is unambiguous"

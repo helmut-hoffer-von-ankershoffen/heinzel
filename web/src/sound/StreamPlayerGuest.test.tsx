@@ -135,6 +135,43 @@ describe("desktop player guest", () => {
     },
   );
 
+  it("sends a single shared edge between floating native media and controls", async () => {
+    const player = vi.fn(async (_request: Record<string, unknown>) => ({
+      status: "ready",
+      ready: true,
+      state: 1,
+      error: false,
+    }));
+    Object.defineProperty(window, "heinzelDesktop", {
+      value: { lifecycle: vi.fn(), player, browserPlayerChrome: true, onPlayerIntent: () => () => {} },
+      configurable: true,
+    });
+    const view = render(
+      <>
+        <div data-native-browser-surface="" />
+        <StreamPlayer soundscape={soundscape} stream={stream} level={{ gain: 0.5, seconds: 0, playing: true }} />
+      </>,
+    );
+    const provider = screen.getByRole("img", { name: "FM player" });
+    const card = provider.closest("section") as HTMLElement;
+    const browser = view.container.querySelector("[data-native-browser-surface]") as HTMLElement;
+    const controls = card.querySelector("[data-native-player-controls]") as HTMLElement;
+    vi.spyOn(browser, "getBoundingClientRect").mockReturnValue(new DOMRect(440, 60, 300, 450));
+    vi.spyOn(card, "getBoundingClientRect").mockReturnValue(new DOMRect(300, 59, 360, 383));
+    vi.spyOn(provider, "getBoundingClientRect").mockReturnValue(new DOMRect(301, 101.25, 358, 200));
+    vi.spyOn(controls, "getBoundingClientRect").mockReturnValue(new DOMRect(301, 301.25, 358, 140));
+    fireEvent(window, new Event("resize"));
+    await waitFor(() =>
+      expect(player).toHaveBeenCalledWith({
+        action: "floatingLayout",
+        bounds: { x: 301, y: 301, width: 358, height: 140 },
+        card: { x: 300, y: 59, width: 360, height: 383 },
+        media: { x: 301, y: 101, width: 358, height: 200 },
+        title: "FM",
+      }),
+    );
+  });
+
   it("retains the guest and its controls through expansion and return", async () => {
     const player = vi.fn(async (_request: Record<string, unknown>) => ({
       status: "ready",

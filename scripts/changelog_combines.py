@@ -26,6 +26,9 @@ The block's closing `Maintenance: N changes ...` line becomes one entry under "M
 `--body SHA=FILE` reads a commit's message from FILE instead of git: that corrects a published section whose squash
 body predates the list.
 
+A `Combines #N` line without a title (optionally ending in a period) is read the same way, from the member's
+pull request.
+
 A combine whose body has no `Combines` lines (a hand-written "Members:" list, or only the title "fix: 0.9.78 combine of
 1125, 1126 and 1131") is expanded from its member numbers: the "Members:" bullets `- #N ...`, else the numbers in the
 title. Each member's own pull request title, read with `gh api`, gives its type and title. A member that is a combine
@@ -48,6 +51,8 @@ from pathlib import Path
 from typing import Protocol
 
 MEMBER = re.compile(r"^Combines #(?P<number>\d+) (?P<subject>\S.*)$")
+# A member named without its title (`Combines #1378.`): its title is read from the pull request.
+BARE_MEMBER = re.compile(r"^Combines #(?P<number>\d+)\.?$")
 # Only a conventional subject starts an integrated change, so a wrapped title that begins with "Integrates" continues.
 INTEGRATED = re.compile(r"^(?:[-*] )?Integrates (?P<subject>[a-z]+(?:\([^)]+\))?!?: \S.*)$")
 SUBJECT = re.compile(
@@ -178,7 +183,7 @@ def members(body: str) -> list[Member]:
 def listed_numbers(title: str, body: str) -> list[int]:
     """The member numbers a combine names: `Combines #N` lines, else "Members:" bullets, else its title's list."""
     lines = [raw.strip() for raw in body.splitlines()]
-    found = [int(m["number"]) for line in lines if (m := MEMBER.match(line))]
+    found = [int(m["number"]) for line in lines if (m := MEMBER.match(line) or BARE_MEMBER.match(line))]
     if not found and "Members:" in lines:
         for line in lines[lines.index("Members:") + 1 :]:
             if not line:
@@ -393,7 +398,9 @@ def _expansion(line: str, body_of: BodyOf, pull_of: PullOf | None) -> tuple[list
     message = body_of(match["sha"])
     subject = message.split("\n", 1)[0]
     combine = COMBINE_PR.search(line)
-    if COMBINE.search(subject) or any(MEMBER.match(raw.strip()) for raw in message.splitlines()):
+    if COMBINE.search(subject) or any(
+        MEMBER.match(raw.strip()) or BARE_MEMBER.match(raw.strip()) for raw in message.splitlines()
+    ):
         if combine is None:
             msg = f"combine entry links no pull request of its own: {line}"
             raise ValueError(msg)

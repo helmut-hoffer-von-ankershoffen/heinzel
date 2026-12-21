@@ -1,0 +1,637 @@
+"""The release-branch cut of a candidate (ADR 0114): base, version, stamp, Publish's check, and the push switch."""
+
+import importlib.util
+import json
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+import yaml
+
+from heinzel.testing import scaled
+
+pytestmark = pytest.mark.unit
+ROOT = Path(__file__).resolve().parents[2]
+SPEC = importlib.util.spec_from_file_location("release_cut", ROOT / "scripts/release_cut.py")
+assert SPEC
+assert SPEC.loader
+cut = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = cut
+SPEC.loader.exec_module(cut)
+WORKFLOW = ROOT / ".github/workflows/candidate.yml"
+FLOOR = cut.script("pypi_release").FLOOR
+SECTION = (
+    "\n## [{v}](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/tag/v{v}) - 2026-12-20 12:00 UTC\n"
+    "\n\n### ✨ Features\n\n- **release:** Cut a candidate on its branch ([abc1234](https://example.invalid/c))\n"
+)
+
+
+# ------------------------------------------------------------------------------------------------ the version
+@pytest.mark.parametrize(
+    ("tags", "current", "expected"),
+    [
+        ([], "0.0.0", "0.0.1rc1"),
+        (["v0.9.98", "v0.9.99rc15", "v0.9.99rc16"], "0.9.99rc16", "0.9.99rc17"),
+        (["v0.9.98", "v0.9.99rc9", "v0.9.99rc10"], "0.9.99rc9", "0.9.99rc11"),  # numeric, never by text
+        (["v0.9.98", "v0.9.99rc3", "v0.9.99"], "0.9.99", "0.9.100rc1"),  # a final ends its candidates
+        (["v0.9.98", "edge-v0.9.99.dev4", "v0.9.99rc1-probe", "v0.9.99rc1"], "0.9.99rc1", "0.9.99rc2"),
+    ],
+)
+def test_the_next_candidate_counts_from_the_release_tags(tags, current, expected):
+    assert cut.next_version(tags, current) == expected
+
+
+@pytest.mark.parametrize(
+    ("branches", "expected"),
+    [
+        (["release/v0.9.99rc17"], "0.9.99rc18"),  # pushed without its tag: the number is taken all the same
+        (["release/v0.9.99rc17", "release/v0.9.99rc16"], "0.9.99rc18"),
+        (["release/v0.9.100"], "0.9.99rc17"),  # a final's release pull request branch is no candidate number
+        (["release/v0.7.3", "release/topic"], "0.9.99rc17"),
+    ],
+)
+def test_a_release_branch_without_its_tag_counts_as_a_taken_number(branches, expected):
+    assert cut.next_version(["v0.9.98", "v0.9.99rc16"], "0.9.99rc16", branches) == expected
+
+
+def test_a_base_at_or_past_the_next_candidate_is_refused():
+    with pytest.raises(cut.CutError, match="not above it"):
+        cut.next_version(["v0.9.98", "v0.9.99rc2"], "0.9.99rc3")
+    with pytest.raises(cut.CutError, match="not above it"):
+        cut.next_version(["v0.9.98", "v0.9.99rc2"], "0.9.99")
+
+
+# ------------------------------------------------------------------------------------------------ a Core-shaped repo
+RELEASE_FILES = (
+    *cut.STAMPED,
+    cut.CHANGELOG,
+    "copier.yml",
+    "src/heinzel/heads/_release_source.py",
+    "scripts/pypi_release.py",
+)
+PIN = "0.9.99rc16"
+ROW = re.compile(r'^    "([^"]+)": \("ui", "serve"\),\n', re.MULTILINE)
+HEADING = re.compile(r"^## \[([^\]]+)\]\(", re.MULTILINE)
+
+
+def newer(version: str) -> bool:
+    try:
+        return cut.order(f"v{version}") > cut.order(f"v{PIN}")
+    except ValueError:
+        return False
+
+
+def unstamped(name: str, data: bytes) -> bytes:
+    """Core's real release file as main held it at PIN: whatever the checkout is (main, a stamped release tree)."""
+    if name == cut.CHANGELOG:  # drop every section above PIN
+        text = data.decode()
+        starts = [(found.start(), found[1]) for found in HEADING.finditer(text)]
+        ends = [start for start, _ in starts[1:]] + [len(text)]
+        for (start, version), end in reversed(list(zip(starts, ends, strict=True))):
+            if newer(version):
+                text = text[:start] + text[end:]
+        return text.encode()
+    if name == "scripts/acceptance/run_acceptance.py":  # drop the acceptance rows above PIN
+        return ROW.sub(lambda row: "" if newer(row[1]) else row[0], data.decode()).encode()
+    if name in cut.STAMPED:  # pin the version
+        now = cut.script("release_source").project_version((ROOT / "pyproject.toml").read_bytes())
+        return data.replace(f'"{now}"'.encode(), f'"{PIN}"'.encode())
+    return data
+
+
+def test_the_fixture_is_unstamped_at_the_pin_on_a_stamped_tree():
+    """A release pull request's tree (stamped past PIN) gives the same fixture shape as main."""
+    table = 'FOREGROUND_UI = {\n    "0.9.99rc16": ("ui", "serve"),\n    "0.9.99rc17": ("ui", "serve"),\n}\n'
+    acceptance = unstamped("scripts/acceptance/run_acceptance.py", table.encode()).decode()
+    assert acceptance == 'FOREGROUND_UI = {\n    "0.9.99rc16": ("ui", "serve"),\n}\n'
+    log = "# Changelog\n\n" + "".join(SECTION.format(v=v).lstrip("\n") for v in ("0.9.99rc18", "0.9.99rc17", PIN))
+    assert [found[1] for found in HEADING.finditer(unstamped(cut.CHANGELOG, log.encode()).decode())] == [PIN]
+
+
+@pytest.fixture
+def repo(tmp_path, monkeypatch):
+    """main with Core's real release files at 0.9.99rc16 and one reviewed change after the floor."""
+    git_path = shutil.which("git")
+    assert git_path
+
+    def git(*args):
+        return subprocess.run(
+            [git_path, *args], cwd=tmp_path, check=True, capture_output=True, text=True, timeout=scaled(15)
+        ).stdout.strip()
+
+    git("init", "--initial-branch=main")
+    git("config", "user.name", "Fixture")
+    git("config", "user.email", "fixture@example.invalid")
+    git("config", "tag.gpgSign", "false")
+    git("config", "commit.gpgSign", "false")
+    rule = cut.script("release_source")
+    for name in RELEASE_FILES:
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_bytes(unstamped(name, (ROOT / name).read_bytes()))
+    assert rule.project_version((tmp_path / "pyproject.toml").read_bytes()) == PIN
+    git("add", ".")
+    git("commit", "-m", "chore(release): v0.9.99rc16 (#1401)")
+    git("tag", "-a", "v0.9.99rc16", "-m", "v0.9.99rc16")
+    floor = git("rev-parse", "HEAD")
+    monkeypatch.setattr(cut.script("pypi_release"), "FLOOR", floor)
+    checker = tmp_path / "scripts/pypi_release.py"  # Publish's own copy at the tag names this main's floor too
+    checker.write_text(checker.read_text(encoding="utf-8").replace(FLOOR, floor))
+    (tmp_path / "feature.py").write_text("code = 1\n")
+    git("add", ".")
+    git("commit", "-m", "feat(web): a reviewed change (#1402)")
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+    return tmp_path, git
+
+
+def stamp_and_tag(root, git, version="0.9.99rc17", generated=None):
+    base = git("rev-parse", "HEAD")
+    text = cut.section(generated or SECTION.format(v=version), version, f"Release candidate {version}.")
+    written = cut.stamp(root, version, text)
+    git("commit", "--all", "-m", f"chore(release): v{version}")
+    git("tag", "-a", f"v{version}", "-m", f"v{version}")
+    git("update-ref", f"refs/remotes/origin/release/v{version}", "HEAD")
+    return base, written
+
+
+def test_a_stamp_on_the_base_passes_the_publish_release_source_check(repo):
+    root, git = repo
+    base, written = stamp_and_tag(root, git)
+    assert written == [*cut.STAMPED, cut.CHANGELOG]
+    assert cut.verify(root, "v0.9.99rc17", base) == git("rev-parse", "HEAD")
+    assert git("diff", "--name-only", base, "HEAD").split() == sorted(written)  # copier.yml keeps the last final
+    changelog = (root / cut.CHANGELOG).read_text(encoding="utf-8")
+    assert changelog.index("## [0.9.99rc17]") < changelog.index("## [0.9.99rc16]")
+    assert "\n\nRelease candidate 0.9.99rc17.\n\n### ✨ Features\n" in changelog
+    done = subprocess.run(
+        [sys.executable, "-I", "scripts/pypi_release.py", "checkout", "v0.9.99rc17"],  # as Publish runs it, in the tag
+        cwd=root,
+        capture_output=True,
+        text=True,
+        timeout=scaled(30),
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr  # Publish's own command, from the tagged tree, admits the stamp
+    assert done.stdout.strip() == f"commit={git('rev-parse', 'HEAD')}"
+
+
+def test_a_stamp_that_changes_code_is_refused(repo):
+    root, git = repo
+    base = git("rev-parse", "HEAD")
+    cut.stamp(root, "0.9.99rc17", cut.section(SECTION.format(v="0.9.99rc17"), "0.9.99rc17", "Candidate."))
+    (root / "feature.py").write_text("code = 2\n")
+    git("commit", "--all", "-m", "chore(release): v0.9.99rc17")
+    git("tag", "-a", "v0.9.99rc17", "-m", "v0.9.99rc17")
+    git("update-ref", "refs/remotes/origin/release/v0.9.99rc17", "HEAD")
+    with pytest.raises(cut.CutError, match=r"feature\.py, which is not a release file"):
+        cut.verify(root, "v0.9.99rc17", base)
+
+
+def test_a_stamp_on_another_base_is_refused(repo):
+    root, git = repo
+    stamp_and_tag(root, git)
+    with pytest.raises(cut.CutError, match="not 000000000"):
+        cut.verify(root, "v0.9.99rc17", "0" * 40)
+
+
+def test_a_stamp_without_its_release_branch_is_refused(repo):
+    root, git = repo
+    base, _ = stamp_and_tag(root, git)
+    git("update-ref", "-d", "refs/remotes/origin/release/v0.9.99rc17")
+    with pytest.raises(cut.CutError, match="does not point at the tagged commit"):
+        cut.verify(root, "v0.9.99rc17", base)
+
+
+@pytest.mark.parametrize("tag", ["v0.9.99", "v0.9.99rc0", "0.9.99rc17", "v0.9.99rc17-x"])
+def test_verify_refuses_a_tag_that_is_no_candidate(repo, tag):
+    root, git = repo
+    head = git("rev-parse", "HEAD")
+    with pytest.raises(cut.CutError, match="not a release candidate tag"):
+        cut.verify(root, tag, head)
+
+
+def test_the_stamp_needs_a_clean_base(repo):
+    root, _ = repo
+    (root / "feature.py").write_text("code = 3\n")
+    with pytest.raises(cut.CutError, match="not clean"):
+        cut.stamp(root, "0.9.99rc17", cut.section(SECTION.format(v="0.9.99rc17"), "0.9.99rc17", "Candidate."))
+
+
+@pytest.mark.parametrize(
+    ("generated", "intro", "match"),
+    [
+        (SECTION.format(v="0.9.99rc18"), "Candidate.", "did not write one section"),
+        (SECTION.format(v="0.9.99rc17") + "\n## [0.9.98](x) - y\n", "Candidate.", "did not write one section"),
+        (SECTION.format(v="0.9.99rc17"), "two\nlines", "one plain line"),
+        (SECTION.format(v="0.9.99rc17"), "## a heading", "one plain line"),
+        (SECTION.format(v="0.9.99rc17"), " ", "one plain line"),
+    ],
+)
+def test_the_changelog_section_is_one_section_of_this_version(generated, intro, match):
+    with pytest.raises(cut.CutError, match=match):
+        cut.section(generated, "0.9.99rc17", intro)
+
+
+def test_a_control_character_in_the_section_is_refused_by_the_rule(repo):
+    root, _ = repo
+    text = cut.section(SECTION.format(v="0.9.99rc17").replace("Cut a", "Cut\u202ea"), "0.9.99rc17", "Candidate.")
+    with pytest.raises(cut.CutError, match="plain text"):
+        cut.stamp(root, "0.9.99rc17", text)
+
+
+def test_nothing_is_cut_when_the_newest_release_holds_the_base(repo):
+    root, git = repo
+    tags = ["v0.9.99rc16"]
+    head = git("rev-parse", "HEAD")
+    assert cut.plan(root, head, tags) == {
+        "base": head,
+        "current": "0.9.99rc16",
+        "version": "0.9.99rc17",
+        "tag": "v0.9.99rc17",
+        "branch": "release/v0.9.99rc17",
+    }
+    assert cut.plan(root, git("rev-parse", "HEAD^"), tags) is None  # the rc16 commit on main itself
+    stamp_and_tag(root, git)  # rc17 on its branch: its base is the stamp's parent, not the stamp
+    assert cut.newest_base(root, [*tags, "v0.9.99rc17"]) == head
+    assert cut.plan(root, head, [*tags, "v0.9.99rc17"]) is None
+
+
+# ------------------------------------------------------------------------------------------------ waiting for a base
+def test_the_base_is_read_again_while_it_waits_up_to_the_ceiling():
+    rules = cut.script("release_base")
+    now = [0.0]
+    answers = iter([rules.Wait("no base yet"), "base"])
+    heads = []
+
+    def decide(head):
+        heads.append(head)
+        answer = next(answers)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    def sleep(seconds):
+        now[0] += seconds
+
+    assert cut.decide_base(decide, lambda: f"head{len(heads)}", 120, clock=lambda: now[0], sleep=sleep) == "base"
+    assert heads == ["head0", "head1"]  # main's head is read again on every try
+    answers = iter([rules.Wait("still none")])
+    with pytest.raises(rules.Wait, match="still none"):  # a ceiling of 0 tries once and gives the wait back
+        cut.decide_base(decide, lambda: "h", 0, clock=lambda: now[0], sleep=sleep)
+
+
+# ------------------------------------------------------------------------------------------------ the push switch
+TAG = "v0.9.99rc17"
+KEY = [{"actor_id": None, "actor_type": "DeployKey", "bypass_mode": "always"}]
+
+
+def ruleset(target, include, rules, bypass, **extra):
+    refs = {"include": include, "exclude": extra.pop("exclude", [])}
+    one = {"target": target, "enforcement": "active", "conditions": {"ref_name": refs}, "rules": rules}
+    if bypass is not None:
+        one["bypass_actors"] = bypass
+    return one | extra
+
+
+def owner_settings():
+    """The settings of the review's conclusion: B1, B2, B3' and B4b on rc tags, B4a on every v* tag, A1, B5'."""
+    return {
+        1: ruleset("branch", ["refs/heads/release/*", "refs/heads/release/**/*"], [{"type": "creation"}], KEY),
+        2: ruleset(
+            "branch",
+            ["refs/heads/release/*", "refs/heads/release/**/*"],
+            [{"type": "update"}, {"type": "deletion"}, {"type": "non_fast_forward"}],
+            [],
+        ),
+        3: ruleset("tag", ["refs/tags/v*rc*", "refs/tags/v*rc*/**"], [{"type": "creation"}], KEY),
+        4: ruleset("tag", ["refs/tags/v*", "refs/tags/v*/**"], [{"type": "update"}], []),
+        5: ruleset("tag", ["refs/tags/v*rc*", "refs/tags/v*rc*/**"], [{"type": "deletion"}], []),
+        6: ruleset("tag", ["refs/tags/v*"], [{"type": "creation"}], []) | {"enforcement": "disabled"},
+    }
+
+
+def settings(rulesets=None, *, effective=None, release_env=None, signing_tags=("v*rc*",)):
+    """A GitHub reader over `rulesets`; the branch's effective rules are the active branch rulesets' rules."""
+    rulesets = owner_settings() if rulesets is None else rulesets
+    if effective is None:
+        effective = [
+            {"type": rule["type"], "ruleset_id": number}
+            for number, one in rulesets.items()
+            if one["target"] == "branch" and one["enforcement"] == "active"
+            for rule in one["rules"]
+        ]
+    data = {
+        "rulesets?includes_parents=false&per_page=100": [
+            {"id": number, "enforcement": one["enforcement"]} for number, one in rulesets.items()
+        ],
+        **{f"rulesets/{number}": one for number, one in rulesets.items()},
+        f"rules/branches/release%2F{TAG}": effective,
+        "environments/release/deployment-branch-policies?per_page=100": {
+            "branch_policies": release_env if release_env is not None else [{"name": "main", "type": "branch"}]
+        },
+        "environments/macos-developer-id/deployment-branch-policies?per_page=100": {
+            "branch_policies": [{"name": "main", "type": "branch"}, *({"name": n, "type": "tag"} for n in signing_tags)]
+        },
+    }
+    return data.__getitem__
+
+
+def policy_tree(tmp_path, *, rc):
+    """A tree whose `scripts/release_signing_policy.py` signs finals only, or candidates too (as after Core C3)."""
+    root = tmp_path / ("rc" if rc else "finals")
+    (root / "scripts").mkdir(parents=True)
+    shape = r"v\d+\.\d+\.\d+(?:rc\d+)?" if rc else r"v\d+\.\d+\.\d+"
+    (root / "scripts/release_signing_policy.py").write_text(
+        f'import re\nTAG_REF = re.compile(r"refs/tags/({shape})")\n'
+    )
+    return root
+
+
+@pytest.fixture
+def signs_rc(tmp_path):
+    return policy_tree(tmp_path, rc=True)
+
+
+def test_the_cut_pushes_only_when_every_owner_setting_is_read_back(signs_rc):
+    assert cut.ready(settings(), TAG, "edge", signs_rc) == []
+    assert cut.ready(settings(), TAG, "stable, edge", signs_rc) == []
+
+
+def test_rules_widened_back_to_every_v_tag_still_pass(signs_rc):
+    wide = owner_settings()
+    wide[3]["conditions"]["ref_name"]["include"] = ["refs/tags/v*"]
+    wide[5]["conditions"]["ref_name"]["include"] = ["refs/tags/v*"]
+    assert cut.ready(settings(wide, signing_tags=("v*",)), TAG, "edge", signs_rc) == []
+
+
+def test_the_signing_policy_is_read_from_the_stamped_tree_not_from_main(monkeypatch, tmp_path):
+    """Publish on the tag runs the base's policy: main may sign rc tags while the base does not yet (Core C3)."""
+    main = cut.script("release_signing_policy")
+    monkeypatch.setattr(main, "TAG_REF", re.compile(r"refs/tags/(v\d+\.\d+\.\d+(?:rc\d+)?)"))
+    assert cut.ready(settings(), TAG, "edge", policy_tree(tmp_path, rc=False)) == [
+        f"the stamped tree's signing policy does not sign refs/tags/{TAG} in Publish"
+    ]
+
+
+def test_todays_signing_policy_signs_the_candidate_tag_so_only_the_settings_gate_the_cut():
+    """Core C3: Publish signs at an rc tag; only the owner's settings, each on its own, keep the cut a dry run."""
+    assert cut.ready(settings(), TAG, "edge", ROOT) == []
+    assert cut.ready(settings(), TAG, "", ROOT) == ["repository variable RELEASE_CHANNELS does not name edge"]
+
+
+def test_a_tree_without_a_signing_policy_keeps_the_cut_a_dry_run(tmp_path):
+    assert cut.ready(settings(), TAG, "edge", tmp_path) == [
+        f"the signing policy at {tmp_path} cannot be read (FileNotFoundError)"
+    ]
+
+
+def without(number, **change):
+    found = owner_settings()
+    if change:
+        found[number] = found[number] | change
+    else:
+        del found[number]
+    return found
+
+
+def excluded(number):
+    found = owner_settings()
+    found[number]["conditions"]["ref_name"]["exclude"] = ["refs/tags/v9*"]
+    return found
+
+
+TAG_GAP = "no active tag ruleset without exclude ({who}) gives {pattern} the rule {kind}"
+CREATE_RC = TAG_GAP.format(who="deploy key only", pattern="refs/tags/v*rc*", kind="creation")
+DELETE_RC = TAG_GAP.format(who="no bypass", pattern="refs/tags/v*rc*", kind="deletion")
+UPDATE_ALL = TAG_GAP.format(who="no bypass", pattern="refs/tags/v*", kind="update")
+
+
+def branch_gap(who, kind):
+    return f"no active branch ruleset ({who}) gives release/{TAG} the rule {kind}"
+
+
+@pytest.mark.parametrize(
+    ("read", "channels", "missing"),
+    [
+        (settings(), "", ["repository variable RELEASE_CHANNELS does not name edge"]),
+        (settings(), "stable", ["repository variable RELEASE_CHANNELS does not name edge"]),
+        # B1 and B2 on the exact branch, as GitHub applies them
+        (settings(without(1)), "edge", [branch_gap("deploy key only", "creation")]),
+        (
+            settings(without(2)),
+            "edge",
+            [branch_gap("no bypass", kind) for kind in ("update", "deletion", "non_fast_forward")],
+        ),
+        (
+            settings(effective=[]),
+            "edge",
+            [branch_gap("deploy key only", "creation")]
+            + [branch_gap("no bypass", kind) for kind in ("update", "deletion", "non_fast_forward")],
+        ),  # an exclude that spares this branch: the effective rules say so
+        (settings(without(1, target="tag")), "edge", [branch_gap("deploy key only", "creation")]),
+        (
+            settings(without(2, bypass_actors=KEY)),
+            "edge",
+            [branch_gap("no bypass", kind) for kind in ("update", "deletion", "non_fast_forward")],
+        ),
+        (
+            settings(without(1, bypass_actors=[*KEY, {"actor_id": 5, "actor_type": "RepositoryRole"}])),
+            "edge",
+            [branch_gap("deploy key only", "creation")],
+        ),
+        # B3', B4a, B4b on the tags
+        (
+            settings(without(3)),
+            "edge",
+            [CREATE_RC, "environment macos-developer-id admits tag v*rc*, which no key-only creation rule covers"],
+        ),
+        (settings(without(4)), "edge", [UPDATE_ALL]),
+        (settings(without(5)), "edge", [DELETE_RC]),
+        (settings(excluded(5)), "edge", [DELETE_RC]),
+        (settings(without(4, target="branch")), "edge", [UPDATE_ALL]),
+        (settings(without(4, bypass_actors=[{"actor_id": 5, "actor_type": "RepositoryRole"}])), "edge", [UPDATE_ALL]),
+        (settings(without(5, enforcement="evaluate")), "edge", [DELETE_RC]),
+        # A1 and B5'
+        (
+            settings(release_env=[{"name": "main", "type": "branch"}, {"name": "*", "type": "branch"}]),
+            "edge",
+            ["environment release does not admit branch main only"],
+        ),
+        (settings(signing_tags=()), "edge", ["environment macos-developer-id does not admit tag v*rc*"]),
+        (
+            settings(signing_tags=("v*rc*", "v*")),
+            "edge",
+            ["environment macos-developer-id admits tag v*, which no key-only creation rule covers"],
+        ),
+    ],
+)
+def test_a_missing_setting_keeps_the_cut_a_dry_run(signs_rc, read, channels, missing):
+    assert cut.ready(read, TAG, channels, signs_rc) == missing
+
+
+def test_bypass_actors_the_token_cannot_read_are_left_to_the_owner_check(signs_rc):
+    hidden = owner_settings()
+    for one in hidden.values():
+        one.pop("bypass_actors", None)
+    assert cut.ready(settings(hidden), TAG, "edge", signs_rc) == []
+
+
+def test_settings_that_cannot_be_read_keep_the_cut_a_dry_run(signs_rc):
+    def broken(path):
+        raise subprocess.CalledProcessError(1, ["gh", "api", path])
+
+    assert cut.ready(broken, TAG, "edge", signs_rc) == [
+        "the rulesets cannot be read (CalledProcessError)",
+        "environment release cannot be read (CalledProcessError)",
+        "environment macos-developer-id cannot be read (CalledProcessError)",
+    ]
+
+
+@pytest.mark.parametrize("tag", ["v0.9.99", "v1.0.0", "edge-v0.9.99"])
+def test_ready_refuses_a_tag_that_is_no_candidate(signs_rc, tag):
+    config = settings()
+    with pytest.raises(cut.CutError, match="not a release candidate tag"):
+        cut.ready(config, tag, "edge", signs_rc)
+
+
+def test_git_cliff_comes_from_the_lock_with_its_wheel_hashes():
+    line = cut.cliff_requirement((ROOT / "uv.lock").read_text(encoding="utf-8"))
+    name, *hashes = line.split()
+    assert name.startswith("git-cliff==")
+    assert hashes
+    assert all(item.startswith("--hash=sha256:") for item in hashes)
+    with pytest.raises(cut.CutError, match="no git-cliff"):
+        cut.cliff_requirement('[[package]]\nname = "git-cliff"\nversion = "1"\n')
+
+
+# ------------------------------------------------------------------------------------------------ plan, command line
+def plan_with(monkeypatch, decide, head="h"):
+    rules = cut.script("release_base")
+    monkeypatch.setattr(rules, "decide", lambda read, download, sha, contains: decide(sha))
+    monkeypatch.setattr(rules, "main_head", lambda read: head)
+    monkeypatch.setattr(cut, "github", lambda: (None, None))
+
+
+def test_plan_exits_75_while_there_is_no_tested_base(monkeypatch, capsys):
+    rules = cut.script("release_base")
+    plan_with(monkeypatch, lambda sha: (_ for _ in ()).throw(rules.Wait("no tested base yet")))
+    assert cut.main(["plan"]) == cut.WAIT
+    assert "wait: no tested base yet" in capsys.readouterr().err
+
+
+def test_plan_exits_1_when_the_base_rule_refuses(monkeypatch, capsys):
+    rules = cut.script("release_base")
+    plan_with(monkeypatch, lambda sha: (_ for _ in ()).throw(rules.BaseError("main is red")))
+    assert cut.main(["plan"]) == 1
+    assert "refused: main is red" in capsys.readouterr().err
+
+
+def test_plan_fetches_main_and_the_release_branches_after_the_wait(repo, tmp_path, monkeypatch, capsys):
+    """main moved during the wait and a branch was left without its tag: the plan sees both."""
+    root, git = repo
+    head = git("rev-parse", "HEAD")
+    origin = tmp_path / "origin" / "core.git"
+    git("init", "--bare", "--quiet", str(origin))
+    git("push", "--quiet", str(origin), f"{head}:refs/heads/main", f"{head}:refs/heads/release/v0.9.99rc17")
+    git("remote", "add", "origin", str(origin))
+    git("update-ref", "refs/remotes/origin/main", "HEAD^")  # the checkout's main from before the wait
+    plan_with(monkeypatch, lambda sha: __import__("types").SimpleNamespace(sha=head), head=head)
+    assert cut.main(["--root", str(root), "plan"]) == 0
+    assert json.loads(capsys.readouterr().out)["version"] == "0.9.99rc18"
+    assert git("rev-parse", "refs/remotes/origin/main") == head
+
+
+def test_the_command_line_stamps_release_candidates_only(tmp_path, capsys):
+    (tmp_path / "s.md").write_text(SECTION.format(v="0.9.99"))
+    with pytest.raises(SystemExit) as exit_info:
+        cut.main(["stamp", "--version", "0.9.99", "--section", str(tmp_path / "s.md"), "--intro", "x"])
+    assert exit_info.value.code == 2
+    assert "finals keep the release pull request" in capsys.readouterr().err
+
+
+def test_the_command_line_takes_full_shas_only(capsys):
+    with pytest.raises(SystemExit):
+        cut.main(["plan", "--contains", "abc"])
+    assert "full 40-character SHA" in capsys.readouterr().err
+
+
+def test_the_command_line_reports_a_refusal_and_a_tool_error(repo, capsys, monkeypatch):
+    root, git = repo
+    assert cut.main(["--root", str(root), "verify", "--tag", "v0.9.99rc17", "--base", git("rev-parse", "HEAD")]) == 1
+    assert "refused:" in capsys.readouterr().err
+    monkeypatch.setattr(cut, "github", lambda: (lambda path: (_ for _ in ()).throw(OSError("offline")), None))
+    assert cut.main(["ready", "--tag", "v0.9.99rc17", "--channels", "edge"]) == 0
+    assert json.loads(capsys.readouterr().out)["push"] is False
+
+
+# ------------------------------------------------------------------------------------------------ the workflow
+def jobs():
+    return yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+
+
+def test_only_the_push_job_holds_the_deploy_key_and_only_after_ready():
+    found = jobs()
+    assert {name for name, job in found.items() if "environment" in job} == {"push"}
+    assert found["push"]["environment"] == "release"
+    assert found["push"]["if"] == "needs.cut.outputs.push == 'true'"
+    assert found["push"]["runs-on"] == "ubuntu-24.04"  # GitHub-hosted: the key never reaches a self-hosted runner
+    assert found["cut"]["outputs"]["push"] == "${{ steps.ready.outputs.push }}"
+    text = WORKFLOW.read_text(encoding="utf-8")
+    assert text.count("secrets.RELEASE_DEPLOY_KEY") == 1
+    assert "secrets." not in yaml.safe_dump(found["cut"])
+    assert all(job["permissions"]["contents"] == "read" for job in found.values())  # no job token writes a ref
+
+
+def test_the_cut_runs_only_on_main_by_dispatch_and_never_cancels_a_running_cut():
+    data = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    assert set(data[True]) == {"workflow_dispatch"}  # yaml reads `on` as True
+    assert set(data[True]["workflow_dispatch"]["inputs"]) == {"commit"}  # the input `sm release rc` sends
+    assert data["concurrency"] == {"group": "release-cut", "cancel-in-progress": False}
+    assert data["jobs"]["cut"]["if"].startswith("github.ref == 'refs/heads/main'")
+
+
+def test_the_push_checks_the_stamp_and_readiness_again_before_the_key():
+    steps = jobs()["push"]["steps"]
+    check = steps[-2]
+    assert "DEPLOY_KEY" not in check["env"]  # the stamp's own scripts never run with the key in the environment
+    assert jobs()["push"]["permissions"] == {"contents": "read", "actions": "read"}
+    run = check["run"]
+    order = [run.index(step) for step in ("release_cut.py --root", "pypi_release.py checkout", " ready --tag")]
+    assert order == sorted(order)
+    assert 'test "$(jq -r .push "$RUNNER_TEMP/ready.json")" = true' in run  # the cut job's answer is not trusted
+    assert "rc[1-9][0-9]*$ ]]" in run.splitlines()[0]  # a final is refused by shape
+
+
+def test_ls_remote_errors_are_not_read_as_absent():
+    run = jobs()["push"]["steps"][-2]["run"]
+    assert 'git ls-remote --exit-code origin "refs/tags/$TAG" "refs/heads/release/$TAG" > /dev/null || code=$?' in run
+    assert '[ "$code" -ne 2 ]' in run
+
+
+def test_the_branch_and_the_tag_go_in_one_atomic_push_with_only_the_key():
+    push = jobs()["push"]["steps"][-1]
+    assert set(push["env"]) == {"TAG", "STAMP", "DEPLOY_KEY"}
+    run = push["run"]
+    assert "rc[1-9][0-9]*$ ]]" in run.splitlines()[0]
+    pushes = [line.strip() for line in run.splitlines() if line.strip().startswith("git push")]
+    assert pushes == [
+        (
+            'git push --atomic --quiet "$remote" "$STAMP:refs/heads/release/$TAG" "refs/tags/$TAG"'
+            " # both or neither; the tag starts Publish"
+        )
+    ]
+    assert "trap 'rm -rf \"$ssh\"' EXIT" in run
+    assert "-F /dev/null -o IdentityAgent=none" in run
+    assert "StrictHostKeyChecking=yes" in run
+    assert "uv " not in run  # only ssh and git push hold the key
+    assert "python" not in run
+    assert "--force" not in run
+
+
+def test_git_cliff_runs_with_the_locked_hashes_and_ready_reads_the_stamp():
+    steps = {step.get("id"): step for step in jobs()["cut"]["steps"]}
+    assert "uvx" not in steps["stamp"]["run"]
+    assert "--require-hashes" in steps["stamp"]["run"]
+    assert 'release_cut.py --root "$RUNNER_TEMP/stamp" ready' in steps["ready"]["run"]

@@ -149,10 +149,15 @@ export function chooseSaveOnClick(call: SchemaOperationCall, chosen: boolean): v
 /** A typed string longer than this is shortened in the confirmation, where "Show all" reveals it in full. */
 export const LONG_FORM_VALUE = 2000;
 
+/** Whether a write is being asked about or running, or its outcome is still unknown: a click save waits (ADR 0186). */
+export function writeRunning(): boolean {
+  if (outcomeUnconfirmed()) return true;
+  return current.stage !== "idle" && current.stage !== "done" && current.stage !== "failed";
+}
+
 /** Ask the person to confirm `call`; nothing runs yet. Ignored while another write is being asked about or running. */
 export function requestOperation(call: SchemaOperationCall): boolean {
-  if (outcomeUnconfirmed()) return false;
-  if (current.stage !== "idle" && current.stage !== "done" && current.stage !== "failed") return false;
+  if (writeRunning()) return false;
   opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   set({ stage: "confirm", call });
   return true;
@@ -185,8 +190,7 @@ export function requestDrivenOperation(
   driven: DrivenOperation,
   blocked?: OperationRecoveryRequired,
 ): boolean {
-  if (outcomeUnconfirmed()) return false;
-  if (current.stage !== "idle" && current.stage !== "done" && current.stage !== "failed") return false;
+  if (writeRunning()) return false;
   opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   set(
     blocked

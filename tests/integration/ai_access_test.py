@@ -74,7 +74,7 @@ def gateway_config() -> Config:
         "gateway_runner": "command",
         "gateway_hosts": ["https://ai.acme.example/v1"],
     }
-    # The running adapter compares its startup settings with the saved configuration before probing.
+    # The running adapter compares its settings with the saved configuration before probing.
     directory = user_config_dir()
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "config.toml").write_text(tomlkit.dumps({"ai": {"access": access}}), encoding="utf-8")
@@ -140,7 +140,8 @@ def test_a_test_is_explicit_kept_and_shown_in_the_listing(make_kernel, fakes):
     }
 
 
-def test_saved_gateway_changes_refuse_a_stale_cli_probe(make_kernel, fakes):
+def test_saved_gateway_changes_reach_the_next_probe_without_a_restart(make_kernel, fakes):
+    """The running kernel rebuilds the gateway option from the saved files; its guard never runs a stale command."""
     kernel = make_kernel(builtins=True, config=gateway_config())
     assert hz(kernel, "ai.access.test", name="gateway")[1]["ok"]
     saved = user_file()
@@ -148,10 +149,10 @@ def test_saved_gateway_changes_refuse_a_stale_cli_probe(make_kernel, fakes):
     (user_config_dir() / "config.toml").write_text(tomlkit.dumps(saved), encoding="utf-8")
     fakes.write_text("", encoding="utf-8")
     _, result = hz(kernel, "ai.access.test", name="gateway")
-    assert result["ok"] is False
-    assert result["detail"] == "Gateway commands or environment changed"
-    assert result["fix"] == "Restart Heinzel before testing."
-    assert not any(line.startswith("acme ") for line in fakes.read_text(encoding="utf-8").splitlines())
+    assert result["ok"] is True
+    calls = [line for line in fakes.read_text(encoding="utf-8").splitlines() if line.startswith("acme ")]
+    assert "acme ai new-ping" in calls
+    assert "acme ai ping" not in calls
 
 
 def test_doctor_reports_a_runner_that_does_not_follow_the_access(make_kernel, fakes):

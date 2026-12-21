@@ -6,13 +6,16 @@ __lazy_modules__ = [
 
 import logging
 import shutil
+import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 
 from heinzel import HeinzelError
+from heinzel.kernel import HeadRefresh
+from heinzel.kernel._desktop_isolation import desktop_isolated
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.modules.system._desktop_opener import launch_desktop_opener
-from heinzel.modules.system.notify._macos import NotifierApp
+from heinzel.modules.system.notify._macos import BUNDLED, EXECUTABLE, NotifierApp
 from heinzel.modules.system.notify._models import Cleaned
 from heinzel.modules.system.notify._native import HEINZEL, Native
 
@@ -22,6 +25,31 @@ _EVENTS = get_logger("system.notify")
 
 STRAY_EVERY = timedelta(days=1)
 """How often the daemon asks macOS to forget copies of Heinzel Notifier it met at other paths (it takes seconds)."""
+
+
+def refresh_notifier(site_packages: Path | None) -> HeadRefresh | None:
+    """Replace an existing notifier from the installed Core bundle without launching it."""
+    if str(sys.platform) != "darwin" or desktop_isolated():
+        return None
+    bundled = BUNDLED if site_packages is None else site_packages / BUNDLED.relative_to(Path(__file__).parents[4])
+    app = NotifierApp(bundled=bundled)
+    if not (app.path / EXECUTABLE).is_file():
+        return None
+    if (bundled / EXECUTABLE).is_file():
+        try:
+            installed = app.ensure()
+        except OSError as exc:
+            detail = str(exc)
+        else:
+            if installed.state in {"installed", "current"}:
+                log_event(_EVENTS, "notify.notifier.refresh", outcome="ok", path=str(app.path), state=installed.state)
+                return HeadRefresh(head="notifier", status="verified", detail="Matches the installed Core bundle.")
+            detail = installed.detail
+        detail = f"{detail.rstrip('.')}. Run `hz system notify install` to finish."
+    else:
+        detail = "The installed Core package has no bundled notifier. Use a build that includes Heinzel Notifier."
+    log_event(_EVENTS, "notify.notifier.refresh", level=logging.WARNING, outcome="error", error=detail)
+    return HeadRefresh(head="notifier", status="failed", detail=detail)
 
 
 def look_after(notifier: Native, directory: Path, now: datetime, *, install: bool = True) -> None:

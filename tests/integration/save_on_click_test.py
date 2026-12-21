@@ -1,9 +1,10 @@
 """A plugin view's declared write saves on click through the web head, as a confirmed one does (ADR 0186)."""
 
+from datetime import UTC, datetime
 from typing import Annotated
 
 import pytest
-from pydantic import Field
+from pydantic import BaseModel, Field
 
 from heinzel import Module, RunOperation
 from heinzel.heads import api, web
@@ -28,6 +29,15 @@ def notes(tmp_path) -> Module:
         """Keep a note."""
         saved.append(note)
         return len(saved)
+
+    class Kept(BaseModel):
+        note: str
+        at: datetime
+
+    @module.operation(read_only=False, private=True, agents="never", reversible=True, consent="click")
+    def stow(note: Annotated[str, Field(description="The note.")]) -> Kept:
+        """Keep a note and say when."""
+        return Kept(note=note, at=datetime(2026, 1, 1, tzinfo=UTC))
 
     bundle = tmp_path / "desk"
     bundle.mkdir()
@@ -67,6 +77,13 @@ def test_the_web_head_says_how_to_ask_and_records_the_person_s_choice(make_kerne
     off = operate("web", kernel, "system.ui.save-on-click", plugin=plugin, state="off")
     assert off.payload[0]["on"] is False
     assert _keep_call(kernel)["consent"] is None
+
+
+def test_a_click_operation_s_model_result_reaches_the_web_head_as_plain_data(make_kernel, notes):
+    kernel = make_kernel(builtins=True, notes=notes)
+    stowed = operate("web", kernel, "notes.stow", note="hi")
+    assert stowed.status == 200, stowed.detail
+    assert stowed.payload == {"note": "hi", "at": "2026-01-01T00:00:00Z"}
 
 
 def test_neither_the_choice_nor_the_listing_is_on_the_unauthenticated_head(make_kernel, notes):

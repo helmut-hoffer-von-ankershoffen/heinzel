@@ -178,7 +178,6 @@ export const settings = {
   "aiAccess.setup.testCommand": "Test command",
   "aiAccess.setup.keyNote": "Your API key goes in your keychain, never in a settings file.",
   "aiAccess.setup.saved": "Saved. Test it to see it answer.",
-  "aiAccess.setup.savedRestart": "Saved. Restart Heinzel before testing these settings.",
   "aiAccess.setup.save": "Save",
   "aiAccess.setup.key": "API key",
   "aiAccess.setup.keyStored": "A key is kept; type a new one to replace it",

@@ -6,6 +6,7 @@ Each check comes with a test that feeds it a violation, so a check that silently
 import ast
 import gzip
 import importlib.util
+import os
 import re
 import subprocess
 import tomllib
@@ -91,17 +92,17 @@ def test_tests_never_copy_a_system_binary(path):
     assert not SYSTEM_BINARY.search(path.read_text(encoding="utf-8")), "link to the system binary instead of copying it"
 
 
-def repository_files() -> list[str]:
+def repository_files(*pathspecs: str) -> list[str]:
     """Paths of the files git tracks or would track (not ignored ones), relative to the repository."""
     listed = subprocess.run(
-        ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *pathspecs],
         cwd=REPO,
         capture_output=True,
-        text=True,
         check=True,
         timeout=scaled(10),
-    ).stdout.splitlines()
-    return [path for path in listed if not path.startswith("plugins/") and (REPO / path).is_file()]
+    ).stdout
+    paths = os.fsdecode(listed).split("\0")
+    return [path for path in paths if path and not path.startswith("plugins/") and (REPO / path).is_file()]
 
 
 # Template parity: plugins get the same agents, hooks, skills, workflows and scripts, unless they are core-only.
@@ -163,6 +164,8 @@ CORE_ONLY = {  # path: why plugins don't get it
     ".github/workflows/release-tail.yml": "the tail run of one Core release (release-chain.yml); plugins have none",
     ".github/workflows/release-freeze.yml": "freezes Core's main for its release candidate; plugins have no candidate",
     "scripts/release_base.py": "chooses the base of Core's release candidates (ADR 0114), which plugins don't cut",
+    "scripts/release_cut.py": "cuts Core's release candidates on release branches (ADR 0114); plugins cut none",
+    ".github/workflows/candidate.yml": "cuts one Core release candidate on its release branch (ADR 0114)",
     "scripts/release_chain.py": "the steps of Core's release chain (release-chain.yml), which plugins don't get",
     "scripts/integration_changelog.py": "writes a Core integration pull request's body; plugins have none",
     "scripts/release_latest.py": "binds deferred Latest to Core's release chain; plugins publish independently",
@@ -242,7 +245,7 @@ def _generated() -> set[Path]:
 
 
 GENERATED = _generated()
-SHARED_FILES = sorted(path for path in repository_files() if path.startswith(tuple(f"{d}/" for d in SHARED)))
+SHARED_FILES = sorted(repository_files(*(f"{directory}/" for directory in SHARED)))
 
 
 def parity_problem(path: str, generated: set[Path]) -> str | None:
@@ -302,10 +305,15 @@ def test_tests_may_use_fake_tokens_in_heinzel_and_in_plugins():
 
 # Environment variables: tests and the template use only HZ_* names that something reads.
 
-ENV_NAME = re.compile(r"(?<![A-Za-z0-9_])HZ_[A-Z0-9_]+")
-ENV_READ = re.compile(
-    r"""(?:environ\.get\(|environ\[|getenv\(|ProcessInfo\.processInfo\.environment\[)"""
-    r"""\s*["'](HZ_[A-Z0-9_]+)|\$\{?(HZ_[A-Z0-9_]+)"""
+# Start each search with a fixed literal so the regex engine can jump over unrelated text. The lookbehind checks
+# the character preceding HZ_ after that prefix has matched; the variable name still begins at the H.
+ENV_NAME = re.compile(r"HZ_(?<![A-Za-z0-9_]HZ_)[A-Z0-9_]+")
+ENV_READS = (
+    *(
+        re.compile(re.escape(getter) + r"""\s*["'](HZ_[A-Z0-9_]+)""")
+        for getter in ("environ.get(", "environ[", "getenv(", "ProcessInfo.processInfo.environment[")
+    ),
+    re.compile(r"\$\{?(HZ_[A-Z0-9_]+)"),
 )
 CODE_SUFFIXES = (".py", ".sh", ".jinja", ".swift")
 NOT_SETTINGS = {  # names or prefixes that aren't settings of Heinzelmännchen's modules: why they are fine
@@ -324,48 +332,55 @@ NOT_SETTINGS = {  # names or prefixes that aren't settings of Heinzelmännchen's
 }
 
 
-def env_names(text: str) -> set[str]:
-    """Every HZ_* name in a text."""
-    return set(ENV_NAME.findall(text))
-
-
 def env_reads(text: str) -> set[str]:
     """HZ_* variables read through a literal environment lookup in Python, Swift or shell."""
-    return {literal or shell for literal, shell in ENV_READ.findall(text)}
+    return {name for pattern in ENV_READS for name in pattern.findall(text)}
 
 
 def test_finds_env_names_and_reads():
     hz = "HZ" + "_"  # split, so this file uses no names nothing reads
     text = f'setenv("{hz}X", x); os.environ.get("{hz}A"); os.getenv("{hz}B"); echo "${{{hz}C:-x}} ${hz}D"; NOT_{hz}E'
-    assert env_names(text) == {f"{hz}X", f"{hz}A", f"{hz}B", f"{hz}C", f"{hz}D"}
+    assert set(ENV_NAME.findall(text)) == {f"{hz}X", f"{hz}A", f"{hz}B", f"{hz}C", f"{hz}D"}
     assert env_reads(text) == {f"{hz}A", f"{hz}B", f"{hz}C", f"{hz}D"}
-    assert env_reads(f'ProcessInfo.processInfo.environment["{hz}F"]') == {f"{hz}F"}
+    swift = f'ProcessInfo.processInfo.environment[\n  "{hz}F"]'
+    python = f"os.environ[\t'{hz}G']"
+    multiline = f"{swift}; {python}; ä{hz}H; 2{hz}I"
+    assert set(ENV_NAME.findall(multiline)) == {f"{hz}F", f"{hz}G", f"{hz}H"}
+    assert env_reads(multiline) == {f"{hz}F", f"{hz}G"}
 
 
-def test_tests_and_template_use_only_variables_something_reads(make_kernel):
-    """A variable nothing reads isolates nothing: settings (`HZ_<FIELD>`, `HZ_<MODULE>__<FIELD>`) and the variables
-    code reads by name (HZ_CONFIG, HZ_CONFIG_HOME, HZ_SOURCE in install.sh, HZ_SPEC in the template's e2e test)."""
-    kernel = make_kernel(
-        builtins=True,
-    )
-    known = {
+def documented_setting_variables() -> set[str]:
+    """The variable column of the generated configuration reference, checked against the live models below."""
+    reference = (REPO / "docs" / "CONFIGURATION.md").read_text(encoding="utf-8")
+    return set(re.findall(r"^\| `[^`]+` \| `([^`]+)` \|", reference, re.MULTILINE))
+
+
+def test_documented_setting_variables_equal_the_registered_kernel_and_module_settings(make_kernel):
+    kernel = make_kernel(builtins=True)
+    actual = {
         f"{env_prefix(section)}{key.upper()}"
         for section, settings in kernel.settings_of()
         for key in type(settings).model_fields
     }
+    assert documented_setting_variables() == actual
+
+
+def test_tests_and_template_use_only_variables_something_reads():
+    """Every variable a test or template uses is a registered setting or read literally by code."""
+    known = documented_setting_variables()
     used: set[tuple[str, str]] = set()
-    for path in repository_files():
+    for path in repository_files("tests/", "template/", *(f"*{suffix}" for suffix in CODE_SUFFIXES)):
         code = path.endswith(CODE_SUFFIXES)
         tests_or_template = path.startswith(("tests/", "template/"))
-        if not (code or tests_or_template):
+        raw = (REPO / path).read_bytes()
+        if b"HZ_" not in raw and raw.isascii():
             continue
-        text = (REPO / path).read_text(encoding="utf-8", errors="strict" if code else "ignore")
-        if "HZ_" not in text:
-            continue
+        # Decode non-ASCII even without a byte match: invalid bytes may be ignored in prose, but must fail in code.
+        text = raw.decode("utf-8", errors="strict" if code else "ignore")
         if code:
             known.update(env_reads(text))
         if tests_or_template:
-            used.update((name, path) for name in env_names(text))
+            used.update((name, path) for name in ENV_NAME.findall(text))
     unknown = sorted(
         f"{path}: {name}" for name, path in used if name not in known and not name.startswith(tuple(NOT_SETTINGS))
     )
@@ -708,9 +723,19 @@ OLD_NAME_ALLOWED = (
 )
 
 
+def has_old_name(text: str) -> bool:
+    # Most files contain no spelling of the name. Check word boundaries only in the few that do.
+    return "j" + "oy" in text.lower() and OLD_NAME.search(text) is not None
+
+
 def test_finds_the_old_name():
     text = "test_" + "j" + "oy_errors, J" + "OY, " + "j" + "oyful, enj" + "oy"
     assert OLD_NAME.findall(text) == ["j" + "oy", "J" + "OY"]
+    assert has_old_name(text)
+    for spelling in ("j" + "oY", "J" + "Oy"):
+        assert has_old_name(f"_{spelling}-")
+        assert not has_old_name(f"İ{spelling}")  # Unicode case-insensitive letter boundary, as in OLD_NAME
+        assert not has_old_name(f"{spelling}less")
 
 
 BINARY = (".gif", ".webp", ".mp4", ".png", ".woff2", ".jpg", ".ico")
@@ -727,7 +752,7 @@ def repository_text(path: Path) -> str:
 def test_finds_the_old_name_in_compressed_text(tmp_path):
     path = tmp_path / "manifest.txt.gz"
     path.write_bytes(gzip.compress(b"the old " + b"j" + b"oy name"))
-    assert OLD_NAME.search(repository_text(path))
+    assert has_old_name(repository_text(path))
 
 
 def test_the_working_title_is_gone():
@@ -735,7 +760,7 @@ def test_the_working_title_is_gone():
         path
         for path in repository_files()
         if not path.startswith(OLD_NAME_ALLOWED)
-        and (OLD_NAME.search(path) or (not path.endswith(BINARY) and OLD_NAME.search(repository_text(REPO / path))))
+        and (has_old_name(path) or (not path.endswith(BINARY) and has_old_name(repository_text(REPO / path))))
     ]
     assert found == [], "say Heinzelmännchen, hz or heinzel"
 

@@ -1,5 +1,6 @@
 """View declarations never require a named provider or unsafe file access."""
 
+import os
 from dataclasses import replace
 
 import pytest
@@ -45,6 +46,58 @@ def test_asset_reads_do_not_follow_a_replacement_symlink(view, tmp_path):
     (view.directory / "index.js").symlink_to(target)
     with pytest.raises(OSError, match=r"Too many levels|Symbolic link"):
         read_view_asset(view, "index.js")
+
+
+def test_only_the_unchanged_open_film_reuses_its_verified_bytes(view, tmp_path):
+    film = tmp_path / "clip.mp4"
+    film.write_bytes(b"first film")
+    declared = replace(view)
+    first = read_view_asset(declared, "clip.mp4")
+    assert read_view_asset(declared, "clip.mp4") is first
+
+    original = film.stat()
+    film.write_bytes(b"other film")
+    os.utime(film, ns=(original.st_atime_ns, original.st_mtime_ns))
+    with pytest.raises(ValueError, match="changed after discovery"):
+        read_view_asset(declared, "clip.mp4")
+
+    film.unlink()
+    film.symlink_to(tmp_path / "index.js")
+    with pytest.raises(OSError, match=r"Too many levels|Symbolic link"):
+        read_view_asset(declared, "clip.mp4")
+
+
+def test_reading_another_film_evicts_the_previous_snapshot(view, tmp_path):
+    (tmp_path / "a.mp4").write_bytes(b"first film")
+    (tmp_path / "b.mp4").write_bytes(b"second film")
+    declared = replace(view)
+    first = read_view_asset(declared, "a.mp4")
+    assert read_view_asset(declared, "b.mp4") == b"second film"
+    reread = read_view_asset(declared, "a.mp4")
+    assert reread == first
+    assert reread is not first
+
+
+def test_a_film_changed_while_reading_is_not_cached(view, tmp_path, monkeypatch):
+    from heinzel.services.look import _views
+
+    film = tmp_path / "clip.mp4"
+    film.write_bytes(b"first film")
+    declared = replace(view)
+    film.write_bytes(b"other film")
+    read = _views._limited
+
+    def change_during_read(handle, limit, kind, name):
+        content = read(handle, limit, kind, name)
+        film.write_bytes(b"short")
+        return content
+
+    with monkeypatch.context() as patch:
+        patch.setattr(_views, "_limited", change_during_read)
+        with pytest.raises(ValueError, match="changed during read"):
+            read_view_asset(declared, "clip.mp4")
+    with pytest.raises(ValueError, match="changed after discovery"):
+        read_view_asset(declared, "clip.mp4")
 
 
 def test_incompatible_view_abi_does_not_remove_python_operations(view):

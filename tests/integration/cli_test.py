@@ -491,6 +491,9 @@ def test_config_layers_files_and_environment(tmp_path, monkeypatch):
     project = tmp_path / "project"
     project.mkdir()
     (project / "hz.toml").write_text('[hz]\nlog_level = "ERROR"\n', encoding="utf-8")
+    # The child reads real configuration, but its settings inventory needs no installed plugins or external CLIs.
+    monkeypatch.setenv("HZ_PLUGINS_ENABLED", "false")
+    monkeypatch.setenv("PATH", str(tmp_path / "empty-bin"))
     monkeypatch.setenv("HZ_CONFIG_HOME", str(user))
 
     def show() -> dict[str, object]:
@@ -502,8 +505,9 @@ def test_config_layers_files_and_environment(tmp_path, monkeypatch):
         assert [f["scope"] for f in report["files"] if f["exists"]] == ["user", "project"]
         return {s["key"]: s["value"] for s in report["settings"] if s["section"] == "hz"}
 
-    assert show()["log_level"] == "ERROR"
-    assert show()["disabled_modules"] == ["system.plugin"]
+    file_settings = show()
+    assert file_settings["log_level"] == "ERROR"
+    assert file_settings["disabled_modules"] == ["system.plugin"]
     monkeypatch.setenv("HZ_LOG_LEVEL", "DEBUG")
     assert show()["log_level"] == "DEBUG"
 

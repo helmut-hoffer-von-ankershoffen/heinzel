@@ -172,10 +172,13 @@ def test_workspace_never_invokes_non_web_or_private_daemon_operation(operation):
     assert subject._daemon(Restricted(), datetime.now(UTC)) == subject.WorkspaceDaemonVersion()
 
 
-def test_installed_version_is_inspected_each_time_and_never_inferred_from_server():
+def test_installed_version_is_read_through_the_polled_view_and_never_inferred_from_server():
     class Installation:
         is_tool = True
         version = "0.9.43"
+
+        def polled_core_version(self):
+            return self.installed_core_version()
 
         def installed_core_version(self):
             if self.version is None:
@@ -407,6 +410,9 @@ def test_installed_source_is_the_receipt_kind_without_private_refs(kind, ref, ex
     class Installation:
         is_tool = True
 
+        def polled_core_version(self):
+            return self.installed_core_version()
+
         def installed_core_version(self):
             return "0.9.58"
 
@@ -425,6 +431,9 @@ def test_installed_source_is_the_receipt_kind_without_private_refs(kind, ref, ex
 def test_unreadable_receipt_or_settings_leave_source_and_channel_unknown():
     class Installation:
         is_tool = True
+
+        def polled_core_version(self):
+            return self.installed_core_version()
 
         def installed_core_version(self):
             return "0.9.58"

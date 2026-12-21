@@ -1,7 +1,8 @@
-"""The update service's heads: the daemon, the web server and the desktop app after an install."""
+"""Refresh installed heads and the native notifier after an update."""
 
 __lazy_modules__ = [
     "heinzel.modules.system._models",
+    "heinzel.modules.system.updater._announced",
     "heinzel.modules.system.updater._update_rules",
 ]
 
@@ -9,6 +10,7 @@ import json
 import logging
 import platform
 import subprocess
+import sys
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -24,6 +26,7 @@ from heinzel.kernel._desktop_isolation import desktop_isolated
 from heinzel.kernel._desktop_update_promise import promise_update_on_quit
 from heinzel.kernel._logging import log_event, step
 from heinzel.modules.system._models import UpdateResult
+from heinzel.modules.system.updater._announced import installed_distribution
 from heinzel.modules.system.updater._update_core import UpdateCore
 from heinzel.modules.system.updater._update_rules import (
     DAEMON_POLL_SECONDS,
@@ -54,7 +57,17 @@ def recorded_flavor(receipt: dict[str, object]) -> Literal["native", "electron"]
 
 
 class UpdateHeads(UpdateCore):
-    """Refreshes the daemon, the web server and the desktop app after an install."""
+    """Refreshes the daemon, the web server, the desktop app and the notifier after an install."""
+
+    def _notifier_head(self, target: str) -> list[HeadRefresh]:
+        """Refresh from the installed package on disk, even while the old interpreter is still running."""
+        if self._notifier is None or str(sys.platform) != "darwin" or desktop_isolated():
+            return []
+        distribution = installed_distribution(self._installation.prefix, "heinzel")
+        if distribution is None or distribution.version != target:
+            return []
+        head = self._notifier.refresh(Path(str(distribution.locate_file(""))))
+        return [] if head is None else [head]
 
     def _receipt(self) -> dict[str, object]:
         if desktop_isolated():
@@ -167,9 +180,9 @@ class UpdateHeads(UpdateCore):
             was_running=known[1],
         )
 
-    def _refresh_heads(self, target: str) -> list[HeadRefresh]:
+    def _refresh_heads(self, target: str, *, core_changed: bool) -> list[HeadRefresh]:
         """The heads after an automatic update: the daemon's handover and the web server, the app left to its update."""
-        heads: list[HeadRefresh] = []
+        heads = self._notifier_head(target) if core_changed else []
         if self._lifecycle is not None:
             heads.append(self._handed_over(target))
         if self._web is not None:
@@ -214,7 +227,7 @@ class UpdateHeads(UpdateCore):
         older code than is installed. With `daemon` false nothing restarts.
         """
         target = result.after
-        heads: list[HeadRefresh] = []
+        heads = self._notifier_head(target) if result.updated and target != result.before else []
         if self._lifecycle is not None:
             heads.append(self._daemon_head(result, ran, daemon=daemon))
         if self._web is not None and result.updated and daemon:

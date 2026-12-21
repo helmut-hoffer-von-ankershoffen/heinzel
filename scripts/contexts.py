@@ -11,6 +11,7 @@ contexts.py select     changed paths on stdin: python=true|false (level L0)
 contexts.py upgrade    changed paths on stdin: upgrade=true|false (the in-place upgrade lane and the macOS cells)
 contexts.py macos      changed paths on stdin: macos=true|false (the macOS-specific tests job)
 contexts.py apple      changed paths on stdin: apple=true|false (the macOS Apple build job)
+contexts.py ci --checks KEY ...  read one diff and map for the requested CI decisions (unrequested jobs stay on)
 """
 
 from __future__ import annotations
@@ -22,7 +23,10 @@ import sys
 import tomllib
 from functools import cache
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 ROOT = Path(__file__).resolve().parents[1]
 SCOPE = ("src/", "web/", "desktop/", "apple/")
@@ -272,29 +276,45 @@ def write(root: Path = ROOT) -> None:
     path.write_text(text.replace(old, block) if old else text.rstrip("\n") + "\n\n" + block, encoding="utf-8")
 
 
+CI_CHECKS: dict[str, Callable[[dict[str, Any], list[str]], tuple[bool, str]]] = {
+    "python": python_needed,
+    "upgrade": upgrade_needed,
+    "macos": macos_needed,
+    "apple": apple_needed,
+}
+
+
+def ci_answers(config: dict[str, Any], changed: list[str], checks: list[str]) -> str:
+    """Keep unrequested or unreadable policies on; an independent policy can still return its own decision."""
+    answers = []
+    for key, decide in CI_CHECKS.items():
+        needed = True
+        if key in checks:
+            try:
+                needed, _ = decide(config, changed)
+            except Exception as error:  # noqa: BLE001 - each CI policy previously had its own process and failure result
+                sys.stderr.write(f"{key}: {error}\n")
+        answers.append(f"{key}={str(needed).lower()}")
+    return " ".join(answers)
+
+
 def main() -> int:
     """Entry point."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("action", choices=["check", "write", "owner", "select", "upgrade", "macos", "apple"])
+    parser.add_argument("action", choices=["check", "write", "owner", "select", "upgrade", "macos", "apple", "ci"])
     parser.add_argument("file", nargs="?")
+    parser.add_argument("--checks", nargs="+", choices=CI_CHECKS)
     args = parser.parse_args()
     if args.action == "write":
         write()
-    elif args.action == "select":
-        needed, why = python_needed(load(), [line.strip() for line in sys.stdin if line.strip()])
-        sys.stdout.write(f"python={'true' if needed else 'false'}\n")
-        sys.stderr.write(f"{why}\n")
-    elif args.action == "upgrade":
-        needed, why = upgrade_needed(load(), [line.strip() for line in sys.stdin if line.strip()])
-        sys.stdout.write(f"upgrade={'true' if needed else 'false'}\n")
-        sys.stderr.write(f"{why}\n")
-    elif args.action == "macos":
-        needed, why = macos_needed(load(), [line.strip() for line in sys.stdin if line.strip()])
-        sys.stdout.write(f"macos={'true' if needed else 'false'}\n")
-        sys.stderr.write(f"{why}\n")
-    elif args.action == "apple":
-        needed, why = apple_needed(load(), [line.strip() for line in sys.stdin if line.strip()])
-        sys.stdout.write(f"apple={'true' if needed else 'false'}\n")
+    elif args.action == "ci":
+        sys.stdout.write(
+            ci_answers(load(), [line.strip() for line in sys.stdin if line.strip()], args.checks or []) + "\n"
+        )
+    elif args.action == "select" or args.action in CI_CHECKS:
+        key = "python" if args.action == "select" else args.action
+        needed, why = CI_CHECKS[key](load(), [line.strip() for line in sys.stdin if line.strip()])
+        sys.stdout.write(f"{key}={str(needed).lower()}\n")
         sys.stderr.write(f"{why}\n")
     elif args.action == "owner":
         sys.stdout.write(" ".join(owners(load(), [args.file])[args.file]) + "\n")

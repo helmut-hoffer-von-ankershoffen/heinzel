@@ -1,10 +1,12 @@
 """One backend per machine: apps attach to the owned web service, and doctor compares its version."""
 
+import itertools
 from pathlib import Path
 
 import pytest
 
 from heinzel import HeinzelError, Status
+from heinzel.modules.system.lifecycle import _web_support
 from heinzel.modules.system.lifecycle._runtime import runtime_checks
 from heinzel.modules.system.lifecycle._service import WebService
 from heinzel.modules.system.lifecycle._web_models import WebStatus
@@ -107,6 +109,54 @@ def test_attach_registers_the_bridge_token_over_the_control_socket(tmp_path):
     assert web.calls[-1] == "control 41850 bridge"
     with pytest.raises(HeinzelError, match="browser bridge"):
         _Attachable(tmp_path / "other", [READY]).attach(8737, bridge="x" * 40)
+
+
+def test_attach_asks_again_while_a_desktop_that_just_quit_still_holds_the_bridge(tmp_path, monkeypatch):
+    monkeypatch.setattr(_web_support, "BRIDGE_RETRY_SECONDS", 100.0)  # the fake clock counts calls
+    # The server refuses a new token while the old app's socket is still open; it closes a moment later.
+    answers = iter([False, False, True])
+
+    class _Busy(_Attachable):
+        def _control(self, _record, pid, command):
+            self.calls.append(f"control {pid} {command.split()[0]}")
+            return {"bridge": next(answers)}
+
+    web = _Busy(tmp_path, [READY])
+    web.attach(8737, bridge="b" * 40)
+    assert web.calls.count("control 41850 bridge") == 3
+
+
+def test_a_kept_bridge_does_not_fail_attach_it_carries_the_link_and_one_short_line(tmp_path):
+    class _Held(_Attachable):
+        def _control(self, _record, pid, command):
+            self.calls.append(f"control {pid} {command.split()[0]}")
+            return {"bridge": False}
+
+    with pytest.raises(_web_support.BridgeRefusedError) as refused:
+        _Held(tmp_path, [READY]).attach(8737, bridge="b" * 40)
+    assert refused.value.url == "http://127.0.0.1:8737/#token=" + "t" * 43  # the workspace still opens
+    assert str(refused.value) == "Another program holds the browser bridge, so the built-in browser is off."
+    assert len(str(refused.value)) < 80
+    assert "\n" not in str(refused.value)
+
+
+def test_attach_asks_for_the_bridge_for_three_seconds_then_gives_up():
+    now = [0.0]
+    asked: list[float] = []
+
+    def control(_line):
+        asked.append(now[0])
+        return {"bridge": False}
+
+    def sleep(seconds):
+        now[0] += seconds
+
+    with pytest.raises(_web_support.BridgeRefusedError):
+        _web_support.register_bridge(control, "b" * 40, "http://x/", (lambda: now[0], sleep))
+    assert _web_support.BRIDGE_RETRY_SECONDS == 3.0
+    assert asked[0] == 0.0
+    assert 3.0 <= asked[-1] < 3.0 + 2 * _web_support.BRIDGE_POLL_SECONDS
+    assert all(later - earlier == pytest.approx(0.1) for earlier, later in itertools.pairwise(asked))
 
 
 def _doctor(observed: WebStatus, *, installed: str = "0.9.66"):

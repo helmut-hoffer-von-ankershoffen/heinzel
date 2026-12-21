@@ -48,10 +48,14 @@ keeps the last word.
   consent="click")`. `consent` is `"confirm"` (the default, today's dialog) or `"click"`. `reversible` (default false)
   says the person can undo the write; `destructive` (default false) says it deletes or removes. Registration refuses
   `consent="click"` unless the operation writes, is private, has `agents="never"` (not a per-argument marker), is
-  declared reversible, is not declared destructive, writes no capability (`requires` with a write mode: mail, chat, a
-  calendar, documents; only the plugin's own data qualifies, since `private` means behind the token, not that the
-  write stays with the person) and has no word in its name that removes or sends (`delete`, `clear`, `reset`,
-  `revoke`, `send`, `publish`, `pay`, anywhere in the name).
+  declared reversible, is not declared destructive, requires no capability at all (no `requires` on either the
+  operation or its module, read or write:
+  mail, chat, a calendar, documents, `ai-access:read`; a read may still reach outward, such as handing the person's
+  text to a model provider; only the plugin's own data qualifies, since `private` means behind the token, not that
+  the write stays with the person), has a name of lowercase words joined by `-` or `_`, and has no word in it that
+  removes or sends (`delete`, `clear`, `reset`, `revoke`, `send`, `publish`, `pay`, `mail`, `share`, `upload`, ...,
+  anywhere in the name, with an optional `re`/`un` prefix, plural `s` or trailing digits, so `send_mail`, `resend`,
+  `unpublish` and `send2` count). A refused harmless name is renamed or keeps the dialog: fail-safe by design.
 - **Resolution.** `system.ui` resolves the actions of plugin views and adds `consent` to the server-built call:
   `click` (saves on a genuine click), `offer` (asks once, offering to save on click from then on) or none (the
   dialog), with `consent_operation` and `consent_plugin` naming the action and whose switch it follows. A declared
@@ -121,6 +125,27 @@ the question cancelled, show the toast's states and Retry, fold the exact comman
 click and show it for every other write. Integration tests drive a declared action and the person's switch through the
 web head, keep both operations off the unauthenticated REST head and show that an agent over MCP can do neither. The
 plugin template's test checks that `agents="never"` doesn't depend on the hz version.
+
+At run time a click operation may use no capability, also through another module's service. The kernel marks the
+context the click runs in, and the mark follows what the click starts: a thread or timer started from a marked context
+is marked for its whole life, and a task given to a thread pool (`concurrent.futures.ThreadPoolExecutor`, so also
+`asyncio.to_thread` and `run_in_executor`) runs under the mark of the context that submitted it; an asyncio task or
+callback copies its context as always. Every capability call in a marked context is refused, during the click and
+after it returned, also through `Kernel.call` and for hz's own adapter access (`self_chat`, `ai_models`). A click's
+result is turned into plain data inside the mark; a generator or awaitable is refused.
+
+The mark is in the context only; there is no process-wide state. Work that does not descend from a click is never
+refused, whatever click runs or hangs elsewhere. A pool worker serves each task under its submitter's mark, so a
+shared pool is not spoilt by a click that happened to start its worker: the worker thread itself is never marked. A long-lived thread that a click is the first
+to start (a service built lazily inside a click that starts its own worker) stays refused until hz restarts: refusal
+is the chosen side there.
+
+The check catches honest mistakes; it is not a boundary, since a plugin runs in-process. Not covered: a value a
+service read earlier; a job of the same module that declares `requires=`; work a click hands to a thread that was
+already running through a queue or event of its own (data flow, like the first two); a thread started below
+`threading.Thread.start` (`_thread.start_new_thread`); the initializer of a thread pool and a callback on a
+`concurrent.futures.Future` (`add_done_callback`), which run on the unmarked worker; another interpreter
+(`InterpreterPoolExecutor`, whose tasks are passed on untouched); another process.
 
 ## More Information
 

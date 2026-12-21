@@ -1,11 +1,12 @@
 // The product window: its session, permissions, audio, link guards and what happens when it closes.
+import { albumSurface, createAlbumSurface } from "./album-surface.js";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { installWorkspaceFilm } from "./album-transport.js";
 import { isOwnedMainFrame } from "./public-media.js";
 import { release } from "node:os";
 import { fileURLToPath } from "node:url";
-import { BrowserWindow, app, dialog, session, shell, webContents } from "electron";
+import { BrowserWindow, WebContentsView, app, dialog, session, shell, webContents } from "electron";
 import { menuScript } from "./app-menu.js";
 import { lifecycle } from "./connection.js";
 import { attachClientHeader, machineName } from "./client-identity.js";
@@ -55,7 +56,8 @@ export function createWindowLifecycle() {
               windows: productWindows, fromWebContents: contents => BrowserWindow.fromWebContents(contents),
               connection: () => ctx.instance.currentConnection(),
             });
-          installWorkspaceFilm(workspaceSession, current, admitted, path.join(app.getPath("userData"), "album-cache"));
+          installWorkspaceFilm(workspaceSession, current, admitted, path.join(app.getPath("userData"), "album-cache"),
+            (id, frame) => albumSurface(ctx.instance.currentWindow())?.ownsMedia(id, frame));
         }
         return new BrowserWindow({
         ...windowOptions(process.platform),
@@ -136,7 +138,10 @@ export function createWindowLifecycle() {
         // Full screen hides the traffic lights; the web then gives their inset back to the title bar row.
         window.on("enter-full-screen", () => window.webContents.send("hz:fullscreen", true));
         window.on("leave-full-screen", () => window.webContents.send("hz:fullscreen", false));
+        const albumPane = createAlbumSurface({ window,
+          createView: options => new WebContentsView(options), openExternal: url => shell.openExternal(url, { activate: true }) });
         activations.set(window.webContents, guardUiNavigation(window.webContents, connection, (url) => shell.openExternal(url), {
+          albumWindow: albumPane.opening,
           browserOn: () => settings().get("linksInBrowser"),
           browser: async (url) => {
             await ctx.miniBrowser.openLink(window, url);

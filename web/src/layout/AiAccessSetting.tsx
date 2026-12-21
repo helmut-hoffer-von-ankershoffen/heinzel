@@ -503,8 +503,8 @@ function FormSetup({ option }: { option: SchemaAccessOption }) {
       <details className="text-sm text-muted-foreground">
         <summary className="cursor-pointer">When changes take effect</summary>
         <p className="mt-1">
-          Model and gateway settings need a restart of Heinzel. Tests wait until these changes are loaded. API keys are
-          read again for each test.
+          Saved model and gateway settings apply to the next test without a restart: the running Heinzel reads them
+          again before each call. API keys are read again for each test.
         </p>
       </details>
       {kind === "model" && (
@@ -545,9 +545,7 @@ function FormSetup({ option }: { option: SchemaAccessOption }) {
         </>
       )}
       {error && <p className="text-sm text-bad">{error.message}</p>}
-      {saved && !error && (
-        <p className="text-sm text-ok">{t(changesSettings ? "aiAccess.setup.savedRestart" : "aiAccess.setup.saved")}</p>
-      )}
+      {saved && !error && <p className="text-sm text-ok">{t("aiAccess.setup.saved")}</p>}
       {check.data && <TestResult result={check.data} />}
       {check.error && <p className="text-sm text-bad">{check.error.message}</p>}
       <PaneActions align="end" words="all">
@@ -555,7 +553,7 @@ function FormSetup({ option }: { option: SchemaAccessOption }) {
           key="test"
           icon={FlaskConical}
           type="button"
-          disabled={!saved || changesSettings || check.isPending}
+          disabled={!saved || check.isPending}
           onClick={() => check.mutate(option.name)}
         >
           {check.isPending ? t("aiAccess.testing") : t("aiAccess.test")}

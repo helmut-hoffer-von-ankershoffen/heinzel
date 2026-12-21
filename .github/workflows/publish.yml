@@ -147,7 +147,7 @@ jobs:
           python3 -I scripts/pypi_release.py checkout "$TAG" > /dev/null # the one release source check (ADR 0114)
       - name: Require Apple silicon
         run: make ci-macos-arm
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.19.0
           package-manager-cache: false
@@ -545,7 +545,12 @@ jobs:
         run: uv run --no-project --frozen --no-build --python 3.15 python scripts/pypi_release.py checkout "$TAG" >> "$GITHUB_OUTPUT"
       - name: Bind the optional release-chain acceptance requirement
         id: latest
-        if: github.repository == 'helmut-hoffer-von-ankershoffen/heinzel'
+        # A candidate cut on its release branch runs Publish at its own tag: it has no release PR to bind, and as a
+        # pre-release it is never Latest (the release step ignores this output for any rc). Every other run binds as
+        # before; a final's run from Release tag is a workflow_call, whose ref is main.
+        if: >-
+          ${{ github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' &&
+              !(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, 'rc')) }}
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_COMMIT: ${{ steps.source.outputs.commit }}
@@ -671,3 +676,48 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh api --method POST "repos/$GITHUB_REPOSITORY/dispatches" -f event_type=core-release-published
+
+  # A candidate cut on release/vX.Y.ZrcN (candidate.yml) runs Publish at its own tag, so no Release tag run starts its
+  # tail: this job does, as Release tag does after its Publish (ADR 0172). A final never gets here: it is published by
+  # Release tag at main (workflow_call, whose ref is main), and a final's own tag run is refused before signing.
+  tail:
+    name: Start the release tail of the candidate
+    needs: publish
+    if: >-
+      ${{ !cancelled() && github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' &&
+          github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, 'rc') &&
+          needs.publish.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+      statuses: write # the release/<stage> ledger
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ github.ref_name }}
+          fetch-depth: 0 # the source rule reads the ancestry
+          persist-credentials: false
+      - name: Bind the exact official core source before tooling
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA" # the tooling below is this run's own commit
+          python3 -I scripts/pypi_release.py checkout "$TAG" > /dev/null # the one release source check (ADR 0114)
+      - name: Only a candidate's own tag run
+        run: |
+          shopt -s extglob # shape only: the source check above is the one place that judges the release rule
+          [[ "$GITHUB_REF" == "refs/tags/$TAG" && "$TAG" == v+([0-9]).+([0-9]).+([0-9])rc[1-9]*([0-9]) ]] \
+            || { echo "error: $GITHUB_REF is no release candidate tag run" >&2; exit 1; }
+      - name: Hold gate
+        env:
+          RELEASE_HOLD: ${{ vars.RELEASE_HOLD }}
+        run: python3 -I scripts/release_control.py gate tail
+      - name: Dispatch release-tail.yml for this version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -I scripts/release_control.py status github success --commit "$GITHUB_SHA" --description "$TAG published"
+          gh workflow run release-tail.yml -R "$GITHUB_REPOSITORY" --ref main -f version="${TAG#v}"
+          python3 -I scripts/release_control.py status tail pending --commit "$GITHUB_SHA" --description "$TAG tail started"

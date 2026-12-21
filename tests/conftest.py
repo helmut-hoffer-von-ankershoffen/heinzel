@@ -106,6 +106,16 @@ def _no_machine_profile(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _fresh_login_probes():
+    """No test is answered from another test's remembered `claude auth status` or `codex login status`."""
+    from heinzel.modules.system.runner import _probe
+
+    _probe.forget()
+    yield
+    _probe.forget()
+
+
+@pytest.fixture(autouse=True)
 def _release_redirect_offline(monkeypatch: pytest.MonkeyPatch) -> None:
     """The latest-release redirect is a network call like the REST API: no test reaches it unless it fakes it."""
 

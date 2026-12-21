@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import test from "node:test";
-import { ATTACH_ARGUMENTS, acquireDesktopGate, createOwnedCli, developmentCli, installedCli } from "../src/owned-cli.js";
+import { ATTACH_ARGUMENTS, acquireDesktopGate, attachReason, createOwnedCli, developmentCli, installedCli } from "../src/owned-cli.js";
 
 const url = "http://127.0.0.1:43817/#token=abcdefghijklmnopqrstuvwxyz0123456789";
 
@@ -132,6 +132,23 @@ test("a successful attach ignores what it wrote to stderr", async () => {
   child.stderr.write("Stopped 1 old server\n");
   child.finish(`${url}\n`);
   assert.equal((await started).origin, "http://127.0.0.1:43817");
+});
+
+// `BRIDGE_REFUSED` in src/heinzel/modules/system/lifecycle/_web_support.py, as `hz ui attach` prints it (ei58y).
+const KEPT_BRIDGE = "Another program holds the browser bridge, so the built-in browser is off.";
+
+test("a browser bridge another program holds still opens the app, with one short whole line (ei58y)", async () => {
+  const child = makeChild();
+  const owned = createOwnedCli({ spawn: () => child, bridgeToken: "b".repeat(43) });
+  const started = owned.start();
+  child.stderr.write(`${KEPT_BRIDGE}\n`);
+  child.finish(`${url}\n`);
+  const connection = await started;
+  assert.equal(connection.origin, "http://127.0.0.1:43817");
+  assert.equal(owned.isRunning(), true);
+  // The line is whole as the app renders an attach reason: under 80 columns, so no pipe wraps it into "again.".
+  assert.ok(KEPT_BRIDGE.length < 80);
+  assert.equal(attachReason(`${KEPT_BRIDGE}\n`), KEPT_BRIDGE);
 });
 
 test("a slow attach times out and only the attach command gets SIGINT", async () => {

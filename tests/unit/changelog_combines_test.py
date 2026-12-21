@@ -334,3 +334,47 @@ def test_the_member_numbers_come_from_combines_lines_then_the_members_block_then
         1114,
     ]
     assert combines.listed_numbers("fix(web): calendar fixes (combine of 4) (#631)", "") == []
+
+
+BARE_SHA = "12c54d09" + "0" * 32
+BARE_PULLS = {
+    1378: ("fix(web): keep tabs closed (#1378)", ""),
+    1386: ("feat(chat): search history", ""),
+    1396: ("docs: explain combines", ""),
+}
+
+
+def _bare_section(body: str):
+    section = SECTION.replace("f31a181b450d517b41f9028b494981a39991f5e9", BARE_SHA)
+    return section, {BARE_SHA: body, OTHER: "feat(chat): search conversations (#645)\n"}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "feat(web): combine of 3 web changes (#679)\n\nCombines #1378.\nCombines #1386.\nCombines #1396.",
+        "feat(web): combine of 3 web changes (#679)\n\nCombines #1378\nCombines #1386\nCombines #1396\n",
+        (
+            "feat(web): combine of 3 web changes (#679)\n\nCombines #1378.\n"
+            "Combines #1386 feat(chat): search history\nCombines #1396"
+        ),
+    ],
+    ids=["period", "no-period", "mixed-with-full-line"],
+)
+def test_bare_combines_lines_read_the_member_title_from_its_pull_request(body):
+    section, bodies = _bare_section(body)
+    pull, asked = _pulls(BARE_PULLS)
+    out = combines.expand(section, "0.9.33", bodies.__getitem__, pull)
+    for number in (1378, 1386, 1396):
+        assert out.count(f"([#{number}](") == 1
+    assert "combine of" not in out.split("## [0.9.32]")[0].lower()
+    assert "- **web:** Keep tabs closed" in out
+    assert 1378 in asked
+    assert (1386 in asked) == ("Combines #1386 feat" not in body)
+
+
+def test_a_bare_combines_member_without_a_conventional_title_fails_loudly():
+    section, bodies = _bare_section("feat(web): combine of 2 changes (#679)\n\nCombines #1378.\nCombines #1386.")
+    pull, _ = _pulls({**BARE_PULLS, 1386: ("search history", "")})
+    with pytest.raises(ValueError, match="member #1386 of combine #679 has no conventional title"):
+        combines.expand(section, "0.9.33", bodies.__getitem__, pull)

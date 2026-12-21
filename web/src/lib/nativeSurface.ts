@@ -2,10 +2,35 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 import { recordSurface } from "@/lib/surfaceDiagnostics";
 import { viewportBounds } from "@/lib/viewport";
 
+type Bounds = { x: number; y: number; width: number; height: number };
+
+export function nativeSurfaceBounds(box: DOMRect): Bounds {
+  return {
+    x: Math.round(box.x),
+    y: Math.round(box.y),
+    width: Math.floor(box.width),
+    height: Math.floor(box.height),
+  };
+}
+
+export function nativeCoverBounds(box: DOMRect): Bounds {
+  const x = Math.floor(box.left);
+  const y = Math.floor(box.top);
+  return { x, y, width: Math.ceil(box.right) - x, height: Math.ceil(box.bottom) - y };
+}
+
+export function nativeIntersection(outer: Bounds, inner: Bounds): Bounds | undefined {
+  const x = Math.max(outer.x, inner.x);
+  const y = Math.max(outer.y, inner.y);
+  const right = Math.min(outer.x + outer.width, inner.x + inner.width);
+  const bottom = Math.min(outer.y + outer.height, inner.y + inner.height);
+  if (right > x && bottom > y) return { x, y, width: right - x, height: bottom - y };
+}
+
 /** One desktop bridge for a native surface: the sidebar browser's or the media player's. */
 export type SurfaceBridge = (request: Record<string, unknown>) => Promise<unknown>;
 
-const OVERLAYS =
+export const NATIVE_OVERLAYS =
   '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="tooltip"], dialog[open], .viewport-popover, [popover]';
 
 /**
@@ -18,7 +43,7 @@ export function useNativeSurface(
   send: SurfaceBridge | undefined,
   poll?: () => void,
   name?: "browser" | "player",
-  supportsPlayerCutout = false,
+  supportsPlayerCutout: boolean | "player-chrome" = false,
 ): boolean {
   const [bridgeFailed, setBridgeFailed] = useState(false);
   const refresh = useRef(poll);
@@ -73,21 +98,20 @@ export function useNativeSurface(
       const box = element.getBoundingClientRect();
       // The player card contains its own surface and can sit beside another. Other overlays still hide every
       // native view, including their backdrops, so a modal cannot leave a guest interactive behind it.
-      let cutout: { x: number; y: number; width: number; height: number } | undefined;
-      const overlay = Array.from(document.querySelectorAll(OVERLAYS)).some((node) => {
+      const bounds = nativeSurfaceBounds(box);
+      let cutout: Bounds | undefined;
+      const overlay = Array.from(document.querySelectorAll(NATIVE_OVERLAYS)).some((node) => {
         if (node.closest("[hidden], [inert]")) return false;
         if (!node.hasAttribute("data-native-surface-container")) return node.getClientRects().length > 0;
         if (node.contains(element)) return false;
         for (const rect of node.getClientRects()) {
-          const left = Math.floor(Math.max(rect.left, box.left));
-          const top = Math.floor(Math.max(rect.top, box.top));
-          const right = Math.ceil(Math.min(rect.right, box.right));
-          const bottom = Math.ceil(Math.min(rect.bottom, box.bottom));
-          if (rect.left >= box.right || rect.right <= box.left || rect.top >= box.bottom || rect.bottom <= box.top)
-            continue;
+          const intersection = nativeIntersection(bounds, nativeCoverBounds(rect));
+          if (!intersection) continue;
           if (!supportsPlayerCutout || name !== "browser" || node.getAttribute("data-dock") !== "floating" || cutout)
             return true;
-          cutout = { x: left, y: top, width: right - left, height: bottom - top };
+          if (supportsPlayerCutout === "player-chrome" && !node.querySelector("[data-native-player-controls]"))
+            return true;
+          cutout = intersection;
         }
         return false;
       });
@@ -112,12 +136,7 @@ export function useNativeSurface(
         {
           action: "layout",
           ...(cutout ? { playerCutout: cutout } : {}),
-          bounds: {
-            x: Math.round(box.x),
-            y: Math.round(box.y),
-            width: Math.floor(box.width),
-            height: Math.floor(box.height),
-          },
+          bounds,
         },
         "layout requested",
       );
