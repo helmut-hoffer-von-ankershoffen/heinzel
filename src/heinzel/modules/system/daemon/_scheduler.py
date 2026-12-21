@@ -177,6 +177,12 @@ class Running:
     rss_mb: float | None = None
     cpu_credited: float = 0.0
     """The child tree's CPU seconds already credited to the job's activity bucket."""
+    stop_asked: bool = False
+    """The supervisor's shutdown sent it SIGTERM while it ran."""
+
+    def stopped_as_asked(self, code: int) -> bool:
+        """Whether this end is the one the shutdown asked for: neither a failure of the job nor proof that it works."""
+        return self.stop_asked and code == -signal.SIGTERM
 
 
 @dataclass(frozen=True, slots=True)
@@ -292,7 +298,8 @@ class Scheduler:
         self.draining = True
         for runs in self.running.values():
             for run in runs:
-                if run.slot is None:
+                if run.slot is None and run.child.poll() is None:  # one that ended before keeps its own outcome
+                    run.stop_asked = True
                     _quietly(run.child.terminate)
 
     def drain(self, sleep: Callable[[float], None], seconds: float = DRAIN_SECONDS) -> list[str]:
@@ -480,10 +487,20 @@ class Scheduler:
                         code, error = -signal.SIGKILL, f"killed: ran longer than {task.timeout}"
                     else:
                         continue
+                elif run.stopped_as_asked(code):
+                    self._stopped(task_id, now, code)
+                    runs.remove(run)
+                    continue
                 else:
                     error = None if code in {0, EXIT_INACTIVE} else f"exited with {code}"
                 self._ended(task_id, run, now, code, error)
                 runs.remove(run)
+
+    def _stopped(self, task_id: str, now: datetime, code: int) -> None:
+        """A planned stop: the failures counted so far neither grow nor go, and the next supervisor starts it again."""
+        state = self.states[task_id]
+        state.last_end, state.last_exit = now, code
+        log_event(logger, "daemon.child.stopped", task=task_id)
 
     def _ended(self, task_id: str, run: Running, now: datetime, code: int, error: str | None) -> None:
         state = self.states[task_id]

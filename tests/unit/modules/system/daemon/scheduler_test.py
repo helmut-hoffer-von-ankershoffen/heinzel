@@ -1,6 +1,7 @@
 """The resident scheduler with a fake wall clock, a fake monotonic clock and fake children (ADR 0169)."""
 
 import json
+import signal
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 from zoneinfo import ZoneInfo
@@ -384,6 +385,50 @@ def test_drain_starts_nothing_new_and_kills_what_outlasts_it(make, clocks, spawn
     clocks.advance(5)
     scheduler.step()
     assert len(spawner.started) == count
+
+
+def _drain_with(make, clocks, spawner, code):
+    """One supervisor life: the resident job starts, the service stops, and the job ends with `code` (None: hangs)."""
+    scheduler = make(Task(id="org:resident", trigger="resident"))
+    scheduler.step()
+
+    def sleep(seconds):
+        clocks.advance(max(seconds, 0.1))
+        if code is not None:
+            spawner.finish("org:resident", code)
+
+    scheduler.drain(sleep=sleep, seconds=60)
+    clocks.advance(3600)  # past any backoff
+    return scheduler.states["org:resident"]
+
+
+def test_planned_restarts_never_count_as_failures_of_a_resident_job(make, clocks, spawner):
+    for _ in range(QUARANTINE_AFTER + 2):
+        state = _drain_with(make, clocks, spawner, -signal.SIGTERM)
+        assert (state.failures, state.quarantined, state.last_error) == (0, None, None)
+    assert state.last_exit == -signal.SIGTERM
+    assert len(spawner.started) == QUARANTINE_AFTER + 2  # each new supervisor started it again
+
+
+@pytest.mark.parametrize("code", [3, -signal.SIGSEGV, None])
+def test_a_resident_job_that_crashes_or_hangs_during_the_shutdown_still_counts(make, clocks, spawner, code):
+    for count in range(1, QUARANTINE_AFTER + 1):
+        assert _drain_with(make, clocks, spawner, code).failures == count
+    assert _drain_with(make, clocks, spawner, code).quarantined == "1.0"
+
+
+def test_a_planned_stop_leaves_earlier_crashes_counted(make, clocks, spawner):
+    assert _drain_with(make, clocks, spawner, 3).failures == 1
+    assert _drain_with(make, clocks, spawner, -signal.SIGTERM).failures == 1
+    assert _drain_with(make, clocks, spawner, 3).failures == 2
+
+
+def test_a_job_someone_else_ended_before_the_shutdown_asked_counts(make, clocks, spawner):
+    scheduler = make(Task(id="org:resident", trigger="resident"))
+    scheduler.step()
+    spawner.finish("org:resident", -signal.SIGTERM)
+    scheduler.drain(sleep=clocks.advance, seconds=5)
+    assert scheduler.states["org:resident"].last_error == "exited with -15"
 
 
 def test_drain_ends_early_when_the_children_finish(make, clocks, spawner):

@@ -63,6 +63,8 @@ isolates each run.
    exits 0 so the manager starts the new version. A handover request restarts the resident unit
    (`launchctl kickstart -k`, `systemctl restart`); the new process passes 0020's birth-after-request check and commits
    the handover as a manager-bound tick did. `tick.lock` is held while any child runs, so quiescence checks hold.
+   A resident job that the supervisor's own shutdown ended with SIGTERM did not fail; one that crashes or has to be
+   killed then did.
 7. **Status.** `DaemonStatus` gains `mode`, `supervisor{pid,since,version}`, `tasks[{id,trigger,next,running,last,
    failing,rss_mb}]`, `keeping[{label,memory_mb,since}]` and `overdue`; the Background service pane shows why it keeps
    running.
