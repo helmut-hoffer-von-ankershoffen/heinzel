@@ -119,7 +119,9 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
   installation's continuity fingerprint (which binds the folder and the content in it) is the recorded one again,
   the standard app starts, and the daemon mutation completes with a handover to the same code, none left pending.
   One plain message says what happened. An update whose trial failed is never tried again; a newer one is. Other
-  failures try again no sooner than 6 hours later. Meeting another installation change (its gate, or the update lock
+  failures try again no sooner than 6 hours later. An update that couldn't be downloaded (no server answered, and uv
+  had not touched the tool folder) is tried again after 5 minutes, doubling with each one in a row up to 6 hours.
+  Meeting another installation change (its gate, or the update lock
   held past its wait) is not a failure: nothing was changed, no message is shown, and the update tries again 5
   minutes later. Only a change that has held the tool for 2 hours is reported as a failure, so a stale gate is named. **A copy left on disk is the truth:** if the process died after
   taking it, during the install, or half way through putting it back, the next `hz ui` start puts it back
@@ -156,7 +158,7 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
 ### Confirmation
 
 Unit tests of the scheduler fail when a countdown opens while busy, a postpone does not move the apply time by an
-hour, a failure retries sooner than 6 hours, a failed trial start restarts, a put-back replaces the tool folder or
+hour, a failure other than a download retries sooner than 6 hours, a failed trial start restarts, a put-back replaces the tool folder or
 leaves the continuity record unmatched or a handover pending, an interrupted put-back isn't finished, uv is asked for
 anything but exact versions for every installed distribution, `--refresh` or a missing `--exclude-newer` is passed,
 a plugin from git, a folder or a URL is refreshed, reinstalled or changed by an update or a put-back, or holds the

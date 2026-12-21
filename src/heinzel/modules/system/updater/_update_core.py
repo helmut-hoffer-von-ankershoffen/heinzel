@@ -70,6 +70,9 @@ UPDATE_LOCK_SECONDS = 600.0
 class UpdateCore:
     """The update service's seams and the checks every mutation shares."""
 
+    _follow: Callable[[bool], list[str]] | None = None
+    """Brings the plugin history up to what is installed; the system module gives it, None records nothing."""
+
     def __init__(  # noqa: PLR0913 - the installation, its boundaries, its heads and the seams tests replace
         self,
         installation: Installation,
@@ -96,6 +99,7 @@ class UpdateCore:
         found: Callable[[], DesktopApp | None] | None = None,
         daemon_restart: Callable[[], tuple[int, str]] | None = None,
         data: Path | None = None,
+        follow: Callable[[bool], list[str]] | None = None,
     ) -> None:
         """Create the service with an optional trusted lifecycle boundary and the heads it refreshes afterwards.
 
@@ -111,6 +115,7 @@ class UpdateCore:
         `need` keeps what the last update found about a release that needs a newer Python, for the doctor.
         `data` is the data folder (the installed profile, the plugin history) the proof of an unrecorded tool reads
         before an automatic update (ADR 0108); the state folder when None.
+        `follow` records the installed plugins in the plugin history and names those that moved (`_follow_plugins`).
         The world comes in through ports (`heinzel.ports`): `clocks` for time (or the single `clock` and `sleep`
         callables, which win), `runner` for the programs it starts, `state` for the state folder.
         """
@@ -139,6 +144,7 @@ class UpdateCore:
         self._state = state
         self._home = home
         self._data = data
+        self._follow = follow
         self._handover: tuple[DaemonHandoverPlan, DaemonHandoverRequest] | None = None
         """What the daemon was before the last completed mutation and the handover it requested, for the heads."""
 
@@ -310,6 +316,22 @@ class UpdateCore:
             return result
         self._handover = (plan, scope.request(plan))
         return result
+
+    def _follow_plugins(self, *, settled: bool = False) -> None:
+        """Record where the installed plugins are now, so `hz system plugin restore` offers these versions.
+
+        With `settled` only from a tool that is exactly as last recorded, not one another change is in the middle of.
+        The installation is done: a history that can't be written is logged and followed up at the next start.
+        """
+        if self._follow is None:
+            return
+        try:
+            plugins = self._follow(settled)
+        except (HeinzelError, OSError, ValueError) as exc:
+            log_event(log, "update.plugins.not_recorded", level=logging.WARNING, error=str(exc))
+            return
+        if plugins:
+            log_event(log, "update.plugins.recorded", plugins=plugins)
 
     def _state_folder(self) -> Path:
         """The state folder of the installation, for what has to be kept beside it.
