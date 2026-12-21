@@ -74,8 +74,7 @@ def _prepare(installation: Installation, state: Path) -> None:
     if shutil.disk_usage(state).free <= _size(source) + _size_for_snapshot(prefix):
         msg = "There is insufficient space to stage automatic update recovery."
         raise HeinzelError(msg)
-    generation = installation.startup_fingerprint()
-    content = installation.content_fingerprint()
+    generation, content = installation.startup_and_content_fingerprints()
     executable, _, _ = tool_python(prefix)
     executable_digest = file_digest(Path(executable))
     if Path(executable).is_relative_to(prefix):

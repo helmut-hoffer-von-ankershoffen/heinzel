@@ -864,6 +864,114 @@ def test_a_recreated_folder_with_the_same_files_matches_only_by_content(tool):
     assert tool.content_fingerprint() != content
 
 
+def _reads(monkeypatch):
+    """Count the files a walk reads in full."""
+    reads = []
+    regular = _installation_continuity._regular
+
+    def counted(fd, digest, budget):
+        reads.append(fd)
+        regular(fd, digest, budget)
+
+    monkeypatch.setattr(_installation_continuity, "_regular", counted)
+    return reads
+
+
+def test_both_fingerprints_are_each_ones_own_value_from_one_pair_of_reads(tool, monkeypatch):
+    authority = tool._continuity_authority
+    reads = _reads(monkeypatch)
+    _installation_continuity._snapshot(tool.prefix)
+    walk = len(reads)
+    assert walk >= 3
+    reads.clear()
+    both = tool.startup_and_content_fingerprints()
+    assert len(reads) == 2 * walk  # one pair of reads, where each function alone needs one
+    assert both == (tool.startup_fingerprint(), tool.content_fingerprint())
+    assert both == (
+        _installation_continuity._stable(tool.prefix, authority, authority()),
+        _installation_continuity._stable(tool.prefix, authority, authority(), folder_identity=False),
+    )
+    _recreate(tool.prefix)
+    generation, content = tool.startup_and_content_fingerprints()
+    assert generation != both[0]  # the folder is another one
+    assert content == both[1]  # its files are the same
+    assert (generation, content) == (tool.startup_fingerprint(), tool.content_fingerprint())
+
+
+@pytest.mark.parametrize("change", ["bytes", "mode", "added file", "removed file", "link"])
+def test_a_tampered_file_changes_both_fingerprints_read_together(tool, change):
+    before = tool.startup_and_content_fingerprints()
+    package = tool.prefix / "lib/site-packages/example/__init__.py"
+    if change == "bytes":
+        package.write_text("changed package")
+    elif change == "mode":
+        package.chmod(0o700)
+    elif change == "added file":
+        package.with_name("extra.py").write_text("")
+    elif change == "removed file":
+        package.unlink()
+    else:
+        package.unlink()
+        package.symlink_to("../../../bin/hz")
+    after = tool.startup_and_content_fingerprints()
+    assert after[0] != before[0]
+    assert after[1] != before[1]
+    assert after == (tool.startup_fingerprint(), tool.content_fingerprint())
+    with pytest.raises(HeinzelError, match="verified generation"):
+        tool.record_startup_state(expected=before[0])
+
+
+def test_both_fingerprints_keep_each_ones_refusals(tool, tmp_path, monkeypatch):
+    alias = tmp_path / "alias"
+    alias.symlink_to(tool.prefix)
+    with pytest.raises(HeinzelError, match="physical path"):
+        _installation_continuity.fingerprints(alias, lambda: None)
+    with pytest.raises(HeinzelError, match="inspect"):
+        _installation_continuity.fingerprints(tmp_path / "missing", lambda: None)
+    tool.prefix.chmod(0o775)
+    with pytest.raises(HeinzelError, match="not privately owned"):
+        tool.startup_and_content_fingerprints()
+    tool.prefix.chmod(0o755)
+    (tool.prefix / "bin/hz").chmod(0o666)
+    with pytest.raises(HeinzelError, match="unsafe ownership"):
+        tool.startup_and_content_fingerprints()
+    (tool.prefix / "bin/hz").chmod(0o644)
+    authorities = iter(["first", "second"])
+    with pytest.raises(HeinzelError, match="authority mismatch"):
+        _installation_continuity.fingerprints(tool.prefix, lambda: next(authorities))
+
+
+def test_both_fingerprints_need_two_agreeing_reads_of_both(tool, monkeypatch):
+    original = tool.startup_and_content_fingerprints()
+    hz = tool.prefix / "bin/hz"
+    walk = _installation_continuity._snapshot_both
+    reads = []
+
+    def changed_after_first(prefix):
+        reads.append(result := walk(prefix))
+        if len(reads) == 1:
+            hz.write_text("changed between the reads")
+        return result
+
+    monkeypatch.setattr(_installation_continuity, "_snapshot_both", changed_after_first)
+    both = tool.startup_and_content_fingerprints()
+    assert len(reads) == 3  # the first read disagrees with the next two
+    assert both != original
+    assert both[0] != original[0]
+    assert both[1] != original[1]
+    monkeypatch.setattr(_installation_continuity, "_snapshot_both", walk)
+    assert both == (tool.startup_fingerprint(), tool.content_fingerprint())
+
+    def always_changing(prefix):
+        hz.write_text(f"changed {len(reads)}")
+        reads.append(None)
+        return walk(prefix)
+
+    monkeypatch.setattr(_installation_continuity, "_snapshot_both", always_changing)
+    with pytest.raises(HeinzelError, match="snapshot mismatch"):
+        tool.startup_and_content_fingerprints()
+
+
 def test_the_continuity_files_survive_an_install_that_recreates_the_folder(tool):
     _record(tool)
     record = (tool.prefix / ".heinzel-startup-state").read_bytes()

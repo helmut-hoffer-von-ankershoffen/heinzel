@@ -308,11 +308,12 @@ class ToolSnapshot:
             return False  # an old snapshot cannot identify a tool with an absent uv receipt
         snapshot.restore(discard=False)
         # Each continuity check reads the whole tool twice: right after the put-back its files are too new to reuse an
-        # earlier read. A match found here is not asked for again; only a record written here is verified once more.
+        # earlier read. So the generation and the content come from the same reads, and a match found here is not
+        # asked for again; only a record written here is verified once more.
         matched = False
         if content is not None:
-            generation = installation.startup_fingerprint()
-            if installation.content_fingerprint() != content:
+            generation, restored = installation.startup_and_content_fingerprints()
+            if restored != content:
                 msg = "The restored installation does not match its pre-update copy; explicit recovery is required."
                 raise HeinzelError(msg)
             matched = installation.repaired_startup_state_matches()

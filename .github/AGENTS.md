@@ -21,6 +21,9 @@ waits for a VM. Fork pull requests and dispatches by others stay hosted. Only th
 (`publish.yml`, `release-ios.yml`: Developer ID, notarization, TestFlight) use the same VMs, but only for a push or
 an owner dispatch on `main` or a `v*` tag of this repository, never for any pull request; their secrets stay in the
 protected environments, the signing identity goes into a temporary keychain, and the VM is destroyed after the job.
+The long end-to-end jobs (`macos-web`, `macos-supervised`) also ask for `heinzel-mac-fast`, which only the faster hosts
+(Mac mini Pro, Mac mini) register, so the slower Air takes what fits; it applies only while the repository variable
+`MAC_FAST_LABEL` is `on` (set it after the hosts register the label; unset: every host, as before).
 Never add Intel macOS runner labels,
 Intel large runners, or Intel self-hosted runners. Keep the shared bootstrap architecture check and the native
 `make ci-macos-arm` check so an unexpected architecture fails closed. Preserve the full ARM Python-version,

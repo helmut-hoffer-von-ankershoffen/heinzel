@@ -13,6 +13,7 @@ import {
 import { disclosureDiagnostics, watchDisclosure } from "./disclosure-diagnostics.mjs";
 import { settleRoutes } from "./route-settlement.mjs";
 import { scrollSettled } from "./settle.mjs";
+import { scaled } from "./timing.mjs";
 
 const { axe, browser, context, page, token, url } = await openChatJourney();
 await page.addInitScript(() => {
@@ -131,7 +132,7 @@ try {
   await createHeinzelWith(page, "Read my selected source.");
   await openDetails(page);
   await page.getByRole("button", { name: "Send" }).click();
-  await page.getByText("Read complete.").waitFor({ timeout: 30000 });
+  await page.getByText("Read complete.").waitFor({ timeout: scaled(30000) });
   const terms = page.getByRole("region", { name: "Proposed Heinzel terms" });
   await terms.getByRole("button", { name: "Review these terms" }).click();
   await terms.getByRole("button", { name: "Confirm" }).click();
@@ -139,7 +140,10 @@ try {
   await page.getByLabel(/^Message /).fill("Suggest an interval for this agent.");
   await page.getByRole("button", { name: "Send" }).click();
   await page.getByText("Suggest an interval for this agent.").waitFor();
-  await page.getByText("Read complete.").nth(1).waitFor({ timeout: 30000 });
+  await page
+    .getByText("Read complete.")
+    .nth(1)
+    .waitFor({ timeout: scaled(30000) });
   const panel = page.getByRole("region", { name: "Connected read review" });
   // Fill each field and wait until a rendered frame still shows it, so the press below submits what the form holds. A
   // commit that lands mid-keystroke (the chat turn ending) once wrote older state over a typed value (bead p0hz).
@@ -322,7 +326,7 @@ try {
   await page
     .getByText(/connected_read · completed/)
     .first()
-    .waitFor({ timeout: 30000 });
+    .waitFor({ timeout: scaled(30000) });
   await page.getByText("Approved read: first recorded result.").waitFor();
   assert.equal(await page.getByText("Approved read: first recorded result.").count(), 1);
   await page.getByText(/this is not event deduplication or complete history/i).waitFor();

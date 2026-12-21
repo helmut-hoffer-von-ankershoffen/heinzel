@@ -402,22 +402,27 @@ def test_interrupted_update_can_be_recovered_through_a_symlinked_parent(tmp_path
     assert tool.startup_state_matches()
 
 
+def interrupt_update(update, tool, state, monkeypatch, folder):
+    """Interrupt an update that recreated the tool folder, or one that installed into it in place."""
+    if folder == "recreated":
+        interrupt_after_prefix_replacement(update, tool, state, monkeypatch)
+        return
+
+    def install_in_place(*args, **kwargs):
+        install(tool.prefix, {"heinzel": "9.9.9", "heinzel-clock": "1.0.0", "urllib3": "2.0.0"})
+        raise UpdateInterrupted
+
+    monkeypatch.setattr(tool, "run", install_in_place)
+    with pytest.raises(UpdateInterrupted):
+        update.apply_announced(news(), current="1.0.0", folder=state / "auto-update", trial=lambda _: True)
+
+
 @pytest.mark.parametrize(("folder", "expected"), [("kept", [True]), ("recreated", [False, True])])
 def test_a_put_back_checks_continuity_once_unless_it_records_it_again(tmp_path, monkeypatch, folder, expected):
     """Right after a put-back each check reads the whole tool twice, so the next start must not repeat a match."""
     update, tool, _, _ = service(tmp_path, monkeypatch)
     state = tmp_path / "state"
-    if folder == "recreated":
-        interrupt_after_prefix_replacement(update, tool, state, monkeypatch)
-    else:
-
-        def install_in_place(*args, **kwargs):
-            install(tool.prefix, {"heinzel": "9.9.9", "heinzel-clock": "1.0.0", "urllib3": "2.0.0"})
-            raise UpdateInterrupted
-
-        monkeypatch.setattr(tool, "run", install_in_place)
-        with pytest.raises(UpdateInterrupted):
-            update.apply_announced(news(), current="1.0.0", folder=state / "auto-update", trial=lambda _: True)
+    interrupt_update(update, tool, state, monkeypatch, folder)
     checks = []
     repaired = Installation.repaired_startup_state_matches
 
@@ -429,6 +434,47 @@ def test_a_put_back_checks_continuity_once_unless_it_records_it_again(tmp_path, 
     assert update.recover_announced(state / "auto-update")
     assert checks == expected
     assert tool.startup_state_matches()
+
+
+@pytest.mark.parametrize("folder", ["kept", "recreated"])
+@pytest.mark.parametrize(
+    ("changed", "refusal"),
+    [("before the read", "does not match its pre-update copy"), ("after the read", "verified generation")],
+)
+def test_a_put_back_reads_both_fingerprints_once_and_still_refuses_a_changed_file(
+    tmp_path, monkeypatch, folder, changed, refusal
+):
+    """The generation and the content come from one pair of reads; a file changed before or after it is refused."""
+    update, tool, _, _ = service(tmp_path, monkeypatch)
+    state = tmp_path / "state"
+    interrupt_update(update, tool, state, monkeypatch, folder)
+    reads = []
+    restore, both = ToolSnapshot.restore, Installation.startup_and_content_fingerprints
+
+    def tamper():
+        (tool.prefix / "bin/hz").write_text("changed after the put-back")
+
+    def restored(snapshot, **kwargs):
+        restore(snapshot, **kwargs)
+        if changed == "before the read":
+            tamper()
+
+    def read_both(installation):
+        reads.append(result := both(installation))
+        if changed == "after the read":
+            tamper()
+        return result
+
+    monkeypatch.setattr(ToolSnapshot, "restore", restored)
+    monkeypatch.setattr(Installation, "startup_and_content_fingerprints", read_both)
+    monkeypatch.setattr(Installation, "startup_fingerprint", lambda _: pytest.fail("read the generation apart"))
+    monkeypatch.setattr(Installation, "content_fingerprint", lambda _: pytest.fail("read the content apart"))
+    with pytest.raises(HeinzelError, match=refusal):
+        update.recover_announced(state / "auto-update")
+    assert len(reads) == 1
+    assert (state / "auto-update/before-update").is_dir()
+    assert installation_mutation_pending(tool.prefix, state)
+    assert not tool.startup_state_matches()
 
 
 def test_interrupted_update_refuses_a_symlinked_tool_directory(tmp_path, monkeypatch):

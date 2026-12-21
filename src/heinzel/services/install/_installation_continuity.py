@@ -13,9 +13,16 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol
 
+from heinzel.services.install import _continuity_records
+from heinzel.services.install._continuity_records import DIRECTORY as _DIRECTORY
+from heinzel.services.install._continuity_records import FLAGS as _FLAGS
+from heinzel.services.install._continuity_records import PENDING as _PENDING
+from heinzel.services.install._continuity_records import RECORD as _RECORD
 from heinzel.services.install._interpreter_refusal import RESTORE
 from heinzel.services.install._interpreter_refusal import unverified as _unverified
 from heinzel.spec._errors import HeinzelError
+
+kept_records, put_back_records = _continuity_records.kept_records, _continuity_records.put_back_records  # moved there
 
 
 class _ChangedError(HeinzelError):
@@ -26,12 +33,17 @@ class _Digest(Protocol):
     def update(self, data: bytes, /) -> None: ...
 
 
-_RECORD = ".heinzel-startup-state"
-_PENDING = ".heinzel-startup-pending"
+class _Both:  # one walk's bytes into both digests: the startup and content fingerprints differ only before it
+    def __init__(self, startup: _Digest, content: _Digest) -> None:
+        self.startup, self.content = startup, content
+
+    def update(self, data: bytes, /) -> None:
+        self.startup.update(data)
+        self.content.update(data)
+
+
 _MAX_FILES = 100_000
 _MAX_BYTES = 2_000_000_000
-_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-_DIRECTORY = _FLAGS | os.O_DIRECTORY
 _SETTLE_NS = 2_000_000_000
 _REUSE_NS = 60_000_000_000
 _SNAPSHOTS = 3
@@ -121,8 +133,9 @@ class Observation:
         self.prefix = prefix
         self.strict_identity = strict_identity
         self.receipt = receipt
-        self.digest = hashlib.sha256()
-        self.digest.update(b"heinzel-installation-continuity-v1\0" + os.fsencode(prefix) + b"\0")
+        self.hash = hashlib.sha256()
+        self.hash.update(b"heinzel-installation-continuity-v1\0" + os.fsencode(prefix) + b"\0")
+        self.digest: _Digest = self.hash
         self.budget = [0, 0]
 
     def visit(self, directory: int, relative: str) -> None:
@@ -242,7 +255,7 @@ def _metadata(prefix: Path) -> tuple[str, int] | None:
             os.close(root)
     except (HeinzelError, OSError, ValueError):
         return None
-    return observation.digest.hexdigest(), observation.newest
+    return observation.hash.hexdigest(), observation.newest
 
 
 def _settle(prefix: Path, target: object, before: tuple[str, int] | None, value: str) -> None:
@@ -283,7 +296,22 @@ def _snapshot(
         observation.visit(root, "")
     finally:
         os.close(root)
-    return observation.digest.hexdigest()
+    return observation.hash.hexdigest()
+
+
+def _snapshot_both(prefix: Path) -> tuple[str, str]:
+    """`_snapshot(prefix)` and `_snapshot(prefix, folder_identity=False)` from one walk: the same bytes, read once."""
+    observation = Observation(prefix)
+    content = observation.hash.copy()
+    root = os.open(prefix, _DIRECTORY)
+    try:
+        info = os.fstat(root)
+        observation.hash.update(f"{info.st_dev}:{info.st_ino}\0".encode("ascii"))
+        observation.digest = _Both(observation.hash, content)
+        observation.visit(root, "")
+    finally:
+        os.close(root)
+    return observation.hash.hexdigest(), content.hexdigest()
 
 
 def _require_authority(authority: Callable[[], object], target: object) -> None:
@@ -301,18 +329,23 @@ def _stable(  # noqa: PLR0913 - one walk, its three observation modes
     receipt: bytes | None = None,
     folder_identity: bool = True,
 ) -> str:
-    previous = None
+    if not folder_identity:
+        return _agreed(authority, target, lambda: _snapshot(prefix, folder_identity=False))
+    if receipt is not None:
+        return _agreed(authority, target, lambda: _snapshot(prefix, strict_identity=strict_identity, receipt=receipt))
+    return _agreed(
+        authority, target, lambda: _snapshot(prefix, strict_identity=True) if strict_identity else _snapshot(prefix)
+    )
+
+
+def _agreed[T](authority: Callable[[], object], target: object, read: Callable[[], T]) -> T:
+    previous: T | None = None
     changed: _ChangedError | None = None
     completed = 0
     for attempt in range(_ATTEMPTS):
         _require_authority(authority, target)
         try:
-            if not folder_identity:
-                current = _snapshot(prefix, folder_identity=False)
-            elif receipt is not None:
-                current = _snapshot(prefix, strict_identity=strict_identity, receipt=receipt)
-            else:
-                current = _snapshot(prefix, strict_identity=True) if strict_identity else _snapshot(prefix)
+            current = read()
         except _ChangedError as exc:  # something wrote while it was read; a later pair of reads must still agree
             changed, previous = exc, None
             time.sleep(_RETRY_SECONDS * (attempt + 1))
@@ -328,6 +361,16 @@ def _stable(  # noqa: PLR0913 - one walk, its three observation modes
         raise changed
     msg = "Installation changed during inspection (snapshot mismatch)."
     raise HeinzelError(msg)
+
+
+def _physical(prefix: Path, *, private: bool) -> None:
+    if prefix.resolve(strict=True) != prefix:
+        msg = "The installation prefix must be a physical path."
+        raise HeinzelError(msg)
+    info = prefix.stat()
+    if private and (info.st_uid != os.getuid() or info.st_mode & 0o022):
+        msg = "The installation prefix is not privately owned."
+        raise HeinzelError(msg)
 
 
 def fingerprint(
@@ -348,13 +391,7 @@ def fingerprint(
     """
     try:
         target = authority()
-        if prefix.resolve(strict=True) != prefix:
-            msg = "The installation prefix must be a physical path."
-            raise HeinzelError(msg)
-        info = prefix.stat()
-        if info.st_uid != os.getuid() or info.st_mode & 0o022:
-            msg = "The installation prefix is not privately owned."
-            raise HeinzelError(msg)
+        _physical(prefix, private=True)
         if strict_identity or receipt is not None:
             return _stable(prefix, authority, target, strict_identity=strict_identity, receipt=receipt)
         metadata = _metadata(prefix) if prefix in _seen else None
@@ -370,6 +407,28 @@ def fingerprint(
         return value
 
 
+def fingerprints(prefix: Path, authority: Callable[[], object]) -> tuple[str, str]:
+    """`fingerprint` and `content_fingerprint`, each exactly its own value, from one walk per read instead of two.
+
+    The walk and its refusals are the same; only the first counts the tool folder's identity. Two consecutive reads
+    must agree on both. Right after a put-back nothing can be reused, so this halves what recovery reads.
+
+    Raises:
+        HeinzelError: If the installation cannot be inspected safely.
+    """
+    try:
+        target = authority()
+        _physical(prefix, private=True)
+        metadata = _metadata(prefix) if prefix in _seen else None
+        value = _agreed(authority, target, lambda: _snapshot_both(prefix))
+    except (OSError, ValueError) as exc:
+        msg = "Cannot inspect the owned installation safely."
+        raise HeinzelError(msg) from exc
+    else:
+        _settle(prefix, target, metadata, value[0])
+        return value
+
+
 def content_fingerprint(prefix: Path, authority: Callable[[], object]) -> str:
     """Like `fingerprint`, but blind to which directory holds the tool: the same files in a recreated folder match.
 
@@ -381,9 +440,7 @@ def content_fingerprint(prefix: Path, authority: Callable[[], object]) -> str:
     """
     try:
         target = authority()
-        if prefix.resolve(strict=True) != prefix:
-            msg = "The installation prefix must be a physical path."
-            raise HeinzelError(msg)
+        _physical(prefix, private=False)
         return _stable(prefix, authority, target, folder_identity=False)
     except (OSError, ValueError) as exc:
         msg = "Cannot inspect the owned installation safely."
@@ -664,64 +721,6 @@ def _confirm_record(prefix: Path, authority: Callable[[], object], expected: obj
         raise HeinzelError(msg) from exc
     if not confirmed:
         raise HeinzelError(msg)
-
-
-def kept_records(prefix: Path) -> dict[str, bytes]:
-    """The continuity record and pending marker as they are, so an install that recreates the tool keeps them.
-
-    uv recreates the tool folder when the interpreter changes, which deletes both. Only private regular files of this
-    user are read; anything else is left out, so it is never written back.
-    """
-    kept: dict[str, bytes] = {}
-    try:
-        directory = os.open(prefix, _DIRECTORY)
-    except OSError:
-        return kept
-    try:
-        for name in (_RECORD, _PENDING):
-            try:
-                fd = os.open(name, _FLAGS, dir_fd=directory)
-            except OSError:
-                continue
-            try:
-                info = os.fstat(fd)
-                if stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and not info.st_mode & 0o077:
-                    kept[name] = os.read(fd, 4096)
-            finally:
-                os.close(fd)
-    finally:
-        os.close(directory)
-    return kept
-
-
-def put_back_records(prefix: Path, kept: dict[str, bytes]) -> None:
-    """Write back each kept record the install deleted, exactly as it was; an existing one is never replaced.
-
-    The bytes still name the generation recorded before the install, so they match only once that generation is
-    back (a restore), exactly as when the folder had been updated in place.
-
-    Raises:
-        OSError: If a record can't be written back.
-    """
-    if not kept:
-        return
-    directory = os.open(prefix, _DIRECTORY)
-    try:
-        for name in (_PENDING, _RECORD):  # the marker first: a record never stands alone without its marker
-            if name not in kept:
-                continue
-            try:
-                fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory)
-            except FileExistsError:
-                continue
-            try:
-                os.write(fd, kept[name])
-                os.fsync(fd)
-            finally:
-                os.close(fd)
-        os.fsync(directory)
-    finally:
-        os.close(directory)
 
 
 def external_python(path: Path) -> tuple[str, str, tuple[int, ...]]:
