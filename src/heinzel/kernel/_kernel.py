@@ -22,7 +22,7 @@ from heinzel.kernel._bindings import (
     Requester,
 )
 from heinzel.kernel._compose import ServiceSet, apply_host_services, default_services
-from heinzel.kernel._config import KERNEL_SECTION, Config, ModuleSettings, config_file_stamp
+from heinzel.kernel._config import KERNEL_SECTION, Config, ModuleSettings
 from heinzel.kernel._errors import HeinzelError
 from heinzel.kernel._identity import PRIVATE_READ, PRIVATE_WRITE, CurrentUser
 from heinzel.kernel._injection_types import injected_type as _injected_type
@@ -58,6 +58,7 @@ from heinzel.kernel.ai._playbooks import PlaybookLet
 from heinzel.kernel.install._installation import CORE_DISTRIBUTION
 from heinzel.kernel.session._self_chat import SelfChat
 from heinzel.services.core import _activity_recorder as activity
+from heinzel.services.core._live_settings import LiveSettings, merged_bindings
 from heinzel.services.core._operation_requester import operation_requester
 from heinzel.spec._signatures import parameter_signature
 
@@ -66,11 +67,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-LIVE_BINDINGS = frozenset({"agent_runner", "ai_access"})
-"""Bindings a person picks in Settings > AI: a long-running head re-reads them before each call, with no restart.
-
-Only these: other bindings decide which plugin's services and grants a head serves, and those checks expect them fixed.
-"""
 
 ADAPTER_ONLY_LETS = (ProviderLet, RequirementLet, SettingsLet, CredentialLet, LayerLet, PrerequisiteLet)
 """Lets that leave a module adapter-only: none of them runs code that could use the module's requirements, so its
@@ -178,10 +174,15 @@ class Kernel:
         # Built-ins first: a plugin that provides a built-in's type is the one skipped and reported, however it sorts.
         for record, service in sorted(self.lets(ServiceLet), key=_builtins_first):
             self._provide(service.provides, service.factory, record)
+        self._live = LiveSettings(self.config)
         for record, declared in sorted(self.lets(SettingsLet), key=_builtins_first):
             renamed = record.module.renamed_from if record.parent is None else None
             factory = partial(self.config.settings, declared.model, record.qualname, renamed_from=renamed)
             self._provide(declared.model, factory, record)
+            if (
+                self._providers.get(declared.model) == record.qualname
+            ):  # files decide it: `hz ui serve` takes up changes
+                self._live.files[declared.model] = (record.qualname, renamed, factory)
         apply_host_services(
             services,
             self._instances,
@@ -207,7 +208,7 @@ class Kernel:
             requesters,
             owners,
             self.capability_settings,
-            self.call,
+            partial(self._live.build, self.call),
             unknown_keys=sorted(unknown),
             compiled=self._compiled_requesters,
             # Settings only, not `call`: hosts are read from configuration, never from services or credentials.
@@ -215,7 +216,6 @@ class Kernel:
         )
         # Modules get a view that reports; handles come only through declarations and injection (ADR 0028).
         self._instances[CapabilityView] = self._capabilities.view
-        self._config_stamp = config_file_stamp(self.config)
 
     @property
     def modules(self) -> tuple[ModuleRecord, ...]:
@@ -294,13 +294,14 @@ class Kernel:
         Raises:
             HeinzelError: If nothing provides `kind`.
         """
+        self._live.used(kind)
         if kind not in self._instances:
             if kind not in self._factories:
                 msg = f"No module provides {kind.__name__}"
                 raise HeinzelError(msg)
-            instance = self.call(self._factories[kind])
-            self._instances[kind] = instance
-            self._factory_instances[kind] = instance
+            instance = self._live.fresh_build(kind, lambda: self.call(self._factories[kind]))
+            self._instances[kind] = self._factory_instances[kind] = instance
+            return cast("T", instance)
         return cast("T", self._instances[kind])
 
     def implementations[T](self, base: type[T]) -> list[T]:
@@ -562,42 +563,25 @@ class Kernel:
         return [Requester(module, "job", let.name, let.requires) for module, let in jobs]
 
     def refresh_live_bindings(self) -> bool:
-        """Take up the agent runner and AI access the configuration files name now, if they changed (`LIVE_BINDINGS`).
+        """Take up what the configuration files say now, if they changed (`_live_settings`): settings and runner.
 
-        `hz ui serve`, the daemon and the MCP server run for days: a runner picked in Settings > AI applies to the next
-        call without a restart. Cheap when nothing changed: the files are only looked at, not parsed. An unreadable
-        file keeps the bindings as they are and logs why. Returns whether a binding changed.
+        `hz ui serve`, the daemon and the MCP server run for days: a module setting `hz system config set` writes, and
+        a runner or AI access picked in Settings > AI (`LIVE_BINDINGS`), apply to the next call without a restart, so
+        doctor and its host checks see them. Cheap when nothing changed: the files are only looked at, not parsed. An
+        unreadable file keeps everything as it is and logs why. Returns whether a binding changed.
         """
-        stamp = config_file_stamp(self.config)
-        if stamp == self._config_stamp:
-            return False
-        self._config_stamp = stamp
-        try:
-            fresh = self.config.reread().settings(CapabilitySettings, CAPABILITIES_SECTION)
-        except (HeinzelError, ValidationError) as exc:
-            log_event(
-                logger,
-                "kernel.bindings.refresh",
-                level=logging.WARNING,
-                outcome="error",
-                error_type=type(exc).__name__,
-                reason="configuration unreadable; bindings kept",
-            )
-            return False
-        current = self.capability_settings
-        changed = sorted(
-            name
-            for name in LIVE_BINDINGS
-            if getattr(fresh, name) != getattr(current, name) or fresh.configured(name) != current.configured(name)
-        )
-        if not changed:
-            return False
-        values = {name: getattr(current, name) for name in type(current).model_fields}
-        values |= {name: getattr(fresh, name) for name in LIVE_BINDINGS}
-        fields_set = (current.model_fields_set - LIVE_BINDINGS) | (fresh.model_fields_set & LIVE_BINDINGS)
-        updated = CapabilitySettings.model_construct(_fields_set=fields_set, **values)
-        self.capability_settings = updated
-        self._capabilities.settings = updated
+        with self._live.lock:
+            if (reread := self._live.reread(self.config)) is None:
+                return False
+            self.config, fresh = reread
+            self._instances[Config] = self.config
+            if stale := self._live.take_up(self.config, self._factories, self._instances, self._factory_instances):
+                self._capabilities.forget(stale.__contains__)
+                self._self_chat = None
+            updated, changed = merged_bindings(self.capability_settings, fresh)
+            if not changed:
+                return False
+            self.capability_settings = self._capabilities.settings = updated
         log_event(
             logger,
             "kernel.bindings.refresh",

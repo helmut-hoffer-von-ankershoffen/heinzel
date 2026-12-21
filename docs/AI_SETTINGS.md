@@ -10,7 +10,7 @@ and command details. Search still finds each visible setting by its original con
 | --- | --- | --- |
 | AI access choice | `ai access use` writes the access binding and, when supplied, its runner binding. | Bindings are reread before calls. An option without a runner keeps the existing runner and reports that fact. |
 | Test | Calls only the named option's test. | May make a paid request. A successful access probe is not proof that a personal Heinzel has the required grant. Transport errors now appear on the page. |
-| Set up Model API | Saves the model and stores a supplied key in the credential store. | Model configuration is loaded at startup; see the limitation below. Keys are never configuration settings or query parameters. |
+| Set up Model API | Saves the model and stores a supplied key in the credential store. | The running server takes up the saved model at its next call; see "When saved settings take effect" below. Keys are never configuration settings or query parameters. |
 | Set up gateway | Saves status and test command arrays. | Checks use the running gateway configuration; the runner must be configured separately. |
 | Sign in | Uses the supported local ChatGPT browser flow or displays provider instructions. | Signing in alone does not grant personal Heinzel execution. |
 | Install client | Adds the named optional client, then uses the existing restart-and-verify flow. | Installation is not a sign-in or a successful model probe. |
@@ -67,18 +67,20 @@ plugin model and effort retain immediate save because their consumers reread con
 The provider-model defaults also cover the optional local Dummy (42) provider.
 It remains explicitly selected through AI access; this page neither enables it nor adds a separate control.
 
-## Remaining functional limitation
+## When saved settings take effect
 
-The Model API and gateway setup dialogs save configuration without restarting the process. Their adapters retain
-startup `AccessSettings`. Model API probes refuse changed model, endpoint or API settings before reading credentials
-and recheck after credential reads before network access. Gateway status and test probes refuse changed commands or
-environment allowlists before starting a process. These checks also protect card and CLI probes.
+The Model API and gateway setup dialogs save configuration without restarting the process, and the running server
+takes the saved values up before its next call (`Kernel.refresh_live_bindings`, `services/core/_live_settings.py`):
+it builds the `[ai.access]` settings from the files again and rebuilds every option that read a changed one. The
+Test button is available as soon as a save finishes. Model API probes still refuse model, endpoint or API settings
+that change during a probe, before reading credentials and again after credential reads before network access; gateway
+status and test probes refuse commands or environment allowlists that change before their process starts. Such a
+refusal says to test again; it says to restart only if it repeats. These checks also protect card and CLI probes.
 
-The dialog explicitly explains the restart requirement under “When changes take effect”; restart Heinzel before
-testing changed model/gateway settings.
-The setup Test stays disabled after configuration saves; key-only saves remain testable without a restart.
-The full schema controls under the provider's section already offer restart-and-verify. A future setup-flow change
-should reuse that mechanism, including proof of loaded values, rather than merely refreshing the listing.
+The general Settings list still marks the `[ai.access]` keys "Applies after restart" (`docs/SETTINGS_RESTART.md`);
+moving them to live (`x-live`) is a follow-up. Of the `[hz]` path settings, `hz.data_dir`, `hz.cache_dir`,
+`hz.state_dir` and `hz.log_dir` still need a restart: services and logs open those folders once, when the server
+starts. Doctor reports the values the files hold now.
 
 The scope audit deliberately does not relax Claude subscription admission, add Codex budget enforcement, alter
 retention, or change execution grants. These are constraints exposed by the UI, not inactive settings to remove.

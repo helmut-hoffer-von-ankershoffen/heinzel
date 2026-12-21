@@ -81,7 +81,7 @@ DETAIL_LIMIT = 300
 SET_MODEL = "hz system config set ai.access.model anthropic:claude-sonnet-4-5"
 SET_KEY = "hz system credential set ai.access api-key"
 SETTINGS_CHANGED = "Model API settings changed"
-RESTART = "Restart Heinzel before testing."
+RESTART = "Test again: the next test loads the saved settings. If this repeats, restart Heinzel."
 
 ModelFactory = Callable[..., Any]
 """Builds a Pydantic AI model from the model name, the key and the endpoint, plus `api` as a keyword when configured;
