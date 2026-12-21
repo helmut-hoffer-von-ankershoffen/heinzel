@@ -79,6 +79,30 @@ if TYPE_CHECKING:
 GUI_PRINT_ARGUMENTS = 3  # `/bin/launchctl print gui/UID/LABEL`
 
 
+def _gui_login_handle(output: str, uid: int) -> str | None:
+    """The login handle in `launchctl print gui/UID`, only when it describes this user's own desktop login.
+
+    The facts stand before the first service; a service's name or environment can never supply one. Anything missing,
+    repeated or nested elsewhere is unknown.
+    """
+    lines = output.splitlines()
+    if not lines or lines[0] != f"gui/{uid} = {{" or "\tservices = {" not in lines:
+        return None
+    head = lines[1 : lines.index("\tservices = {")]
+    facts = [line for line in head if re.match(r"\t(type|session|handle) = ", line)]
+    handle = next((line.removeprefix("\thandle = ") for line in facts if line.startswith("\thandle = ")), "")
+    if sorted(facts) != sorted(["\ttype = login", "\tsession = Aqua", f"\thandle = {handle}"]) or not re.fullmatch(
+        r"[0-9]+", handle
+    ):
+        return None
+    if head.count("\tsecurity context = {") != 1:
+        return None
+    context = head[head.index("\tsecurity context = {") + 1 :]
+    if "\t}" not in context or f"\t\tuid = {uid}" not in context[: context.index("\t}")]:
+        return None
+    return handle
+
+
 class QuiescenceChecks:
     """Quiescence and recovery checks of DaemonService; their state lives on the service."""
 
@@ -162,6 +186,9 @@ class QuiescenceChecks:
     def owned_manager_command(self, command: list[str]) -> subprocess.CompletedProcess[str]:
         """Use only the fixed, bounded manager in this verified user session, before and after the request.
 
+        On macOS that is the desktop session. Reading or restarting exactly this daemon's job also works from the
+        user's other sessions (SSH), while the same desktop login is proven before and after the request.
+
         Raises:
             HeinzelError: If manager authority changes or the request cannot be observed completely.
         """
@@ -169,27 +196,47 @@ class QuiescenceChecks:
         if self._platform not in PLATFORMS or not command or command[0] != expected:
             msg = "The daemon request is not addressed to the fixed local user manager."
             raise HeinzelError(msg)
-        identity = self._linux_manager_identity() if self._platform == "linux" else None
-        if (self._platform == "linux" and identity is None) or (
-            self._platform == "darwin" and not self._mac_session_verified()
-        ):
+        identity = self._manager_identity(command)
+        if identity is None:
             msg = "The daemon's user service manager cannot be verified; nothing was changed."
             raise HeinzelError(msg)
         result = self._quiescence_probe(command)
-        stable = (
-            self._linux_manager_identity() == identity if self._platform == "linux" else self._mac_session_verified()
-        )
-        if not stable or result.truncated or result.returncode is None:
+        if self._manager_identity(command) != identity or result.truncated or result.returncode is None:
             msg = "The daemon manager request is uncertain; inspect its actual state before retrying."
             raise HeinzelError(msg)
         return subprocess.CompletedProcess(command, result.returncode, result.stdout, result.stderr)
+
+    def _manager_identity(self, command: list[str]) -> tuple[int, ...] | str | None:
+        """The verified manager session that may serve `command`, to compare before and after; None when unproven."""
+        if self._platform == "linux":
+            return self._linux_manager_identity()
+        if self._mac_session_verified():
+            return "Aqua"
+        return self._mac_login_identity() if self._own_job_request(command) else None
+
+    def _own_job_request(self, command: list[str]) -> bool:
+        """Whether `command` only reads or restarts exactly this daemon's job, named in this user's gui domain."""
+        job = f"gui/{self._uid()}/{LABEL}"
+        return command[1:] in (["print", job], ["kickstart", job], ["kickstart", "-k", job])
+
+    def _mac_login_identity(self) -> str | None:
+        """The handle of this user's desktop login, read from another session of the same user; None when unproven."""
+        if not self._mac_user_verified():
+            return None
+        try:
+            result = self._quiescence_probe(["/bin/launchctl", "print", f"gui/{self._uid()}"])
+        except (OSError, ValueError, HeinzelError):
+            return None
+        if result.returncode != 0 or result.truncated:
+            return None
+        return _gui_login_handle(result.stdout, self._uid())
 
     def owned_manager_inspection(self, command: list[str]) -> subprocess.CompletedProcess[str]:
         """Read one job of this user's gui domain from any of the user's sessions; anything else is a command.
 
         `launchctl print gui/UID/LABEL` names its domain itself, so over SSH (session `Background`) it reads the same
-        desktop job; `list` answers for the caller's own session and every change needs the desktop, so both keep
-        the desktop-session check of `owned_manager_command`.
+        desktop job; `list` answers for the caller's own session, so it and every change keep the stricter checks of
+        `owned_manager_command`.
 
         Raises:
             HeinzelError: If the request is not a gui-domain read of this user, or launchd serves another user.
