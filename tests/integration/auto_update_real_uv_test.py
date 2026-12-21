@@ -13,6 +13,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tomllib
@@ -34,6 +35,7 @@ from heinzel.modules.system.plugin._models import PluginSettings
 from heinzel.modules.system.plugin._service import PluginService, _PackageMutation
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
 from heinzel.modules.system.updater._announced import Announcement, environment_versions
+from heinzel.modules.system.updater._download import DownloadFailedError
 from heinzel.modules.system.updater._plugin_releases import PyPIPluginReleases
 from heinzel.modules.system.updater._update import UpdateService
 from heinzel.testing import TIMEOUTS, scaled
@@ -376,6 +378,20 @@ def test_real_uv_without_the_newer_python_stops_before_installing(newer_release,
     assert (newer_release.prefix / "uv-receipt.toml").read_bytes() == receipt
     assert (newer_release.prefix / "bin" / "python").resolve() == python
     assert newer_release.startup_state_matches()
+
+
+def test_real_uv_without_a_network_is_a_failed_download_that_changed_nothing(tool, tmp_path, monkeypatch):
+    receipt = (tool.prefix / "uv-receipt.toml").read_bytes()
+    with socket.socket() as closed:  # bound but not listening: every connection is refused
+        closed.bind(("127.0.0.1", 0))
+        monkeypatch.setattr(tool, "_runner", _run)  # real uv with an index, without the fixture's offline flags
+        monkeypatch.setenv("UV_DEFAULT_INDEX", f"http://127.0.0.1:{closed.getsockname()[1]}/simple")
+        monkeypatch.setenv("UV_HTTP_RETRIES", "0")
+        with pytest.raises(DownloadFailedError):
+            apply(tool, tmp_path, starts=True)
+    assert environment_versions(tool.prefix)["heinzel"] == "1.0.0"
+    assert (tool.prefix / "uv-receipt.toml").read_bytes() == receipt
+    assert tool.startup_state_matches()
 
 
 @pytest.mark.parametrize(("environ", "outcome"), [({"CI": "true"}, pytest.fail.Exception), ({}, pytest.skip.Exception)])

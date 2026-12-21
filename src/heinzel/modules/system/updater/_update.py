@@ -68,6 +68,7 @@ from heinzel.modules.system.updater._announced import (
     plugin_commit,
     sync_tree,
 )
+from heinzel.modules.system.updater._download import DownloadFailedError, server_away
 from heinzel.modules.system.updater._plugin_releases import COMMIT, PinnedPlugins
 from heinzel.modules.system.updater._recovery_staging import supervised_recovery
 from heinzel.modules.system.updater._unreadable import KEEP_COMMAND, refusal, transient, unreadable
@@ -91,6 +92,7 @@ from heinzel.modules.system.updater._update_rules import (
 from heinzel.modules.system.updater._update_skip import SKIP
 from heinzel.modules.system.updater._update_steps import Steps, own_rows
 from heinzel.services.install._stale_pins import replacing_pins
+from heinzel.services.install._startup_adoption import AdoptionDeferredError, CoreRelease
 from heinzel.services.install._trusted_profile import bound_release
 
 
@@ -105,6 +107,9 @@ def edge_requirement(pin: CorePin, version: str, digest: str) -> str:
 
 class UpdateService(UpdateChannels):
     """Updates the uv tool environment Heinzelmännchen runs in, keeping its plugins."""
+
+    _undownloaded: Exception | None = None
+    """Why uv could not download the announced versions, when it had not touched the tool folder."""
 
     def apply_announced(
         self,
@@ -134,11 +139,16 @@ class UpdateService(UpdateChannels):
             HeinzelError: If the installation can't be updated this way, before anything was installed, or if there
                 is no folder to copy into.
             OSError: If the copy can't be taken; nothing was installed.
+            DownloadFailedError: If no server was reached; nothing was installed and the tool is as it was.
 
         It holds the installation's update lock (`_across_processes`), so it never runs beside a `hz system update`.
         """
         with self._across_processes("automatic"):
-            return self._apply_announced(announced, current=current, folder=folder, trial=trial)
+            self._undownloaded = None
+            answer = self._apply_announced(announced, current=current, folder=folder, trial=trial)
+        if self._undownloaded is not None:  # raised only here: inside, it would leave the mutation pending
+            raise DownloadFailedError from self._undownloaded
+        return answer
 
     def _without_released(self, announced: Announcement, current: str) -> Announcement | AnnouncedUpdate:
         """`announced` without the plugins released from a skip just now; the result when nothing else is left."""
@@ -198,7 +208,7 @@ class UpdateService(UpdateChannels):
         pin, core_requirement, plugin_pins, names = selection.pin, selection.core, selection.plugins, selection.names
         prefix = self._installation.prefix.resolve(strict=True)
         with (
-            bound_release(core_requirement, self._read_release_wheel),
+            bound_release(core_requirement, self._read_wheel_or_later),
             supervised_recovery(
                 self._installation, folder, getattr(self._web, "recovery_ready", None), data=self._data
             ),
@@ -249,7 +259,7 @@ class UpdateService(UpdateChannels):
                             expected=generation, original=original_receipt, names=selection.held_at_commit
                         )
                 except (HeinzelError, OSError) as exc:
-                    return self._put_back(snapshot, (scope, plan), before, current, f"{exc}", refused=False)
+                    return self._put_back_failed(snapshot, (scope, plan), before, current, exc)
                 if not trial(target):
                     return self._put_back(snapshot, (scope, plan), before, current, None, refused=target)
                 result = UpdateResult(
@@ -275,6 +285,24 @@ class UpdateService(UpdateChannels):
             message=with_heads(f"Installed hz {target}.", heads),
             heads=heads,
         )
+
+    def _read_wheel_or_later(self, version: str, digest: str) -> CoreRelease:
+        """The release's own wheel, read before anything changes.
+
+        Raises:
+            DownloadFailedError: If the release server couldn't be reached.
+        """
+        try:
+            return self._read_release_wheel(version, digest)
+        except AdoptionDeferredError as exc:
+            raise DownloadFailedError from exc
+
+    def _is_still(self, before: "Before") -> bool:
+        """Whether the tool folder is untouched since `before`; doubt counts as changed."""
+        try:
+            return self._installation.startup_fingerprint() == before.generation
+        except (HeinzelError, OSError):
+            return False
 
     def _chosen(self, announced: Announcement, current: str) -> "tuple[Announcement, Selection] | AnnouncedUpdate":
         """The news to install and what goes into uv for it, or why nothing is installed."""
@@ -427,6 +455,19 @@ class UpdateService(UpdateChannels):
                 self._abort_or_leave_pending(scope)
             raise
         return expected, tuple(f"{name}=={version}" for name, version in held.items()), policy
+
+    def _put_back_failed(
+        self,
+        snapshot: ToolSnapshot,
+        lifecycle: tuple[DaemonMutationScope | None, DaemonHandoverPlan | None],
+        before: "Before",
+        current: str,
+        exc: Exception,
+    ) -> AnnouncedUpdate:
+        """`_put_back` after a failed install, noting one where uv reached no server and changed nothing."""
+        if server_away(exc) and self._is_still(before):  # compared first: the put-back renews the folder's identity
+            self._undownloaded = exc
+        return self._put_back(snapshot, lifecycle, before, current, f"{exc}", refused=False)
 
     def _put_back(  # noqa: PLR0913 - the copy, the mutation, what it was and why
         self,

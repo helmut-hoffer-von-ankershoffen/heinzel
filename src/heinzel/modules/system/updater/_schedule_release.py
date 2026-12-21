@@ -31,6 +31,7 @@ from heinzel.kernel import (
 )
 from heinzel.kernel._logging import log_event
 from heinzel.modules.system.updater._announced import plugin_requires
+from heinzel.modules.system.updater._download import DownloadFailedError, server_away
 from heinzel.modules.system.updater._plugin_releases import closure
 from heinzel.modules.system.updater._schedule_kernel import UpdateKernel
 from heinzel.modules.system.updater._schedule_plan import (
@@ -52,6 +53,9 @@ def core_tag_moved(
     """Why hz's tag or edge wheel can't be trusted now: it changed since it was announced, or can't be asked.
 
     `edge` says whether this installation follows edge now; news with a wheel's digest is checked by that digest.
+
+    Raises:
+        DownloadFailedError: If GitHub couldn't be reached.
     """
     if news.get("digest") is not None:
         return core_wheel_changed(kernel, news, version, edge=edge)
@@ -60,8 +64,10 @@ def core_tag_moved(
         return None
     try:
         now = kernel.resolve(ReleaseSource).release_facts(core, TIMEOUT).commit
-    except Exception as exc:  # noqa: BLE001 - offline: not now, and say so
+    except Exception as exc:
         log_event(log, "updater.schedule.tag_unknown", package="hz", version=core, error=str(exc))
+        if server_away(exc):
+            raise DownloadFailedError from exc
         return failure_message(version)
     if now == commit:
         return None
@@ -77,6 +83,9 @@ def core_wheel_changed(kernel: UpdateKernel, news: dict[str, Any], version: str,
     It is asked again by its version just before installing (ADR 0114): a release withdrawn since it was announced
     (made a draft) is not found, and a wheel with another digest is never installed. A server no longer on edge
     installs no wheel announced for edge.
+
+    Raises:
+        DownloadFailedError: If GitHub couldn't be reached.
     """
     core, digest = news["core"], news["digest"]
     if not edge:
@@ -86,8 +95,10 @@ def core_wheel_changed(kernel: UpdateKernel, news: dict[str, Any], version: str,
         )
     try:
         now = kernel.resolve(ReleaseSource).edge_wheel(core, TIMEOUT)
-    except Exception as exc:  # noqa: BLE001 - offline, withdrawn or no digest: not now, and say so
+    except Exception as exc:
         log_event(log, "updater.schedule.wheel_unknown", package="hz", version=core, error=str(exc))
+        if server_away(exc):
+            raise DownloadFailedError from exc
         return failure_message(version)
     if now.sha256 == digest:
         return None
@@ -186,6 +197,9 @@ def hold_moved_plugins(
 
     Only that closure waits; one line each goes to `plugins_held`. A failure message instead, changing nothing,
     when nothing is left to apply.
+
+    Raises:
+        DownloadFailedError: If nothing is left to apply because the releases couldn't be reached.
     """
     if not untrusted:
         return None
@@ -199,6 +213,8 @@ def hold_moved_plugins(
     if news["core"] is None and not order:
         name, (line, moved) = next(iter(untrusted.items()))
         if not moved:
+            if server_away(line):
+                raise DownloadFailedError
             return failure_message(version)
         if name not in commits:  # an at-once plugin from PyPI whose files changed
             return f"{line} Nothing was installed and hz {version} keeps running. It will look again in 6 hours."

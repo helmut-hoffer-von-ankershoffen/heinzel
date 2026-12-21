@@ -2,6 +2,7 @@
 
 import subprocess
 from datetime import timedelta
+from itertools import pairwise
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -12,7 +13,8 @@ from heinzel.kernel import ReleaseSource
 from heinzel.modules.system.updater import _busy as busy_rules
 from heinzel.modules.system.updater import _schedule
 from heinzel.modules.system.updater import _schedule_retry as retry
-from heinzel.modules.system.updater._schedule_plan import STEP_SECONDS, failed
+from heinzel.modules.system.updater._download import DownloadFailedError
+from heinzel.modules.system.updater._schedule_plan import STEP_SECONDS, Plan, failed
 from heinzel.modules.system.updater._schedule_retry import CHECK_RETRY
 from tests.unit.heads.web_auto_update_test import (
     Receipt,
@@ -334,3 +336,71 @@ def test_restarted_server_uses_the_same_adjustable_default_clock(make_kernel, tm
     clock.now += timedelta(hours=1)
     after = AutoUpdater(kernel, restart=None)
     assert before._clock() == after._clock() == start + timedelta(hours=1)
+
+
+def _outcomes(made, calls, clock, outcomes: list[object]) -> list:
+    """The update answers `outcomes` one by one, then works; returns when each attempt ran."""
+    at = []
+
+    def update(_news):
+        calls["update"] += 1
+        at.append(clock.now)
+        outcome = outcomes.pop(0) if outcomes else Result(updated=True, after="9.9.9")
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    made._run_update = update
+    return at
+
+
+def test_an_update_that_could_not_be_downloaded_is_tried_again_soon_and_then_less_often(make_kernel, tmp_path):
+    made, clock, calls, _ = updater(make_kernel, tmp_path)
+    at = _outcomes(made, calls, clock, [DownloadFailedError() for _ in range(9)])
+    _until(made, clock, 10 * 60, lambda: calls["update"] == 1)
+    status = made.status()
+    assert status.message == (
+        "The update couldn't be downloaded, so hz 1.0.0 keeps running as before. It will try again in 5 minutes; "
+        "to update now, use Update in the footer."
+    )
+    assert status.last_failure.reason == "The update couldn't be downloaded: the network or the server didn't answer."
+    _until(made, clock, 3 * 24 * 60 * 60, lambda: calls["update"] == 10)
+    waits = [round((later - earlier).total_seconds() / 60) for earlier, later in pairwise(at)]
+    for wait, planned in zip(waits, [5, 10, 20, 40, 80, 160, 320, 360, 360], strict=True):
+        assert planned <= wait <= planned + 3  # the countdown and this test's one-minute steps
+    assert calls["restart"] == 1
+
+
+def test_a_failure_after_a_failed_download_waits_six_hours_and_ends_the_row(make_kernel, tmp_path):
+    made, clock, calls, _ = updater(make_kernel, tmp_path)
+    at = _outcomes(made, calls, clock, [DownloadFailedError(), RuntimeError("uv failed"), DownloadFailedError()])
+    _until(made, clock, 60 * 60, lambda: calls["update"] == 2)
+    assert made.plan.retry_at == at[1] + timedelta(hours=6)
+    _until(made, clock, 7 * 60 * 60, lambda: calls["update"] == 3)
+    assert made.plan.retry_at == at[2] + timedelta(minutes=5)
+
+
+def test_the_row_of_failed_downloads_survives_a_restart_of_the_server(make_kernel, tmp_path):
+    made, clock, calls, _ = updater(make_kernel, tmp_path)
+    _outcomes(made, calls, clock, [DownloadFailedError(), DownloadFailedError()])
+    _until(made, clock, 60 * 60, lambda: calls["update"] == 2)
+    assert Plan.from_json(made.plan.to_json(), fresh=True).failed_downloads == 2
+    assert Plan.from_json({"failed_downloads": "many"}).failed_downloads == 0
+
+
+@pytest.mark.parametrize(
+    ("error", "wait"),
+    [(OSError("gh api timed out"), timedelta(minutes=5)), (ValueError("no such release"), timedelta(hours=6))],
+)
+def test_a_tag_that_cannot_be_asked_again_waits_by_why(make_kernel, tmp_path, error, wait):
+    made, clock, calls, kernel = updater(make_kernel, tmp_path)
+    _until(made, clock, 10 * 60, lambda: made.status().phase == "countdown")
+
+    class Away(Releases):
+        def release_facts(self, version, timeout):
+            raise error
+
+    kernel.bind(ReleaseSource, Away())
+    advance(made, clock, 30)
+    assert calls["update"] == 0
+    assert made.plan.retry_at == clock.now + wait

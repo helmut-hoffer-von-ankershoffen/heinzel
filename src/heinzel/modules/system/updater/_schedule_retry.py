@@ -7,6 +7,8 @@ A part of `_schedule.Schedule`, which it extends.
 - A failed update waits six hours (`RETRY_AFTER_FAILURE`). That wait is for the update itself, not for what blocked
   it: once another installation change's gate is gone, or the installed tool is no longer the one the update failed on
   (a doctor fix, the standard reinstall), the next check tries again (4d0pr).
+- An update that couldn't be downloaded installed nothing: it is tried again after `DOWNLOAD_RETRY`, doubling up to
+  the six hours, so a short network drop costs minutes (6m5cb).
 - A verified plugin rollback whose handover was uncertain gets one early countdown on edge if a fresh check
   confirms the same selection and the daemon has observed that exact restored installation (82t2x).
 """
@@ -33,7 +35,7 @@ from heinzel.kernel._logging import get_logger, log_event
 from heinzel.modules.system._handover import RestoredHandoverError
 from heinzel.modules.system.updater._busy import gate_present
 from heinzel.modules.system.updater._schedule_busy import ScheduleBusy
-from heinzel.modules.system.updater._schedule_plan import Plan, failed, failure_message
+from heinzel.modules.system.updater._schedule_plan import Plan, download_failed, failed, failure_message
 from heinzel.modules.system.updater._schedule_release import plan_news
 from heinzel.modules.system.updater._schedule_state import unlock as _unlock
 
@@ -116,10 +118,14 @@ class ScheduleRetry(ScheduleBusy):
         reason: str | None = None,
         gate: bool = False,
         rollback: tuple[RestoredHandoverError, dict[str, Any]] | None = None,
+        download: bool = False,
     ) -> None:
         tool = self._tool()
         with self._editing() as plan:
-            failed(plan, message, self._clock(), self._version, reason)
+            if download:
+                download_failed(plan, message, self._clock(), self._version)
+            else:
+                failed(plan, message, self._clock(), self._version, reason)
             plan.failed_tool, plan.failed_gate = tool, gate
             if rollback is not None:
                 _record_rollback(plan, *rollback)
