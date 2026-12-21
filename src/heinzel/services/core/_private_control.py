@@ -23,6 +23,21 @@ _log = logging.getLogger("heinzel.kernel._private_control")
 
 LIMIT = 16 * 1024
 
+_HOLDERS = {
+    "daemon/tick.lock": "A job of the background service is running.",
+    "daemon/lifecycle.lock": "The background service is starting a job or being changed.",
+    "ui/lifecycle.lock": "Another web integration change is in progress.",
+    "calendar-reminders/lifecycle.lock": "The calendar reminders are being changed.",
+    "web/auto-update-apply.lock": "An automatic update is being installed.",
+}
+"""Who holds a busy lock, by its folder and file name; any other one is held by some change of this installation."""
+
+
+def _busy(path: Path) -> str:
+    """Say which work holds the lock at `path`, and what to do."""
+    holder = _HOLDERS.get(f"{path.parent.name}/{path.name}", "Another change of this Heinzel installation is running.")
+    return f"{holder} Try again in a minute."
+
 
 def private_directory(path: Path, *, create: bool = True) -> None:
     """Create an owner-only physical directory, refusing links and foreign or writable parents.
@@ -79,7 +94,7 @@ def _tighten(path: Path, *, repair: bool) -> None:
 
 @contextmanager
 def private_lock(path: Path) -> Generator[None]:
-    """Hold one owned file lock while local integration changes are serialized.
+    """Hold one owned file lock while local integration changes are serialized; a busy one is refused by its holder.
 
     Raises:
         HeinzelError: If a foreign lock file or another writer prevents ownership.
@@ -92,12 +107,12 @@ def private_lock(path: Path) -> Generator[None]:
     try:
         info = os.fstat(descriptor)
         if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077 or info.st_nlink != 1:
-            msg = "The web integration lock is not owned and private."
+            msg = f"The lock {path} is not owned and private."
             raise HeinzelError(msg)
         try:
             fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
-            msg = "Another web integration change is in progress."
+            msg = _busy(path)
             raise HeinzelError(msg) from exc
         yield
     finally:
