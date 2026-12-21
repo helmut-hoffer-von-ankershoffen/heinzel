@@ -93,13 +93,17 @@ class LiveSettings:
         A factory that ran while the files were taken up may have read the old settings; caching it would keep them
         until the next change. After `REBUILDS` tries in a row the last one is kept and the event logged.
         """
-        for _ in range(REBUILDS):
+        generation = self.generation
+        with self.building(key):
+            instance = make()
+        for _ in range(REBUILDS - 1):
+            if self.stale_at.get(key, 0) <= generation:
+                return instance
             generation = self.generation
             with self.building(key):
                 instance = make()
-            if self.stale_at.get(key, 0) <= generation:
-                return instance
-        log_event(logger, "kernel.settings.refresh", level=logging.WARNING, outcome="error", reason="kept changing")
+        if self.stale_at.get(key, 0) > generation:
+            log_event(logger, "kernel.settings.refresh", level=logging.WARNING, outcome="error", reason="kept changing")
         return instance
 
     def reread(self, config: Config) -> tuple[Config, CapabilitySettings] | None:
