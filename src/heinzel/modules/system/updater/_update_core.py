@@ -3,8 +3,6 @@
 __lazy_modules__ = [
     "heinzel.modules.system._models",
     "heinzel.modules.system._service",
-    "heinzel.modules.system._startup_adoption",
-    "heinzel.modules.system.plugin._follow",
     "heinzel.modules.system.updater._adapter_state",
     "heinzel.modules.system.updater._busy",
     "heinzel.modules.system.updater._plugin_releases",
@@ -44,8 +42,6 @@ from heinzel.kernel._logging import log_event
 from heinzel.kernel.install._tool_python import PythonNeed, newer_python
 from heinzel.modules.system._models import UpdateResult
 from heinzel.modules.system._service import RELEASE_TIMEOUT
-from heinzel.modules.system._startup_adoption import HISTORY
-from heinzel.modules.system.plugin._follow import append, moved
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
 from heinzel.modules.system.updater._busy import InstallationBusyError
 from heinzel.modules.system.updater._plugin_releases import PinnedPlugins
@@ -74,8 +70,8 @@ UPDATE_LOCK_SECONDS = 600.0
 class UpdateCore:
     """The update service's seams and the checks every mutation shares."""
 
-    _data: Path | None = None
-    """The data folder; without one, no plugin history is followed."""
+    _follow: Callable[[bool], list[str]] | None = None
+    """Brings the plugin history up to what is installed; the system module gives it, None records nothing."""
 
     def __init__(  # noqa: PLR0913 - the installation, its boundaries, its heads and the seams tests replace
         self,
@@ -103,6 +99,7 @@ class UpdateCore:
         found: Callable[[], DesktopApp | None] | None = None,
         daemon_restart: Callable[[], tuple[int, str]] | None = None,
         data: Path | None = None,
+        follow: Callable[[bool], list[str]] | None = None,
     ) -> None:
         """Create the service with an optional trusted lifecycle boundary and the heads it refreshes afterwards.
 
@@ -118,6 +115,7 @@ class UpdateCore:
         `need` keeps what the last update found about a release that needs a newer Python, for the doctor.
         `data` is the data folder (the installed profile, the plugin history) the proof of an unrecorded tool reads
         before an automatic update (ADR 0108); the state folder when None.
+        `follow` records the installed plugins in the plugin history and names those that moved (`_follow_plugins`).
         The world comes in through ports (`heinzel.ports`): `clocks` for time (or the single `clock` and `sleep`
         callables, which win), `runner` for the programs it starts, `state` for the state folder.
         """
@@ -146,6 +144,7 @@ class UpdateCore:
         self._state = state
         self._home = home
         self._data = data
+        self._follow = follow
         self._handover: tuple[DaemonHandoverPlan, DaemonHandoverRequest] | None = None
         """What the daemon was before the last completed mutation and the handover it requested, for the heads."""
 
@@ -324,18 +323,15 @@ class UpdateCore:
         With `settled` only from a tool that is exactly as last recorded, not one another change is in the middle of.
         The installation is done: a history that can't be written is logged and followed up at the next start.
         """
-        if self._data is None:
+        if self._follow is None:
             return
-        history = self._data / HISTORY
         try:
-            lines = moved(self._installation, history)
-            if not lines or (settled and not self._installation.startup_state_matches()):
-                return
-            append(history, lines)
+            plugins = self._follow(settled)
         except (HeinzelError, OSError, ValueError) as exc:
             log_event(log, "update.plugins.not_recorded", level=logging.WARNING, error=str(exc))
             return
-        log_event(log, "update.plugins.recorded", plugins=[line.distribution for line in lines])
+        if plugins:
+            log_event(log, "update.plugins.recorded", plugins=plugins)
 
     def _state_folder(self) -> Path:
         """The state folder of the installation, for what has to be kept beside it.

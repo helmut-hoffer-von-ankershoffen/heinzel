@@ -12,6 +12,7 @@ guarded state folder of the client context (`StateFiles`), which this context do
 
 __lazy_modules__ = [
     "heinzel.modules.system._handover",
+    "heinzel.modules.system.updater._download",
     "heinzel.modules.system.updater._schedule_plan",
     "heinzel.modules.system.updater._schedule_state",
 ]

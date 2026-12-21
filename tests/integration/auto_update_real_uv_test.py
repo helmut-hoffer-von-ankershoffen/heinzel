@@ -31,6 +31,7 @@ from heinzel.kernel import Installation, ReleaseSource
 from heinzel.kernel.install import _installation_continuity
 from heinzel.kernel.install._installation import _run
 from heinzel.modules.system._models import PluginPlan, UpdatePlan
+from heinzel.modules.system.plugin._follow import follow
 from heinzel.modules.system.plugin._models import PluginSettings
 from heinzel.modules.system.plugin._service import PluginService, _PackageMutation
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
@@ -519,7 +520,11 @@ def test_real_uv_moves_a_tagged_git_plugin_to_exactly_the_announced_commit(tool,
         plugin_commits={"heinzel-maps": second},
         exclude_newer=now + timedelta(days=1),
     )
-    service = UpdateService(tool, None, data=history.parent)  # type: ignore[arg-type] - no release source is asked
+    service = UpdateService(
+        tool,
+        None,  # type: ignore[arg-type] - no release source is asked
+        follow=lambda settled: follow(tool, history, settled=settled),
+    )
     result = service.apply_announced(announced, current="1.0.0", folder=tmp_path / "state", trial=lambda v: True)
     assert result.updated, result.message
     versions = environment_versions(tool.prefix)

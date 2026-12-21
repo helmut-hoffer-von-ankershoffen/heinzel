@@ -60,6 +60,18 @@ def moved(installation: Installation, history: Path) -> list[PluginEvent]:
     return lines
 
 
+def follow(installation: Installation, history: Path, *, settled: bool) -> list[str]:
+    """Record every plugin that moved and name it; with `settled` only from a tool that is as last recorded.
+
+    What `moved` and `append` raise passes through.
+    """
+    lines = moved(installation, history)
+    if not lines or (settled and not installation.startup_state_matches()):
+        return []
+    append(history, lines)
+    return [line.distribution for line in lines if line.distribution]
+
+
 def append(history: Path, lines: list[PluginEvent]) -> None:
     """Add `lines` to the history; an `OSError` passes through."""
     history.parent.mkdir(parents=True, exist_ok=True, mode=0o700)

@@ -20,6 +20,7 @@ __lazy_modules__ = [
     "heinzel.modules.system._models",
     "heinzel.modules.system._service",
     "heinzel.modules.system.updater._announced",
+    "heinzel.modules.system.updater._download",
     "heinzel.modules.system.updater._plugin_releases",
     "heinzel.modules.system.updater._recovery_staging",
     "heinzel.modules.system.updater._unreadable",

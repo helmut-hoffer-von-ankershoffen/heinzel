@@ -14,6 +14,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.plugin._sources",
     "heinzel.modules.system.updater",
     "heinzel.modules.system.updater._announced",
+    "heinzel.modules.system.updater._download",
 ]
 
 import contextlib
@@ -561,8 +562,7 @@ class PyPIPluginReleases(PluginReleases):
         The release must be a published GitHub Release (no draft, no pre-release) of the first-party plugin repository
         on the tag `<name>/v<version>`, and PyPI's files must be exactly files of it (the same SHA-256, none yanked):
         only someone who can publish that repository's Releases can make both agree. Fail closed: anything that can't
-        be read or doesn't match is None; a server that can't be reached raises its OSError. The install must resolve
-        nothing uploaded after this time.
+        be read or doesn't match is None; an unreachable server raises. The install resolves nothing uploaded later.
         """
         try:
             files, last = self._index_files(name, version, timeout)

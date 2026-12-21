@@ -5,8 +5,11 @@ from types import SimpleNamespace
 
 import pytest
 
+from heinzel import Settings
+from heinzel.kernel import Installation
 from heinzel.modules.system.plugin import _restore
-from heinzel.modules.system.plugin._follow import append, moved
+from heinzel.modules.system.plugin._follow import append, follow, moved
+from heinzel.modules.system.updater._update import UpdateService
 from tests.unit.runtime.updater.system_announced_test import (
     CRM_COMMIT,
     CRM_REPO,
@@ -31,6 +34,7 @@ def _tool(requirements, versions, *, settled=True):
         requirements=lambda: None if requirements is None else ["heinzel", *requirements],
         installed_versions=lambda names: {n: versions[n] for n in names if n in versions},
         startup_state_matches=lambda: settled,
+        startup_fingerprint=lambda: "0" * 64,
     )
 
 
@@ -49,7 +53,7 @@ def _offers(history):
 def _updating(tmp_path, monkeypatch, history):
     """The update service with its data folder; its uv also writes the new commit into the receipt."""
     update, tool, _, _ = tagged(tmp_path, monkeypatch, ("0.4.0", NEW_COMMIT))
-    update._data = history.parent
+    update._follow = lambda settled: follow(tool, history, settled=settled)
     install = tool.run
     monkeypatch.setattr(tool, "run", lambda *a, **k: (install(*a, **k), _updated(tool))[1])
     return update
@@ -86,7 +90,7 @@ def test_an_update_that_was_put_back_records_nothing(tmp_path, monkeypatch, hist
 def test_the_server_start_follows_what_an_older_hz_or_the_installer_moved(tmp_path, monkeypatch, history):
     history.write_text(_line("heinzel-crm", OLD))
     update, tool, _, _ = tagged(tmp_path, monkeypatch, ("0.4.0", NEW_COMMIT))
-    update._data = history.parent
+    update._follow = lambda settled: follow(tool, history, settled=settled)
     _updated(tool)
     assert update.recover_announced(tmp_path / "state") is False
     assert _offers(history)["heinzel-crm"] == OLD  # not as last recorded: another change may be in the middle of it
@@ -139,6 +143,14 @@ def test_an_unreadable_history_or_no_uv_tool_is_left_alone(history):
     assert moved(_tool(["heinzel-x"], {"heinzel-x": "1.0"}), history) == []
     history.unlink()
     assert moved(_tool(None, {}), history) == []
+
+
+def test_the_system_module_gives_the_update_service_the_history_of_the_data_folder(make_kernel, tmp_path):
+    settings = Settings(state_dir=tmp_path / "state", cache_dir=tmp_path / "cache", data_dir=tmp_path / "data")
+    kernel = make_kernel(builtins=True, settings_=settings)
+    kernel.bind(Installation, _tool(["heinzel-x"], {"heinzel-x": "1.0"}))
+    kernel.resolve(UpdateService)._follow_plugins(settled=True)
+    assert _offers(tmp_path / "data" / "plugins.jsonl") == {"heinzel-x": "heinzel-x>=1.0"}
 
 
 def test_a_removed_plugin_stays_removed(history):
