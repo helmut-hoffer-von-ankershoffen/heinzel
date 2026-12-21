@@ -19,10 +19,9 @@ from heinzel.kernel._source_loading import (
     SealedRuntime,
     SourceBinding,
     SourceOnlyFinder,
+    SourceSnapshot,
     open_source_lease,
 )
-from heinzel.services.core import _source_snapshot
-from heinzel.services.core._source_snapshot import SourceSnapshot
 from heinzel.testing import scaled
 from tests._source_distribution_fixture import installed_entry
 
@@ -320,25 +319,6 @@ def _exercise_wrong_selection(catalog, captured, kernel, record):
         catalog.guarded_call(foreign, lambda value: value.read())
 
 
-def _restore_for_the_next_scenario(captured, entry, source):
-    """Bringing the bytes back does not lift a refusal; only this test forgets it, to reuse the capture."""
-    entry.write_text(source)
-    snapshot = captured.finder.snapshot
-    for _ in range(3):
-        with pytest.raises(HeinzelError, match="changed"):
-            snapshot.verify()
-    snapshot._refused.clear()
-    snapshot.verify()
-
-
-def _exercise_refused_retries(catalog, binding):
-    calls = []
-    for _ in range(3):
-        with pytest.raises(HeinzelError, match="changed"):
-            catalog.guarded_call(binding, calls.append)
-    assert calls == []
-
-
 def _exercise_guarded_lease(catalog, binding, entry, old, new):
     _exercise_wrong_selection(catalog, binding.capture, binding.kernel, binding.record)
     closed = []
@@ -348,7 +328,7 @@ def _exercise_guarded_lease(catalog, binding, entry, old, new):
         lease.call(lambda _value: entry.write_text(old))
     lease.close()
     assert closed == [{"read": "private"}]
-    _restore_for_the_next_scenario(binding.capture, entry, new)
+    entry.write_text(new)
 
     def open_after_change(_service):
         entry.write_text(old)
@@ -381,7 +361,7 @@ def _exercise_captured_resources(captured, ep, entry, old):
         reader.open_resource("metadata.txt")
 
 
-def test_real_entry_point_records_and_registered_provider_use_captured_source(tmp_path, monkeypatch):
+def test_real_entry_point_records_and_registered_provider_use_captured_source(tmp_path):
     root = tmp_path / "fake_bound_plugin"
     root.mkdir()
     entry = root / "__init__.py"
@@ -431,7 +411,7 @@ module.provides("calendar", modes={"read"}, name="fixture", hosts=["fixture.inva
         binding = SourceBinding(captured, kernel, record, ConnectedReadService, "calendar")
         assert catalog.guarded_call(binding, lambda value: value.read()) == "new"
         _exercise_guarded_lease(catalog, binding, entry, old, new)
-        _restore_for_the_next_scenario(captured, entry, new)
+        entry.write_text(new)
 
         def change_source(value):
             entry.write_text(old)
@@ -439,9 +419,7 @@ module.provides("calendar", modes={"read"}, name="fixture", hosts=["fixture.inva
 
         with pytest.raises(HeinzelError, match="changed"):
             catalog.guarded_call(binding, change_source)
-        monkeypatch.setattr(_source_snapshot, "_SETTLED_NS", 0)  # as if the change were long ago
-        _exercise_refused_retries(catalog, binding)
-        _restore_for_the_next_scenario(captured, entry, new)
+        entry.write_text(new)
         assert sys.modules[ep.module].__file__ == str(entry)
         assert list(sys.modules[ep.module].__path__) == [str(root)]
         _exercise_captured_resources(captured, ep, entry, old)

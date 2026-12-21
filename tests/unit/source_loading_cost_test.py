@@ -4,12 +4,13 @@ import ast
 import os
 import shutil
 import sys
+from importlib.metadata import EntryPoint
 
 import pytest
 
-from heinzel.kernel import Origin
+from heinzel.kernel import Config, ConnectedReadService, Kernel, Origin, Settings
 from heinzel.kernel._errors import HeinzelError
-from heinzel.kernel._source_loading import ReviewedSource, SourceDiscovery
+from heinzel.kernel._source_loading import CaptureCatalog, ReviewedSource, SourceBinding, SourceDiscovery
 from heinzel.services.core import _source_snapshot as snapshots
 from heinzel.services.core._source_snapshot import SourceSnapshot
 from tests._source_distribution_fixture import installed_entry
@@ -122,7 +123,7 @@ CHANGES = {
 
 
 @pytest.mark.parametrize("change", CHANGES.values(), ids=CHANGES)
-def test_every_change_of_a_settled_package_is_refused_for_good(tmp_path, settled, change):
+def test_every_change_of_a_settled_package_is_refused_on_every_check(tmp_path, settled, change):
     root = _package(tmp_path, "changed_fixture")
     snapshot = SourceSnapshot.capture(root)
     snapshot.verify()
@@ -131,17 +132,71 @@ def test_every_change_of_a_settled_package_is_refused_for_good(tmp_path, settled
 
 
 @pytest.mark.parametrize("change", CHANGES.values(), ids=CHANGES)
-def test_a_refused_package_stays_refused_when_its_files_come_back(tmp_path, settled, change):
+def test_a_changed_package_is_accepted_again_only_with_its_original_bytes(tmp_path, reads, settled, change):
     root = _package(tmp_path, "restored_fixture")
     backup = tmp_path / "backup"
     shutil.copytree(root, backup)
     snapshot = SourceSnapshot.capture(root)
     change(root)
-    _refused(snapshot, times=1)
+    _refused(snapshot)
     shutil.rmtree(root, ignore_errors=True)
     shutil.copytree(backup, root)
-    SourceSnapshot.capture(root).verify()
+    reads.clear()
+    snapshot.verify()
+    assert len(reads) == MODULES + 1  # the bytes were compared, no identity was trusted
+    snapshot.verify()
+    assert len(reads) == MODULES + 1
+    _same_size_and_time(root)
     _refused(snapshot)
+
+
+def test_a_file_moved_away_and_back_is_read_again(tmp_path, reads, settled):
+    root = _package(tmp_path, "moved_fixture")
+    snapshot = SourceSnapshot.capture(root)
+    (root / "part1.py").rename(tmp_path / "away.py")
+    _refused(snapshot)
+    (tmp_path / "away.py").rename(root / "part1.py")
+    reads.clear()
+    snapshot.verify()
+    assert reads.count("part1.py") == 1
+
+
+def test_a_guarded_call_is_refused_on_every_retry_while_the_source_differs(tmp_path, settled):
+    root = tmp_path / "guarded_fixture"
+    root.mkdir()
+    path = root / "__init__.py"
+    original = (
+        "from heinzel.kernel import ConnectedReadService, Module\n"
+        'module = Module("fixture", "fixture")\n'
+        "class Reader(ConnectedReadService):\n"
+        '    def read(self): return "one"\n'
+        "module.service(Reader)\n"
+        "class Calendar:\n"
+        "    def events(self, window): return []\n"
+        "    def free_busy(self, people, window): return []\n"
+        'module.provides("calendar", modes={"read"}, name="fixture", hosts=["fixture.invalid"])(Calendar)\n'
+    )
+    path.write_text(original)
+    catalog = CaptureCatalog()
+    entry = EntryPoint(name="fixture", value=root.name, group="heinzel.modules")
+    origin = Origin(distribution="fixture", version="1", builtin=False)
+    captured = catalog.capture(entry, root, origin, frozenset({"heinzel"}))
+    try:
+        config = Config(files=(), data={"capabilities": {"calendar": "fixture"}})
+        kernel = Kernel(Settings(), captured.records, config=config)
+        record, _ = kernel.selected_capability_service(ConnectedReadService, "calendar")
+        binding = SourceBinding(captured, kernel, record, ConnectedReadService, "calendar")
+        calls = []
+        path.write_text(original.replace("one", "two"))
+        for _ in range(3):
+            with pytest.raises(HeinzelError, match="changed"):
+                catalog.guarded_call(binding, calls.append)
+        assert calls == []
+        path.write_text(original)
+        assert catalog.guarded_call(binding, lambda service: service.read()) == "one"
+    finally:
+        sys.meta_path.remove(captured.finder)
+        sys.modules.pop(root.name, None)
 
 
 def test_a_change_seen_while_young_stays_refused_once_its_time_is_conclusive(tmp_path, monkeypatch):
@@ -157,10 +212,9 @@ def test_a_change_seen_while_young_stays_refused_once_its_time_is_conclusive(tmp
 def test_the_identity_of_different_bytes_is_never_remembered(tmp_path, settled):
     root = _package(tmp_path, "identity_fixture")
     snapshot = SourceSnapshot.capture(root)
-    known = dict(snapshot._known)
     _same_size_and_time(root)
     _refused(snapshot, times=1)
-    assert snapshot._known == known
+    assert "part1.py" not in snapshot._known
 
 
 def test_a_check_that_could_not_read_refuses_only_that_time(tmp_path, monkeypatch, settled):

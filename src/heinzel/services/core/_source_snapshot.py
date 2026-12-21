@@ -118,8 +118,6 @@ class SourceSnapshot:
     files: tuple[tuple[str, bytes], ...]
     _known: dict[str, _Identity] = field(default_factory=dict[str, _Identity], compare=False, repr=False)
     """The identity each file had when its bytes were last read and equal to the captured ones; never another's."""
-    _refused: list[str] = field(default_factory=list[str], compare=False, repr=False)
-    """Why the package was refused, once it was: only a restart captures it anew."""
 
     @classmethod
     def capture(cls, root: Path) -> "SourceSnapshot":
@@ -147,20 +145,18 @@ class SourceSnapshot:
     def verify(self) -> None:
         """Compare the package on disk with the captured bytes; only files that changed since are read again.
 
-        An import verifies several times, so reading every file each time cost seconds of each start. A refusal is
-        final for this snapshot, also when the files come back: what ran in between is unknown.
+        An import verifies several times, so reading every file each time cost seconds of each start. Every check
+        refuses while the package differs. A refusal forgets all identities, so files that come back are accepted only
+        after their bytes were compared again.
 
         Raises:
-            HeinzelError: If the package changed, now or at an earlier check.
-            OSError: If a file cannot be read; the next check tries again.
+            HeinzelError: If the package differs from the captured one.
         """
-        if not self._refused:
-            try:
-                self._compare()
-            except HeinzelError as error:
-                self._refused.append(str(error))
-        if self._refused:
-            raise HeinzelError(self._refused[0])
+        try:
+            self._compare()
+        except HeinzelError:
+            self._known.clear()
+            raise
 
     def _compare(self) -> None:
         missing = dict(self.files)
