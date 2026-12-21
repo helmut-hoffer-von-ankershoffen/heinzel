@@ -25,7 +25,6 @@ from typing import TYPE_CHECKING, Literal
 
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
-from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -122,6 +121,8 @@ class McpEndpoint:
         async with self._lock:
             if self._app is not None:
                 return self._app
+            from mcp.server.transport_security import TransportSecuritySettings  # noqa: PLC0415 - as below
+
             from heinzel.heads import mcp  # noqa: PLC0415 - heavy import, only once the switch is on
 
             server = mcp.build(self._kernel, "streamable-http", tokens=self._tokens)
