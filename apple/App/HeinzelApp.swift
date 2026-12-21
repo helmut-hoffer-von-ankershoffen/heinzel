@@ -2353,6 +2353,7 @@ struct ConnectionView: View {
         #endif
         #if os(iOS) && DEBUG
         .task { await LiveActivityController.startDemoIfRequested() }
+        .modifier(CookieHandoffDemo())
         #endif
         #if os(iOS)
         .modifier(PhoneCountdownHost(phone: AttentionPhone.shared!))

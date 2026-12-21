@@ -1,0 +1,37 @@
+{
+  "comment": "Python signs and seals, the Swift and Python tests open (bead qb6uo). The device's test key is SHA-256 of `label`, the Mac app's test signing key SHA-256 of `mac_label`, so no key is stored. Fictional site and values.",
+  "label": "heinzel-cookie-fixture-v1",
+  "mac_label": "heinzel-cookie-fixture-mac-v1",
+  "device": "3c9d2a71-5b6e-4f80-9a1b-2c3d4e5f6a7b",
+  "public_key": "oHU74CZb1nA-4dpivZGt87pCz21QjxTk0NrqRCEfwkI",
+  "mac_public_key": "W0duxvZgG83EN70cXJOLsr-X9maEx-ayetKuLjdONOA",
+  "site": "cookie-fixture.example",
+  "at": 1766246400.0,
+  "seq": 1,
+  "batch": "StuZRw15TivSuHIYMejWFA",
+  "cookies": [
+    {
+      "url": "https://cookie-fixture.example/",
+      "name": "hz_test",
+      "value": "fixture-signed-in-7f3a",
+      "path": "/",
+      "domain": ".cookie-fixture.example",
+      "secure": true,
+      "httpOnly": false,
+      "sameSite": "lax",
+      "expirationDate": 4102444800.0
+    },
+    {
+      "url": "https://cookie-fixture.example/",
+      "name": "hz_session",
+      "value": "fixture-http-only-91c2",
+      "path": "/",
+      "domain": null,
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "strict",
+      "expirationDate": null
+    }
+  ],
+  "sealed": "hjEERAMFG23s7nfSkAeZ0KtsECC8swIQ3vJYEc4yG3_3d41NzXhxOQimALyrMr3iszlg9wsaHPbQ17WPR79_C_4riwelh3Y6tnD_QcBPbymAj7dv98JhYGZ54KhOOx2eDzGaM5qgZI0l4zbnclG3qpUTvDFeC4Vfivqir783IOmoF0BuVy8jrs1T2j5ze2UpCHkeDK55_WUMcNXpxxkuqFO0-epgIAkadI2OvSiMJkWMBot-u96Q-YgcHSivhieRIOgFeLJa542V8jkfTmlgfyDCi-WlcWAJ6FcxaFey5Utn9rNlLRe6dG7SkFiLRIc8o7R7_g6CRaC8--gEfp2dU_uySExIo3cBYRBOH2hJBCKkX-k4wwKgOpyiqXF9k5Y-GJO3lytzt6s3h78C6hmV5Fytu2-BLBNjL2RHnGIXdmu5mPy7nertc_HYWmJ-ovjVb7UoDkEVFzBsHpwRg70gUrbB6vAu_X4fi2Oty7t2EjtWOp6eP-FC2D4VZry8GOrXCo79gFhGhDP6c7zeiHec_2V_bhEo-mdTogxaZvf9reU5qkhEi2PNeVdBmK0d-b2e4GwWWjV5S0ctDAxrD-er75PA5gD2Bj5DzaAxktbsxqJJgDt_m1x1npZ2t2ADIzRiCK4fnvb11nZ_mzB9o6TY3D6E9mM_-1KURbjgYDxqNlFFfuuRyOqUFaIkp2LoYTEJd6kQMlXz5NynnYMfN6hl6PSdHNexNTRs6-hDE6nUyLxh9ex6bSNVgVTjnwRPpg96BYYlkxWfMPyXo12LofYQT3MPcFz2P1z7PZmoEJKerhILoToNmM9ikEaLX1l1Ujjhc-HzBI_z_OysnbSBwAcbzAJiqarBNrEnjt4cGT-yE41aTW2JYNs-jIt2O1V7Kc0"
+}
