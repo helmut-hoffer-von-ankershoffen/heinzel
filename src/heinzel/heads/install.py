@@ -15,10 +15,10 @@ from pathlib import Path
 from typing import IO, cast, override
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener, url2pathname, urlopen
 
 from packaging.requirements import Requirement
-from packaging.utils import canonicalize_name, parse_wheel_filename
+from packaging.utils import InvalidWheelFilename, canonicalize_name, parse_wheel_filename
 from packaging.version import InvalidVersion, Version
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -366,6 +366,29 @@ def existing_requirements(prefix: Path | None = None) -> list[str]:
     return requirements[1:] if requirements else []
 
 
+ARTIFACTS = "app-artifacts"
+"""The folder of the data directory that keeps the verified wheels of the standard app."""
+
+
+def installer_wheel(requirement: Requirement) -> bool:
+    """Whether `requirement` is only a verified wheel an earlier standard installer laid down, not a person's choice.
+
+    Earlier installers left a bundled plugin pinned to its wheel in `app-artifacts`; such a pin records what was
+    installed, so a newer standard app replaces it with an ordinary index requirement (never with a lower version).
+    """
+    if requirement.specifier or requirement.extras or requirement.marker or not requirement.url:
+        return False
+    parts = urlsplit(requirement.url)
+    path = Path(url2pathname(parts.path))
+    if parts.scheme != "file" or parts.netloc not in {"", "localhost"} or path.parent.name != ARTIFACTS:
+        return False
+    try:
+        name = parse_wheel_filename(path.name)[0]
+    except InvalidWheelFilename:
+        return False
+    return name == canonicalize_name(requirement.name)
+
+
 def retained_plugin_conflicts(profile: AppProfile, installation: Installation, requirements: list[str]) -> list[str]:
     """Identify selected plugins whose explicit requirement or newer installed version would be replaced."""
     versions = {
@@ -376,6 +399,7 @@ def retained_plugin_conflicts(profile: AppProfile, installation: Installation, r
         for requirement in map(Requirement, requirements)
         if (name := canonicalize_name(requirement.name)) in versions
         and (requirement.url or requirement.specifier or requirement.extras or requirement.marker)
+        and not installer_wheel(requirement)
     }
     if not versions:
         return []
@@ -423,7 +447,7 @@ def _managed_install(  # noqa: PLR0913 - the downgrade guard is explicit for ret
         msg = "The daemon lifecycle boundary is unavailable; the application was not installed."
         raise HeinzelError(msg)
     lifecycle = kernel.resolve(DaemonInstallationLifecycle)
-    artifacts = settings.data_dir / "app-artifacts"
+    artifacts = settings.data_dir / ARTIFACTS
     leftover = {"overrides": str(artifacts)}  # a stopped standard install's own; uv replaces them with this one's
     with lifecycle.quiescent(target.binary) as abandoned, installation.releasing(leftover | dict(abandoned or {})):
         if only_if_newer:
@@ -560,7 +584,7 @@ def main(argv: list[str] | None = None, *, newer_profile: AppProfile | None = No
         if args.dry_run:
             return 0
         # Keep verified wheels as durable data; uv receipts retain index pins for ordinary updates.
-        core, *plugins = prepare(profile, settings.data_dir / "app-artifacts", exclusions)
+        core, *plugins = prepare(profile, settings.data_dir / ARTIFACTS, exclusions)
         if args.python:
             command = [
                 uv_executable(),

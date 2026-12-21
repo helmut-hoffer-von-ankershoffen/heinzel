@@ -7,6 +7,7 @@ import sys
 from contextlib import contextmanager
 
 import pytest
+from packaging.requirements import Requirement
 
 from heinzel import HeinzelError, Kernel, Settings
 from heinzel.heads import _tool_install as tool
@@ -347,3 +348,107 @@ def test_local_version_observation_refuses_unsafe_or_ambiguous_metadata(tmp_path
         metadata.unlink()
     with pytest.raises(HeinzelError, match="versions cannot be safely inspected"):
         tool._installed_versions(target.prefix, {"heinzel"}, {"heinzel"})
+
+
+class _Installed:
+    def __init__(self, versions):
+        self.versions = versions
+
+    def installed_versions(self, names):
+        return {name: self.versions[name] for name in names if name in self.versions}
+
+
+def _bundled(filenames=("c.whl", "p.whl")):
+    core = install.Artifact(name="heinzel", version="1.0", filename=filenames[0], sha256="a" * 64, url="fixture")
+    plugin = install.Artifact(
+        name="heinzel-tailscale", version="0.9.13", filename=filenames[1], sha256="b" * 64, url="fixture"
+    )
+    return install.AppProfile(format=2, core_version="1.0", sdk=1, artifacts=[core, plugin])
+
+
+def _old_wheel(folder, version="0.9.12"):
+    return f"heinzel-tailscale @ {(folder / f'heinzel_tailscale-{version}-py3-none-any.whl').as_uri()}"
+
+
+@pytest.mark.parametrize(
+    ("folder", "installed", "kept"),
+    [
+        ("data/app-artifacts", "0.9.12", []),  # the earlier installer's own wheel: the newer bundle replaces it
+        ("data/app-artifacts", "0.9.14", ["heinzel-tailscale"]),  # never lowered
+        ("own-wheels", "0.9.12", ["heinzel-tailscale"]),  # a wheel someone chose stays theirs
+    ],
+)
+def test_an_old_installer_wheel_pin_never_holds_the_bundled_plugin_upgrade(tmp_path, folder, installed, kept):
+    requirement = _old_wheel(tmp_path / folder, installed)
+    found = install.retained_plugin_conflicts(_bundled(), _Installed({"heinzel-tailscale": installed}), [requirement])
+    assert found == kept
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "{folder}/heinzel_clock-0.9.12-py3-none-any.whl",  # another plugin's wheel
+        "{folder}/heinzel-tailscale.tar.gz",  # no wheel
+        "https://example.org/app-artifacts/heinzel_tailscale-0.9.12-py3-none-any.whl",  # not this machine's
+    ],
+)
+def test_only_the_plugins_own_installer_wheel_is_read_as_the_installers(tmp_path, source):
+    url = source.format(folder=(tmp_path / "app-artifacts").as_uri())
+    found = install.retained_plugin_conflicts(_bundled(), _Installed({}), [f"heinzel-tailscale @ {url}"])
+    assert found == ["heinzel-tailscale"]
+
+
+def test_an_installer_wheel_with_a_marker_is_a_choice():
+    requirement = Requirement(
+        'heinzel-tailscale @ file:///d/app-artifacts/heinzel_tailscale-1-py3-none-any.whl ; os_name == "posix"'
+    )
+    assert not install.installer_wheel(requirement)
+
+
+def test_an_old_local_wheel_receipt_receives_the_bundled_plugin_upgrade_as_an_index_pin(tmp_path, monkeypatch):
+    target = tool.ToolTarget(tmp_path / "tools", tmp_path / "bin")
+    target.store.mkdir()
+    target.binary.mkdir()
+    settings = Settings(data_dir=tmp_path / "data", state_dir=tmp_path / "state")
+    artifacts = settings.data_dir / "app-artifacts"
+    artifacts.mkdir(parents=True)
+    wheels = [artifacts / "heinzel-1.0-py3-none-any.whl", artifacts / "heinzel_tailscale-0.9.13-py3-none-any.whl"]
+    profile = _bundled(filenames=[wheel.name for wheel in wheels])
+    runs = []
+
+    class Lifecycle:
+        @contextmanager
+        def quiescent(self, _binary):
+            yield
+
+    class Kernel:
+        def bind(self, _kind, _selected):
+            pass
+
+        def provides(self, _kind):
+            return True
+
+        def resolve(self, _kind):
+            return Lifecycle()
+
+    def run(command, _selected, _expected, _wheels, _installation, preserved):
+        runs.append((command, preserved))
+        return "b" * 64
+
+    old = _old_wheel(artifacts)
+    monkeypatch.setattr(install, "uv_executable", lambda: "uv")
+    monkeypatch.setattr(install, "resolve_target", lambda _uv: target)
+    monkeypatch.setattr(install, "boot", lambda _settings: Kernel())
+    monkeypatch.setattr(install, "existing_requirements", lambda _prefix: [old, "heinzel-weather>=0.7"])
+    monkeypatch.setattr(install, "run_tool", run)
+    monkeypatch.setattr(tool._TargetInstallation, "record_startup_state", lambda _self, *, expected: None)
+    monkeypatch.setattr(tool._TargetInstallation, "startup_state_matches", lambda _self: True)
+    monkeypatch.setattr(tool._TargetInstallation, "installed_core_version", lambda _self: "0.9")
+    monkeypatch.setattr(
+        tool._TargetInstallation, "installed_versions", lambda _self, names: dict.fromkeys(names, "0.9.12")
+    )
+    assert install._managed_install(profile, profile.artifacts, wheels, settings, set(), only_if_newer=True) == 0
+    [(command, preserved)] = runs
+    assert preserved == ["heinzel-weather>=0.7"]
+    assert command[-2:] == ["--with", "heinzel-tailscale"]
+    assert old not in command
