@@ -1,6 +1,6 @@
 # Worker-seconds of each integration file per platform: the sum of its test cases' JUnit times (setup, call, teardown).
 # CI cuts the integration level into lanes by these costs (tests/integration_lanes.py). Generated; do not edit by hand:
-#   uv run --no-sync python scripts/lane_costs.py --platform linux|macos JUNIT.xml [...]
+#   uv run --script scripts/lane_costs.py --platform linux|macos JUNIT.xml [...]
 # tests/integration/integration_halves_test.py fails when a file is missing here or the lanes come out uneven.
 
 [linux]
@@ -19,6 +19,7 @@
 "integration/apple_attention_test.py" = 0.6
 "integration/apple_audio_samples_test.py" = 0.1
 "integration/apple_browser_clear_test.py" = 0.1
+"integration/apple_cookie_handoff_test.py" = 4.9
 "integration/apple_default_browser_test.py" = 0.1
 "integration/apple_live_activities_test.py" = 0.1
 "integration/apple_local_service_test.py" = 0.1
@@ -240,6 +241,7 @@
 "integration/apple_attention_test.py" = 11.4
 "integration/apple_audio_samples_test.py" = 0.9
 "integration/apple_browser_clear_test.py" = 6.5
+"integration/apple_cookie_handoff_test.py" = 4.9
 "integration/apple_default_browser_test.py" = 0.8
 "integration/apple_live_activities_test.py" = 2.3
 "integration/apple_local_service_test.py" = 5.4
