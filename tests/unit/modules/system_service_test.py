@@ -524,3 +524,26 @@ def test_installed_on_is_none_for_an_unknown_distribution():
     from heinzel.modules.system import _service
 
     assert _service._installed_on("no-such-distribution-xyz") is None
+
+
+def test_info_reads_the_installed_distributions_once(make_kernel, monkeypatch):
+    from heinzel.modules.system import _service
+
+    listed: list[int] = []
+    asked: list[str] = []
+    found, one = _service.importlib.metadata.distributions, _service.importlib.metadata.distribution
+    monkeypatch.setattr(_service.importlib.metadata, "distributions", lambda: listed.append(1) or found())
+    monkeypatch.setattr(_service.importlib.metadata, "distribution", lambda name: asked.append(name) or one(name))
+    info = SystemService(make_kernel()).info()
+    assert info.installed is not None
+    assert len(listed) == 1
+    assert "heinzel" not in asked  # answered from the listing
+
+
+def test_a_distribution_is_named_by_its_headers_not_by_its_description():
+    from heinzel.modules.system import _service
+
+    text = "Metadata-Version: 2.4\nName: Acme.Plugin\nVersion: 1\n\nName: not-this-one\n"
+    assert _service._name(SimpleNamespace(read_text=lambda name: text)) == "Acme.Plugin"
+    old = SimpleNamespace(read_text=lambda name: None, metadata={"Name": "egg-info"})
+    assert _service._name(old) == "egg-info"
