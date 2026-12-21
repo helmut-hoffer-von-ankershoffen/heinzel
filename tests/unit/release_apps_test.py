@@ -241,7 +241,12 @@ def test_publish_builds_on_macos_only_when_promotion_did_not_prove_the_bytes():
     names = [step.get("with", {}).get("name", "") for step in publish["steps"]]
     assert "${{ needs.promote.outputs.promoted == 'true' && 'promoted-notifier' || 'notifier' }}" in names
     release = yaml.safe_load((ROOT / ".github/workflows/release-tag.yml").read_text())
-    assert release["jobs"]["publish"]["permissions"]["actions"] == "read"
+    # A called workflow gets no more than its caller grants: Publish's candidate tail dispatches release-tail.yml
+    # (actions: write), so Release tag must grant write or it fails at startup. The tail is the only job that needs it.
+    assert release["jobs"]["publish"]["permissions"]["actions"] == "write"
+    called = yaml.safe_load((ROOT / ".github/workflows/publish.yml").read_text())["jobs"]
+    writers = sorted(name for name, job in called.items() if (job.get("permissions") or {}).get("actions") == "write")
+    assert writers == ["tail"]
 
 
 def test_candidate_ci_builds_the_release_apps_before_any_smoke_test_runs_them():

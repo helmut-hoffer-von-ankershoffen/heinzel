@@ -447,3 +447,28 @@ def test_plugins_and_testflight_never_hear_of_an_rc_and_an_rc_is_proved_as_a_can
         == "${{ needs.publish.outputs.rc == 'true' && needs.publish.outputs.profile_url || '' }}"
     )
     assert tail["publish"]["outputs"]["profile_url"] == "${{ steps.snapshot.outputs.profile_url }}"
+
+
+_LEVEL = {"none": 0, "read": 1, "write": 2}
+
+
+def _job_permissions(job: dict) -> dict[str, str]:
+    granted = job.get("permissions") or {}
+    return granted if isinstance(granted, dict) else {}
+
+
+def test_every_reusable_workflow_call_grants_what_the_called_jobs_ask_for():
+    """A called workflow asking for more than its caller grants fails the caller at startup (Release tag, 21 Dec)."""
+    short = []
+    for caller in sorted(WORKFLOWS.glob("*.yml")):
+        for name, job in (yaml.safe_load(caller.read_text(encoding="utf-8")).get("jobs") or {}).items():
+            uses = job.get("uses", "")
+            if not uses.startswith("./.github/workflows/"):
+                continue
+            granted = _job_permissions(job)
+            called = yaml.safe_load((ROOT / uses.removeprefix("./")).read_text(encoding="utf-8"))
+            for called_name, called_job in (called.get("jobs") or {}).items():
+                for scope, level in _job_permissions(called_job).items():
+                    if _LEVEL.get(level, 0) > _LEVEL.get(granted.get(scope, "none"), 0):
+                        short.append(f"{caller.name}:{name} -> {uses}:{called_name} {scope}: {level}")
+    assert short == [], f"grant these in the caller's `permissions:` or the run never starts: {short}"
