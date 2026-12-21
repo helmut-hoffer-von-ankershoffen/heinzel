@@ -61,7 +61,7 @@ def test_a_pid_nobody_reports_says_so(kernel):
 
 
 def test_doctor_still_runs_and_carries_the_activity_check(kernel):
-    checks = doctor.core(kernel, kernel.settings)
+    checks = doctor.core(kernel)
     check = next(c for c in checks if c.name == "process activity")
     assert (check.name, check.status) == ("process activity", Status.UP)
 

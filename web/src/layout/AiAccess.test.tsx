@@ -311,7 +311,7 @@ describe("AI access", () => {
     expect(plainModelName("team/llama3.1:8b")).toBeUndefined();
     await user.type(field, "openai:my-own-model");
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
-    await within(dialog).findByText("Saved. Restart Heinzel before testing these settings.");
+    await within(dialog).findByText("Saved. Test it to see it answer.");
     const set = calls.find((call) => call.url.includes("/system/config/set"));
     expect(new URL(set?.url ?? "").searchParams.get("value")).toBe("openai:my-own-model");
   });
@@ -338,7 +338,7 @@ describe("AI access", () => {
     expect(calls.some((call) => call.url.includes("/system/config/set"))).toBe(false);
   });
 
-  it("saves the Model API setup and waits for a restart before testing", async () => {
+  it("saves the Model API setup and tests it without a restart", async () => {
     const { calls } = accessApi();
     const user = userEvent.setup();
     renderAt("/doctor?settings=ai");
@@ -346,14 +346,14 @@ describe("AI access", () => {
     const dialog = await screen.findByRole("dialog", { name: "Set up Model API" });
     await user.type(within(dialog).getByLabelText("Model"), "anthropic:claude-sonnet-4-5");
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
-    expect(
-      await within(dialog).findByText("Saved. Restart Heinzel before testing these settings."),
-    ).toBeInTheDocument();
+    expect(await within(dialog).findByText("Saved. Test it to see it answer.")).toBeInTheDocument();
     const set = calls.find((call) => call.url.includes("/system/config/set"));
     expect(new URL(set?.url ?? "").searchParams.get("key")).toBe("ai.access.model");
     expect(new URL(set?.url ?? "").searchParams.get("value")).toBe("anthropic:claude-sonnet-4-5");
-    expect(within(dialog).getByRole("button", { name: "Test" })).toBeDisabled();
-    expect(calls.some((call) => call.url.includes("/ai/access/test"))).toBe(false);
+    expect(within(dialog).getByText(/apply to the next test without a restart/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Test" }));
+    expect(await within(dialog).findByText("Answered: pong")).toBeInTheDocument();
+    expect(calls.some((call) => call.url.includes("/ai/access/test"))).toBe(true);
   });
 
   it("keeps a typed API key only in the request body, then clears it from the page", async () => {
@@ -387,11 +387,9 @@ describe("AI access", () => {
     expect(within(dialog).getByRole("button", { name: "Test" })).toBeDisabled();
     await user.type(within(dialog).getByLabelText("Model"), "openai:example");
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
-    expect(
-      await within(dialog).findByText("Saved. Restart Heinzel before testing these settings."),
-    ).toBeInTheDocument();
+    expect(await within(dialog).findByText("Saved. Test it to see it answer.")).toBeInTheDocument();
     await user.type(within(dialog).getByLabelText("Model"), "-changed");
-    expect(within(dialog).queryByText("Saved. Restart Heinzel before testing these settings.")).not.toBeInTheDocument();
+    expect(within(dialog).queryByText("Saved. Test it to see it answer.")).not.toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Test" })).toBeDisabled();
     expect(calls.filter((call) => call.url.includes("/system/config/set"))).toHaveLength(1);
   });

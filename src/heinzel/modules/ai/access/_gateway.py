@@ -30,7 +30,7 @@ from heinzel.modules.ai.access._models import AccessSettings
 
 NAME = "gateway"
 SETTINGS_CHANGED = "Gateway commands or environment changed"
-RESTART = "Restart Heinzel before testing."
+RESTART = "Test again: the next test loads the saved settings. If this repeats, restart Heinzel."
 STATUS_TIMEOUT = 10.0
 TEST_TIMEOUT = 90.0
 OUTPUT_LIMIT = 64 * 1024
