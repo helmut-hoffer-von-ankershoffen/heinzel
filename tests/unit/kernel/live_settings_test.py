@@ -18,6 +18,7 @@ from heinzel.kernel import CapabilityView, Document
 from heinzel.kernel._config import ConfigFile
 from heinzel.modules.system import doctor as doctor_module
 from heinzel.services.core._live_settings import LiveSettings
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
 
@@ -271,7 +272,7 @@ def test_recording_a_build_while_the_files_are_taken_up_never_breaks_the_take_up
         threads = [threading.Thread(target=build), threading.Thread(target=take_up)]
         for thread in threads:
             thread.start()
-        stop.wait(1)
+        stop.wait(scaled(1))
         stop.set()
         for thread in threads:
             thread.join()
