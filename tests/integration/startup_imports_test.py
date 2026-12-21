@@ -23,6 +23,8 @@ names = {record.qualname for record in kernel.modules}
 assert {'graph', 'heinzel', 'system.daemon', 'system.skill', 'system.changelog'} <= names
 unwanted = {'psutil', 'croniter', 'dateutil', 'markdown_it', 'pygments', 'rich.markdown', 'rich.syntax'}
 assert not unwanted.intersection(sys.modules), sorted(unwanted.intersection(sys.modules))
+# `/mcp` is a 404 until its switch is on: the MCP SDK and its HTTP client are about 30 MB nobody uses until then.
+assert not {'mcp', 'mcp_types', 'httpx2', 'heinzel.heads.mcp'}.intersection(sys.modules)
 from heinzel.modules.heinzel._schedule_suggestions import SuggestedTrigger
 from pydantic import ValidationError
 assert SuggestedTrigger(cron="0 9 * * *", timezone="UTC").cron == "0 9 * * *"
