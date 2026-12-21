@@ -26,6 +26,8 @@ FEATURES: dict[str, str] = {
     "then no finding.",
     "share_to_heinzel": "Send to Heinzel: the share extension writes a shared link or text into a Heinzel's inbox, "
     "signed by the device's action key (ADR 0183); a project's hz.toml can't switch it.",
+    "cookie_handoff": "Hand one site's imported sign-in to a paired iPhone or iPad, signed by the Mac app and sealed "
+    "for that device (bead qb6uo); stays off until the Mac app reads Chrome's cookies itself.",
 }
 """Every flag and what it switches on; everything is off unless named in the setting `features`."""
 
