@@ -363,6 +363,23 @@ def test_a_core_file_changed_together_with_its_record_line_is_not_the_release_wh
     refused(stale, "heinzel/__init__.py is not the file the release wheel of heinzel 1.0.0 has")
 
 
+def test_a_core_script_edited_together_with_its_record_line_is_not_the_script_uv_writes(stale):
+    script = stale.prefix / "bin" / "hz"
+    assert "from heinzel import main\n" in script.read_text()  # real uv's own script is what the proof accepts
+    script.write_text(script.read_text() + "import os\n")
+    folder = next(stale.site.glob("heinzel-*.dist-info"))
+    record = folder / "RECORD"
+    data = script.read_bytes()
+    listed = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode()
+    rows = [
+        f"../../../bin/hz,sha256={listed},{len(data)}" if row.startswith("../../../bin/hz,") else row
+        for row in record.read_text().splitlines()
+    ]
+    record.write_text("\n".join(rows) + "\n")
+    assert f"sha256={listed}" in record.read_text()
+    refused(stale, "bin/hz is not the script uv writes for heinzel:main")
+
+
 def test_a_file_the_installed_core_lists_beyond_its_release_wheel_is_refused(stale):
     extra = stale.site / "heinzel" / "added.py"
     extra.write_text("import os\n")
