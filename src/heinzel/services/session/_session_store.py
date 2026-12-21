@@ -43,7 +43,7 @@ from heinzel.spec._session import SessionEvent, SessionHead, SessionProjector, S
 _MAX_INDEXED_PAGE = 200
 _PUBLISHED_MODULE = "heinzel.kernel.session._session_store"
 
-SCHEMA = """
+_BEGIN_SCHEMA = """
 BEGIN;
 CREATE TABLE IF NOT EXISTS meta (version TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions (
@@ -60,8 +60,8 @@ CREATE TABLE IF NOT EXISTS event_lines (
 );
 CREATE INDEX IF NOT EXISTS event_keys ON events(session, kind, key);
 CREATE INDEX IF NOT EXISTS event_turns ON events(session, turn, seq);
-COMMIT;
 """
+SCHEMA = _BEGIN_SCHEMA + "COMMIT;"  # Standalone atomic schema script exported by the compatibility module.
 PROJECTION = TypeAdapter(dict[str, JsonValue])
 
 
@@ -396,34 +396,32 @@ class SessionStore:
     @contextlib.contextmanager
     def _index(self, root: int) -> Generator[sqlite3.Connection]:
         # Lock order: an optional session lock, then this short global index lock. Reindex takes no session locks.
-        with _lock(root, "index.lock", wait=True):
-            index = self._connect(root)
-            try:
-                self._sync(root, index)
-                marker = index.execute("SELECT version FROM digest_meta").fetchone()
-                if marker is None or marker["version"] != "exact-lines-v2":
-                    index.execute("DELETE FROM digest_meta")
-                    index.execute("INSERT INTO digest_meta VALUES ('exact-lines-v2')")
-                index.commit()
-                yield index
-                index.commit()
-            finally:
-                index.close()
+        with _lock(root, "index.lock", wait=True), contextlib.ExitStack() as opened:
+            index = self._connect(root, opened)
+            self._sync(root, index)
+            marker = index.execute("SELECT version FROM digest_meta").fetchone()
+            if marker is None or marker["version"] != "exact-lines-v2":
+                index.execute("DELETE FROM digest_meta")
+                index.execute("INSERT INTO digest_meta VALUES ('exact-lines-v2')")
+            # Publish schema, versions and synchronized checkpoints in one fully durable transaction.
+            index.commit()
+            yield index
+            index.commit()
 
-    def _connect(self, root: int) -> sqlite3.Connection:
+    def _connect(self, root: int, opened: contextlib.ExitStack) -> sqlite3.Connection:
         for _attempt in range(2):
             descriptor = open_file(root, "index.sqlite", os.O_RDWR | os.O_CREAT)
             try:
                 before = os.fstat(descriptor)
                 root_before = os.fstat(root)
                 index = sqlite3.connect(self.root / "index.sqlite", timeout=30)
+                opened.callback(index.close)
                 after = os.stat("index.sqlite", dir_fd=root, follow_symlinks=False)
                 root_after = self.root.stat(follow_symlinks=False)
                 if (before.st_dev, before.st_ino) != (after.st_dev, after.st_ino) or (
                     root_before.st_dev,
                     root_before.st_ino,
                 ) != (root_after.st_dev, root_after.st_ino):
-                    index.close()
                     msg = "The session index changed while it was being opened"
                     raise HeinzelError(msg)
             finally:
@@ -437,7 +435,7 @@ class SessionStore:
                     ).fetchone()
                     is not None
                 )
-                index.executescript(SCHEMA)
+                index.executescript(_BEGIN_SCHEMA)
                 digest_revision = index.execute("SELECT version FROM digest_meta").fetchone()
                 if not had_lines or digest_revision is None or digest_revision["version"] != "exact-lines-v2":
                     index.execute("UPDATE sessions SET mtime = -1")
@@ -447,9 +445,8 @@ class SessionStore:
                     index.execute("UPDATE sessions SET mtime = -1")
                     index.execute("DELETE FROM meta")
                     index.execute("INSERT INTO meta VALUES (?)", (self.projection_version,))
-                    index.commit()
             except sqlite3.DatabaseError:
-                index.close()
+                opened.close()
                 # It contains no authoritative record; quarantine damage, then reconstruct from the spines.
                 os.rename("index.sqlite", temporary_name(), src_dir_fd=root, dst_dir_fd=root)
                 os.fsync(root)

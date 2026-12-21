@@ -215,8 +215,10 @@ def test_two_handles_read_only_own_fixed_terms_and_distinct_receipt_scopes(conne
 def test_receipt_binding_repr_hides_owner_private_key(connected):
     from heinzel.modules.heinzel._connected_read_set_inputs import ReadSetReceiptBinding
 
-    _, crud, session, _, _, _, _, review, _ = _approved(connected)
-    call = _turn(crud, session, review.proposal.entries[0].handle)
+    _, _, _, _, _, _, _, review, _ = _prepare(connected)
+    call = ReadSetCall(handle=review.proposal.entries[0].handle, turn="interactive-" + "0" * 64, call=1)
     secret = b"private-key-not-for-output"
     binding = ReadSetReceiptBinding(call, review, secret, "fixture-key-id")
-    assert "private-key-not-for-output" not in repr(binding)
+    output = repr(binding)
+    assert binding.key_id in output
+    assert "private-key-not-for-output" not in output

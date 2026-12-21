@@ -94,6 +94,10 @@ def test_the_installed_profile_is_read_only_as_a_file_of_this_user_others_cannot
     assert _trusted_profile.local_profile(tmp_path) == {}
 
 
+def sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
 def core_wheel(version: str = "1.2.3", *, record: str | None = None, points: str | None = None) -> bytes:
     folder = f"heinzel-{version}.dist-info"
     rows = f"heinzel/__init__.py,sha256={'A' * 43},10\n{folder}/METADATA,sha256={'B' * 43},20\n{folder}/RECORD,,\n"
@@ -170,6 +174,25 @@ def test_a_profile_of_another_core_version_from_another_host_or_too_large_names_
     assert _trusted_profile.published_core("1.2.3") is None
 
 
+def test_a_valid_profile_padded_past_the_size_cap_names_nothing(monkeypatch):
+    wheel = core_wheel()
+    padded = published_profile(wheel) + b" " * _trusted_profile.MAX_PROFILE
+    assert len(padded) > _trusted_profile.MAX_PROFILE
+    release(monkeypatch, wheel, padded)
+    assert _trusted_profile.published_core("1.2.3") is None
+    release(monkeypatch, wheel)  # the same profile, unpadded, is trusted: only the cap stopped the first
+    assert _trusted_profile.published_core("1.2.3") is not None
+
+
+def test_a_wheel_larger_than_the_wheel_cap_is_not_trusted(monkeypatch):
+    wheel = core_wheel()
+    release(monkeypatch, wheel)
+    monkeypatch.setattr(_trusted_profile, "MAX_WHEEL", len(wheel) - 1)
+    assert _trusted_profile.published_core("1.2.3") is None
+    monkeypatch.setattr(_trusted_profile, "MAX_WHEEL", len(wheel))
+    assert _trusted_profile.published_core("1.2.3") is not None
+
+
 def error(code: int) -> HTTPError:
     return HTTPError("https://example.invalid", code, "refused", Message(), io.BytesIO())
 
@@ -224,15 +247,23 @@ def test_both_downloads_together_end_at_one_deadline_however_slowly_the_server_a
 
 def test_a_core_wheel_gives_the_files_it_installs_and_the_scripts_an_installer_writes():
     wheel = core_wheel()
-    found = _trusted_profile.core_release(wheel, "1.2.3", "ab" * 32, "release")
+    found = _trusted_profile.core_release(wheel, "1.2.3", sha(wheel), "release")
     assert found is not None
     assert found.rows == {
         "heinzel/__init__.py": (f"sha256={'A' * 43}", 10),
         "heinzel-1.2.3.dist-info/METADATA": (f"sha256={'B' * 43}", 20),
     }
-    assert (found.version, found.wheel_sha256, found.origin) == ("1.2.3", "ab" * 32, "release")
+    assert (found.version, found.wheel_sha256, found.origin) == ("1.2.3", sha(wheel), "release")
     assert found.scripts == {"hz", "Hz-Install"}
-    assert _trusted_profile.core_release(core_wheel(points="[other]\nx = y\n"), "1.2.3", DIGEST, "x").scripts == set()
+    assert found.targets == {"hz": "heinzel:main", "Hz-Install": "heinzel:install"}
+    other = core_wheel(points="[other]\nx = y\n")
+    assert _trusted_profile.core_release(other, "1.2.3", sha(other), "x").scripts == set()
+
+
+def test_a_core_wheel_is_read_only_when_its_bytes_hash_to_the_digest_the_caller_names():
+    wheel = core_wheel()
+    assert _trusted_profile.core_release(wheel, "1.2.3", DIGEST, "release") is None
+    assert _trusted_profile.core_release(wheel + b"x", "1.2.3", sha(wheel), "release") is None
 
 
 @pytest.mark.parametrize(
@@ -250,7 +281,7 @@ def test_a_core_wheel_gives_the_files_it_installs_and_the_scripts_an_installer_w
     ],
 )
 def test_bytes_that_are_no_wheel_of_that_release_give_nothing(wheel):
-    assert _trusted_profile.core_release(wheel, "1.2.3", DIGEST, "release") is None
+    assert _trusted_profile.core_release(wheel, "1.2.3", sha(wheel), "release") is None
 
 
 def test_the_verified_app_wheel_is_read_only_when_its_bytes_hash_to_the_folder_it_lies_in(tmp_path):
