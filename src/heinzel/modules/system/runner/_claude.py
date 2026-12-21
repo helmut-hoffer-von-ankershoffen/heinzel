@@ -26,6 +26,7 @@ Flags as in `claude --help` of Claude Code 2.1 (checked 2026-10-24):
 
 __lazy_modules__ = [
     "heinzel.modules.system.runner._models",
+    "heinzel.modules.system.runner._probe",
 ]
 
 import json
@@ -41,6 +42,7 @@ from typing import Any, cast
 from heinzel import AgentResult, Budget, Check, Emit, HeinzelError, Progress, Status, TokenUsage, ToolProfile
 from heinzel.kernel import Billing, Effort, RunStatus, clean_text, subprocess_environment
 from heinzel.modules.system.runner._models import RunnerSettings
+from heinzel.modules.system.runner._probe import remembered
 from heinzel.modules.system.runner._process import MAX_OUTPUT, Execute, Outcome, amount, run_bounded, whole_number
 
 NAME = "claude-code"
@@ -414,6 +416,13 @@ def login_check(executable: str, execute: Execute = run_bounded) -> Check:
 
 
 def auth_status(executable: str, execute: Execute = run_bounded) -> tuple[Check, Billing | None]:
+    """`_auth_status`, shared for a few seconds if it is the real probe (see `_probe`); a test double always runs."""
+    if execute is not run_bounded:
+        return _auth_status(executable, execute)
+    return remembered(f"claude:{executable}", lambda: _auth_status(executable, execute))
+
+
+def _auth_status(executable: str, execute: Execute) -> tuple[Check, Billing | None]:
     """Whether Claude Code is logged in, and how it is billed: `plan` for a claude.ai login, `api` for a key.
 
     From `claude auth status --json`, which spends nothing.

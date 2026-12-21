@@ -12,6 +12,7 @@ import re
 import tempfile
 import threading
 from collections.abc import Callable, Generator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -226,6 +227,17 @@ class AccessService:
             }
         )
 
+    def _options_of(self, selected: str | None, tests: dict[str, LastTest]) -> list[AccessOption]:
+        """Every option's row, asked at the same time: each status may start a CLI, which takes seconds when busy."""
+        if len(self._options) < 2:  # noqa: PLR2004 - nothing to overlap
+            return [self.option(name, selected, tests.get(name)) for name in self._options]
+        with ThreadPoolExecutor(max_workers=len(self._options)) as pool:
+            tasks = [
+                pool.submit(contextvars.copy_context().run, self.option, name, selected, tests.get(name))
+                for name in self._options
+            ]
+            return [task.result() for task in tasks]
+
     def listing(self) -> AccessList:
         """Every installed option with its status, the one in use, and what runs chat, turns and coding today.
 
@@ -235,7 +247,7 @@ class AccessService:
         bindings = self.bindings()
         selected, runner = bindings.ai_access, bindings.agent_runner
         tests = self._tests.load()
-        options = [self.option(name, selected, tests.get(name)) for name in self._options]
+        options = self._options_of(selected, tests)
         chosen = next((o for o in options if o.in_use), None)
         note, next_steps = None, list[str]()
         if selected is None:
