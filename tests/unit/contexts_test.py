@@ -200,10 +200,17 @@ def test_this_pull_request_keeps_the_complete_run():
     assert _needs_python("src/heinzel/ports.py", "contexts.toml", "web/src/features/runtime/updates/controller.ts")
 
 
-def test_ci_asks_the_selector_for_pull_requests_only():
-    workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-    assert "python3 -I scripts/contexts.py select" in workflow
-    assert '[ "$EVENT" = pull_request ] && [ "${RELEASE_FULL:-false}" != true ] && [ -z "${BATCH_BASE:-}" ]' in workflow
+def test_combined_ci_lookup_uses_the_same_independent_policies():
+    for paths in (["docs/README.md"], ["apple/App.swift"], ["src/heinzel/kernel/_exposure.py"], ["unknown/path"], []):
+        expected = {
+            "python": contexts.python_needed(CONFIG, paths)[0],
+            "upgrade": contexts.upgrade_needed(CONFIG, paths)[0],
+            "macos": contexts.macos_needed(CONFIG, paths)[0],
+            "apple": contexts.apple_needed(CONFIG, paths)[0],
+        }
+        assert contexts.ci_answers(CONFIG, paths, list(expected)) == " ".join(
+            f"{key}={str(value).lower()}" for key, value in expected.items()
+        )
 
 
 def _upgrade(*changed):
@@ -290,10 +297,11 @@ def test_other_contexts_skip_the_upgrade_lane_and_macos_on_a_pull_request():
     assert not _upgrade("tests/fixtures/graph/team/workflows/tracker-update.prose.md")
 
 
-def test_ci_asks_the_upgrade_selector_and_fails_closed():
-    workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-    assert "python3 -I scripts/contexts.py upgrade" in workflow
-    assert "upgrade=true" in workflow  # no answer from the selector keeps the lane
+def test_a_broken_policy_keeps_its_job_and_preserves_independent_decisions():
+    config = {**CONFIG, "select": {k: v for k, v in CONFIG["select"].items() if k != "upgrade"}}
+    assert contexts.ci_answers(config, ["docs/README.md"], ["python", "upgrade", "macos", "apple"]) == (
+        "python=false upgrade=true macos=false apple=false"
+    )
 
 
 def _macos(*changed):
@@ -342,11 +350,6 @@ def test_every_macos_specific_test_and_native_source_selects_the_macos_jobs():
     assert marked
     assert native
     assert [p for p in marked + native if not _macos(p)] == []
-
-
-def test_ci_asks_the_macos_selector_for_ordinary_pull_requests_only():
-    workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-    assert 'python3 -I scripts/contexts.py macos 2>/dev/null)" = macos=false ]' in workflow
 
 
 # PR #1148 changed one attention service and its test, yet ran every macOS job and the upgrade lane: the services
@@ -423,12 +426,6 @@ def test_the_apple_build_runs_only_for_the_native_apps_and_their_ci_files():
     ):
         assert not _apple(path), path
     assert _apple(), "an empty change fails closed"
-
-
-def test_ci_asks_the_apple_selector_and_fails_closed():
-    workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-    assert 'python3 -I scripts/contexts.py apple 2>/dev/null)" = apple=false ]' in workflow
-    assert "apple_build=true" in workflow  # no answer from the selector keeps the job
 
 
 @pytest.mark.parametrize(

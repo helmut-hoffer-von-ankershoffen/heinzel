@@ -8,6 +8,7 @@ import json
 import os
 import re
 import runpy
+import shutil
 import signal
 import stat
 import subprocess
@@ -24,6 +25,7 @@ import pytest
 import yaml
 
 from heinzel.testing import scaled
+from tests._git import git_environment
 from tests._mac_runner import HOSTED_OR_SELF_HOSTED
 
 _ISOLATED_GIT = ("git", "-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "core.hooksPath=/dev/null")
@@ -35,6 +37,17 @@ TEST_MATRIX_TIMEOUT = (
     "${{ contains(matrix.os, 'macos') && matrix.levels == 'integration' && 17 || "
     "(matrix.levels == 'integration' || (contains(matrix.os, 'macos') && matrix.levels == 'unit')) && 15 || 10 }}"
 )
+
+
+@lru_cache(maxsize=64)
+def _parsed_workflow(source: str) -> dict:
+    return yaml.safe_load(source)
+
+
+def _workflow(filename: str) -> dict:
+    """Parse unchanged workflow text once per worker and keep each caller's copy independent."""
+    source = (REPO / ".github" / "workflows" / filename).read_text(encoding="utf-8")
+    return deepcopy(_parsed_workflow(source))
 
 
 def test_installed_browser_service_journey_keeps_cold_starts_out_of_browser_shards():
@@ -338,7 +351,7 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
 
 def commands(workflow: Path) -> list[str]:
     """The `run:` commands of a workflow's steps, without leading comment lines (such as shellcheck directives)."""
-    spec = yaml.safe_load(workflow.read_text(encoding="utf-8"))
+    spec = _parsed_workflow(workflow.read_text(encoding="utf-8"))
     return [
         _without_leading_comments(step["run"])
         for job in spec["jobs"].values()
@@ -380,7 +393,7 @@ def test_workflows_run_checks_through_make(workflow):
 
 
 def test_every_main_commit_and_release_pr_run_completes_while_other_pull_requests_cancel_superseded_runs():
-    concurrency = yaml.safe_load((REPO / ".github/workflows/ci.yml").read_text())["concurrency"]
+    concurrency = _workflow("ci.yml")["concurrency"]
 
     def group(ref: str, sha: str) -> str:
         # Evaluate the one expression shape the group uses: `<cond> && github.sha || github.ref`.
@@ -396,13 +409,13 @@ def test_every_main_commit_and_release_pr_run_completes_while_other_pull_request
 
 
 def test_source_plugin_audits_receive_authoritative_repository_visibility():
-    workflow = yaml.safe_load((REPO / ".github/workflows/ci.yml").read_text())
+    workflow = _workflow("ci.yml")
     assert workflow["jobs"]["local-plugin-check"]["env"]["PLUGIN_PRIVATE"] == "${{ github.event.repository.private }}"
 
 
 def test_managed_backend_verification_gates_ci_without_leaking_into_plugin_templates():
     """The source-only native owner is checked by required CI; plugins never install its private Node toolchain."""
-    workflow = yaml.safe_load((REPO / ".github/workflows/ci.yml").read_text())
+    workflow = _workflow("ci.yml")
     jobs = workflow["jobs"]
     assert "lint" in jobs["ci-ok"]["needs"]
     runs = {step["run"]: step.get("if") for step in jobs["lint"]["steps"] if "run" in step}
@@ -424,7 +437,7 @@ def test_wheel_builds_keep_the_backend_error_visible():
 
 
 def test_core_lint_does_not_export_an_empty_github_token_to_zizmor():
-    workflow = yaml.safe_load((REPO / ".github/workflows/ci.yml").read_text())
+    workflow = _workflow("ci.yml")
     job = workflow["jobs"]["lint"]
     [lint] = [step for step in job["steps"] if step.get("run") == "make lint"]
     for scope in (workflow, job, lint):
@@ -433,7 +446,7 @@ def test_core_lint_does_not_export_an_empty_github_token_to_zizmor():
 
 def test_browser_journey_runs_under_xvfb_on_the_candidate_lane_without_blocking_for_one_release():
     """ADR 0162's in-frame press proof on a hosted Ubuntu runner: no Docker, no SYS_ADMIN, the full matrix only."""
-    jobs = yaml.safe_load((REPO / ".github/workflows/ci.yml").read_text())["jobs"]
+    jobs = _ci_jobs()
     job = jobs["browser-journey"]
     assert job["permissions"] == {"contents": "read"}
     assert job["runs-on"] == "ubuntu-24.04"
@@ -458,7 +471,7 @@ def test_browser_journey_runs_under_xvfb_on_the_candidate_lane_without_blocking_
 
 def test_setup_tool_downloads_get_a_step_scoped_read_only_token_for_the_gh_fallback():
     """`make setup` and `make tools-verify` reach the gh release-asset route; only those steps hold the token."""
-    workflow = yaml.safe_load((REPO / ".github/workflows/ci.yml").read_text())
+    workflow = _workflow("ci.yml")
     job = workflow["jobs"]["setup"]
     assert job["permissions"] == {"contents": "read"}
     assert {"GH_TOKEN", "GITHUB_TOKEN"}.isdisjoint(job.get("env", {}))
@@ -474,7 +487,7 @@ def test_setup_tool_downloads_get_a_step_scoped_read_only_token_for_the_gh_fallb
 def test_plugin_only_changes_skip_core_work_and_keep_required_plugin_checks(
     tmp_path, monkeypatch, event, path, batch_base
 ):
-    workflow = yaml.safe_load((REPO / ".github/workflows/ci.yml").read_text())
+    workflow = _workflow("ci.yml")
     jobs = workflow["jobs"]
     foreign_index = tmp_path / "foreign-index"
     monkeypatch.setenv("GIT_INDEX_FILE", str(foreign_index))
@@ -539,7 +552,7 @@ def test_plugin_only_changes_skip_core_work_and_keep_required_plugin_checks(
 
 
 def test_plugin_compatibility_does_not_wait_for_core_native_packaging_or_test_matrix():
-    jobs = yaml.safe_load((REPO / ".github/workflows/ci.yml").read_text())["jobs"]
+    jobs = _ci_jobs()
     assert jobs["core-wheel"]["needs"] == "changes"
     assert jobs["consumer-plan"]["needs"] == ["changes", "core-wheel"]
     assert "build" not in jobs["local-plugin-check"]["needs"]
@@ -913,7 +926,7 @@ DOCS_UV_VERSION = "0.13.10"
 @pytest.mark.parametrize("job", ["record", "site"])
 def test_docs_runs_on_exact_inputs(job):
     """The checkout and the uv of each Docs job are fixed by the event, not resolved when the job starts."""
-    docs = yaml.safe_load((REPO / ".github/workflows/docs.yml").read_text(encoding="utf-8"))
+    docs = _workflow("docs.yml")
     steps = docs["jobs"][job]["steps"]
     checkout = next(s for s in steps if s.get("uses", "").startswith("actions/checkout@"))
     setup_uv = next(s for s in steps if s.get("uses", "").startswith("astral-sh/setup-uv@"))
@@ -922,11 +935,11 @@ def test_docs_runs_on_exact_inputs(job):
 
 
 def test_release_docs_follow_the_successful_producer_without_recording_or_delaying_it():
-    release = yaml.safe_load((REPO / ".github/workflows/release-tag.yml").read_text(encoding="utf-8"))
-    docs = yaml.safe_load((REPO / ".github/workflows/docs.yml").read_text(encoding="utf-8"))
+    release = _workflow("release-tag.yml")
+    docs = _workflow("docs.yml")
     assert set(release["jobs"]) == {"tag", "publish", "tail"}
     assert docs[True]["repository_dispatch"] == {"types": ["core-release-published"]}
-    publish = yaml.safe_load((REPO / ".github/workflows/publish.yml").read_text(encoding="utf-8"))
+    publish = _workflow("publish.yml")
     release_step, dispatch = publish["jobs"]["publish"]["steps"][-2:]
     assert 'gh release create "$TAG"' in release_step["run"]
     assert dispatch["timeout-minutes"] == 1
@@ -1058,7 +1071,7 @@ def test_finds_jobs_without_timeout():
 @pytest.mark.parametrize("workflow", sorted((REPO / ".github" / "workflows").glob("*.yml")), ids=lambda p: p.name)
 def test_every_job_has_a_timeout(workflow):
     """A hung job fails fast instead of holding a runner for six hours."""
-    assert jobs_without_timeout(yaml.safe_load(workflow.read_text(encoding="utf-8"))) == [], "add timeout-minutes"
+    assert jobs_without_timeout(_parsed_workflow(workflow.read_text(encoding="utf-8"))) == [], "add timeout-minutes"
 
 
 def handlers_of_review_threads(root: Path) -> list[str]:
@@ -1089,7 +1102,7 @@ def test_required_review_threads_are_surfaced_and_resolved():
 def test_codeql_runs_security_queries_only():
     """Ruff, mypy and pyright own code quality; CodeQL's quality queries contradict them (a quoted cast, overload
     stubs, PEP 695 type parameters), and tools that disagree are a configuration bug."""
-    spec = yaml.safe_load((REPO / ".github" / "workflows" / "codeql.yml").read_text(encoding="utf-8"))
+    spec = _workflow("codeql.yml")
     inits = [
         step.get("with", {})
         for job in spec["jobs"].values()
@@ -1132,7 +1145,7 @@ def test_the_release_keeps_changelog_introductions():
     )
     assert restore < expand < commit, "combine entries become their members' entries before the release commit"
     assert '--intro "${INTRO:-}"' in script
-    release = yaml.safe_load((REPO / ".github" / "workflows" / "prepare-release.yml").read_text(encoding="utf-8"))
+    release = _workflow("prepare-release.yml")
     assert "intro" in release[True]["workflow_dispatch"]["inputs"]  # YAML 1.1 reads the key `on` as True
     step = next(s for s in release["jobs"]["pull-request"]["steps"] if "release.sh" in s.get("run", ""))
     assert not any("gh pr merge" in s.get("run", "") for s in release["jobs"]["pull-request"]["steps"])
@@ -1171,12 +1184,12 @@ def test_the_template_audit_runs_in_template_test_ci_and_full_preflight():
         assert step not in between, f"template-test must not run `{step}` before make setup"
     ci = "\n".join(commands(REPO / ".github" / "workflows" / "ci.yml"))
     assert "make template-test AUDIT=1" in ci
-    workflow = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    workflow = _workflow("ci.yml")
     assert workflow["jobs"]["template"]["timeout-minutes"] == 10
 
 
 def _gate_review():
-    return yaml.safe_load((REPO / ".github" / "workflows" / "claude-review.yml").read_text(encoding="utf-8"))
+    return _workflow("claude-review.yml")
 
 
 def _gate_scope_script():
@@ -1644,7 +1657,7 @@ def test_workflows_are_code_owned():
 
 
 def test_core_keeps_tested_pull_request_heads_while_plugins_keep_branch_updates():
-    workflow = yaml.safe_load((REPO / ".github/workflows/update-prs.yml").read_text(encoding="utf-8"))
+    workflow = _workflow("update-prs.yml")
     steps = workflow["jobs"]["update"]["steps"]
     branch_updates = [step for step in steps if "gh pr update-branch" in step.get("run", "")]
 
@@ -1655,7 +1668,7 @@ def test_core_keeps_tested_pull_request_heads_while_plugins_keep_branch_updates(
 
 
 def test_closed_code_scanning_threads_are_still_resolved_in_core():
-    workflow = yaml.safe_load((REPO / ".github/workflows/update-prs.yml").read_text(encoding="utf-8"))
+    workflow = _workflow("update-prs.yml")
     steps = workflow["jobs"]["update"]["steps"]
     cleanup = [step for step in steps if "resolveReviewThread" in step.get("run", "")]
 
@@ -1691,7 +1704,7 @@ def test_template_installed_cli_uses_its_own_daemon_unit_directory(tmp_path, tmp
 
 def test_claude_review_prefers_the_subscription_token():
     """The review step authenticates with CLAUDE_CODE_OAUTH_TOKEN and uses the API key only without one."""
-    spec = yaml.safe_load((REPO / ".github" / "workflows" / "claude-review.yml").read_text(encoding="utf-8"))
+    spec = _workflow("claude-review.yml")
     actions = [step for step in spec["jobs"]["model"]["steps"] if "claude-code-action" in step.get("uses", "")]
     assert len(actions) == 1
     for step in actions:
@@ -1717,7 +1730,7 @@ def _generated_plugin_ci() -> dict:
     assert "homepage_only" not in text
     assert "notifier" not in text
     assert "changes" not in text.replace("upstream changes", "")
-    return yaml.safe_load(text.replace("[[ package_name ]]", "x"))
+    return deepcopy(_parsed_workflow(text.replace("[[ package_name ]]", "x")))
 
 
 def test_plugin_template_does_not_advertise_core_only_e2e_scheduling_hint():
@@ -1868,7 +1881,7 @@ def test_mac_unit_and_integration_run_by_event_and_ci_ok_waits_for_changes(event
 
 
 def test_electron_ci_runs_when_its_trigger_or_make_target_changes():
-    jobs = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))["jobs"]
+    jobs = _ci_jobs()
     script = next(step["run"] for step in jobs["changes"]["steps"] if step.get("id") == "paths")
     assert "[ -f desktop/package.json ]" in script
     assert "desktop/" in script
@@ -1922,7 +1935,7 @@ def test_e2e_prepares_core_build_before_suite_and_removes_owned_temp(tmp_path, f
         "FAIL_PREP": failure or "",
     }
     result = subprocess.run(
-        ["make", "--no-print-directory", "test-e2e", f"STEPS={steps}"],
+        ["make", "--no-print-directory", "test-e2e", "SUITE=", f"STEPS={steps}"],
         cwd=REPO,
         env=env,
         capture_output=True,
@@ -1989,7 +2002,7 @@ def test_e2e_sequence_stops_after_readme_failure(tmp_path, first_fails):
         "FIRST_FAIL": "1" if first_fails else "0",
     }
     result = subprocess.run(
-        ["make", "--no-print-directory", "test-e2e", f"STEPS={steps}"],
+        ["make", "--no-print-directory", "test-e2e", "SUITE=", f"STEPS={steps}"],
         cwd=REPO,
         env=env,
         capture_output=True,
@@ -2008,7 +2021,7 @@ def test_e2e_sequence_stops_after_readme_failure(tmp_path, first_fails):
 
 
 def test_the_test_matrix_keeps_the_whole_output_of_a_failure():
-    jobs = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))["jobs"]
+    jobs = _ci_jobs()
     assert jobs["test"]["timeout-minutes"] == TEST_MATRIX_TIMEOUT
     recipe = (REPO / "Makefile").read_text(encoding="utf-8").split("\ntest-parallel:", 1)[1].split("\n\n", 1)[0]
     assert "--session-timeout=420" in recipe
@@ -2056,7 +2069,7 @@ SITE_ONLY_PATHS = [
 
 
 def test_site_only_skips_exactly_the_app_test_jobs_and_ci_ok_waits_for_site_tests():
-    jobs = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))["jobs"]
+    jobs = _ci_jobs()
     for name, lane in (("test", "macos"), ("coverage", "macos"), ("perf", "macos"), ("e2e", "macos")):
         selected = (
             "needs.changes.outputs.full_ci == 'true' && "
@@ -2084,7 +2097,7 @@ def test_site_only_agrees_with_the_pre_push_scope_and_runs_its_tests():
     tooling = [path for path in SITE_ONLY_PATHS if path.startswith(("scripts/", "tests/"))]
     assert scoped.scoped_steps(tooling) is not None
     assert scoped.scoped_steps([path for path in SITE_ONLY_PATHS if path not in tooling]) is not None
-    jobs = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))["jobs"]
+    jobs = _ci_jobs()
     assert any(step.get("run", "").startswith("make test-site") for step in jobs["site-tests"]["steps"])
     recipe = (REPO / "Makefile").read_text(encoding="utf-8").split("\ntest-site:", 1)[1].split("\n\n", 1)[0]
     assert set(scoped.MARKDOWN_TESTS) <= set(recipe.replace('"', " ").split())
@@ -2111,7 +2124,7 @@ def test_macos_specific_tests_are_required_and_serial_on_macos():
 
 def test_macos_specific_tests_build_the_debug_mac_app_before_the_timed_session():
     """The navigation probe's Debug app build (55-205s) inside the 420s session pushed the job over its cap."""
-    job = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))["jobs"]["macos-tests"]
+    job = _ci_jobs()["macos-tests"]
     runs = [step.get("run", "") for step in job["steps"]]
     prepare = next(i for i, run in enumerate(runs) if run.startswith("make apple-integration-prepare"))
     tests = runs.index("make test-macos-specific")
@@ -2123,7 +2136,7 @@ def test_macos_specific_tests_build_the_debug_mac_app_before_the_timed_session()
 def test_macos_specific_job_cap_leaves_room_for_setup_before_the_timed_session():
     """A 10-minute cap cancelled the job with no test failing: setup took 276s on a slow runner (run 48022076842,
     attempt 1) and the session may use 420s. The cap must hold the session and five minutes of setup."""
-    job = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))["jobs"]["macos-tests"]
+    job = _ci_jobs()["macos-tests"]
     recipe = (REPO / "Makefile").read_text(encoding="utf-8").split("\ntest-macos-specific:", 1)[1].split("\n\n", 1)[0]
     session = int(re.search(r"--session-timeout=(\d+)", recipe)[1])
     assert job["timeout-minutes"] * 60 >= session + 300
@@ -2133,7 +2146,7 @@ def test_macos_specific_job_cap_leaves_room_for_setup_before_the_timed_session()
     ("name", "target"), [("macos-tests", "test-macos-specific"), ("macos-smoke", "test-macos-smoke")]
 )
 def test_native_face_compile_has_a_required_serial_job_with_a_real_notifier_build(name, target):
-    jobs = yaml.safe_load((REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
+    jobs = _ci_jobs()
     job = jobs[name]
     assert job["runs-on"] == HOSTED_OR_SELF_HOSTED
     assert name in jobs["ci-ok"]["needs"]
@@ -2147,15 +2160,8 @@ def test_native_face_compile_has_a_required_serial_job_with_a_real_notifier_buil
     assert "test-e2e: e2e-prepare" in makefile
 
 
-@lru_cache(maxsize=1)
-def _parsed_ci_jobs(source: str) -> dict:
-    """Parse unchanged CI source once per worker."""
-    return yaml.safe_load(source)["jobs"]
-
-
 def _ci_jobs() -> dict:
-    source = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    return deepcopy(_parsed_ci_jobs(source))
+    return _workflow("ci.yml")["jobs"]
 
 
 def test_ci_jobs_use_current_source_and_isolate_nested_mutations(tmp_path, monkeypatch):
@@ -2451,8 +2457,8 @@ def test_a_failed_cheap_check_cancels_the_rest_of_a_pull_request_run():
 
 
 def test_installer_pr_filter_excludes_only_the_separate_scenario_entrypoint():
-    installer = yaml.safe_load((REPO / ".github/workflows/acceptance.yml").read_text())
-    scenario = yaml.safe_load((REPO / ".github/workflows/acceptance-scenario.yml").read_text())
+    installer = _workflow("acceptance.yml")
+    scenario = _workflow("acceptance-scenario.yml")
     installer_paths = installer.get("on", installer.get(True))["pull_request"]["paths"]
     scenario_paths = scenario.get("on", scenario.get(True))["pull_request"]["paths"]
     assert installer_paths == [
@@ -2468,7 +2474,7 @@ def test_installer_pr_filter_excludes_only_the_separate_scenario_entrypoint():
 
 def test_release_acceptance_can_pin_public_artifacts_and_correlate_its_run():
     """A coordinator can keep public-path evidence tied to one release after main moves."""
-    workflow = yaml.safe_load((REPO / ".github/workflows/acceptance.yml").read_text())
+    workflow = _workflow("acceptance.yml")
     events = workflow.get("on", workflow.get(True))
     for trigger in ("workflow_dispatch", "workflow_call"):
         for name in ("expected_wheel_sha256", "expected_profile_sha256", "release_attempt"):
@@ -2491,7 +2497,7 @@ def test_release_acceptance_can_pin_public_artifacts_and_correlate_its_run():
 
 def test_sharded_release_acceptance_keeps_one_named_job_receipt_and_verdict_per_os():
     """The release driver reads `Acceptance (<os>)` jobs and `acceptance-result-<OS>` receipts; sharding keeps both."""
-    workflow = yaml.safe_load((REPO / ".github/workflows/acceptance.yml").read_text())
+    workflow = _workflow("acceptance.yml")
     jobs = workflow["jobs"]
     shard = jobs["shard"]
     assert shard["strategy"]["fail-fast"] is False
@@ -2526,9 +2532,7 @@ def test_release_candidate_source_and_selector_never_reach_plugin_templates():
 
 
 def test_macos_cli_e2e_provisions_managed_python_in_ci_and_the_focused_diagnostic():
-    focused = yaml.safe_load((REPO / ".github/workflows/focused-job.yml").read_text(encoding="utf-8"))["jobs"][
-        "focused"
-    ]
+    focused = _workflow("focused-job.yml")["jobs"]["focused"]
     for job, condition in (
         (_ci_jobs()["e2e"], "matrix.os == 'macos-latest' && matrix.suite == 'cli'"),
         (focused, "inputs.os == 'macos-latest' && inputs.kind == 'e2e' && inputs.selector == 'cli'"),
@@ -2539,7 +2543,7 @@ def test_macos_cli_e2e_provisions_managed_python_in_ci_and_the_focused_diagnosti
 
 
 def test_lint_job_leaves_room_for_the_candidate_web_component_suite():
-    lint = yaml.safe_load((REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]["lint"]
+    lint = _ci_jobs()["lint"]
     assert lint["steps"][-1] == {"if": "needs.changes.outputs.full_ci == 'true'", "run": "make test-web"}
     # Cancelled at 5:17 under five minutes in the 0.9.40 candidates; ten is about twice the observed duration.
     assert lint["timeout-minutes"] == 10
@@ -3066,6 +3070,27 @@ LINUX_ONLY_JOBS = (
 MAIN_MACOS_GROUP = "ci-main-macos"
 
 
+@pytest.mark.parametrize(
+    ("event", "lane", "runner"),
+    [
+        ("push", "", "ubuntu-24.04-arm"),
+        ("workflow_dispatch", "macos", "ubuntu-24.04-arm"),
+        ("workflow_dispatch", "all", "ubuntu-24.04"),
+        ("pull_request", "", "ubuntu-24.04"),
+        ("schedule", "", "ubuntu-24.04"),
+    ],
+)
+def test_only_main_lane_setup_moves_to_hosted_arm(monkeypatch, event, lane, runner):
+    monkeypatch.syspath_prepend(str(REPO))
+    from scripts import main_schedule_policy
+
+    jobs = _ci_jobs()
+    context = {"github.event_name": event, "inputs.lane": lane}
+    for name in ("admission", "changes"):
+        assert main_schedule_policy.value(jobs[name]["runs-on"], context) == runner
+    assert jobs["macos-main"]["runs-on"] == "ubuntu-24.04-arm"
+
+
 def test_main_lanes_gate_every_platform_job():
     jobs = _ci_jobs()
     for name in LINUX_ONLY_JOBS:
@@ -3098,7 +3123,7 @@ def test_macos_dispatch_retains_event_and_homepage_boundaries(event, ref, lane, 
 
 
 def test_a_push_to_main_dispatches_the_coalesced_macos_run():
-    workflow = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    workflow = _workflow("ci.yml")
     jobs = workflow["jobs"]
     job = jobs["macos-main"]
     assert job["permissions"] == {"actions": "write"}
@@ -3297,11 +3322,11 @@ def test_upgrade_reuses_the_run_local_candidate_wheel_and_executes_the_real_scen
 
 
 def test_homepage_paths_trigger_docs_build_and_leave_acceptance_harness_scope_intact():
-    docs = yaml.safe_load((REPO / ".github/workflows/docs.yml").read_text())
+    docs = _workflow("docs.yml")
     for event in ("pull_request", "push"):
         assert "docs/**" in docs[True][event]["paths"]
     assert any(s.get("run") == "make docs-publish-check" for s in docs["jobs"]["site"]["steps"])
-    acceptance = yaml.safe_load((REPO / ".github/workflows/acceptance.yml").read_text())
+    acceptance = _workflow("acceptance.yml")
     assert acceptance[True]["pull_request"]["paths"] == [
         ".github/workflows/acceptance.yml",
         "scripts/acceptance/**",
@@ -3335,33 +3360,41 @@ def test_homepage_lint_steps_keep_policy_and_skip_app_commands():
     assert any(step.get("run") == "make typecheck" for step in plugin["jobs"]["lint"]["steps"])
 
 
-@pytest.fixture
-def homepage_git_repo(tmp_path, monkeypatch):
-    """Run fixture commits and selector subprocesses inside this temporary repository only."""
-    for name in tuple(os.environ):
-        if name.startswith("GIT_"):
-            monkeypatch.delenv(name)
-    local_config = tmp_path / "empty-gitconfig"
-    local_config.touch()
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(local_config))
-    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
-    repo = tmp_path / "repo"
-    repo.mkdir()
+def _homepage_git(repo: Path, *args: str) -> str:
+    return subprocess.check_output(
+        ["git", "-c", "core.hooksPath=/dev/null", *args], cwd=repo, env=git_environment(), text=True, timeout=scaled(30)
+    ).strip()
 
-    def git(*args):
-        return subprocess.check_output(["git", *args], cwd=repo, text=True, timeout=scaled(30)).strip()
 
-    git("init", "-b", "main")
-    assert Path(git("rev-parse", "--absolute-git-dir")).resolve() == (repo / ".git").resolve()
-    assert Path(git("rev-parse", "--show-toplevel")).resolve() == repo.resolve()
-    git("config", "user.email", "test@example.invalid")
-    git("config", "user.name", "Test")
+def _assert_fixture_repository(repo: Path) -> None:
+    git_dir, top = _homepage_git(repo, "rev-parse", "--absolute-git-dir", "--show-toplevel").splitlines()
+    assert Path(git_dir).resolve() == (repo / ".git").resolve()
+    assert Path(top).resolve() == repo.resolve()
+
+
+@pytest.fixture(scope="module")
+def homepage_git_template(tmp_path_factory):
+    """Build the same initial commit once per worker. Only copies receive later commits and refs."""
+    repo = tmp_path_factory.mktemp("homepage-base")
+    _homepage_git(repo, "init", "-b", "main")
+    _assert_fixture_repository(repo)
     (repo / "app.py").write_text("app")
     site = repo / "docs/assets/website/cover.webp"
     site.parent.mkdir(parents=True)
     site.write_text("image")
-    git("add", ".")
-    git("commit", "-m", "initial")
+    _homepage_git(repo, "add", ".")
+    _homepage_git(repo, "commit", "-m", "initial")
+    return repo
+
+
+@pytest.fixture
+def homepage_git_repo(homepage_git_template, tmp_path):
+    repo = shutil.copytree(homepage_git_template, tmp_path / "repo")
+    _assert_fixture_repository(repo)
+
+    def git(*args):
+        return _homepage_git(repo, *args)
+
     return repo, git
 
 
@@ -3384,6 +3417,7 @@ def _homepage_git_diff(repo, event, base):
     return subprocess.run(
         [sys.executable, "-I", str(REPO / "scripts/ci_changed_paths.py"), event, base],
         cwd=repo,
+        env=git_environment(),
         capture_output=True,
         text=True,
         check=False,
@@ -3649,7 +3683,7 @@ def test_ci_ok_never_requires_a_mac_job_of_a_site_only_change(selection):
 @pytest.mark.parametrize("version", ["0.9.99", "0.9.99rc1", "0.9.99rc12"])
 def test_the_candidate_desktop_archive_step_tags_a_final_and_a_release_candidate(tmp_path, version):
     """CI's archive step derives the tag from pyproject.toml; release-macos.mjs must take that tag (rc release PRs)."""
-    steps = yaml.safe_load((REPO / ".github/workflows/ci.yml").read_text())["jobs"]
+    steps = _ci_jobs()
     (script,) = (
         step["run"]
         for job in steps.values()

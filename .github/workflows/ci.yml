@@ -37,8 +37,10 @@ env:
 # Release identity remains separate from workload selection. Forks stay read-only.
 jobs:
   admission:
+    # The main push and its macOS dispatch both wait for admission and changes. Keep this chain off the
+    # x64 test queue. PRs, scheduled checks and full dispatches keep their existing runners.
     name: Main batch admission
-    runs-on: ubuntu-24.04
+    runs-on: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.lane == 'macos')) && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 4
     permissions:
       contents: read
@@ -94,7 +96,7 @@ jobs:
     needs: admission
     if: github.event_name != 'push' || needs.admission.outputs.full != 'false'
     name: Changed paths
-    runs-on: ubuntu-24.04
+    runs-on: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.lane == 'macos')) && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 3
     outputs:
       batch_base: ${{ needs.admission.outputs.base }}
@@ -230,43 +232,48 @@ jobs:
             && ! grep -qE '^(tests/(e2e/.*(install|daemon|update|ui_service)|.*(macos|notifier|supervision|tool_install|session_io|reveal|acceptance))|web/e2e/.*(install|daemon|update|native|electron|desktop|macos|notifier)|docs/.*\.sh$)' <<< "$changed"; then
             macos_full=false
           fi
-          # Hosted macOS runners are scarce: an ordinary pull request runs macOS-specific only when a path can change what
-          # it exercises (contexts.toml [select] macos). An answer other than macos=false keeps it; the Linux Electron lane
-          # below keeps the wider macos_full rule.
-          macos_jobs="$macos_full"
-          if [ "$EVENT" = pull_request ] && [ "$full_release" != true ] && [ "$macos_full" = true ] && [ -n "$changed" ] \
-            && [ "$(printf '%s\n' "$changed" | python3 -I scripts/contexts.py macos 2>/dev/null)" = macos=false ]; then
-            macos_jobs=false
-          fi
-          # Core upgrade lane: the in-place upgrade (job upgrade) and the macOS unit and integration cells run on a pull
-          # Core upgrade lane: request only when it touches update, lifecycle or kernel or an upgrade path (contexts.toml
-          # Core upgrade lane: [select] upgrade). Every other run, a release PR and a selector that does not answer keep them.
-          selected="$(printf '%s\n' "$changed" | python3 -I scripts/contexts.py upgrade 2>/dev/null)" || selected="" # Core upgrade lane
+          # Query each eligible policy on the same diff and contexts.toml revision. Only a complete valid answer
+          # from the selector may narrow the defaults below. A missing script, failed diff or malformed reply keeps them.
+          checks=()
+          macos_jobs="$macos_full" # Linux Electron keeps the wider macos_full rule above.
           upgrade=true # Core upgrade lane
-          [ "$EVENT" != pull_request ] || [ "${RELEASE_FULL:-false}" = true ] || [ "${FULL_MATRIX:-false}" = true ] || [[ "${HEAD_REF:-}" == release/* ]] || [ "$selected" != upgrade=false ] || upgrade=false # Core upgrade lane
-          echo "upgrade=$upgrade" >> "$GITHUB_OUTPUT" # Core upgrade lane
-          echo "macos_full=$macos_jobs" >> "$GITHUB_OUTPUT"
-          # The Apple build (Swift Mac and iOS compiles) has its own, narrower selector: on an ordinary pull request only
-          # the native apps and their CI files select it (contexts.toml [select] apple_paths). An answer other than
-          # apple=false keeps it.
           apple_build=true
-          if [ "$EVENT" = pull_request ] && [ "$full_release" != true ] && [ -n "$changed" ] \
-            && [ "$(printf '%s\n' "$changed" | python3 -I scripts/contexts.py apple 2>/dev/null)" = apple=false ]; then
-            apple_build=false
+          surface_only=false
+          if [ "$EVENT" = pull_request ] && [ -n "$changed" ]; then
+            if [ "$full_release" != true ]; then
+              checks+=(apple)
+              [ "$macos_full" != true ] || checks+=(macos)
+            fi
+            if [ "${RELEASE_FULL:-false}" != true ] && [ "${FULL_MATRIX:-false}" != true ] && [[ "${HEAD_REF:-}" != release/* ]]; then
+              checks+=(upgrade) # Core upgrade lane
+              # L0: the candidate, a batch or a refactor-sized change keeps the Python jobs.
+              if [ -z "${BATCH_BASE:-}" ] && [ "$(printf '%s\n' "$changed" | wc -l)" -lt 200 ]; then
+                checks+=(python)
+              fi
+            fi
           fi
-          echo "apple_build=$apple_build" >> "$GITHUB_OUTPUT"
+          if [ "${#checks[@]}" -gt 0 ]; then
+            decisions="$(printf '%s\n' "$changed" | python3 -I scripts/contexts.py ci --checks "${checks[@]}" 2>/dev/null)" || decisions=""
+            expected='^python=(true|false) upgrade=(true|false) macos=(true|false) apple=(true|false)$'
+            if [[ "$decisions" =~ $expected ]]; then
+              for check in "${checks[@]}"; do
+                [[ " $decisions " == *" $check=false "* ]] || continue
+                case "$check" in
+                  python) surface_only=true ;;
+                  upgrade) upgrade=false ;; # Core upgrade lane
+                  macos) macos_jobs=false ;;
+                  apple) apple_build=false ;;
+                esac
+              done
+            fi
+          fi
+          {
+            echo "upgrade=$upgrade" # Core upgrade lane
+            echo "macos_full=$macos_jobs"
+            echo "apple_build=$apple_build"
+          } >> "$GITHUB_OUTPUT"
           if [ "$full_release" = true ] || [ -n "${BATCH_BASE:-}" ]; then
             prose_push=false
-          fi
-          # Level L0 of the test selection (contexts.toml): a pull request that changes only the Apple apps and prose
-          # skips the Python jobs. The release run, a batch, a push to main and the nightly stay complete.
-          surface_only=false
-          # RELEASE_FULL is the real release-candidate flag, the same as FULL_RELEASE above. Fail closed: a release branch, a candidate, a batch, a push, a refactor-sized change, a path no context
-          # owns or a selector that does not answer keep the complete run.
-          if [ "$EVENT" = pull_request ] && [ "${RELEASE_FULL:-false}" != true ] && [ -z "${BATCH_BASE:-}" ] \
-            && [ "${FULL_MATRIX:-false}" != true ] && [[ "${HEAD_REF:-}" != release/* ]] && [ -n "$changed" ] && [ "$(printf '%s\n' "$changed" | wc -l)" -lt 200 ] \
-            && [ "$(printf '%s\n' "$changed" | python3 -I scripts/contexts.py select 2>/dev/null)" = python=false ]; then
-            surface_only=true
           fi
           echo "surface_only=$surface_only" >> "$GITHUB_OUTPUT"
           # The template and its Core wheel also read some prose. Skip only changes that stay inside apple/.
@@ -356,7 +363,7 @@ jobs:
     name: Dispatch the coalesced macOS main run
     needs: changes
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.lane == 'linux' && needs.changes.outputs.homepage_only != 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 2
     steps:
       - name: Queue lane macos on main in group ci-main-macos (it replaces an older pending run)
@@ -1239,7 +1246,7 @@ jobs:
       - name: Set up Node for Electron
         id: node
         if: ${{ !cancelled() && steps.arm.outcome == 'success' && env.MAC_ELECTRON == 'true' }}
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.19.0
       - name: Set up pnpm for Electron
@@ -1341,7 +1348,7 @@ jobs:
       - name: Require Apple silicon for macOS CI
         if: runner.os == 'macOS'
         run: make ci-macos-arm
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.19.0
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -1383,7 +1390,7 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
           save-cache: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.19.0
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1

@@ -18,10 +18,21 @@ export function followPanel(
     scroller.scrollTo?.({ top: panel.offsetTop, behavior });
   };
   const observer = new ResizeObserver(align);
-  const stop = () => {
+  const stop = (event?: Event) => {
     active = false;
     observer.disconnect();
     for (const name of ends) document.removeEventListener(name, stop, true);
+    // Cancel the native scroll on a press inside the workspace so the target cannot move before pointerup.
+    if (
+      behavior === "smooth" &&
+      event instanceof PointerEvent &&
+      event.button === 0 &&
+      event.isPrimary &&
+      event.target instanceof Node &&
+      scroller.contains(event.target)
+    ) {
+      scroller.scrollTo?.({ top: scroller.scrollTop, left: scroller.scrollLeft, behavior: "instant" });
+    }
   };
   observer.observe(page);
   for (const name of ends) document.addEventListener(name, stop, { capture: true, passive: true });

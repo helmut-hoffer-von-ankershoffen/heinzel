@@ -943,3 +943,34 @@ def test_the_installer_never_removes_an_unsafe_marker(tool):
         _replace(tool, fresh=True)
     assert marker.is_symlink()
     assert (tool.prefix / "uv-receipt.toml").read_bytes() == before
+
+
+def test_a_walk_builds_no_path_per_entry_and_reads_nested_continuity_names(tool, monkeypatch):
+    """Each continuity check walks the whole tool; per-entry `Path` work made recovery after an update slow."""
+    package = tool.prefix / "lib/site-packages/example"
+    for index in range(40):
+        folder = package / f"module_{index}"
+        folder.mkdir()
+        for name in ("__init__.py", "a.py", "b.py", "c.py", "d.py"):
+            (folder / name).write_text(f"{index} {name}")
+    nested = package / ".heinzel-startup-state"
+    nested.write_text("a nested file is no continuity record")
+    before = _installation_continuity._snapshot(tool.prefix)
+    built = []
+    initialize = Path.__init__
+
+    def counting(self, *args):
+        built.append(1)
+        initialize(self, *args)
+
+    monkeypatch.setattr(Path, "__init__", counting)
+    for snapshot in (_installation_continuity._snapshot, _installation_continuity._metadata):
+        built.clear()
+        assert snapshot(tool.prefix)
+        assert len(built) < 10, f"{snapshot.__name__} built {len(built)} paths for about 200 entries"
+    monkeypatch.undo()
+    nested.write_text("changed nested content")
+    changed = _installation_continuity._snapshot(tool.prefix)
+    assert changed != before
+    (tool.prefix / ".heinzel-startup-pending").write_text("top-level continuity files are never read")
+    assert _installation_continuity._snapshot(tool.prefix) == changed

@@ -41,7 +41,8 @@ MAX_WHEEL = 128 * 1024 * 1024
 MAX_RECORD = 8 * 1024 * 1024
 SOCKET_TIMEOUT = 15.0
 DEADLINE = 120.0
-"""Seconds for the profile and the wheel together; no lock is held while they are read."""
+"""Seconds for the profile and the wheel together; read before the continuity writer lock is taken, while the update's
+or the doctor's maintenance locks are held, for at most this long."""
 CHUNK = 64 * 1024
 HASH = re.compile(r"sha256=[A-Za-z0-9_-]{43}")
 SCRIPT_SECTIONS = ("console_scripts", "gui_scripts")
@@ -234,6 +235,8 @@ def core_release(wheel: bytes, version: str, digest: str, origin: str) -> CoreRe
 
     None for bytes that are no such wheel: no archive, no `RECORD` of that version, a file listed without a sha256.
     """
+    if hashlib.sha256(wheel).hexdigest() != digest:
+        return None
     folder = f"{CORE}-{version}.dist-info"
     try:
         with zipfile.ZipFile(io.BytesIO(wheel)) as archive:
@@ -253,12 +256,18 @@ def core_release(wheel: bytes, version: str, digest: str, origin: str) -> CoreRe
             rows[path] = (listed, int(size))
         parser = _EntryPoints(interpolation=None, delimiters=("=",))
         parser.read_string(points.decode("utf-8"))
-        scripts = {name for section in SCRIPT_SECTIONS if parser.has_section(section) for name in parser[section]}
+        targets = {
+            name: parser[section][name]
+            for section in SCRIPT_SECTIONS
+            if parser.has_section(section)
+            for name in parser[section]
+        }
+        scripts = set(targets)
     except (zipfile.BadZipFile, KeyError, ValueError, configparser.Error, HeinzelError, RecursionError):
         return None
     if not rows:
         return None
-    return CoreRelease(version, digest, rows, frozenset(scripts), origin)
+    return CoreRelease(version, digest, rows, frozenset(scripts), origin, targets=targets)
 
 
 _RELEASE_WHEEL: ContextVar[CoreRelease | None] = ContextVar("release_wheel", default=None)
