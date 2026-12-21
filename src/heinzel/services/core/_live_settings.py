@@ -5,6 +5,11 @@ it (`Kernel.refresh_live_bindings`): every module's settings are built again, an
 resolved a changed one while it was built, directly or through another service, is forgotten so its next use builds it
 afresh. Of the capability bindings only `LIVE_BINDINGS` follow; the others decide which plugin's services and grants a
 head serves, and those checks expect them fixed.
+
+A forgotten service is dropped, not stopped: whoever still holds it keeps the old one. So a service that reads module
+settings must not own locks, threads or caches that have to be unique in the process. Not live: the kernel's own
+`[hz]` settings (only `Kernel.fresh_settings` callers, such as doctor, see a change), services that took `Config`
+itself, and what a head captured at its start.
 """
 
 import logging
@@ -30,6 +35,9 @@ LIVE_BINDINGS = frozenset({"agent_runner", "ai_access"})
 Only these: other bindings decide which plugin's services and grants a head serves, and those checks expect them fixed.
 """
 
+REBUILDS = 3
+"""Builds of one service in a row while the files keep changing under it, before the last one is kept."""
+
 type FileSettings = tuple[str, str | None, Callable[[], ModuleSettings]]
 """A module's settings section, its old name (ADR 0051) and the factory that builds them from the files."""
 
@@ -44,6 +52,13 @@ class LiveSettings:
         self.dependencies: dict[object, set[type[Any]]] = {}
         """What each service type and adapter factory resolved while it was built."""
         self.lock = threading.RLock()
+        """Held while the files are taken up, and for every change to `dependencies`."""
+        self.generation = 0
+        """Counts the take-ups that left something stale; a build that saw it move may hold old settings."""
+        self.stale_at: dict[object, int] = {}
+        """The generation in which each service type, adapter factory or settings type last went stale."""
+        self._pending: set[object] = set()
+        """Settings types replaced by a take-up that did not finish: the next one forgets their readers."""
         self._building = threading.local()
 
     def _stack(self) -> list[object]:
@@ -53,12 +68,14 @@ class LiveSettings:
     def used(self, kind: type[Any]) -> None:
         """Record that what is being built now resolved `kind`."""
         if stack := self._stack():
-            self.dependencies.setdefault(stack[-1], set()).add(kind)
+            with self.lock:
+                self.dependencies.setdefault(stack[-1], set()).add(kind)
 
     @contextmanager
     def building(self, key: object) -> Generator[None]:
         """Record under `key` everything resolved until the block ends; what it read before is forgotten."""
-        self.dependencies.pop(key, None)
+        with self.lock:
+            self.dependencies.pop(key, None)
         stack = self._stack()
         stack.append(key)
         try:
@@ -68,8 +85,22 @@ class LiveSettings:
 
     def build(self, call: Callable[[Callable[..., Any]], Any], factory: Callable[..., Any]) -> Any:  # noqa: ANN401
         """Build an adapter with `call`, recording the settings and services it reads."""
-        with self.building(factory):
-            return call(factory)
+        return self.fresh_build(factory, partial(call, factory))
+
+    def fresh_build(self, key: object, make: Callable[[], Any]) -> Any:  # noqa: ANN401 - any service or adapter
+        """`make()` recorded under `key`, built again while a take-up during the build left `key` stale.
+
+        A factory that ran while the files were taken up may have read the old settings; caching it would keep them
+        until the next change. After `REBUILDS` tries in a row the last one is kept and the event logged.
+        """
+        for _ in range(REBUILDS):
+            generation = self.generation
+            with self.building(key):
+                instance = make()
+            if self.stale_at.get(key, 0) <= generation:
+                return instance
+        log_event(logger, "kernel.settings.refresh", level=logging.WARNING, outcome="error", reason="kept changing")
+        return instance
 
     def reread(self, config: Config) -> tuple[Config, CapabilitySettings] | None:
         """The files read again and their bindings, if they changed since; None if not, or if they can't be read."""
@@ -102,9 +133,31 @@ class LiveSettings:
 
         Settings a head bound or another factory replaced are not the files' to decide. A section the files now give
         invalid values keeps its settings and logs why. The set holds the changed settings types and every service
-        type and adapter factory that read them, directly or through others; empty if nothing changed.
+        type and adapter factory that read them, directly or through others; empty if nothing changed. A take-up that
+        fails half-way logs why and is tried again with the next call: what it replaced is still forgotten then.
         """
-        changed: set[object] = set()
+        try:
+            return self._take_up(config, factories, instances, built)
+        except Exception as exc:  # noqa: BLE001 - a failed take-up must never fail the request that triggered it
+            self.stamp = ()
+            log_event(
+                logger,
+                "kernel.settings.refresh",
+                level=logging.WARNING,
+                outcome="error",
+                error_type=type(exc).__name__,
+                reason="take-up failed; tried again with the next call",
+            )
+            return set()
+
+    def _take_up(
+        self,
+        config: Config,
+        factories: MutableMapping[type[Any], Callable[..., Any]],
+        instances: MutableMapping[type[Any], object],
+        built: MutableMapping[type[Any], object],
+    ) -> set[object]:
+        changed, unbuilt = self._pending, set[object]()
         for model, (section, renamed, factory) in list(self.files.items()):
             if factories.get(model) is not factory:
                 continue
@@ -125,26 +178,33 @@ class LiveSettings:
             self.files[model] = (section, renamed, from_files)
             factories[model] = from_files
             current = built.get(model)
-            if current is not None and instances.get(model) is current and fresh != current:
+            if current is None:
+                unbuilt.add(model)  # perhaps being built right now from the old files
+            elif instances.get(model) is current and fresh != current:
                 instances[model] = built[model] = fresh
                 changed.add(model)
+        stale = self._readers(changed | unbuilt)
+        self.generation += 1
+        self.stale_at |= dict.fromkeys(stale, self.generation)
         if not changed:
             return set()
-        stale = self._readers(changed)
-        for kind in stale - changed:
+        for kind in stale - changed - unbuilt:
             if isinstance(kind, type) and kind in built and built[kind] is instances.get(kind):
                 instances.pop(kind, None)
                 built.pop(kind, None)
         sections = sorted(section for model, (section, *_) in self.files.items() if model in changed)
         log_event(logger, "kernel.settings.refresh", outcome="ok", sections=",".join(sections), rebuilt=len(stale))
+        self._pending = set()
         return stale
 
     def _readers(self, changed: set[object]) -> set[object]:
         stale = set(changed)
         grew = True
+        with self.lock:
+            dependencies = [(key, set(used)) for key, used in self.dependencies.items()]
         while grew:
             grew = False
-            for key, used in self.dependencies.items():
+            for key, used in dependencies:
                 if key not in stale and used & stale:
                     stale.add(key)
                     grew = True

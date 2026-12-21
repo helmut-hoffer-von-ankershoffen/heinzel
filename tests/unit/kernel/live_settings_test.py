@@ -7,6 +7,8 @@ adapter that read them, the hosts its settings decide and the `[hz]` settings do
 
 import logging
 import os
+import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -15,6 +17,7 @@ from heinzel import Check, Config, Kernel, Module, ModuleSettings, Status
 from heinzel.kernel import CapabilityView, Document
 from heinzel.kernel._config import ConfigFile
 from heinzel.modules.system import doctor as doctor_module
+from heinzel.services.core._live_settings import LiveSettings
 
 pytestmark = pytest.mark.unit
 
@@ -201,3 +204,101 @@ def test_doctor_reports_the_hz_settings_the_files_hold_now(setup, monkeypatch):
 
 def release_detail(kernel: Kernel) -> str:
     return next(check.detail for check in doctor_module.core(kernel) if check.name == "release")
+
+
+class Later:
+    pass
+
+
+class Writer:
+    """Writes the files while a service that already read the settings is still being built."""
+
+    path: Path
+
+    def __init__(self) -> None:
+        set_up_chat(Writer.path)
+
+
+class Outer:
+    def __init__(self, settings: ChatSettings, writer: Writer, later: Later) -> None:
+        self.owner = settings.owner
+
+
+def racing() -> Module:
+    module = Module("race", "A service whose build sees the files change half-way.")
+    module.service(Writer)
+    module.service(Later)
+    module.service(Outer)
+    return module
+
+
+def test_a_service_built_while_its_settings_change_is_built_again(make_kernel, tmp_path):
+    path = tmp_path / "config.toml"
+    write(path, '[capabilities]\ndocuments = "chat"\n')
+    Writer.path = path
+    kernel = make_kernel(chat=chat(), race=racing(), config=Config._read((ConfigFile("user", path),)))
+    assert kernel.resolve(ChatSettings).owner == ""
+    assert kernel.resolve(Outer).owner == "U0OWNER"
+    kernel.refresh_live_bindings()
+    assert kernel.resolve(Outer).owner == "U0OWNER"
+
+
+def test_recording_a_build_while_the_files_are_taken_up_never_breaks_the_take_up():
+    live = LiveSettings(Config.empty())
+    failures: list[BaseException] = []
+    stop = threading.Event()
+
+    def build() -> None:
+        number = 0
+        while not stop.is_set():
+            number += 1
+            with live.building(f"service {number}"):
+                live.used(ChatSettings)
+                live.used(Quiet)
+
+    def take_up() -> None:
+        while not stop.is_set():
+            try:
+                with live.lock:
+                    live._readers({ChatSettings})
+            except RuntimeError as exc:  # dictionary or set changed size during iteration
+                failures.append(exc)
+                stop.set()
+
+    interval = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+    try:
+        threads = [threading.Thread(target=build), threading.Thread(target=take_up)]
+        for thread in threads:
+            thread.start()
+        stop.wait(1)
+        stop.set()
+        for thread in threads:
+            thread.join()
+    finally:
+        sys.setswitchinterval(interval)
+    assert failures == []
+
+
+def test_a_take_up_that_fails_half_way_is_tried_again_and_forgets_the_readers(setup, monkeypatch, caplog):
+    kernel, path = setup
+    client = kernel.resolve(Client)
+    readers = LiveSettings._readers
+    calls = []
+
+    def fail_once(self: LiveSettings, changed: set[object]) -> set[object]:
+        calls.append(changed)
+        if len(calls) == 1:
+            msg = "dictionary changed size during iteration"
+            raise RuntimeError(msg)
+        return readers(self, changed)
+
+    monkeypatch.setattr(LiveSettings, "_readers", fail_once)
+    set_up_chat(path)
+    with caplog.at_level(logging.WARNING, logger="heinzel.kernel._kernel"):
+        kernel.refresh_live_bindings()
+    assert kernel.resolve(Client) is client
+    kernel.refresh_live_bindings()
+    assert kernel.resolve(Client).settings.owner == "U0OWNER"
+    events = [r for r in caplog.records if getattr(r, "event", "") == "kernel.settings.refresh"]
+    assert [(r.outcome, getattr(r, "error_type", None)) for r in events] == [("error", "RuntimeError"), ("ok", None)]

@@ -299,10 +299,9 @@ class Kernel:
             if kind not in self._factories:
                 msg = f"No module provides {kind.__name__}"
                 raise HeinzelError(msg)
-            with self._live.building(kind):
-                instance = self.call(self._factories[kind])
-            self._instances[kind] = instance
-            self._factory_instances[kind] = instance
+            instance = self._live.fresh_build(kind, lambda: self.call(self._factories[kind]))
+            self._instances[kind] = self._factory_instances[kind] = instance
+            return cast("T", instance)
         return cast("T", self._instances[kind])
 
     def implementations[T](self, base: type[T]) -> list[T]:
