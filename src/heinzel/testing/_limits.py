@@ -13,13 +13,20 @@ An integration test has the same rules with one difference (`PARALLEL`): it may 
 so CPU time over its budget counts only when its wall time is over it as well. A limit on such a process is there for
 a hang alone (`_timing.process_hang`).
 
+A test that stays under its budget but above `CLOSE` of it is named in the summary: it may fail on a slower machine.
+In a project that sets `hz_cheap_tests` it fails above `REFUSED` when its file is new or changed, on a person's own
+machine (`_must_be_cheap`).
+
 Like `_timing`, this module imports nothing of Heinzelmännchen.
 """
 
 import os
+import subprocess
+import sys
 import threading
 from collections.abc import Generator
 from dataclasses import dataclass, field
+from pathlib import Path
 
 # Bound here: a test that patches the time module must not change its own measurement.
 from time import perf_counter, process_time, thread_time
@@ -33,8 +40,11 @@ if TYPE_CHECKING:
 
 __all__ = [
     "BUDGET",
+    "CLOSE",
     "PARALLEL",
+    "REFUSED",
     "UNIT_HANG",
+    "pytest_addoption",
     "pytest_runtest_makereport",
     "pytest_runtest_protocol",
     "pytest_terminal_summary",
@@ -53,6 +63,21 @@ PARALLEL = pytest.StashKey[bool]()
 WAITED = "waited"
 """The report property (also in the JUnit file) of a test that was over its budget once and passed."""
 
+CLOSE = 0.3
+"""The share of its budget above which a test may fail elsewhere. GitHub's Linux takes 1.6 to 3.2 times the CPU time of
+the Mac a test is written on: two tests at 33 and 38 percent there were over the limit on GitHub (22 December 2026)."""
+
+REFUSED = 0.4
+"""The share of its budget a new or changed test may use where it is written. A busy Mac takes half as much CPU time
+again for the same test, so this is about `CLOSE` there."""
+
+NEAR = "close_to_its_limit"
+"""The report property (also in the JUnit file) of a test that used more than `CLOSE` of its budget."""
+
+CHEAP = "hz_cheap_tests"
+"""The pytest setting that refuses a new or changed test above `REFUSED` of its budget."""
+
+_CHANGED = pytest.StashKey[frozenset[Path]]()
 _times = os.times
 _waitid = getattr(os, "waitid", None)
 _THREADS = pytest.StashKey[int]()
@@ -100,6 +125,58 @@ class _Clock:
 
     def __str__(self) -> str:
         return f"{self.wall:.1f} s of wall time with {self.cpu:.1f} s of CPU time"
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    """Let a project refuse tests that come close to their limit."""
+    parser.addini(
+        CHEAP, f"Refuse a new or changed test above {REFUSED:.0%} of its CPU limit.", type="bool", default=False
+    )
+
+
+def _hosted() -> bool:
+    """Whether this is a CI runner, whose own speed is what the limit has to hold against."""
+    return bool(os.environ.get("CI"))
+
+
+def _close() -> float:
+    """The share of its budget above which a test is named: on a runner nothing slower comes after it."""
+    return 2 * CLOSE if _hosted() else CLOSE
+
+
+def _changed_files(root: Path) -> frozenset[Path]:
+    """The files under `root` that differ from its merge base with `origin/main`, new ones included; none if unknown."""
+
+    def git(*arguments: str) -> list[str]:
+        try:
+            done = subprocess.run(  # noqa: S603 - fixed arguments
+                ["git", *arguments],  # noqa: S607 - whichever git the person uses
+                cwd=root,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=30,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return []
+        return done.stdout.splitlines() if done.returncode == 0 else []
+
+    changed = git("diff", "--name-only", "--relative", "--merge-base", "origin/main")
+    return frozenset(root / name for name in [*changed, *git("ls-files", "--others", "--exclude-standard")])
+
+
+def _must_be_cheap(item: pytest.Item) -> bool:
+    """Whether a test close to its limit fails: where the project asks for it, and the test's file is new or changed.
+
+    Only on a person's own machine, where it is still being written, and never under coverage, which costs time itself.
+    """
+    config = item.config
+    coverage = sys.modules.get("coverage")
+    if not config.getini(CHEAP) or _hosted() or (coverage and coverage.Coverage.current()):
+        return False
+    if (changed := config.stash.get(_CHANGED, None)) is None:
+        changed = config.stash[_CHANGED] = _changed_files(config.rootpath)
+    return item.path in changed
 
 
 @dataclass(slots=True)
@@ -152,6 +229,8 @@ def pytest_runtest_makereport(item: pytest.Item) -> Generator[None, pytest.TestR
         run.judged = True  # before the repeat, whose reports come through here too
         if _over(item, run.clock.wall, run.clock.cpu) > budget:
             _repeat(item, run, report)
+        elif (counted := _counted(item, run.clock.wall, used)) > _close() * budget:
+            _warn(item, run, report, counted)
     return report
 
 
@@ -165,6 +244,49 @@ def _over(item: pytest.Item, wall: float, cpu: float) -> float:
     return wall if item.stash.get(PARALLEL, False) else max(wall, cpu)
 
 
+@dataclass(frozen=True, slots=True)
+class _Second:
+    """What the repeat of a test used, and its reports."""
+
+    said: str
+    wall: float
+    cpu: float
+    reports: list[pytest.TestReport]
+
+
+def _again(item: pytest.Item, run: _Run) -> _Second | None:
+    """Run the test once more, with every fixture set up anew and a full hang limit; None for a kind that can't."""
+    # pytest sets fixtures up only for a fresh request, and makes one itself only once the first run has returned.
+    fresh_request = getattr(item, "_initrequest", None)
+    if fresh_request is None:
+        return None
+    fresh_request()
+    settings = item.stash.get(_TIMER, None)
+    if settings is not None and not getattr(settings, "func_only", False):  # else the repeat's call sets its own
+        item.config.hook.pytest_timeout_cancel_timer(item=item)
+        item.config.hook.pytest_timeout_set_timer(item=item, settings=settings)
+    clock = _Clock()
+    reports = runtestprotocol(item, log=False, nextitem=run.nextitem)
+    return _Second(str(clock), clock.wall, clock.cpu, reports)
+
+
+def _warn(item: pytest.Item, run: _Run, report: pytest.TestReport, used: float) -> None:
+    """Name a test that came close to its budget; a new or changed one fails, when a repeat needs as much."""
+    budget = item.stash[BUDGET]
+    said = f"{used:.1f} s of CPU time, {used / budget:.0%} of its limit of {budget:g} s"
+    most = REFUSED * budget
+    if used > most and _must_be_cheap(item) and (second := _again(item, run)) is not None:
+        needed = _counted(item, second.wall, second.cpu)
+        if needed > most:
+            _fail(
+                report,
+                f"Too close to its limit: {said}, and {needed:.1f} s when repeated. GitHub's Linux takes up to three "
+                f"times as long. A new or changed test may use {REFUSED:.0%}: let it do less for the same proof.",
+            )
+            return
+    report.user_properties.append((NEAR, said))
+
+
 def _repeat(item: pytest.Item, run: _Run, report: pytest.TestReport) -> None:
     """Run a test that may have been over its budget through no fault of its own once more; over it again, it fails.
 
@@ -173,24 +295,15 @@ def _repeat(item: pytest.Item, run: _Run, report: pytest.TestReport) -> None:
     """
     budget = item.stash[BUDGET]
     first = str(run.clock)
-    # pytest sets fixtures up only for a fresh request, and makes one itself only once the first run has returned.
-    fresh_request = getattr(item, "_initrequest", None)
-    if fresh_request is None:
+    if (again := _again(item, run)) is None:
         _fail(report, f"Over the limit of {budget:g} s: {first}; this kind of test can't be repeated to tell a stall")
         return
-    fresh_request()
-    settings = item.stash.get(_TIMER, None)
-    if settings is not None and not getattr(settings, "func_only", False):  # else the repeat's call sets its own
-        item.config.hook.pytest_timeout_cancel_timer(item=item)
-        item.config.hook.pytest_timeout_set_timer(item=item, settings=settings)
-    clock = _Clock()
-    again = runtestprotocol(item, log=False, nextitem=run.nextitem)
-    second, wall, cpu = str(clock), clock.wall, clock.cpu
-    if _over(item, wall, cpu) > budget:
-        kind = "Too slow" if cpu > budget else "Waits too long"
-        _fail(report, f"{kind}: {first}, and {second} when repeated; the limit is {budget:g} s")
+    if _over(item, again.wall, again.cpu) > budget:
+        kind = "Too slow" if again.cpu > budget else "Waits too long"
+        _fail(report, f"{kind}: {first}, and {again.said} when repeated; the limit is {budget:g} s")
         return
-    outcome = f"failed when repeated: {error}" if (error := _error(again)) else f"{wall:.1f} s when repeated"
+    error = _error(again.reports)
+    outcome = f"failed when repeated: {error}" if error else f"{again.wall:.1f} s when repeated"
     report.user_properties.append((WAITED, f"{first}, {outcome}"))
 
 
@@ -206,16 +319,20 @@ def _fail(report: pytest.TestReport, message: str) -> None:
 
 
 def pytest_terminal_summary(terminalreporter: "TerminalReporter") -> None:
-    """Name the tests that were over their budget once and passed, so that none goes unseen."""
-    waited = [
-        f"{report.nodeid}: {value}"
-        for reports in terminalreporter.stats.values()
-        for report in reports
-        if isinstance(report, pytest.TestReport) and report.when == "teardown" and report.passed
-        for name, value in report.user_properties
-        if name == WAITED
-    ]
-    if waited:
-        terminalreporter.section("over the time limit once, not when repeated (a stalled machine, or a leftover)")
-        for line in waited:
-            terminalreporter.line(line)
+    """Name the tests that were over their budget once and passed, and those close to it, so that none goes unseen."""
+    titles = {
+        WAITED: "over the time limit once, not when repeated (a stalled machine, or a leftover)",
+        NEAR: f"above {_close():.0%} of their CPU limit: they may fail on a slower machine",
+    }
+    lines: dict[str, list[str]] = {title: [] for title in titles}
+    for reports in terminalreporter.stats.values():
+        for report in reports:
+            if isinstance(report, pytest.TestReport) and report.when == "teardown" and report.passed:
+                for name, value in report.user_properties:
+                    if name in lines:
+                        lines[name].append(f"{report.nodeid}: {value}")
+    for name, title in titles.items():
+        if lines[name]:
+            terminalreporter.section(title)
+            for line in lines[name]:
+                terminalreporter.line(line)

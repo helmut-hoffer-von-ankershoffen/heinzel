@@ -676,6 +676,8 @@ def pyproject() -> str:
         'no deadline or selection change.",\n',
         "",
     )
+    # Core's own rule for a new test's cost (heinzel.testing): a plugin may write against an older release without it.
+    tools = re.sub(r"\nhz_cheap_tests = [^\n]*", "", tools)
     tools = re.sub(r' {4}"macos_specific: [^\n]*\n', "", tools)  # the core's notifier, launchd service and Finder tests
     tools = re.sub(r'\nextend-exclude = \["template", "plugins"[^\]]*\][^\n]*', "", tools)
     tools = tools.replace(

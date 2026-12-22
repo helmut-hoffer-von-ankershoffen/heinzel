@@ -4,6 +4,7 @@ import ast
 import os
 import re
 import stat
+import sys
 import threading
 import time
 from dataclasses import dataclass, field
@@ -16,6 +17,7 @@ from heinzel.testing import (
     CATEGORIES,
     OWN_DIRECTORIES,
     TIMEOUTS,
+    _limits,
     account_home,
     hz_isolation,
     isolate_home,
@@ -25,7 +27,7 @@ from heinzel.testing import (
     scaled,
     timeout_scale,
 )
-from heinzel.testing._limits import BUDGET, PARALLEL, UNIT_HANG, _Clock, _counted, _over
+from heinzel.testing._limits import BUDGET, CLOSE, PARALLEL, REFUSED, UNIT_HANG, _Clock, _counted, _over
 
 pytestmark = pytest.mark.unit
 
@@ -151,6 +153,54 @@ def test_sets_no_timeout_without_pytest_timeout():
     items = [item("u", "unit")]
     pytest_collection_modifyitems(config(MARKERS, timeout_plugin=False), items)  # type: ignore[arg-type]
     assert "timeout" not in items[0].markers
+
+
+@pytest.mark.parametrize(
+    ("changes", "refused"),
+    [
+        ({}, True),
+        ({"file": "old_test.py"}, False),  # as on main: named only
+        ({"asked": False}, False),  # a plugin's project
+        ({"hosted": "true"}, False),
+        ({"covered": object()}, False),  # coverage costs time of its own
+    ],
+)
+def test_only_a_new_or_changed_test_on_a_persons_machine_must_be_cheap(monkeypatch, tmp_path, changes, refused):
+    facts = {"file": "new_test.py", "asked": True, "hosted": "", "covered": None} | changes
+    monkeypatch.setenv("CI", facts["hosted"])
+    coverage = SimpleNamespace(Coverage=SimpleNamespace(current=lambda: facts["covered"]))
+    monkeypatch.setitem(sys.modules, "coverage", coverage)
+    asked_git = []
+
+    def changed(root):
+        asked_git.append(root)
+        return frozenset({tmp_path / "new_test.py"})
+
+    monkeypatch.setattr(_limits, "_changed_files", changed)
+    config = SimpleNamespace(getini=lambda name: facts["asked"], stash=pytest.Stash(), rootpath=tmp_path)
+    test = SimpleNamespace(config=config, path=tmp_path / facts["file"])
+    assert [_limits._must_be_cheap(test) for _ in range(2)] == [refused] * 2  # type: ignore[arg-type]
+    assert len(asked_git) <= 1  # git is asked once
+
+
+def test_without_git_or_origin_main_no_test_counts_as_changed(tmp_path, monkeypatch):
+    assert _limits._changed_files(tmp_path) == frozenset()
+    monkeypatch.setenv("PATH", str(tmp_path))
+    assert _limits._changed_files(tmp_path) == frozenset()
+
+
+def test_a_runner_names_the_tests_that_are_close_on_its_own_speed(monkeypatch):
+    monkeypatch.delenv("CI", raising=False)
+    assert _limits._close() == CLOSE
+    monkeypatch.setenv("CI", "true")
+    assert _limits._close() == 2 * CLOSE
+
+
+def test_core_refuses_expensive_new_tests_and_says_so(pytestconfig):
+    assert pytestconfig.getini("hz_cheap_tests") is True
+    standards = (REPO / "docs" / "CODING_STANDARDS.md").read_text(encoding="utf-8")
+    assert f"above {CLOSE * 100:.0f} % of their" in standards
+    assert f"changed one above {REFUSED * 100:.0f} % fails" in standards
 
 
 def test_this_suite_runs_with_the_policy(request):
