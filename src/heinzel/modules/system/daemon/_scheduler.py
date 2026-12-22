@@ -340,6 +340,7 @@ class Scheduler:
         self.request_drain()
         deadline = self.monotonic() + seconds
         while self._busy() and self.monotonic() < deadline:
+            self.wants_step()  # brings the look at a child that grew forward
             self._reap(self.clock(), self.monotonic())
             if self._busy():
                 sleep(min(0.2, max(0.0, deadline - self.monotonic())))

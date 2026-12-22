@@ -882,3 +882,19 @@ def test_a_slot_that_falls_due_during_a_step_starts_at_once(make, clocks, spawne
     scheduler.step()
     assert "example:minutely" in spawner.ids()
     assert clocks.now < datetime(2026, 10, 5, 10, 1, 1, tzinfo=BERLIN)
+
+
+def test_a_child_that_grows_while_the_service_drains_is_killed_for_its_memory(make, clocks, spawner):
+    job = Task(id="example:job", trigger="every", every=timedelta(hours=1), timeout=timedelta(hours=1))
+    scheduler = make(job, memory_limit_mb=100)
+    scheduler.step()
+    while not spawner.started:
+        clocks.advance(scheduler.step())
+    _run(scheduler, clocks, 100)  # the looks are far apart by now
+    child = spawner.started[0][2]
+    child.memory = 600
+    stopping = clocks.mono
+    assert scheduler.drain(sleep=clocks.advance, seconds=60) == []
+    assert child.killed
+    assert clocks.mono - stopping <= 2
+    assert "600 MB above 100" in scheduler.states[job.id].last_error
