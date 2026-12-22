@@ -406,6 +406,10 @@ class Store:
     ) -> bool:
         """Commit the notice and its owner-scoped key together, or recognize a previous commit.
 
+        Returns:
+            False while the list can't be read: the notice waits in memory and is written at the next good read, but
+            it is not told yet, so the sender keeps it and sends it again.
+
         Raises:
             OSError: If the store cannot be safely read or written.
         """
@@ -413,9 +417,10 @@ class Store:
             try:
                 state = self._read_state(strict=self._durable.exists())
             except UnreadableError as refused:  # go on in memory; the unread file is never written over
-                self._waiting.append((now, key, change, expires))
+                if all(item[1] != key for item in self._waiting):  # it waits here, but it is not told yet: False
+                    self._waiting.append((now, key, change, expires))
                 refused_once(StateUnreadableError(str(refused)), self.path)
-                return True
+                return False
             if not self._durable.exists():
                 # Persist the key-bearing shape first, so a crash cannot leave a marker beside a plain list.
                 self._write_state(now, state, durable=True)

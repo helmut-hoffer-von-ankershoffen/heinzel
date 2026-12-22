@@ -73,6 +73,7 @@ from heinzel.modules.system.notify._models import (
 )
 from heinzel.modules.system.notify._native import ALLOW, HEINZEL, ICON_CACHE, Native, native
 from heinzel.modules.system.notify._store import Store
+from heinzel.modules.system.notify._told import remember, told_names
 from heinzel.modules.system.notify._upkeep import clean, install_app, look_after, open_command
 from heinzel.modules.system.notify._watch import calendar_keys as _calendar_keys
 from heinzel.modules.system.notify._watch import daemon_state, doctor_problems, watch
@@ -124,6 +125,7 @@ class NotifyService(DeviceActionPort):
         self.settings = notify
         self.store = Store(settings.state_dir / "notify")
         self._looking = False
+        self._told: set[str] = set()
         self._looked_for_copies = float("-inf")
         self._clock = clock or (lambda: datetime.now(UTC))
         self.hours = policy.working_hours(org, policy.local_zone())
@@ -509,16 +511,22 @@ class NotifyService(DeviceActionPort):
             return
         self._looking, self._looked_for_copies = True, time.monotonic()
         try:
+            told = self._told | told_names(self.store.directory)
             for copy in kept_copies(self.store.directory.parent):
-                self.emit(
+                name = f"{copy.parent.name}/{copy.name}"
+                if name in told:
+                    continue
+                self._told.add(name)  # once per process at least, whatever happens to the small file
+                if self.emit_once(
                     NoticeKind.DOCTOR,
                     "A saved file was damaged",
                     f"{copy.name.split('.damaged-')[0]} could not be used, so hz started it new. The old file lies in "
                     f"{copy}.",
                     route="/",
                     command="hz system doctor",
-                    key=f"damaged:{copy.parent.name}/{copy.name}",
-                )
+                    key=f"damaged:{name}",
+                ):
+                    remember(self.store.directory, name)
         finally:
             self._looking = False
 
