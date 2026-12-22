@@ -1,16 +1,57 @@
 {
   "expected": {
     "countdown": {
-      "id": "5a489dde1b6ff5ce",
+      "going": false,
+      "id": "6b5f0b8034f41679",
       "muted": false,
       "rev": 0,
       "skip": false
     },
-    "countdown_target": 1796655600,
+    "countdown_target": 1796655900,
     "first": {
       "can": [
-        "gonext",
-        "extend"
+        "join",
+        "onmyway",
+        "late",
+        "decline"
+      ],
+      "choices": [
+        {
+          "accept": false,
+          "act": "join",
+          "enabled": true,
+          "more": false,
+          "primary": false,
+          "tells": false,
+          "word": "join"
+        },
+        {
+          "accept": false,
+          "act": "onmyway",
+          "enabled": true,
+          "more": false,
+          "primary": true,
+          "tells": false,
+          "word": "onmyway"
+        },
+        {
+          "accept": false,
+          "act": "late",
+          "enabled": true,
+          "more": false,
+          "primary": false,
+          "tells": true,
+          "word": "late"
+        },
+        {
+          "accept": false,
+          "act": "decline",
+          "enabled": true,
+          "more": true,
+          "primary": false,
+          "tells": true,
+          "word": "decline"
+        }
       ],
       "event": {
         "all_day": false,
@@ -52,106 +93,15 @@
             "response": "declined"
           }
         ],
-        "conference_id": null,
-        "conference_url": "https://meet.example.com/abc",
-        "description": "Bring the numbers.",
-        "end": "2026-12-07T15:00:00Z",
-        "id": "q1",
-        "location": "Main street 1, Springfield",
-        "organized_by_user": false,
-        "organizer": {
-          "email": "mira@example.com",
-          "name": "Mira Chen"
-        },
-        "private": false,
-        "response": "accepted",
-        "rooms": [
-          "Spree, 4th floor"
-        ],
-        "start": "2026-12-07T14:00:00Z",
-        "status": "confirmed",
-        "title": "Quarterly planning",
-        "url": "https://calendar.example.com/e/q1",
-        "withheld": [],
-        "kind": "default",
-        "working_location": null,
         "color": null,
         "color_label": null,
-        "free": false,
-        "timezone": null
-      },
-      "guests": {
-        "accepted": [
-          "You",
-          "Mira Chen",
-          "Tom Okafor"
-        ],
-        "declined": [
-          "Kim Novak"
-        ],
-        "pending": [
-          "Sam Patel"
-        ],
-        "tentative": [
-          "Lee Wong"
-        ],
-        "unknown": [],
-        "you": 0
-      },
-      "kind": "ended",
-      "late": false,
-      "relation": null
-    },
-    "fix": null,
-    "now": "2026-12-07T15:02:00Z",
-    "problem": null,
-    "then": {
-      "can": [],
-      "event": {
-        "all_day": false,
-        "attendees": [
-          {
-            "email": "me@example.com",
-            "name": "Me",
-            "optional": false,
-            "response": "accepted"
-          },
-          {
-            "email": "mira@example.com",
-            "name": "Mira Chen",
-            "optional": false,
-            "response": "accepted"
-          },
-          {
-            "email": "tom@example.com",
-            "name": "Tom Okafor",
-            "optional": false,
-            "response": "accepted"
-          },
-          {
-            "email": "lee@example.com",
-            "name": "Lee Wong",
-            "optional": false,
-            "response": "tentative"
-          },
-          {
-            "email": "sam@example.com",
-            "name": "Sam Patel",
-            "optional": false,
-            "response": "pending"
-          },
-          {
-            "email": "kim@example.com",
-            "name": "Kim Novak",
-            "optional": false,
-            "response": "declined"
-          }
-        ],
         "conference_id": null,
         "conference_url": "https://meet.example.com/abc",
         "description": "Bring the numbers.",
         "end": "2026-12-07T15:30:00Z",
+        "free": false,
         "id": "r5",
+        "kind": "default",
         "location": "Main street 1, Springfield",
         "organized_by_user": false,
         "organizer": {
@@ -165,15 +115,11 @@
         ],
         "start": "2026-12-07T15:05:00Z",
         "status": "confirmed",
+        "timezone": null,
         "title": "Design review",
         "url": "https://calendar.example.com/e/r5",
         "withheld": [],
-        "kind": "default",
-        "working_location": null,
-        "color": null,
-        "color_label": null,
-        "free": false,
-        "timezone": null
+        "working_location": null
       },
       "guests": {
         "accepted": [
@@ -193,10 +139,14 @@
         "unknown": [],
         "you": 0
       },
-      "kind": "then",
+      "kind": "next",
       "late": false,
       "relation": null
     },
+    "fix": null,
+    "now": "2026-12-07T15:02:00Z",
+    "problem": null,
+    "then": null,
     "timezone": "UTC",
     "v": 1,
     "web_label": "Calendar",
@@ -277,25 +227,87 @@
       "writable": null
     },
     "attention": {
+      "also": null,
+      "answer": "accepted",
       "can": [
-        "gonext",
-        "extend",
+        "join",
+        "onmyway",
+        "late",
+        "decline",
         "mute",
         "skip"
       ],
-      "current": {
-        "title": "Quarterly planning"
-      },
+      "choices": [
+        {
+          "accept": false,
+          "act": "join",
+          "enabled": true,
+          "more": false,
+          "primary": false,
+          "tells": false,
+          "word": "join"
+        },
+        {
+          "accept": false,
+          "act": "onmyway",
+          "enabled": true,
+          "more": false,
+          "primary": true,
+          "tells": false,
+          "word": "onmyway"
+        },
+        {
+          "accept": false,
+          "act": "late",
+          "enabled": true,
+          "more": false,
+          "primary": false,
+          "tells": true,
+          "word": "late"
+        },
+        {
+          "accept": false,
+          "act": "decline",
+          "enabled": true,
+          "more": true,
+          "primary": false,
+          "tells": true,
+          "word": "decline"
+        },
+        {
+          "accept": false,
+          "act": "mute",
+          "enabled": true,
+          "more": true,
+          "primary": false,
+          "tells": false,
+          "word": "mute"
+        },
+        {
+          "accept": false,
+          "act": "skip",
+          "enabled": true,
+          "more": true,
+          "primary": false,
+          "tells": false,
+          "word": "hide"
+        }
+      ],
+      "current": null,
       "done": null,
-      "id": "5a489dde1b6ff5ce",
-      "mode": "meet-follow",
+      "id": "6b5f0b8034f41679",
+      "level": "full",
+      "mode": "free",
       "muted": false,
       "next": {
+        "address": "Main street 1, Springfield",
         "join": "https://meet.example.com/abc",
         "place": "Main street 1, Springfield",
-        "title": "Design review"
+        "title": "Design review",
+        "where": "Main street 1, Springfield"
       },
       "next_start": 1796655900,
+      "organizer": null,
       "quiet": false,
       "rev": 0,
       "skip": false,
@@ -304,7 +316,7 @@
         "name": "Heinzel",
         "session": null
       },
-      "target": 1796655600,
+      "target": 1796655900,
       "told": false
     },
     "now": "2026-12-07T15:02:00+00:00",

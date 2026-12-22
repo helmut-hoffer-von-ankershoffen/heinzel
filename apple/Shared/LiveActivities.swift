@@ -168,8 +168,18 @@ struct CountdownPresentation: Equatable {
         let act: AttentionAct
         /// Runs from the Lock Screen without unlocking; otherwise it opens the app on a preview.
         let inPlace: Bool
+        /// hz's one filled button.
+        var primary = false
+        /// Whether it also accepts the invitation.
+        var accept = false
         var id: String { act.rawValue }
     }
+
+    /// The acts the system runs from the Lock Screen in the app's process; the others need the app: a link, minutes to
+    /// pick or a message to approve.
+    static let inPlace: Set<AttentionAct> = [.onmyway, .ended, .gonext, .arrived, .back, .accept, .tentative]
+    /// How many buttons of the row fit beside the sound on the narrowest iPhone.
+    static let most = 3
 
     enum Clock: Equatable {
         case down(Date)
@@ -197,7 +207,7 @@ struct CountdownPresentation: Equatable {
     private let counting: Bool
 
     /// Join is offered from this long before the start, as hz offers it.
-    static let joinLead = AttentionObject.joinLead
+    static let joinLead = 600
 
     init(_ object: AttentionObject, now: Date = .now,
          time: (Date) -> String = { $0.formatted(date: .omitted, time: .shortened) }) {
@@ -206,7 +216,6 @@ struct CountdownPresentation: Equatable {
         let start = object.nextStart ?? object.target
         let before = object.mode == .free || object.mode == .going
         let joinable = shown.live && before && object.next?.joinURL != nil
-        let joinOpen = joinable && now.timeIntervalSince1970 >= Double(start - Self.joinLead)
         self.shown = shown
         counting = shown.live && object.mode != .going
         headline = shown.live
@@ -216,28 +225,14 @@ struct CountdownPresentation: Equatable {
             : object.mode == .going ? .at(time(Date(timeIntervalSince1970: TimeInterval(start))))
             : now < target ? .down(target) : .up(target)
 
-        var offered: [Button] = []
-        func offer(_ act: AttentionAct, _ title: String, inPlace: Bool = false) {
-            if object.allows(act) { offered.append(Button(title: title, act: act, inPlace: inPlace)) }
+        // hz's row in its order; what does not fit here is in the app. A message from an older hz needs the app too.
+        let row = object.row.filter { $0.enabled && !$0.more }
+        buttons = !shown.live ? [] : row.prefix(Self.most).compactMap { choice in
+            guard let act = choice.known, let title = AttentionWords.text(choice.word) else { return nil }
+            return Button(title: title, act: act, inPlace: Self.inPlace.contains(act), primary: choice.primary,
+                          accept: choice.accept)
         }
-        if shown.live {
-            if joinOpen { offered.append(Button(title: "Join", act: .join, inPlace: false)) }
-            switch object.mode {
-            case .free:
-                offer(.late, "Running late")
-                offer(.decline, "Can't attend")
-            case .meetNone:
-                offer(.ended, "Ended", inPlace: true)
-                offer(.extend, "Extend")
-            case .meetFollow:
-                if object.allows(.gonext) { offer(.gonext, "Go to next", inPlace: true) }
-                else { offer(.ended, "Ended", inPlace: true) }
-                offer(.extend, "Stay longer")
-            case .going: break
-            }
-        }
-        buttons = offered
-        waiting = joinable && !joinOpen && object.mode == .going
+        waiting = joinable && object.mode == .going && object.choice(.join)?.enabled != true
             ? "Join opens at \(time(Date(timeIntervalSince1970: TimeInterval(start - Self.joinLead))))" : nil
         muted = shown.live && object.allows(.mute) ? object.muted : nil
         spoken = headline + (detail.map { ", \($0)" } ?? "")
@@ -346,7 +341,7 @@ enum LiveRoute {
         return (url.pathComponents[2], act)
     }
 
-    private static func opensApp(_ act: AttentionAct) -> Bool { [.join, .late, .extend, .decline].contains(act) }
+    private static func opensApp(_ act: AttentionAct) -> Bool { [.join, .late, .extend, .decline, .tell, .directions].contains(act) }
 
     static func validID(_ id: String) -> Bool { id.wholeMatch(of: /[A-Za-z0-9_-]{1,64}/) != nil }
 }

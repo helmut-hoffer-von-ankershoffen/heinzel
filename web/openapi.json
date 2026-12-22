@@ -4700,6 +4700,104 @@
         "title": "ChecklistRow",
         "type": "object"
       },
+      "Choice": {
+        "additionalProperties": false,
+        "description": "One act of the row.",
+        "properties": {
+          "accept": {
+            "default": false,
+            "description": "Whether it also accepts the invitation; the request then says `accept`.",
+            "title": "Accept",
+            "type": "boolean"
+          },
+          "act": {
+            "anyOf": [
+              {
+                "enum": [
+                  "join",
+                  "late",
+                  "decline",
+                  "ended",
+                  "gonext",
+                  "extend",
+                  "mute",
+                  "skip",
+                  "onmyway",
+                  "arrived",
+                  "back",
+                  "tell",
+                  "accept",
+                  "tentative"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "directions",
+                "type": "string"
+              }
+            ],
+            "description": "What it does; `directions` is the client's own: it opens the way to the next meeting's address.",
+            "title": "Act"
+          },
+          "enabled": {
+            "default": true,
+            "description": "False for a quiet note in the act's place (no video link).",
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "more": {
+            "default": false,
+            "description": "Whether it is behind the More button.",
+            "title": "More",
+            "type": "boolean"
+          },
+          "primary": {
+            "default": false,
+            "description": "Whether it is the one filled button.",
+            "title": "Primary",
+            "type": "boolean"
+          },
+          "tells": {
+            "default": false,
+            "description": "Whether it first shows what someone would be told, and sends it after approval.",
+            "title": "Tells",
+            "type": "boolean"
+          },
+          "word": {
+            "description": "The key of its text in the client's message file.",
+            "enum": [
+              "join",
+              "no_link",
+              "onmyway",
+              "start",
+              "late",
+              "stay",
+              "extend",
+              "ended",
+              "decline",
+              "mute",
+              "hide",
+              "directions",
+              "arrived",
+              "tell",
+              "back",
+              "accept",
+              "maybe",
+              "decline_invitation",
+              "accept_join",
+              "accept_onmyway"
+            ],
+            "title": "Word",
+            "type": "string"
+          }
+        },
+        "required": [
+          "act",
+          "word"
+        ],
+        "title": "Choice",
+        "type": "object"
+      },
       "ChromeProfileInfo": {
         "description": "A Chrome profile to import from.",
         "properties": {
@@ -6528,6 +6626,12 @@
       "CountdownRef": {
         "description": "The meeting countdown's object a web action names (`attention-web-act`): its id, revision and switches.",
         "properties": {
+          "going": {
+            "default": false,
+            "description": "Whether you are on your way: nothing presses any more.",
+            "title": "Going",
+            "type": "boolean"
+          },
           "id": {
             "description": "The countdown object's id.",
             "title": "Id",
@@ -11929,7 +12033,7 @@
         "description": "One card: a meeting, how it stands now and what may be done about it.",
         "properties": {
           "can": {
-            "description": "What the meeting countdown offers for this meeting now: join, late, decline, extend, ended, gonext. Empty when the countdown is off.",
+            "description": "The countdown's acts for this meeting now. Empty when the countdown is off.",
             "items": {
               "enum": [
                 "join",
@@ -11939,11 +12043,25 @@
                 "gonext",
                 "extend",
                 "mute",
-                "skip"
+                "skip",
+                "onmyway",
+                "arrived",
+                "back",
+                "tell",
+                "accept",
+                "tentative"
               ],
               "type": "string"
             },
             "title": "Can",
+            "type": "array"
+          },
+          "choices": {
+            "description": "The countdown's row for this meeting, in order, as the countdown window draws it: about the running meeting on its card, about the next one on that one's. Empty when the countdown is off.",
+            "items": {
+              "$ref": "#/components/schemas/Choice"
+            },
+            "title": "Choices",
             "type": "array"
           },
           "event": {

@@ -4,6 +4,7 @@
     "countdown_target": null,
     "first": {
       "can": [],
+      "choices": [],
       "event": {
         "all_day": false,
         "attendees": [
@@ -44,11 +45,15 @@
             "response": "declined"
           }
         ],
+        "color": null,
+        "color_label": null,
         "conference_id": null,
         "conference_url": "https://meet.example.com/abc",
         "description": "Bring the numbers.",
         "end": "2026-12-07T15:00:00Z",
+        "free": false,
         "id": "q1",
+        "kind": "default",
         "location": "Main street 1, Springfield",
         "organized_by_user": false,
         "organizer": {
@@ -62,15 +67,11 @@
         ],
         "start": "2026-12-07T14:00:00Z",
         "status": "confirmed",
+        "timezone": null,
         "title": "Quarterly planning",
         "url": "https://calendar.example.com/e/q1",
         "withheld": [],
-        "kind": "default",
-        "working_location": null,
-        "color": null,
-        "color_label": null,
-        "free": false,
-        "timezone": null
+        "working_location": null
       },
       "guests": {
         "accepted": [
@@ -99,6 +100,7 @@
     "problem": null,
     "then": {
       "can": [],
+      "choices": [],
       "event": {
         "all_day": false,
         "attendees": [
@@ -139,11 +141,15 @@
             "response": "declined"
           }
         ],
+        "color": null,
+        "color_label": null,
         "conference_id": null,
         "conference_url": "https://meet.example.com/abc",
         "description": "Bring the numbers.",
         "end": "2026-12-07T15:30:00Z",
+        "free": false,
         "id": "r4",
+        "kind": "default",
         "location": "Main street 1, Springfield",
         "organized_by_user": false,
         "organizer": {
@@ -157,15 +163,11 @@
         ],
         "start": "2026-12-07T14:45:00Z",
         "status": "confirmed",
+        "timezone": null,
         "title": "Design review",
         "url": "https://calendar.example.com/e/r4",
         "withheld": [],
-        "kind": "default",
-        "working_location": null,
-        "color": null,
-        "color_label": null,
-        "free": false,
-        "timezone": null
+        "working_location": null
       },
       "guests": {
         "accepted": [

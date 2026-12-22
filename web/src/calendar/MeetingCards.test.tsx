@@ -45,8 +45,8 @@ it("draws NOW with room and place first, a Join, the late action and the time", 
   expect(text.indexOf("Quarterly planning")).toBeLessThan(text.indexOf("Spree, 4th floor"));
   expect(text.indexOf("Spree, 4th floor")).toBeLessThan(text.indexOf("Main street 1, Springfield"));
   expect(text.indexOf("Main street 1")).toBeLessThan(text.indexOf("Join"));
-  expect(text.indexOf("Join")).toBeLessThan(text.indexOf("Tell them I’m late"));
-  expect(text.indexOf("Tell them I’m late")).toBeLessThan(text.indexOf("ends in"));
+  expect(text.indexOf("Join")).toBeLessThan(text.indexOf("On my way"));
+  expect(text.indexOf("On my way")).toBeLessThan(text.indexOf("Running late…"));
   expect(within(card).getByText("The next one starts when this ends.")).toBeInTheDocument();
   expect(within(card).getByText("6 guests · 3 accepted · 1 declined")).toBeInTheDocument();
   expect(screen.getByRole("region", { name: "Then · right after this" })).toBeInTheDocument();
@@ -96,16 +96,39 @@ it("says there is nothing, or what is wrong with the calendar", async () => {
   expect(await screen.findByText("Open Heinzel to connect your calendar")).toBeInTheDocument();
 });
 
-it("offers Extend and Done, or Stay longer and Go to the next, after a meeting", async () => {
+const row = (region: HTMLElement) =>
+  [...region.querySelectorAll("[data-meeting-acts] > button, [data-meeting-acts] > span")].map(
+    (item) => item.textContent || item.getAttribute("aria-label"),
+  );
+
+it("puts the running meeting's acts on its card, the next one's on the next card, in the server's order", async () => {
   const { unmount } = show("ended-extend");
-  const ended = await screen.findByRole("region", { name: /^Ended/ });
-  expect(within(ended).getByRole("button", { name: "Extend…" })).toBeInTheDocument();
-  expect(within(ended).getByRole("button", { name: "Done" })).toBeInTheDocument();
+  expect(row(await screen.findByRole("region", { name: /^Ended/ }))).toEqual(["Meeting ended", "Extend…"]);
   unmount();
   show("ended-follow-up");
-  const follow = await screen.findByRole("region", { name: /^Ended/ });
-  expect(within(follow).getByRole("button", { name: "Stay longer…" })).toBeInTheDocument();
-  expect(within(follow).getByRole("button", { name: "Go to the next" })).toBeInTheDocument();
+  expect(row(await screen.findByRole("region", { name: /^Next/ }))).toEqual([
+    "Join",
+    "On my way",
+    "Running late…",
+    "More",
+  ]);
+});
+
+it("fills exactly one button and shows what is behind More on a click", async () => {
+  const user = userEvent.setup();
+  show("ended-follow-up");
+  const next = await screen.findByRole("region", { name: /^Next/ });
+  expect(next.querySelectorAll("[data-meeting-acts] .bg-foreground")).toHaveLength(1);
+  expect(within(next).queryByRole("button", { name: "Can’t attend…" })).not.toBeInTheDocument();
+  await user.click(within(next).getByRole("button", { name: "More" }));
+  expect(within(next).getByRole("button", { name: "Can’t attend…" })).toBeInTheDocument();
+});
+
+it("leaves out an act a newer server names with a word it has no text for", async () => {
+  const answer = structuredClone(FIXTURES["ended-follow-up"]) as unknown as { first: { choices: { word: string }[] } };
+  (answer.first.choices[1] as { word: string }).word = "teleport";
+  show("ended-follow-up", "sidebar", answer as unknown as Record<string, unknown>);
+  expect(row(await screen.findByRole("region", { name: /^Next/ }))).toEqual(["Join", "Running late…", "More"]);
 });
 
 it("opens the join link in a new tab without an opener", async () => {
@@ -143,7 +166,7 @@ describe("the countdown's actions", () => {
         <MeetingCards variant="sidebar" />
       </QueryClientProvider>,
     );
-    await user.click(await screen.findByRole("button", { name: "Tell them I’m late" }));
+    await user.click(await screen.findByRole("button", { name: "Running late…" }));
     const message = await screen.findByRole("group", { name: "Message to mira@example.com" });
     expect(within(message).getByText("Running 5 min late.")).toBeInTheDocument();
     expect(acts).toEqual([{ id: expect.any(String), rev: 0, act: "late", minutes: 5 }]);
@@ -173,13 +196,13 @@ describe("the countdown's actions", () => {
         <MeetingCards variant="sidebar" />
       </QueryClientProvider>,
     );
-    await user.click(await screen.findByRole("button", { name: "Tell them I’m late" }));
+    await user.click(await screen.findByRole("button", { name: "Running late…" }));
     await user.click(await screen.findByRole("button", { name: "Not now" }));
     expect(acts).toEqual(["late"]);
     expect(screen.queryByRole("group", { name: /^Message to/ })).not.toBeInTheDocument();
   });
 
-  it("acts at once for Done, says when the meeting changed, and offers nothing offline-only", async () => {
+  it("acts at once for Meeting ended, says when the meeting changed, and offers nothing offline-only", async () => {
     const user = userEvent.setup();
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(FIXTURES["ended-extend"]?.now as string));
@@ -192,7 +215,7 @@ describe("the countdown's actions", () => {
         <MeetingCards variant="sidebar" />
       </QueryClientProvider>,
     );
-    await user.click(await screen.findByRole("button", { name: "Done" }));
+    await user.click(await screen.findByRole("button", { name: "Meeting ended" }));
     expect(await screen.findByText("The meeting changed meanwhile. Look again.")).toBeInTheDocument();
     const posted = calls.filter((call) => call.method === "POST");
     expect(posted).toHaveLength(1);
@@ -200,25 +223,95 @@ describe("the countdown's actions", () => {
     expect(JSON.parse(request.body)).toMatchObject({ act: "ended" });
   });
 
+  it("goes with one click: no message, no question", async () => {
+    const user = userEvent.setup();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(FIXTURES["ended-follow-up"]?.now as string));
+    const { calls } = mockApi({
+      "/api/org/meetings": FIXTURES["ended-follow-up"],
+      "/api/org/attention-web-act": () => Response.json({ status: 200, body: { object: { rev: 1 } } }),
+    });
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MeetingCards variant="window" />
+      </QueryClientProvider>,
+    );
+    await user.click(await screen.findByRole("button", { name: "On my way" }));
+    expect(await screen.findByText("Done.")).toBeInTheDocument();
+    const posted = calls.filter((call) => call.method === "POST");
+    const sent = (await (posted[0] as Request).clone().json()) as { body: string };
+    expect(JSON.parse(sent.body)).toEqual({ id: expect.any(String), rev: 0, act: "onmyway" });
+    expect(posted).toHaveLength(1);
+  });
+
+  it("asks for the minutes before it extends a meeting nobody is told about", async () => {
+    const user = userEvent.setup();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(FIXTURES["ended-extend"]?.now as string));
+    const { calls } = mockApi({
+      "/api/org/meetings": FIXTURES["ended-extend"],
+      "/api/org/attention-web-act": () => Response.json({ status: 200, body: { object: { rev: 1 } } }),
+    });
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MeetingCards variant="sidebar" />
+      </QueryClientProvider>,
+    );
+    await user.click(await screen.findByRole("button", { name: "Extend…" }));
+    expect(calls.some((call) => call.method === "POST")).toBe(false);
+    await user.click(within(screen.getByRole("group", { name: "Extend by" })).getByRole("button", { name: "Extend" }));
+    const posted = await waitFor(() => {
+      const found = calls.filter((call) => call.method === "POST");
+      expect(found).toHaveLength(1);
+      return found[0] as Request;
+    });
+    const sent = (await posted.clone().json()) as { body: string };
+    expect(JSON.parse(sent.body)).toMatchObject({ act: "extend", minutes: 5 });
+  });
+
   it("hands the action to the app's handler instead, when the page runs inside the app", async () => {
     const user = userEvent.setup();
     const handler = { postMessage: vi.fn() };
     vi.stubGlobal("webkit", { messageHandlers: { heinzelAttention: handler } });
     const { calls } = show("now-late-then-back-to-back");
-    await user.click(await screen.findByRole("button", { name: "Tell them I’m late" }));
+    await user.click(await screen.findByRole("button", { name: "Running late…" }));
     expect(handler.postMessage).toHaveBeenCalledOnce();
     expect(handler.postMessage).toHaveBeenCalledWith({ type: "attention", act: "late" });
     expect(calls.some((call) => call.method === "POST")).toBe(false);
   });
 
-  it("shows the buttons only where the answer offers them, never in the compact forms", async () => {
-    const { unmount } = show("now-late-then-back-to-back", "compact");
-    await screen.findByRole("region", { name: /you are late/ });
-    expect(screen.queryByRole("button", { name: /late/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Join/ })).not.toBeInTheDocument();
+  it("answers a new act through the session inside the app, so an older app needs no knowledge of it", async () => {
+    const user = userEvent.setup();
+    const handler = { postMessage: vi.fn() };
+    vi.stubGlobal("webkit", { messageHandlers: { heinzelAttention: handler } });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(FIXTURES["ended-follow-up"]?.now as string));
+    const { calls } = mockApi({
+      "/api/org/meetings": FIXTURES["ended-follow-up"],
+      "/api/org/attention-web-act": () => Response.json({ status: 200, body: { object: { rev: 1 } } }),
+    });
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MeetingCards variant="window" />
+      </QueryClientProvider>,
+    );
+    await user.click(await screen.findByRole("button", { name: "On my way" }));
+    await waitFor(() => expect(handler.postMessage).toHaveBeenCalledWith({ type: "attention", act: "refresh" }));
+    expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
+  });
+
+  it("offers nothing without the countdown, and the same row in the compact forms", async () => {
+    const { unmount } = show("ended-follow-up", "compact");
+    expect(row(await screen.findByRole("region", { name: /^Next/ }))).toEqual([
+      "Join",
+      "On my way",
+      "Running late…",
+      "More",
+    ]);
     unmount();
-    show("now-on-time-then");
-    await screen.findByRole("region", { name: /^Now/ });
-    expect(screen.queryByRole("button", { name: "Tell them I’m late" })).not.toBeInTheDocument();
+    show("next", "sidebar");
+    const next = await screen.findByRole("region", { name: /^Next/ });
+    expect(row(next)).toEqual([]);
+    expect(within(next).getByRole("button", { name: "Join" })).toBeInTheDocument();
   });
 });

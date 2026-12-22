@@ -5,7 +5,7 @@
 // The types below are the generated answer (`SchemaMeetingCards`) with its optional lists filled in by `normalise`.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
-import type { SchemaMeetingCard, SchemaMeetingCards } from "@/api/client";
+import type { SchemaChoice, SchemaMeetingCard, SchemaMeetingCards } from "@/api/client";
 import { keys } from "@/api/keys";
 import { token } from "@/api/token";
 import { t } from "@/i18n";
@@ -15,7 +15,9 @@ import { host as menuBarHost, postToHost } from "@/layout/menuBarHost";
 import { conferenceLink, conferenceProvider } from "@/lib/conferenceLink";
 import { openLink } from "@/lib/openLink";
 
-export type Act = "join" | "late" | "decline" | "ended" | "gonext" | "extend" | "mute" | "skip";
+/** One act of the row, as the server decided it: which, in which order, and which one is the filled button. */
+export type Choice = Required<SchemaChoice>;
+export type Act = Choice["act"];
 export type Answer = "accepted" | "declined" | "tentative" | "pending";
 export type Invitee = { name?: string | null; email?: string | null; response?: Answer | null; optional?: boolean };
 export type CardEvent = {
@@ -58,9 +60,9 @@ export type MeetingCard = {
   late?: boolean;
   relation?: "back_to_back" | "overlap" | null;
   guests: GuestGroups;
-  can: Act[];
+  choices: Choice[];
 };
-export type Countdown = { id: string; rev: number; muted: boolean; skip: boolean };
+export type Countdown = { id: string; rev: number; muted: boolean; skip: boolean; going?: boolean };
 export type MeetingCards = {
   v: 1;
   now: string;
@@ -104,11 +106,45 @@ async function readMeetings(signal: AbortSignal): Promise<MeetingCards> {
   return normalise((await response.json()) as SchemaMeetingCards);
 }
 
+/** The text of each word the server names; the Mac and iPhone apps have the same ones (`AttentionWords`). */
+export const WORDS = {
+  join: "calendar.act.join",
+  no_link: "calendar.act.no_link",
+  onmyway: "calendar.act.onmyway",
+  start: "calendar.act.start",
+  late: "calendar.act.late",
+  stay: "calendar.act.stay",
+  extend: "calendar.act.extend",
+  ended: "calendar.act.ended",
+  decline: "calendar.act.decline",
+  mute: "calendar.act.mute",
+  hide: "calendar.act.hide",
+  directions: "calendar.act.directions",
+  arrived: "calendar.act.arrived",
+  tell: "calendar.act.tell",
+  back: "calendar.act.back",
+  accept: "calendar.act.accept",
+  maybe: "calendar.act.maybe",
+  decline_invitation: "calendar.act.decline_invitation",
+  accept_join: "calendar.act.accept_join",
+  accept_onmyway: "calendar.act.accept_onmyway",
+} as const satisfies Record<Choice["word"], string>;
+
 const full = (card: SchemaMeetingCard | null): MeetingCard | null =>
   card && {
     ...card,
     event: card.event as CardEvent,
-    can: card.can ?? [],
+    // A word this page has no text for belongs to a newer server: that act is left out.
+    choices: (card.choices ?? [])
+      .filter((choice) => choice.word in WORDS)
+      .map((choice) => ({
+        ...choice,
+        more: choice.more ?? false,
+        primary: choice.primary ?? false,
+        enabled: choice.enabled ?? true,
+        tells: choice.tells ?? false,
+        accept: choice.accept ?? false,
+      })),
     guests: {
       accepted: card.guests.accepted ?? [],
       tentative: card.guests.tentative ?? [],
@@ -277,12 +313,16 @@ export function attentionHost(): AttentionHost | null {
   return handler && typeof handler.postMessage === "function" ? handler : null;
 }
 
-/** The action names the page posts to the app: `late`, `extend`, `ended`, `gonext`, and `show` (the countdown window). */
-export function runAttention(act: "late" | "extend" | "ended" | "gonext" | "show"): boolean {
+/** The acts the app's countdown window runs itself, in every version of the app: it shows the message to approve. */
+const HOSTED: readonly string[] = ["late", "extend", "ended"];
+
+/** What the page posts to the app: an act its window runs, `show` (the window), or `refresh` (an act was sent here). */
+export function runAttention(act: string): boolean {
   const host = attentionHost();
   if (!host) return false;
   try {
-    host.postMessage({ type: "attention", act });
+    // The app answers with a promise in some windows; an older app refuses an act it does not know.
+    void Promise.resolve(host.postMessage({ type: "attention", act })).catch(() => undefined);
   } catch {
     return false;
   }
@@ -290,7 +330,9 @@ export function runAttention(act: "late" | "extend" | "ended" | "gonext" | "show
 }
 
 export type Draft = { id: string; to?: string | null; subject?: string; text: string; effect?: string };
-export type Pending = { act: "late" | "extend" | "decline"; minutes: 1 | 2 | 5 | 10; draft: Draft | null; rev: number };
+type Minutes = 1 | 2 | 5 | 10;
+/** A choice opened on the card `on`: its minutes, and the message the server prepared, when someone is told. */
+export type Pending = { choice: Choice; on: string; minutes: Minutes; draft: Draft | null; rev: number };
 export const MINUTES = [1, 2, 5, 10] as const;
 type AttentionAnswer = { status: number; body: { error?: string; draft?: Draft; object?: { rev: number } | null } };
 
@@ -306,14 +348,17 @@ async function webAct(request: Record<string, unknown>): Promise<AttentionAnswer
   return (await response.json()) as AttentionAnswer;
 }
 
+const timed = (act: Act) => act === "late" || act === "extend";
+
 /**
- * What a card's buttons do. In the Heinzel app the host runs the countdown (`attention` message); in a browser the
- * signed-in session asks the server (`attention-web-act`), which settles it the way a paired device's signed
- * action does: a message or a decline is drafted first and sent only after `approve`.
+ * What a card's buttons do: exactly the act the server offered. In the Heinzel app its countdown window runs the acts
+ * it has a preview for; everything else goes through the signed-in session (`attention-web-act`), which settles it the
+ * way a paired device's signed action does: what tells someone is drafted first and sent only after `approve`.
  */
 export function useCountdownActs(cards: MeetingCards | undefined) {
   const queries = useQueryClient();
   const [pending, setPending] = useState<Pending | null>(null);
+  const [on, setOn] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<"failed" | "changed" | null>(null);
   const [sent, setSent] = useState(false);
@@ -335,33 +380,55 @@ export function useCountdownActs(cards: MeetingCards | undefined) {
     } finally {
       setBusy(false);
       void refresh();
+      runAttention("refresh");
     }
   };
 
-  /** Starts an act. In the app: posted to the host. In a browser: drafts a message for late, extend and decline. */
-  const run = async (act: "late" | "extend" | "decline" | "ended" | "gonext", minutes: 1 | 2 | 5 | 10 = 5) => {
-    setSent(false);
-    if (host && act !== "decline") {
-      runAttention(act);
-      window.setTimeout(() => void refresh(), 800);
-      return;
-    }
+  const send = async (choice: Choice, where: string, minutes: Minutes) => {
     if (!countdown) return;
-    const drafting = act === "late" || act === "extend" || act === "decline";
     const answer = await settle({
       id: countdown.id,
       rev: countdown.rev,
-      act,
-      ...(act === "late" || act === "extend" ? { minutes } : {}),
+      act: choice.act,
+      ...(timed(choice.act) ? { minutes } : {}),
+      ...(choice.accept ? { accept: true } : {}),
     });
     if (!answer) return;
-    if (drafting && answer.body.draft)
-      setPending({ act, minutes, draft: answer.body.draft, rev: answer.body.object?.rev ?? countdown.rev });
-    else setSent(true);
+    if (choice.tells && answer.body.draft)
+      setPending({
+        choice,
+        on: where,
+        minutes,
+        draft: answer.body.draft,
+        rev: answer.body.object?.rev ?? countdown.rev,
+      });
+    else {
+      setPending(null);
+      setSent(true);
+    }
+  };
+
+  /** Runs a choice of the card `where`: drafts what tells someone, asks for the minutes of a silent extend. */
+  const run = async (choice: Choice, where: string, minutes: Minutes = 5) => {
+    setSent(false);
+    setProblem(null);
+    setPending(null);
+    setOn(where);
+    if (host && HOSTED.includes(choice.act)) {
+      runAttention(choice.act);
+      window.setTimeout(() => void refresh(), 800);
+      return;
+    }
+    if (choice.act === "extend" && !choice.tells) {
+      if (countdown) setPending({ choice, on: where, minutes, draft: null, rev: countdown.rev });
+      return;
+    }
+    await send(choice, where, minutes);
   };
 
   const approve = async () => {
-    if (!pending?.draft || !countdown) return;
+    if (!pending || !countdown) return;
+    if (!pending.draft) return send(pending.choice, pending.on, pending.minutes);
     const answer = await settle({ id: countdown.id, rev: pending.rev, act: "approve", draft: pending.draft.id });
     if (answer) {
       setPending(null);
@@ -369,9 +436,9 @@ export function useCountdownActs(cards: MeetingCards | undefined) {
     }
   };
 
-  const toggle = async (act: "mute" | "skip", on: boolean) => {
+  const toggle = async (act: "mute" | "skip", value: boolean) => {
     if (!countdown) return;
-    await settle({ id: countdown.id, rev: countdown.rev, act, on });
+    await settle({ id: countdown.id, rev: countdown.rev, act, on: value });
   };
 
   return {
@@ -379,6 +446,8 @@ export function useCountdownActs(cards: MeetingCards | undefined) {
     canAct: host || countdown !== null,
     host,
     pending,
+    /** The event whose card was acted on last: its message and what became of it stand there. */
+    on,
     busy,
     problem,
     sent,
@@ -386,8 +455,10 @@ export function useCountdownActs(cards: MeetingCards | undefined) {
     approve,
     toggle,
     dismiss: () => setPending(null),
-    rechoose: (minutes: 1 | 2 | 5 | 10) =>
-      pending ? run(pending.act === "decline" ? "decline" : pending.act, minutes) : undefined,
+    rechoose: (minutes: Minutes) =>
+      pending?.draft
+        ? send(pending.choice, pending.on, minutes)
+        : setPending((held) => (held ? { ...held, minutes } : held)),
   };
 }
 

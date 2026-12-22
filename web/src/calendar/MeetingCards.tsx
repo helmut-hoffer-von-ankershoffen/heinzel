@@ -1,16 +1,16 @@
 // One meeting card for every surface (design v3, 3.4 and 3.7): the menu bar window's middle column, the app's
 // calendar sidebar, the footer pane and the Today tile. The server decides which card is NOW, NEXT, ENDED or THEN, who is
 // late and what the countdown offers; this draws it. The variants differ in how much they show, never in what they say.
-import { ChevronDown, Clock, DoorOpen, ExternalLink, Lock, Video } from "lucide-react";
+import { DoorOpen, ExternalLink, Lock, Video } from "lucide-react";
 import { createContext, type ReactNode, useContext, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { SegmentedControl } from "@/components/ui/segmented";
 import { t } from "@/i18n";
 import { clock, dateLabel, dayKey } from "@/layout/agendaModel";
 import { spanText } from "@/layout/calendarModel";
 import { SignInProblem } from "@/layout/SignInProblem";
 import { conferenceLink } from "@/lib/conferenceLink";
 import { cn } from "@/lib/utils";
+import { MeetingActs, rowOf } from "./MeetingActs";
 import {
   type CardEvent,
   type MeetingCards as Cards,
@@ -22,7 +22,6 @@ import {
   type Label,
   type MeetingCard,
   type MeetingState,
-  MINUTES,
   openUrl,
   thenLabel,
   useMeetingState,
@@ -85,7 +84,15 @@ function Cards_({ variant, state }: { variant: Variant; state: MeetingState }) {
         </Block>
       )}
       {cards.then && (
-        <ThenCard card={cards.then} first={cards.first} cards={cards} now={now} variant={variant} full={full} />
+        <ThenCard
+          card={cards.then}
+          first={cards.first}
+          cards={cards}
+          now={now}
+          variant={variant}
+          full={full}
+          state={state}
+        />
       )}
     </div>
   );
@@ -149,14 +156,14 @@ function FirstCard({
   const { event } = card;
   const label: Label = cardLabel(card, now, cards);
   const compact = variant === "compact" || variant === "tile";
-  const { acts, offline } = state;
+  const row = rowOf(card, state);
   const join = conferenceLink(event.conference_url);
+  // The countdown's row brings its own Join; without one (no countdown, or a running meeting) the link stands alone.
+  const plainJoin = join && card.kind !== "ended" && !row.some((choice) => choice.act === "join") ? join : null;
   const link = eventLink(card, cards);
   const title = event.title || t("calendar.noTitle");
   const running = card.kind === "now";
   const ended = card.kind === "ended";
-  const may = (act: "late" | "extend" | "ended" | "gonext" | "decline") =>
-    !compact && !offline && acts.canAct && card.can.includes(act);
   const back = cards.then?.relation === "back_to_back" && running;
   return (
     <Block label={label}>
@@ -165,27 +172,12 @@ function FirstCard({
           {title}
         </h3>
         {event.private && <PrivateMark />}
-        {join && !running && !ended && !compact && <JoinLink url={join} className="shrink-0" />}
+        {plainJoin && !compact && <JoinLink url={plainJoin} className="shrink-0" />}
       </div>
-      {ended ? (
-        <EndedActions card={card} cards={cards} may={may} acts={acts} />
-      ) : (
+      {!ended && (
         <>
           {running ? <NowBody event={event} /> : <PlaceRows event={event} compact={compact} />}
-          {join && (variant === "tile" || (running && !compact)) && (
-            <JoinLink url={join} block={running} className={cn(running && "w-full")} />
-          )}
-          {running && may("late") && card.late && (
-            <Button
-              type="button"
-              variant="outline"
-              className="w-full pointer-coarse:min-h-11"
-              disabled={acts.busy}
-              onClick={() => void acts.run("late")}
-            >
-              {t("calendar.card.tellLate")}
-            </Button>
-          )}
+          {plainJoin && variant === "tile" && <JoinLink url={plainJoin} />}
           <p className="text-sm text-muted-foreground">
             {running ? (
               <>
@@ -201,22 +193,17 @@ function FirstCard({
           {back && <p className="text-sm text-warn">{t("calendar.card.nextStartsAtEnd")}</p>}
         </>
       )}
-      <Draft state={state} title={title} />
-      <Status state={state} />
+      <MeetingActs
+        card={card}
+        state={state}
+        small={compact}
+        barred={variant === "sidebar" && barCard(state) === card}
+      />
       {!compact && <Guests card={card} running={running} />}
       {compact && <CompactGuests card={card} />}
       {!compact && !running && <NotesAndOrganizer event={event} />}
       {!compact && running && <NotesRow event={event} />}
-      {!compact && (
-        <Foot
-          link={link}
-          label={cards.web_label}
-          join={join}
-          canDecline={may("decline")}
-          onDecline={() => void acts.run("decline")}
-          variant={variant}
-        />
-      )}
+      {!compact && <Foot link={link} label={cards.web_label} join={join} variant={variant} />}
     </Block>
   );
 }
@@ -230,17 +217,18 @@ function PrivateMark() {
   );
 }
 
-function JoinLink({ url, block = false, className }: { url: string; block?: boolean; className?: string }) {
+export function JoinLink({ url, block = false, className }: { url: string; block?: boolean; className?: string }) {
   const https = httpsOnly(url) ?? url;
   return (
     <Button
       type="button"
       variant={block ? "solid" : "outline"}
       className={cn(block && "h-10", "pointer-coarse:min-h-11", className)}
+      title={joinText(url)}
       onClick={() => openUrl(https)}
     >
       <Video aria-hidden="true" />
-      {joinText(url)}
+      {t("calendar.act.join")}
     </Button>
   );
 }
@@ -301,106 +289,6 @@ function PlaceRows({ event, compact }: { event: CardEvent; compact: boolean }) {
       {where && <Fact term={t("calendar.card.room")}>{where}</Fact>}
       {at && <Fact term={t("calendar.card.place")}>{at}</Fact>}
     </dl>
-  );
-}
-
-function EndedActions({
-  card,
-  cards,
-  may,
-  acts,
-}: {
-  card: MeetingCard;
-  cards: Cards;
-  may: (act: "late" | "extend" | "ended" | "gonext" | "decline") => boolean;
-  acts: MeetingState["acts"];
-}) {
-  const follow = cards.then !== null;
-  const buttons: { act: "extend" | "ended" | "gonext"; label: string }[] = [
-    { act: "extend", label: t(follow ? "calendar.card.stayLonger" : "calendar.card.extend") },
-    follow ? { act: "gonext", label: t("calendar.card.goNext") } : { act: "ended", label: t("calendar.card.done") },
-  ];
-  const offered = buttons.filter((button) => may(button.act) || (button.act === "ended" && may("ended")));
-  void card;
-  if (!offered.length) return null;
-  return (
-    <div className="flex flex-wrap gap-2">
-      {offered.map((button) => (
-        <Button
-          key={button.act}
-          type="button"
-          variant="outline"
-          className="pointer-coarse:min-h-11"
-          disabled={acts.busy}
-          onClick={() => void acts.run(button.act)}
-        >
-          {button.label}
-        </Button>
-      ))}
-    </div>
-  );
-}
-
-/** The message the countdown drafted, shown before anything is sent (a decline or a note to the organizer). */
-function Draft({ state, title }: { state: MeetingState; title: string }) {
-  const { acts } = state;
-  const pending = acts.pending;
-  if (!pending?.draft) return null;
-  const heading =
-    pending.act === "decline"
-      ? t("calendar.card.draftDecline", { title })
-      : t("calendar.card.draftLate", { to: pending.draft.to || "" });
-  return (
-    <fieldset aria-label={heading} className="min-w-0 space-y-2 rounded-lg border border-border p-2.5">
-      <p className="font-medium break-words">{heading}</p>
-      <p className="text-sm whitespace-pre-line break-words text-muted-foreground">{pending.draft.text}</p>
-      {pending.act !== "decline" && (
-        <SegmentedControl
-          legend={t("calendar.card.draftMinutes")}
-          value={String(pending.minutes)}
-          onSelect={(value) => void acts.rechoose(Number(value) as (typeof MINUTES)[number])}
-          segments={MINUTES.map((minutes) => ({ value: String(minutes), label: String(minutes), icon: Clock }))}
-        />
-      )}
-      <div className="flex flex-wrap gap-2">
-        <Button
-          type="button"
-          variant="solid"
-          className="pointer-coarse:min-h-11"
-          disabled={acts.busy}
-          onClick={() => void acts.approve()}
-        >
-          {t(pending.act === "decline" ? "calendar.card.draftDeclineSend" : "calendar.card.draftSend")}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          className="pointer-coarse:min-h-11"
-          disabled={acts.busy}
-          onClick={acts.dismiss}
-        >
-          {t("calendar.card.notNow")}
-        </Button>
-      </div>
-    </fieldset>
-  );
-}
-function Status({ state }: { state: MeetingState }) {
-  const { acts } = state;
-  const text = acts.busy
-    ? t("calendar.card.acting")
-    : acts.problem === "changed"
-      ? t("calendar.card.actChanged")
-      : acts.problem === "failed"
-        ? t("calendar.card.actFailed")
-        : acts.sent
-          ? t("calendar.card.actSent")
-          : null;
-  if (!text) return null;
-  return (
-    <p role="status" className={cn("text-sm", acts.problem ? "text-warn" : "text-muted-foreground")}>
-      {text}
-    </p>
   );
 }
 
@@ -537,56 +425,27 @@ function Foot({
   link,
   label,
   join,
-  canDecline,
-  onDecline,
   variant,
 }: {
   link: string | null;
   label?: string | null;
   join: string | null;
-  canDecline: boolean;
-  onDecline: () => void;
   variant: Variant;
 }) {
-  const [more, setMore] = useState(false);
-  const extras = variant === "sidebar" && (canDecline || join);
+  if (!link && !(variant === "sidebar" && join)) return null;
   return (
-    <div className="space-y-1">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        {link && label ? <OpenIn url={link} label={label} /> : <span />}
-        {extras && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            aria-expanded={more}
-            className="pointer-coarse:min-h-11"
-            onClick={() => setMore(!more)}
-          >
-            {t("calendar.card.more")}
-            <ChevronDown aria-hidden="true" />
-          </Button>
-        )}
-      </div>
-      {more && extras && (
-        <div className="flex flex-wrap gap-2">
-          {canDecline && (
-            <Button type="button" variant="outline" size="sm" className="pointer-coarse:min-h-11" onClick={onDecline}>
-              {t("calendar.card.decline")}
-            </Button>
-          )}
-          {join && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="pointer-coarse:min-h-11"
-              onClick={() => void navigator.clipboard?.writeText(join)}
-            >
-              {t("calendar.card.copyJoin")}
-            </Button>
-          )}
-        </div>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      {link && label ? <OpenIn url={link} label={label} /> : <span />}
+      {variant === "sidebar" && join && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="pointer-coarse:min-h-11"
+          onClick={() => void navigator.clipboard?.writeText(join)}
+        >
+          {t("calendar.card.copyJoin")}
+        </Button>
       )}
     </div>
   );
@@ -600,7 +459,9 @@ function ThenCard({
   now,
   variant,
   full,
+  state,
 }: {
+  state: MeetingState;
   card: MeetingCard;
   first: MeetingCard | null;
   cards: Cards;
@@ -611,7 +472,9 @@ function ThenCard({
   const [open, setOpen] = useState(false);
   const { event } = card;
   const label = thenLabel(card, first, now, cards);
-  const join = conferenceLink(event.conference_url);
+  const row = rowOf(card, state);
+  const conference = conferenceLink(event.conference_url);
+  const join = row.length ? null : conference;
   const link = eventLink(card, cards);
   const where = room(event) ?? place(event);
   const title = event.title || t("calendar.noTitle");
@@ -657,6 +520,16 @@ function ThenCard({
             )}
           </div>
         )}
+        {row.length > 0 && (
+          <div className="mt-2 space-y-2">
+            <MeetingActs
+              card={card}
+              state={state}
+              small={variant === "compact" || variant === "tile"}
+              barred={variant === "sidebar" && barCard(state) === card}
+            />
+          </div>
+        )}
         {open && (
           <div className="mt-2 space-y-2">
             {join && <JoinLink url={join} />}
@@ -664,14 +537,7 @@ function ThenCard({
             <p className="text-muted-foreground">{whenLine(event, now, cards)}</p>
             <Guests card={card} running={false} />
             <NotesAndOrganizer event={event} />
-            <Foot
-              link={link}
-              label={cards.web_label}
-              join={join}
-              canDecline={false}
-              onDecline={() => undefined}
-              variant={variant}
-            />
+            <Foot link={link} label={cards.web_label} join={conference} variant={variant} />
             <Button
               type="button"
               variant="ghost"
@@ -688,47 +554,28 @@ function ThenCard({
   );
 }
 
-/** The phone's bar above the home indicator: Join, and the countdown's offers for the first card. */
+/** The card whose row the phone's bar shows: the one with the filled button. */
+const barCard = ({ cards, ...state }: MeetingState) =>
+  [cards?.first, cards?.then].find(
+    (item) => item && rowOf(item, { ...state, cards }).some((choice) => choice.primary),
+  ) ?? null;
+
+/** The phone's bar above the home indicator: the row of the card that has the filled button, else the first's Join. */
 export function PhoneActionBar({ state }: { state: MeetingState }) {
-  const { cards, acts, offline } = state;
-  const card = cards?.first;
-  if (!cards || !card) return null;
-  const join = conferenceLink(card.event.conference_url);
-  const may = (act: "late" | "extend" | "ended" | "gonext") => !offline && acts.canAct && card.can.includes(act);
-  const follow = cards.then !== null;
-  const extras: { act: "late" | "extend" | "ended" | "gonext"; label: string }[] = [
-    ...(card.kind === "now" && card.late && may("late")
-      ? [{ act: "late" as const, label: t("calendar.card.tellLate") }]
-      : []),
-    ...(card.kind === "ended" && may("extend")
-      ? [{ act: "extend" as const, label: t(follow ? "calendar.card.stayLonger" : "calendar.card.extend") }]
-      : []),
-    ...(card.kind === "ended" && follow && may("gonext")
-      ? [{ act: "gonext" as const, label: t("calendar.card.goNext") }]
-      : []),
-    ...(card.kind === "ended" && !follow && may("ended")
-      ? [{ act: "ended" as const, label: t("calendar.card.done") }]
-      : []),
-  ];
-  if (!join && extras.length === 0) return null;
+  const { cards } = state;
+  const card = barCard(state);
+  const join = conferenceLink(cards?.first?.event.conference_url);
+  if (!card && !join) return null;
   return (
     <div
       data-phone-bar=""
       className="flex flex-wrap gap-2 rounded-t-xl border border-b-0 border-border bg-card p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:hidden"
     >
-      {join && <JoinLink url={join} block className="min-w-0 flex-1" />}
-      {extras.map((extra) => (
-        <Button
-          key={extra.act}
-          type="button"
-          variant="outline"
-          className="h-10 pointer-coarse:min-h-11"
-          disabled={acts.busy}
-          onClick={() => void acts.run(extra.act)}
-        >
-          {extra.label}
-        </Button>
-      ))}
+      {card ? (
+        <MeetingActs card={card} state={state} bar />
+      ) : (
+        join && <JoinLink url={join} block className="min-w-0 flex-1" />
+      )}
     </div>
   );
 }

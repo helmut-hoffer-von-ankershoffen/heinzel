@@ -1,9 +1,10 @@
 """The meeting countdown's state and actions around the pure planner; behind the feature `attention_countdown`.
 
 State is kept per countdown object in the reminder profile's store, beside the calendar reminders' lock. An act
-that would tell someone (`late`, `onmyway` to an organiser, `decline`, a stay-longer) only keeps a draft and answers it;
-the person's signed `approve` of that draft at the same revision is what sends it (`_attention_drafts`). Such an act
-is offered only while the write it needs is served.
+that would tell someone (`late`, `tell`, `decline`, a stay-longer) only keeps a draft and answers it; the person's
+signed `approve` of that draft at the same revision is what sends it (`_attention_drafts`). Accept and Maybe answer the
+invitation at once: the click is the confirmation (ADR 0059). Such an act is offered only while the write it needs is
+served. On my way tells nobody and ends the countdown everywhere.
 
 The reminders task also calls `push_due`, so an iPhone whose app did not schedule a countdown's steps still gets them
 as pushes (ADR 0176).
@@ -31,11 +32,19 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, Valid
 from heinzel import Calendar, Config, Event, HeinzelError, Notifications, Settings, Window
 from heinzel.kernel import KERNEL_SECTION, CapabilityView, MaintenanceLocks, feature_enabled
 from heinzel.modules.org._agenda import CALENDAR, Chosen, effective_selection, read_selected
-from heinzel.modules.org._attention_drafts import Draft, Writes, compose, needs_draft, offerable
+from heinzel.modules.org._attention_drafts import (
+    RESPONSES,
+    Draft,
+    Writes,
+    able,
+    answering,
+    arrival,
+    compose,
+    needs_draft,
+)
 from heinzel.modules.org._extend_followup import Extension
 from heinzel.modules.org._reminder_service import Profile
 from heinzel.services.core._attention import (
-    Act,
     AttentionAnswer,
     AttentionRead,
     CalendarEvents,
@@ -48,9 +57,12 @@ from heinzel.services.core._attention import (
     coming,
     ending,
     plan,
+    row_for,
     running,
+    start_key,
     upcoming,
 )
+from heinzel.services.core._attention_choices import Act, permitted
 
 FEATURE = "attention_countdown"
 AROUND = timedelta(hours=1)
@@ -125,6 +137,10 @@ class _Request(BaseModel):
     on: bool | None = None
     minutes: Literal[1, 2, 5, 10] | None = None
     draft: str | None = Field(default=None, pattern=r"^d-[0-9a-f]{12}$")
+    accept: Literal[True] | None = None
+    """Join or go and accept the invitation too, as the choice said."""
+    other: Literal[True] | None = None
+    """Join the other meeting at the same time, the object's `also`."""
 
     @model_validator(mode="after")
     def _fields_fit_the_act(self) -> Self:
@@ -136,6 +152,9 @@ class _Request(BaseModel):
             raise ValueError(msg)
         if (self.draft is not None) != (self.act == "approve"):
             msg = "`draft` belongs to approve"
+            raise ValueError(msg)
+        if (self.accept and self.act not in {"join", "onmyway"}) or (self.other and self.act != "join"):
+            msg = "`accept` belongs to join and onmyway, `other` to join"
             raise ValueError(msg)
         return self
 
@@ -160,20 +179,16 @@ def _acted(state: State) -> bool:
     return state != State(id=state.id, rev=state.rev)
 
 
-def _offered(item: Object, event: Event | None, writes: Writes) -> Object:
-    """The object without the acts that tell someone through a write that isn't served or has nobody to tell.
-
-    Where a stay-longer can't tell the next meeting's organiser (you organise it, or mail can't be written), the
-    running meeting can still be ended or extended: without `gonext` both change the countdown only.
-    """
-    can = [act for act in item.can if offerable(act, item, event, writes)]
-    if "gonext" in item.can and "extend" not in can:
-        can = ["ended", "extend", *(act for act in can if act != "gonext")]
-    return item.model_copy(update={"can": can})
+def _offered(item: Object, event: Event | None, writes: Writes, state: State) -> Object:
+    """The object with the row that can be carried out: no act that needs a write that isn't served."""
+    if item.done is not None:
+        return item
+    row = row_for(item.mode, event, can=able(item, event, writes), announced=state.announced)
+    return item.model_copy(update={"choices": row, "can": permitted(row)})
 
 
 def _seen(item: Object) -> str:
-    return item.model_dump_json(include={"mode", "next_start", "current", "next", "quiet"})
+    return item.model_dump_json(include={"mode", "next_start", "current", "next", "quiet", "answer", "also"})
 
 
 def _applied(item: Object, state: State, request: _Request, now: datetime) -> State:
@@ -186,18 +201,20 @@ def _applied(item: Object, state: State, request: _Request, now: datetime) -> St
             changes = {"muted": request.on}
         case "skip":
             changes = {"skip": request.on}
-        case "gonext":
-            changes = {"mode": "going", "target": kept}
+        case "onmyway" if any(choice.word == "start" for choice in item.choices):
+            changes = {"done": Done(kind="joined", at=instant)}  # a block of one's own with nowhere to go: begun
+        case "gonext" | "onmyway":  # nobody is told: the running meeting counts as ended, nothing presses any more
+            changes = {"mode": "going", "target": kept, "since": instant}
+        case "back":
+            changes = {"mode": None, "since": None}
         case "ended" if item.mode == "meet-follow":
             # Ended after the next one began: on the way to it and still to join, not late for it or missed.
             began = item.next_start is not None and instant >= item.next_start
-            changes = {"mode": "going" if began else "free", "target": kept}
+            changes = {"mode": "going" if began else "free", "target": kept, "since": instant}
         case "extend":
             changes = {"target": max(item.target, instant) + (request.minutes or 0) * 60}
-        case "join":
-            changes = {"done": Done(kind="joined", at=instant)}
-        case "onmyway":  # nobody to tell: on the way, the countdown stops pressing
-            changes = {"mode": "going"}
+        case "join" | "arrived":
+            changes = {"done": Done(kind="joined", at=instant), "other": request.other is True}
         case _:  # `ended` with nothing after it; `late` and `decline` only ever keep a draft
             changes = {"done": Done(kind="ended", at=instant)}
     return state.model_copy(update=changes)
@@ -326,18 +343,19 @@ def _decide(  # noqa: PLR0913, PLR0917 - the request's parts and who speaks
     record = records[item.id]
     conflict = AttentionAnswer(status=HTTPStatus.CONFLICT, body=AttentionRead(object=item).model_dump(mode="json"))
     taken = record.draft if request.act == "approve" else None
-    drafted = request.act != "approve" and needs_draft(request.act, item, event, writes)
+    drafted = request.act != "approve" and needs_draft(request.act, item)
+    answers = request.act in {"accept", "tentative"} or request.accept is True
     approvable = taken is not None and taken.id == request.draft and taken.rev == item.rev and item.done is None
     # Who may be told can change without a new revision: the draft's act must still be offered, and still tell.
-    approvable = (
-        approvable and taken is not None and taken.act in item.can and needs_draft(taken.act, item, event, writes)
-    )
+    approvable = approvable and taken is not None and taken.act in item.can and needs_draft(taken.act, item)
     # A drafting act without its meeting is never offered; checked again so it can't fall through to a silent change.
     if (
         item.rev != request.rev
         or (request.act == "approve" and not approvable)
         or (request.act != "approve" and request.act not in item.can)
-        or (drafted and event is None)
+        or ((drafted or answers) and event is None)
+        or (request.accept is True and not any(c.act == request.act and c.accept for c in item.choices))
+        or (request.other is True and item.also is None)
     ):
         return conflict
     if taken is not None:
@@ -348,6 +366,10 @@ def _decide(  # noqa: PLR0913, PLR0917 - the request's parts and who speaks
         draft = compose(request.act, request.minutes, item, event, now)
         records[item.id] = record.model_copy(update={"draft": draft})
         return AttentionAnswer(status=HTTPStatus.OK, body={**conflict.body, "draft": draft.shown()})
+    if answers and event is not None:
+        if request.accept:  # joining or going stands, whatever the calendar says to the answer
+            _change(records, folder, item, _applied(item, record.state, request, now), via)
+        return item, answering("tentative" if request.act == "tentative" else "accept", item, event)
     applied = _applied(item, record.state, request, now)
     _change(records, folder, item, applied, via)
     if request.act == "extend" and made is not None and applied.target is not None:
@@ -380,32 +402,45 @@ def _carry(  # noqa: PLR0913, PLR0917 - the approved draft's parts and who speak
         else:
             error = "Not confirmed: the adapter didn't confirm it was done."
     now = clock()
-    outcome = "declined" if draft.effect == "decline" else "sent"
+    outcome = {"decline": "declined", "answer": "answered", "message": "sent"}[draft.effect]
+    about = _about(found, item, now)
     with _records(now) as (records, folder):
         record = records.get(item.id)
         if record is not None and done:
-            approved = _approved(item, record.state, draft, now)
+            approved = _approved(item, record.state, draft, now, about)
             _change(records, folder, item, approved, via)
             if draft.act == "extend" and made is not None and approved.target is not None:
                 extension = _extension(found, item, approved.target, now)
                 if extension is not None:
                     made.append(extension)
-        elif record is not None and record.draft is None:
+        elif record is not None and record.draft is None and draft.effect != "answer":
             records[item.id] = record.model_copy(update={"draft": draft})
         body = {**_body(found, records, folder, now, writes, speaker), outcome: done}
     if done:
         return AttentionAnswer(status=HTTPStatus.OK, body=body)
-    return AttentionAnswer(status=HTTPStatus.BAD_GATEWAY, body={**body, "error": error, "draft": draft.shown()})
+    body = {**body, "error": error} if draft.effect == "answer" else {**body, "error": error, "draft": draft.shown()}
+    return AttentionAnswer(status=HTTPStatus.BAD_GATEWAY, body=body)
 
 
-def _approved(item: Object, state: State, draft: Draft, now: datetime) -> State:
-    """The state once an approved draft was carried out: the organiser was told of the new time, or it is declined."""
-    instant = int(now.timestamp())
+def _about(found: CalendarEvents, item: Object, now: datetime) -> str | None:
+    """The name of the meeting after `item`'s boundary, by which an answer given here finds it."""
+    event = upcoming(found.events, now, item.id, provider=found.provider or "")
+    return None if event is None else start_key(event, found.provider or "")
+
+
+def _approved(item: Object, state: State, draft: Draft, now: datetime, about: str | None) -> State:
+    """The state once a draft was carried out: someone was told, or the invitation is answered."""
+    if draft.effect == "answer":
+        return state.model_copy(
+            update={"answer": RESPONSES["accept" if draft.act == "accept" else "tentative"], "about": about}
+        )
     if draft.effect == "decline":
-        return state.model_copy(update={"done": Done(kind="declined", at=instant)})
-    if draft.act == "onmyway":
-        return state.model_copy(update={"mode": "going"})
-    return state.model_copy(update={"target": max(item.target, instant) + (draft.minutes or 0) * 60, "told": True})
+        if item.mode == "meet-follow":  # the running meeting goes on, with what follows it now
+            return state.model_copy(update={"answer": "declined", "about": about})
+        return state.model_copy(update={"done": Done(kind="declined", at=int(now.timestamp()))})
+    if draft.act in {"tell", "onmyway"}:
+        return state.model_copy(update={"announced": True})
+    return state.model_copy(update={"target": arrival(draft.act, draft.minutes, item, now), "told": True})
 
 
 def _change(records: dict[str, _Record], folder: Path, item: Object, state: State, via: Via | None = None) -> None:
@@ -450,7 +485,7 @@ def _current(  # noqa: PLR0913, PLR0917 - the planner's inputs and who speaks
     seen = _seen(item)
     record = records.get(item.id)
     if record is None:
-        name, start = anchor(found.events, now, item.id, provider=found.provider) or ("", 0)
+        name, start = anchor(found.events, now, item.id, provider=found.provider, states=held) or ("", 0)
         records[item.id] = _Record(state=State(id=item.id), seen=seen, touched=now, anchor=name, start=start)
         if _inherited(records, item.id):
             return _current(found, records, folder, now, writes, speaker)  # planned again, with what the person had set
@@ -466,8 +501,8 @@ def _current(  # noqa: PLR0913, PLR0917 - the planner's inputs and who speaks
         record = record.model_copy(update={"state": record.state.model_copy(update={"done": item.done})})
         _history(folder, item.id, item.done)
     records[item.id] = record
-    event = upcoming(found.events, now, item.id, provider=found.provider)
-    return _offered(item.model_copy(update={"rev": record.state.rev}), event, writes), event
+    event = upcoming(found.events, now, item.id, provider=found.provider, states=held)
+    return _offered(item.model_copy(update={"rev": record.state.rev}), event, writes, record.state), event
 
 
 def _inherited(records: dict[str, _Record], key: str) -> bool:
@@ -544,7 +579,8 @@ def _records(now: datetime) -> Generator[tuple[dict[str, _Record], Path]]:
                 key: record for key, record in _RECORDS.validate_json(before).items() if now - record.touched <= KEEP
             }
             yield records, folder
-            after = _RECORDS.dump_json(records)
+            # Without what is at its default: an hz from before a new field still reads the file.
+            after = _RECORDS.dump_json(records, exclude_defaults=True)
             if after != before:
                 partial = folder / f".attention.{secrets.token_hex(6)}"
                 descriptor = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)

@@ -232,7 +232,7 @@ def _tell(tell: Tell, title: str, line: str) -> None:
         log_event(_EVENTS, "org.countdown.extend.notice", level=logging.WARNING, outcome="error")
 
 
-def in_background(work: Callable[[], None]) -> threading.Thread:
+def in_background(work: Callable[[], object]) -> threading.Thread:
     """Run `work` in a daemon thread and return it; the caller's answer never waits for it."""
     thread = threading.Thread(target=work, name="hz-meeting-extend", daemon=True)
     thread.start()

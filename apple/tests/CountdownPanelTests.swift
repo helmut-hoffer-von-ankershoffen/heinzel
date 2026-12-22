@@ -180,7 +180,9 @@ struct CountdownPanelTests {
         await timeLeft()
         await firstClick()
         placeLine()
-        joinMarks()
+        await rows()
+        answers()
+        gap()
         await onMyWay()
         let window = CountdownWindow()
         precondition(!window.canBecomeKey && !window.canBecomeMain && window.styleMask.contains(.nonactivatingPanel))
@@ -201,6 +203,7 @@ struct CountdownPanelTests {
         // An invitation not yet answered never grows by itself and never rings; opened, it offers its choices.
         var invited = Fixture.object(.free, can: ["decline", "mute", "skip"])
         invited.quiet = true
+        invited.answer = nil
         precondition(steps.dropLast().allSatisfy { model(invited, at: $0).form == .pill })
         precondition(steps.allSatisfy { model(invited, at: $0).presentation!.macSound == .silent })
         precondition(steps.allSatisfy { model(invited, at: $0).figure?.height == 22 }, "and its Heinzel stays small")
@@ -797,19 +800,76 @@ struct CountdownPanelTests {
         return (window, host)
     }
 
-    /// Where Join goes is a video icon, never words that widen the row: the button, when it opens, or no link.
-    static func joinMarks() {
-        let join = CountdownJoinMark(.join)!
-        precondition(join.symbol == "video.fill" && join.label == "Join video call" && join.text == nil && join.joins)
-        let opens = CountdownJoinMark(.opensAt(Fixture.target - 600), time: { _ in "10:50" })!
-        precondition(opens.symbol == "video" && opens.label == "Join opens at 10:50" && opens.text == "10:50" && !opens.joins)
-        let none = CountdownJoinMark(.noLink)!
-        precondition(none.symbol == "video.slash" && none.label == "No video link" && none.text == nil && !none.joins,
-                     "no link is a struck-through camera, not the words")
-        precondition(CountdownJoinMark(.none) == nil)
-        for symbol in [join.symbol, opens.symbol, none.symbol] {
-            precondition(NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil, "\(symbol) is an SF Symbol")
+    /// The objects hz serves for the situations of its table (`attention_choices_test.py` pins the file).
+    static let situations = try! JSONDecoder().decode(
+        [String: AttentionObject].self, from: Data(contentsOf: fixtures.appendingPathComponent("attention-situations.json")))
+
+    /// The panel draws hz's row and nothing else: its order, one filled button, never wider than the words need, and
+    /// each act sent is the one hz offered.
+    @MainActor
+    static func rows() async {
+        precondition(situations.count >= 20)
+        for (name, object) in situations {
+            let served = object.choices!
+            precondition(object.row == served, "\(name): a word or act this app does not know")
+            precondition(object.row.filter(\.primary).count == 1, name)
+            for choice in served where CountdownForm.symbol(choice.word) != nil {
+                let symbol = CountdownForm.symbol(choice.word)!
+                precondition(NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil, "\(symbol) is an SF Symbol")
+            }
+            let width = CountdownForm.top.width(row: object.row)!
+            precondition(width >= 400 && width <= 470, "\(name): the row needs \(width) points")
         }
+        let room = model(situations["in-meeting-next-overlaps"], at: -4)
+        await room.press(room.object!.choice(.onmyway)!)
+        precondition(host.acts.map { $0["act"] as? String } == ["onmyway"] && host.acts[0]["accept"] == nil, "one click")
+        precondition(room.choice == nil && room.draft == nil, "no question, no message")
+        let asked = model(situations["unanswered"], at: -4)
+        await asked.press(asked.object!.choice(.join)!)
+        precondition(host.acts.last?["act"] as? String == "join" && host.acts.last?["accept"] as? Bool == true)
+        precondition(host.openedURLs.count == 1, "the link opens at once")
+        let more = model(situations["free-link"], at: -4)
+        more.toggleMore()
+        precondition(more.choice == .more && host.acts.isEmpty)
+        await more.press(more.object!.choice(.skip)!)
+        precondition(more.choice == .hide && host.acts.isEmpty, "Hide asks for how long")
+        let note = model(situations["own-block"], at: -4)
+        await note.press(note.object!.choice(.join)!)
+        precondition(host.acts.isEmpty && host.openedURLs.isEmpty, "a note is no button")
+        // A newer hz: an act and a word this app has no text for are left out, the rest stays.
+        var newer = situations["free-link"]!
+        newer.choices!.insert(try! JSONDecoder().decode(AttentionChoice.self, from: Data(#"{"act":"beam","word":"beam"}"#.utf8)), at: 0)
+        precondition(newer.row == situations["free-link"]!.row)
+    }
+
+    /// How loud each answer is: accepted goes to the middle, maybe stays at the top, unanswered small and silent.
+    @MainActor
+    static func answers() {
+        let steps: [Double] = [-10, -5, -2, -1, 0, 1, 4]
+        func forms(_ name: String) -> [CountdownForm] { steps.map { model(situations[name], at: $0).form! } }
+        func sounds(_ name: String) -> [AttentionMacSound] { steps.map { model(situations[name], at: $0).presentation!.macSound } }
+        precondition(forms("free-link") == [.pill, .grown, .top, .centre, .centre, .centre, .centre])
+        precondition(forms("maybe") == [.pill, .grown, .top, .top, .top, .top, .top], "maybe: never the middle")
+        precondition(sounds("maybe") == [.silent, .silent, .silent, .silent, .chime, .silent, .silent], "one soft step")
+        precondition(steps.allSatisfy { model(situations["maybe"], at: $0).presentation!.colour != .red })
+        precondition(forms("unanswered") == Array(repeating: .grown, count: 7))
+        precondition(sounds("unanswered") == Array(repeating: .silent, count: 7))
+        precondition(steps.allSatisfy { model(situations["unanswered"], at: $0).figure!.height == 22 })
+        let asked = model(situations["unanswered"], at: -4).presentation!
+        precondition(asked.headline == "Not answered yet." && asked.detail.hasSuffix("Ada Example asks"), asked.detail)
+    }
+
+    /// A meeting that ends ten minutes before the next: at its end the clock runs to that start, nothing says late.
+    @MainActor
+    static func gap() {
+        let object = situations["in-meeting-next-in-15-minutes"]!
+        let gap = model(object, at: 2)
+        precondition(gap.object?.mode == .free && gap.presentation?.countdown == "13:00" && gap.form == .pill)
+        for minutes in stride(from: 0.1, to: 14.9, by: 0.5) {
+            let shown = model(object, at: minutes).presentation!
+            precondition(shown.stage < 5 && shown.colour != .red && !shown.line.contains("late"), "\(minutes): \(shown.line)")
+        }
+        precondition(model(object, at: 0).presentation?.line == "Time is up. Supplier review in 15 minutes.")
     }
 
     /// A meeting somewhere, with somebody waiting: "On my way" before it, in the row with Join, Running late and
@@ -861,14 +921,10 @@ struct CountdownPanelTests {
         precondition(told.object?.mode == .going && told.travelMinutes == 9)
         host.draft = nil
 
-        // The row fits: the Join icon (44), On my way, Running late and Can't attend each at full length, in a grown
-        // panel as wide as the top one; even with Join an icon it needs more than the grown panel's 310 inside.
-        let row = 44 + 6 + CountdownForm.rowWidth(["On my way", "Running late", "Can't attend"], symbols: 1)
-        let inner = CountdownForm.top.width! - 2 * CountdownForm.grown.inset()
-        precondition(row <= inner && row > CountdownForm.grown.width! - 2 * CountdownForm.grown.inset(), "\(row) of \(inner)")
-        precondition(CountdownForm.grown.width(for: street()) == 400 && CountdownForm.grown.width(for: Fixture.object(.free)) == 330)
-        precondition(CountdownForm.grown.width(for: Host.going(street())) == 330, "on the way: the row is Join alone")
-        precondition(CountdownForm.rowWidth(["Running late", "Can't attend"]) <= CountdownForm.grown.width! - 20)
+        // Never a cut button: the panel is as wide as its row.
+        let row = street().row
+        precondition(CountdownForm.grown.width(row: row)! > CountdownForm.grown.width!, "the row widens the grown panel")
+        precondition(CountdownForm.grown.width(row: Host.going(street()).row) == 330, "on the way: the row is Join alone")
 
         // Not offered (a video call only): no button, nothing to look up.
         let video = model(Fixture.object(.free), at: -2)
@@ -943,6 +999,26 @@ struct CountdownPanelTests {
             window.close()
             return size
         }
+        for (name, object) in situations.sorted(by: { $0.key < $1.key }) {
+            let shown = model(object, at: name == "next-has-started" ? 3 : name == "between-two-meetings" ? 1 : -2)
+            shown.art = CountdownArt(script: artwork ?? "")
+            host.look = CountdownLook(name: "Helmi", age: "grown", build: "regular", beard: nil, hat: "teal", shirt: "blue",
+                                      accessories: [])
+            await shown.refresh()
+            if shown.form == .pill { shown.toggleOpen() }
+            try write("mac-" + name, shown)
+            try write("mac-\(name)-dark", shown, appearance: .darkAqua)
+            if ["free-room-and-link", "in-meeting-next-after", "unanswered", "on-my-way-address"].contains(name) {
+                shown.toggleMore()
+                try write("mac-\(name)-more", shown)
+            }
+        }
+        for name in ["free-room-and-link", "in-meeting-next-after", "maybe", "unanswered"] {
+            let shown = model(situations[name], at: -1)
+            shown.art = CountdownArt(script: artwork ?? "")
+            await shown.refresh()
+            try write("mac-\(name)-last-minute", shown)
+        }
         try write("1-pill", model(Fixture.object(.free), at: -10))
         try write("2-grown", model(Fixture.object(.free), at: -5))
         try write("3-top", model(Fixture.object(.meetFollow), at: -2))
@@ -979,9 +1055,6 @@ struct CountdownPanelTests {
         }
         try write("12-join-video", model(team(join: "https://meet.example.com/team", can: ["join", "late", "decline", "mute", "skip"]), at: -5))
         try write("12-no-video-link", model(team(join: nil, can: ["late", "decline", "mute", "skip"]), at: -5))
-        let early = model(team(join: "https://meet.example.com/team", can: ["late", "decline", "mute", "skip"]), at: -12)
-        early.toggleOpen()
-        try write("12-join-opens-at", early)
         // On my way: before the click, in the row with Join, Running late and Can't attend; after it, on the way
         // with the time by car beside the address.
         try write("21-on-my-way-before", model(street(), at: -5))

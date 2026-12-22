@@ -1,0 +1,1880 @@
+{
+  "free-link": {
+    "id": "f507185d58e88666",
+    "rev": 0,
+    "mode": "free",
+    "target": 1796637600,
+    "next_start": 1796637600,
+    "current": null,
+    "next": {
+      "title": "Supplier review",
+      "place": null,
+      "where": "Video call",
+      "join": "https://meet.example.com/x",
+      "address": null
+    },
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": null,
+    "can": [
+      "join",
+      "onmyway",
+      "late",
+      "decline",
+      "mute",
+      "skip"
+    ],
+    "level": "full",
+    "answer": "accepted",
+    "organizer": null,
+    "choices": [
+      {
+        "act": "join",
+        "word": "join",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "onmyway",
+        "word": "onmyway",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "late",
+        "word": "late",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "decline",
+        "word": "decline",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "mute",
+        "word": "mute",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null
+  },
+  "free-room": {
+    "id": "f507185d58e88666",
+    "rev": 0,
+    "mode": "free",
+    "target": 1796637600,
+    "next_start": 1796637600,
+    "current": null,
+    "next": {
+      "title": "Supplier review",
+      "place": "Room Linde (7) [Video Room]",
+      "where": "Room Linde",
+      "join": null,
+      "address": null
+    },
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": null,
+    "can": [
+      "onmyway",
+      "late",
+      "decline",
+      "mute",
+      "skip"
+    ],
+    "level": "full",
+    "answer": "accepted",
+    "organizer": null,
+    "choices": [
+      {
+        "act": "join",
+        "word": "no_link",
+        "more": false,
+        "primary": false,
+        "enabled": false,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "onmyway",
+        "word": "onmyway",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "late",
+        "word": "late",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "decline",
+        "word": "decline",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "mute",
+        "word": "mute",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null
+  },
+  "free-room-and-link": {
+    "id": "f507185d58e88666",
+    "rev": 0,
+    "mode": "free",
+    "target": 1796637600,
+    "next_start": 1796637600,
+    "current": null,
+    "next": {
+      "title": "Supplier review",
+      "place": "Room Linde (7) [Video Room]",
+      "where": "Room Linde",
+      "join": "https://meet.example.com/x",
+      "address": null
+    },
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": null,
+    "can": [
+      "join",
+      "onmyway",
+      "late",
+      "decline",
+      "mute",
+      "skip"
+    ],
+    "level": "full",
+    "answer": "accepted",
+    "organizer": null,
+    "choices": [
+      {
+        "act": "join",
+        "word": "join",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "onmyway",
+        "word": "onmyway",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "late",
+        "word": "late",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "decline",
+        "word": "decline",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "mute",
+        "word": "mute",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null
+  },
+  "free-nothing-known": {
+    "id": "f507185d58e88666",
+    "rev": 0,
+    "mode": "free",
+    "target": 1796637600,
+    "next_start": 1796637600,
+    "current": null,
+    "next": {
+      "title": "Supplier review",
+      "place": null,
+      "where": null,
+      "join": null,
+      "address": null
+    },
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": null,
+    "can": [
+      "onmyway",
+      "late",
+      "decline",
+      "mute",
+      "skip"
+    ],
+    "level": "full",
+    "answer": "accepted",
+    "organizer": null,
+    "choices": [
+      {
+        "act": "join",
+        "word": "no_link",
+        "more": false,
+        "primary": false,
+        "enabled": false,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "onmyway",
+        "word": "onmyway",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "late",
+        "word": "late",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "decline",
+        "word": "decline",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "mute",
+        "word": "mute",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null
+  },
+  "in-meeting-next-after": {
+    "id": "2aab9d7322951c46",
+    "rev": 0,
+    "mode": "meet-follow",
+    "target": 1796637600,
+    "next_start": 1796637600,
+    "current": {
+      "title": "Roadmap sync"
+    },
+    "next": {
+      "title": "Supplier review",
+      "place": null,
+      "where": "Video call",
+      "join": "https://meet.example.com/x",
+      "address": null
+    },
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": null,
+    "can": [
+      "join",
+      "onmyway",
+      "late",
+      "extend",
+      "ended",
+      "decline",
+      "gonext",
+      "mute",
+      "skip"
+    ],
+    "level": "full",
+    "answer": "accepted",
+    "organizer": null,
+    "choices": [
+      {
+        "act": "join",
+        "word": "join",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "onmyway",
+        "word": "onmyway",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "late",
+        "word": "late",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "extend",
+        "word": "stay",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "ended",
+        "word": "ended",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "decline",
+        "word": "decline",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "mute",
+        "word": "mute",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null
+  },
+  "in-meeting-next-in-15-minutes": {
+    "id": "2aab9d7322951c46",
+    "rev": 0,
+    "mode": "meet-follow",
+    "target": 1796637600,
+    "next_start": 1796638500,
+    "current": {
+      "title": "Roadmap sync"
+    },
+    "next": {
+      "title": "Supplier review",
+      "place": "Room Linde (7) [Video Room]",
+      "where": "Room Linde",
+      "join": "https://meet.example.com/x",
+      "address": null
+    },
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": null,
+    "can": [
+      "join",
+      "onmyway",
+      "late",
+      "extend",
+      "ended",
+      "decline",
+      "gonext",
+      "mute",
+      "skip"
+    ],
+    "level": "full",
+    "answer": "accepted",
+    "organizer": null,
+    "choices": [
+      {
+        "act": "join",
+        "word": "join",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "onmyway",
+        "word": "onmyway",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "late",
+        "word": "late",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "extend",
+        "word": "stay",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "ended",
+        "word": "ended",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "decline",
+        "word": "decline",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "mute",
+        "word": "mute",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null
+  },
+  "in-meeting-next-overlaps": {
+    "id": "2aab9d7322951c46",
+    "rev": 0,
+    "mode": "meet-follow",
+    "target": 1796637600,
+    "next_start": 1796637600,
+    "current": {
+      "title": "Roadmap sync"
+    },
+    "next": {
+      "title": "Supplier review",
+      "place": "Room Linde (7) [Video Room]",
+      "where": "Room Linde",
+      "join": "https://meet.example.com/x",
+      "address": null
+    },
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": null,
+    "can": [
+      "join",
+      "onmyway",
+      "late",
+      "extend",
+      "ended",
+      "decline",
+      "gonext",
+      "mute",
+      "skip"
+    ],
+    "level": "full",
+    "answer": "accepted",
+    "organizer": null,
+    "choices": [
+      {
+        "act": "join",
+        "word": "join",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "onmyway",
+        "word": "onmyway",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "late",
+        "word": "late",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "extend",
+        "word": "stay",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "ended",
+        "word": "ended",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "decline",
+        "word": "decline",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "mute",
+        "word": "mute",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null
+  },
+  "in-meeting-nothing-after": {
+    "id": "2aab9d7322951c46",
+    "rev": 0,
+    "mode": "meet-none",
+    "target": 1796637600,
+    "next_start": null,
+    "current": {
+      "title": "Roadmap sync"
+    },
+    "next": null,
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": null,
+    "can": [
+      "ended",
+      "extend",
+      "mute",
+      "skip"
+    ],
+    "level": "full",
+    "answer": null,
+    "organizer": null,
+    "choices": [
+      {
+        "act": "ended",
+        "word": "ended",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "extend",
+        "word": "extend",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "mute",
+        "word": "mute",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null
+  },
+  "in-meeting-next-in-16-minutes": {
+    "id": "2aab9d7322951c46",
+    "rev": 0,
+    "mode": "meet-none",
+    "target": 1796637600,
+    "next_start": null,
+    "current": {
+      "title": "Roadmap sync"
+    },
+    "next": null,
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": null,
+    "can": [
+      "ended",
+      "extend",
+      "mute",
+      "skip"
+    ],
+    "level": "full",
+    "answer": null,
+    "organizer": null,
+    "choices": [
+      {
+        "act": "ended",
+        "word": "ended",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "extend",
+        "word": "extend",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "mute",
+        "word": "mute",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null
+  },
+  "between-two-meetings": {
+    "id": "2aab9d7322951c46",
+    "rev": 0,
+    "mode": "free",
+    "target": 1796638440,
+    "next_start": 1796638440,
+    "current": null,
+    "next": {
+      "title": "Supplier review",
+      "place": null,
+      "where": "Video call",
+      "join": "https://meet.example.com/x",
+      "address": null
+    },
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": null,
+    "can": [
+      "join",
+      "onmyway",
+      "late",
+      "decline",
+      "mute",
+      "skip"
+    ],
+    "level": "full",
+    "answer": "accepted",
+    "organizer": null,
+    "choices": [
+      {
+        "act": "join",
+        "word": "join",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "onmyway",
+        "word": "onmyway",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "late",
+        "word": "late",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "decline",
+        "word": "decline",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "mute",
+        "word": "mute",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null
+  },
+  "ended-early": {
+    "id": "2aab9d7322951c46",
+    "rev": 0,
+    "mode": "free",
+    "target": 1796637600,
+    "next_start": 1796637600,
+    "current": null,
+    "next": {
+      "title": "Supplier review",
+      "place": null,
+      "where": "Video call",
+      "join": "https://meet.example.com/x",
+      "address": null
+    },
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": null,
+    "can": [
+      "join",
+      "onmyway",
+      "late",
+      "decline",
+      "mute",
+      "skip"
+    ],
+    "level": "full",
+    "answer": "accepted",
+    "organizer": null,
+    "choices": [
+      {
+        "act": "join",
+        "word": "join",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "onmyway",
+        "word": "onmyway",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "late",
+        "word": "late",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "decline",
+        "word": "decline",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "mute",
+        "word": "mute",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null
+  },
+  "next-has-started": {
+    "id": "f507185d58e88666",
+    "rev": 0,
+    "mode": "free",
+    "target": 1796637600,
+    "next_start": 1796637600,
+    "current": null,
+    "next": {
+      "title": "Supplier review",
+      "place": "Room Linde (7) [Video Room]",
+      "where": "Room Linde",
+      "join": "https://meet.example.com/x",
+      "address": null
+    },
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": null,
+    "can": [
+      "join",
+      "onmyway",
+      "late",
+      "decline",
+      "mute",
+      "skip"
+    ],
+    "level": "full",
+    "answer": "accepted",
+    "organizer": null,
+    "choices": [
+      {
+        "act": "join",
+        "word": "join",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "onmyway",
+        "word": "onmyway",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "late",
+        "word": "late",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "decline",
+        "word": "decline",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "mute",
+        "word": "mute",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null
+  },
+  "on-my-way-link": {
+    "id": "f507185d58e88666",
+    "rev": 0,
+    "mode": "going",
+    "target": 1796637600,
+    "next_start": 1796637600,
+    "current": null,
+    "next": {
+      "title": "Supplier review",
+      "place": null,
+      "where": "Video call",
+      "join": "https://meet.example.com/x",
+      "address": null
+    },
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": null,
+    "can": [
+      "join",
+      "late",
+      "arrived",
+      "tell",
+      "back",
+      "mute",
+      "skip"
+    ],
+    "level": "full",
+    "answer": "accepted",
+    "organizer": null,
+    "choices": [
+      {
+        "act": "join",
+        "word": "join",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "late",
+        "word": "late",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "arrived",
+        "word": "arrived",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "tell",
+        "word": "tell",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "back",
+        "word": "back",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null
+  },
+  "on-my-way-room": {
+    "id": "f507185d58e88666",
+    "rev": 0,
+    "mode": "going",
+    "target": 1796637600,
+    "next_start": 1796637600,
+    "current": null,
+    "next": {
+      "title": "Supplier review",
+      "place": "Room Linde (7) [Video Room]",
+      "where": "Room Linde",
+      "join": "https://meet.example.com/x",
+      "address": null
+    },
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": null,
+    "can": [
+      "join",
+      "late",
+      "arrived",
+      "tell",
+      "back",
+      "mute",
+      "skip"
+    ],
+    "level": "full",
+    "answer": "accepted",
+    "organizer": null,
+    "choices": [
+      {
+        "act": "join",
+        "word": "join",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "late",
+        "word": "late",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "arrived",
+        "word": "arrived",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "tell",
+        "word": "tell",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "back",
+        "word": "back",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null
+  },
+  "on-my-way-address": {
+    "id": "f507185d58e88666",
+    "rev": 0,
+    "mode": "going",
+    "target": 1796637600,
+    "next_start": 1796637600,
+    "current": null,
+    "next": {
+      "title": "Supplier review",
+      "place": "1 Example Street, Exampleton",
+      "where": "1 Example Street, Exampleton",
+      "join": null,
+      "address": "1 Example Street, Exampleton"
+    },
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": null,
+    "can": [
+      "late",
+      "arrived",
+      "tell",
+      "back",
+      "mute",
+      "skip"
+    ],
+    "level": "full",
+    "answer": "accepted",
+    "organizer": null,
+    "choices": [
+      {
+        "act": "join",
+        "word": "no_link",
+        "more": false,
+        "primary": false,
+        "enabled": false,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "directions",
+        "word": "directions",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "late",
+        "word": "late",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "arrived",
+        "word": "arrived",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "tell",
+        "word": "tell",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "back",
+        "word": "back",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null
+  },
+  "maybe": {
+    "id": "f507185d58e88666",
+    "rev": 0,
+    "mode": "free",
+    "target": 1796637600,
+    "next_start": 1796637600,
+    "current": null,
+    "next": {
+      "title": "Supplier review",
+      "place": null,
+      "where": "Video call",
+      "join": "https://meet.example.com/x",
+      "address": null
+    },
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": null,
+    "can": [
+      "join",
+      "onmyway",
+      "accept",
+      "decline",
+      "late",
+      "mute",
+      "skip"
+    ],
+    "level": "soft",
+    "answer": "tentative",
+    "organizer": null,
+    "choices": [
+      {
+        "act": "join",
+        "word": "join",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "onmyway",
+        "word": "onmyway",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "accept",
+        "word": "accept",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "decline",
+        "word": "decline_invitation",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "late",
+        "word": "late",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null
+  },
+  "unanswered": {
+    "id": "f507185d58e88666",
+    "rev": 0,
+    "mode": "free",
+    "target": 1796637600,
+    "next_start": 1796637600,
+    "current": null,
+    "next": {
+      "title": "Supplier review",
+      "place": null,
+      "where": "Video call",
+      "join": "https://meet.example.com/x",
+      "address": null
+    },
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": true,
+    "done": null,
+    "can": [
+      "accept",
+      "decline",
+      "tentative",
+      "join",
+      "onmyway",
+      "mute",
+      "skip"
+    ],
+    "level": "silent",
+    "answer": "pending",
+    "organizer": "Ada Example",
+    "choices": [
+      {
+        "act": "accept",
+        "word": "accept",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "decline",
+        "word": "decline_invitation",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "tentative",
+        "word": "maybe",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "join",
+        "word": "accept_join",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": true
+      },
+      {
+        "act": "onmyway",
+        "word": "accept_onmyway",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": true
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null
+  },
+  "unanswered-after-the-running-one": {
+    "id": "2aab9d7322951c46",
+    "rev": 0,
+    "mode": "meet-none",
+    "target": 1796637600,
+    "next_start": null,
+    "current": {
+      "title": "Roadmap sync"
+    },
+    "next": null,
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": null,
+    "can": [
+      "ended",
+      "extend",
+      "mute",
+      "skip"
+    ],
+    "level": "full",
+    "answer": null,
+    "organizer": null,
+    "choices": [
+      {
+        "act": "ended",
+        "word": "ended",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "extend",
+        "word": "extend",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "mute",
+        "word": "mute",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": {
+      "title": "Supplier review",
+      "start": 1796637600,
+      "where": "Video call",
+      "join": "https://meet.example.com/x",
+      "unanswered": true
+    }
+  },
+  "own-block": {
+    "id": "38975a4f3c70c694",
+    "rev": 0,
+    "mode": "free",
+    "target": 1796637600,
+    "next_start": 1796637600,
+    "current": null,
+    "next": {
+      "title": "Write the report",
+      "place": null,
+      "where": null,
+      "join": null,
+      "address": null
+    },
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": true,
+    "done": null,
+    "can": [
+      "onmyway",
+      "mute",
+      "skip"
+    ],
+    "level": "silent",
+    "answer": null,
+    "organizer": null,
+    "choices": [
+      {
+        "act": "join",
+        "word": "no_link",
+        "more": false,
+        "primary": false,
+        "enabled": false,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "onmyway",
+        "word": "start",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null
+  },
+  "own-block-link": {
+    "id": "38975a4f3c70c694",
+    "rev": 0,
+    "mode": "free",
+    "target": 1796637600,
+    "next_start": 1796637600,
+    "current": null,
+    "next": {
+      "title": "Write the report",
+      "place": null,
+      "where": "Video call",
+      "join": "https://meet.example.com/x",
+      "address": null
+    },
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": true,
+    "done": null,
+    "can": [
+      "join",
+      "onmyway",
+      "mute",
+      "skip"
+    ],
+    "level": "silent",
+    "answer": null,
+    "organizer": null,
+    "choices": [
+      {
+        "act": "join",
+        "word": "join",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "onmyway",
+        "word": "start",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null
+  },
+  "own-block-address": {
+    "id": "38975a4f3c70c694",
+    "rev": 0,
+    "mode": "free",
+    "target": 1796637600,
+    "next_start": 1796637600,
+    "current": null,
+    "next": {
+      "title": "Write the report",
+      "place": "1 Example Street, Exampleton",
+      "where": "1 Example Street, Exampleton",
+      "join": null,
+      "address": "1 Example Street, Exampleton"
+    },
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": true,
+    "done": null,
+    "can": [
+      "onmyway",
+      "mute",
+      "skip"
+    ],
+    "level": "silent",
+    "answer": null,
+    "organizer": null,
+    "choices": [
+      {
+        "act": "join",
+        "word": "no_link",
+        "more": false,
+        "primary": false,
+        "enabled": false,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "onmyway",
+        "word": "onmyway",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null
+  }
+}

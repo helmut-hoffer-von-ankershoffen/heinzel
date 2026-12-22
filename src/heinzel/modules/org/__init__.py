@@ -16,6 +16,7 @@ import hashlib
 import logging
 from collections.abc import Callable, Mapping
 from datetime import date, datetime, time, timedelta
+from http import HTTPStatus
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -280,17 +281,22 @@ def attention_act(
 
 def _answer(kernel: Kernel, view: CapabilityView, body: str, via: Via) -> AttentionAnswer:
     def deliver(draft: Draft) -> bool:
-        if draft.effect == "decline":
-            return kernel.call(attention_decline, event=draft.event).response == "declined"
-        if draft.address is None:
+        if draft.effect in {"decline", "answer"}:
+            response = "declined" if draft.effect == "decline" else draft.text
+            return kernel.call(attention_respond, event=draft.event, response=response).response == response
+        if not draft.addresses:
             return False
-        sent = kernel.call(attention_send, to=draft.address, subject=draft.subject, text=draft.text)
+        sent = kernel.call(attention_send, to=draft.addresses, subject=draft.subject, text=draft.text)
         return bool(sent)
 
     extended = _follow_up(kernel, view)
-    return serve_act(
+    answer = serve_act(
         lambda: kernel.call(attention_events), body, _writes(view), deliver, _speaker(kernel), via, extended
     )
+    if answer.status == HTTPStatus.OK and "draft" not in answer.body and kernel.provides(Notifications):
+        # Every iPhone reads the countdown again, so what it scheduled itself stops at once.
+        in_background(kernel.resolve(Notifications).refresh_countdown)
+    return answer
 
 
 _MEETING_EVENTS = get_logger("heinzel.org.countdown")
@@ -400,9 +406,9 @@ def attention_web_act(
     requires=["mail:write"],
     health_feature="attention_countdown",
 )
-def attention_send(mail: Mail, to: str, subject: str, text: str) -> str:
-    """Send the approved countdown message to the meeting's organiser; the sent message's id."""
-    drafted = mail.create_draft(MailDraft(to=[to], subject=subject, text=text))
+def attention_send(mail: Mail, to: list[str], subject: str, text: str) -> str:
+    """Send the approved countdown message to the meeting's organiser or guests; the sent message's id."""
+    drafted = mail.create_draft(MailDraft(to=to, subject=subject, text=text))
     return mail.send_draft(drafted.id, drafted.content.message.id).id
 
 
@@ -423,7 +429,7 @@ def attention_move(calendar: Calendar, event: str, start: datetime | None = None
 
 
 @module.operation(
-    name="attention-decline",
+    name="attention-respond",
     read_only=False,
     private=True,
     heads=set(),
@@ -431,9 +437,9 @@ def attention_move(calendar: Calendar, event: str, start: datetime | None = None
     requires=["calendar:write"],
     health_feature="attention_countdown",
 )
-def attention_decline(calendar: Calendar, event: str) -> Event:
-    """Decline the approved meeting; its organiser hears from the calendar."""
-    return calendar.respond(event, "declined")
+def attention_respond(calendar: Calendar, event: str, response: Literal["accepted", "tentative", "declined"]) -> Event:
+    """Answer the invitation the person clicked an answer for; its organiser hears from the calendar."""
+    return calendar.respond(event, response)
 
 
 # Reminders as a task of the resident background service (ADR 0169): it runs 0126's worker cycle under the same

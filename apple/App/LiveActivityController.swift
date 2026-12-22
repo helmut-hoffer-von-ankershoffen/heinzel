@@ -197,9 +197,9 @@ enum LiveActivityController {
                 next: mode == .meetNone ? nil
                     : .init(title: "Supplier review", place: "Room Linde", join: "https://meet.example.com/x"),
                 speaker: .init(name: "Mina", hat: "#0f766e"), told: false, muted: false, skip: false,
-                can: mode == .free ? ["late", "decline", "mute", "skip"]
+                can: mode == .free ? ["join", "onmyway", "late", "decline", "mute", "skip"]
                     : mode == .meetNone ? ["ended", "extend", "mute", "skip"]
-                    : mode == .going ? ["mute", "skip"] : ["gonext", "extend", "mute", "skip"])
+                    : mode == .going ? ["join", "mute", "skip"] : ["gonext", "extend", "mute", "skip"])
         }
         await endAll()
         defaults.removeObject(forKey: startedKey)
@@ -283,7 +283,7 @@ final class AttentionPhone: ObservableObject {
                         signer: @escaping () async -> DeviceActionSigner?) -> AttentionPhone {
         let phone = AttentionPhone(link: link, signer: signer)
         shared = phone
-        AttentionIntentRunner.run = { id, act, on in await phone.run(id, act, on: on) }
+        AttentionIntentRunner.run = { id, act, on, accept in await phone.run(id, act, on: on, accept: accept) }
         Task { await AttentionNotifications.register() }
         return phone
     }
@@ -338,17 +338,22 @@ final class AttentionPhone: ObservableObject {
         return outcome
     }
 
-    /// The acts that run without the app on screen.
-    func run(_ id: String, _ act: AttentionAct, on: Bool? = nil) async -> Bool {
+    /// The acts that run without the app on screen. A message an older hz wants approved first opens nowhere here: false.
+    func run(_ id: String, _ act: AttentionAct, on: Bool? = nil, accept: Bool = false) async -> Bool {
         guard let object = await current(id) else { return false }
-        let action: AttentionAction
-        switch act {
-        case .mute: action = .mute(object, on: on ?? true)
-        case .gonext: action = .goNext(object)
-        case .ended: action = .ended(object)
-        case .join, .late, .decline, .extend, .skip, .onmyway, .approve: return false
+        let action: AttentionAction?
+        if act == .mute {
+            action = .mute(object, on: on ?? true)
+        } else if CountdownPresentation.inPlace.contains(act) {
+            let offered = object.choice(act) ?? AttentionChoice(act, act.rawValue)
+            // Only what the button said: an act that also accepts by now is not the one that was shown.
+            guard offered.accept == accept || !accept else { return false }
+            action = .choice(object, AttentionChoice(act, offered.word, accept: accept))
+        } else {
+            action = nil
         }
-        if case .done = await send(action) { return true }
+        guard let action else { return false }
+        if case .done(let response) = await send(action) { return response.draft == nil }
         return false
     }
 
@@ -374,16 +379,22 @@ final class AttentionPhone: ObservableObject {
 
     private func show(_ id: String, _ act: AttentionAct) async {
         guard let object = await current(id), object.done == nil else { return }
+        if act == .directions {
+            var parts = URLComponents(string: "https://maps.apple.com/")!
+            parts.queryItems = [URLQueryItem(name: "daddr", value: object.next?.address), URLQueryItem(name: "dirflg", value: "d")]
+            if object.next?.address != nil, let url = parts.url { _ = await UIApplication.shared.open(url) }
+            return
+        }
         guard act == .join else {
             preview = Preview(object: object, act: act)
             return
         }
         guard let url = object.next?.joinURL, await UIApplication.shared.open(url) else { return }
-        _ = await send(.join(object))
+        _ = await send(object.choice(.join).flatMap { .choice(object, $0) } ?? .join(object))
     }
 }
 
-/// The preview behind Running late, Stay longer, Extend and Can't attend. hz prepares a draft; only Send or Decline
+/// The preview behind Running late, Stay longer, Extend, Can't attend and Tell them I'm coming. hz prepares a draft; only Send or Decline
 /// under its exact text approves it, and nothing is called sent unless hz's answer says so.
 struct AttentionPreviewSheet: View {
     let phone: AttentionPhone
@@ -397,12 +408,14 @@ struct AttentionPreviewSheet: View {
     @State private var busy = false
 
     private var object: AttentionObject { latest ?? preview.object }
-    private var tellsNobody: Bool { preview.act == .extend && !object.allows(.gonext) }
+    private var tellsNobody: Bool { preview.act == .extend && object.choice(.extend)?.tells != true }
+    private var timed: Bool { preview.act == .late || preview.act == .extend }
 
     private var title: String {
         switch preview.act {
         case .late: "Running late by"
         case .decline: "Decline \(object.next?.title ?? "the meeting")?"
+        case .tell: "Tell them you're coming to \(object.next?.title ?? "the meeting")"
         default: object.mode == .meetFollow ? "Stay longer by" : "Extend by"
         }
     }
@@ -415,7 +428,7 @@ struct AttentionPreviewSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(title).font(.headline)
-            if preview.act != .decline {
+            if timed {
                 Picker("Minutes", selection: $minutes) {
                     ForEach(AttentionAction.minuteChoices, id: \.self) { Text("\($0) min").tag($0) }
                 }
@@ -456,6 +469,7 @@ struct AttentionPreviewSheet: View {
             switch preview.act {
             case .late: .late(object, minutes: minutes)
             case .decline: .decline(object)
+            case .tell: .choice(object, AttentionChoice(.tell, "tell", tells: true))!
             default: .extend(object, minutes: minutes)
             }
         }

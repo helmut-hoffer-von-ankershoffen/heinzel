@@ -7862,6 +7862,53 @@ export interface components {
             state: "not-installed" | "not-connected" | "needs-attention" | "connected";
         };
         /**
+         * Choice
+         * @description One act of the row.
+         */
+        Choice: {
+            /**
+             * Accept
+             * @description Whether it also accepts the invitation; the request then says `accept`.
+             * @default false
+             */
+            accept: boolean;
+            /**
+             * Act
+             * @description What it does; `directions` is the client's own: it opens the way to the next meeting's address.
+             */
+            act: ("join" | "late" | "decline" | "ended" | "gonext" | "extend" | "mute" | "skip" | "onmyway" | "arrived" | "back" | "tell" | "accept" | "tentative") | "directions";
+            /**
+             * Enabled
+             * @description False for a quiet note in the act's place (no video link).
+             * @default true
+             */
+            enabled: boolean;
+            /**
+             * More
+             * @description Whether it is behind the More button.
+             * @default false
+             */
+            more: boolean;
+            /**
+             * Primary
+             * @description Whether it is the one filled button.
+             * @default false
+             */
+            primary: boolean;
+            /**
+             * Tells
+             * @description Whether it first shows what someone would be told, and sends it after approval.
+             * @default false
+             */
+            tells: boolean;
+            /**
+             * Word
+             * @description The key of its text in the client's message file.
+             * @enum {string}
+             */
+            word: "join" | "no_link" | "onmyway" | "start" | "late" | "stay" | "extend" | "ended" | "decline" | "mute" | "hide" | "directions" | "arrived" | "tell" | "back" | "accept" | "maybe" | "decline_invitation" | "accept_join" | "accept_onmyway";
+        };
+        /**
          * ChromeProfileInfo
          * @description A Chrome profile to import from.
          */
@@ -8986,6 +9033,12 @@ export interface components {
          * @description The meeting countdown's object a web action names (`attention-web-act`): its id, revision and switches.
          */
         CountdownRef: {
+            /**
+             * Going
+             * @description Whether you are on your way: nothing presses any more.
+             * @default false
+             */
+            going: boolean;
             /**
              * Id
              * @description The countdown object's id.
@@ -11994,9 +12047,14 @@ export interface components {
         MeetingCard: {
             /**
              * Can
-             * @description What the meeting countdown offers for this meeting now: join, late, decline, extend, ended, gonext. Empty when the countdown is off.
+             * @description The countdown's acts for this meeting now. Empty when the countdown is off.
              */
-            can?: ("join" | "late" | "decline" | "ended" | "gonext" | "extend" | "mute" | "skip")[];
+            can?: ("join" | "late" | "decline" | "ended" | "gonext" | "extend" | "mute" | "skip" | "onmyway" | "arrived" | "back" | "tell" | "accept" | "tentative")[];
+            /**
+             * Choices
+             * @description The countdown's row for this meeting, in order, as the countdown window draws it: about the running meeting on its card, about the next one on that one's. Empty when the countdown is off.
+             */
+            choices?: components["schemas"]["Choice"][];
             /** @description The meeting, as the calendar connector gave it. */
             event: components["schemas"]["Event"];
             /** @description Its guests by answer. */
@@ -21285,6 +21343,7 @@ export type SchemaCheckAction = components['schemas']['CheckAction'];
 export type SchemaCheckReport = components['schemas']['CheckReport'];
 export type SchemaChecklist = components['schemas']['Checklist'];
 export type SchemaChecklistRow = components['schemas']['ChecklistRow'];
+export type SchemaChoice = components['schemas']['Choice'];
 export type SchemaChromeProfileInfo = components['schemas']['ChromeProfileInfo'];
 export type SchemaChromeProfiles = components['schemas']['ChromeProfiles'];
 export type SchemaClaudeScan = components['schemas']['ClaudeScan'];

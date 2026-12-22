@@ -1,4 +1,4 @@
-"""Drafts of the meeting countdown: what `late`, `onmyway`, `decline` and a stay-longer would tell, shown first.
+"""Drafts of the meeting countdown: what `late`, `tell`, `decline` and a stay-longer would tell, shown first.
 
 An act that tells someone only keeps a draft beside the object's state and answers it; nothing is sent and the
 calendar is not written. The person sees the exact text and approves that draft by its id, signed by their paired
@@ -17,10 +17,13 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from heinzel import Event
 from heinzel.services.core._attention import Object
+from heinzel.services.core._attention_choices import Act, Can
 from heinzel.spec._text import clean_text
 
-Effect = Literal["message", "decline"]
+Effect = Literal["message", "decline", "answer"]
 NAME_LIMIT = 40
+MAX_GUESTS = 100
+"""Most guests one message goes to: what one mail may carry."""
 
 
 class Writes(BaseModel):
@@ -36,15 +39,23 @@ class Draft(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
     id: str = Field(pattern=r"^d-[0-9a-f]{12}$")
-    act: Literal["late", "decline", "extend", "onmyway"]
+    act: Literal["late", "decline", "extend", "onmyway", "tell", "accept", "tentative"]
     minutes: int | None = None
     rev: int = Field(description="The object's revision the draft was made at; approving needs the same.")
     effect: Effect
     event: str = Field(description="The provider's id of the meeting concerned; never served.")
     address: str | None = Field(default=None, description="The organiser's address for a message; never served.")
+    guests: list[str] = Field(
+        default_factory=list[str], description="The guests' addresses, when you organise it yourself; never served."
+    )
     to: str = Field(default="organiser", description="Who the preview names: a display name, never an address.")
     subject: str = ""
     text: str
+
+    @property
+    def addresses(self) -> list[str]:
+        """Everyone the message goes to."""
+        return [self.address] if self.address else self.guests
 
     def shown(self) -> dict[str, JsonValue]:
         """What the client shows before the person approves."""
@@ -58,7 +69,26 @@ def _organiser(event: Event) -> str | None:
     return event.organizer.email or None
 
 
+def _guests(event: Event) -> list[str]:
+    """The guests to tell of a meeting the person organises: not the person, nobody who declined; none when unsure."""
+    me = (event.organizer.email if event.organizer else None) or ""
+    if not event.organized_by_user or not me:
+        return []
+    found = {
+        guest.email.casefold(): guest.email for guest in event.attendees if guest.email and guest.response != "declined"
+    }
+    found.pop(me.casefold(), None)
+    return list(found.values()) if len(found) <= MAX_GUESTS else []
+
+
 def _addressee(event: Event) -> str:
+    """Who gets a message, in words: the guests of one's own meeting by number, else the organiser."""
+    if (guests := len(_guests(event))) > 0:
+        return f"{guests} guest{'' if guests == 1 else 's'}"
+    return _named_organiser(event)
+
+
+def _named_organiser(event: Event) -> str:
     """The organiser as the preview names them: their display name, cleaned and cut, and never an address.
 
     The name is the inviter's own word: one that holds an address could pass for the recipient, so it is not shown.
@@ -67,39 +97,55 @@ def _addressee(event: Event) -> str:
     return f"{name} (organiser)" if name and "@" not in name else "organiser"
 
 
-def needs_draft(act: str, item: Object, event: Event | None = None, writes: Writes | None = None) -> bool:
-    """Whether `act` on `item` tells someone; `extend` does exactly while a next meeting with others follows.
+LONGEST = 10 * 60
+"""The longest stay-longer, in seconds."""
 
-    `onmyway` tells the organiser exactly where mail can be written, someone else organises `event` and the invitation
-    is answered (whoever sent an unanswered one gets no message); otherwise it only switches the countdown to going.
+
+def able(item: Object, event: Event | None, writes: Writes) -> Can:
+    """What the connected adapters could carry out for `event`, the meeting after `item`'s boundary.
+
+    A stay-longer that always ends before the next meeting starts is told to nobody.
     """
-    if act == "onmyway":
-        return (
-            writes is not None
-            and writes.mail
-            and event is not None
-            and event.response != "pending"
-            and _organiser(event) is not None
-        )
-    # The planner offers `gonext` exactly while a next meeting with someone to tell follows the current one.
-    return act in {"late", "decline"} or (act == "extend" and "gonext" in item.can)
-
-
-def offerable(act: str, item: Object, event: Event | None, writes: Writes) -> bool:
-    """Whether a draft for `act` could be approved and carried out at all."""
-    if not needs_draft(act, item, event, writes):
-        return True
     if event is None:
-        return False
-    if act == "decline":
-        return writes.calendar and event.response is not None and not event.organized_by_user
-    return writes.mail and _organiser(event) is not None
+        return Can(tell=False, ask=False, answer=False)
+    outside = _organiser(event) is not None
+    return Can(
+        tell=writes.mail and (outside or bool(_guests(event))),
+        ask=writes.mail and outside and item.target + LONGEST > event.start.timestamp(),
+        answer=writes.calendar and event.response is not None and not event.organized_by_user,
+    )
 
 
-def _delay(minutes: int | None, item: Object, event: Event, now: datetime) -> int:
+def needs_draft(act: str, item: Object) -> bool:
+    """Whether `act` on `item` first shows what someone would be told."""
+    return any(choice.act == act and choice.tells for choice in item.choices)
+
+
+def arrival(act: str, minutes: int | None, item: Object, now: datetime) -> int:
+    """When the person joins the next meeting, in epoch seconds, once `minutes` are added.
+
+    Late counts from that meeting's start, or from the time already told; a stay-longer from the running one's end.
+    """
+    since = item.target
+    if act == "late" and not item.told and item.next_start is not None:
+        since = item.next_start
+    return max(since, int(now.timestamp())) + (minutes or 0) * 60
+
+
+def _delay(act: str, minutes: int | None, item: Object, event: Event, now: datetime) -> int:
     """Whole minutes after `event` starts at which the person joins once `minutes` are added; never negative."""
-    arrival = max(item.target, int(now.timestamp())) + (minutes or 0) * 60
-    return max(0, math.ceil((arrival - event.start.timestamp()) / 60))
+    return max(0, math.ceil((arrival(act, minutes, item, now) - event.start.timestamp()) / 60))
+
+
+def answering(act: Literal["accept", "tentative"], item: Object, event: Event) -> Draft:
+    """The invitation's answer, carried out at once: the person's click on Accept or Maybe is its confirmation."""
+    return Draft(
+        id=f"d-{secrets.token_hex(6)}", act=act, rev=item.rev, effect="answer", event=event.id, text=RESPONSES[act]
+    )
+
+
+RESPONSES: dict[Act, Literal["accepted", "tentative"]] = {"accept": "accepted", "tentative": "tentative"}
+"""The calendar's word for each answer."""
 
 
 def compose(act: str, minutes: int | None, item: Object, event: Event, now: datetime) -> Draft:
@@ -109,7 +155,7 @@ def compose(act: str, minutes: int | None, item: Object, event: Event, now: date
     delay told before count too.
     """
     title = item.next.title if item.next else event.title
-    delay = _delay(minutes, item, event, now)
+    delay = _delay(act, minutes, item, event, now)
     terms: dict[str, object]
     if act == "decline":
         # Read after "To organiser": what they get, and that it is the calendar's answer only.
@@ -117,7 +163,7 @@ def compose(act: str, minutes: int | None, item: Object, event: Event, now: date
             "effect": "decline",
             "text": f'Your answer "declined" to {title}, through the calendar. No message is sent.',
         }
-    elif act == "onmyway":
+    elif act == "tell":
         terms = {"effect": "message", "subject": f"On my way: {title}", "text": f"I'm on my way to {title}."}
     elif act == "late":
         terms = {
@@ -133,6 +179,7 @@ def compose(act: str, minutes: int | None, item: Object, event: Event, now: date
             "subject": f"Joining {joining.removeprefix('about ')}: {title}",
             "text": f"{running} is running over. I'll join {title} {joining}.",
         }
+    message = terms["effect"] == "message"
     return Draft.model_validate(
         {
             **terms,
@@ -141,7 +188,8 @@ def compose(act: str, minutes: int | None, item: Object, event: Event, now: date
             "minutes": minutes,
             "rev": item.rev,
             "event": event.id,
-            "to": _addressee(event),
-            "address": _organiser(event) if terms["effect"] == "message" else None,
+            "to": _addressee(event) if message else _named_organiser(event),
+            "address": _organiser(event) if message else None,
+            "guests": _guests(event) if message else [],
         }
     )

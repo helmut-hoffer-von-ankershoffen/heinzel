@@ -11,10 +11,16 @@ struct AttentionAction: Encodable, Equatable, Sendable {
     var on: Bool? = nil
     var minutes: Int? = nil
     var draft: String? = nil
+    /// Also accept the invitation; hz takes it only for a choice that says so.
+    var accept: Bool? = nil
+    /// Join the other meeting at the same time, the object's `also`.
+    var other: Bool? = nil
 
     private init(_ object: AttentionObject, _ act: AttentionAct, on: Bool? = nil, minutes: Int? = nil,
-                 draft: String? = nil) {
+                 draft: String? = nil, accept: Bool? = nil, other: Bool? = nil) {
         self.draft = draft
+        self.accept = accept
+        self.other = other
         id = object.id
         rev = object.rev
         self.act = act
@@ -28,6 +34,13 @@ struct AttentionAction: Encodable, Equatable, Sendable {
     static func ended(_ object: AttentionObject) -> Self { Self(object, .ended) }
     static func join(_ object: AttentionObject) -> Self { Self(object, .join) }
     static func decline(_ object: AttentionObject) -> Self { Self(object, .decline) }
+    static func joinOther(_ object: AttentionObject) -> Self { Self(object, .join, other: true) }
+    /// The act of a choice, exactly as hz offered it, with the minutes of a late or extend.
+    static func choice(_ object: AttentionObject, _ choice: AttentionChoice, minutes: Int? = nil) -> Self? {
+        guard let act = choice.known, act != .directions, act != .approve else { return nil }
+        let timed = act == .late || act == .extend
+        return Self(object, act, minutes: timed ? minutes ?? minuteChoices[0] : nil, accept: choice.accept ? true : nil)
+    }
     static func onMyWay(_ object: AttentionObject) -> Self { Self(object, .onmyway) }
     static func extend(_ object: AttentionObject, minutes: Int) -> Self { Self(object, .extend, minutes: minutes) }
     static func late(_ object: AttentionObject, minutes: Int) -> Self { Self(object, .late, minutes: minutes) }
@@ -108,7 +121,7 @@ struct AttentionClient: Sendable {
         let body = try Self.body(action)
         var request = request(Self.actPath)
         // Approving waits for the mail or calendar service.
-        if action.act == .approve { request.timeoutInterval = 30 }
+        if [.approve, .accept, .tentative].contains(action.act) || action.accept == true { request.timeoutInterval = 30 }
         request.httpMethod = "POST"
         request.httpBody = body
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -146,7 +159,8 @@ struct AttentionClient: Sendable {
         switch status {
         case 200: return AttentionResponse.decode(data).map(AttentionActOutcome.done) ?? .unconfirmed
         case 409: return AttentionResponse.decode(data).map(AttentionActOutcome.stale) ?? .unconfirmed
-        case 502 where act == .approve:
+        // An approved message or an answer to an invitation the mail or calendar service refused.
+        case 502:
             return AttentionResponse.decode(data).map(AttentionActOutcome.notSent) ?? .unconfirmed
         case 404: return .unknown
         default: return .refused(status)

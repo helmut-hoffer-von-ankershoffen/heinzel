@@ -56,30 +56,6 @@ enum CountdownAnswers {
     case needs(CountdownSetup)
 }
 
-/// What stands where Join goes, as a video icon (owner decision of 2026-12-11: an icon instead of words, to keep the
-/// row narrow). `video.fill` is the Join button, `video` with the time says when Join opens, `video.slash` says there
-/// is no link. The label is both the tooltip and what VoiceOver reads.
-struct CountdownJoinMark: Equatable {
-    let symbol: String
-    let label: String
-    /// Compact text beside the icon (the time Join opens), or nil.
-    let text: String?
-    /// Whether the mark is the Join button.
-    let joins: Bool
-
-    init?(_ offer: AttentionObject.JoinOffer,
-          time: (Date) -> String = { $0.formatted(date: .omitted, time: .shortened) }) {
-        switch offer {
-        case .join: (symbol, label, text, joins) = ("video.fill", "Join video call", nil, true)
-        case .opensAt(let opens):
-            let at = time(Date(timeIntervalSince1970: TimeInterval(opens)))
-            (symbol, label, text, joins) = ("video", "Join opens at \(at)", at, false)
-        case .noLink: (symbol, label, text, joins) = ("video.slash", "No video link", nil, false)
-        case .none: return nil
-        }
-    }
-}
-
 struct CountdownWiring {
     /// The selected workspace, or nil while there is none or the feature is off.
     var connection: @MainActor () async -> CountdownConnection?
@@ -144,7 +120,10 @@ enum CountdownForm: String, CaseIterable {
     static func of(_ object: AttentionObject, _ shown: AttentionPresentation, now: Date, opened: Bool) -> Self {
         guard shown.live else { return .done }
         let form: Self
-        if object.quiet == true {
+        if object.unanswered && object.mode == .free {
+            // Small, but with the question and its answers in sight.
+            return .grown
+        } else if object.loudness == .silent {
             form = .pill
         } else if object.mode == .going {
             let start = Double(object.nextStart ?? object.target)
@@ -154,8 +133,9 @@ enum CountdownForm: String, CaseIterable {
         } else if shown.stage == 1 {
             form = .grown
         } else {
-            // One minute before somebody waits, and from then on: in the middle. With nothing after, at the top.
-            form = shown.stage >= 3 && object.mode != .meetNone ? .centre : .top
+            // One minute before somebody waits, and from then on: in the middle. With nothing after, or before a meeting
+            // you said maybe to, at the top.
+            form = shown.stage >= 3 && object.mode != .meetNone && object.loudness == .full ? .centre : .top
         }
         return form == .pill && opened ? .grown : form
     }
@@ -169,10 +149,29 @@ enum CountdownForm: String, CaseIterable {
         }
     }
 
-    /// The width for `object`: grown as wide as at the top while "On my way" joins Join, Running late and Can't
-    /// attend, so the four fit in one row (`rowWidth`).
-    func width(for object: AttentionObject) -> CGFloat? {
-        self == .grown && object.mode == .free && object.allows(.onmyway) ? Self.top.width : width
+    /// The width for a panel whose button row is `row`: never narrower than its form, never a cut button.
+    func width(row: [AttentionChoice]) -> CGFloat? {
+        guard let width else { return nil }
+        let shown = row.filter { !$0.more }
+        let buttons = shown.filter(\.enabled)
+        let icons = CGFloat(shown.count - buttons.count + (row.contains(where: \.more) ? 1 : 0))
+        let needed = Self.rowWidth(buttons.compactMap { AttentionWords.text($0.word) },
+                                   symbols: buttons.filter { Self.symbol($0.word) != nil }.count)
+        return max(width, needed + icons * (Self.iconWidth + 6) + 2 * inset())
+    }
+
+    static let iconWidth: CGFloat = 36
+
+    /// Only the acts that move you carry an icon, so five buttons stay calm.
+    static func symbol(_ word: String) -> String? {
+        switch word {
+        case "join", "accept_join": "video.fill"
+        case "onmyway", "accept_onmyway": "figure.walk"
+        case "start": "play.fill"
+        case "directions": "map"
+        case "accept": "checkmark"
+        default: nil
+        }
     }
 
     /// The panel's inner padding beside the content.
@@ -227,12 +226,15 @@ struct CountdownMotion: Equatable {
 
 // MARK: - Model
 
-/// The choices that replace the one button row.
-enum CountdownChoice: Equatable { case hide, late, extend, decline, onmyway }
+/// What replaces the one button row: how to hide, the acts behind More, or the preview of one act.
+enum CountdownChoice: Equatable { case hide, more, late, extend, decline, onmyway, tell }
 
 @MainActor @Observable
 final class CountdownModel {
-    private(set) var object: AttentionObject?
+    /// The object as hz served it last.
+    private(set) var served: AttentionObject?
+    /// The object as it is now; between two meetings the clock already runs to the next start.
+    var object: AttentionObject? { served?.at(now) }
     private(set) var now: Date
     private(set) var choice: CountdownChoice?
     private(set) var minutes = 1
@@ -313,8 +315,9 @@ final class CountdownModel {
     /// The sound icon is shown only where it does something: this Mac sounds for the object (before a meeting, not
     /// quiet), or a key is ready and hz can silence the iPhone.
     var showsSound: Bool {
+        if served?.choices != nil, object?.choice(.mute) == nil { return false }
         guard let object, presentation?.live == true else { return false }
-        return (object.mode == .free && object.quiet != true) || (setup == nil && object.allows(.mute))
+        return (object.mode == .free && object.loudness == .full) || (setup == nil && object.allows(.mute))
     }
 
     var form: CountdownForm? {
@@ -370,6 +373,8 @@ final class CountdownModel {
         case "ended": await ended()
         case "gonext": await goNext()
         case "show": await show()
+        // An act was sent through the workspace's session: show what became of it at once.
+        case "refresh": await refresh()
         default: break
         }
     }
@@ -385,7 +390,7 @@ final class CountdownModel {
         }
         if let held = localMute, next?.id != held.id || next?.muted == held.on { localMute = nil }
         if let next { skippedLocally = skippedLocally.filter { $0 == next.id } } else { skippedLocally = [] }
-        object = next
+        served = next
         if presentation?.live != true { dismiss() }
     }
 
@@ -483,28 +488,69 @@ final class CountdownModel {
     }
 
     func goNext() async { if let object { await act(.goNext(object)) } }
-    /// The meeting is over: the window closes on this Mac at once and stays closed for this object, key or not.
-    /// hz is told too where a key and a connection exist.
+    /// The meeting is over. With nothing after it the window closes on this Mac at once and stays closed for this
+    /// object, key or not; before a next one the countdown to that start goes on. hz is told where it can be.
     func ended() async {
         guard let object else { return }
         dismiss()
-        skippedLocally.insert(object.id)
+        if object.mode == .meetNone { skippedLocally.insert(object.id) }
         await updateSetup(await wiring.connection())
-        if setup == nil { await act(.ended(object)) } else { say("Not sent to your other devices.") }
+        if setup == nil {
+            await act(.ended(object))
+        } else {
+            skippedLocally.insert(object.id)
+            say("Not sent to your other devices.")
+        }
     }
 
-    func join() async {
-        guard let object else { return }
-        if let url = object.next?.joinURL { wiring.open(url) }
-        await act(.join(object))
+    /// One click on a choice of the row or behind More: exactly the act hz offered, or its preview first.
+    func press(_ choice: AttentionChoice) async {
+        guard let object, choice.enabled, let known = choice.known else { return }
+        switch known {
+        case .join:
+            if let url = object.next?.joinURL { wiring.open(url) }
+            await send(choice)
+        case .onmyway:
+            await onMyWay(choice)
+        case .late: await preview(.late)
+        case .decline: await preview(.decline)
+        case .extend: await preview(.extend)
+        case .tell: await preview(.tell)
+        case .ended: await ended()
+        case .gonext: await goNext()
+        case .mute: await toggleMute()
+        case .skip: dismiss(); self.choice = .hide
+        case .directions: openDirections()
+        case .arrived, .back, .accept, .tentative: await send(choice)
+        case .approve: break
+        }
     }
 
-    /// On the way: hz switches the countdown to going at once, or, where the organiser would be told, answers with the
-    /// draft to approve first. Then the travel time to the address is looked up.
-    func onMyWay() async {
+    private func send(_ choice: AttentionChoice) async {
+        guard let object, let action = AttentionAction.choice(object, choice) else { return }
+        dismiss()
+        await act(action)
+    }
+
+    /// Opens the acts behind More, again to close them.
+    func toggleMore() {
+        if choice == .more { dismiss() } else { dismiss(); choice = .more }
+    }
+
+    /// Join the other meeting at the same time.
+    func joinOther() async {
+        guard let object, let url = object.also?.joinURL else { return }
+        wiring.open(url)
+        // An unanswered one after the running meeting is only opened: hz has no object for joining it from here.
+        if object.also?.start == object.nextStart { await act(.joinOther(object)) }
+    }
+
+    /// On the way: hz switches the countdown to going at once and tells nobody. An hz before that may answer with a
+    /// message to approve first. Then the travel time to the address is looked up.
+    func onMyWay(_ pressed: AttentionChoice? = nil) async {
         guard let object else { return }
         dismiss()
-        let response = await act(.onMyWay(object))
+        let response = await act(pressed.flatMap { AttentionAction.choice(object, $0) } ?? .onMyWay(object))
         if let draft = response?.draft {
             choice = .onmyway
             self.draft = draft
@@ -549,10 +595,9 @@ final class CountdownModel {
     /// Whether the open choice tells somebody, so only hz's previewed draft may be sent.
     var tells: Bool {
         switch choice {
-        case .late, .decline, .onmyway: true
-        // hz offers `gonext` exactly while a next meeting with somebody to tell follows.
-        case .extend: object?.allows(.gonext) == true
-        case .hide, nil: false
+        case .late, .decline, .onmyway, .tell: true
+        case .extend: object?.choice(.extend)?.tells == true
+        case .hide, .more, nil: false
         }
     }
 
@@ -562,6 +607,7 @@ final class CountdownModel {
         case .late: .late(object, minutes: minutes)
         case .decline: .decline(object)
         case .onmyway: .onMyWay(object)
+        case .tell: .choice(object, AttentionChoice(.tell, "tell", tells: true))!
         default: .extend(object, minutes: minutes)
         }
         let asked = request
@@ -697,7 +743,8 @@ final class CountdownModel {
 extension AttentionObject {
     fileprivate func with(muted: Bool) -> AttentionObject {
         AttentionObject(id: id, rev: rev, mode: mode, target: target, nextStart: nextStart, current: current,
-                        next: next, speaker: speaker, told: told, muted: muted, skip: skip, quiet: quiet, done: done, can: can)
+                        next: next, speaker: speaker, told: told, muted: muted, skip: skip, quiet: quiet, done: done, can: can,
+                        level: level, answer: answer, organizer: organizer, choices: choices, also: also)
     }
 }
 
@@ -866,14 +913,14 @@ struct CountdownFigure: Equatable {
         guard shown.live else {
             return Self(view: .bust, height: 22, pose: object.done?.kind == .joined ? .done : .idle)
         }
-        guard object.mode != .going, object.quiet != true, shown.stage >= 1 else {
+        guard object.mode != .going, object.loudness != .silent, !object.unanswered, shown.stage >= 1 else {
             return Self(view: .bust, height: 22, pose: .idle)
         }
         switch shown.stage {
         case 1: return Self(view: .full, height: 56, pose: .idle)
         case 2: return Self(view: .full, height: 96, pose: .waiting)
         default:
-            let worried = shown.stage >= 4 && object.mode != .meetNone
+            let worried = shown.stage >= 4 && object.mode != .meetNone && object.loudness == .full
             return Self(view: .full, height: form == .centre ? 180 : 120, pose: worried ? .blocked : .waiting)
         }
     }
@@ -995,7 +1042,7 @@ struct CountdownView: View {
     var body: some View {
         if let object = model.object, let shown = model.presentation, let form = model.form {
             let moving = still == nil && !reduced && shown.live && object.mode != .going
-                && (shown.stage >= 1 || shown.macSound == .ringOnce || shown.macSound == .ringRepeating)
+                && !object.unanswered && (shown.stage >= 1 || shown.macSound == .ringOnce || shown.macSound == .ringRepeating)
             TimelineView(.animation(minimumInterval: 1 / 30, paused: !moving)) { timeline in
                 surface(object, shown, form, time: still ?? timeline.date.timeIntervalSinceReferenceDate)
             }
@@ -1014,7 +1061,7 @@ struct CountdownView: View {
         return content(object, shown, form, time: time)
             .foregroundStyle(palette.ink)
             .padding(form.inset())
-            .frame(width: form.width(for: object))
+            .frame(width: form.width(row: object.row))
             .fixedSize(horizontal: form.width == nil, vertical: true)
             .background(palette.glass, in: shape)
             .overlay { shape.strokeBorder(border, lineWidth: shown.colour == .none ? 1 : 2) }
@@ -1183,6 +1230,7 @@ struct CountdownView: View {
             } else {
                 row(object)
             }
+            if let also = shown.also { other(also, object) }
             if let problem = model.problem {
                 Text(problem).font(.system(size: 12)).foregroundStyle(palette.sub)
             }
@@ -1257,50 +1305,74 @@ struct CountdownView: View {
         }
     }
 
-    /// Where Join goes, as a video icon: the Join button, or a quiet mark saying when it opens or that there is no link.
-    @ViewBuilder private func joinMark(_ mark: CountdownJoinMark) -> some View {
-        let icon = Image(systemName: mark.symbol).font(.system(size: 13.5, weight: .semibold))
-        if mark.joins {
-            let hat = Color.countdownHat(model.object?.speaker.hat ?? "")
-            Button { Task { await model.join() } } label: { icon }
-                .buttonStyle(CountdownButtonStyle(fill: hat, text: .white, width: 28))
-                .disabled(model.busy)
-                .help(mark.label)
-                .accessibilityLabel(mark.label)
-        } else {
-            HStack(spacing: 4) {
-                icon
-                if let text = mark.text { Text(text).font(.system(size: 12.5)) }
+    /// The one button row, exactly hz's: its order, its one filled button, the rest behind More.
+    private func row(_ object: AttentionObject) -> some View {
+        let row = object.row
+        return HStack(spacing: 6) {
+            ForEach(row.filter { !$0.more }) { choice in
+                if choice.enabled {
+                    button(AttentionWords.text(choice.word) ?? "", choice.primary ? .go : .plain,
+                           symbol: CountdownForm.symbol(choice.word)) { await model.press(choice) }
+                } else {
+                    note(AttentionWords.text(choice.word) ?? "")
+                }
             }
-            .foregroundStyle(palette.sub)
-            .frame(minWidth: 36, minHeight: 36)
-            .fixedSize()
-            .help(mark.label)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(mark.label)
+            if row.contains(where: \.more) { more(open: false) }
         }
     }
 
-    /// The one button row; only what hz offers.
-    private func row(_ object: AttentionObject) -> some View {
-        let before = object.mode == .free
-        return HStack(spacing: 6) {
-            if let mark = CountdownJoinMark(object.joinOffer(now: model.now)) { joinMark(mark) }
-            if before {
-                if object.allows(.onmyway) { button("On my way", symbol: "figure.walk") { await model.onMyWay() } }
-                if object.allows(.late) { button("Running late") { await model.preview(.late) } }
-                if object.allows(.decline) { button("Can't attend") { await model.preview(.decline) } }
-            }
-            if object.mode == .meetNone && object.allows(.ended) { button("Meeting ended", .go) { await model.ended() } }
-            if object.mode == .meetFollow && object.allows(.gonext) { button("Go to next", .go) { await model.goNext() } }
-            // A meeting with nobody to tell has no next one to go to.
-            if object.mode == .meetFollow && !object.allows(.gonext) && object.allows(.ended) {
-                button("Meeting ended", .go) { await model.ended() }
-            }
-            if (object.mode == .meetNone || object.mode == .meetFollow) && object.allows(.extend) {
-                button(object.mode == .meetFollow ? "Stay longer" : "Extend") { await model.preview(.extend) }
+    /// The acts behind More, in rows of two, with the way back.
+    private func behind(_ object: AttentionObject) -> some View {
+        let acts = object.row.filter(\.more)
+        return VStack(spacing: 6) {
+            ForEach(Array(stride(from: 0, to: acts.count, by: 2)), id: \.self) { index in
+                HStack(spacing: 6) {
+                    ForEach(acts[index..<min(index + 2, acts.count)]) { choice in
+                        let muted = choice.known == .mute && model.muted
+                        button(muted ? "Sound on" : AttentionWords.text(choice.word) ?? "",
+                               symbol: CountdownForm.symbol(choice.word)) { await model.press(choice) }
+                    }
+                    if index + 2 >= acts.count { more(open: true) }
+                }
             }
         }
+    }
+
+    private func more(open: Bool) -> some View {
+        Button { model.toggleMore() } label: {
+            Image(systemName: open ? "chevron.up" : "ellipsis").font(.system(size: 13.5, weight: .semibold))
+        }
+        .buttonStyle(CountdownButtonStyle(fill: palette.button, text: palette.ink, width: CountdownForm.iconWidth - 16))
+        .help(open ? "Back" : "More")
+        .accessibilityLabel(open ? "Back" : "More")
+    }
+
+    /// A quiet note in Join's place: the struck-through video icon, its words in the tooltip and for VoiceOver.
+    private func note(_ text: String) -> some View {
+        Image(systemName: "video.slash")
+            .font(.system(size: 13.5, weight: .semibold))
+            .foregroundStyle(palette.sub)
+            .frame(width: CountdownForm.iconWidth, height: 36)
+            .help(text)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(text)
+    }
+
+    /// The other meeting at the same time, or the unanswered one after this: one quiet line with its own Join.
+    private func other(_ line: String, _ object: AttentionObject) -> some View {
+        HStack(spacing: 6) {
+            Text(line).font(.system(size: 12)).foregroundStyle(palette.sub).lineLimit(1).truncationMode(.tail)
+            Spacer(minLength: 0)
+            if object.also?.joinURL != nil, model.setup == nil {
+                Button(AttentionWords.text("join") ?? "Join") { Task { await model.joinOther() } }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12, weight: .semibold))
+                    .underline()
+                    .disabled(model.busy)
+                    .accessibilityLabel("Join \(object.also?.title ?? "")")
+            }
+        }
+        .help(object.also?.title ?? "")
     }
 
     @ViewBuilder private func choices(_ choice: CountdownChoice, _ object: AttentionObject,
@@ -1308,6 +1380,7 @@ struct CountdownView: View {
         let next = object.next?.title ?? "(no title)"
         let follow = object.mode == .meetFollow
         switch choice {
+        case .more: behind(object)
         case .hide:
             HStack(spacing: 6) {
                 button("Hide for now") { model.hideUntilNextStep() }
@@ -1338,9 +1411,9 @@ struct CountdownView: View {
                     button("Cancel") { model.dismiss() }
                 }
             }
-        case .onmyway:
+        case .onmyway, .tell:
             VStack(alignment: .leading, spacing: 7) {
-                Text("On my way to \(next)").font(.system(size: 13.5, weight: .semibold))
+                Text(choice == .tell ? "Tell them you're coming to \(next)" : "On my way to \(next)").font(.system(size: 13.5, weight: .semibold))
                 message(model.draft.map { Self.heading($0) } ?? "Preview", model.draft?.text ?? waiting)
                 HStack(spacing: 6) {
                     button("Send", .go, enabled: model.draft != nil) { await model.send() }

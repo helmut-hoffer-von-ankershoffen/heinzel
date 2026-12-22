@@ -9,7 +9,7 @@ import pytest
 from heinzel import Event
 from heinzel.modules.org._agenda import Agenda, CalendarWeek
 from heinzel.modules.org._meetings import guest_groups, read_meetings
-from heinzel.services.core._attention import Object, plan
+from heinzel.services.core._attention import Object, State, plan
 
 pytestmark = pytest.mark.unit
 
@@ -63,7 +63,9 @@ def test_the_fixtures_say_what_the_design_says() -> None:
     assert "late" in late.first.can  # type: ignore[union-attr]
     assert kinds["now-overlap"].then.relation == "overlap"  # type: ignore[union-attr]
     assert not kinds["now-on-time-then"].first.late  # type: ignore[union-attr]
-    assert kinds["ended-follow-up"].first.can == ["gonext", "extend"]  # type: ignore[union-attr]
+    follow = kinds["ended-follow-up"].first
+    assert follow is not None
+    assert (follow.kind, follow.can) == ("next", ["join", "onmyway", "late", "decline"]), "over: the next one counts"
     assert kinds["nothing"].first is None
     assert kinds["problem"].problem
     assert kinds["problem"].fix
@@ -206,3 +208,27 @@ def test_default_and_mail_events_still_count_as_meetings(kind: str) -> None:
     cards = cards_for(event("a", NOW - timedelta(minutes=2), NOW + timedelta(hours=1), kind=kind), now=NOW)
     assert cards.first is not None
     assert cards.first.kind == "now"
+
+
+def test_the_row_stands_on_the_card_it_is_about() -> None:
+    running = event("a", NOW - timedelta(minutes=30), NOW + timedelta(minutes=5))
+    follow = event("b", NOW + timedelta(minutes=10), NOW + timedelta(minutes=40))
+    cards = cards_for(running, follow, now=NOW)
+    assert cards.first is not None
+    assert cards.then is not None
+    assert [choice.act for choice in cards.first.choices] == ["extend", "ended"]
+    assert [choice.act for choice in cards.then.choices] == ["join", "onmyway", "late", "decline"]
+    assert [choice.act for choice in cards.then.choices if choice.primary] == ["join"]
+
+
+def test_on_the_way_no_card_says_late() -> None:
+    begun = event("a", NOW - timedelta(minutes=3), NOW + timedelta(hours=1))
+    first = plan([begun], NOW, provider="p")
+    assert first is not None
+    going = plan([begun], NOW, State(id=first.id, mode="going"), provider="p")
+    agenda = Agenda(now=NOW, timezone="UTC", current=begun, next=None)
+    cards = read_meetings(agenda, None, going, NOW, OWNER)
+    assert cards.first is not None
+    assert cards.countdown is not None
+    assert (cards.first.late, cards.countdown.going) == (False, True)
+    assert "arrived" in cards.first.can

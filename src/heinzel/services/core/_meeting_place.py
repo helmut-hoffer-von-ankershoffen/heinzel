@@ -70,6 +70,14 @@ def street_address(location: str | None) -> str | None:
     return _cut(text)
 
 
+def is_somewhere(event: Event) -> bool:
+    """Whether one goes somewhere for `event`: a booked room or any written place, not a link or a video service."""
+    if event.rooms:
+        return True
+    text = " ".join(clean_text(event.location or "").split())
+    return bool(text) and _service(text) is None and "://" not in text and not (" " not in text and "/" in text)
+
+
 def near_places(events: Iterable[Event], at: datetime, home_zone: str | None = None) -> list[str]:
     """Where the user is at an aware instant: the working location's label covering it, then the city of `home_zone`.
 
