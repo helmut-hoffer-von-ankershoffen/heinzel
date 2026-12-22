@@ -2438,6 +2438,12 @@ struct ConnectionView: View {
         !loadingWorkspace && loadFailure == nil ? chatRequest : nil
     }
 
+    #if os(iOS)
+    /// For the closures the page keeps: `scenePhase` there stays what it was when the page was made, which is
+    /// `inactive` during a launch, and then the page's Workspaces menu and widget sign-in never worked.
+    private static var inFront: Bool { UIApplication.shared.applicationState == .active }
+    #endif
+
     private func workspacePage(_ page: WorkspacePage, obscured: Bool) -> some View {
         let endpoint = page.endpoint
         let revision = page.id
@@ -2459,7 +2465,7 @@ struct ConnectionView: View {
             #if os(macOS)
             self.endpoint == endpoint && loadRevision == revision && menuState.workspaceAvailable
             #else
-            self.endpoint == endpoint && loadRevision == revision && scenePhase == .active &&
+            self.endpoint == endpoint && loadRevision == revision && Self.inFront &&
                 confirmedOrigin == endpoint.origin && !choosingWorkspace && !showConnection &&
                 workspaceEntry == nil && pendingSwitch == nil && !loadingWorkspace && loadFailure == nil
             #endif
@@ -2486,7 +2492,7 @@ struct ConnectionView: View {
                                              thisMacName: name, localSession: localSession)
         }, isEnrollmentViewCurrent: {
             #if os(iOS)
-            self.endpoint == endpoint && loadRevision == revision && !choosingWorkspace && !showingColdStart && scenePhase == .active
+            self.endpoint == endpoint && loadRevision == revision && !choosingWorkspace && !showingColdStart && Self.inFront
             #else
             self.endpoint == endpoint && loadRevision == revision && !choosingWorkspace && !showingColdStart
             #endif
