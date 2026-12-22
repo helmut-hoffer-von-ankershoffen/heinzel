@@ -10,6 +10,7 @@ import pytest
 
 from heinzel.modules.org import _attention_service, _attention_store
 from heinzel.modules.org._attention_store import opened
+from heinzel.modules.org._steady import LastGood
 from tests.integration.meeting_sequences_test import FULL, World, act, at, calendar, day, runs, said
 from tests.integration.web_attention_test import TOKEN, _meeting
 
@@ -100,3 +101,12 @@ def test_a_cancellation_said_at_a_wrong_time_is_not_said_for_a_day(day: World) -
     assert all(record.said is None or record.said <= day.now for record in records)
     assert all(record.touched <= day.now + timedelta(minutes=5) for record in records)
     assert timedelta(days=1) == _attention_store.KEEP
+
+
+def test_a_calendar_read_at_a_wrong_time_is_nothing_known() -> None:
+    """It reached from the wrong time on, so today's meetings may be missing in it."""
+    held = LastGood(None)
+    held.keep("fixturecalendar", "mine", [("mine", True, _meeting("tomorrow", 24 * 60, 25 * 60))], at(24 * 60 - 10))
+    assert held.of("fixturecalendar", "mine", at(24 * 60 - 9)) is not None
+    assert held.of("fixturecalendar", "mine", at(0)) is None
+    assert held.whole("fixturecalendar", set(), at(0)) is None
