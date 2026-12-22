@@ -454,7 +454,8 @@ def test_busy_worker_threads_dont_delay_the_end():
     asyncio.run(scenario())
 
 
-def test_a_store_that_cant_be_read_ends_it_within_half_a_minute(monkeypatch):
+@pytest.mark.parametrize("error", [HeinzelError, OSError, ValueError, KeyError])
+def test_a_store_that_cant_be_read_ends_it_within_half_a_minute(monkeypatch, error):
     from heinzel.heads.web import _removed
 
     assert _removed.LOOK_SECONDS <= _removed.TRUST_SECONDS <= 30
@@ -469,7 +470,7 @@ def test_a_store_that_cant_be_read_ends_it_within_half_a_minute(monkeypatch):
         if now[0] < 5:
             return True
         msg = "The paired device store is damaged"
-        raise HeinzelError(msg)
+        raise error(msg)
 
     monkeypatch.setattr(_removed.asyncio, "sleep", sleep)
     asyncio.run(_removed.removed(unreadable, clock=lambda: now[0]))

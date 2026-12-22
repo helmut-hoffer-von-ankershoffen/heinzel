@@ -14,7 +14,6 @@ from collections.abc import Callable
 import anyio
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from heinzel.kernel import HeinzelError
 from heinzel.kernel._logging import log_event
 
 LOOK_SECONDS = 1.0
@@ -36,9 +35,9 @@ async def removed(allowed: Allowed, *, clock: Callable[[], float] = time.monoton
             if not allowed():  # a short file read, here on purpose: busy worker threads must not delay it
                 return
             trusted = clock()
-        except (HeinzelError, OSError):
+        except Exception as exc:  # noqa: BLE001 - whatever went wrong, it is no yes: nobody else ends what is open
             if clock() - trusted >= TRUST_SECONDS:
-                log_event(log, "web.removed.unknown", level=logging.WARNING)
+                log_event(log, "web.removed.unknown", level=logging.WARNING, problem=type(exc).__name__)
                 return
         await asyncio.sleep(LOOK_SECONDS)
 
