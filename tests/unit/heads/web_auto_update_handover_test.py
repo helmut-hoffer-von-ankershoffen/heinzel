@@ -9,7 +9,7 @@ from heinzel import HeinzelError
 from heinzel.kernel import DaemonInstallationLifecycle, PluginReleases
 from heinzel.modules.system._handover import PendingHandoverError, RestoredHandoverError
 from tests.unit.heads.web_auto_update_test import (
-    EdgePlugins,
+    DevPlugins,
     Receipt,
     _isolate_desktop_installation,  # noqa: F401 - the autouse fixture, for these tests too
     advance,
@@ -30,8 +30,8 @@ def interrupted(*, refused=False):
 def rolled_back(make_kernel, tmp_path, monkeypatch, *, outcome=None):
     monkeypatch.setattr(Receipt, "startup_fingerprint", lambda _self: TOOL)
     monkeypatch.setattr(Receipt, "startup_state_matches", lambda _self: True)
-    made, clock, calls, kernel = updater(make_kernel, tmp_path, channel="edge", outcome=outcome or interrupted())
-    kernel.bind(PluginReleases, EdgePlugins())
+    made, clock, calls, kernel = updater(make_kernel, tmp_path, channel="dev", outcome=outcome or interrupted())
+    kernel.bind(PluginReleases, DevPlugins())
     advance(made, clock, 5 * 60)
     advance(made, clock, 30)
     assert calls["update"] == 1
@@ -163,8 +163,8 @@ def test_a_failed_startup_trial_remains_refused_even_when_the_rollback_handover_
 @pytest.mark.parametrize("refused", [True, False])
 def test_another_writer_changed_the_plan_while_the_plugin_was_rolling_back(make_kernel, tmp_path, monkeypatch, refused):
     monkeypatch.setattr(Receipt, "startup_fingerprint", lambda _self: TOOL)
-    made, clock, _, kernel = updater(make_kernel, tmp_path, channel="edge")
-    kernel.bind(PluginReleases, EdgePlugins())
+    made, clock, _, kernel = updater(make_kernel, tmp_path, channel="dev")
+    kernel.bind(PluginReleases, DevPlugins())
     advance(made, clock, 5 * 60)
 
     def rollback(_news):

@@ -662,7 +662,7 @@ def test_adding_a_newer_tag_of_a_plugin_replaces_only_its_old_exact_pin(pinned_g
 
 
 @pytest.fixture
-def edge_mac(tmp_path, monkeypatch, original_python):
+def dev_mac(tmp_path, monkeypatch, original_python):
     """A Mac on 18 Dec: hz 0.9.99rc8, the only release in the index, with heinzel-hm 0.3.61 pinned `==0.3.61`.
     Both releases of the plugin need `heinzel>=0.9.83,<0.10`, as heinzel-hm's do."""
     wheels = tmp_path / "wheels"
@@ -679,18 +679,18 @@ def edge_mac(tmp_path, monkeypatch, original_python):
 
 
 @pytest.mark.timeout(120)
-def test_an_automatic_update_moves_a_plugin_past_its_old_pin_on_a_release_candidate(edge_mac, tmp_path):
+def test_an_automatic_update_moves_a_plugin_past_its_old_pin_on_a_release_candidate(dev_mac, tmp_path):
     announced = Announcement(None, {"heinzel-hm": "0.3.62"}, exclude_newer=datetime.now(UTC) + timedelta(days=1))
-    service = UpdateService(edge_mac, None, home=tmp_path / "home")  # type: ignore[arg-type]
+    service = UpdateService(dev_mac, None, home=tmp_path / "home")  # type: ignore[arg-type]
     result = service.apply_announced(announced, current="0.9.99rc8", folder=tmp_path / "state", trial=lambda v: True)
     assert result.updated, result.message
-    found = environment_versions(edge_mac.prefix)
+    found = environment_versions(dev_mac.prefix)
     assert (found["heinzel"], found["heinzel-hm"]) == ("0.9.99rc8", "0.3.62")  # the range allows the candidate
-    assert constraints(edge_mac) == []  # the old pin went
+    assert constraints(dev_mac) == []  # the old pin went
 
 
 class Candidate(ReleaseSource):
-    """The release source of an edge Mac whose newest release is the candidate it runs."""
+    """The release source of a Dev Mac whose newest release is the candidate it runs."""
 
     def latest_version(self, timeout):
         return "0.9.99rc8"
@@ -700,23 +700,23 @@ class Candidate(ReleaseSource):
 
 
 @pytest.mark.timeout(120)
-def test_an_update_by_hand_moves_a_plugin_past_its_old_pin_instead_of_holding_it_back(edge_mac, tmp_path, monkeypatch):
+def test_an_update_by_hand_moves_a_plugin_past_its_old_pin_instead_of_holding_it_back(dev_mac, tmp_path, monkeypatch):
     """`hz system update` said "Held back at 0.3.61: it does not allow the new hz yet": uv refused the old pin."""
     wheel(tmp_path / "wheels", "heinzel-hm", "0.3.63", requires=("heinzel>=0.9.83,<0.10",))
 
     def hz(*args):
-        found = environment_versions(edge_mac.prefix)
+        found = environment_versions(dev_mac.prefix)
         if args == ("--version",):
             return f"hz {found['heinzel']}"
         return json.dumps([{"distribution": n, "version": v} for n, v in found.items() if n.startswith("heinzel-")])
 
-    monkeypatch.setattr(edge_mac, "hz", hz)
+    monkeypatch.setattr(dev_mac, "hz", hz)
     state = FileInstallationState(tmp_path / "state")
-    service = UpdateService(edge_mac, Candidate(), home=tmp_path / "home", state=state, probe=lambda url: None)
+    service = UpdateService(dev_mac, Candidate(), home=tmp_path / "home", state=state, probe=lambda url: None)
     result = service.update(None, current="0.9.99rc8", daemon=False)
     [hm] = [plugin for plugin in result.plugins if plugin.distribution == "heinzel-hm"]
     assert (hm.status, hm.after) == ("upgraded", "0.3.63"), hm.reason
-    assert environment_versions(edge_mac.prefix)["heinzel-hm"] == "0.3.63"
+    assert environment_versions(dev_mac.prefix)["heinzel-hm"] == "0.3.63"
 
 
 @pytest.mark.timeout(60)

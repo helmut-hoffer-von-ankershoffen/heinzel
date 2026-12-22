@@ -47,10 +47,10 @@ class WorkspaceInstalledVersion(BaseModel):
 
     version: str | None = Field(default=None, description="Verified installed Core version, or null if unavailable.")
     updated_at: datetime | None = Field(default=None, description="Unknown unless an installation event is verified.")
-    source: Literal["pypi", "release", "edge", "url", "git", "local"] | None = Field(
+    source: Literal["pypi", "release", "url", "git", "local"] | None = Field(
         default=None, description="Where the uv tool receipt installs Core from, without its ref; null if unknown."
     )
-    channel: Literal["stable", "beta", "edge", "main"] | None = Field(
+    channel: Literal["stable", "beta", "dev", "main"] | None = Field(
         default=None, description="The update channel this installation follows; null if unknown."
     )
 
@@ -179,7 +179,7 @@ _SOURCES: dict[str, Literal["pypi", "release", "url", "git", "local"]] = {
 }
 
 
-def _source(installation: Installation) -> Literal["pypi", "release", "edge", "url", "git", "local"] | None:
+def _source(installation: Installation) -> Literal["pypi", "release", "url", "git", "local"] | None:
     """The receipt's kind only: a local path or private URL never leaves the host."""
     try:
         pin = installation.core_pin()
@@ -187,18 +187,18 @@ def _source(installation: Installation) -> Literal["pypi", "release", "edge", "u
         return None
     if pin is None:
         return None
-    return "edge" if pin.is_edge else _SOURCES.get(pin.kind)
+    return "release" if pin.is_release_wheel else _SOURCES.get(pin.kind)
 
 
-_CHANNELS: dict[str, Literal["stable", "beta", "edge", "main"]] = {
+_CHANNELS: dict[str, Literal["stable", "beta", "dev", "main"]] = {
     "stable": "stable",
     "beta": "beta",
-    "edge": "edge",
+    "dev": "dev",
     "main": "main",
 }
 
 
-def _channel(kernel: object) -> Literal["stable", "beta", "edge", "main"] | None:
+def _channel(kernel: object) -> Literal["stable", "beta", "dev", "main"] | None:
     try:
         channel: object = getattr(
             getattr(kernel, "settings", None), "update_channel", None

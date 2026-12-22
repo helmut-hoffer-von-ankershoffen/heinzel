@@ -2252,7 +2252,6 @@ Module `system`. Changes state. Result: `UpdateResult {before: string, after: st
             "stable",
             "beta",
             "dev",
-            "edge",
             "main",
             "release"
           ],
@@ -2263,7 +2262,7 @@ Module `system`. Changes state. Result: `UpdateResult {before: string, after: st
         }
       ],
       "default": null,
-      "description": "Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest published stable release, also from the other channels once it is as new; `beta`: the newest accepted candidate, or stable once it is newer; `dev` (stored as `edge`, which works too): the newest build, candidate or stable release; or `main`: its newest commit.",
+      "description": "Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest published stable release, also from the other channels once it is as new; `beta`: the newest accepted candidate, or stable once it is newer; `dev`: the newest build, candidate or stable release; or `main`: its newest commit.",
       "title": "Channel"
     },
     "yes": {
@@ -2383,7 +2382,7 @@ Module `system`. Changes state. Result: `KeptReport {kept: list[KeptPlugin], mes
 
 Show the update channel, or say what switching changes and, with `--yes`, switch.
 
-Module `system`. Changes state. Result: `ChannelReport {channel: string, changed: boolean, statement: string, edge: string \| null, beta: string \| null, edge_candidate: boolean, installed: string, installed_ahead: boolean, installed_candidate: boolean}`.
+Module `system`. Changes state. Result: `ChannelReport {channel: string, changed: boolean, statement: string, dev: string \| null, beta: string \| null, dev_candidate: boolean, installed: string, installed_ahead: boolean, installed_candidate: boolean}`.
 
 ```json
 {
@@ -2395,7 +2394,6 @@ Module `system`. Changes state. Result: `ChannelReport {channel: string, changed
             "stable",
             "beta",
             "dev",
-            "edge",
             "main"
           ],
           "type": "string"

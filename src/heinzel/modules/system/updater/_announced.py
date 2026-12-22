@@ -141,7 +141,7 @@ class Announcement:
     commit: str | None = None
     """The commit hz's release tag named when it was announced."""
     digest: str | None = None
-    """On the edge channel: the sha256 of the announced hz release's wheel, which hz checks itself (ADR 0114)."""
+    """On Dev and Beta: the sha256 of the announced hz release's wheel, which hz checks itself (ADR 0114)."""
     plugin_commits: Mapping[str, str] = field(default_factory=dict[str, str])
     """For announced plugins pinned to a GitHub commit: the commit their release tag named when it was announced."""
     exclude_newer: datetime | None = None
@@ -149,7 +149,7 @@ class Announcement:
     exclude_newer_core: datetime | None = None
     """The same for hz itself: hz's minimum age."""
     exclude_newer_plugins: Mapping[str, datetime] = field(default_factory=dict[str, datetime])
-    """The same for these announced plugins, each held at its exact version: on edge, a first-party release may be
+    """The same for these announced plugins, each held at its exact version: on Dev, a first-party release may be
     minutes old (ADR 0137, amended 18 Dec). What they need still resolves within `exclude_newer`."""
 
 

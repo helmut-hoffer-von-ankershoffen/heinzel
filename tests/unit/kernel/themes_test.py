@@ -466,7 +466,7 @@ def test_a_font_that_is_no_woff2_or_too_large_is_refused_at_import(tmp_path):
         Module("acme", "Acme.").theme(a_theme_dir(tmp_path / "ttf", b"\x00\x01\x00\x00true type"))
     with pytest.raises(ValueError, match="larger than 2 MB"):
         Module("acme", "Acme.").theme(a_theme_dir(tmp_path / "big", WOFF2 + b"\x00" * MAX_FONT_BYTES))
-    assert Module("acme", "Acme.").theme(a_theme_dir(tmp_path / "edge", WOFF2.ljust(MAX_FONT_BYTES, b"\x00")))
+    assert Module("acme", "Acme.").theme(a_theme_dir(tmp_path / "at-the-limit", WOFF2.ljust(MAX_FONT_BYTES, b"\x00")))
 
 
 def test_a_font_path_that_is_a_directory_is_refused(tmp_path):

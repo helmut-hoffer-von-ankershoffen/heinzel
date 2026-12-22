@@ -151,7 +151,7 @@ Constraints per workflow:
 - `candidate.yml` (core only, `sm release rc`): cuts one candidate `vX.Y.ZrcN` on `release/vX.Y.ZrcN` from the newest
   tested main commit (`scripts/release_cut.py`, ADR 0114): stamp, Publish's release source check, then the branch and
   the tag in one atomic push with `RELEASE_DEPLOY_KEY` (environment `release`, hosted runner, push job, its last step
-  only). A dry run until `release_cut.py ready` reads back `RELEASE_CHANNELS=edge`, rulesets B1/B2 on the exact
+  only). A dry run until `release_cut.py ready` reads back `RELEASE_CHANNELS=rc`, rulesets B1/B2 on the exact
   `release/` branch, B3' and B4b on `refs/tags/v*rc*`, B4a on `refs/tags/v*`, environment `release` on `main` only,
   tag `v*rc*` on `macos-developer-id` (every tag pattern it admits key-created) and a stamped tree whose signing policy
   signs the candidate's tag, and for an rc PyPI holds less than 80% of its storage limit; the push job reads them back

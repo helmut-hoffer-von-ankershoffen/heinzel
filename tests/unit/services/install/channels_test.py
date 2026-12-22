@@ -44,16 +44,16 @@ CAUGHT_UP = ("0.9.99", "0.9.100", "0.9.100.dev31")
         ("beta", NEW, "0.9.100", None),  # 0.9.101 is not accepted yet
         ("beta", NEW, "0.9.101.dev3", None),  # left Dev: waits
         ("beta", CAUGHT_UP, "0.9.99", "0.9.100"),
-        ("edge", OLD, "0.9.98", "0.9.99rc27"),
-        ("edge", OLD, "0.9.99rc26", "0.9.99rc27"),
-        ("edge", OLD, "0.9.99rc27", None),
-        ("edge", NEW, "0.9.98", "0.9.101.dev3"),
-        ("edge", NEW, "0.9.99rc27", "0.9.101.dev3"),
-        ("edge", NEW, "0.9.100", "0.9.101.dev3"),
-        ("edge", NEW, "0.9.101.dev3", None),
-        ("edge", CAUGHT_UP, "0.9.100.dev31", "0.9.100"),
-        ("edge", ("0.9.99rc9", "0.9.99rc10"), "0.9.99rc9", "0.9.99rc10"),  # numbers, not text
-        ("edge", ("0.9.99", "0.9.100.dev9", "0.9.100.dev10"), "0.9.99", "0.9.100.dev10"),
+        ("dev", OLD, "0.9.98", "0.9.99rc27"),
+        ("dev", OLD, "0.9.99rc26", "0.9.99rc27"),
+        ("dev", OLD, "0.9.99rc27", None),
+        ("dev", NEW, "0.9.98", "0.9.101.dev3"),
+        ("dev", NEW, "0.9.99rc27", "0.9.101.dev3"),
+        ("dev", NEW, "0.9.100", "0.9.101.dev3"),
+        ("dev", NEW, "0.9.101.dev3", None),
+        ("dev", CAUGHT_UP, "0.9.100.dev31", "0.9.100"),
+        ("dev", ("0.9.99rc9", "0.9.99rc10"), "0.9.99rc9", "0.9.99rc10"),  # numbers, not text
+        ("dev", ("0.9.99", "0.9.100.dev9", "0.9.100.dev10"), "0.9.99", "0.9.100.dev10"),
     ],
 )
 def test_what_each_channel_moves_an_installation_to(channel, offers, installed, moves_to):
@@ -66,12 +66,12 @@ def test_what_each_channel_moves_an_installation_to(channel, offers, installed, 
 @pytest.mark.parametrize("digest", [None, "", "another"])
 def test_a_flagged_final_counts_only_with_its_own_wheel_accepted(digest):
     offers = [published("0.9.100?"), published("0.9.99")]
-    for channel in ("beta", "edge"):
+    for channel in ("beta", "dev"):
         assert str(next(offered(channel, offers, lambda _v: digest)).version) == "0.9.99"
 
 
 def test_a_local_build_is_never_offered():
-    assert list(offered("edge", [Offer(Version("0.9.99+local"))], lambda _v: None)) == []
+    assert list(offered("dev", [Offer(Version("0.9.99+local"))], lambda _v: None)) == []
 
 
 @pytest.mark.parametrize(
@@ -90,8 +90,8 @@ def test_people_read_a_build_with_dashes_and_tools_read_the_file_form(text, show
     assert shown_version(text) == shown
 
 
-def test_the_stored_word_edge_reads_dev():
-    assert [label(name) for name in ("stable", "beta", "edge", "main")] == ["stable", "Beta", "Dev", "main"]
+def test_the_stored_word_dev_reads_dev():
+    assert [label(name) for name in ("stable", "beta", "dev", "main")] == ["stable", "Beta", "Dev", "main"]
 
 
 @pytest.mark.parametrize(
@@ -99,10 +99,10 @@ def test_the_stored_word_edge_reads_dev():
     [
         ("stable", "0.9.99", "stable", True),
         ("beta", "0.9.100", "beta", True),
-        ("beta", "0.9.100", "edge", True),
+        ("beta", "0.9.100", "dev", True),
         ("beta", "0.9.100", "stable", False),  # just went back to Stable: the candidate is no news there
-        ("edge", "0.9.100.dev3", "beta", False),
-        ("edge", "0.9.100.dev3", "edge", True),
+        ("dev", "0.9.100.dev3", "beta", False),
+        ("dev", "0.9.100.dev3", "dev", True),
     ],
 )
 def test_the_cached_release_is_news_only_where_the_channel_takes_it(tmp_path, seen_on, latest, asked, news):

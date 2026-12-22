@@ -29,7 +29,7 @@ export type AutoUpdateStatus = {
   checked_at?: string | null;
   /** A newer Heinzel release held back because its release is not accepted yet; a newer one may have replaced it. */
   core_held?: string | null;
-  /** On edge: why `core_held` waits, in the server's plain words (not accepted yet, too new, still trying out). */
+  /** On Dev: why `core_held` waits, in the server's plain words (not accepted yet, too new, still trying out). */
   core_held_reason?: string | null;
   /**
    * Why the news that waits is not installed until a person acts. It stays after its message was dismissed.

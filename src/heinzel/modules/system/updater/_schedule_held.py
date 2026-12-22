@@ -45,13 +45,13 @@ class SchedulePluginNews:
     def _check_plugins(self, settings: Settings, now: datetime) -> PluginNews:
         """Newer plugin releases old enough to install that can move with what they need, dependencies first.
 
-        On edge, a release of a plugin pinned to a commit of one of the maintainer's repositories (by its release tag)
+        On Dev, a release of a plugin pinned to a commit of one of the maintainer's repositories (by its release tag)
         or a first-party one from PyPI is old enough at once (ADR 0137, amended 18 Dec); every other release, and every
         one on stable, waits the minimum age.
         """
         if not self._kernel.provides(PluginReleases):
             return PluginNews({})
-        gate = AgeGate(settings.auto_update_plugin_min_age_hours, now, edge=settings.update_channel == "edge")
+        gate = AgeGate(settings.auto_update_plugin_min_age_hours, now, dev=settings.update_channel == "dev")
         return self._kernel.resolve(PluginReleases).announceable(TIMEOUT, gate)
 
     def _forget_installed_plugins(self, plan: Plan) -> None:

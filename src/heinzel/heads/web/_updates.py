@@ -339,7 +339,9 @@ def add_updates(  # noqa: PLR0913 - the server's parts and its two busy checks, 
         enabled = current.update_check
         pin = installation.core_pin()
         source_allowed = pin is not None and (
-            pin.kind in {"release", "default", "index"} or pin.is_edge or (pin.kind == "ref" and pin.ref == "main")
+            pin.kind in {"release", "default", "index"}
+            or pin.is_release_wheel
+            or (pin.kind == "ref" and pin.ref == "main")
         )
         reason = (
             "Restart this UI with hz ui before updating."
@@ -397,7 +399,7 @@ def _refuse_automatic(
         restartable
         and settings.auto_update
         and settings.update_check
-        and settings.update_channel in {"stable", "beta", "edge"}
+        and settings.update_channel in {"stable", "beta", "dev"}
     ):
         raise HTTPException(status_code=409, detail="Automatic desktop updates are off.")
     if busy():

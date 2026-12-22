@@ -66,7 +66,7 @@ def test_release_assets_refuse_ambiguous_or_unpublished_identity(monkeypatch, ch
 
 @pytest.mark.parametrize("flagged", [True, False])
 def test_a_release_candidate_published_as_a_pre_release_provides_its_own_desktop_assets(monkeypatch, flagged):
-    """The edge channel installs the candidate's desktop app (18 Dec): `hz app install` refused it as not stable."""
+    """Dev installs the candidate's desktop app (18 Dec): `hz app install` refused it as not stable."""
     candidate = "v1.2.3rc4"
     payload = {"tag_name": candidate, "draft": False, "prerelease": flagged, "assets": [_asset()]}
     monkeypatch.setattr(release, "_api", lambda *_: payload)

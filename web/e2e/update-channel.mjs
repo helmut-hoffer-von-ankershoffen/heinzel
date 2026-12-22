@@ -25,10 +25,10 @@ const themes = themeFile
     })()
   : null;
 
-const EDGE_SAYS = "Dev: every new build at once, with fewer tests. You can switch back any time.";
+const DEV_SAYS = "Dev: every new build at once, with fewer tests. You can switch back any time.";
 const NONE = "Dev today: 0.9.94.";
 const STAYS = "You stay on 0.9.95rc1 until Stable is newer. Then it updates by itself; nothing is downgraded.";
-const EDGE_ASK =
+const DEV_ASK =
   "On Dev, Heinzelmännchen installs each new build by itself once its checks passed, often several a day.";
 const VIEWPORTS = [
   ["phone", { width: 375, height: 812 }, true],
@@ -103,10 +103,10 @@ try {
             "true",
             `${tag} Stable is the default`,
           );
-          assert.equal(await radio(page, "Dev").getAttribute("aria-checked"), "false", `${tag} Edge not chosen`);
+          assert.equal(await radio(page, "Dev").getAttribute("aria-checked"), "false", `${tag} Dev not chosen`);
           // Main is set by a command, never offered to someone who is not on it.
           assert.equal(await page.getByRole("radio", { name: "Main branch" }).count(), 0, `${tag} no Main`);
-          await page.getByText(EDGE_SAYS).waitFor();
+          await page.getByText(DEV_SAYS).waitFor();
           await page.getByText(NONE).waitFor();
           assert.deepEqual(await writes(page), [], `${tag} opening Settings saves nothing`);
           const box = await page.getByRole("radiogroup", { name: "Update channel" }).boundingBox();
@@ -115,17 +115,13 @@ try {
         } else await page.waitForTimeout(1500);
         await shot(page, `settings-${tag}`);
         if (!shotsOnly) {
-          // Edge asks first; Cancel changes nothing.
+          // Dev asks first; Cancel changes nothing.
           await radio(page, "Dev").click();
           const ask = page.getByRole("alertdialog", { name: "Switch to Dev?" });
           await ask.waitFor();
           await ask.getByText("Nothing installs now.").waitFor();
-          await ask.getByText(EDGE_ASK).waitFor();
-          assert.equal(
-            await ask.getByText(EDGE_SAYS).count(),
-            0,
-            `${tag} the question does not repeat the lines above`,
-          );
+          await ask.getByText(DEV_ASK).waitFor();
+          assert.equal(await ask.getByText(DEV_SAYS).count(), 0, `${tag} the question does not repeat the lines above`);
           await ask.scrollIntoViewIfNeeded();
           await shot(page, `settings-confirm-${tag}`);
           await ask.getByRole("button", { name: "Cancel" }).click();
@@ -134,18 +130,18 @@ try {
           await radio(page, "Dev").click();
           await page.getByRole("alertdialog").getByRole("button", { name: "Switch to Dev" }).click();
           await page.getByText("Saved. The next update check uses Dev.").waitFor();
-          assert.deepEqual(await writes(page), [["hz.update_channel", "edge"]], `${tag} one save, of edge`);
+          assert.deepEqual(await writes(page), [["hz.update_channel", "dev"]], `${tag} one save, of dev`);
           await radio(page, "Dev").and(page.locator('[aria-checked="true"]')).waitFor();
-          // On Edge the row keeps saying it, outside the question.
+          // On Dev the row keeps saying it, outside the question.
           assert.equal(await page.getByRole("alertdialog").count(), 0, `${tag} the question closed`);
-          await page.getByText(EDGE_ASK).waitFor();
+          await page.getByText(DEV_ASK).waitFor();
           await page.getByRole("radiogroup", { name: "Update channel" }).scrollIntoViewIfNeeded();
           await shot(page, `settings-saved-${tag}`);
           // Back to Stable is safe: no question, saved at once.
           await radio(page, "Stable").click();
           await page.getByText("Saved. The next update check uses Stable.").waitFor();
           assert.deepEqual(await writes(page), [
-            ["hz.update_channel", "edge"],
+            ["hz.update_channel", "dev"],
             ["hz.update_channel", "stable"],
           ]);
         }
@@ -154,7 +150,7 @@ try {
       }
       if (!shotsOnly) {
         // A failed save says so in plain words and leaves the channel as it was.
-        const { page } = await open("channel", "fail=1&edge=rc", viewport, mobile, mode);
+        const { page } = await open("channel", "fail=1&dev=rc", viewport, mobile, mode);
         await page.getByText("Dev today: 0.9.95rc1.").waitFor();
         await radio(page, "Dev").click();
         await page.getByRole("alertdialog").getByRole("button", { name: "Switch to Dev" }).click();
@@ -182,11 +178,11 @@ try {
         await shot(back.page, `settings-stays-${tag}`);
         await back.page.close();
       }
-      // The Updates pane: collapsed (details closed) and expanded (details open), on Stable and on Edge.
+      // The Updates pane: collapsed (details closed) and expanded (details open), on Stable and on Dev.
       for (const [name, query, channel] of [
         ["pane", "state=A", "Stable"],
         ["pane-details", "state=C&details=1", "Stable"],
-        ["pane-edge", "state=edge&edge=rc", "Dev"],
+        ["pane-dev", "state=dev&dev=rc", "Dev"],
       ]) {
         const { page, errors } = await open("panel", `${query}&open=1`, viewport, mobile, mode);
         const pane = page.locator("[data-footer-pane]");

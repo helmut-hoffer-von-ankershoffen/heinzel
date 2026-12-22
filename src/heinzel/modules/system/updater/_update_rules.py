@@ -43,8 +43,8 @@ log = get_logger("update")
 DEFAULT_BRANCH = "main"
 """The repository's default branch: a pin to it is kept in place, the way an install without a ref is."""
 
-type UpdateChannel = Literal["stable", "beta", "edge", "main", "release"]
-"""Where updates come from; people read `edge` as Dev, and `release` is stable's earlier name (ADR 0114)."""
+type UpdateChannel = Literal["stable", "beta", "dev", "main", "release"]
+"""Where updates come from; `release` is stable's earlier name (ADR 0114)."""
 
 DAEMON_SECONDS = 90.0
 """How long an update waits for the handed-over daemon's first tick to report the version it loaded."""
@@ -284,7 +284,7 @@ def stays_line(current: str, latest: str, channel: str) -> str:
     current, latest = shown_version(current), shown_version(latest)
     if same:
         return f"hz {current} stays: it is the newest release on {on}."
-    if channel == "edge":
+    if channel == "dev":
         return f"hz {current} stays: it is newer than the newest release on {on}, {latest}."
     name = "Stable" if on == "stable" else on
     return f"You stay on hz {current} until {name} is newer; it has {latest} now. Nothing is downgraded."

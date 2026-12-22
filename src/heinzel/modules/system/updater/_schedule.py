@@ -50,15 +50,15 @@ from heinzel.kernel import (
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.kernel._logging import step as log_step
 from heinzel.modules.system._handover import RestoredHandoverError
-from heinzel.modules.system.updater import _github_kept, _schedule_edge, _schedule_kernel, _schedule_release
+from heinzel.modules.system.updater import _github_kept, _schedule_early, _schedule_kernel, _schedule_release
 from heinzel.modules.system.updater._download import DownloadFailedError
 from heinzel.modules.system.updater._schedule_held import SchedulePluginNews
 from heinzel.modules.system.updater._schedule_plan import (
     ACCEPTANCE_EVENT,
     CHECK_EVERY,
     COUNTDOWN,
-    EDGE_CHECK_EVERY,
-    EDGE_JITTER,
+    DEV_CHECK_EVERY,
+    DEV_JITTER,
     FILENAME,
     FIRST_CHECK,
     JITTER,
@@ -221,13 +221,15 @@ class Schedule(SchedulePluginNews, ScheduleRetry):
         if self.plan.restarting_to is not None:
             with self._editing() as plan:
                 if plan.restarting_to == version:
-                    _schedule_edge.restarted(plan, version, self._kernel)
+                    _schedule_early.restarted(plan, version, self._kernel)
                 elif plan.restarting_to is not None:
                     failed(plan, failure_message(version), now, version)
                     plan.failed_tool, plan.failed_gate = self._tool(), not self._gate_gone()
         with self._editing() as plan:
             self._forget_installed_plugins(plan)
             settle(plan, version, now)
+        if self.development is None:
+            _schedule_early.name_channel(kernel, log)  # after an update came to stay, never before
 
     # Settings and conditions ----------------------------------------------------------------------------------------
 
@@ -331,8 +333,8 @@ class Schedule(SchedulePluginNews, ScheduleRetry):
         checking = now >= self._next_check
         if checking:
             # This module's names, which the end-to-end fake replaces: no cadence helper of another module.
-            edge = self._read_settings().update_channel == "edge"
-            every, jitter = (EDGE_CHECK_EVERY, EDGE_JITTER) if edge else (CHECK_EVERY, JITTER)
+            dev = self._read_settings().update_channel == "dev"
+            every, jitter = (DEV_CHECK_EVERY, DEV_JITTER) if dev else (CHECK_EVERY, JITTER)
             self._next_check = now + every + self._between(timedelta(0), jitter)
             checking = self.check(now)  # False once this process restarts into an hz installed under it
             self._after_check(now, every)
@@ -416,7 +418,7 @@ class Schedule(SchedulePluginNews, ScheduleRetry):
             core = self._check_core(settings, now)
         except Exception as exc:  # noqa: BLE001 - offline or rate-limited: keep what hz's last check found
             log_event(log, "update.auto.check", outcome="error", target="hz", error=str(exc))
-            core = _schedule_edge.CoreCheck.of(self.plan)
+            core = _schedule_early.CoreCheck.of(self.plan)
             core_ok = False
             errors.append(f"hz: {error_reason(exc)}")
         try:
@@ -443,7 +445,7 @@ class Schedule(SchedulePluginNews, ScheduleRetry):
         self._recheck_blocked(now)
         return True
 
-    def _check_core(self, settings: Settings, now: datetime) -> _schedule_edge.CoreCheck:
+    def _check_core(self, settings: Settings, now: datetime) -> _schedule_early.CoreCheck:
         """A newer stable, accepted hz old enough to install, its tag's commit, and a newer one held back.
 
         The commit is the one its tag names, for an installation from a tag; the held one is a release that is
@@ -456,16 +458,16 @@ class Schedule(SchedulePluginNews, ScheduleRetry):
         is both counts: releases a few hours apart would otherwise keep every installation on its version for good.
         """
         if settings.update_channel in CANDIDATE_CHANNELS:
-            return _schedule_edge.check_edge_core(self._kernel, settings, now, self._version, self.plan, events)
+            return _schedule_early.check_early_core(self._kernel, settings, now, self._version, self.plan, events)
         source = self._kernel.resolve(ReleaseSource)
         latest = source.latest_version(TIMEOUT)
         ReleaseCache(self._kernel.settings.cache_dir).remember(latest, now)
         version = Version(latest)
         if version.is_prerelease or version.is_devrelease or version <= Version(self._version):
-            return _schedule_edge.CoreCheck()
+            return _schedule_early.CoreCheck()
         index = self._kernel.resolve(PluginReleases) if self._kernel.provides(PluginReleases) else None
         if index is None:
-            return _schedule_edge.CoreCheck()
+            return _schedule_early.CoreCheck()
         held: str | None = None
         asked = 0
         for candidate in _core_candidates(index, version, Version(self._version)):
@@ -473,13 +475,13 @@ class Schedule(SchedulePluginNews, ScheduleRetry):
                 continue
             verdict, commit = self._core_verdict(source, candidate.version)
             if verdict == "accepted":
-                return _schedule_edge.CoreCheck(candidate.version, commit)
+                return _schedule_early.CoreCheck(candidate.version, commit)
             if verdict == "held" and held is None:
                 held = candidate.version
             asked += 1
             if asked >= CORE_FALLBACKS:
                 break
-        return _schedule_edge.CoreCheck(held=held)
+        return _schedule_early.CoreCheck(held=held)
 
     def _core_verdict(self, source: ReleaseSource, version: str) -> tuple[str, str | None]:
         """Whether hz `version` may install itself ("accepted"), waits for acceptance ("held") or never ("pre-release").
@@ -612,9 +614,9 @@ class Schedule(SchedulePluginNews, ScheduleRetry):
         return True
 
     def _tag_moved(self, news: dict[str, Any]) -> str | None:
-        """Why hz's tag or edge wheel can't be trusted now: it changed since it was announced, or can't be asked."""
-        edge = self._read_settings().update_channel in CANDIDATE_CHANNELS
-        return _schedule_release.core_tag_moved(self._kernel, news, self._version, self._from_tag, edge=edge)
+        """Why hz's tag or release wheel can't be trusted now: it changed since it was announced, or can't be asked."""
+        early = self._read_settings().update_channel in CANDIDATE_CHANNELS
+        return _schedule_release.core_tag_moved(self._kernel, news, self._version, self._from_tag, early=early)
 
     def _plugin_tag_moved(self, news: dict[str, Any]) -> dict[str, tuple[str, bool]]:
         """Each tagged plugin that can't be trusted now, with one line why and whether its tag moved (else unasked)."""

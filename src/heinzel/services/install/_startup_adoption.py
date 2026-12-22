@@ -97,7 +97,7 @@ class CoreRelease:
     origin: str
     """Where the wheel's bytes came from: `app-artifacts` or `release`."""
     url: str | None = None
-    """The release's own wheel URL when the bytes were read from it with the digest GitHub names (the edge channel,
+    """The release's own wheel URL when the bytes were read from it with the digest GitHub names (Dev and Beta,
     ADR 0114): the receipt and the core's source record may name it. None for a wheel a verified profile names."""
     targets: Mapping[str, str] = field(default_factory=lambda: cast("dict[str, str]", {}))
     """Each script's entry point as the wheel's `entry_points.txt` writes it: `module:function`."""
@@ -556,7 +556,7 @@ def _distributions(site: Path, budget: list[int]) -> dict[str, _Distribution]:
 
 _ENTRY_KEYS = frozenset({"name", "extras", "specifier", "git"})
 """What a requirement in the receipt may say: an index requirement, or a git source the source rules then check. The
-core may also name a URL, and `prove` holds it to its release's own wheel (the edge channel, ADR 0114)."""
+core may also name a URL, and `prove` holds it to its release's own wheel (Dev and Beta, ADR 0114)."""
 
 
 def _requirements(receipt: Mapping[str, object]) -> list[Requirement]:
@@ -660,7 +660,7 @@ def prove(prefix: Path, receipt: Mapping[str, object], trust: StartupTrust) -> d
 def prove_release_wheel(prefix: Path, release: CoreRelease) -> None:
     """Prove the installed core is the bytes of `release`: its `RECORD` lists exactly the wheel's files, each hashes so.
 
-    The check after an install from the release's own wheel URL (the edge channel, ADR 0114), where neither uv's
+    The check after an install from the release's own wheel URL (Dev and Beta, ADR 0114), where neither uv's
     source record nor uv itself binds the bytes to the digest. Only the core is read; nothing is started or written.
 
     Raises:

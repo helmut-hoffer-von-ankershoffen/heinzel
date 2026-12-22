@@ -14,7 +14,7 @@ from packaging.version import Version
 from pydantic import ValidationError
 
 from heinzel import Config, HeinzelError, Settings
-from heinzel.kernel import EdgeRelease, ReleaseSource, boot
+from heinzel.kernel import ReleaseSource, WheelRelease, boot
 from heinzel.services.core._settings import unknown_update_channel
 from heinzel.services.install._channels import ChannelFileError, channel_release, label, shown_version
 from heinzel.services.install._reinstall_advice import (
@@ -34,7 +34,7 @@ EARLIER_BUILDS = 5
 def installer_settings() -> Settings:
     """The kept settings: the folders as in the working directory, the update channel from the user's scope alone.
 
-    The updater loads its settings from the home folder, so a project's `hz.toml` never moves a computer to edge.
+    The updater loads its settings from the home folder, so a project's `hz.toml` never moves a computer to Dev.
 
     A channel this version doesn't know counts as stable, as it does for the updater, and stderr says so.
 
@@ -68,7 +68,7 @@ def release_source(settings: Settings) -> ReleaseSource:
     return boot(settings.model_copy(update={"plugins_enabled": False})).resolve(ReleaseSource)
 
 
-def accepted_candidates(source: ReleaseSource, channel: str = "edge") -> Iterator[EdgeRelease]:
+def accepted_candidates(source: ReleaseSource, channel: str = "dev") -> Iterator[WheelRelease]:
     """What `channel` offers before it is stable and passed acceptance, newest first; none once stable is newer.
 
     What a channel offers is the updater's own rule (`channel_release`): Dev takes builds and candidates, Beta takes
@@ -85,7 +85,7 @@ def accepted_candidates(source: ReleaseSource, channel: str = "edge") -> Iterato
         HeinzelError: If the candidates cannot be read; that is never taken for "there is none".
     """
     try:
-        newest = channel_release(source, "beta" if channel == "beta" else "edge", RELEASE_TIMEOUT)
+        newest = channel_release(source, "beta" if channel == "beta" else "dev", RELEASE_TIMEOUT)
         for name in _with_earlier(Version(newest.version)):
             release = newest if name == newest.version else _candidate(source, name)
             if release is None:
@@ -113,7 +113,7 @@ def _with_earlier(version: Version) -> list[str]:
     return [str(version)]
 
 
-def _candidate(source: ReleaseSource, version: str) -> EdgeRelease | None:
+def _candidate(source: ReleaseSource, version: str) -> WheelRelease | None:
     """Release candidate `version`, or None when it was withdrawn or never published.
 
     Raises:
@@ -121,7 +121,7 @@ def _candidate(source: ReleaseSource, version: str) -> EdgeRelease | None:
         OSError: If the release source cannot be asked.
     """
     try:
-        return source.edge_wheel(version, RELEASE_TIMEOUT)
+        return source.release_wheel(version, RELEASE_TIMEOUT)
     except HTTPError as error:
         error.close()
         if error.code == HTTPStatus.NOT_FOUND:

@@ -331,7 +331,6 @@ from heinzel.kernel.install._host_maintenance import (
 )
 from heinzel.kernel.install._installation import (
     CORE_DISTRIBUTION,
-    EDGE_WHEEL_PREFIX,
     CorePin,
     IndexPluginPin,
     Installation,
@@ -342,13 +341,13 @@ from heinzel.kernel.install._installation_mutations import installation_mutation
 from heinzel.kernel.install._metadata_verifier import CoreMetadataVerifier
 from heinzel.kernel.install._offline_uninstall import OfflineUninstall, UninstallResult
 from heinzel.kernel.install._release import (
-    EdgeRelease,
     PluginNews,
     PluginRelease,
     PluginReleases,
     ReleaseCache,
     ReleaseFacts,
     ReleaseSource,
+    WheelRelease,
 )
 from heinzel.kernel.install._tool_uninstall import OwnedFile as OwnedIntegrationFile
 from heinzel.kernel.install._tool_uninstall import owned_file as capture_owned_integration_file
@@ -451,7 +450,6 @@ __all__ = [
     "DAYPARTS",
     "DEFAULT_LOGO",
     "DEFAULT_THEME",
-    "EDGE_WHEEL_PREFIX",
     "ENTRY_POINT_GROUP",
     "FILENAME",
     "FLOW_ENDED",
@@ -602,7 +600,6 @@ __all__ = [
     "DraftAppendTarget",
     "DraftSectionSnapshot",
     "DraftedMail",
-    "EdgeRelease",
     "Effect",
     "Effort",
     "Emit",
@@ -849,6 +846,7 @@ __all__ = [
     "Weather",
     "WebHeadRefresh",
     "WebOverview",
+    "WheelRelease",
     "Widget",
     "WidgetAction",
     "WidgetLet",

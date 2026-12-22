@@ -400,7 +400,7 @@ def test_nothing_happens_while_off_or_on_another_channel_or_pinned(make_kernel, 
         assert calls["update"] == 0
 
 
-class EdgePlugins(Plugins):
+class DevPlugins(Plugins):
     """A first-party plugin release minutes old; the gate decides whether it moves."""
 
     def __init__(self):
@@ -410,7 +410,7 @@ class EdgePlugins(Plugins):
 
     def announceable(self, timeout, old_enough):
         self.gates.append(old_enough)
-        at_once = getattr(old_enough, "edge", False)
+        at_once = getattr(old_enough, "dev", False)
         release = PluginRelease("2.0.0", self.uploaded, attested_until=self.uploaded if at_once else None)
         return PluginNews({"heinzel-example": release} if at_once or old_enough(release) else {})
 
@@ -421,35 +421,35 @@ class EdgePlugins(Plugins):
         return self.released
 
 
-@pytest.mark.parametrize("pin", ["release", "edge"])
-def test_on_edge_plugins_update_by_themselves_every_few_minutes_even_when_hz_cant_be_asked(make_kernel, tmp_path, pin):
-    made, clock, calls, kernel = updater(make_kernel, tmp_path, channel="edge")
-    if pin == "edge":
+@pytest.mark.parametrize("pin", ["release", "dev"])
+def test_on_dev_plugins_update_by_themselves_every_few_minutes_even_when_hz_cant_be_asked(make_kernel, tmp_path, pin):
+    made, clock, calls, kernel = updater(make_kernel, tmp_path, channel="dev")
+    if pin == "dev":
         wheel = f"{RELEASE_WHEEL_PREFIX}0.9.90rc1/heinzel-0.9.90rc1-py3-none-any.whl"
         kernel.bind(Installation, Receipt(CorePin("url", f"heinzel @ {wheel}", ref=wheel), tmp_path))
-    plugins = EdgePlugins()
+    plugins = DevPlugins()
     kernel.bind(PluginReleases, plugins)
     advance(made, clock, 5 * 60)
     assert made.status().phase != "off"
     checked = clock.now
     advance(made, clock, 30)
     assert calls["update"] == 1
-    assert made.applied[0]["core"] is None  # this release source names no edge release: hz waits, the plugins don't
+    assert made.applied[0]["core"] is None  # this release source names no Dev release: hz waits, the plugins don't
     assert made.applied[0]["plugins"] == {"heinzel-example": "2.0.0"}
     assert made.applied[0]["plugin_cutoffs"] == {
         "heinzel-example": plugins.uploaded.isoformat()
     }  # the checked upload, not the apply time
-    assert [gate.edge for gate in plugins.gates] == [True]
-    assert made._next_check - checked <= auto_plan.EDGE_CHECK_EVERY + auto_plan.EDGE_JITTER
+    assert [gate.dev for gate in plugins.gates] == [True]
+    assert made._next_check - checked <= auto_plan.DEV_CHECK_EVERY + auto_plan.DEV_JITTER
 
 
 def test_on_stable_the_gate_never_asks_for_attestations_and_checks_stay_half_hourly(make_kernel, tmp_path):
     made, clock, _, kernel = updater(make_kernel, tmp_path)
-    plugins = EdgePlugins()
+    plugins = DevPlugins()
     kernel.bind(PluginReleases, plugins)
     advance(made, clock, 5 * 60)
     checked = clock.now
-    assert [gate.edge for gate in plugins.gates] == [False]
+    assert [gate.dev for gate in plugins.gates] == [False]
     assert made._next_check - checked >= auto_plan.CHECK_EVERY
 
 
@@ -2016,8 +2016,8 @@ def test_an_update_met_by_changes_for_longer_than_the_limit_is_a_failure(make_ke
 def test_an_at_once_plugin_whose_release_files_changed_before_installing_installs_nothing(
     make_kernel, tmp_path, now, words
 ):
-    made, clock, calls, kernel = updater(make_kernel, tmp_path, channel="edge")
-    plugins = EdgePlugins()
+    made, clock, calls, kernel = updater(make_kernel, tmp_path, channel="dev")
+    plugins = DevPlugins()
     kernel.bind(PluginReleases, plugins)
     advance(made, clock, 5 * 60)
     assert made.plan.plugins == {"heinzel-example": "2.0.0"}

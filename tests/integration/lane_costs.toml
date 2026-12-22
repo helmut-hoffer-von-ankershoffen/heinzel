@@ -98,7 +98,7 @@
 "integration/e2e_diagnostics_test.py" = 5.3
 "integration/e2e_early_schedule_test.py" = 1.4
 "integration/e2e_lane_partition_test.py" = 0.1
-"integration/edge_release_wheel_real_uv_test.py" = 18.2
+"integration/release_wheel_real_uv_test.py" = 18.2
 "integration/engine_runner_chat_test.py" = 7.3
 "integration/expert_test.py" = 1.2
 "integration/fake_notice_producer_test.py" = 0.1
@@ -327,7 +327,7 @@
 "integration/e2e_diagnostics_test.py" = 5.3
 "integration/e2e_early_schedule_test.py" = 1.4
 "integration/e2e_lane_partition_test.py" = 0.1
-"integration/edge_release_wheel_real_uv_test.py" = 18.2
+"integration/release_wheel_real_uv_test.py" = 18.2
 "integration/engine_runner_chat_test.py" = 7.3
 "integration/expert_test.py" = 1.2
 "integration/fake_notice_producer_test.py" = 0.1

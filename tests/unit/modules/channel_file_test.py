@@ -19,7 +19,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from heinzel import __version__
 from heinzel._adapter_system import SYSTEM_CLOCK
-from heinzel.kernel import EdgeRelease
+from heinzel.kernel import WheelRelease
 from heinzel.modules.system import GitHubReleases, _channel_file, _channel_keys, _github, _release_index
 from heinzel.modules.system._channel_file import CONTEXT, OWN_URL, URL, WHEELS, ChannelFile
 from heinzel.services.install._channels import ChannelFileError
@@ -110,7 +110,7 @@ def test_a_signed_file_names_the_newest_release_of_each_channel(served, tmp_path
     found = reader(tmp_path).read(1)
     assert found is not None
     assert found.newest("beta", None, accepted).version == "0.9.100"
-    assert found.newest("edge", None, accepted) == EdgeRelease(
+    assert found.newest("dev", None, accepted) == WheelRelease(
         "0.9.101.dev3",
         f"{WHEELS}0.9.101.dev3/heinzel-0.9.101.dev3-py3-none-any.whl",
         "a" * 64,
@@ -193,7 +193,7 @@ def test_an_older_file_or_a_second_one_with_the_same_number_is_refused(served, t
     with pytest.raises(ChannelFileError, match="seen with other content"):
         reader(tmp_path).read(1)
     served["body"] = signed(content(serial=6, dev="0.9.101.dev4"))
-    assert reader(tmp_path).read(1).newest("edge", None, accepted).version == "0.9.101.dev4"
+    assert reader(tmp_path).read(1).newest("dev", None, accepted).version == "0.9.101.dev4"
     served["body"] = first
     with pytest.raises(ChannelFileError, match="serial number 5 is lower than 6"):
         reader(tmp_path).read(1)
@@ -237,7 +237,7 @@ def test_an_older_file_with_one_signature_cut_out_is_refused_after_a_change_of_k
 def test_a_release_whose_acceptance_names_another_wheel_is_never_taken(served, releases, monkeypatch, marker):
     """Neither the key alone nor write access to the releases alone brings in another wheel."""
     monkeypatch.setattr(releases, "accepted_wheel", lambda _version, timeout: marker)
-    for ask in (releases.edge_release, releases.beta_release, lambda t: releases.edge_wheel("0.9.100", t)):
+    for ask in (releases.dev_release, releases.beta_release, lambda t: releases.release_wheel("0.9.100", t)):
         with pytest.raises(ChannelFileError, match="acceptance names another wheel"):
             ask(1)
     releases.indexed = "0.9.102"
@@ -262,13 +262,13 @@ def releases(served, monkeypatch, tmp_path):
     """The release source with a key; GitHub's API may not be asked, PyPI knows what the test says."""
     monkeypatch.setattr(_channel_keys, "KEYS", KEYS)
     monkeypatch.setattr(_github, "get_json", lambda *_: pytest.fail("the file spends no API request"))
-    source = GitHubReleases(_channel_file.REPOSITORY, "edge", tmp_path)
+    source = GitHubReleases(_channel_file.REPOSITORY, "dev", tmp_path)
     source.indexed = "0.9.99"
 
     def newest(_timeout, *, prereleases):
         assert not prereleases  # with a key, only Stable is found without the file
         version = source.indexed
-        return None if version is None else EdgeRelease(version, "https://example.invalid", "b" * 64)
+        return None if version is None else WheelRelease(version, "https://example.invalid", "b" * 64)
 
     monkeypatch.setattr(source, "_newest_indexed", newest)
     monkeypatch.setattr(source, "accepted_wheel", lambda _version, timeout: "a" * 64)
@@ -287,30 +287,30 @@ def releases(served, monkeypatch, tmp_path):
 def test_beta_and_dev_take_the_newer_of_the_file_and_pypi(served, releases, indexed, withdrawn, offers):
     releases.indexed = indexed
     served["body"] = signed(content(withdrawn=withdrawn))
-    assert (releases.beta_release(1).version, releases.edge_release(1).version) == offers
+    assert (releases.beta_release(1).version, releases.dev_release(1).version) == offers
 
 
 def test_dev_takes_betas_candidate_when_it_is_newer_than_the_last_build(served, releases):
     served["body"] = signed(content(dev="0.9.100.dev9"))
-    assert releases.edge_release(1).version == "0.9.100"
+    assert releases.dev_release(1).version == "0.9.100"
 
 
 def test_a_release_is_asked_again_from_the_file_and_a_withdrawn_one_never_installs(served, releases, monkeypatch):
-    assert releases.edge_wheel("0.9.100", 1).sha256 == "a" * 64
+    assert releases.release_wheel("0.9.100", 1).sha256 == "a" * 64
     monkeypatch.setattr(releases, "accepted_wheel", lambda _version, timeout: None)
     with pytest.raises(ChannelFileError, match="withdrawn"):
-        releases.edge_wheel("0.9.100", 1)  # GitHub shows only a draft, so its marker is gone
+        releases.release_wheel("0.9.100", 1)  # GitHub shows only a draft, so its marker is gone
     served["body"] = signed(content(serial=6, beta=None, withdrawn=["0.9.100"]))
     with pytest.raises(ChannelFileError, match="withdrawn"):
-        releases.edge_wheel("0.9.100", 1)
+        releases.release_wheel("0.9.100", 1)
     with pytest.raises(ChannelFileError, match="does not name"):
-        releases.edge_wheel("0.9.101.dev2", 1)
+        releases.release_wheel("0.9.101.dev2", 1)
 
 
 @pytest.mark.parametrize(("body", "why"), [(not_found, "it is not there"), (tampered, "no key this version knows")])
 def test_a_refused_file_is_never_replaced_by_a_way_that_checks_less(served, releases, monkeypatch, body, why):
     monkeypatch.setattr(releases, "_newest_indexed", lambda *_a, **_k: pytest.fail("nothing else is asked"))
-    for ask in (releases.edge_release, releases.beta_release, lambda t: releases.edge_wheel("0.9.100", t)):
+    for ask in (releases.dev_release, releases.beta_release, lambda t: releases.release_wheel("0.9.100", t)):
         served["body"] = body()
         with pytest.raises(ChannelFileError, match=why):
             ask(1)
@@ -318,8 +318,8 @@ def test_a_refused_file_is_never_replaced_by_a_way_that_checks_less(served, rele
 
 def test_proving_an_installed_version_never_reads_the_file(served, releases, tmp_path, monkeypatch):
     monkeypatch.setattr(_release_index.Lookup, "wheel", lambda _self, version, _timeout: ("found", version))
-    monkeypatch.setattr(_release_index.Lookup, "edge", lambda _self, _found, version: version)
-    assert GitHubReleases(_channel_file.REPOSITORY, signed=False).edge_wheel("0.9.101.dev2", 1) == "0.9.101.dev2"
+    monkeypatch.setattr(_release_index.Lookup, "bound", lambda _self, _found, version: version)
+    assert GitHubReleases(_channel_file.REPOSITORY, signed=False).release_wheel("0.9.101.dev2", 1) == "0.9.101.dev2"
     assert served["asked"] == 0
 
 
@@ -588,7 +588,7 @@ def test_the_reader_takes_the_full_file_the_release_side_writes(tmp_path, monkey
     slack = said["channels"]["stable"]["plugins"]["heinzel-slack"]
     for channel in ("stable", "beta"):  # nothing on Beta: it follows Stable, and so do its plugins
         assert made.plugins(channel, 1)["heinzel-slack"].model_dump() == slack
-    assert made.plugins("edge", 1) == {}  # its release names no plugins: the package index is asked
+    assert made.plugins("dev", 1) == {}  # its release names no plugins: the package index is asked
     monkeypatch.setattr(_channel_file.Channels, "due", lambda _self: False)
     assert made.stable(1, lambda: pytest.fail("the file says it"))[0] == "0.9.99"
 
@@ -650,7 +650,7 @@ def test_a_file_nobody_renews_hides_nothing_newer(  # noqa: PLR0913, PLR0917 - o
     stable = GitHubReleases(_channel_file.REPOSITORY, "stable", tmp_path)
     assert stable.latest(1)[0] == expected
     assert bool(asked) is (age == OLD)
-    assert releases.beta_release(1).version == releases.edge_release(1).version == expected
+    assert releases.beta_release(1).version == releases.dev_release(1).version == expected
     assert bool(stable.named_plugins(1)) is (age != OLD)  # due: the package index is asked for every plugin
 
 
@@ -660,9 +660,9 @@ def test_with_stable_in_the_file_the_package_index_is_not_asked_and_a_marker_onl
     monkeypatch.setattr(releases, "_newest_indexed", lambda *_a, **_k: pytest.fail("the file says it"))
     monkeypatch.setattr(releases, "accepted_wheel", lambda version, timeout: asked.append(version) or "a" * 64)
     for _ in range(3):
-        assert releases.edge_release(1).version == releases.beta_release(1).version == "0.9.100"
+        assert releases.dev_release(1).version == releases.beta_release(1).version == "0.9.100"
     assert asked == ["0.9.100"]
-    releases.edge_wheel("0.9.100", 1)
+    releases.release_wheel("0.9.100", 1)
     assert asked == ["0.9.100"] * 2  # installing always asks
 
 
@@ -675,6 +675,6 @@ def test_a_file_whose_stable_no_marker_confirms_leaves_stable_to_the_package_ind
 
 def test_the_plugin_check_uses_the_file_the_release_check_just_read(served, releases):
     served["body"] = signed(content(channels={"beta": None, "dev": release("0.9.101", plugins=CLOCK)}))
-    assert releases.edge_release(1).version == "0.9.101"
+    assert releases.dev_release(1).version == "0.9.101"
     assert releases.named_plugins(1) == {"heinzel-clock": ("0.9.18", "f" * 64)}
     assert served["asked"] == 1

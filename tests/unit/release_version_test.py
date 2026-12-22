@@ -118,7 +118,7 @@ def test_a_gap_over_a_free_number_is_refused(wanted, used):
         (["v0.9.98", "v0.9.99rc27", "v0.9.99"], [], "0.9.100"),
         (["v0.9.99", "v0.9.100"], [], "0.9.101"),  # 0.9.100 failed: its number is gone
         (["v0.9.99"], ["release/v0.9.100", "release/topic"], "0.9.101"),  # a branch left without its tag
-        (["v0.9.99", "v0.9.100rc1-probe", "heinzel-clock/v3.0.0", "edge-v0.9.120.dev4"], [], "0.9.100"),
+        (["v0.9.99", "v0.9.100rc1-probe", "heinzel-clock/v3.0.0", "nightly-v0.9.120.dev4"], [], "0.9.100"),
         ([], [], "0.0.1"),
     ],
 )

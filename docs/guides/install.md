@@ -140,8 +140,8 @@ hz system channel --to stable --yes
 
 **Update channel** in Settings makes the same choice. It survives updates, and choosing a channel installs nothing
 until you update. Going back never downgrades: you stay on your version until the channel you chose is newer, and then
-it updates by itself again. Your settings, plugins and data stay as they are. Settings files store Dev under its
-earlier name, `edge`, which every command still takes.
+it updates by itself again. Your settings, plugins and data stay as they are. Dev was called Edge until
+0.9.99; an hz that follows it stays on it.
 
 The channel also survives `hz system uninstall`, and `hz-install` follows it: on Beta and Dev it installs the newest
 release of that channel that passed its acceptance tests (or Stable, once that is newer), on Stable and on a new Mac the

@@ -191,7 +191,7 @@ export function UpdateStatus() {
     mutationFn: () => readUpdatePlan(AbortSignal.timeout(PLAN_TIMEOUT_MS)),
     onSuccess: setPreviewPlan,
   });
-  // hz on the main channel is moved by a person, never by automatic updates; on edge they install candidates too.
+  // hz on the main channel is moved by a person, never by automatic updates; on Dev they install candidates too.
   const config = useConfig();
   const settings = config.data?.settings;
   // Until the settings answered, the channel is unknown, and with it what a click installs: nothing is offered.

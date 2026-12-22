@@ -60,6 +60,8 @@ RETIRED_MODULES = (
     "heinzel.modules.system.lifecycle._strays",
 )
 RETIRED_NAMES = {
+    "EDGE_WHEEL_PREFIX",  # Dev's names up to 0.9.99; no file of this tree asks a published kernel for them
+    "EdgeRelease",
     "DaemonLegacyRecovery",
     "DaemonPackageHandoverRecovery",
     "DaemonRecoveryPlan",

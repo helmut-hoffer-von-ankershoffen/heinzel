@@ -6,16 +6,16 @@ decision-makers: maintainer
 amends: 0013, 0079, 0110, 0172
 amends-0013: release pull requests can merge without a person
 amends-0079: workflow code dispatches the upload; candidates upload a wheel only; a candidate's upload takes the attested wheel of the tag's build and no longer waits for the public GitHub release
-amends-0110: discovery stays stable, and edge is opt-in
+amends-0110: discovery stays stable, and Dev is opt-in
 amends-0172: signing and TestFlight are admitted from a protected v* tag as well as main, and TestFlight uploads in the publish fan-out, before acceptance
 related: 0008, 0031, 0085, 0094, 0096
 ---
 
-# 0114: Tested main commits release edge candidates on demand, and a daily full suite promotes one to stable
+# 0114: Tested main commits release Dev candidates on demand, and a daily full suite promotes one to stable
 
 ## Context and Problem Statement
 
-Users follow one of two channels: `stable`, the default, or `edge`, whose automatic updates also take published release
+Users follow one of two channels: `stable`, the default, or `dev`, whose automatic updates also take published release
 candidates. The maintainer wants a release candidate (RC) on demand, within about 20 minutes of a request, tested only
 where its published bytes can differ from the commit that `main` already tested, and one fully tested stable release a
 day. A release candidate is a real release: tag `vX.Y.ZrcN`, a GitHub release marked pre-release and never Latest,
@@ -25,11 +25,11 @@ passed the full suite, and stay inside PyPI's storage limit?
 
 Baseline before the amendments, at `main` `2bfae706` (stable 0.9.87):
 
-- **Edge release** (`edge.yml`) runs after every green `main` and builds and verifies `0.9.88.dev899` in about 2.5
-  minutes. Publishing is skipped because `RELEASE_CHANNELS` is unset. The only edge release ever published is
-  `edge-v0.9.11.dev357` (a manual dispatch), so the `edge.json` pointer still names it.
-- **`hz system update --channel edge`** reads that pointer. In an isolated profile, hz 0.9.86 stayed on 0.9.86 and
-  reported "newest release" although stable 0.9.87 was out, so today edge falls behind stable.
+- **The first Dev release workflow**, since removed, runs after every green `main` and builds and verifies `0.9.88.dev899` in about 2.5
+  minutes. Publishing is skipped because `RELEASE_CHANNELS` is unset. The only Dev release ever published is
+  `0.9.11.dev357` (a manual dispatch), so the pointer file still names it.
+- **`hz system update --channel dev`** reads that pointer. In an isolated profile, hz 0.9.86 stayed on 0.9.86 and
+  reported "newest release" although stable 0.9.87 was out, so today Dev falls behind stable.
 - **Automatic updates follow `stable` only**. The scheduler, the refresh after the app quits and the web app's automatic
   desktop update all refuse every other channel. The release cache hides only `.dev` versions from stable users, so
   an `rc` version in the cache would be offered to them.
@@ -61,7 +61,7 @@ rate limit is published on those pages; it is unknown.
 
 ## Decision Drivers
 
-- Edge never falls behind stable, and stable never installs a release candidate.
+- Dev never falls behind stable, and stable never installs a release candidate.
 - The bar for stable does not drop. A candidate's tree passed the focused run that admitted it to `main`; `main`'s full
   runs follow and can withdraw it. Stable runs the full suite again on Linux and macOS.
 - Releases use one trust chain: the same tag namespace, signing, notarization, provenance and trusted publishing.
@@ -73,7 +73,7 @@ rate limit is published on those pages; it is unknown.
 
 - **Release candidates through the stable pipeline, tagged on merged, tested `main` commits; stable cut from a
   candidate** (chosen)
-- **Edge as `.dev` GitHub pre-releases with a pointer asset, nothing on PyPI** (this ADR before the amendment): this is
+- **Dev as `.dev` GitHub pre-releases with a pointer asset, nothing on PyPI** (this ADR before the amendment): this is
   not a real release. It skips PyPI and TestFlight, uses a separate trust path, and its pointer falls behind stable.
 - **A release pull request per candidate** (`chore(release): vX.Y.ZrcN` merged to `main`): this means 24 release
   pull requests a day, an hourly freeze of `main` and full candidate CI on each one (33 minutes measured). It also
@@ -225,7 +225,7 @@ waiting for another:
 
 The commit point is one last job: when all of them succeeded it makes the draft a public pre-release, never Latest. The
 commit job checks the base rule once more, including known red and a watcher mark, before it makes the draft public; a
-candidate that fails it is cleaned up like a failed step. Edge reads only public releases, so no channel sees a partly
+candidate that fails it is cleaned up like a failed step. Dev reads only public releases, so no channel sees a partly
 published candidate. **A candidate is published when that job has run**, and only a published candidate can get the
 acceptance marker. If the run ends any other way than success (a failed step, a cancelled or timed-out run), a cleanup
 job that runs on every such outcome acts: the draft is deleted (a release that is already public becomes a draft), the
@@ -267,14 +267,14 @@ alarm; no step is skipped to meet it.
   returns a pre-release, and not from a page of the newest releases. Thirty candidates in a row would otherwise push
   every stable release off that page. A plugin release whose core floor has no final release yet is refused in plugin
   CI, because a resolver would otherwise pull a candidate into a stable install.
-- `edge`: the highest published GitHub release, a candidate or stable, with its wheel asset and GitHub's sha256 for that
-  asset. Edge is never behind stable, by version order. A manual `hz system update` on edge installs it. **Automatic
-  updates on edge take only a release (candidate or stable) with its acceptance marker**, so an unjudged or failed
-  release is never installed unattended. The `auto_update_min_age_hours` age gate (default 6 hours) applies to edge as
+- `dev`: the highest published GitHub release, a candidate or stable, with its wheel asset and GitHub's sha256 for that
+  asset. Dev is never behind stable, by version order. A manual `hz system update` on Dev installs it. **Automatic
+  updates on Dev take only a release (candidate or stable) with its acceptance marker**, so an unjudged or failed
+  release is never installed unattended. The `auto_update_min_age_hours` age gate (default 6 hours) applies to Dev as
   it does to stable. An installation can lower it in its own settings; the maintainers' fleet sets 0.
-- Edge pins: an installation is on edge only when hz itself installed that wheel for the edge channel, as recorded in
+- Dev pins: an installation is on Dev only when hz itself installed that wheel for Dev, as recorded in
   its install receipt. A release wheel URL that a person pinned by hand stays pinned.
-- Switching: edge to stable never downgrades. An installed candidate stays until stable is at least as new. A stable
+- Switching: Dev to stable never downgrades. An installed candidate stays until stable is at least as new. A stable
   `X.Y.Z` is cut from a candidate of `X.Y.Z`, and every later commit becomes `X.Y.(Z+1)rcN`, so the first stable at or
   above an installed candidate contains all of its commits. The state schema rule, "fix forward, never revert", stays.
 - `main` (newest commit) is unchanged by this decision.
@@ -308,7 +308,7 @@ full suite, at its deadline, or on `sm release --abort`. A closed window without
 that day. Nothing waits on `main` in any of these cases.
 
 **Fleet receipt: a candidate is promotable only after the maintainers' own installations ran it.** Besides the full
-suite, every installation in the maintainers' edge fleet must have installed the promotion candidate through hz's own
+suite, every installation in the maintainers' Dev fleet must have installed the promotion candidate through hz's own
 automatic update, with no manual step, and run it healthy. Today the fleet is three Macs. The fleet list, with opaque
 installation ids and private addresses, lives in the maintainers' private configuration, never in this repository.
 
@@ -355,9 +355,9 @@ order:
 the final upload (dispatched by the commit job), and default discovery from
 [0110](0110-one-versionless-launcher-installs-and-opens-the-standard-app.md) stay. The repository variable
 `RELEASE_CHANNELS` stays the switch. When unset, the candidate workflow builds and verifies but publishes nothing.
-`edge` turns on candidates. Only a maintainer sets it. (The candidate base changed: see **Candidate base**.)
+`rc` turns on candidates. Only a maintainer sets it. (The candidate base changed: see **Candidate base**.)
 
-**Built today** (`main` `26ba3fa2`, 0.9.89): the edge channel follows the newest release candidate or stable, and an
+**Built today** (`main` `26ba3fa2`, 0.9.89): Dev follows the newest release candidate or stable, and an
 automatic update waits for another installation change (#1230). Publish creates the GitHub release only after all
 Developer ID jobs. `release-tail.yml` uploads to PyPI after the public release, composes only after PyPI serves the
 tag's exact Core wheel, and dispatches TestFlight only after acceptance and only when `HEINZEL_IOS_TESTFLIGHT` is `true`
@@ -395,9 +395,9 @@ stable release before the first release-branch release.
 6. **The release chain cuts a release branch**: the stamp on `release/vVERSION`, the tag pushed by the release
    identity, Publish on the tag, the tail as today, and the write-back pull request. The release pull request, its
    freeze, the `Release freeze` check and the queue's freeze file go away. Version numbers come from tags.
-7. **Edge follows releases** and **release lookups scale**: edge is the highest published GitHub release with its
-   digest. Stable hides every pre-release and reads `releases/latest`. Edge pins are only installs that hz recorded.
-8. **Automatic updates follow edge**: they require the acceptance marker, apply the age gate and hold the version
+7. **Dev follows releases** and **release lookups scale**: Dev is the highest published GitHub release with its
+   digest. Stable hides every pre-release and reads `releases/latest`. Dev pins are only installs that hz recorded.
+8. **Automatic updates follow Dev**: they require the acceptance marker, apply the age gate and hold the version
    during a soak. The marker must name the digest of the wheel installed, and a wheel replaced under its tag after a
    Mac first saw it holds that version for good. Residual: whoever can write releases can replace a wheel and its
    marker together before any Mac saw either; only verifying the wheel's attestation closes that, on stable too.
@@ -412,24 +412,24 @@ stable release before the first release-branch release.
 12. **The `main` watcher**: on every completed push run and macOS main lane, after the one retry, it withdraws every
     candidate (and its `app-v` pre-release) whose base the failing run covers, marks a candidate still in Publish so
     its commit job refuses, and the cut refuses while `main` is known red at its base, counting descendant runs.
-13. **PyPI budget guard** at 80%, merged before `RELEASE_CHANNELS=edge` can be set, since there is no daily ceiling.
-14. **The candidate workflow** replaces `edge.yml`. It picks the newest base by the candidate base rule, applies the
+13. **PyPI budget guard** at 80%, merged before `RELEASE_CHANNELS=rc` can be set, since there is no daily ceiling.
+14. **The candidate workflow** replaces that first workflow. It picks the newest base by the candidate base rule, applies the
     limits and one cut at a time, cuts the release branch and tag; Publish fans out and commits; the workflow writes the
     marker after acceptance of a candidate that is still public and unmarked, or withdraws it. It runs dark until
-    `RELEASE_CHANNELS=edge`.
+    `RELEASE_CHANNELS=rc`.
 15. **Update receipt and soak**: hz records the receipt, holds automatic updates during the soak and serves the
     receipts through a read-only operation.
 16. **Promotion window and fleet gate** in `sm release`: the window stops candidates only, has a 3-hour deadline and
     uses the private fleet list.
-17. Retire the `edge.json` pointer and the `edge-v` tags.
+17. Retire the pointer file and the tags with a prefix of their own.
 
 **Files the on-demand amendment touches** (named here, changed by the build steps above, none by this ADR):
 
-- Candidate base and trigger: `.github/workflows/edge.yml` (the candidate workflow), `.github/workflows/ci.yml` (the
+- Candidate base and trigger: `.github/workflows/candidate.yml` (the candidate workflow), `.github/workflows/ci.yml` (the
   tested-tree receipt on pull request runs), `scripts/release_candidate.py`, `scripts/release_channel.py`,
   `scripts/release_chain.py`, `scripts/release_policy.py` and `scripts/release_policy.json`, and the `sm release`
   driver.
-- No spacing rule: no file holds the 60-minute rule yet; `.github/workflows/edge.yml` and
+- No spacing rule: no file holds the 60-minute rule yet; `.github/workflows/candidate.yml` and
   `scripts/release_candidate.py` must not add it.
 - Fan-out and commit point: `.github/workflows/publish.yml`, `.github/workflows/pypi.yml`,
   `.github/workflows/release-ios.yml`, `.github/workflows/release-tail.yml`, `scripts/pypi_release.py`,
@@ -444,11 +444,11 @@ stable release before the first release-branch release.
 ### Consequences
 
 - Good: no release holds a merge on `main`, for candidates or for stable.
-- Good: edge users get a signed, notarized, attested release within about 20 minutes of a request, on the same paths
+- Good: Dev users get a signed, notarized, attested release within about 20 minutes of a request, on the same paths
   as stable (PyPI, GitHub, TestFlight).
 - Good: every release has a real version in its files, tag, GitHub release and changelog, and `main` gets them back
   by an ordinary pull request.
-- Good: edge is never behind stable, by version order and not by a pointer.
+- Good: Dev is never behind stable, by version order and not by a pointer.
 - Bad: signing is reachable from protected `v*` tags as well as `main`. A leaked release identity token can sign any
   code. Today that also needs a reviewed, green merge to `main`.
 - Bad: release tags are not on `main`, so tools that use `git tag --merged` or `git describe` on `main` must read
@@ -460,7 +460,7 @@ stable release before the first release-branch release.
   the limit grows.
 - Bad: no candidate is published during the promotion window, at most 3 hours a day; the one exception to the
   20-minute target.
-- Bad: a candidate can be published before `main`'s own push run and macOS lane cover its base, so edge can get a
+- Bad: a candidate can be published before `main`'s own push run and macOS lane cover its base, so Dev can get a
   tree that only focused pull request selections tested (pull requests skip macOS e2e and Electron). The first
   failing run that covers it drafts the candidate; stable never promotes it; an installed one is fixed forward.
 - Bad: the candidate path cannot be tested without publishing. The first real candidate must be a deliberate
@@ -470,9 +470,9 @@ stable release before the first release-branch release.
 
 `tests/unit/dev_build_test.py` and `tests/unit/ci_test.py` pin the candidate trigger, the version and tag rules
 and the activation variable. `tests/unit/pypi_release_test.py` pins the wheel-only candidate and the final-only sdist.
-Update tests prove these rules: stable never selects a pre-release; edge never falls behind stable; automatic
-updates on edge take only an accepted candidate and hold the version during a soak; a hand-pinned wheel stays put;
-and leaving edge never downgrades.
+Update tests prove these rules: stable never selects a pre-release; Dev never falls behind stable; automatic
+updates on Dev take only an accepted candidate and hold the version during a soak; a hand-pinned wheel stays put;
+and leaving Dev never downgrades.
 Release source tests prove that a stamp commit is admitted only with one parent on `main`, a diff limited to version
 values and one changelog section, and the matching tag. A workflow, script or dependency change on a release branch is
 refused by Publish, `pypi_release.py` and the installed client alike.
@@ -492,9 +492,9 @@ Sources: [PyPI storage limits](https://docs.pypi.org/project-management/storage-
 Open: the `heinzel` project's actual PyPI limit; TestFlight's upload limits and processing time. Decided: candidates
 go to internal TestFlight testers only.
 
-Amended 2026-12-13: the maintainer chose two channels. Edge is the newest release candidate, published as a real
+Amended 2026-12-13: the maintainer chose two channels. Dev is the newest release candidate, published as a real
 release on GitHub, PyPI (wheel only) and TestFlight (internal testers), about hourly with focused tests. Stable is one of those candidates,
-promoted once a day after the full suite on Linux and macOS. This replaces the `.dev` GitHub-only edge releases, their
+promoted once a day after the full suite on Linux and macOS. This replaces the `.dev` GitHub-only Dev releases, their
 pointer and automatic stable promotion.
 
 Amended again on the same day: the maintainer declined any merge pause for releases and chose a release branch. Every
@@ -510,8 +510,8 @@ notarization, the iOS build with its TestFlight upload, the PyPI upload and the 
 commit job makes the candidate public only when all succeeded. Merges never pause for a release. Stable keeps its full
 suite, acceptance and fleet gate.
 
-**Amendment, 18 Dec (owner decision): on edge a new release installs at once.** An installation on edge checks every
-minute, not every 5, and installs a new accepted release at that check: `auto_update_min_age_hours` is 0 on edge unless
+**Amendment, 18 Dec (owner decision): on Dev a new release installs at once.** An installation on Dev checks every
+minute, not every 5, and installs a new accepted release at that check: `auto_update_min_age_hours` is 0 on Dev unless
 a settings file or variable sets it, and nothing soaks after an automatic install (the updater's 60-minute hold of the
 next candidate is gone; a plan saved with one loads and ignores it). Every integrity check stays: the acceptance
 marker bound to the wheel's digest, the digest first seen, the digest asked again before installing, the trial
@@ -519,7 +519,7 @@ start and the rollback. The release is found through PyPI and github.com's downl
 check each minute spends no GitHub REST budget. Stable is unchanged: every 30 minutes, 6 hours, accepted releases only.
 
 **Amendment, 22 Dec: the standard installer follows the kept channel.** `hz-install` reads `update_channel` from the
-settings an uninstall keeps, in the user's scope as the updater does: a project's `hz.toml` has no say. On edge (and on
+settings an uninstall keeps, in the user's scope as the updater does: a project's `hz.toml` has no say. On Dev (and on
 `main`, which has no published app) it installs the app profile of the newest release candidate that is published and
 has an acceptance marker bound to its wheel's digest, which must also be the profile's Core. The digest first seen and
 a minimum age set by hand hold back automatic updates only, not an installation a person starts. Without a candidate, or once stable is newer, it installs the latest
@@ -579,7 +579,7 @@ place to the build's published wheel on Linux and macOS, serves and answers. Its
 `build` and names no app, and the release tooling takes it for `X.Y.Z.devN` only. Without it no build is offered.
 
 `dev-build.yml` makes them from main's head, at most one an hour and only when something that ships changed, in place of
-`edge.yml` and its `edge-v` tags. A build has no Mac app: hz keeps the signed and notarized app of the last candidate or
+the first Dev workflow and its own tags. A build has no Mac app: hz keeps the signed and notarized app of the last candidate or
 release. hz takes an app only from Publish or Release tag, a Dev install needs no notarization, and signing every hour
 would hand the Developer ID key to code that only focused tests have seen. Builds beyond the newest 10 are deleted once
 they are 3 days old, by their exact tag shape, and only while `DEV_CLEANUP` is `on`. The tag is pushed with the release deploy key: a build's tag is a `v*` tag,
@@ -592,10 +592,13 @@ and every pattern that a signing environment admits must be created by that key 
 | --- | --- | --- |
 | Stable | `stable` | final versions `X.Y.Z` GitHub does not flag as a pre-release, as before |
 | Beta | `beta` | those, and accepted `X.Y.Z` that GitHub flags as a pre-release |
-| Dev | `edge` | everything: also builds `X.Y.Z.devN` and today's `X.Y.ZrcN` |
+| Dev | `dev` | everything: also builds `X.Y.Z.devN` and today's `X.Y.ZrcN` |
 
-- Dev stays stored as `edge`, because a version an update rolls back to knows no `dev`; `--channel dev` and
-  `--to dev` are accepted. People read Dev everywhere, and a build as `0.9.100-dev.31`.
+- Dev was called Edge until 0.9.99, and stored under that name. hz reads the old name in a settings file or in
+  `HZ_UPDATE_CHANNEL` as Dev, and stores `dev` once the newer version runs for good, so an update that is put back
+  finds its own word. An hz up to 0.9.99rc32 that a person installs again later doesn't know `dev`: it follows Stable,
+  doctor says so, and nothing is downgraded. Reading the old name ends with the release that raises the update floor
+  (ADR 0180) to 0.9.100 or later. People read Dev everywhere, and a build as `0.9.100-dev.31`.
 - A flagged `X.Y.Z` counts on Beta and Dev only once its acceptance marker names its wheel's digest. Automatic updates
   ask the same of every release on both channels, a build included.
 - Versions decide by order and nothing downgrades. Leaving Dev for Beta or Stable waits until that channel is as new
@@ -639,7 +642,7 @@ refuses a frozen one. hz downloads only from its fixed repository, and installs 
 `acceptance.json` and the downloaded bytes all name the same hash. So neither a leaked key alone nor write access to the
 releases alone can bring in another wheel. Someone who has both still can.
 
-hz takes the newer of the file and Stable, so Dev and Beta never fall behind Stable as the earlier `edge.json` did.
+hz takes the newer of the file and Stable, so Dev and Beta never fall behind Stable as the earlier pointer file did.
 Missing, invalid, older or expired, nothing is taken from it: hz stays on its version and says why, and never falls back
 to a way that checks less. Stable does not read it. Until a public key is shipped, hz does not ask for it, and Beta and
 Dev are found as described above.

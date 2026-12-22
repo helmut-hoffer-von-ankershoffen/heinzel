@@ -97,11 +97,11 @@ from heinzel.services.install._startup_adoption import AdoptionDeferredError, Co
 from heinzel.services.install._trusted_profile import bound_release
 
 
-def edge_requirement(pin: CorePin, version: str, digest: str) -> str:
-    """Hz `version` as edge installs it: its release's own wheel at the official URL, bound by `digest` (ADR 0114).
+def wheel_requirement(pin: CorePin, version: str, digest: str) -> str:
+    """Hz `version` as Dev and Beta install it: its own wheel at the official URL, bound by `digest` (ADR 0114).
 
     uv neither checks nor records that digest: the update reads the wheel and proves the installed core against it
-    (`bound_release`), as `hz system update` on edge does.
+    (`bound_release`), as `hz system update` there does.
     """
     return f"{pin.name} @ {RELEASE_WHEELS}{version}/heinzel-{version}-py3-none-any.whl#sha256={digest}"
 
@@ -354,11 +354,11 @@ class UpdateService(UpdateChannels):
             msg = "Heinzelmännchen wasn't installed with `uv tool install`; it can't update itself."
             raise HeinzelError(msg)
         prefix = self._installation.prefix.resolve(strict=True)
-        own_wheel = self._own_wheel(pin, "stable" if announced.digest is None else "edge")
+        own_wheel = self._own_wheel(pin, "stable" if announced.digest is None else "dev")
         if announced.digest is not None:
             if announced.core is None or not (own_wheel or pin.kind in ("release", "index", "default")):
                 return refused_by_hand(target, "This installation is pinned on purpose")
-            core_requirement = edge_requirement(pin, announced.core, announced.digest)
+            core_requirement = wheel_requirement(pin, announced.core, announced.digest)
             self._note_own(core_requirement)  # only a wheel hz moves to: a plugin's update keeps the one there is
         elif pin.kind == "release" and pin.git:
             commit = announced.commit if announced.core is not None else installed_commit(prefix)
@@ -367,8 +367,10 @@ class UpdateService(UpdateChannels):
             core_requirement = pin.at(commit)
         elif own_wheel and announced.core:  # back on Stable: to the package index
             core_requirement = f"{pin.name}>={announced.core}"
-        elif (pin.kind in ("index", "default") and pin.git is None) or (pin.is_edge and announced.core is None):
-            core_requirement = pin.requirement  # plugins only: hz stays the edge release wheel it is
+        elif (pin.kind in ("index", "default") and pin.git is None) or (
+            pin.is_release_wheel and announced.core is None
+        ):
+            core_requirement = pin.requirement  # plugins only: hz stays the release wheel it is
         else:
             msg = "Only installations from release tags or the package index update themselves."
             raise HeinzelError(msg)
@@ -538,7 +540,7 @@ class UpdateService(UpdateChannels):
         A daemon that runs older code than is installed is restarted too, even when nothing changed. With `daemon`
         false none of them is restarted: the result says which one still runs older code.
 
-        `channel` is where the installation follows: `edge` (the newest edge release's wheel, verified by digest) or
+        `channel` is where the installation follows: `dev` (the newest Dev release's wheel, verified by digest) or
         stable, which `release` also names: the releases (a pin to the newest release tag, which every later
         update follows; an installation on `main` moves there once a release is as new as it, never as a downgrade) or
         `main` (its newest commit).

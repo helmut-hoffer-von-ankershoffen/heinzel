@@ -130,7 +130,7 @@ enum WorkspaceReleaseText {
         switch channel {
         case "stable": "Stable"
         case "beta": "Beta"
-        case "edge": "Dev"  // the stored word is `edge`; people read Dev
+        case "dev", "edge": "Dev"  // "edge": an hz up to 0.9.99 on another Mac, or a sighting kept from one
         case "main": "Main"
         default: nil
         }
@@ -166,7 +166,7 @@ struct WorkspaceDirectoryRow: View {
     let version: String?
     /// Set when the version is a recorded one ("last seen 12 Nov"); nil for a live read.
     var versionNote: String? = nil
-    /// The update channel the workspace follows (`stable`, `beta`, `edge`, `main`), shown after the version.
+    /// The update channel the workspace follows (`stable`, `beta`, `dev`, `main`), shown after the version.
     var channel: String? = nil
     /// The installed release; shown only when it differs from the running `version`.
     var installed: String? = nil
