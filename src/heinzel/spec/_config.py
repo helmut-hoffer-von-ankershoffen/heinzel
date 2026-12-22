@@ -47,6 +47,21 @@ section_values: ContextVar[Mapping[str, Any]] = ContextVar("heinzel_config_secti
 """The TOML table of the section being loaded; the loader sets it around building a settings model."""
 
 
+FIRST_PARTY_ALLOWED: Mapping[str, frozenset[str]] = MappingProxyType(
+    {
+        "heinzel_clock": frozenset({"zones", "working_hours"}),
+        "heinzel_example": frozenset({"greeting"}),
+        "heinzel_sm": frozenset({"runner_label"}),
+        "heinzel_weather": frozenset({"units"}),
+    }
+)
+"""What a project may set of hz's own plugins, by import package, for a release that doesn't say so itself yet.
+
+Clock 0.9.19, Example 0.5.5, Sm 0.9.1 and Weather 0.7.2 name the same in `allowed_in_project`, and what a class names
+always counts instead. So hz and a plugin may update in either order. Issues allows nothing. Remove the list once
+nobody runs an older release of the four."""
+
+
 class ModuleSettings(BaseSettings):
     """Base class of settings a module declares with `module.settings(...)`.
 
@@ -82,7 +97,10 @@ class ModuleSettings(BaseSettings):
     @classmethod
     def user_only_fields(cls) -> frozenset[str]:
         """The fields a project `hz.toml` can't set: all that are not named as allowed."""
-        return frozenset(cls.model_fields) - (cls.allowed_in_project - cls.ignored_in_project)
+        allowed = cls.allowed_in_project
+        if allowed is ModuleSettings.allowed_in_project:  # the class names none
+            allowed = FIRST_PARTY_ALLOWED.get(cls.__module__.partition(".")[0], allowed)
+        return frozenset(cls.model_fields) - (allowed - cls.ignored_in_project)
 
     @classmethod
     def settings_customise_sources(

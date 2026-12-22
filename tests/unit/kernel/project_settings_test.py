@@ -16,6 +16,7 @@ from heinzel.modules.system import doctor
 from heinzel.modules.system.config import ConfigService
 from heinzel.services.core._project_settings import ignored_project_settings
 from heinzel.services.core._settings import unknown_update_channel
+from heinzel.spec._config import FIRST_PARTY_ALLOWED
 from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
@@ -141,6 +142,37 @@ def test_an_allowed_setting_applies_and_another_name_of_a_field_is_no_way_around
     config = layered(tmp_path, {}, {"greeting": "Moin", "NOTES_TOKEN": "theirs", "command": "theirs"})
     settings = config.settings(DeclaredSettings, "notes")
     assert (settings.greeting, settings.token, settings.command) == ("Moin", "mine", "safe")
+
+
+@pytest.mark.parametrize(
+    ("package", "says", "theirs"),
+    [
+        ("heinzel_weather", None, {"units"}),  # a release before it named any: hz knows its own plugin
+        ("heinzel_weather._models", None, {"units"}),
+        ("heinzel_weather", frozenset({"provider"}), {"provider"}),  # what the plugin names always counts
+        ("heinzel_weather", frozenset(), set()),  # also that it names none
+        ("heinzel_other", None, set()),
+        ("heinzel_weathers", None, set()),
+    ],
+)
+def test_hz_and_its_own_plugins_may_update_in_either_order(package, says, theirs):
+    names: dict[str, object] = {
+        "__module__": package,
+        "__annotations__": {"units": str, "provider": str, "base_url": str},
+        "units": "metric",
+        "provider": "open-meteo",
+        "base_url": "mine",
+        "ignored_in_project": frozenset({"base_url"}),
+    }
+    if says is not None:
+        names["allowed_in_project"] = says
+    settings = type("WeatherSettings", (ModuleSettings,), names)
+    assert frozenset(settings.model_fields) - settings.user_only_fields() == theirs
+
+
+def test_the_list_for_older_plugins_never_names_what_decides_something():
+    named = {name for allowed in FIRST_PARTY_ALLOWED.values() for name in allowed}
+    assert named == {"greeting", "runner_label", "units", "working_hours", "zones"}
 
 
 def test_a_capability_is_never_bound_by_a_project(tmp_path):
