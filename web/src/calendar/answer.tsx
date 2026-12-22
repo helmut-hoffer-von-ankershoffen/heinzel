@@ -4,6 +4,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, CircleHelp, X } from "lucide-react";
 import { useState } from "react";
+import { keys } from "@/api/keys";
 import { stream } from "@/api/stream";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
@@ -73,7 +74,7 @@ const ANSWERS = [
   { response: "declined", icon: X },
 ] as const;
 
-/** Accept, Maybe and Decline; the one given is pressed. A click answers the calendar, which is what then shows. */
+/** Accept, Maybe and Decline; the one given is marked as current. A click answers the calendar, which is what then shows. */
 export function AnswerButtons({ event, onAnswered }: { event: CardEvent; onAnswered?: (event: CardEvent) => void }) {
   const queries = useQueryClient();
   const [busy, setBusy] = useState<string | null>(null);
@@ -96,7 +97,7 @@ export function AnswerButtons({ event, onAnswered }: { event: CardEvent; onAnswe
     } finally {
       setBusy(null);
       setDeclining(false);
-      await queries.invalidateQueries({ queryKey: ["org"] });
+      await queries.invalidateQueries({ queryKey: keys.org.all });
     }
   };
   return (
@@ -109,9 +110,9 @@ export function AnswerButtons({ event, onAnswered }: { event: CardEvent; onAnswe
             <Button
               key={response}
               type="button"
-              variant={given || (response === "accepted" && event.response === "pending") ? "solid" : "outline"}
+              variant={given || (response === "accepted" && event.response === "pending" && !declining) ? "solid" : "outline"}
               size="sm"
-              aria-pressed={given}
+              aria-current={given || undefined}
               disabled={busy !== null || given}
               className="disabled:opacity-100 pointer-coarse:min-h-11"
               aria-expanded={response === "declined" ? declining : undefined}
