@@ -116,3 +116,41 @@ def test_uninstall_removes_only_heinzel_skills(skills_dir, tmp_path):
     assert [skill.name for skill in service.uninstall()] == ["demo"]
     assert sorted(p.name for p in target.iterdir()) == ["someone-else"]
     assert service.uninstall() == []
+
+
+def test_a_copy_of_an_earlier_published_version_is_hzs_even_when_the_skill_changed_since(
+    skills_dir, tmp_path, monkeypatch
+):
+    # What an older hz left: no mark, content that is not today's. Its digest is in the list of published versions.
+    old = tmp_path / "agents" / "demo"
+    old.mkdir(parents=True)
+    (old / "SKILL.md").write_text(SKILL + "an older line\n", encoding="utf-8")
+    (old / ".DS_Store").write_bytes(b"opened in Finder")
+    digest = service_module.skill_digest(old)
+    monkeypatch.setitem(service_module.EARLIER, "demo", frozenset({digest}))
+    service = AgentService(AgentSettings(skill_dirs=[tmp_path / "agents"]), Progress(), skills_dir=skills_dir)
+    [installed] = service.install()
+    assert (installed.target / "SKILL.md").read_text(encoding="utf-8") == SKILL
+    assert not (installed.target / ".DS_Store").exists()
+
+
+def test_a_finder_file_does_not_make_an_unchanged_copy_foreign(skills_dir, tmp_path):
+    copy = tmp_path / "agents" / "demo"
+    (tmp_path / "agents").mkdir()
+    import shutil
+
+    shutil.copytree(skills_dir / "demo", copy)
+    (copy / ".DS_Store").write_bytes(b"x")
+    service = AgentService(AgentSettings(skill_dirs=[tmp_path / "agents"]), Progress(), skills_dir=skills_dir)
+    assert [s.name for s in service.install()] == ["demo"]
+
+
+def test_every_published_version_of_the_shipped_skills_is_recognised():
+    from pathlib import Path
+
+    root = Path(service_module.__file__).resolve().parents[5] / "agent-skills" / "skills"
+    if not root.is_dir():
+        pytest.skip("not a checkout")
+    for folder in root.iterdir():
+        assert service_module.skill_digest(folder) is not None
+        assert service_module.EARLIER.get(folder.name), folder.name

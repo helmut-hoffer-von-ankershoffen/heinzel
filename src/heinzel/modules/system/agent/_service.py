@@ -1,19 +1,26 @@
 """Service of the agent module."""
 
 __lazy_modules__ = [
+    "heinzel.modules.system.agent._earlier_skills",
     "heinzel.modules.system.agent._models",
 ]
 
+import hashlib
+import logging
 import shutil
 from importlib.resources import as_file, files
 from pathlib import Path
 
 from heinzel import HeinzelError, Progress
+from heinzel.modules.system.agent._earlier_skills import EARLIER
 from heinzel.modules.system.agent._models import AgentSettings, InstalledSkill, Skill
+
+_log = logging.getLogger(__name__)
 
 SKILL_FILE = "SKILL.md"
 MARKER = ".heinzel-skill"
 """A file hz puts into each skill folder it makes: install replaces and uninstall removes only folders that carry it."""
+_IGNORED = {MARKER, ".DS_Store"}
 
 
 def parse_frontmatter(text: str) -> dict[str, str]:
@@ -118,30 +125,32 @@ class AgentService:
                 if target.is_dir() and not target.is_symlink() and _is_ours(target, skill.path):
                     shutil.rmtree(target)
                     removed.append(InstalledSkill(name=skill.name, target=target))
+                elif target.exists():
+                    _log.info("agent.uninstall.kept %s: not made by hz", target)
         return removed
 
 
+def skill_digest(folder: Path) -> str | None:
+    """The digest of a skill folder (relative paths and bytes; hz's mark and Finder's `.DS_Store` do not count).
+
+    The rule is the one of `scripts/skill_digests.py`. A folder with a link inside has none.
+    """
+    whole = hashlib.sha256()
+    for path in sorted(p for p in folder.rglob("*") if p.name not in _IGNORED):
+        if path.is_symlink():
+            return None
+        if path.is_file():
+            name = path.relative_to(folder).as_posix()
+            whole.update(name.encode() + b"\0" + hashlib.sha256(path.read_bytes()).digest())
+    return whole.hexdigest()
+
+
 def _is_ours(target: Path, shipped: Path) -> bool:
-    """Whether hz made this folder: it carries hz's mark, or it is an unchanged copy of the skill (older installs)."""
+    """Whether hz made this folder: it has hz's mark, or it is a copy of a skill hz published (older installs)."""
     if target.is_symlink() or not target.is_dir():
         return False
     mark = target / MARKER
     if mark.is_file() and not mark.is_symlink():
         return True
-    return _same_tree(target, shipped)
-
-
-def _same_tree(first: Path, second: Path) -> bool:
-    """Whether both folders hold the same files with the same bytes (links count as different)."""
-    listed = [
-        sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.name != MARKER) for root in (first, second)
-    ]
-    if listed[0] != listed[1]:
-        return False
-    for name in listed[0]:
-        one, other = first / name, second / name
-        if one.is_symlink() or other.is_symlink() or one.is_dir() != other.is_dir():
-            return False
-        if one.is_file() and one.read_bytes() != other.read_bytes():
-            return False
-    return True
+    digest = skill_digest(target)
+    return digest is not None and (digest == skill_digest(shipped) or digest in EARLIER.get(shipped.name, frozenset()))
