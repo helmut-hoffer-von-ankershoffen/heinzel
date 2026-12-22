@@ -14,7 +14,7 @@ Like `_timing`, this module imports nothing of Heinzelmännchen.
 
 import os
 import threading
-from collections.abc import Iterator
+from collections.abc import Generator
 from dataclasses import dataclass, field
 
 # Bound here: a test that patches the time module must not change its own measurement.
@@ -109,7 +109,7 @@ _RUN = pytest.StashKey[_Run]()
 
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)
-def pytest_runtest_protocol(item: pytest.Item, nextitem: pytest.Item | None) -> Iterator[None]:
+def pytest_runtest_protocol(item: pytest.Item, nextitem: pytest.Item | None) -> Generator[None, object, object]:
     """Start measuring before the first fixture."""
     if BUDGET in item.stash:
         usual = item.config.stash.setdefault(_THREADS, threading.active_count())  # as the first test found it
@@ -124,17 +124,17 @@ def pytest_timeout_set_timer(item: pytest.Item, settings: object) -> None:
 
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)
-def pytest_runtest_makereport(item: pytest.Item) -> Iterator[None]:
+def pytest_runtest_makereport(item: pytest.Item) -> Generator[None, pytest.TestReport, pytest.TestReport]:
     """Judge a passing test after its call (CPU time) and after its teardown (CPU time, then wall time)."""
-    report: pytest.TestReport = yield  # type: ignore[assignment]
+    report = yield
     run = item.stash.get(_RUN, None)
     if run is None or run.judged:
-        return report  # type: ignore[return-value]
+        return report
     if not report.passed:
         run.judged = True  # failed or skipped already
-        return report  # type: ignore[return-value]
+        return report
     if report.when == "setup":
-        return report  # type: ignore[return-value]
+        return report
     budget = item.stash[BUDGET]
     if run.clock.certain_cpu(threads=run.threads, children=run.children) > budget:
         run.judged = True
@@ -143,7 +143,7 @@ def pytest_runtest_makereport(item: pytest.Item) -> Iterator[None]:
         run.judged = True  # before the repeat, whose reports come through here too
         if max(run.clock.wall, run.clock.cpu) > budget:
             _repeat(item, run, report)
-    return report  # type: ignore[return-value]
+    return report
 
 
 def _repeat(item: pytest.Item, run: _Run, report: pytest.TestReport) -> None:

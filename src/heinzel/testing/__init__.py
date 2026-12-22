@@ -30,14 +30,13 @@ from typing import TYPE_CHECKING, Any, Protocol, cast
 
 import pytest
 
-from heinzel.testing._limits import (
-    BUDGET,
-    UNIT_HANG,
-    pytest_runtest_makereport,  # noqa: F401 - pytest finds the hooks in this module
-    pytest_runtest_protocol,  # noqa: F401
-    pytest_terminal_summary,  # noqa: F401
-    pytest_timeout_set_timer,  # noqa: F401
-)
+from heinzel.testing._limits import BUDGET, UNIT_HANG
+
+# pytest finds the hooks in this module; `as` marks them as exported.
+from heinzel.testing._limits import pytest_runtest_makereport as pytest_runtest_makereport
+from heinzel.testing._limits import pytest_runtest_protocol as pytest_runtest_protocol
+from heinzel.testing._limits import pytest_terminal_summary as pytest_terminal_summary
+from heinzel.testing._limits import pytest_timeout_set_timer as pytest_timeout_set_timer
 
 # The levels and deadline helpers live in a module without a Heinzelmännchen import: a test that needs only `scaled`
 # then does not depend, for the pre-push test selection (scripts/related_tests.py), on the kernel the fixtures build.
