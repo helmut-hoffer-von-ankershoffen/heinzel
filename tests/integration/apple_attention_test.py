@@ -33,6 +33,30 @@ PROBES = {
 }  # fmt: skip
 
 
+def _said(done: subprocess.CompletedProcess[str] | subprocess.TimeoutExpired) -> str:
+    """The end of what a probe wrote: a failed check in Swift names its line on stderr and dies with SIGTRAP."""
+    ends = [
+        text.decode(errors="replace") if isinstance(text, bytes) else text or "" for text in (done.stdout, done.stderr)
+    ]
+    how = (
+        f"exit {done.returncode}"
+        if isinstance(done, subprocess.CompletedProcess)
+        else f"no end in {done.timeout:.0f} s"
+    )
+    return f"the probe: {how}\n--- stderr\n{ends[1][-4000:]}\n--- stdout\n{ends[0][-2000:]}"
+
+
+def _run(arguments: list[str], environment: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    try:
+        done = subprocess.run(
+            arguments, check=False, capture_output=True, text=True, timeout=scaled(60), env=environment
+        )
+    except subprocess.TimeoutExpired as late:
+        pytest.fail(_said(late))
+    assert done.returncode == 0, _said(done)
+    return done
+
+
 @pytest.mark.macos_specific
 @pytest.mark.skipif(sys.platform != "darwin", reason="The probes are compiled with the macOS Swift toolchain")
 @pytest.mark.parametrize("name", PROBES)
@@ -68,8 +92,8 @@ def test_apple_countdown_probe(tmp_path: Path, name: str) -> None:
             timeout=scaled(60),
         )
         environment["HEINZEL_ARTWORK"] = str(artwork)
-    done = subprocess.run(arguments, check=True, capture_output=True, text=True, timeout=scaled(60), env=environment)
-    assert passed in done.stdout
+    done = _run(arguments, environment)
+    assert passed in done.stdout, _said(done)
     if name == "panel" and "HEINZEL_ARTWORK" not in environment:
         assert "ART SKIPPED" in done.stdout
         pytest.skip("The drawing part of the panel probe needs node (ART SKIPPED); the rest passed")
