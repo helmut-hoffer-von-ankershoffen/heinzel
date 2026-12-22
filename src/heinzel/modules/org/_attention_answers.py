@@ -96,8 +96,8 @@ def _still(held: Given, event: Event, read: float) -> Given | None:
         moved = held.start and abs(int(event.start.timestamp()) - held.start) > MOVED_FAR.total_seconds()
         if moved or read - held.at >= BRIDGE.total_seconds():
             return None
-    if held.was == UNKNOWN:
-        return held.model_copy(update={"was": event.response})
+    if held.was == UNKNOWN and event.response == "pending":
+        return held.model_copy(update={"was": "pending"})  # an answer on its way; any other word is a later answer
     return held if event.response == held.was else None
 
 

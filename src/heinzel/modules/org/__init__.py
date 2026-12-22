@@ -530,7 +530,8 @@ def meetings(  # noqa: PLR0913, PLR0917 - the injected lets
             item = None
     found = reads.agenda
     week = reads.week if found.problem is None and reads.week is not None and reads.week.problem is None else None
-    return read_meetings(found, week, item, now, settings.email)
+    unread = None if reads.events is None else reads.events.unread
+    return read_meetings(found, week, item, now, settings.email).model_copy(update={"unread": unread})
 
 
 @module.operation(

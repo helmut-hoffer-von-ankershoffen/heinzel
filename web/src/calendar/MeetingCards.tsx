@@ -25,6 +25,7 @@ import {
   type MeetingState,
   openUrl,
   thenLabel,
+  unreadText,
   useMeetingState,
 } from "./meetings";
 
@@ -66,6 +67,7 @@ function Cards_({ variant, state }: { variant: Variant; state: MeetingState }) {
         {variant === "window" || variant === "compact" || variant === "tile" ? (
           <>
             <p className="break-words">{cards.problem}</p>
+            {unreadText(cards) && <p>{unreadText(cards)}</p>}
             <p className="text-muted-foreground">{t("calendar.card.problem")}</p>
           </>
         ) : (
@@ -74,6 +76,7 @@ function Cards_({ variant, state }: { variant: Variant; state: MeetingState }) {
       </section>
     );
   const chosen = cards.first;
+  const unread = unreadText(cards);
   const full = variant === "window" || variant === "sidebar";
   return (
     <div className="space-y-3" data-variant={variant} data-offline={offline || undefined}>
@@ -85,7 +88,11 @@ function Cards_({ variant, state }: { variant: Variant; state: MeetingState }) {
         <FirstCard card={chosen} cards={cards} now={now} variant={variant} state={state} />
       ) : cards.asked ? null : (
         <Block label={{ text: t("calendar.card.nextBare"), tone: "ink" }}>
-          <p className="text-[17px] text-foreground">{t("calendar.card.nothing")}</p>
+          {unread ? (
+            <p className="text-muted-foreground">{unread}</p>
+          ) : (
+            <p className="text-[17px] text-foreground">{t("calendar.card.nothing")}</p>
+          )}
         </Block>
       )}
       {cards.asked && chosen?.kind === "now" && (

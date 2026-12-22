@@ -82,7 +82,22 @@ export type MeetingCards = {
   countdown?: Countdown | null;
   problem?: string | null;
   fix?: string | null;
+  /** Since when (epoch seconds) a calendar can't be read; `every` when none can. */
+  unread?: { since: number | null; every: boolean } | null;
 };
+
+/** The quiet line where the screen would look free: that a calendar can't be read, and since when. */
+export function unreadText(cards: MeetingCards): string | null {
+  if (!cards.unread) return null;
+  const { since, every } = cards.unread;
+  if (since === null) return t(every ? "calendar.unread.never" : "calendar.unread.oneNever");
+  const zone = cards.timezone ?? null;
+  const today = dayKey(new Date(cards.now), zone);
+  const at = new Date(since * 1000);
+  const day = dayKey(at, zone);
+  const time = day === today ? clock(at, zone) : `${dateLabel(day)} ${clock(at, zone)}`;
+  return t(every ? "calendar.unread.since" : "calendar.unread.oneSince", { time });
+}
 
 /** How long the meetings may take before the cards say so instead of "Loading" (owner report of 2026-12-08). */
 export const MEETINGS_TIMEOUT = 20_000;

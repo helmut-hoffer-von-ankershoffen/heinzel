@@ -12197,6 +12197,8 @@ export interface components {
              * @default 0
              */
             unanswered: number;
+            /** @description Since when a calendar can't be read, so that no empty screen looks like a free day. */
+            unread?: components["schemas"]["Unread"] | null;
             /**
              * V
              * @description The body's version.
@@ -19426,6 +19428,23 @@ export interface components {
             why: string;
         };
         /**
+         * Unread
+         * @description That a calendar can't be read now: its meetings are shown as they were known, and new ones are not seen.
+         */
+        Unread: {
+            /**
+             * Every
+             * @description Whether no calendar can be read, or only one of several.
+             * @default true
+             */
+            every: boolean;
+            /**
+             * Since
+             * @description When it was last read, in epoch seconds; null when it never was.
+             */
+            since: number | null;
+        };
+        /**
          * UpdatePlan
          * @description What `hz system update` would change, shown before a person agrees.
          */
@@ -21771,6 +21790,7 @@ export type SchemaToolReference = components['schemas']['ToolReference'];
 export type SchemaTurnLevel = components['schemas']['TurnLevel'];
 export type SchemaUninstalled = components['schemas']['Uninstalled'];
 export type SchemaUnmaintained = components['schemas']['Unmaintained'];
+export type SchemaUnread = components['schemas']['Unread'];
 export type SchemaUpdatePlan = components['schemas']['UpdatePlan'];
 export type SchemaUpdateResult = components['schemas']['UpdateResult'];
 export type SchemaUsageReport = components['schemas']['UsageReport'];

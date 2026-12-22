@@ -216,12 +216,20 @@ def _side_by_side[T](read: Callable[[CalendarSource], T], sources: list[Calendar
         return [one.result() for one in started]
 
 
+type SourceRead = tuple[CalendarSource, list[Copy], str | None]
+"""One calendar, what it gave, and why it could not be read."""
+
+
+def _all_read(read: list[SourceRead]) -> list[Copy]:
+    return [copy for _, held, _ in read for copy in held]
+
+
 def week_sources(
     calendar: Calendar,
     window: Window,
     adapter: str,
     selection: CalendarSelection,
-    steady: Callable[[CalendarSource, list[Copy], str | None], list[Copy]] = lambda _, held, __: held,
+    steady: Callable[[list[SourceRead]], list[Copy]] = _all_read,
 ) -> tuple[list[CalendarWeekEvent], list[CalendarSource] | None, list[str]]:
     source_reader = cast("CalendarSources", calendar)
     try:
@@ -237,14 +245,10 @@ def week_sources(
         msg = "The calendar connector returned too many or duplicate calendars."
         raise HeinzelError(msg)
     ignored: set[str] = set(selection.excluded) if adapter == selection.adapter else set()
-    copies: list[Copy] = []
-    warnings: list[str] = []
     selected = [source for source in sources if source.id not in ignored]
     read = _side_by_side(lambda source: _read_calendar(source_reader, source, window), selected)
-    for source, (held, warning) in zip(selected, read, strict=True):
-        copies += steady(source, held, warning)
-        if warning is not None:
-            warnings.append(warning)
+    copies = steady([(source, held, warning) for source, (held, warning) in zip(selected, read, strict=True)])
+    warnings = [warning for _, warning in read if warning is not None]
     # The one merge point of every surface: an entry several calendars hold is shown once (`_calendar_merge`).
     own = any(source.primary for source in sources)
     return _labeled(merge_copies(copies, own=own)), sources, warnings

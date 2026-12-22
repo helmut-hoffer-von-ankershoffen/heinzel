@@ -46,10 +46,6 @@ class Record(BaseModel):
     anchor: str = ""
     """A digest of the meeting without its start time, and that start: what finds the record of a moved meeting."""
     start: int = 0
-    until: int = 0
-    """How long an app may still have steps of it, in epoch seconds."""
-    about: frozenset[str] = frozenset()
-    """The names of the meetings it was last shown with."""
 
 
 class _More(BaseModel):

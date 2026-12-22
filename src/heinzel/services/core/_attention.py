@@ -28,6 +28,7 @@ from heinzel.services.core._attention_models import (
     Running,
     Speaker,
     State,
+    Unread,
     speaker_of,
 )
 from heinzel.services.core._meeting_events import (
@@ -605,6 +606,7 @@ __all__ = [
     "Running",
     "Speaker",
     "State",
+    "Unread",
     "anchor",
     "anchor_name",
     "anchor_of",

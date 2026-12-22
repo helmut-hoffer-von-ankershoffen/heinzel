@@ -348,6 +348,7 @@
     },
     "timezone": "UTC",
     "unanswered": 1,
+    "unread": null,
     "v": 1,
     "web_label": "Calendar",
     "web_today": "https://calendar.example.com/day/2026/12/7"

@@ -157,24 +157,31 @@ specified in 0176's Actions section, which this record amends.
 
 A click makes hz announce (Accept, Maybe, and Join or On my way with the invitation accepted) or makes it quiet
 (Decline, and the silence of On my way and Join for exactly that meeting). Both hold until a **fresh** read contradicts
-them: one of that meeting's own calendar, begun after the click, not kept and not partial. What a failing calendar held
-before is shown until 15 minutes after each meeting's end and is never evidence. A doubt ends only the quiet kind, and
-on the loud side: the calendar did not confirm the write, it still says the old after 2 minutes, or the meeting moved by
-more than 15 minutes. When hz can't see a meeting it has shown, it says so (503) instead of "nothing", so that an app
-keeps its own steps.
+them: one of that meeting's own calendar, begun after the click, not kept and not partial. A doubt ends only the quiet
+kind, and on the loud side: the calendar did not confirm the write, it still says the old after 2 minutes, or the
+meeting moved by more than 15 minutes. An answer given where the calendar's own word was not known (days ahead, or while
+it failed) waits only for one that is not answered yet: any other word in a fresh read is a later answer and counts.
 
-Each cell says what happens 1 minute after the click, 5 minutes after it, at the start and at the end of the meeting;
-`own` is the app's own steps, `-` nothing to show yet. A click that answers nothing (Join and On my way
-to an accepted meeting, a refused Decline) leaves the answer to whatever read there is. The click comes 9 minutes before a meeting of 20 minutes.
+Each calendar's last good read of the next 24 hours is kept beside the countdown's state (`attention-calendars.json`,
+readable by the owner only, titles and guests included, without notes and links to the calendar), replaced by each good
+read and used for 24 hours at most. A failing calendar is judged from it, however long it fails and across a restart,
+so its meetings are still said at their start and end. What was kept is never evidence, and an answer a healthy
+calendar gives now is never overruled by a copy a failing one held. While a calendar can't be read, the answer says
+since when (`unread`), and a screen with nothing to show says so instead of looking free. Only when no calendar was ever
+read is there no answer (503).
+
+Each cell says what happens 1 minute after the click, 5 minutes after it, at the start and at the end of the meeting.
+The click comes 9 minutes before a meeting of 20 minutes. A click that answers nothing (Join and On my way to an accepted
+meeting, a refused Decline) leaves the answer to whatever read there is.
 `tests/integration/meeting_sequences_test.py` runs every cell of this table.
 
-| Click | Calendar says it | Calendar still says the old | Calendar says something else | Calendar fails | Calendar fails, hz restarted | Calendar says it, another one fails | Calendar moved the meeting 20 min | Calendar read before the click |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Accept | loud loud loud loud | loud loud loud loud | quiet quiet quiet quiet | loud loud loud loud | own own own own | loud loud loud loud | - - loud loud | loud loud loud loud |
-| Maybe | soft soft soft quiet | soft soft soft quiet | quiet quiet quiet quiet | soft soft soft quiet | own own own own | soft soft soft quiet | - - soft quiet | soft soft soft quiet |
-| Join and accept | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet quiet | quiet quiet quiet loud | own own own own | quiet quiet quiet loud | - - loud loud | quiet quiet quiet loud |
-| On my way and accept | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet quiet | quiet quiet quiet loud | own own own own | quiet quiet quiet loud | - - loud loud | quiet quiet quiet loud |
-| Join | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet quiet | quiet quiet quiet loud | own own own own | quiet quiet quiet loud | - - loud loud | quiet quiet quiet quiet |
-| On my way | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet quiet | quiet quiet quiet loud | own own own own | quiet quiet quiet loud | - - loud loud | quiet quiet quiet quiet |
-| Decline | quiet quiet quiet quiet | quiet loud loud loud | soft soft soft quiet | quiet quiet quiet quiet | quiet quiet quiet quiet | quiet quiet quiet quiet | - - loud loud | quiet quiet quiet quiet |
-| Decline, refused by the calendar | loud loud loud loud | loud loud loud loud | soft soft soft quiet | loud loud loud loud | own own own own | loud loud loud loud | - - loud loud | soft soft soft quiet |
+| Click | Calendar says it | Calendar still says the old | Calendar says something else | Calendar fails | Calendar fails for over 1 h | Calendar fails, hz restarted | Calendar fails for over 1 h, hz restarted | Calendar says it, another one fails | Calendar says it, another one fails for over 1 h, hz restarted | Calendar moved the meeting 20 min | Calendar read before the click |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Accept | loud loud loud loud | loud loud loud loud | quiet quiet quiet quiet | loud loud loud loud | loud loud loud loud | loud loud loud loud | loud loud loud loud | loud loud loud loud | loud loud loud loud | quiet quiet loud loud | loud loud loud loud |
+| Maybe | soft soft soft quiet | soft soft soft quiet | quiet quiet quiet quiet | soft soft soft quiet | soft soft soft quiet | soft soft soft quiet | soft soft soft quiet | soft soft soft quiet | soft soft soft quiet | quiet quiet soft quiet | soft soft soft quiet |
+| Join and accept | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet quiet | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet loud loud | quiet quiet quiet loud |
+| On my way and accept | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet quiet | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet loud loud | quiet quiet quiet loud |
+| Join | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet quiet | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet loud loud | quiet quiet quiet quiet |
+| On my way | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet quiet | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet loud loud | quiet quiet quiet quiet |
+| Decline | quiet quiet quiet quiet | quiet loud loud loud | soft soft soft quiet | quiet quiet quiet quiet | quiet quiet quiet quiet | quiet quiet quiet quiet | quiet quiet quiet quiet | quiet quiet quiet quiet | quiet quiet quiet quiet | quiet quiet loud loud | quiet quiet quiet quiet |
+| Decline, refused by the calendar | loud loud loud loud | loud loud loud loud | soft soft soft quiet | loud loud loud loud | loud loud loud loud | loud loud loud loud | loud loud loud loud | loud loud loud loud | loud loud loud loud | quiet quiet loud loud | soft soft soft quiet |

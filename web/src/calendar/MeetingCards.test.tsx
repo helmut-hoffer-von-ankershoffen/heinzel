@@ -92,6 +92,18 @@ it("says there is nothing, or what is wrong with the calendar", async () => {
   const { unmount } = show("nothing");
   expect(await screen.findByText("Nothing until the end of tomorrow.")).toBeInTheDocument();
   unmount();
+  const since = Date.parse((FIXTURES.nothing as { now: string }).now) / 1000 - 3600;
+  for (const [unread, line] of [
+    [{ since, every: true }, /^Can't read your calendar since \d\d:\d\d\.$/],
+    [{ since: since - 86_400, every: false }, /^Can't read one of your calendars since .+ \d\d:\d\d\.$/],
+    [{ since: null, every: false }, "Can't read one of your calendars."],
+  ] as const) {
+    const shown = show("nothing", "sidebar", { unread });
+    expect(await screen.findByText(line)).toBeInTheDocument();
+    expect(screen.queryByText("Nothing until the end of tomorrow.")).not.toBeInTheDocument();
+    await expectAccessible(shown.container);
+    shown.unmount();
+  }
   show("problem", "window");
   expect(await screen.findByText("Open Heinzel to connect your calendar")).toBeInTheDocument();
 });

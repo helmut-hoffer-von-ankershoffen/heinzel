@@ -196,6 +196,13 @@ class Object(_Record):
         return "meet-follow" if self.follows else self.mode
 
 
+class Unread(_Record):
+    """That a calendar can't be read now: its meetings are shown as they were known, and new ones are not seen."""
+
+    since: int | None = Field(description="When it was last read, in epoch seconds; null when it never was.")
+    every: bool = Field(default=True, description="Whether no calendar can be read, or only one of several.")
+
+
 class AttentionRead(BaseModel):
     """What the countdown's read route serves."""
 
@@ -210,6 +217,9 @@ class AttentionRead(BaseModel):
     asked: Asked | None = Field(
         default=None,
         description="A meeting you have not answered or said maybe to, starting no later than `coming`; null if none.",
+    )
+    unread: Unread | None = Field(
+        default=None, description="Since when a calendar can't be read: a screen with nothing to show says so."
     )
 
 
@@ -244,6 +254,7 @@ class CalendarEvents(BaseModel):
     kept: frozenset[str] = Field(
         default=frozenset(), description="Ids of the events a failing calendar held before: shown, never evidence."
     )
+    unread: Unread | None = Field(default=None, description="Since when a calendar can't be read; null while all can.")
     home: str | None = Field(
         default=None,
         description="Your IANA time zone, whose city places a meeting's room on a day without a working "

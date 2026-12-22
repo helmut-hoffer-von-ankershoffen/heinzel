@@ -580,6 +580,12 @@ def _click(world: World, name: str) -> None:
     assert world.act(world.read(), act_name, **accepting).status_code == 200
 
 
+def _restart(world: World) -> None:
+    """What hz forgets when it starts again: everything it did not write down."""
+    last = world.kernel.resolve(LastGood)
+    last._held, last._written = None, {}
+
+
 def _calendar_after(world: World, name: str, reads: str) -> Callable[[], CalendarEvents]:
     """How the calendar is read after the click `name`."""
     answer = {"Maybe": "tentative", "Decline": "declined"}.get(name, "accepted")
@@ -590,9 +596,9 @@ def _calendar_after(world: World, name: str, reads: str) -> Callable[[], Calenda
         calendar(world, next=other)()
     elif reads.startswith("moved"):
         moves(world, "next", 20)()
-    world.failing = {"work"} if reads.endswith("another one fails") else {"team"} if "fails" in reads else set()
+    world.failing = _failing(reads)
     if reads.endswith("restarted"):
-        world.kernel.resolve(LastGood)._held.clear()
+        _restart(world)
     early = reads == "read before the click"
 
     def read() -> CalendarEvents:
@@ -600,6 +606,10 @@ def _calendar_after(world: World, name: str, reads: str) -> Callable[[], Calenda
         return found.model_copy(update={"at": at(CLICKED - 0.1)}) if early else found
 
     return read
+
+
+def _failing(reads: str) -> set[str]:
+    return {"work"} if "another one fails" in reads else {"team"} if "fails" in reads else set()
 
 
 def _shown_now(source: Callable[[], CalendarEvents], writes: Writes) -> str:
@@ -636,6 +646,10 @@ def test_what_a_click_is_worth_against_the_calendar(
     before = "pending" if click in {"Accept", "Maybe"} or click.endswith("and accept") else "accepted"
     world.events = [_meeting("earlier", -50, -30), _meeting("next", 0, 20).model_copy(update={"response": before})]
     world.held = {"next": "team"}
+    if "over 1 h" in reads:  # read once more than an hour before, and failing since
+        world.now = at(-75)
+        world.read()
+        world.failing = _failing(reads)
     world.now = at(CLICKED)
     _click(world, click)
     source, writes = _calendar_after(world, click, reads), Writes(mail=True, calendar=True)
@@ -643,8 +657,7 @@ def test_what_a_click_is_worth_against_the_calendar(
     found = []
     for minute in (-8, -4):
         world.now = at(minute)
-        now = _shown_now(source, writes)
-        found.append("-" if start else now)
+        found.append(_shown_now(source, writes))
     found += [
         _rung(source, world, writes, start - 3, start + 1),
         _rung(source, world, writes, start + 14, start + 21),
@@ -653,7 +666,7 @@ def test_what_a_click_is_worth_against_the_calendar(
 
 
 def test_the_table_of_clicks_is_whole() -> None:
-    assert len(WORTH) == 64
+    assert len(WORTH) == 88
     assert {len(cell) for cell in WORTH.values()} == {4}
 
 
@@ -717,3 +730,95 @@ def test_the_end_and_the_next_start_are_pushed_while_the_calendar_fails(
     rung = list(phone.rung.values())
     assert said(rung, "Time is up") == ["0 Time is up. next in 10 minutes."]
     assert said(rung, "Now.") == ["0 Now."]
+
+
+@pytest.fixture
+def two(make_kernel, monkeypatch: pytest.MonkeyPatch) -> World:
+    """A person's own calendar `work` and a shared one, `team`."""
+    monkeypatch.setenv("HZ_FEATURES", FEATURE)
+    world = World(make_kernel, monkeypatch, writes=True, calendars=("work", "team"))
+    world.register()
+    return world
+
+
+def _rings(world: World, start: float, end: float) -> list[str]:
+    phone = Phone()
+    for second in range(int(start * 60), int(end * 60) + 1, 20):
+        world.now = BOUNDARY + timedelta(seconds=second)
+        push_due(lambda: world.kernel.call(org.attention_events), phone, Writes(mail=True, calendar=True))
+    return list(phone.rung.values())
+
+
+@pytest.mark.parametrize("restarted", [False, True])
+def test_a_calendar_failing_for_hours_still_says_every_start_and_end(two: World, restarted: bool) -> None:
+    two.events = [_meeting("first", 0, 30), _meeting("later", 40, 60)]
+    two.held = {"first": "team", "later": "team"}
+    two.now = at(-130)
+    two.read()
+    two.failing = {"team"}
+    if restarted:
+        _restart(two)
+    found = _rings(two, -100, 45)
+    assert (len(said(found, "Now.")), len(said(found, "Time is up"))) == (2, 1), found
+    two.now = at(-60)
+    body = two.client.get("/api/_web/attention", headers=two.widget).json()
+    assert (body["object"], body["unread"]) == (None, {"since": int(at(-130).timestamp()), "every": False})
+
+
+def test_a_meeting_beside_it_never_takes_the_steps_of_one_in_a_failing_calendar(two: World) -> None:
+    two.events = [_meeting("next", 0, 30), _meeting("later", 8, 60)]
+    two.held = {"next": "team"}
+    two.now = at(-20)
+    two.read()
+    two.failing = {"team"}
+    _restart(two)
+    found = _rings(two, -15, 1)
+    assert said(found, "Now.") == ["0 Now."]
+    assert said(found, "next in 5 minutes")
+
+
+def test_a_copy_in_a_failing_calendar_never_hides_what_my_own_calendar_says(two: World) -> None:
+    mine = _meeting("next", 0, 60).model_copy(update={"ical_uid": "uid-1"})
+    copied = mine.model_copy(update={"id": "copy", "response": None, "organized_by_user": False})
+    two.events, two.held = [mine, copied], {"copy": "team"}
+    two.now = at(-30)
+    two.read()
+    assert answer_in_details(two, "next", "declined").status_code == 200
+    calendar(two, next="declined")()
+    two.now = at(-25)
+    assert two.read() is None
+    calendar(two, next="accepted")()
+    two.failing = {"team"}
+    assert said(_rings(two, -12, 1), "Now.") == ["0 Now."]
+
+
+@pytest.mark.parametrize("before", ["accepted", "tentative"])
+def test_answered_hours_ahead_and_changed_later_in_the_calendar(day: World, before: str) -> None:
+    day.events = [_meeting("next", 0, 60).model_copy(update={"response": "pending"})]
+    day.now = at(-60 * 30)
+    assert answer_in_details(day, "next", before).status_code == 200
+    calendar(day, next="declined")()
+    assert runs(day, -12, 3) == []
+    assert day.declined == ["next"]
+
+
+def test_without_a_single_good_read_there_is_no_answer(two: World) -> None:
+    two.unreadable = True
+    assert two.client.get("/api/_web/attention", headers=two.widget).status_code == 503
+
+
+def test_what_is_kept_of_the_calendars_is_the_owners_alone(two: World, settings) -> None:
+    two.events = [_meeting("next", 0, 60).model_copy(update={"description": "secret notes", "ical_uid": "uid-1"})]
+    two.now = at(-30)
+    two.read()
+    path = settings.state_dir / "calendar-reminders/attention-calendars.json"
+    assert path.stat().st_mode & 0o777 == 0o600
+    text = path.read_text(encoding="utf-8")
+    assert "uid-1" in text
+    assert "secret notes" not in text
+    two.failing = {"work", "team"}
+    two.now = at(60 * 24)
+    assert two.read() is None
+    two.now = at(60 * 24 - 31)
+    two.events = []
+    assert two.client.get("/api/_web/attention", headers=two.widget).json()["unread"]["every"] is True

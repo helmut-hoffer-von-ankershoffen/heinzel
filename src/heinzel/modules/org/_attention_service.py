@@ -41,7 +41,7 @@ from heinzel.modules.org._attention_drafts import (
 )
 from heinzel.modules.org._attention_store import Record, Store, opened
 from heinzel.modules.org._extend_followup import Extension
-from heinzel.modules.org._steady import LastGood, read_steady
+from heinzel.modules.org._steady import GOOD_FOR, LastGood, read_steady
 from heinzel.services.core._attention import (
     AttentionAnswer,
     AttentionRead,
@@ -72,12 +72,10 @@ from heinzel.services.core._attention_choices import Act, permitted
 
 FEATURE = "attention_countdown"
 AROUND = timedelta(hours=1)
-"""How far back and ahead of now the calendar is read."""
+"""How far back the calendar is read, and how far ahead a meeting counts for the countdown."""
 TOUCH = timedelta(hours=1)
 MOVED = 15 * 60
 """A meeting whose start moved by at most this many seconds is still the same meeting to the person."""
-PROMISED = 15 * 60
-"""Seconds after its end that an app may still have steps of a meeting."""
 PUSH_POLL = timedelta(seconds=30)
 PUSH_LATE = timedelta(minutes=1)
 """A step this long past is not pushed any more: its line would be wrong."""
@@ -123,9 +121,9 @@ def read_events(
         return CalendarEvents()
     try:
         now = clock()
-        window = Window(since=now - AROUND, until=now + AROUND)
+        window = Window(since=now - AROUND, until=now + GOOD_FOR)  # further than needed: what is kept lasts a day
         selection = effective_selection(adapter, None, choice)
-        events, warnings, chosen, complete, kept = read_steady(calendar, window, adapter, selection, last, now)
+        events, warnings, chosen, complete, kept, unread = read_steady(calendar, window, adapter, selection, last, now)
     except HeinzelError:
         raise
     except Exception as exc:  # noqa: BLE001 - a broken adapter is a refusal, never a free calendar
@@ -133,7 +131,8 @@ def read_events(
         raise HeinzelError(msg) from None
     if warnings and not complete and not events and chosen:
         raise HeinzelError(warnings[0])
-    return CalendarEvents(provider=adapter, events=events, home=home, at=now, complete=complete, kept=kept)
+    near = [event for event in events if event.start < now + AROUND]
+    return CalendarEvents(provider=adapter, events=near, home=home, at=now, complete=complete, kept=kept, unread=unread)
 
 
 class _Request(BaseModel):
@@ -236,6 +235,7 @@ def serve_read(
         return AttentionRead(object=item)
     return AttentionRead(
         object=item,
+        unread=found.unread,
         running=running(found.events, now, found.home),
         coming=coming(found.events, now, found.home),
         asked=asked(found.events, now, found.home),
@@ -624,8 +624,6 @@ def _current(
         answers=day.answers,
     )
     if item is None:
-        if not found.complete:
-            _sure(found, store, now)
         return None, None
     seen = _seen(item)
     record = store.records.get(item.id)
@@ -648,34 +646,10 @@ def _current(
     if item.done is not None and item.done.kind == "missed" and record.state.done is None:  # said once, so kept
         record = record.model_copy(update={"state": record.state.model_copy(update={"done": item.done})})
         _history(store.folder, item.id, item.done)
-    store.records[item.id] = record = record.model_copy(update=_promised(day, now, item))
+    store.records[item.id] = record
     event = upcoming(day, now, item.id)
     state = resolved(_day(found, store), now, record.state)
     return _offered(item.model_copy(update={"rev": record.state.rev}), event, writes, state), event
-
-
-def _promised(day: Known, now: datetime, item: Object) -> dict[str, object]:
-    """The meetings the object shows, by name, and how long an app may count on them."""
-    shown = [event for event in (ending(day, now, item.id), upcoming(day, now, item.id)) if event is not None]
-    ends = [item.target, *(int(event.end.timestamp()) for event in shown)]
-    return {"until": max(ends) + PROMISED, "about": frozenset(anchor_of(event, day.provider) for event in shown)}
-
-
-def _sure(found: CalendarEvents, store: Store, now: datetime) -> None:
-    """Refuse to say that nothing is coming when a meeting shown a while ago can't be read now.
-
-    An app that hears nothing keeps the steps it has; one that hears "nothing" drops them.
-
-    Raises:
-        HeinzelError: If such a meeting is missing.
-    """
-    provider = found.provider or ""
-    names = {anchor_name(event.id, provider) for event in found.events}
-    for record in store.records.values():
-        counts = record.state.done is None or record.state.done.kind == "joined"
-        if counts and record.until > now.timestamp() and record.about - names:
-            msg = "A calendar can't be read, and a meeting shown a moment ago is in it."
-            raise HeinzelError(msg)
 
 
 def _inherited(records: dict[str, Record], key: str) -> bool:

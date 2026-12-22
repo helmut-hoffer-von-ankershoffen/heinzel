@@ -12307,6 +12307,17 @@
             "title": "Unanswered",
             "type": "integer"
           },
+          "unread": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Unread"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Since when a calendar can't be read, so that no empty screen looks like a free day."
+          },
           "v": {
             "const": 1,
             "default": 1,
@@ -24666,6 +24677,35 @@
           "why"
         ],
         "title": "Unmaintained",
+        "type": "object"
+      },
+      "Unread": {
+        "additionalProperties": false,
+        "description": "That a calendar can't be read now: its meetings are shown as they were known, and new ones are not seen.",
+        "properties": {
+          "every": {
+            "default": true,
+            "description": "Whether no calendar can be read, or only one of several.",
+            "title": "Every",
+            "type": "boolean"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it was last read, in epoch seconds; null when it never was.",
+            "title": "Since"
+          }
+        },
+        "required": [
+          "since"
+        ],
+        "title": "Unread",
         "type": "object"
       },
       "UpdatePlan": {

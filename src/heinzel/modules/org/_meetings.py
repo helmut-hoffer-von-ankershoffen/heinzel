@@ -15,7 +15,7 @@ from pydantic import AwareDatetime, BaseModel, Field
 from heinzel import Event, Invitee
 from heinzel.kernel import clean_text
 from heinzel.modules.org._agenda import LOOKAHEAD_DAYS, Agenda, CalendarWeek
-from heinzel.services.core._attention import Object
+from heinzel.services.core._attention import Object, Unread
 from heinzel.services.core._attention_choices import Act, Choice, permitted
 from heinzel.services.core._meeting_events import COUNTED_KINDS, is_meeting, titled
 from heinzel.services.core._meeting_place import meeting_place, near_places
@@ -124,6 +124,9 @@ class MeetingCards(BaseModel):
     )
     problem: str | None = Field(default=None, description="Why there are no cards: no calendar, or it can't be read.")
     fix: str | None = Field(default=None, description="The command that connects a calendar, when none is.")
+    unread: Unread | None = Field(
+        default=None, description="Since when a calendar can't be read, so that no empty screen looks like a free day."
+    )
 
 
 def _name(guest: Invitee) -> str:
