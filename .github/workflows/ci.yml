@@ -1985,7 +1985,8 @@ jobs:
   #   guesses by content are off too: bundles, generated code, files over 1 MB (now 100 MB). Its guess for minified
   #   .js and .css has no switch, so ci_test.py refuses such a tracked file.
   # - Coverage is judged by the coverage jobs, not by Sonar.
-  # - Duplication skips the string catalogue (key/value data) and the test that mirrors the public name lists.
+  # - Duplication skips the string catalogue (key/value data), the test that mirrors the public name lists, and links:
+  #   a linked file is counted at its own place.
   # - Dependency analysis stays off: it may start package managers in the checkout. `Dependency audit` covers it.
   sonar-scan:
     permissions:
@@ -2028,7 +2029,7 @@ jobs:
             -Dsonar.javascript.detectGeneratedCode=false
             -Dsonar.javascript.maxFileSize=100000
             -Dsonar.coverage.exclusions=**
-            -Dsonar.cpd.exclusions=web/src/i18n.ts,web/src/messages/**,tests/unit/public_api_test.py
+            -Dsonar.cpd.exclusions=web/src/i18n.ts,web/src/messages/**,tests/unit/public_api_test.py,template/.claude/hooks/check_before_stop.py,template/.claude/hooks/guard_bash.py,template/.claude/hooks/lint_python.py,template/.claude/hooks/queue_transcript.py,template/scripts/docs_record.py,template/sdk/index.d.ts
             -Dsonar.sca.enabled=false
             -Dsonar.scm.exclusions.disabled=true
             -Dsonar.working.directory=${{ runner.temp }}/scannerwork

@@ -3389,7 +3389,7 @@ def test_only_the_sonar_scan_holds_the_token_and_it_runs_no_code_of_the_checkout
         "-Dsonar.javascript.detectGeneratedCode=false",
         "-Dsonar.javascript.maxFileSize=100000",
         "-Dsonar.coverage.exclusions=**",
-        "-Dsonar.cpd.exclusions=web/src/i18n.ts,web/src/messages/**,tests/unit/public_api_test.py",
+        f"-Dsonar.cpd.exclusions=web/src/i18n.ts,web/src/messages/**,tests/unit/public_api_test.py,{SONAR_LINKS}",
         "-Dsonar.sca.enabled=false",
         "-Dsonar.scm.exclusions.disabled=true",  # a .gitignore cannot hide tracked code
         *["-Dsonar.working.directory=${{", "runner.temp", "}}/scannerwork"],
@@ -3401,6 +3401,23 @@ def test_only_the_sonar_scan_holds_the_token_and_it_runs_no_code_of_the_checkout
     # The scanner also reads SONAR_* and SONARQUBE_* variables, and the action JAVA_* ones: nothing else sets any.
     assert not [name for name in _workflow("ci.yml")["env"] if name.startswith(("SONAR", "JAVA", "JDK"))]
 
+
+SONAR_LINKS = ",".join(
+    sorted(
+        line.split("\t")[1]
+        for line in subprocess.run(
+            ["git", "ls-files", "-s", "--", "*.py", "*.ts", "*.tsx", "*.js", "*.mjs", "*.css", "*.swift"],
+            cwd=REPO,
+            env=git_environment(),
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=scaled(30),
+        ).stdout.splitlines()
+        if line.startswith("120000")
+    )
+)
+"""Every tracked link to a code file, and nothing else: its text is counted once, at the file it points to."""
 
 SONAR_TESTS = (
     "**/tests/**,**/test/**,**/e2e/**,**/*_test.py,**/conftest.py,**/*.test.ts,**/*.test.tsx,**/*.test.js,**/*.test.mjs"
