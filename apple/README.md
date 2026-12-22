@@ -181,7 +181,7 @@ reads it afresh, so no restart is needed. A calendar must be connected.
   menu bar page, the web cards, the Live Activity and the notifications only draw them, with the same words
   (`AttentionWords`, `calendar.act.*`). An act or word this app does not know is left out; for an hz without `choices` the
   row comes from its `can`. In order: Join (a quiet struck-through camera when there is no link), On my way, Running late,
-  Stay longer; behind **…** Meeting ended, Can't attend, Mute, Hide. Filled is On my way before a meeting in a room or at
+  Stay longer; behind **…** Meeting ended, Decline, Mute, Hide. Filled is On my way before a meeting in a room or at
   an address, Join before a call, Meeting ended with nothing after.
 - **On my way:** one click, no question, nothing is sent. The running meeting counts as ended; no sound, push, red or
   worried face follows on any device. It shows place and start, says once that it has started, and closes on Join, I'm
@@ -194,7 +194,7 @@ reads it afresh, so no restart is needed. A calendar must be connected.
 - **A gap** of up to 15 minutes to the next meeting: the clock runs to the end, then to the next start; nothing says late
   before that start. The iPhone schedules the start's own steps ahead (`….next`), and a push of the same step stays silent.
 - **Two at the same time:** the accepted one leads; the other is one quiet line below with its own Join.
-- Running late, Can't attend, Tell them and Stay longer before a next meeting first show a draft; only Send or Decline
+- Running late, Decline, Tell them and Stay longer before a next meeting first show a draft; only Send or Decline
   under its exact text approves it. For a meeting of your own, Running late goes to its guests. hz offers them only while
   the connected mail (message) or calendar (decline, accept) serves writes. "Sent" and "declined" are taken from hz's
   answer alone; if it failed, the draft stays.

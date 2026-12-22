@@ -576,7 +576,8 @@
         "title": "Supplier review",
         "takes": 5,
         "people": 1,
-        "late": 1
+        "late": 1,
+        "says": ""
       },
       {
         "minutes": 10,
@@ -584,7 +585,8 @@
         "title": "Supplier review",
         "takes": 10,
         "people": 1,
-        "late": 1
+        "late": 1,
+        "says": ""
       },
       {
         "minutes": 15,
@@ -592,7 +594,8 @@
         "title": "Supplier review",
         "takes": 15,
         "people": 1,
-        "late": 1
+        "late": 1,
+        "says": ""
       }
     ],
     "extended": 0,
@@ -746,7 +749,8 @@
         "title": null,
         "takes": 0,
         "people": 0,
-        "late": 0
+        "late": 0,
+        "says": ""
       },
       {
         "minutes": 10,
@@ -754,7 +758,8 @@
         "title": null,
         "takes": 0,
         "people": 0,
-        "late": 0
+        "late": 0,
+        "says": ""
       },
       {
         "minutes": 15,
@@ -762,7 +767,8 @@
         "title": null,
         "takes": 0,
         "people": 0,
-        "late": 0
+        "late": 0,
+        "says": ""
       }
     ],
     "extended": 0,
@@ -925,7 +931,8 @@
         "title": "Supplier review",
         "takes": 5,
         "people": 1,
-        "late": 1
+        "late": 1,
+        "says": ""
       },
       {
         "minutes": 10,
@@ -933,7 +940,8 @@
         "title": "Supplier review",
         "takes": 10,
         "people": 1,
-        "late": 1
+        "late": 1,
+        "says": ""
       },
       {
         "minutes": 15,
@@ -941,7 +949,8 @@
         "title": "Supplier review",
         "takes": 15,
         "people": 1,
-        "late": 1
+        "late": 1,
+        "says": ""
       }
     ],
     "extended": 0,
@@ -1043,7 +1052,8 @@
         "title": null,
         "takes": 0,
         "people": 0,
-        "late": 0
+        "late": 0,
+        "says": ""
       },
       {
         "minutes": 10,
@@ -1051,7 +1061,8 @@
         "title": null,
         "takes": 0,
         "people": 0,
-        "late": 0
+        "late": 0,
+        "says": ""
       },
       {
         "minutes": 15,
@@ -1059,7 +1070,8 @@
         "title": null,
         "takes": 0,
         "people": 0,
-        "late": 0
+        "late": 0,
+        "says": ""
       }
     ],
     "extended": 0,
@@ -1161,7 +1173,8 @@
         "title": null,
         "takes": 0,
         "people": 0,
-        "late": 0
+        "late": 0,
+        "says": ""
       },
       {
         "minutes": 10,
@@ -1169,7 +1182,8 @@
         "title": null,
         "takes": 0,
         "people": 0,
-        "late": 0
+        "late": 0,
+        "says": ""
       },
       {
         "minutes": 15,
@@ -1177,7 +1191,8 @@
         "title": null,
         "takes": 0,
         "people": 0,
-        "late": 0
+        "late": 0,
+        "says": ""
       }
     ],
     "extended": 0,
@@ -2182,7 +2197,8 @@
         "title": null,
         "takes": 0,
         "people": 0,
-        "late": 0
+        "late": 0,
+        "says": ""
       },
       {
         "minutes": 10,
@@ -2190,7 +2206,8 @@
         "title": null,
         "takes": 0,
         "people": 0,
-        "late": 0
+        "late": 0,
+        "says": ""
       },
       {
         "minutes": 15,
@@ -2198,7 +2215,8 @@
         "title": null,
         "takes": 0,
         "people": 0,
-        "late": 0
+        "late": 0,
+        "says": ""
       }
     ],
     "extended": 0,

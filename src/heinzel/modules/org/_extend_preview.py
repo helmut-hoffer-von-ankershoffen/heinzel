@@ -8,6 +8,7 @@ from heinzel import Event
 from heinzel.modules.org._attention_drafts import LONGEST, Draft, Writes
 from heinzel.modules.org._extend_followup import Extension, Way, plan, selves
 from heinzel.services.core._attention import Known, Object, ending, told_late
+from heinzel.services.core._attention_next import Price
 from heinzel.services.core._meeting_events import title_of
 
 NOBODY = "Nobody is told, and nothing moves."
@@ -68,6 +69,11 @@ class Longer:
                     f"{title_of(event)} {verb} at {at.astimezone(zone):%H:%M} in the calendar, for its guests."
                 )
         return "\n".join(lines)
+
+    def priced(self, now: datetime) -> list[Price]:
+        """The prices with what each stay-longer sends and moves at once, for one that goes out without a preview."""
+        start = max(self.item.target, int(now.timestamp()))
+        return [p.model_copy(update={"says": self.says(start + p.minutes * 60, now)}) for p in self.item.prices]
 
     def _latest(self, now: datetime) -> int:
         return max(self.item.target, int(now.timestamp())) + LONGEST

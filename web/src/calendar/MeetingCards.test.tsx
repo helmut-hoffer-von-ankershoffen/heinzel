@@ -136,9 +136,9 @@ it("fills exactly one button and shows what is behind More on a click", async ()
   show("ended-follow-up");
   const next = await screen.findByRole("region", { name: /^Next/ });
   expect(next.querySelectorAll("[data-meeting-acts] .bg-foreground")).toHaveLength(1);
-  expect(within(next).queryByRole("button", { name: "Can’t attend…" })).not.toBeInTheDocument();
+  expect(within(next).queryByRole("button", { name: "Decline…" })).not.toBeInTheDocument();
   await user.click(within(next).getByRole("button", { name: "More" }));
-  expect(within(next).getByRole("button", { name: "Can’t attend…" })).toBeInTheDocument();
+  expect(within(next).getByRole("button", { name: "Decline…" })).toBeInTheDocument();
 });
 
 it("leaves out an act a newer server names with a word it has no text for", async () => {

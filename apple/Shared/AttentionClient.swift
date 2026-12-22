@@ -4,8 +4,6 @@ import Foundation
 struct AttentionAction: Encodable, Equatable, Sendable {
     /// The minutes `extend` and `late` accept.
     static let minuteChoices = [1, 2, 5, 10]
-    /// The minutes of a stay-longer, each with its price.
-    static let longerChoices = [5, 10, 15]
 
     let id: String
     let rev: Int
@@ -46,7 +44,7 @@ struct AttentionAction: Encodable, Equatable, Sendable {
     /// The act of a choice, exactly as hz offered it, with the minutes of a late or extend.
     static func choice(_ object: AttentionObject, _ choice: AttentionChoice, minutes: Int? = nil) -> Self? {
         guard let act = choice.known, act != .directions, act != .approve else { return nil }
-        let first = act == .late ? minuteChoices[0] : act == .extend ? longerChoices[0] : nil
+        let first = act == .late ? minuteChoices[0] : act == .extend ? object.longer[0] : nil
         return Self(object, act, minutes: first.map { minutes ?? $0 }, accept: choice.accept ? true : nil)
     }
     /// An act on one of several meetings at one time, named by its own id.
@@ -152,8 +150,11 @@ struct AttentionClient: Sendable {
         return (http.statusCode, data)
     }
 
-    func read(token: String, workspaceID: String) async -> AttentionReadOutcome {
-        guard let (status, data) = await send(readRequest(token: token, workspaceID: workspaceID))
+    /// `limit`: seconds to wait at most, where a tap waits for it.
+    func read(token: String, workspaceID: String, limit: TimeInterval? = nil) async -> AttentionReadOutcome {
+        var request = readRequest(token: token, workspaceID: workspaceID)
+        if let limit { request.timeoutInterval = limit }
+        guard let (status, data) = await send(request)
         else { return .unavailable }
         switch status {
         case 200: return AttentionResponse.decode(data).map(AttentionReadOutcome.received) ?? .unavailable

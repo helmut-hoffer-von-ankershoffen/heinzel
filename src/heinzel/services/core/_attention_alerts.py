@@ -81,6 +81,7 @@ def _steps(item: Object) -> list[CountdownAlert]:
             title=item.speaker.name,
             body=_spoken(item, offset),
             sound=_sound(item, offset),
+            urgent=offset == -1 and not _gap(item),
         )
         for offset in offsets
         if not item.pause or item.go_at is None or item.target + offset * 60 >= item.go_at

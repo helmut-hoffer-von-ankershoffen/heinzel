@@ -36,6 +36,7 @@ struct LiveActivityTests {
             let title: String
             let body: String
             let sound: PushCountdown.Sound
+            var urgent: Bool? = nil
         }
         let object: AttentionObject
         let alerts: [Alert]
@@ -52,6 +53,7 @@ struct LiveActivityTests {
             for (notice, alert) in zip(plan, expected.alerts) {
                 precondition(notice.identifier == alert.identifier && Int(notice.date.timeIntervalSince1970) == alert.due)
                 precondition(notice.title == alert.title && notice.body == alert.body, "\(notice.body) / \(alert.body)")
+                precondition(notice.urgent == (alert.urgent ?? false), notice.identifier)
                 precondition(notice.sound == (alert.sound == .tap ? .tap : .standard))
             }
         }
@@ -109,6 +111,130 @@ struct LiveActivityTests {
             can: can ?? (mode == .free ? ["join", "late", "decline", "mute", "skip"]
                 : mode == .meetNone ? ["ended", "extend", "mute", "skip"]
                 : mode == .going ? ["mute", "skip"] : ["gonext", "extend", "mute", "skip"]))
+    }
+
+    static let overlaps = try! JSONDecoder().decode([String: AttentionResponse].self, from: Data(contentsOf:
+        URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("fixtures/attention-overlap.json")))
+
+    /// Several at one start: no Join for one of them on the Lock Screen, but ending first and "Choose…", which opens the
+    /// app. A private meeting has no title there, nor in a notification. The last minute is urgent, once.
+    static func whichOne() throws {
+        let free = CountdownPresentation(overlaps["asked"]!.object!, now: at(-4), time: { _ in "11:00" })
+        precondition(free.buttons.map(\.title) == ["Choose…"] && free.buttons[0].primary && !free.buttons[0].inPlace)
+        precondition(free.detail == "Roadmap sync or Budget round · 11:00", free.detail ?? "")
+        let inside = overlaps["asked-in-a-meeting"]!.object!
+        let running = CountdownPresentation(inside, now: at(-4))
+        precondition(running.buttons.map(\.act) == [.ended, .choose, .extend] && running.buttons.filter(\.primary).map(\.act) == [.choose])
+        precondition(CountdownPresentation(overlaps["chosen"]!.object!, now: at(-4)).buttons.first?.act == .join, "chosen: its own Join")
+        for (name, answer) in overlaps {
+            guard let object = answer.object, object.mode != .going, object.loudness != .silent else { continue }
+            precondition(AttentionNotifications.category(object) != nil, "\(name): no category for its row")
+        }
+        precondition(AttentionNotifications.categories["heinzel.attention.row.ended-choose-extend"] == [.ended, .choose, .extend, .mute])
+        precondition(!AttentionNotifications.inPlace.contains(.choose), "it needs the app")
+        // The running one over: which one is still open, ending it is not.
+        precondition(inside.between.either != nil && !inside.between.sight.contains { $0.known == .ended })
+        let ask = overlaps["asked"]!, chosen = overlaps["chosen"]!, said = overlaps["all-said"]!
+        precondition(ask.overlap!.question(ask.object)?.decided == false && chosen.overlap!.question(chosen.object)?.decided == true)
+        precondition(said.overlap?.question(said.object) == nil && ask.overlap!.question(nil) == nil)
+
+        var secret = object(.meetFollow)
+        secret.current?.private = true
+        secret.next?.private = true
+        for minute in [-10, -4, 0, 1] {
+            let shown = CountdownPresentation(secret, now: at(minute))
+            for text in [shown.headline, shown.detail ?? "", shown.spoken] {
+                precondition(!text.contains("Roadmap") && !text.contains("Supplier"), text)
+            }
+        }
+        precondition(AttentionNotifications.plan(secret, now: at(-10)).allSatisfy { !$0.body.contains("Roadmap") && !$0.body.contains("Supplier") })
+
+        for item in [object(.free), object(.meetFollow)] {
+            precondition(AttentionNotifications.plan(item, now: at(-10)).filter(\.urgent).map(\.date) == [at(-1)])
+        }
+        precondition(AttentionNotifications.plan(object(.free, muted: true), now: at(-10)).allSatisfy { !$0.urgent })
+        precondition(AttentionNotifications.plan(object(.meetNone), now: at(-10)).allSatisfy { !$0.urgent }, "nobody waits")
+        precondition(AttentionNotifications.plan(object(.going), now: at(-4)).isEmpty, "a reaction on any device ends it")
+    }
+
+    /// What a tap does without hz, after a choice on another device, and while another meeting's message is shown.
+    static func taps() throws {
+        // (a) hz can't be reached: both links are on the phone, also in the copy kept for an app that was not running.
+        let ask = overlaps["asked"]!
+        precondition(ask.object!.packed.links.map(\.title) == ["Roadmap sync", "Budget round"], "\(ask.object!.links)")
+        precondition(AttentionObject.tapped(ask.object, mark: ask.object!.mark) == .choose, "nobody chose: the sheet, never one of them")
+        precondition(AttentionObject.tapped(nil, mark: nil) == .choose)
+
+        // (b) Chosen elsewhere: the same countdown, a newer revision, another link.
+        var alpha = object(.meetFollow), beta = object(.meetFollow)
+        alpha.next?.join = "https://meet.example.com/alpha"
+        beta = AttentionObject(id: beta.id, rev: 2, mode: beta.mode, target: beta.target, nextStart: beta.nextStart, current: beta.current,
+                               next: .init(title: "Budget round", join: "https://meet.example.com/beta"), speaker: beta.speaker,
+                               told: false, muted: false, skip: false, can: beta.can)
+        precondition(AttentionHeld.newest([alpha, beta], id: "a1") == beta && AttentionHeld.newest([beta, nil, alpha], id: "a1") == beta)
+        precondition(AttentionHeld.newest([alpha, beta], id: "b2") == nil)
+        precondition(AttentionObject.tapped(beta, mark: alpha.mark) == .choose, "the button was made for the other one")
+        precondition(AttentionObject.tapped(beta, mark: beta.mark) == .open(beta.next!.joinURL!))
+        precondition(AttentionObject.tapped(beta, mark: nil) == .open(beta.next!.joinURL!))
+        let planned = AttentionNotifications.plan(alpha, now: at(-10))
+        precondition(planned.allSatisfy { $0.meeting == alpha.mark } && alpha.mark != nil && alpha.mark != beta.mark)
+        precondition(!alpha.mark!.contains("meet"), "no link in it")
+        // On my way from an old button: not to the meeting that took its place, with a link or in a room without one.
+        var (room, moved, hall) = (alpha, alpha, beta)
+        room.next?.join = nil
+        moved.next?.join = nil
+        hall.next?.join = nil
+        moved.nextStart = target + 900
+        for (old, new) in [(alpha, beta), (room, hall), (room, moved)] {
+            for act in [AttentionAct.onmyway, .gonext, .arrived, .accept, .tentative, .stay, .break] {
+                precondition(!new.means(act, mark: old.mark) && old.means(act, mark: old.mark), "\(act)")
+            }
+            precondition(new.means(.ended, mark: old.mark) && new.means(.mute, mark: old.mark), "about the running one")
+        }
+        // A private one in a room: its title is hidden in the notification, and its button still means it.
+        var secret = room
+        secret.next?.private = true
+        var apart = secret
+        apart.nextStart = target + 600
+        for item in [secret, apart] {
+            let planned = AttentionNotifications.plan(item, now: at(-10))
+            precondition(!planned.isEmpty && planned.allSatisfy { item.means(.onmyway, mark: $0.meeting) && !$0.body.contains("Supplier") })
+        }
+        precondition(room.packed.mark == room.mark && alpha.packed.mark == alpha.mark, "the Lock Screen's copy has the same mark")
+        // Three at one time: every link is known.
+        var three = ask.overlap!
+        var third = three.options[1]
+        third.join = "https://meet.example.com/third"
+        three.options.append(third)
+        precondition(three.links.count == 3 && Set(three.links.map(\.url)).count == 3)
+
+        // (c) A message about the other meeting, shown or refused, is not my countdown.
+        let mine = overlaps["chosen"]!
+        var held = AttentionHeld()
+        held.read(mine)
+        let other = AttentionResponse(v: 1, object: object(.free), draft: AttentionDraft(id: "d-1", to: "organiser", text: "x", effect: .decline))
+        precondition(held.answered(other, to: "other") && held.object == mine.object && held.overlap == mine.overlap)
+        precondition(held.answered(AttentionResponse(v: 1, object: object(.free)), to: "other", refused: true) && held.object == mine.object)
+        precondition(!held.answered(AttentionResponse(v: 1, object: mine.object), to: "other") && held.overlap == nil, "done: hz says what is true")
+        held.read(mine)
+        let own = AttentionResponse(v: 1, object: mine.object, draft: other.draft)
+        precondition(!held.answered(own, to: mine.object!.id) && held.overlap == mine.overlap, "a message of my own keeps the question")
+
+        // (d) A stay-longer that goes out at once says to whom; an hz that does not say is not quoted as "nobody".
+        var longer = object(.meetFollow)
+        func told(_ price: AttentionObject.Price?) -> String {
+            longer.prices = price.map { [$0] }
+            return longer.aside(longer: 5, end: "11:05").heading
+        }
+        precondition(told(.init(minutes: 5, costs: "waits", says: "Slack, to the organiser")) == "Goes out at once")
+        precondition(told(.init(minutes: 5, costs: "waits", says: "")) == "Nobody is told")
+        precondition(told(.init(minutes: 5, costs: "waits")) == "Stay longer" && told(nil) == "Stay longer")
+        precondition(object(.meetNone).aside(longer: 5, end: "11:05").heading == "Nobody is told" && longer.longer == [5, 10])
+
+        // One urgent notification for a meeting: with a gap the one before its start, not the one before the end.
+        var gap = object(.meetFollow)
+        gap.nextStart = target + 600
+        precondition(AttentionNotifications.plan(gap, now: at(-10)).filter(\.urgent).map(\.date) == [at(9)])
     }
 
     /// Every countdown of a busy day fits into an activity, with room to spare (its limit is `LiveSeal.maxSealed`), and
@@ -229,7 +355,7 @@ struct LiveActivityTests {
         let state = try LiveSeal.seal(content, for: identity, key: key)
         precondition(LiveSeal.open(MeetingContent.self, state, for: identity, key: key) == content)
         precondition(!state.e.contains("Supplier"))
-        for act in [AttentionAct.join, .late, .extend, .decline, .tell, .directions] {
+        for act in [AttentionAct.join, .late, .extend, .decline, .tell, .directions, .choose] {
             let route = LiveRoute.attentionAct(LiveRoute.attention(id: "a1", act: act)!)
             precondition(route?.id == "a1" && route?.act == act)
         }
@@ -317,6 +443,8 @@ struct LiveActivityTests {
         workWords()
         tapRoutes(fixture)
         try countdownViews()
+        try whichOne()
+        try taps()
         await countdownNotices()
         await countdownRingsOnce()
         let alerts = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("attention-alerts.json")

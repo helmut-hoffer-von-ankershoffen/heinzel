@@ -14903,6 +14903,12 @@ export interface components {
              */
             people: number;
             /**
+             * Says
+             * @description What goes to whom and what moves at once with it, by your standing yes; empty when nobody is told or a preview comes first.
+             * @default
+             */
+            says: string;
+            /**
              * Takes
              * @description Minutes the others wait, or that are taken from it.
              * @default 0

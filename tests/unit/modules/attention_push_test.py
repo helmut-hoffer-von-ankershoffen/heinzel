@@ -57,7 +57,7 @@ def test_the_alerts_are_the_ones_the_apple_probe_expects() -> None:
         assert [
             {
                 "identifier": f"heinzel.attention.{a.object}.{a.offset}",
-                **a.model_dump(include={"due", "title", "body", "sound"}),
+                **a.model_dump(include={"due", "title", "body", "sound", "urgent"}),
             }
             for a in found
         ] == case["alerts"]

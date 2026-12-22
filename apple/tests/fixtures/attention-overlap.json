@@ -387,7 +387,8 @@
           "title": "Roadmap sync",
           "takes": 5,
           "people": 1,
-          "late": 2
+          "late": 2,
+          "says": ""
         },
         {
           "minutes": 10,
@@ -395,7 +396,8 @@
           "title": "Roadmap sync",
           "takes": 10,
           "people": 1,
-          "late": 2
+          "late": 2,
+          "says": ""
         },
         {
           "minutes": 15,
@@ -403,7 +405,8 @@
           "title": "Roadmap sync",
           "takes": 15,
           "people": 1,
-          "late": 2
+          "late": 2,
+          "says": ""
         }
       ],
       "extended": 0,
@@ -915,7 +918,8 @@
           "title": "Roadmap sync",
           "takes": 5,
           "people": 1,
-          "late": 1
+          "late": 1,
+          "says": ""
         },
         {
           "minutes": 10,
@@ -923,7 +927,8 @@
           "title": "Roadmap sync",
           "takes": 10,
           "people": 1,
-          "late": 1
+          "late": 1,
+          "says": ""
         },
         {
           "minutes": 15,
@@ -931,7 +936,8 @@
           "title": "Roadmap sync",
           "takes": 15,
           "people": 1,
-          "late": 1
+          "late": 1,
+          "says": ""
         }
       ],
       "extended": 0,

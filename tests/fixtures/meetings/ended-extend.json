@@ -24,6 +24,7 @@
           "late": 0,
           "minutes": 5,
           "people": 0,
+          "says": "",
           "takes": 0,
           "title": null
         },
@@ -32,6 +33,7 @@
           "late": 0,
           "minutes": 10,
           "people": 0,
+          "says": "",
           "takes": 0,
           "title": null
         },
@@ -40,6 +42,7 @@
           "late": 0,
           "minutes": 15,
           "people": 0,
+          "says": "",
           "takes": 0,
           "title": null
         }
@@ -278,6 +281,7 @@
           "late": 0,
           "minutes": 5,
           "people": 0,
+          "says": "",
           "takes": 0,
           "title": null
         },
@@ -286,6 +290,7 @@
           "late": 0,
           "minutes": 10,
           "people": 0,
+          "says": "",
           "takes": 0,
           "title": null
         },
@@ -294,6 +299,7 @@
           "late": 0,
           "minutes": 15,
           "people": 0,
+          "says": "",
           "takes": 0,
           "title": null
         }

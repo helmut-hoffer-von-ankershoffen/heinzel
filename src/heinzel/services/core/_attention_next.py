@@ -66,6 +66,11 @@ class Price(_Record):
     takes: int = Field(default=0, description="Minutes the others wait, or that are taken from it.")
     people: int = Field(default=0, description="How many people wait.")
     late: int = Field(default=0, description="How many meetings become late, the ones after the first included.")
+    says: str = Field(
+        default="",
+        description="What goes to whom and what moves at once with it, by your standing yes; empty when nobody is told "
+        "or a preview comes first.",
+    )
 
 
 def lead(event: Event, travel: int | None = None) -> int:

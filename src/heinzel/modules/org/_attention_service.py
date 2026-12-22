@@ -224,7 +224,9 @@ def _offered(plans: Longer, item: Object, event: Event | None, now: datetime) ->
     either = None
     if item.either is not None:
         either = row_for(item.mode, event, way.model_copy(update={"either": True}), can)
-    return item.model_copy(update={"choices": row, "can": permitted(row), "either": either, "followed": followed})
+    prices = plans.priced(now) if plain else item.prices
+    changes = {"choices": row, "can": permitted(row), "either": either, "followed": followed, "prices": prices}
+    return item.model_copy(update=changes)
 
 
 def _seen(item: Object) -> str:

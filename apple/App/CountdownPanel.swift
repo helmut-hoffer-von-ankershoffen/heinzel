@@ -189,7 +189,7 @@ enum CountdownForm: String, CaseIterable {
     /// What a message says, without the meeting or the people.
     static func nameless(_ act: AttentionAct) -> String {
         switch act {
-        case .decline: "You can't attend. Your calendar answers \"declined\"."
+        case .decline: "Your calendar answers \"declined\"."
         case .onmyway, .tell: "You are on your way."
         case .late: "You are late."
         default: "You leave early or join late."
@@ -482,10 +482,7 @@ final class CountdownModel {
 
     /// The question: the question while hz asks, then what about the ones set aside.
     var question: AttentionOverlap? {
-        guard let object, object.done == nil, setup == nil,
-              let overlap = overlap?.veiled(seen, opened: named) else { return nil }
-        if object.either != nil, overlap.ask == "now" { return overlap }
-        return overlap.decided && overlap.options.contains(where: \.unsettled) ? overlap : nil
+        setup == nil ? overlap?.question(object)?.veiled(seen, opened: named) : nil
     }
 
     /// What is not answered, or maybe, before it.
@@ -775,7 +772,7 @@ final class CountdownModel {
     func preview(_ next: CountdownChoice) async {
         dismiss()
         choice = next
-        minutes = next == .extend ? AttentionAction.longerChoices[0] : AttentionAction.minuteChoices[0]
+        minutes = next == .extend ? object?.longer[0] ?? 5 : AttentionAction.minuteChoices[0]
         await fetchDraft()
     }
 
@@ -829,6 +826,14 @@ final class CountdownModel {
         await updateTravel()
     }
 
+    /// What hz answered to an act on `id`; one about another meeting never replaces the countdown.
+    private func take(_ response: AttentionResponse, to id: String, refused: Bool = false) async {
+        var held = AttentionHeld(object: object, overlap: overlap)
+        if held.answered(response, to: id, refused: refused) { return await refresh() }
+        overlap = held.overlap
+        apply(held.object)
+    }
+
     @discardableResult
     private func act(_ action: AttentionAction) async -> AttentionResponse? {
         say(nil)
@@ -851,18 +856,17 @@ final class CountdownModel {
         }
         switch outcome {
         case .done(let response):
-            if response.draft == nil { overlap = response.overlap }
-            apply(response.object)
+            await take(response, to: action.id)
             return response
         case .stale(let response):
-            apply(response.object)
+            await take(response, to: action.id, refused: true)
             // A draft is for one revision only.
             dismiss()
             say("It changed. Choose again.")
         case .notSent(let response):
-            apply(response.object)
+            await take(response, to: action.id, refused: true)
             // hz keeps the draft: it stays on screen, to be sent again or cancelled.
-            draft = response.draft ?? draft
+            if optionDraft == nil { draft = response.draft ?? draft }
             say(veilsMessage ? "Not sent." : response.error ?? "Not sent.")
         case .unknown:
             // hz answers 404 when this meeting is no longer the current one, e.g. after Ended.
@@ -1693,7 +1697,7 @@ struct CountdownView: View {
                 Text(choice == .late ? "Running late by" : follow ? "Stay longer by" : "Extend by")
                     .font(.system(size: 13.5, weight: .semibold))
                 HStack(spacing: 6) {
-                    ForEach(choice == .late ? AttentionAction.minuteChoices : AttentionAction.longerChoices, id: \.self) { value in
+                    ForEach(choice == .late ? AttentionAction.minuteChoices : object.longer, id: \.self) { value in
                         Button("\(value)") { Task { await model.pick(value) } }
                             .buttonStyle(CountdownButtonStyle(fill: model.minutes == value ? palette.ink : palette.button,
                                                               text: model.minutes == value ? palette.glass : palette.ink))
@@ -1707,7 +1711,8 @@ struct CountdownView: View {
                     message(model.draft.map { Self.heading($0) } ?? "Preview", model.draft?.text ?? waiting)
                 } else {
                     let end = max(Double(object.target), model.now.timeIntervalSince1970) + Double(model.minutes * 60)
-                    message("Nobody is told", "New end \(Date(timeIntervalSince1970: end).formatted(date: .omitted, time: .shortened)). The countdown starts again.")
+                    let told = object.aside(longer: model.minutes, end: Date(timeIntervalSince1970: end).formatted(date: .omitted, time: .shortened))
+                    message(told.heading, told.line)
                 }
                 if choice == .extend, let price = object.prices?.first(where: { $0.minutes == model.minutes }) {
                     Text(price.line).font(.system(size: 12.5))

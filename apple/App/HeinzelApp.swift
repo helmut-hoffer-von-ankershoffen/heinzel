@@ -391,7 +391,8 @@ private struct PhoneCountdownHost: ViewModifier {
                 }
             }
             .sheet(item: $phone.preview) { preview in
-                AttentionPreviewSheet(phone: phone, preview: preview)
+                if preview.act == .choose { AttentionChoiceSheet(phone: phone, tapped: preview.object) }
+                else { AttentionPreviewSheet(phone: phone, preview: preview) }
             }
     }
 }

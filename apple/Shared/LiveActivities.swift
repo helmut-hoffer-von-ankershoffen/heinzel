@@ -211,6 +211,8 @@ struct CountdownPresentation: Equatable {
 
     init(_ object: AttentionObject, now: Date = .now,
          time: (Date) -> String = { $0.formatted(date: .omitted, time: .shortened) }) {
+        // It stands on a locked screen: a private meeting has no title there.
+        let object = object.veiled(.alone, opened: false)
         let shown = AttentionPresentation(object, now: now, time: time)
         let target = Date(timeIntervalSince1970: TimeInterval(object.target))
         let start = object.nextStart ?? object.target
@@ -226,13 +228,13 @@ struct CountdownPresentation: Equatable {
             : now < target ? .down(target) : .up(target)
 
         // hz's row in its order; what does not fit here is in the app. A message from an older hz needs the app too.
-        let row = object.row.filter { $0.enabled && !$0.more }
+        let row = object.sight
         buttons = !shown.live ? [] : row.prefix(Self.most).compactMap { choice in
             guard let act = choice.known, let title = AttentionWords.text(choice.word) else { return nil }
             return Button(title: title, act: act, inPlace: Self.inPlace.contains(act), primary: choice.primary,
                           accept: choice.accept)
         }
-        waiting = joinable && object.mode == .going && object.choice(.join)?.enabled != true
+        waiting = joinable && object.mode == .going && object.choice(.join)?.enabled != true && object.either == nil
             ? "Join opens at \(time(Date(timeIntervalSince1970: TimeInterval(start - Self.joinLead))))" : nil
         muted = shown.live && object.allows(.mute) ? object.muted : nil
         spoken = headline + (detail.map { ", \($0)" } ?? "")
@@ -308,18 +310,14 @@ struct CountdownPresentation: Equatable {
 }
 
 extension AttentionObject {
-    /// What an activity shows and its buttons need, nothing twice: titles as long as a line shows them, one place, and
-    /// none of what only a window with room for it draws.
-    var packed: AttentionObject {
-        var packed = self
-        packed.current?.title = AttentionPresentation.short(current?.title ?? "")
-        packed.next?.title = AttentionPresentation.short(next?.title ?? "")
-        packed.also?.title = AttentionPresentation.short(also?.title ?? "")
-        if next?.placeLine != nil || next?.address != nil { packed.next?.place = nil }
-        packed.also?.placeLine = nil
-        (packed.prices, packed.after, packed.followed, packed.extended) = (nil, nil, nil, nil)
-        packed.either = either.map { _ in [] }  // only that nobody chose yet
-        return packed
+    /// The buttons a Lock Screen or a notification shows, in order. While several meetings start then and nobody chose,
+    /// none of them has a Join there: ending the running one, then "Choose…", which opens them all in the app.
+    var sight: [AttentionChoice] {
+        guard let either else { return row.filter { $0.enabled && !$0.more } }
+        var open = either.filter { $0.enabled && !$0.more && $0.known != nil && AttentionWords.text($0.word) != nil }
+            .map { AttentionChoice($0.known!, $0.word, tells: $0.tells) }
+        open.insert(AttentionChoice(.choose, "which", primary: true), at: open.first?.known == .ended ? 1 : 0)
+        return open
     }
 }
 
@@ -337,6 +335,73 @@ extension LiveSeal {
             do { return try seal(content, for: identity, key: key) } catch where index < smaller.count - 1 {}
         }
         throw PushError.malformed
+    }
+}
+
+/// A meeting this device can open the link of without hz.
+struct AttentionLinked: Codable, Equatable, Identifiable {
+    let title: String
+    let start: Int
+    let url: URL
+    let other: Bool
+    var id: String { url.absoluteString }
+}
+
+extension AttentionObject {
+    /// The next meeting as an opaque mark, by its start and its link, else its title: a button made for one never opens
+    /// another or goes to it.
+    var mark: String? {
+        guard let next else { return nil }
+        let name = next.joinURL?.absoluteString ?? AttentionPresentation.short(next.title)
+        return SHA256.hash(data: Data("\(nextStart ?? target) \(name)".utf8)).prefix(8)
+            .map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// What this copy knows a link for: the next meeting, and the other one at its start.
+    var links: [AttentionLinked] {
+        guard done == nil else { return [] }
+        let start = nextStart ?? target
+        return [next.flatMap { next in next.joinURL.map { AttentionLinked(title: next.title, start: start, url: $0, other: false) } },
+                also.flatMap { also in also.joinURL.map { AttentionLinked(title: also.title, start: also.start, url: $0, other: true) } }]
+            .compactMap { $0 }
+    }
+
+    /// What an activity or a kept copy shows and its buttons need, nothing twice: titles as long as a line shows them,
+    /// one place, and none of what only a window with room for it draws.
+    var packed: AttentionObject {
+        var packed = self
+        packed.current?.title = AttentionPresentation.short(current?.title ?? "")
+        packed.next?.title = AttentionPresentation.short(next?.title ?? "")
+        packed.also?.title = AttentionPresentation.short(also?.title ?? "")
+        if next?.placeLine != nil || next?.address != nil { packed.next?.place = nil }
+        packed.also?.placeLine = nil
+        (packed.prices, packed.after, packed.followed, packed.extended) = (nil, nil, nil, nil)
+        packed.either = either?.filter { !$0.more }
+        return packed
+    }
+
+    /// Whether a button for `act`, made for the meeting `mark`, still means this countdown. Ending and muting are about
+    /// the running one.
+    func means(_ act: AttentionAct, mark: String?) -> Bool {
+        [.ended, .mute, .skip].contains(act) || mark == nil || mark == self.mark
+    }
+
+    enum JoinTap: Equatable { case open(URL), choose }
+
+    /// What a tapped Join does with the newest copy: it opens the meeting the button was made for (`mark`), else it asks.
+    static func tapped(_ newest: AttentionObject?, mark: String?) -> JoinTap {
+        guard let newest, newest.done == nil, newest.either == nil, let url = newest.next?.joinURL,
+              mark == nil || mark == newest.mark else { return .choose }
+        return .open(url)
+    }
+}
+
+extension AttentionOverlap {
+    /// Every one of them with a link: more than the countdown itself names when three begin together.
+    var links: [AttentionLinked] {
+        options.compactMap { option in
+            option.joinURL.map { AttentionLinked(title: AttentionPresentation.short(option.title), start: option.start, url: $0, other: true) }
+        }
     }
 }
 
@@ -375,7 +440,7 @@ enum LiveRoute {
         return (url.pathComponents[2], act)
     }
 
-    private static func opensApp(_ act: AttentionAct) -> Bool { [.join, .late, .extend, .decline, .tell, .directions].contains(act) }
+    private static func opensApp(_ act: AttentionAct) -> Bool { [.join, .late, .extend, .decline, .tell, .directions, .choose].contains(act) }
 
     static func validID(_ id: String) -> Bool { id.wholeMatch(of: /[A-Za-z0-9_-]{1,64}/) != nil }
 }

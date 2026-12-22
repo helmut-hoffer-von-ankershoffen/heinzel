@@ -64,6 +64,14 @@ Chosen option: **hz serves what follows, the acts, the price of each stay-longer
   a mirrored display too. There a message is shown, and can be sent, only after "Show". A notification of the countdown,
   which stands on a locked screen, calls a private meeting "Private meeting", and the menu bar icon's VoiceOver text
   names no meeting.
+- **On the iPhone** the Lock Screen and a notification offer no Join while nobody chose between several: they end the
+  running one or open the choice in the app ("Choose…"), where each has its own Join. A private meeting has no title
+  on the Lock Screen. A tap asks hz first, for two seconds; then what the phone knows counts, so its links open also
+  without hz, and a Join never opens another meeting than the one it was made for. The last minute before a meeting is
+  time-sensitive there, once per meeting. After an act on any device hz sends a silent push, and the app removes what
+  it had planned; iOS does not wake an app the person closed by force, so there it can still ring. The iPhone does not
+  know whether somebody sits at the Mac, so this holds at the Mac too: rather one sign too many than a missed meeting.
+  Without Apple's time-sensitive entitlement iOS shows it as a normal notification.
 - **No message names the running meeting**, nor its guests or room, in Slack, mail or a preview: who gets it need not
   know of it. Only the meeting it is about, and the delay.
 - **When to set out** (`go_at`): 2 minutes before a call, 5 before a room, the way there plus 5 before an address. hz

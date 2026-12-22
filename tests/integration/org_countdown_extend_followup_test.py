@@ -263,6 +263,26 @@ def test_with_the_switches_on_the_plain_case_goes_out_at_once_and_the_display_sa
     ]  # the occurrence you organize; Ada's review is hers
 
 
+def test_the_price_says_what_goes_out_at_once_before_the_click(client, started, monkeypatch):
+    """Never "Nobody is told" above a button that tells someone."""
+    switch(monkeypatch, slack=True, calendar=True)
+    before = act(client, started, act="mute", on=False)["body"]["object"]
+    said = {price["minutes"]: price["says"] for price in before["prices"]}
+    assert [choice["tells"] for choice in before["choices"] if choice["act"] == "extend"] == [False]
+
+    answer = extend(client, started)
+
+    assert said[10] == answer["body"]["object"]["followed"], "what was announced is what went out"
+    assert said[5] != said[10]
+
+
+def test_the_price_leaves_a_preview_to_say_it(client, started, monkeypatch):
+    switch(monkeypatch, slack=False, calendar=False)
+    item = act(client, started, act="mute", on=False)["body"]["object"]
+    assert {price["says"] for price in item["prices"]} == {""}
+    assert [choice["tells"] for choice in item["choices"] if choice["act"] == "extend"] == [True]
+
+
 def test_with_the_switches_off_extending_only_shows_the_mail(client, started, monkeypatch):
     switch(monkeypatch, slack=False, calendar=False)
 

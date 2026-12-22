@@ -90,7 +90,7 @@ enum AttentionWords {
         case "stay": String(localized: "ATTENTION_STAY", defaultValue: "Stay longer…")
         case "extend": String(localized: "ATTENTION_EXTEND", defaultValue: "Extend…")
         case "ended": String(localized: "ATTENTION_ENDED", defaultValue: "End meeting")
-        case "decline": String(localized: "ATTENTION_DECLINE", defaultValue: "Can’t attend…")
+        case "decline": String(localized: "ATTENTION_DECLINE", defaultValue: "Decline…")
         case "mute": String(localized: "ATTENTION_MUTE", defaultValue: "Mute")
         case "hide": String(localized: "ATTENTION_HIDE", defaultValue: "Hide")
         case "directions": String(localized: "ATTENTION_DIRECTIONS", defaultValue: "Directions")
@@ -104,6 +104,7 @@ enum AttentionWords {
         case "accept_join": String(localized: "ATTENTION_ACCEPT_JOIN", defaultValue: "Accept and join")
         case "accept_onmyway": String(localized: "ATTENTION_ACCEPT_ONMYWAY", defaultValue: "Accept, on my way")
         case "choose": String(localized: "ATTENTION_CHOOSE", defaultValue: "I’ll go")
+        case "which": String(localized: "ATTENTION_WHICH", defaultValue: "Choose…")
         case "choose_instead": String(localized: "ATTENTION_CHOOSE_INSTEAD", defaultValue: "I’ll go to this one instead")
         case "join_late": String(localized: "ATTENTION_JOIN_LATE", defaultValue: "Tell them I join late…")
         case "leave": String(localized: "ATTENTION_LEAVE", defaultValue: "Leave as it is")
@@ -256,6 +257,8 @@ struct AttentionObject: Codable, Equatable, Sendable {
         var takes: Int = 0
         var people: Int = 0
         var late: Int? = nil
+        /// What goes to whom at once, by the person's standing yes; empty: nobody is told. Nil from an hz before it.
+        var says: String? = nil
 
         var line: String {
             let name = AttentionPresentation.short(title ?? "a private entry")
@@ -302,6 +305,20 @@ struct AttentionObject: Codable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
         case id, rev, served = "mode", follows, levelAfter = "level_after", target, nextStart = "next_start", current, next, speaker, told, muted, skip, quiet, done, can
         case level, answer, organizer, choices, also, runsUntil = "runs_until", after, followed, extended, prices, either, pause, goAt = "go_at", nudge
+    }
+
+    /// The minutes a stay-longer may take: the ones hz names a price for.
+    var longer: [Int] {
+        let priced = prices?.map(\.minutes) ?? []
+        return priced.isEmpty ? [5, 10] : priced
+    }
+
+    /// What a stay-longer without a preview does for others: a heading and a line. Never "nobody" when hz does not say.
+    func aside(longer minutes: Int, end: String) -> (heading: String, line: String) {
+        let price = prices?.first { $0.minutes == minutes }
+        if let says = price?.says, !says.isEmpty { return ("Goes out at once", "\(says)\nNew end \(end).") }
+        let known = price.map { $0.says != nil || $0.costs != "waits" } ?? (mode == .meetNone)
+        return (known ? "Nobody is told" : "Stay longer", "New end \(end). The countdown starts again.")
     }
 
     /// The row to draw: hz's, without what this app does not know.
@@ -354,9 +371,13 @@ struct AttentionObject: Codable, Equatable, Sendable {
 
     /// Before the next meeting, the running one over.
     var between: AttentionObject {
-        AttentionObject(id: id, rev: rev, mode: .free, target: nextStart ?? target, nextStart: nextStart, next: next,
-                        speaker: speaker, told: told, muted: muted, skip: skip, quiet: levelAfter.map { $0 == "silent" } ?? quiet,
-                        done: done, can: can, level: levelAfter ?? level, answer: answer, organizer: organizer, choices: choices, also: also)
+        var next = AttentionObject(
+            id: id, rev: rev, mode: .free, target: nextStart ?? target, nextStart: nextStart, next: next,
+            speaker: speaker, told: told, muted: muted, skip: skip, quiet: levelAfter.map { $0 == "silent" } ?? quiet,
+            done: done, can: can, level: levelAfter ?? level, answer: answer, organizer: organizer, choices: choices, also: also)
+        // Which of several is still open; what was about the running one is not.
+        next.either = either?.filter { ![.ended, .extend].contains($0.known) }
+        return next
     }
 
     /// Whole minutes between the running meeting's end and the next start; 0 when they touch.
@@ -409,6 +430,7 @@ extension AttentionObject {
                 var price = price
                 price.title = price.title.map { _ in name(Self.nextMeeting) }
                 price.people = 0
+                price.says = price.says.map { $0.isEmpty ? "" : "The next meeting is told." }
                 return price
             }
         }
@@ -471,6 +493,13 @@ struct AttentionOverlap: Codable, Equatable, Sendable {
         }
     }
 
+    /// What to ask beside `object`: which one while hz asks, then what about the ones set aside; nil when nothing is open.
+    func question(_ object: AttentionObject?) -> AttentionOverlap? {
+        guard let object, object.done == nil else { return nil }
+        if object.either != nil, ask == "now" { return self }
+        return decided && options.contains(where: \.unsettled) ? self : nil
+    }
+
     /// now: the window shows them all; quiet: only a card asks; nil: nothing asks.
     var ask: String? = nil
     var decided: Bool = false
@@ -520,6 +549,35 @@ struct AttentionRunning: Codable, Equatable, Sendable {
         let minutes = (seconds + 59) / 60
         if minutes < 60 { return "\(minutes) min" }
         return "\(minutes / 60) h " + String(format: "%02d", minutes % 60)
+    }
+}
+
+/// What a device holds of the countdown, and what an answer of hz makes of it. No screen and no network: the rules the
+/// iPhone and the Mac share are here, where the probes run them.
+struct AttentionHeld: Equatable, Sendable {
+    var object: AttentionObject?
+    var overlap: AttentionOverlap?
+    /// Whether hz's last answer to a read arrived.
+    var heard = false
+
+    /// hz answered a read; nil: the countdown is off there.
+    mutating func read(_ response: AttentionResponse?) {
+        (object, overlap, heard) = (response?.object, response?.overlap, true)
+    }
+
+    /// hz answered an act on `id`: true when hz should be read again. An answer about another meeting that only shows
+    /// a message, or refuses, carries that meeting: it never becomes the countdown.
+    mutating func answered(_ response: AttentionResponse, to id: String, refused: Bool = false) -> Bool {
+        if id != object?.id, response.draft != nil || refused { return true }
+        object = response.object
+        if response.draft == nil, !refused { overlap = response.overlap }
+        return false
+    }
+
+    /// The copy to act on: the one hz made last, so a Lock Screen drawn before a change never wins.
+    static func newest(_ copies: [AttentionObject?], id: String) -> AttentionObject? {
+        copies.compactMap { $0 }.filter { $0.id == id }.enumerated()
+            .max { ($0.element.rev, -$0.offset) < ($1.element.rev, -$1.offset) }?.element
     }
 }
 

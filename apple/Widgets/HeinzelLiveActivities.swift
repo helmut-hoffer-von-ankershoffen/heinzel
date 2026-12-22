@@ -215,7 +215,7 @@ private struct CountdownButtons: View {
             .foregroundStyle(primary ? Color.black : Color.white)
             .background(primary ? Color.white : Color.white.opacity(0.18), in: Capsule())
         if button.inPlace {
-            Button(intent: AttentionActIntent(id: object.id, act: button.act, accept: button.accept)) { label }
+            Button(intent: AttentionActIntent(id: object.id, act: button.act, accept: button.accept, meeting: object.mark)) { label }
                 .buttonStyle(.plain)
         } else if let url = LiveRoute.attention(id: object.id, act: button.act) {
             Link(destination: url) { label }

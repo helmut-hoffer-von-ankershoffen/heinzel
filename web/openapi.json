@@ -17110,6 +17110,12 @@
             "title": "People",
             "type": "integer"
           },
+          "says": {
+            "default": "",
+            "description": "What goes to whom and what moves at once with it, by your standing yes; empty when nobody is told or a preview comes first.",
+            "title": "Says",
+            "type": "string"
+          },
           "takes": {
             "default": 0,
             "description": "Minutes the others wait, or that are taken from it.",

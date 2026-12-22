@@ -35,6 +35,7 @@ final class Host: @unchecked Sendable {
     var overlap: AttentionOverlap?
     var mirrored = false
     var hideTitles: Bool?
+    var other: AttentionObject?
     /// hz is unreachable: every request fails in transport.
     var reachable = true
     /// Every signed act is answered with this status and nothing else.
@@ -101,8 +102,10 @@ final class Host: @unchecked Sendable {
         let status = approving ? approval.status : actStatus
         let asks = ["late", "decline", "extend"].contains(act) || (act == "onmyway" && tellsOnMyWay)
             || (approving && status != 200)
+        // hz answers a message about one of several meetings with that meeting, not with the countdown.
+        let about = asks && acts.last?["id"] as? String != object?.id ? other ?? object : object
         let data = try JSONEncoder().encode(AttentionResponse(
-            v: 1, object: object, running: running, coming: coming, asked: asked, overlap: overlap, hideTitles: hideTitles, draft: asks ? draft : nil, sent: approving ? approval.sent : nil,
+            v: 1, object: about, running: running, coming: coming, asked: asked, overlap: overlap, hideTitles: hideTitles, draft: asks ? draft : nil, sent: approving ? approval.sent : nil,
             error: status == 502 ? "Not done: invented refusal." : nil))
         return (data, HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
     }
@@ -1044,7 +1047,11 @@ struct CountdownPanelTests {
         }
         time.at(-4)
         host.draft = AttentionDraft(id: "d-9", to: "organiser", text: "I'm running 30 min late for Budget round.", effect: .message)
+        host.other = Fixture.object(.free, target: aside.start + 1800)
+        let mine = chosen.object!
         await chosen.press(aside.row.first { $0.known == .late }!, on: aside)
+        precondition(chosen.object?.id == mine.id && chosen.object?.target == mine.target, "my countdown stays while I look at a message")
+        host.other = nil
         precondition(chosen.optionDraft?.id == aside.id && host.approved.isEmpty, "shown, not sent")
         precondition(host.acts.last?["minutes"] as? Int == aside.late)
         await chosen.sendOption(aside)
@@ -1123,7 +1130,7 @@ struct CountdownPanelTests {
     }
 
     /// A meeting somewhere, with somebody waiting: "On my way" before it, in the row with Join, Running late and
-    /// Can't attend.
+    /// Decline.
     static func street(_ can: [String] = ["join", "onmyway", "late", "decline", "mute", "skip"]) -> AttentionObject {
         var object = Fixture.object(.free, can: can)
         object.next = .init(title: "Team sync", place: "1 Example Street, Exampleton", placeLine: "1 Example Street",
@@ -1374,7 +1381,7 @@ struct CountdownPanelTests {
         }
         try write("12-join-video", model(team(join: "https://meet.example.com/team", can: ["join", "late", "decline", "mute", "skip"]), at: -5))
         try write("12-no-video-link", model(team(join: nil, can: ["late", "decline", "mute", "skip"]), at: -5))
-        // On my way: before the click, in the row with Join, Running late and Can't attend; after it, on the way
+        // On my way: before the click, in the row with Join, Running late and Decline; after it, on the way
         // with the time by car beside the address.
         try write("21-on-my-way-before", model(street(), at: -5))
         var unlinked = street(["onmyway", "late", "decline", "mute", "skip"])

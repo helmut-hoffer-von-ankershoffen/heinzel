@@ -237,6 +237,8 @@ struct PushCountdown: Decodable, Equatable, Sendable {
     /// When the step alerts, in epoch seconds.
     let due: Int
     let sound: Sound
+    /// The last minute before a meeting nobody reacted to: it may break through a Focus.
+    var urgent: Bool? = nil
 
     /// A push this late no longer rings: its line is out of date.
     static let late: TimeInterval = 90

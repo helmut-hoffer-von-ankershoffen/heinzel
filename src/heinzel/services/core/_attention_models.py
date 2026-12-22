@@ -329,6 +329,10 @@ class CountdownAlert(_Record):
     title: str = Field(description="Who speaks the line.")
     body: str = Field(description="The line.")
     sound: Literal["standard", "tap"] = Field(description="A sound, or `tap`: the phone only vibrates.")
+    urgent: bool = Field(
+        default=False,
+        description="The last minute before a meeting that nobody reacted to: it may break through a Focus.",
+    )
 
 
 class AttentionAnswer(BaseModel):

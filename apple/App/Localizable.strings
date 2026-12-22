@@ -4,6 +4,7 @@
 
 /* Buttons behind a long press on the meeting countdown's local notifications. */
 "ATTENTION_JOIN" = "Join";
+"ATTENTION_WHICH" = "Choose…";
 "ATTENTION_NO_LINK" = "No video link";
 "ATTENTION_ONMYWAY" = "On my way";
 "ATTENTION_START" = "Start";
@@ -11,7 +12,7 @@
 "ATTENTION_STAY" = "Stay longer…";
 "ATTENTION_EXTEND" = "Extend…";
 "ATTENTION_ENDED" = "End meeting";
-"ATTENTION_DECLINE" = "Can’t attend…";
+"ATTENTION_DECLINE" = "Decline…";
 "ATTENTION_MUTE" = "Mute";
 "ATTENTION_HIDE" = "Hide";
 "ATTENTION_DIRECTIONS" = "Directions";
