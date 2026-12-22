@@ -1480,6 +1480,7 @@ function DurableSessionView({
               <ModelPolicyReviewCard
                 key={`${chat?.id}-${action.id}`}
                 action={action}
+                reads={[chat?.id === agentChatId ? agentChatQuery : approvalQuery]}
                 sessionId={sessionId}
                 busy={busy}
                 onConfirm={() => {
@@ -1557,6 +1558,7 @@ function DurableSessionView({
                 <ActionCard
                   key={`${agentChat?.id}-${action.id}`}
                   action={action}
+                  reads={[agentChatQuery]}
                   busy={busy}
                   proposalTitle={isShare ? "Review release draft share" : t("durable.scheduleActionTitle")}
                   reviewDetails={shareReview && <ReleaseDraftReviewDetails review={shareReview} />}
@@ -1712,6 +1714,8 @@ function DurableSessionView({
                   <ActionCard
                     key={`${approvalChat.id}-${action.id}`}
                     action={action}
+                    // It is offered for the schedule as the conversation told it, so both have to be fresh.
+                    reads={[approvalQuery, query]}
                     busy={scheduleBusy}
                     proposalTitle={
                       action.arguments?.action === "pause"

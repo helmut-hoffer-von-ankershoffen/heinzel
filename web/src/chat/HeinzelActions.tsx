@@ -50,6 +50,7 @@ export function HeinzelActions({ sessionId, refresh }: { sessionId: string; refr
           <ActionCard
             key={`${chat.id}-${action.id}`}
             action={action}
+            reads={[chats]}
             busy={busy}
             onDecide={(confirm) => {
               if (busy) return;

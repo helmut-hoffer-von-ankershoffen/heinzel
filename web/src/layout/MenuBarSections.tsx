@@ -4,9 +4,9 @@
 // the cards for VoiceOver) and obeys the host (shown, refresh, decide, a key).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { api } from "@/api/client";
+import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
-import { standing } from "@/api/standing";
+import { refusedRead, standing } from "@/api/standing";
 import { AsOf } from "@/calendar/AsOf";
 import { CalendarLink, DayWeek, eventKey, useView, useWeek } from "@/calendar/DayWeek";
 import { EventDetail, useEventDetail } from "@/calendar/EventDetail";
@@ -77,7 +77,10 @@ export function usePanelEvents(handler: (detail: PanelDetail) => void) {
   }, []);
 }
 
-/** Check-in proposals of Heinzels that wait: kind `schedule`, read per waiting Heinzel (design v3, 5.6). */
+/**
+ * Check-in proposals of Heinzels that wait: kind `schedule`, read per waiting Heinzel (design v3, 5.6). A read that
+ * fails is an error, never an empty list: "nothing waits" would hide what does.
+ */
 export function useNeeds(enabled: boolean) {
   return useQuery<NeedItem[]>({
     queryKey: keys.menubar.needs,
@@ -85,14 +88,16 @@ export function useNeeds(enabled: boolean) {
     refetchInterval: 60_000,
     retry: false,
     queryFn: async () => {
-      const list = await api.GET("/heinzel/sessions");
-      const waiting = (list.data?.sessions ?? []).filter((session) => session.waiting_count > 0);
+      const list = await unwrap(api.GET("/heinzel/sessions"));
+      const waiting = (list.sessions ?? []).filter((session) => session.waiting_count > 0);
       const found = await Promise.all(
         waiting.map(async (session) => {
-          const page = await api.GET("/heinzel/agent-schedules", {
-            params: { query: { session_id: session.session_id, cursor: 0, limit: 20 } },
-          });
-          return (page.data?.items ?? [])
+          const page = await unwrap(
+            api.GET("/heinzel/agent-schedules", {
+              params: { query: { session_id: session.session_id, cursor: 0, limit: 20 } },
+            }),
+          );
+          return (page.items ?? [])
             .filter((item) => item.status === "proposed")
             .map(
               (item): NeedItem => ({
@@ -189,10 +194,11 @@ function Page({ layout }: { layout: SectionsLayout }) {
   useEffect(() => {
     postToHost({ type: "sections", items: JSON.parse(catalogue) });
   }, [catalogue]);
-  const needsJson = JSON.stringify(needs.data ?? []);
+  // The Mac app keeps its list while a read fails, and approving reads the proposal anew. A refused sign-in ends it.
+  const needsJson = needs.data ? JSON.stringify(needs.data) : refusedRead(needs.error) ? "[]" : null;
   useEffect(() => {
-    if (needs.data) postToHost({ type: "needs", items: JSON.parse(needsJson) });
-  }, [needsJson, needs.data]);
+    if (needsJson !== null) postToHost({ type: "needs", items: JSON.parse(needsJson) });
+  }, [needsJson]);
   const cards = state?.cards;
   useEffect(() => {
     // biome-ignore lint/suspicious/noThenProperty: the host message names the answer's own field

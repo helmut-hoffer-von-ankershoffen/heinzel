@@ -119,6 +119,8 @@ export const chat = {
   "chat.proposal": "The Heinzel proposes",
   "chat.proposalHelp": "This changes something, so it runs only if you confirm, exactly as shown.",
   "chat.confirm": "Confirm",
+  "chat.checkAgain": "Check again",
+  "chat.reviewUnread": "This could not be checked.",
   "chat.decline": "Decline",
   "chat.authorizeMcp": "Authorize MCP to run once",
   "chat.refreshMcpAuthorization": "Refresh MCP authorization",
