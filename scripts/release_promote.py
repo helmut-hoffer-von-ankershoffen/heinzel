@@ -360,11 +360,10 @@ def gather(world: World, version: str) -> Facts:
     need(script("release_stage").PLAIN.fullmatch(f"v{version}"), f"{version} is no plain number X.Y.Z")
     release = chain.release_of(world.read, version)
     need(release, f"v{version} is not published")
-    commit = (world.read(f"commits/v{version}") or {}).get("sha")
-    need(isinstance(commit, str) and chain.SHA.fullmatch(commit), f"the commit of v{version} cannot be read")
+    commit = script("release_stage").tag_commit(world.read, f"v{version}")
     wheel = chain.asset_digest(release, f"heinzel-{version}-py3-none-any.whl")
     need(wheel, f"v{version} has no wheel with a digest")
-    return Facts(str(commit), release, chain.latest_final_version(world.read), wheel)
+    return Facts(commit, release, chain.latest_final_version(world.read), wheel)
 
 
 def check_record(record: dict[str, Any], facts: Facts, version: str) -> None:

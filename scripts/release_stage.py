@@ -20,6 +20,7 @@ Everything else is a contradiction and refused: an rc that is no pre-release, a 
 hand, a release of `main` flagged as pre-release, a plain tag that is neither on `main` nor its release branch's stamp.
 
   github TAG   print the stage, read from GitHub only (`gh`); for jobs that run on `main`
+  commit TAG   print the tag's commit, read by its exact ref: a branch of the same name never counts
   signs TAG    may this tag's own Publish run sign? run in the tag's checkout; prints `candidate`, else refuses
 
 Exit 0 answered, 1 refused. Loads on Python 3.9, as `scripts/pypi_release.py`.
@@ -97,16 +98,29 @@ def stage(tag: str, origin: str, release: Mapping[str, Any] | None = None) -> st
     return found
 
 
-def origin_on_github(read: Callable[[str], Any], tag: str) -> str:
-    """Where the tag's commit is, read from GitHub.
+def tag_commit(read: Callable[[str], Any], tag: str) -> str:
+    """The commit the tag names, by its exact ref `refs/tags/TAG`.
+
+    `commits/TAG` would not do: GitHub answers it with a branch of that name when there is one, and whoever may push
+    can make a branch.
 
     Raises:
-        StageError: The tag's commit cannot be read.
+        StageError: There is no such tag, or it cannot be read down to a commit.
     """
-    sha = (read(f"commits/{tag}") or {}).get("sha")
-    if not isinstance(sha, str) or not SHA.fullmatch(sha):
+    ref = read(f"git/ref/tags/{tag}") or {}
+    target = (ref.get("object") or {}) if ref.get("ref") == f"refs/tags/{tag}" else {}
+    if target.get("type") == "tag":  # annotated: the tag object names the commit
+        target = (read(f"git/tags/{target.get('sha')}") or {}).get("object") or {}
+    sha = target.get("sha")
+    if target.get("type") != "commit" or not isinstance(sha, str) or not SHA.fullmatch(sha):
         msg = f"the commit of {tag} cannot be read"
         raise StageError(msg)
+    return sha
+
+
+def origin_on_github(read: Callable[[str], Any], tag: str) -> str:
+    """Where the tag's commit is, read from GitHub."""
+    sha = tag_commit(read, tag)
     if (read(f"compare/{sha}...main") or {}).get("status") in ("ahead", "identical"):
         return MAIN
     branch = read(f"branches/release/{tag}") or {}
@@ -172,13 +186,15 @@ def origin_in_checkout(root: Path, tag: str) -> str:
 
 def main(arguments: list[str]) -> int:
     """The command line."""
-    if len(arguments) != 2 or arguments[0] not in ("github", "signs"):  # noqa: PLR2004 - the command and the tag
-        print("Usage: release_stage.py {github,signs} TAG", file=sys.stderr)
+    if len(arguments) != 2 or arguments[0] not in ("github", "commit", "signs"):  # noqa: PLR2004 - the command and the tag
+        print("Usage: release_stage.py {github,commit,signs} TAG", file=sys.stderr)
         return 2
     command, tag = arguments
     try:
         if command == "github":
             print(from_github(sibling("release_chain").get, tag))
+        elif command == "commit":
+            print(tag_commit(sibling("release_chain").get, tag))
         else:
             print(
                 signs(

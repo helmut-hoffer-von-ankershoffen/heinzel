@@ -330,9 +330,9 @@ def plain_candidate(ref: str, head: str) -> bool:
     if not stages.PLAIN.fullmatch(tag):
         return False
     read = sibling("release_chain").get
-    if (read(f"commits/{tag}") or {}).get("sha") != head:
-        return False
     try:
+        if stages.tag_commit(read, tag) != head:
+            return False
         return bool(stages.from_github(read, tag) == stages.CANDIDATE)
     except stages.StageError as exc:
         raise CandidateError(str(exc)) from exc

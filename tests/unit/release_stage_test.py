@@ -67,7 +67,7 @@ def test_a_contradiction_has_no_stage(tag, origin, release, reason):
 
 def github(*, main=False, branch=STAMP, release=None):
     data = {
-        f"commits/{NUMBER}": {"sha": STAMP},
+        f"git/ref/tags/{NUMBER}": {"ref": f"refs/tags/{NUMBER}", "object": {"type": "commit", "sha": STAMP}},
         f"compare/{STAMP}...main": {"status": "identical" if main else "diverged"},
         f"branches/release/{NUMBER}": branch and {"name": f"release/{NUMBER}", "commit": {"sha": branch}},
         f"releases/tags/{NUMBER}": release,
@@ -84,6 +84,39 @@ def test_the_facts_are_read_from_github():
             stages.from_github(github(branch=moved), NUMBER)
     with pytest.raises(stages.StageError, match=r"the commit of v0\.9\.100 cannot be read"):
         stages.from_github(lambda _: None, NUMBER)
+
+
+def test_a_branch_with_the_tags_name_changes_nothing():
+    """GitHub answers `commits/NAME` with the branch when both have that name, and whoever may push can make one."""
+    by_hand = github(release=record(prerelease=False))  # a candidate whose flag somebody cleared
+    fooled = {f"commits/{NUMBER}": {"sha": OTHER}, f"compare/{OTHER}...main": {"status": "ahead"}}
+    with pytest.raises(stages.StageError, match="without a promotion"):
+        stages.from_github(lambda path: fooled.get(path) or by_hand(path), NUMBER)
+
+
+def test_an_annotated_tag_is_followed_to_its_commit_and_no_other_ref_counts():
+    ref = f"git/ref/tags/{NUMBER}"
+    annotated = {
+        ref: {"ref": f"refs/tags/{NUMBER}", "object": {"type": "tag", "sha": OTHER}},
+        f"git/tags/{OTHER}": {"object": {"type": "commit", "sha": STAMP}},
+    }
+    assert stages.tag_commit(annotated.get, NUMBER) == STAMP
+    for broken in (
+        {},
+        {ref: {"ref": f"refs/tags/{NUMBER}-x", "object": {"type": "commit", "sha": STAMP}}},
+        {ref: {"ref": f"refs/tags/{NUMBER}", "object": {"type": "tree", "sha": STAMP}}},
+        {ref: annotated[ref]},
+        annotated | {f"git/tags/{OTHER}": {"object": {"type": "tag", "sha": STAMP}}},
+        {ref: {"ref": f"refs/tags/{NUMBER}", "object": {"type": "commit", "sha": "short"}}},
+    ):
+        with pytest.raises(stages.StageError, match="cannot be read"):
+            stages.tag_commit(broken.get, NUMBER)
+
+
+def test_no_release_script_or_workflow_reads_a_tag_as_a_commit_name():
+    paths = [*(ROOT / "scripts").rglob("*.py"), *(ROOT / ".github/workflows").glob("*.yml")]
+    named = re.compile(r"commits/(?:v[{$]|\{tag|\$TAG)")
+    assert [path.name for path in paths if named.search(path.read_text(encoding="utf-8"))] == []
 
 
 def test_an_rc_needs_no_read_of_its_commit_or_branch():

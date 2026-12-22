@@ -68,7 +68,8 @@ jobs:
             *) echo "error: v$VERSION is a $stage; a tail takes a candidate or a release" >&2; exit 1 ;;
           esac
           printf 'candidate=%s\npypi=%s\n' "$candidate" "$pypi" >> "$GITHUB_OUTPUT"
-          echo "commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/v$VERSION" --jq .sha)" >> "$GITHUB_OUTPUT"
+          commit="$(python3 -I scripts/release_stage.py commit "v$VERSION")" # by the exact tag, never a branch of that name
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
       - name: Hold gate (tail)
         env:
           RELEASE_HOLD: ${{ vars.RELEASE_HOLD }}

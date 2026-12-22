@@ -1506,7 +1506,7 @@ def test_a_dispatch_tests_a_plain_candidate_without_a_release_pr(monkeypatch, tm
     tag = ref.removeprefix("release/")
     status, head = github
     data = {
-        f"commits/{tag}": {"sha": head},
+        f"git/ref/tags/{tag}": {"ref": f"refs/tags/{tag}", "object": {"type": "commit", "sha": head}},
         f"compare/{head}...main": {"status": status},
         f"branches/{ref}": {"name": ref, "commit": {"sha": head}},
     }

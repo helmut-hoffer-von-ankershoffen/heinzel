@@ -1017,7 +1017,12 @@ def test_each_plugin_artifact_needs_matching_provider_and_profile_digests(publis
 
 def test_snapshot_waits_for_pypi_and_refuses_a_different_pypi_wheel(monkeypatch):
     content = profile("0.9.54")
-    read = reader({"releases/tags/v0.9.54": release("0.9.54", marker=False), "commits/v0.9.54": {"sha": TIP}})
+    read = reader(
+        {
+            "releases/tags/v0.9.54": release("0.9.54", marker=False),
+            "git/ref/tags/v0.9.54": {"ref": "refs/tags/v0.9.54", "object": {"type": "commit", "sha": TIP}},
+        }
+    )
     app = app_release("0.9.54", content)
     monkeypatch.setattr(chain, "pypi_wheel_digest", lambda _: None)
     with pytest.raises(chain.Wait, match="PyPI"):
@@ -2305,10 +2310,20 @@ def test_the_rc_snapshot_needs_core_and_app_flagged_pre_release(monkeypatch):
     content = profile(RC)
     app = {**app_release(RC, content), "prerelease": True}
     monkeypatch.setattr(chain, "pypi_wheel_digest", lambda _: WHEEL)
-    read = reader({f"releases/tags/v{RC}": release(RC, marker=False, prerelease=True), f"commits/v{RC}": {"sha": TIP}})
+    read = reader(
+        {
+            f"releases/tags/v{RC}": release(RC, marker=False, prerelease=True),
+            f"git/ref/tags/v{RC}": {"ref": f"refs/tags/v{RC}", "object": {"type": "commit", "sha": TIP}},
+        }
+    )
     snap = chain.snapshot(read, lambda _: app, RC, lambda _: content)
     assert (snap["version"], snap["wheel_sha256"]) == (RC, WHEEL)
-    unflagged = reader({f"releases/tags/v{RC}": release(RC, marker=False), f"commits/v{RC}": {"sha": TIP}})
+    unflagged = reader(
+        {
+            f"releases/tags/v{RC}": release(RC, marker=False),
+            f"git/ref/tags/v{RC}": {"ref": f"refs/tags/v{RC}", "object": {"type": "commit", "sha": TIP}},
+        }
+    )
     with pytest.raises(chain.ChainError, match="without the pre-release flag"):
         chain.snapshot(unflagged, lambda _: app, RC, lambda _: content)
     with pytest.raises(chain.ChainError, match="without the pre-release flag"):
@@ -2423,7 +2438,7 @@ def plain_reader(*, prerelease=True, main="diverged", marker=False, **more):
     return reader(
         {
             f"releases/tags/v{PLAIN}": release(PLAIN, marker=marker, prerelease=prerelease),
-            f"commits/v{PLAIN}": {"sha": TIP},
+            f"git/ref/tags/v{PLAIN}": {"ref": f"refs/tags/v{PLAIN}", "object": {"type": "commit", "sha": TIP}},
             f"compare/{TIP}...main": {"status": main},
             f"branches/release/v{PLAIN}": {"name": f"release/v{PLAIN}", "commit": {"sha": TIP}},
             **more,
@@ -2479,7 +2494,12 @@ def compose_reader(status, conclusion=None, jobs=()):
 
 def rc_published(monkeypatch):
     monkeypatch.setattr(chain, "pypi_wheel_digest", lambda _: WHEEL)
-    return reader({f"releases/tags/v{RC}": release(RC, marker=False, prerelease=True), f"commits/v{RC}": {"sha": TIP}})
+    return reader(
+        {
+            f"releases/tags/v{RC}": release(RC, marker=False, prerelease=True),
+            f"git/ref/tags/v{RC}": {"ref": f"refs/tags/v{RC}", "object": {"type": "commit", "sha": TIP}},
+        }
+    )
 
 
 def test_a_failed_compose_run_fails_the_snapshot_at_once_with_its_job_and_step(monkeypatch):

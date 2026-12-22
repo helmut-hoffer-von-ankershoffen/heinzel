@@ -418,11 +418,11 @@ def _tail():
 STAGE_GH = """#!/bin/sh
 sha=$(printf 'a%.0s' $(seq 40))
 case "$*" in
-  *--jq*) echo "$sha" ;;
   *releases/tags/v0.9.100) echo '{"tag_name": "v0.9.100", "draft": false, "prerelease": true, "assets": []}' ;;
   *releases/tags/v*rc*) echo "{\\"tag_name\\": \\"${2##*/}\\", \\"draft\\": false, \\"prerelease\\": true}" ;;
   *releases/tags/*) echo "{\\"tag_name\\": \\"${2##*/}\\", \\"draft\\": false, \\"prerelease\\": false}" ;;
-  */commits/*) echo "{\\"sha\\": \\"$sha\\"}" ;;
+  */git/ref/tags/*) object="{\\"type\\": \\"commit\\", \\"sha\\": \\"$sha\\"}"
+    echo "{\\"ref\\": \\"refs/tags/${2##*/}\\", \\"object\\": $object}" ;;
   */branches/release/v0.9.100) echo "{\\"name\\": \\"release/v0.9.100\\", \\"commit\\": {\\"sha\\": \\"$sha\\"}}" ;;
   */compare/*) if [ "$ON_MAIN" = yes ]; then echo '{"status": "ahead"}'; else echo '{"status": "diverged"}'; fi ;;
   *) echo "HTTP 404" >&2; exit 1 ;;
@@ -473,7 +473,7 @@ def test_the_tail_knows_a_candidate_and_refuses_a_malformed_version(tmp_path, ve
         assert not output.exists()
     else:
         assert done.returncode == 0, done.stderr
-        assert output.read_text().splitlines()[:2] == expected
+        assert output.read_text().splitlines() == [*expected, "commit=" + "a" * 40]
     assert _tail()["publish"]["outputs"]["candidate"] == "${{ steps.commit.outputs.candidate }}"
 
 

@@ -91,7 +91,7 @@ class GitHub:
             for number, (name, conclusion) in enumerate(sorted(rules.expected_jobs("workflow_dispatch").items()), 1)
         ]
         self.routes = {
-            f"commits/{TAG}": {"sha": COMMIT},
+            f"git/ref/tags/{TAG}": {"ref": f"refs/tags/{TAG}", "object": {"type": "commit", "sha": COMMIT}},
             f"compare/{COMMIT}...main": {"status": "diverged"},
             f"branches/release/{TAG}": {"name": f"release/{TAG}", "commit": {"sha": COMMIT}},
             f"actions/runs/{CI}": official(CI, rules.WORKFLOW, head_sha=COMMIT, head_branch=f"release/{TAG}"),

@@ -338,7 +338,7 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_promote.py": (
             "judges the proofs of one candidate, then makes the same files the Stable release"
         ),
-        'commit="$(gh api "repos/$GITHUB_REPOSITORY/commits/v$VERSION"': (
+        'commit="$(python3 -I scripts/release_stage.py commit "v$VERSION")"': (
             "posts release/pypi and tells the plugins repository, as the tail does for a final"
         ),
     },

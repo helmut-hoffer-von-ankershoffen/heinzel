@@ -1845,8 +1845,11 @@ def snapshot(
     profile = validate_profile(
         fetch(f"https://github.com/{PLUGINS}/releases/download/app-v{version}/standard.json"), version, wheel, app
     )
-    commit = (read(f"commits/v{version}") or {}).get("sha", "")
-    return {"version": version, "commit": str(commit), "wheel_sha256": wheel, "profile_sha256": profile}
+    try:
+        commit = load_script("release_stage").tag_commit(read, f"v{version}")
+    except ValueError as exc:
+        raise ChainError(str(exc)) from exc
+    return {"version": version, "commit": commit, "wheel_sha256": wheel, "profile_sha256": profile}
 
 
 def published_core_wheel(read: Callable[[str], Any], version: str) -> str:
