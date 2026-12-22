@@ -25,6 +25,8 @@ and an exact admitted commit (`--reviewed`). Then exactly two ref shapes are adm
   tag, one stamp commit on `release/<tag>` whose parent is on `main`, release files only) and the base rule on the
   stamp's parent (`scripts/release_base.py`: its tree is tested and `main` is not known red at it). A tag on a `main`
   commit is not signed by its own tag run: Release tag at `main` signs it. A condition that cannot be read refuses.
+  While the base rule only waits (a run's first attempt failed and its retry, or a newer run, has not decided yet; or
+  `main` moved while it was read), the job asks again for at most BASE_WAIT seconds and then refuses.
   GitHub admits a tag run to the environment only once the owner's settings protect the tag (the settings note,
   B3' and B5'); until then this shape is never reached with the secrets.
 
@@ -39,6 +41,7 @@ import json
 import os
 import re
 import sys
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -57,6 +60,9 @@ TAG_REF = re.compile(r"refs/tags/(v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*
 ASCII: `\\d` is the digits 0 to 9 only, never another script's digits."""
 EVENTS = frozenset({"push", "workflow_dispatch"})
 MAX_ATTEMPTS = 3  # as scripts/release_candidate.py: the first attempt and two reruns of failed jobs
+BASE_WAIT, BASE_POLL = 1200, 60
+"""Seconds to wait for a retry on `main`, as the cut does (`release_cut.py plan --wait 1200` in candidate.yml), and
+between two reads. The signing jobs' `timeout-minutes` in publish.yml hold this time on top of the notarization."""
 SHA = re.compile(r"[0-9a-f]{40}")
 # The VM runners of the Mac mini, the Mac mini Pro and the MacBook Air (owner rule 12-11).
 VM_RUNNER = re.compile(r"ghr-(mini|mini-pro|air)-\d+-\d{8}-\d{6}")
@@ -76,6 +82,10 @@ def trusted_runner(env: Mapping[str, str]) -> bool:
 
 class PolicyError(Exception):
     """The run may not use the signing environment."""
+
+
+class MainMoved(PolicyError):  # noqa: N818 - a state, as release_base.Wait
+    """`main` moved while the base was read: nothing was judged, a later read decides."""
 
 
 def script(name: str) -> Any:  # noqa: ANN401 - a reviewed sibling script loaded by path
@@ -127,7 +137,10 @@ def check_base(rules: Any, read: Callable[[str], Any], download: Callable[[int],
     judged as `release_base.py base` judges them.
 
     Raises:
-        PolicyError: `parent` is not within reach of `main`'s head, not tested, known red, or `main` moved meanwhile.
+        PolicyError: `parent` is not within reach of `main`'s head or not tested.
+        MainMoved: `main` moved meanwhile.
+        BaseError: `main` is known red at `parent` (scripts/release_base.py).
+        Wait: A failed first attempt there has no decided retry yet (scripts/release_base.py).
     """
     head = rules.main_head(read)
     later: list[Any] = []
@@ -156,14 +169,41 @@ def check_base(rules: Any, read: Callable[[str], Any], download: Callable[[int],
     rules.red([*before, *reversed(later)], len(before) - 1)
     if rules.main_head(read) != head:
         msg = "main moved while the base was read; run the job again"
-        raise PolicyError(msg)
+        raise MainMoved(msg)
+
+
+def decided_base(
+    rules: Any,  # noqa: ANN401 - scripts/release_base.py
+    check: Callable[[], None],
+    *,
+    clock: Callable[[], float],
+    sleep: Callable[[float], None],
+) -> None:
+    """`check` until it admits or refuses, asked again every BASE_POLL seconds for at most BASE_WAIT while it waits.
+
+    Only a base that is not decided yet waits: a red `main`, an untested tree and unreadable evidence refuse at once,
+    and a wait that outlives the time refuses too.
+
+    Raises:
+        MainMoved: `main` still moved during the last read.
+        Wait: The base was still not decided.
+    """
+    deadline = clock() + BASE_WAIT
+    while True:
+        try:
+            return check()
+        except (rules.Wait, MainMoved) as exc:
+            if clock() + BASE_POLL > deadline:
+                raise
+            print(f"wait signing policy: {exc}", file=sys.stderr, flush=True)
+            sleep(BASE_POLL)
 
 
 def tested_base(parent: str) -> None:
     """`check_base` against GitHub, through the reviewed read-only `gh` calls of scripts/release_candidate.py.
 
     Raises:
-        PolicyError: The base rule refuses, waits or cannot be read.
+        PolicyError: The base rule refuses, still waits after BASE_WAIT seconds, or cannot be read.
     """
     try:
         rules = script("release_base")
@@ -175,7 +215,7 @@ def tested_base(parent: str) -> None:
         def download(artifact: int) -> bytes:
             return bytes(command(["gh", "api", f"repos/{REPOSITORY}/actions/artifacts/{artifact}/zip"]))
 
-        check_base(rules, read, download, parent)
+        decided_base(rules, lambda: check_base(rules, read, download, parent), clock=time.monotonic, sleep=time.sleep)
     except PolicyError:
         raise
     except Exception as exc:

@@ -181,7 +181,7 @@ jobs:
             needs.notifier.result == 'success' && needs.desktop.result == 'success')) }}
     environment: macos-developer-id
     runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && fromJSON('["self-hosted","heinzel-mac"]') || 'macos-latest' }} # heinzel-mac: main or a release tag only, never a pull request
-    timeout-minutes: 75
+    timeout-minutes: 95 # 20 of them for the base rule's wait (BASE_WAIT)
     permissions:
       contents: read
       actions: read # the signing policy reads main's runs and receipts for the base rule of a tag run
@@ -270,7 +270,7 @@ jobs:
           needs.promote.outputs.reviewed == github.sha }}
     environment: macos-developer-id
     runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && fromJSON('["self-hosted","heinzel-mac"]') || 'macos-latest' }} # heinzel-mac: main or a release tag only, never a pull request
-    timeout-minutes: 100
+    timeout-minutes: 120 # 20 of them for the base rule's wait (BASE_WAIT)
     permissions:
       contents: read
       actions: read # the signing policy reads main's runs and receipts for the base rule of a tag run
@@ -348,7 +348,7 @@ jobs:
            (needs.promote.outputs.promoted == 'false' && needs.desktop.result == 'success')) }}
     environment: macos-developer-id
     runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && fromJSON('["self-hosted","heinzel-mac"]') || 'macos-latest' }} # heinzel-mac: main or a release tag only, never a pull request
-    timeout-minutes: 75
+    timeout-minutes: 95 # 20 of them for the base rule's wait (BASE_WAIT)
     permissions:
       contents: read
       actions: read # the signing policy reads main's runs and receipts for the base rule of a tag run
@@ -434,7 +434,7 @@ jobs:
           needs.promote.outputs.reviewed == github.sha }}
     environment: macos-developer-id
     runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && fromJSON('["self-hosted","heinzel-mac"]') || 'macos-latest' }} # heinzel-mac: main or a release tag only, never a pull request
-    timeout-minutes: 100
+    timeout-minutes: 120 # 20 of them for the base rule's wait (BASE_WAIT)
     permissions:
       contents: read
       actions: read # the signing policy reads main's runs and receipts for the base rule of a tag run

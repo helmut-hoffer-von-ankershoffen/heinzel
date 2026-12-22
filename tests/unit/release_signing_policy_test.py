@@ -5,6 +5,7 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -388,6 +389,7 @@ class Main:
         self.rules, self.shas = rules, [f"{i:040x}" for i in range(1, n + 1)]
         self.push, self.macos, self.red = set(push), set(macos), set(red)  # red: a macOS lane that failed its retry
         self.head, self.moved = self.shas[-1], None
+        self.extra = {}  # further runs by commit
 
     def rows(self, index):
         sha, rows = self.shas[index - 1], []
@@ -406,6 +408,7 @@ class Main:
             run = {"id": index * 10 + 1, "event": "workflow_dispatch", "run_attempt": 2 if red else 1}
             run |= {"display_title": f"{self.rules.MACOS_TITLE}{sha}", "conclusion": "failure" if red else "success"}
             rows.append(common | run)
+        rows += [common | run for run in self.extra.get(index, ())]
         return rows
 
     def read(self, path):
@@ -469,10 +472,101 @@ def test_a_wait_a_red_main_and_a_tool_error_of_the_base_rule_all_refuse(policy, 
             raise error
 
         monkeypatch.setattr(policy, "check_base", refuse)
+        time = Time()
+        monkeypatch.setattr(policy, "time", SimpleNamespace(monotonic=time.clock, sleep=time.sleep))
         with pytest.raises(policy.PolicyError, match="does not admit ccccccccc"):
             policy.tested_base(PARENT)
+        assert bool(time.now) is isinstance(error, rules.Wait)  # only an undecided base takes time
     monkeypatch.setattr(policy, "check_base", lambda *_: None)
     policy.tested_base(PARENT)
+
+
+class Time:
+    """A clock that only sleeping moves; each sleep calls `then` with the seconds gone by."""
+
+    def __init__(self, then=lambda _: None):
+        self.now, self.then = 0.0, then
+
+    def clock(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+        self.then(self.now)
+
+
+@pytest.fixture
+def flaky(rules, monkeypatch):
+    """rc31: the base is tested by its pull request's receipt; then main's own push run fails its first attempt."""
+    monkeypatch.setattr(rules, "blob_digests", lambda *_: {})
+    monkeypatch.setattr(rules, "has_receipt", lambda *_: True)
+    main = Main(rules, 3, push={1}, macos={2})
+    failed = {"id": 25, "event": "push", "display_title": "CI", "run_attempt": 1, "conclusion": "failure"}
+    main.extra = {2: [failed]}
+    return main, failed
+
+
+def _wait(policy, rules, main, time):
+    policy.decided_base(rules, lambda: _check(policy, rules, main, 2), clock=time.clock, sleep=time.sleep)
+
+
+def test_signing_waits_for_the_retry_of_a_failed_first_attempt(policy, rules, flaky):
+    main, failed = flaky
+
+    def github(now):
+        failed.update({120: {"run_attempt": 2, "status": "in_progress", "conclusion": None}}.get(now, {}))
+        failed.update({600: {"status": "completed", "conclusion": "success"}}.get(now, {}))
+
+    time = Time(github)
+    _wait(policy, rules, main, time)
+    assert time.now == 600
+
+
+def test_signing_waits_for_a_newer_green_run_on_the_base(policy, rules, flaky):
+    main, _ = flaky
+    newer = {"id": 26, "event": "push", "display_title": "CI", "run_attempt": 1, "conclusion": "success"}
+    time = Time(lambda now: main.extra[2].append(newer) if now == 300 else None)
+    _wait(policy, rules, main, time)
+    assert time.now == 300
+
+
+def test_signing_refuses_a_main_that_is_really_red_at_once_or_when_the_retry_fails(policy, rules, flaky):
+    main, failed = flaky
+    time = Time(lambda now: failed.update(run_attempt=2) if now == 180 else None)
+    with pytest.raises(rules.BaseError, match="main is red"):
+        _wait(policy, rules, main, time)
+    assert time.now == 180
+    known = Time()
+    with pytest.raises(rules.BaseError, match="main is red"):
+        _wait(policy, rules, main, known)
+    assert known.now == 0
+
+
+def test_signing_refuses_when_nothing_decides_in_time_and_a_green_descendant_is_no_retry(policy, rules, flaky):
+    main, _ = flaky
+    main.push.add(3)  # another tree passed: that does not decide the base's own failure
+    time = Time()
+    with pytest.raises(rules.Wait, match="waiting for its retry"):
+        _wait(policy, rules, main, time)
+    assert time.now == policy.BASE_WAIT
+
+
+def test_a_main_that_moved_is_read_again(policy, rules):
+    main = Main(rules, 3, push={2}, macos={2})
+    main.moved = "e" * 40
+    time = Time(lambda _: setattr(main, "head", main.shas[-1]) or setattr(main, "moved", None))
+    _wait(policy, rules, main, time)
+    assert time.now == policy.BASE_POLL
+
+
+def test_every_signing_job_has_the_wait_on_top_of_its_notarization(policy):
+    jobs = yaml.safe_load((ROOT / ".github/workflows/publish.yml").read_text(encoding="utf-8"))["jobs"]
+    signing = [job for job in jobs.values() if "release_signing_policy.py publish" in str(job)]
+    assert len(signing) == 4
+    for job in signing:
+        budgets = [int(found) for found in re.findall(r"_NOTARY_BUDGET': '(\d+)'", str(job))]
+        assert budgets
+        assert job["timeout-minutes"] * 60 >= max(budgets) + policy.BASE_WAIT + 10 * 60
 
 
 def test_the_base_condition_refuses_a_parent_outside_main_and_a_main_that_moved(policy, rules):
