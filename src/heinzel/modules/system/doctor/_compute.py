@@ -332,7 +332,8 @@ def read_table(roots: Iterable[int]) -> list[Row]:
             rows: list[Row] = []
             for pid, responsible in _MacProcesses().of_heinzel(roots).items():
                 with contextlib.suppress(psutil.NoSuchProcess):
-                    rows.append(_row(psutil.Process(pid).as_dict(FIELDS), responsible))
+                    info = psutil.Process(pid).as_dict(FIELDS)  # pyright: ignore[reportUnknownMemberType]
+                    rows.append(_row(info, responsible))
             return rows
     return [_row(process.info) for process in psutil.process_iter(FIELDS) if process.pid > 0]
 
