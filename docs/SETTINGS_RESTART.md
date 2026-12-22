@@ -88,6 +88,8 @@ set of modules truly needs a restart.
 | `system.daemon.unit_dir` | yes | Where the background jobs are installed is fixed once the daemon is. |
 | `system.daemon.mode` | yes | The installed background service is resident or a timer; `hz system daemon install` applies a change. |
 | `system.daemon.max_children` | yes | The resident background service reads it once, when it starts. |
+| `system.daemon.load_all_plugins` | yes | The resident background service reads it once, when it starts. |
+| `system.daemon.load_all_plugins_for` | yes | The resident background service reads it once, when it starts. |
 | `system.directory.lookback_days` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `system.directory.min_occurrences` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `system.notify.enabled` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |

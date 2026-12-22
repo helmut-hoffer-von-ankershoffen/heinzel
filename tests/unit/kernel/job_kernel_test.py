@@ -174,18 +174,41 @@ def test_a_plugin_reads_its_own_credential_alone(kernel, plugins, loads, monkeyp
         credentials.has(CredentialLet(name="token", purpose="Nobody's"))
 
 
-def test_importing_an_unloaded_plugin_gets_the_module_discovery_loads(kernel, monkeypatch):
+def test_importing_an_unloaded_plugin_gets_the_module_discovery_loads(monkeypatch):
     real = types.ModuleType("heinzel_never_loaded")
-    guard = OtherPlugins(["heinzel_never_loaded"])
+    guard = OtherPlugins({"heinzel_never_loaded": "never"})
     monkeypatch.setattr(sys, "meta_path", [guard, *sys.meta_path])
 
     with pytest.raises(ModuleNotFoundError):  # the job's plugin itself is still being loaded
         __import__("heinzel_never_loaded")
     assert guard.refused == "heinzel_never_loaded"
 
-    guard.load = lambda name: sys.modules.update({name: real})
+    guard.load = lambda name: types.SimpleNamespace(errors={"never": "ValueError: broken"})
+    with pytest.raises(ModuleNotFoundError, match="could not be loaded: ValueError: broken"):
+        __import__("heinzel_never_loaded")
+
+    def load(name):
+        sys.modules[name] = real
+        return types.SimpleNamespace(errors={})
+
+    guard.load = load
     try:
         assert __import__("heinzel_never_loaded") is real
         assert sys.modules["heinzel_never_loaded"] is real
     finally:
         sys.modules.pop("heinzel_never_loaded", None)
+
+
+def test_changed_settings_are_taken_up_by_the_complete_kernel(tmp_path, monkeypatch, plugins, loads):
+    monkeypatch.setenv("HZ_CONFIG_HOME", str(tmp_path))
+
+    def find_all():
+        loads.append(1)
+        return [record for record, _, _ in plugins.values()], {}
+
+    kernel = JobKernel(Settings(), ([plugins["own"][0]], {}), Config.empty(), find_all=find_all)
+    assert not kernel.refresh_live_bindings()
+    assert loads == []
+    kernel._live.stamp = ("changed",)
+    kernel.refresh_live_bindings()
+    assert loads == [1]

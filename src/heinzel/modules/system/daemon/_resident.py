@@ -25,7 +25,7 @@ import signal
 import sys
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, cast
@@ -60,7 +60,7 @@ from heinzel.modules.system.daemon._scheduler import (
 from heinzel.modules.system.daemon._wakeups import Wakeups
 from heinzel.services.core import _activity_recorder as activity
 from heinzel.services.core._activity import sampling
-from heinzel.services.core._job_start import job_starts, loaded_lets
+from heinzel.services.core._job_start import JobStart, job_starts, loaded_lets
 
 if TYPE_CHECKING:
     from datetime import tzinfo
@@ -80,6 +80,8 @@ KEEPING_LABELS = {"org:calendar-reminders": "Calendar reminders"}
 
 class ResidentService:
     """`serve`, `run-job` and `resume-job` of DaemonService; their state lives on the service."""
+
+    _starting_alone: Sequence[str] = ()
 
     if TYPE_CHECKING:
         _clock: Callable[[], datetime]
@@ -406,6 +408,12 @@ class ResidentService:
             release=free,
         )
 
+    @property
+    def alone(self) -> list[str]:
+        """The jobs the resident service starts with only their own plugin loaded, from its heartbeat."""
+        jobs = cast("dict[str, object]", self._read_state("heartbeat.json")).get("alone")
+        return [job for job in cast("list[object]", jobs) if isinstance(job, str)] if isinstance(jobs, list) else []
+
     def _loop_once(self, scheduler: Scheduler, started: datetime, *, manager_bound: bool) -> float:
         scheduler.paused = self.paused
         self._consume_resume_requests(scheduler)
@@ -416,11 +424,13 @@ class ResidentService:
 
     def _spawner(self) -> Spawner:
         """Children run this interpreter's hz, the same code as the supervisor, with its environment."""
+        starts: Mapping[str, JobStart] = {}
         try:
-            starts = job_starts(self._kernel)
+            starts = {} if self._daemon.load_all_plugins else job_starts(self._kernel)
         except Exception as exc:  # noqa: BLE001 - only a saving: unreadable plugin metadata means full starts
             log_event(logger, "daemon.starts.unknown", level=logging.WARNING, problem=describe(exc))
-            starts = {}
+        starts = {job: start for job, start in starts.items() if not self._daemon.loads_all(job)}
+        self._starting_alone = sorted(starts)
         return ProcessSpawner(
             command=(sys.executable, "-m", "heinzel"),
             stderr=self.log_path.parent / "children.err.log",
@@ -453,6 +463,7 @@ class ResidentService:
             "supervisor": {"pid": os.getpid(), "since": started.isoformat(), "version": __version__, "rss_mb": _rss()},
             "tasks": tasks,
             "wakes": scheduler.wakes,
+            "alone": self._starting_alone,
         }
         if stopped:
             heartbeat["stopped_at"] = now.isoformat()

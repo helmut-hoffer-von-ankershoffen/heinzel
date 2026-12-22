@@ -18,10 +18,12 @@ import importlib.abc
 import json
 import os
 import sys
-from collections.abc import Callable, Iterable, Mapping, MutableMapping, Sequence
+import threading
+from collections.abc import Callable, Generator, Mapping, MutableMapping, Sequence
 from dataclasses import asdict, dataclass
-from importlib.machinery import ModuleSpec
+from importlib.machinery import ModuleSpec, PathFinder
 from importlib.metadata import PackageNotFoundError, entry_points, requires
+from importlib.util import spec_from_file_location
 from types import ModuleType
 from typing import Any, Protocol
 
@@ -184,47 +186,88 @@ class NeedsFullStartError(HeinzelError):
     """The job's plugin could not be loaded alone; nothing of the job ran yet, so the process may start again."""
 
 
-class OtherPlugins(importlib.abc.MetaPathFinder, importlib.abc.Loader):
-    """Refuses an ordinary import of a plugin that is not loaded: it would skip the source checks of discovery.
+class _Loaded(Protocol):
+    @property
+    def errors(self) -> Mapping[str, str]: ...
 
-    Once the job's kernel exists, such an import loads every plugin the checked way and gets that module.
+
+class OtherPlugins(importlib.abc.MetaPathFinder, importlib.abc.Loader):
+    """Keeps the plugins that are not loaded from an ordinary import, which would skip the source checks of discovery.
+
+    Once the job's kernel exists, such an import loads every plugin the checked way and gets that module. While one
+    thread loads them, only its own imports pass; an import on another thread fails at once instead of waiting: Python
+    already holds the package's import lock for it, and the loading thread may be about to take that lock.
     """
 
-    def __init__(self, packages: Iterable[str]) -> None:
-        """Watch the root packages of the plugins that are not loaded; `load` loads them all once it is set."""
-        self.packages = frozenset(packages)
-        self.load: Callable[[str], object] | None = None
+    def __init__(self, packages: Mapping[str, str]) -> None:
+        """Watch the root packages of the plugins that are not loaded, each with the name of its entry point."""
+        self.packages = self._entries = dict(packages)
+        self.load: Callable[[str], _Loaded | None] | None = None
+        """Loads them all, or returns None if another thread is doing it; set once the job's kernel exists."""
         self.refused: str | None = None
+        self._loader: int | None = None
+
+    @contextlib.contextmanager
+    def loading(self) -> Generator[None]:
+        """Let this thread import them, and nobody else until the block ends; without an error, everybody then."""
+        self._loader = threading.get_ident()
+        try:
+            yield
+            self.packages = {}
+        finally:
+            self._loader = None
 
     def find_spec(self, fullname: str, path: object = None, target: ModuleType | None = None) -> ModuleSpec | None:
-        """Take over the import of a package in `packages`.
+        """Take over the import of a package in `packages`; asking only where it is loads nothing.
 
         Raises:
             ModuleNotFoundError: If the job's own plugin is still being loaded; the process then starts in full.
         """
         del path, target
-        if fullname not in self.packages:
+        if fullname not in self.packages or self._loader == threading.get_ident():
             return None
         if self.load is None:
             self.refused = fullname
             msg = f"{fullname} is not loaded for this job"
             raise ModuleNotFoundError(msg, name=fullname)
-        return ModuleSpec(fullname, self)
+        real = PathFinder.find_spec(fullname)
+        if real is None or real.origin is None:
+            return ModuleSpec(fullname, self)
+        return spec_from_file_location(
+            fullname,
+            real.origin,
+            loader=self,  # type: ignore[arg-type]  # typeshed wants load_module, removed in 3.15
+            submodule_search_locations=real.submodule_search_locations,
+        )
 
     def create_module(self, spec: ModuleSpec) -> None:
-        """Leave the placeholder to the import system; `exec_module` replaces it."""
-        del spec
+        """Load every plugin, before the import system puts an empty module in place of the package.
 
-    def exec_module(self, module: ModuleType) -> None:
-        """Put the module discovery loads in the place of the empty `module`; the import system then returns that one.
+        Discovery checks the source of a package only while nothing has its name, so that module must not exist yet.
 
         Raises:
-            ModuleNotFoundError: If discovery can't load it.
+            ImportError: If another thread is loading them.
+        """
+        name = spec.name
+        found = self.load(name) if self.load is not None else None
+        if found is None:
+            msg = f"{name} can't be imported now: another thread is loading the plugins; try again"
+            raise ImportError(msg, name=name)
+        spec.loader_state = (
+            sys.modules.get(name),
+            found.errors.get(self._entries.get(name, name), "it is not a plugin that loads"),
+        )
+
+    def exec_module(self, module: ModuleType) -> None:
+        """Put the module discovery loaded in the place of the empty `module`; the import system returns that one.
+
+        Raises:
+            ModuleNotFoundError: If discovery could not load it, with its reason.
         """
         name = module.__name__
-        del sys.modules[name]  # discovery loads a package only while nothing has its name
-        if self.load is not None:
-            self.load(name)
-        if name not in sys.modules:
-            msg = f"{name} could not be loaded"
+        spec = module.__spec__
+        loaded, problem = spec.loader_state if spec is not None else (None, "")
+        if loaded is None:
+            msg = f"{name} could not be loaded: {problem}"
             raise ModuleNotFoundError(msg, name=name)
+        sys.modules[name] = loaded

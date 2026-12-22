@@ -4,9 +4,10 @@ import sys
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import ClassVar, Literal
+from typing import Annotated, ClassVar, Literal
 
-from pydantic import BaseModel, Field, JsonValue
+from pydantic import BaseModel, Field, JsonValue, field_validator
+from pydantic_settings import NoDecode
 
 from heinzel import CatchUp, ModuleSettings
 
@@ -44,6 +45,31 @@ class DaemonSettings(ModuleSettings):
         description="How many tasks the resident background service runs at once, each in its own process.",
         json_schema_extra={"x-expert": True},
     )
+    load_all_plugins: bool = Field(
+        default=False,
+        title="Load every plugin for every task",
+        description="A scheduled task starts with only its own plugin and loads the others when it asks for them, "
+        "which halves its cost. Turn this on if a task fails that way.",
+        json_schema_extra={"x-expert": True},
+    )
+    load_all_plugins_for: Annotated[frozenset[str], NoDecode] = Field(
+        default=frozenset(),
+        title="Load every plugin for the tasks of",
+        description="Only the tasks of these modules start with every plugin loaded. In the environment, separate "
+        "them with commas.",
+        json_schema_extra={"x-expert": True, "x-options": {"source": "modules"}},
+    )
+
+    @field_validator("load_all_plugins_for", mode="before")
+    @classmethod
+    def _split_names(cls, value: object) -> object:
+        if isinstance(value, str):
+            return frozenset(name.strip() for name in value.split(",") if name.strip())
+        return value
+
+    def loads_all(self, job: str) -> bool:
+        """Whether the run of `job` starts with every plugin loaded, whatever its plugin declares."""
+        return self.load_all_plugins or job.partition(":")[0].partition(".")[0] in self.load_all_plugins_for
 
 
 class Wake(StrEnum):
