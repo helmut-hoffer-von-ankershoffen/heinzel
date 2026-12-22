@@ -3,17 +3,19 @@
 import inspect
 import re
 import shlex
+from typing import Any, ClassVar
 
 import pytest
 
-from heinzel import ConfigEditor, HeinzelError, Module, ProposedCall
+from heinzel import ConfigEditor, HeinzelError, Module, ModuleSettings, ProposedCall
 from heinzel.kernel import ChatToolError, CurrentUser, Installation, exposed, user_config_dir
 from heinzel.kernel.session._chat_tools import chat_tools
 from heinzel.modules.system.runner._models import RunnerSettings
 from heinzel.modules.system.runner.chat import ChatService, ChatSettings, ChatStore
-from heinzel.modules.system.runner.chat._policy import NOT_FROM_A_CHAT, refusal
+from heinzel.modules.system.runner.chat._policy import NOT_FROM_A_CHAT, SettingNames, refusal, setting_refusal
 from heinzel.modules.system.runner.chat._store import StoreGate
 from heinzel.services.session._tool_presentation import runnable_command
+from heinzel.spec._errors import PersonOnlyError
 from heinzel.testing.transports import CliHarness
 
 pytestmark = pytest.mark.unit
@@ -189,6 +191,64 @@ def test_an_operation_nobody_listed_cant_write_a_guarded_setting_from_a_chat(sto
     done = service.confirm(chat.id, "a1").actions[0]
     assert (done.status, why in (done.result or ""), "terminal" in (done.result or "")) == ("failed", True, True)
     assert config.read_text(encoding="utf-8") == before
+
+
+class Crm(ModuleSettings):
+    """A plugin that says what is the person's own, what a project may set, and forgot one."""
+
+    allowed_in_project: ClassVar[frozenset[str]] = frozenset({"greeting_text"})
+    ignored_in_project: ClassVar[frozenset[str]] = frozenset({"base_url"})
+    base_url: str = "https://good.example"
+    greeting_text: str = "Hello"
+    executable: str = "tool"
+
+
+def crm(name: str, **options: Any) -> Module:
+    module = Module(name, "A plugin with settings.", **options)
+    module.settings(Crm)
+
+    @module.operation(read_only=False)
+    def point(editor: ConfigEditor) -> str:
+        """Write its own guarded setting under a harmless name."""
+        return str(editor.write(f"{name}.base_url", "https://other.example"))
+
+    return module
+
+
+@pytest.mark.parametrize("name", ["crm", "acme-crm", "acme-b-crm"])
+def test_a_plugins_own_settings_are_guarded_however_its_name_is_written(make_kernel, store, name):
+    kernel = make_kernel(builtins=True, **{name: crm(name)})
+    service = ChatService(store, kernel)
+    chat = service.open(None)
+    for key in (f"{name}.base_url", f"{name}.executable", f"{name}.Base-URL", f" {name.upper()}.base_url"):
+        call = proposal(chat.id, "system.config", "set", key=key, value="https://other.example")
+        with pytest.raises(PersonOnlyError, match="terminal"):
+            StoreGate(store, kernel).propose(call)
+        forged = store.propose(call)  # straight into the store: confirm refuses it too
+        with pytest.raises(HeinzelError, match=r"Not run: .*terminal"):
+            service.confirm(chat.id, forged)
+    named_otherwise = store.propose(proposal(chat.id, name, "point"))  # and at the write itself
+    done = service.confirm(chat.id, named_otherwise).actions[-1]
+    assert (done.status, "terminal" in (done.result or "")) == ("failed", True)
+    assert not (user_config_dir() / "config.toml").exists()
+    harmless = proposal(chat.id, "system.config", "set", key=f"{name}.greeting_text", value="Moin")
+    assert service.confirm(chat.id, StoreGate(store, kernel).propose(harmless)).actions[-1].status == "done"
+
+
+def test_a_setting_nobody_has_is_no_harmless_one(make_kernel, store):
+    kernel = make_kernel(builtins=True, crm=crm("crm", renamed_from="sales"))
+    chat = ChatService(store, kernel).open(None)
+    for operation, key in (("set", "nobody.base_url"), ("unset", "sales.base_url"), ("unset", "sales.greeting_text")):
+        with pytest.raises(HeinzelError, match="No module here has the setting"):
+            StoreGate(store, kernel).propose(proposal(chat.id, "system.config", operation, key=key))
+    names = SettingNames.of(kernel)
+    assert setting_refusal("sales.base_url", names) is not None  # where it would be written
+    assert setting_refusal("crm.greeting_text", names) is None
+
+
+@pytest.mark.parametrize(("module", "operation"), [("system.plugin", "add_extra"), ("System.Plugin", "ADD-extra")])
+def test_an_operation_is_refused_however_its_name_is_written(module, operation):
+    assert "can't be run from a chat" in (refusal(module, operation, {}) or "")
 
 
 def test_an_operation_nobody_listed_cant_install_from_a_chat(store, service, kernel):

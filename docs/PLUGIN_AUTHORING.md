@@ -288,7 +288,8 @@ module.prerequisite(
 
 A project's `hz.toml`, which someone else may control, sets none of a plugin's settings unless the class names them:
 `allowed_in_project: ClassVar[frozenset[str]] = frozenset({"greeting"})`. Leave out whatever decides what runs, where
-data goes or what it costs; hz ignores the rest of that file and names it.
+data goes or what it costs; hz ignores the rest of that file and names it. A chat may change only these settings too,
+after the person's yes; for any other it hands the person the finished command.
 
 `when` says how early the program is needed: `install` (every standard app), `setup` (the module's setup step) or
 `feature` (only when `needed`, a read-only predicate over settings, says the person's selection requires it).

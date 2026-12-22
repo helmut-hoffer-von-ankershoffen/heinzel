@@ -11,10 +11,11 @@ that is not listed, a plugin's too, can't write a guarded setting or install cod
 """
 
 from collections.abc import Callable
+from dataclasses import dataclass
 
 from pydantic import JsonValue
 
-from heinzel import Kernel
+from heinzel import HeinzelError, Kernel
 from heinzel.services.core._chat_limits import confirmed_in_chat
 
 NOT_FROM_A_CHAT = frozenset(
@@ -65,22 +66,44 @@ GUARDED_SETTINGS = (
     "system.changelog.",
     "system.plugin.",
 )
-"""Settings a chat may not change, by any operation: what runs, where it comes from, with which tools,
-bindings and caps. Besides these, every setting a project `hz.toml` may not set (`ignored_in_project`, in any module,
-plugins' too) is guarded: what a repository someone else controls may not decide, an agent may not either."""
+"""Settings a chat may not change, by any operation: what runs, where it comes from, with which tools, bindings, caps.
+Of the others it may change only what a project `hz.toml` may (`allowed_in_project`, plugins' too): what a repository
+someone else controls may not decide, an agent may not either, and what nobody said anything about counts as that."""
 
 
-def guarded_settings(kernel: Kernel) -> frozenset[str]:
-    """`section.key` of every setting a project file may not set, in every module's settings."""
-    return frozenset(
-        f"{section}.{name}" for section, settings in kernel.settings_of() for name in type(settings).ignored_in_project
-    )
+def canonical(name: str) -> str:
+    """The one form modules, operations and settings are compared in: names differ in dash, underscore and case."""
+    return name.strip().lower().replace("-", "_")
 
 
-def setting_refusal(key: str, guarded: frozenset[str] = frozenset()) -> str | None:
+NEVER = frozenset((canonical(module), canonical(operation)) for module, operation in NOT_FROM_A_CHAT)
+
+
+@dataclass(frozen=True, slots=True)
+class SettingNames:
+    """The settings this hz has, and those of them a chat may change, in `canonical` form."""
+
+    known: frozenset[str]
+    harmless: frozenset[str]
+
+    @classmethod
+    def of(cls, kernel: Kernel) -> "SettingNames":
+        """Of every module and plugin installed."""
+        known: set[str] = set()
+        harmless: set[str] = set()
+        for section, settings in kernel.settings_of():
+            model = type(settings)
+            known |= {canonical(f"{section}.{name}") for name in model.model_fields}
+            harmless |= {
+                canonical(f"{section}.{name}") for name in frozenset(model.model_fields) - model.user_only_fields()
+            }
+        return cls(frozenset(known), frozenset(harmless))
+
+
+def setting_refusal(key: str, names: SettingNames | None = None) -> str | None:
     """Why a chat may not write or remove the setting `key`, or None when it may."""
-    normalized = key.strip().lower().replace("-", "_")
-    if normalized.startswith(GUARDED_SETTINGS) or normalized in guarded:
+    name = canonical(key)
+    if name.startswith(GUARDED_SETTINGS) or (names is not None and name not in names.harmless):
         return (
             f"The setting {key.strip()} decides what runs, where it comes from, what it may spend or who you are, so a "
             "chat can't change it; the person can change it in a terminal with `hz system config set` or `unset`."
@@ -90,8 +113,8 @@ def setting_refusal(key: str, guarded: frozenset[str] = frozenset()) -> str | No
 
 def limited[**P, T](kernel: Kernel, run: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
     """Run what a person confirmed in a chat: whatever it does, it writes no guarded setting and installs nothing."""
-    guarded = guarded_settings(kernel)
-    with confirmed_in_chat(lambda key: setting_refusal(key, guarded)):
+    names = SettingNames.of(kernel)
+    with confirmed_in_chat(lambda key: setting_refusal(key, names)):
         return run(*args, **kwargs)
 
 
@@ -108,12 +131,22 @@ def written_keys(arguments: dict[str, JsonValue]) -> list[str]:
 
 
 def refusal(
-    module: str, operation: str, arguments: dict[str, JsonValue], guarded: frozenset[str] = frozenset()
+    module: str, operation: str, arguments: dict[str, JsonValue], names: SettingNames | None = None
 ) -> str | None:
-    """Why a chat may not run this operation, or None when it may (with the person's confirmation)."""
+    """Why a chat may not run this operation, or None when it may (with the person's confirmation).
+
+    Raises:
+        HeinzelError: If it names a setting that no module has: nobody can run that.
+    """
     command = f"hz {module.replace('.', ' ')} {operation}"
-    if (module, operation) in NOT_FROM_A_CHAT:
+    if (canonical(module), canonical(operation)) in NEVER:
         return f"`{command}` can't be run from a chat; the person can run it in a terminal."
-    if module == "system.config":
-        return next(filter(None, (setting_refusal(key, guarded) for key in written_keys(arguments))), None)
-    return None
+    if canonical(module) != "system.config":
+        return None
+    keys = written_keys(arguments)
+    if reason := next(filter(None, (setting_refusal(key) for key in keys)), None):
+        return reason
+    if names is not None and (unknown := [key.strip() for key in keys if canonical(key) not in names.known]):
+        msg = f"No module here has the setting {unknown[0]}; `hz system config show` lists them."
+        raise HeinzelError(msg)
+    return next(filter(None, (setting_refusal(key, names) for key in keys)), None)

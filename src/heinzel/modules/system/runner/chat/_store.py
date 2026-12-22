@@ -40,7 +40,7 @@ from heinzel.modules.system.runner.chat._models import (
     ChatSettings,
     ChatSummary,
 )
-from heinzel.modules.system.runner.chat._policy import guarded_settings, refusal
+from heinzel.modules.system.runner.chat._policy import SettingNames, refusal
 from heinzel.spec._errors import PersonOnlyError
 
 PRIVATE_DIR = 0o700
@@ -760,7 +760,7 @@ class StoreGate(ActionGate):
                 arguments=arguments,
                 command=describe(call.module, call.operation, arguments),
             )
-        if reason := refusal(call.module, call.operation, call.arguments, guarded_settings(self._kernel)):
+        if reason := refusal(call.module, call.operation, call.arguments, SettingNames.of(self._kernel)):
             raise PersonOnlyError(reason)
         return self._store.propose(call)
 

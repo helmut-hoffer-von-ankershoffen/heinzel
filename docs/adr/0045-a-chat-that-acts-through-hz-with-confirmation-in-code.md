@@ -85,9 +85,11 @@ hide outside expert mode (`audience="expert"`, ADR 0041) is still a tool. In cha
   unbind`, `system update/keep/channel`, `system agent install/uninstall`, `system config init`, `system credential
   set/remove`, `system daemon install/uninstall/resume`, `team new/join/adopt`, `org sync --accept`, and `system config
   set/set-many/unset`, in either file, of `hz.*`, `capabilities.*`, `system.runner.*`, `system.credential.*`,
-  `system.daemon.*`, `system.agent.*`, `system.changelog.*`, `system.plugin.*`, `workflow.*` and `team.*`, and of every setting a project
-  `hz.toml` may not set (`ignored_in_project`, in any module, plugins' too: what a repository someone else controls may
-  not decide, an agent may not either; your profile is among them) (`system.runner.chat._policy`). They are refused
+  `system.daemon.*`, `system.agent.*`, `system.changelog.*`, `system.plugin.*`, `workflow.*` and `team.*`, and of every
+  setting a project `hz.toml` may not set (all but `allowed_in_project`, in any module, plugins' too: what a repository
+  someone else controls may not decide, an agent may not either; your profile is among them, and what a plugin says
+  nothing about) (`system.runner.chat._policy`). Names are compared in one form, whatever their dashes, underscores and
+  case, and a name nobody knows counts as one that writes. They are refused
   when proposed and again at confirm; the person runs them in a terminal. The list goes by name; what holds goes by the
   act: while a confirmed action runs, the configuration writer refuses a guarded setting and the installer refuses to
   run (`heinzel.services.core._chat_limits`), so an operation nobody listed, a plugin's too, can't do it either. A test
