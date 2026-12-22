@@ -432,7 +432,7 @@ class ChatStore(McpChatSessions):
         """
         found: list[tuple[Path, ChatSession]] = []
         unread: list[tuple[str, str]] = []
-        paths = sorted(self.root.glob(f"*/{SESSION}")) if self.root.is_dir() else []
+        paths = sorted(self.root.glob(f"[!.]*/{SESSION}")) if self.root.is_dir() else []
         for path in paths:
             try:
                 text = read_text(path, "A chat") or ""
@@ -599,7 +599,7 @@ class ChatStore(McpChatSessions):
         self, module: str, operation: str, session_id: str, request_id: str
     ) -> tuple[ChatSession, ChatAction] | None:
         """Find an existing proposal by its operation request id, if any."""
-        paths = sorted(self.root.glob(f"*/{SESSION}")) if self.root.is_dir() else []
+        paths = sorted(self.root.glob(f"[!.]*/{SESSION}")) if self.root.is_dir() else []
         for path in paths:
             with contextlib.suppress(HeinzelError):
                 chat = self.load(path.parent.name)
@@ -668,7 +668,7 @@ class ChatStore(McpChatSessions):
     def sessions(self) -> list[ChatSummary]:
         """Every session, most recently changed first; unreadable ones are left out."""
         summaries: list[ChatSummary] = []
-        found: list[Path] = sorted(self.root.glob(f"*/{SESSION}")) if self.root.is_dir() else []
+        found: list[Path] = sorted(self.root.glob(f"[!.]*/{SESSION}")) if self.root.is_dir() else []
         for path in found:
             with contextlib.suppress(HeinzelError):
                 chat = self.load(path.parent.name)
@@ -710,6 +710,15 @@ class ChatStore(McpChatSessions):
             HeinzelError: If there is no such folder or it can't be renamed.
         """
         self.directory_name(session)
+        try:
+            self.load(session)
+        except HeinzelError:
+            pass  # it can't be used: that is what this is for
+        else:
+            msg = (
+                f"Chat session {session} can be read: `hz chat remove {session}` deletes it; --set-aside is for others."
+            )
+            raise HeinzelError(msg)
         folder = self.root / session
         day = datetime.now(UTC).strftime("%Y%m%d")
         for number in range(1, 10):

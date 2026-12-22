@@ -122,3 +122,26 @@ def test_one_failed_look_deletes_no_personal_chat(tmp_path, monkeypatch):
         monkeypatch.setattr(os, "stat", look)
         store.create(None)  # any new chat prunes
         assert folder.exists()  # base: the whole chat was gone
+
+
+def test_a_chat_set_aside_is_no_longer_found_and_a_healthy_one_is_refused(tmp_path):
+    from heinzel import HeinzelError
+    from heinzel.modules.system.runner.chat._models import ChatContext
+
+    current, _, store = _chats(tmp_path)
+    with current.local("cli"):
+        mine = "a" * 32
+        chat = store.create(ChatContext(kind="text", ref=mine), personal_session_id=mine)
+        with pytest.raises(HeinzelError, match="can be read"):
+            store.remove(chat.id, set_aside=True)
+        actions = store.heinzel_actions(HEINZEL_B)
+        for name in (chat.id, actions):  # a real closed file, no patch: the file is set aside and readable again
+            (store.root / name / "session.json").chmod(0)
+            if name == actions:
+                (store.root / name / "session.json").chmod(0o600)
+                (store.root / name / "session.json").chmod(0)
+            store.remove(name, set_aside=True)
+        for kept in store.root.glob(".*.damaged-*"):
+            (kept / "session.json").chmod(0o600)  # readable again by then
+        assert store.find_personal_chat(mine) is None  # base: found under its new name, refused for good
+        assert store.heinzel_actions(HEINZEL_B) != actions  # a new one: no "not a chat session id"
