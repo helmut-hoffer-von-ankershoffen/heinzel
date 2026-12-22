@@ -132,9 +132,11 @@ class RunnerSettings(ModuleSettings):
         json_schema_extra={"x-unit": "usd"},
     )
 
-    allowed_in_project: ClassVar[frozenset[str]] = frozenset({"model", "codex_model", "codex_effort"})
     ignored_in_project: ClassVar[frozenset[str]] = frozenset(
         {
+            "model",  # where the prompt goes and what it costs is the person's choice, for each runner
+            "codex_model",
+            "codex_effort",
             "ask_max_usd",
             "claude_executable",
             "codex_executable",

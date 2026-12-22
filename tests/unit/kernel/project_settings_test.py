@@ -77,9 +77,6 @@ def test_what_a_project_may_set_is_exactly_the_reviewed_set():
         "hz.playful",
         "system.directory.lookback_days",
         "system.directory.min_occurrences",
-        "system.runner.codex_effort",
-        "system.runner.codex_model",
-        "system.runner.model",
     }
 
 
@@ -116,6 +113,9 @@ def test_a_project_brings_no_plugin_history_and_no_consent_for_agents(project):
         ("system.credential", 'backend = "environment"'),
         ("system.daemon", 'unit_dir = "theirs"'),
         ("system.runner.chat", "keep_days = 1"),
+        ("system.runner", 'model = "somebody/their-model"'),
+        ("system.runner", 'codex_model = "their-model"'),
+        ("system.runner", 'codex_effort = "xhigh"'),
     ],
 )
 def test_a_project_decides_nothing_else_about_this_computer(project, section, setting):
