@@ -1630,7 +1630,7 @@ def verified_merge(  # noqa: PLR0913 - the chain also verifies its immutable com
         ChainError: The merge did not land as proven.
     """
     sha = str((merged or {}).get("merge_commit_sha", ""))
-    if not (merged or {}).get("merged") or not SHA.fullmatch(sha) or candidate_base(read, sha) != base:
+    if (merged or {}).get("merged") is not True or not SHA.fullmatch(sha) or candidate_base(read, sha) != base:
         msg = f"release PR #{number} did not merge as one commit on {base[:9]}"
         raise ChainError(msg)
     commit = (read(f"commits/{sha}") or {}).get("commit", {})

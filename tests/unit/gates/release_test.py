@@ -343,6 +343,24 @@ CHAIN = [
         refusal=chain.ChainError,
     ),
     Gate(
+        function=chain.verified_merge,
+        ask=lambda e, _: chain.verified_merge(
+            reading(e["answers"]), 9, e["merged"], BASE, TREE, chain_run="1729", require_tail=True
+        ),
+        good=merge_evidence,
+        parts=[
+            ("merged",),
+            ("merged", "merged"),
+            ("merged", "merge_commit_sha"),
+            ("answers", f"commits/{MERGED}", "parents"),
+            ("answers", f"commits/{MERGED}", "commit"),
+            ("answers", f"commits/{MERGED}", "commit", "message"),
+            ("answers", f"commits/{MERGED}", "commit", "tree"),
+        ],
+        sources=[("answers", f"commits/{MERGED}")],
+        refusal=chain.ChainError,
+    ),
+    Gate(
         function=chain.trusted_tail_run,
         ask=lambda answers, _: chain.trusted_tail_run(reading(answers), "0.9.54", 5),
         good=tail_origin,
@@ -444,6 +462,14 @@ CHAIN = [
         refused=lambda _answer: False,  # "no tail is required" of an answer nobody could read is the harm
         also={},
     ),
+    Gate(
+        function=chain.rc_release_pr_refusal,
+        ask=lambda e, _: chain.rc_release_pr_refusal("0.9.99rc3", e["channels"], reading(e["answers"])),
+        good=lambda: Case(channels="", answers=Case(rulesets=[])),
+        sources=[("answers", "rulesets")],
+        also={"the switch is on": (("channels",), "edge")},
+        refused=bool,
+    ),
 ]
 
 
@@ -533,11 +559,46 @@ CUTS = [
         fine={"reason: a truncated answer": "a reason is any text"},
     ),
     Gate(
+        function=cut.ready,
+        ask=lambda e, _: cut.ready(reading(e), release_cut_test.TAG, "edge", ROOT),
+        good=owner_settings,
+        parts=[
+            ("rulesets/1", "enforcement"),
+            ("rulesets/1", "target"),
+            ("rulesets/3", "enforcement"),
+            ("rulesets/3", "conditions"),
+            ("rulesets/3", "conditions", "ref_name", "include"),
+            ("rulesets/3", "conditions", "ref_name", "exclude"),
+            ("rulesets/3", "rules"),
+            ("rulesets/3", "bypass_actors"),
+            ("rulesets/5", "bypass_actors"),
+            (ENVIRONMENT.format("release"), "branch_policies"),
+            (SIGNING, "branch_policies"),
+        ],
+        sources=[(RULESETS,), ("rulesets/3",), (EFFECTIVE,), (ENVIRONMENT.format("release"),), (SIGNING,)],
+        refusal=cut.CutError,
+        refused=bool,
+        fine={
+            "rulesets/1.enforcement": "GitHub lists it as active and names its rules among the branch's effective ones",
+            "rulesets/3.bypass_actors: missing": "the job token can't see it; the owner checks it (settings note, B4)",
+            "rulesets/5.bypass_actors: missing": "the same",
+            "rulesets/3.conditions.ref_name.exclude: missing": "GitHub leaves out an empty one",
+        },
+    ),
+    Gate(
         function=cut.admitted,
         ask=lambda e, _: cut.environment_gaps(reading(e), {("refs/tags/v*rc*", "creation")}),
         good=owner_settings,
         parts=[(SIGNING, "branch_policies")],
         sources=[(ENVIRONMENT.format("release"),), (SIGNING,)],
+        refused=bool,
+    ),
+    Gate(
+        function=cut.pypi_gap,
+        ask=lambda e, _: cut.pypi_gap(lambda: give(e["index"])),
+        good=lambda: Case(index=release_cut_test.pypi(2469, 100)),
+        parts=[("index", "releases"), ("index", "releases", "0.0.0", 0, "size")],
+        sources=[("index",)],
         refused=bool,
     ),
     Gate(
@@ -685,6 +746,24 @@ PYPI = [
             *(("run", key) for key in ("run_attempt", "repository", "path", "head_branch", "event")),
         ],
         runs=[("run",)],
+        refusal=pypi.ReleaseError,
+    ),
+    Gate(
+        function=pypi.verify_provenance,
+        ask=lambda e, _: pypi.verify_provenance(e["proofs"], e["manifest"], SUBJECT, WHEEL) or "passed",
+        good=proofs,
+        parts=[
+            ("proofs",),
+            ("proofs", 0),
+            RESULT,
+            (*RESULT, "signature"),
+            (*RESULT, "signature", "certificate"),
+            (*RESULT, "verifiedTimestamps"),
+            (*RESULT, "statement"),
+            (*RESULT, "statement", "subject"),
+            (*RESULT, "statement", "subject", 0, "digest"),
+            (*RESULT, "statement", "predicate"),
+        ],
         refusal=pypi.ReleaseError,
     ),
     Gate(
@@ -861,6 +940,26 @@ OTHERS = [
             ("ratings", "component", "measures", 0, "value"),
         ],
         sources=[("quality",), ("ratings",)],
+        refused=bool,
+    ),
+    Gate(
+        function=merging.Gate.run_coverage,
+        ask=ask_coverage,
+        good=coverage_answers,
+        parts=[
+            ("checks", "check_runs"),
+            ("checks", "check_runs", 0, "conclusion"),
+            ("checks", "check_runs", 0, "status"),
+        ],
+        sources=[("checks",), ("artifacts",)],
+        also={
+            "a newer run waits for a runner": (
+                ("checks", "check_runs"),
+                [*coverage_answers()["checks"]["check_runs"], {"name": "Coverage", "status": "queued"}],
+            ),
+            "a cancelled run": (("checks", "check_runs", 0, "conclusion"), "cancelled"),
+        },
+        refusal=merging.UnavailableError,
         refused=bool,
     ),
     Gate(

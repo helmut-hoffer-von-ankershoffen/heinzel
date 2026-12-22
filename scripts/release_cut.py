@@ -316,7 +316,9 @@ def bypass_fits(ruleset: dict[str, Any], who: str) -> bool:
     """The ruleset's bypass actors are what `who` allows; True when the job token cannot see them (owner check)."""
     if "bypass_actors" not in ruleset:
         return True
-    actors: list[dict[str, Any]] = list(ruleset["bypass_actors"])
+    actors: list[dict[str, Any]] = ruleset["bypass_actors"]
+    if not isinstance(actors, list):
+        return False
     if who == NOBODY:
         return not actors
     return [str(actor.get("actor_type")) for actor in actors] == ["DeployKey"]
@@ -328,9 +330,17 @@ def covers(pattern: str, wanted: str) -> bool:
 
 
 def active_rulesets(read: Callable[[str], Any]) -> dict[int, dict[str, Any]]:
-    """Every active ruleset of the repository, in full; disabled and evaluate-only ones do not protect."""
+    """Every active ruleset of the repository, in full; disabled and evaluate-only ones do not protect.
+
+    Raises:
+        TypeError: The answer is no list; without this an empty object would read as "no ruleset".
+    """
     found: dict[int, dict[str, Any]] = {}
-    for row in read("rulesets?includes_parents=false&per_page=100"):
+    rows = read("rulesets?includes_parents=false&per_page=100")
+    if not isinstance(rows, list):
+        msg = "GitHub's list of rulesets is no list"
+        raise TypeError(msg)
+    for row in rows:
         if row.get("enforcement") == "active":
             found[int(row["id"])] = read(f"rulesets/{int(row['id'])}")
     return found
@@ -473,7 +483,10 @@ def pypi_index() -> dict[str, Any]:
 def pypi_gap(index: Callable[[], dict[str, Any]] = pypi_index) -> list[str]:
     """Why PyPI's storage stops candidates; empty while the project's files are below 80% of the limit."""
     try:
-        used = sum(int(row["size"]) for files in index()["releases"].values() for row in files) // 1_000_000
+        sizes = [int(row["size"]) for files in index()["releases"].values() for row in files]
+        if not sizes or min(sizes) < 0:
+            return ["PyPI's use of the project cannot be read (it names no files, or one of a negative size)"]
+        used = sum(sizes) // 1_000_000
     except (*UNREADABLE, AttributeError) as exc:
         return [f"PyPI's use of the project cannot be read ({type(exc).__name__})"]
     if used < PYPI_STOP_MB:
