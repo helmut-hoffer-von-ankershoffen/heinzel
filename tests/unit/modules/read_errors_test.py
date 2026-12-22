@@ -105,3 +105,72 @@ def test_the_countdown_goes_on_with_nothing_in_memory_and_the_unread_file_stays(
     failing.off()
     assert path.read_text(encoding="utf-8") == "{}"
     assert not list(path.parent.glob("*.damaged-*"))
+
+
+def _twenty(tmp_path, now):
+    store = Store(tmp_path / "n")
+    for index in range(20):
+        store.change_once(now, f"k{index}", lambda notices, i=index: notices.append(_note(i, now)))
+    return store
+
+
+def _edited(store, edit):
+    table = json.loads(store.path.read_text())
+    edit(table)
+    store.path.write_text(json.dumps(table), encoding="utf-8")
+
+
+def test_one_notice_of_an_unknown_kind_among_twenty_keeps_nineteen_and_every_key(tmp_path):
+    now = datetime.now(UTC)
+    store = _twenty(tmp_path, now)
+    _edited(store, lambda table: table["notices"][3].update(kind="meeting-room"))
+    store.change(now, lambda notices: None)  # base: 40 entries became 0, the file was put aside
+    table = json.loads(store.path.read_text())
+    assert len(table["notices"]) == 20  # the strange one is written back
+    assert len(table["durable_keys"]) == 20
+    assert any(entry["kind"] == "meeting-room" for entry in table["notices"])
+    assert len(store.read()) == 19
+    assert not list(store.directory.glob("*.damaged-*"))
+
+
+def test_a_field_a_newer_hz_added_beside_the_list_is_written_back(tmp_path):
+    now = datetime.now(UTC)
+    store = _twenty(tmp_path, now)
+    _edited(store, lambda table: table.update(pinned=["i1"]))
+    store.change(now, lambda notices: None)
+    assert json.loads(store.path.read_text())["pinned"] == ["i1"]
+    assert len(json.loads(store.path.read_text())["durable_keys"]) == 20
+
+
+def test_a_list_in_a_higher_format_is_left_alone_and_changes_are_refused(tmp_path):
+    now = datetime.now(UTC)
+    store = _twenty(tmp_path, now)
+    _edited(store, lambda table: table.update(version=2))
+    before = store.path.read_bytes()
+    with pytest.raises(OSError, match="newer format"):
+        store.change(now, lambda notices: None)
+    assert store.path.read_bytes() == before
+    assert not list(store.directory.glob("*.damaged-*"))
+
+
+def test_the_notices_of_a_plain_list_an_older_hz_wrote_are_kept(tmp_path):
+    now = datetime.now(UTC)
+    store = _twenty(tmp_path, now)
+    rows = json.loads(store.path.read_text())["notices"]
+    store.path.write_text(json.dumps(rows), encoding="utf-8")
+    store.change(now, lambda notices: None)
+    assert len(store.read()) == 20
+
+
+def test_an_unknown_scope_in_one_of_three_tokens_loses_none(tmp_path):
+    tokens = McpTokens(tmp_path)
+    for name in "abc":
+        tokens.create(name, "read")
+    rows = json.loads(tokens.path.read_text())
+    rows[0]["scope"] = "calendar"
+    tokens.path.write_text(json.dumps(rows), encoding="utf-8")
+    tokens.create("d", "read")
+    written = json.loads(tokens.path.read_text())
+    assert len(written) == 4
+    assert {"calendar", "read"} == {row["scope"] for row in written}
+    assert len(tokens.tokens()) == 3  # the one with the unknown scope is never used

@@ -5,6 +5,7 @@ too), so every change holds an exclusive lock and replaces the file at once; a c
 Notices name contracts and what failed, so the directory is 0700 and the files 0600.
 """
 
+import contextlib
 import fcntl
 import hashlib
 import json
@@ -16,7 +17,7 @@ from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import NoReturn
+from typing import Any, NoReturn, cast
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
@@ -36,6 +37,7 @@ MAX_AGE = timedelta(days=30)
 PRIVATE_DIR = 0o700
 PRIVATE_FILE = 0o600
 _NOTICES = TypeAdapter(list[Notice])
+_NOTICE = TypeAdapter(Notice)
 _CONDITION_OPERATION = "system.notify:condition_v1"
 
 
@@ -88,6 +90,10 @@ class _State(BaseModel):
     durable_keys: set[str] = Field(default_factory=set)
     expiring_keys: dict[str, AwareDatetime] = Field(default_factory=dict)
     expiring_watermark: AwareDatetime | None = None
+    foreign: list[Any] = Field(default_factory=list, exclude=True)
+    """Notices of a kind this build does not know, kept as they are and written back, never used."""
+    extras: dict[str, Any] = Field(default_factory=dict, exclude=True)
+    """Fields beside the list that a newer hz added, written back as they are."""
 
 
 CLOCK_SKEW = timedelta(minutes=15)
@@ -117,18 +123,47 @@ def _advance_expiry(state: _State, now: datetime) -> datetime:
     return watermark
 
 
+def _judged(rows: list[Any], foreign: list[Any]) -> list[Notice]:
+    """The notices this build knows; an entry of another kind goes to `foreign`, whole."""
+    known: list[Notice] = []
+    for row in rows:
+        try:
+            known.append(_NOTICE.validate_python(row))
+        except ValidationError:
+            foreign.append(row)
+    return known
+
+
+class FormatError(OSError):
+    """The notification list was written in a newer format: it is left as it is and changes are refused."""
+
+
 def _decode_state(text: str | bytes, *, strict: bool, expiring: bool = False) -> _State:
     """Validate serialized state; durable records must explicitly retain both fields.
 
     Raises:
         ValueError: If the state or durable evidence cannot be verified.
+        FormatError: If a newer hz wrote it (a higher `version`).
     """
     value = json.loads(text)
+    foreign: list[Any] = []
     if isinstance(value, list):
         if strict:
             msg = "a plain notification list holds no replay keys"
             raise ValueError(msg)
-        return _State(notices=[_loaded_notice(notice) for notice in _NOTICES.validate_python(value)])
+        known = _judged(value, foreign)
+        return _State(notices=[_loaded_notice(notice) for notice in known], foreign=foreign)
+    extras: dict[str, Any] = {}
+    if isinstance(value, dict):
+        table = cast("dict[str, Any]", value)
+        version = table.get("version")
+        if isinstance(version, int) and not isinstance(version, bool) and version > 1:
+            msg = "the notification list is in a newer format"
+            raise FormatError(msg)
+        extras = {key: item for key, item in table.items() if key not in _State.model_fields}
+        value = {key: item for key, item in table.items() if key in _State.model_fields}
+        if isinstance(value.get("notices"), list):
+            value["notices"] = _judged(value["notices"], foreign)
     state = _State.model_validate(value)
     if strict and not {"notices", "durable_keys"} <= state.model_fields_set:
         msg = "durable notification state lacks explicit notices or replay keys"
@@ -141,6 +176,7 @@ def _decode_state(text: str | bytes, *, strict: bool, expiring: bool = False) ->
         msg = "expiring notification state lacks replay evidence"
         raise ValueError(msg)
     state.notices = [_loaded_notice(notice) for notice in state.notices]
+    state.foreign, state.extras = foreign, extras
     return state
 
 
@@ -253,10 +289,16 @@ class Store:
             if text is None:
                 raise FileNotFoundError
             return _decode_state(text, strict=strict, expiring=expiring)
+        except FormatError as newer:  # written by a newer hz: left alone, nothing set aside, changes refused
+            if for_change:
+                raise UnreadableError(str(newer)) from newer
+            return _State()
         except (OSError, ValueError) as exc:
-            return self._damaged_state(strict, exc, for_change=for_change)
+            return self._damaged_state(strict, exc, for_change=for_change, text=text)
 
-    def _damaged_state(self, strict: bool, exc: Exception, *, for_change: bool = False) -> _State:
+    def _damaged_state(
+        self, strict: bool, exc: Exception, *, for_change: bool = False, text: str | None = None
+    ) -> _State:
         """What a store that can't be decoded counts as; a change never stops for damage, a read of a durable one does.
 
         A file that is read but does not fit (half a file, no replay keys) is set aside whole as
@@ -271,6 +313,11 @@ class Store:
             keep_damaged(self.path, "The notice list")
         if for_change and (not strict or isinstance(exc, ValueError | FileNotFoundError)):
             recovered = _State()
+            if text is not None and isinstance(
+                exc, ValueError
+            ):  # the notices that still fit are kept, their keys are not
+                with contextlib.suppress(ValueError, FormatError):
+                    recovered = _decode_state(text, strict=False)
             if self._expiring.exists():
                 recovered.expiring_watermark = datetime.now(UTC)
             return recovered
@@ -332,6 +379,14 @@ class Store:
             if durable or self._durable.exists() or state.durable_keys
             else _NOTICES.dump_json(stored.notices, indent=1).decode()
         )
+        if state.foreign or state.extras:  # what a newer hz wrote and this build doesn't know goes back as it was
+            table: Any = json.loads(payload)
+            if isinstance(table, list):
+                table.extend(state.foreign)
+            else:
+                table["notices"] = [*table.get("notices", []), *state.foreign]
+                table.update({key: item for key, item in state.extras.items() if key not in table})
+            payload = json.dumps(table, indent=1)
         _write_private(self.path, payload + "\n")
 
     def change[T](self, now: datetime, change: Callable[[list[Notice]], T]) -> T:
