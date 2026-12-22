@@ -12,6 +12,7 @@ __lazy_modules__ = [
 ]
 
 import functools
+import time
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, cast
@@ -29,6 +30,8 @@ if TYPE_CHECKING:
     from heinzel.modules.heinzel._service import HeinzelService
 
 QUIET = "no watched input moved"
+ACKNOWLEDGE_TRIES = 3
+ACKNOWLEDGE_PAUSE = 0.2
 
 
 def watched(contract: "Contract") -> dict[str, "Input"]:
@@ -72,6 +75,53 @@ def unless_refused(
     return guarded
 
 
+def looked(
+    service: "HeinzelService", contract: "Contract", cursors: InputCursors, now: datetime
+) -> dict[str, InputWake]:
+    """Every wake pending for the contract's watched inputs, after a look at those that are due."""
+    pending: dict[str, InputWake] = {}
+    for name, spec in watched(contract).items():
+        if cursors.due(contract.qualified, name, spec.recheck, now):
+            found = cursors.look(contract.qualified, name, rows(service.fetch(contract, name, spec, now)), now)
+        else:
+            found = cursors.pending(contract.qualified, name)
+        for item in found:
+            pending.setdefault(item.dedupe + "|" + name, item)
+    return pending
+
+
+class Taken:
+    """Wakes that were run and told but could not be acknowledged: the next look skips them and tries again."""
+
+    def __init__(self, cursors: InputCursors) -> None:
+        """Acknowledge in `cursors`."""
+        self._cursors = cursors
+        self._taken: dict[str, InputWake] = {}
+
+    def acknowledge(self, pending: dict[str, InputWake]) -> None:
+        """Acknowledge each wake; a refusal is tried again a moment later, then remembered and said once."""
+        for key, item in pending.items():
+            for attempt in range(ACKNOWLEDGE_TRIES):
+                try:
+                    self._cursors.acknowledge(item)
+                except StateUnreadableError as refused:
+                    if attempt + 1 == ACKNOWLEDGE_TRIES:
+                        self._taken[key] = item
+                        refused_once(refused, self._cursors.path)
+                    else:
+                        time.sleep(ACKNOWLEDGE_PAUSE)
+                else:
+                    self._taken.pop(key, None)
+                    break
+
+    def without_handled(self, pending: dict[str, InputWake]) -> dict[str, InputWake]:
+        """`pending` without the wakes already run; those are acknowledged now."""
+        handled = {key: item for key, item in pending.items() if key in self._taken}
+        if handled:
+            self.acknowledge(handled)
+        return {key: item for key, item in pending.items() if key not in handled}
+
+
 def input_job(
     service: "HeinzelService",
     contract: "Contract",
@@ -89,16 +139,11 @@ def input_job(
         raise HeinzelError(msg)
     hz = contract.frontmatter.hz
 
+    taken = Taken(cursors)
+
     def wake() -> JsonValue | JobInactive:
         now = clock()
-        pending: dict[str, InputWake] = {}
-        for name, spec in watched(contract).items():
-            if cursors.due(contract.qualified, name, spec.recheck, now):
-                found = cursors.look(contract.qualified, name, rows(service.fetch(contract, name, spec, now)), now)
-            else:
-                found = cursors.pending(contract.qualified, name)
-            for item in found:
-                pending.setdefault(item.dedupe + "|" + name, item)
+        pending = taken.without_handled(looked(service, contract, cursors, now))
         if not pending:
             return JobInactive(reason=QUIET)
         woken = sorted({item.key for item in pending.values()})
@@ -106,12 +151,10 @@ def input_job(
             rendered = service.render(contract, scheduled=True)
         except Exception as exc:
             tell(service.kernel, contract, failed=exc, woken=woken)
-            for item in pending.values():
-                cursors.acknowledge(item)
+            taken.acknowledge(pending)
             raise
         tell(service.kernel, contract, rendered=rendered, woken=woken)
-        for item in pending.values():
-            cursors.acknowledge(item)
+        taken.acknowledge(pending)
         result = rendered.model_dump(mode="json", exclude={"agent": {"draft"}})
         return cast("JsonValue", {**result, "cause": "input", "keys": woken})
 
