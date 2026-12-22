@@ -1,6 +1,7 @@
 """The files of a source-bound plugin: captured once, then compared with the disk before each use (ADR 0106)."""
 
 import ast
+import contextlib
 import hashlib
 import os
 import stat
@@ -9,6 +10,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
+from types import CodeType
 
 from heinzel.spec._errors import HeinzelError
 
@@ -150,6 +152,8 @@ class SourceSnapshot:
     files: tuple[tuple[str, bytes], ...]
     _known: dict[str, _Identity] = field(default_factory=dict[str, _Identity], compare=False, repr=False)
     """The identity each file had when its bytes were last read and equal to the captured ones; never another's."""
+    _compiled: dict[str, CodeType] = field(default_factory=dict[str, CodeType], compare=False, repr=False)
+    """The code of `files` that `imports` compiled from the trees it read, and `code` has not handed out yet."""
 
     @classmethod
     def capture(cls, root: Path) -> "SourceSnapshot":
@@ -218,12 +222,31 @@ class SourceSnapshot:
         for name, data in self.files:
             if not name.endswith(".py"):
                 continue
-            for node in _statements(ast.parse(data, filename=name)):
+            path = str(self.root / name)
+            tree = ast.parse(data, filename=path)
+            # The tree is freed here: keeping them all until each file runs cost 18 MB with two plugins.
+            with contextlib.suppress(SyntaxError, ValueError, RecursionError):  # `code` says so if the file is ever run
+                self._compiled[name] = compile(tree, path, "exec", dont_inherit=True)
+            for node in _statements(tree):
                 if isinstance(node, ast.Import):
                     found += [(alias.name, None) for alias in node.names]
                 elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
                     found.append((node.module, tuple(alias.name for alias in node.names)))
         return tuple(found)
+
+    def code(self, name: str) -> CodeType:
+        """The captured file compiled to run: once with its imports, so its bytes are parsed only once.
+
+        Both come from the same captured bytes; compiling a tree gives the same code as compiling its source.
+        """
+        ready = self._compiled.pop(name, None)
+        if ready is not None:
+            return ready
+        return compile(dict(self.files)[name], str(self.root / name), "exec", dont_inherit=True)
+
+    def forget_code(self) -> None:
+        """Free the code of files the plugin did not import; one imported later is compiled from its bytes."""
+        self._compiled.clear()
 
     def digest(self) -> str:
         digest = hashlib.sha256()

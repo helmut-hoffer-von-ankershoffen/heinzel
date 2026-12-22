@@ -1,10 +1,12 @@
 """A captured provider is read and parsed once per start, and again only when its files changed."""
 
 import ast
+import builtins
 import os
 import shutil
 import sys
 from importlib.metadata import EntryPoint
+from pathlib import Path
 
 import pytest
 
@@ -51,13 +53,98 @@ def _package(tmp_path, name):
     return root
 
 
+def _parsed_sources(monkeypatch, root):
+    """The files below `root` whose text was parsed, in order; compiling a finished tree parses nothing."""
+    seen = []
+    real = builtins.compile
+
+    def counted(source, filename, *args, **kwargs):
+        if isinstance(source, str | bytes) and str(filename).startswith(str(root)):
+            seen.append(os.path.basename(filename))  # noqa: PTH119 - a name, not a file access
+        return real(source, filename, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "compile", counted)
+    return seen
+
+
+EVERY_BLOCK = """
+import a
+from b import c, d as e
+from . import relative
+if a: import f
+elif c: import g
+else: import h
+for _ in c: import i
+else: import j
+while c: import k
+else: import l
+try: import m
+except ValueError: import n
+else: import o
+finally: import p
+try: import q
+except* ValueError: import r
+with c: import s
+match c:
+    case 1: import t
+    case _:
+        from u import *
+class C:
+    import v
+    def method(self):
+        import w
+        async def inner():
+            async for _ in c: import x
+            async with c: import y
+            return lambda: [z for z in c if z]
+"""
+
+
+def test_the_imports_are_those_of_the_whole_tree_in_its_order(tmp_path):
+    root = tmp_path / "blocks_fixture"
+    root.mkdir()
+    sources = [EVERY_BLOCK, *(path.read_text() for path in sorted(Path(_discovery.__file__).parent.glob("*.py")))]
+    for source in sources:
+        (root / "__init__.py").write_text(source)
+        expected = []
+        for node in ast.walk(ast.parse(source)):
+            if isinstance(node, ast.Import):
+                expected += [(alias.name, None) for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.level == 0:
+                expected.append((node.module, tuple(alias.name for alias in node.names)))
+        assert list(SourceSnapshot.capture(root).imports) == expected
+
+
+def test_a_file_runs_the_captured_bytes_whether_or_not_its_code_is_still_kept(tmp_path):
+    root = _package(tmp_path, "code_fixture")
+    snapshot = SourceSnapshot.capture(root)
+    assert snapshot.imports
+    _other_content(root)
+    for _ in range(2):  # the kept code first, then the bytes compiled again
+        found = {}
+        code = snapshot.code("part1.py")
+        exec(code, found)  # noqa: S102 - the fixture's own source
+        assert found["value"] == 1
+        assert code.co_filename == str(root / "part1.py")
+    assert snapshot.imports
+    snapshot.forget_code()
+    assert not snapshot._compiled
+
+
+def test_a_file_that_parses_but_cannot_be_compiled_fails_only_when_it_is_run(tmp_path):
+    root = _package(tmp_path, "uncompiled_fixture")
+    (root / "never_imported.py").write_text("import json\nreturn 1\n")
+    snapshot = SourceSnapshot.capture(root)
+    assert ("json", None) in snapshot.imports
+    with pytest.raises(SyntaxError, match="outside function"):
+        snapshot.code("never_imported.py")
+
+
 def test_loading_a_captured_plugin_reads_and_parses_each_file_once(tmp_path, monkeypatch, reads, settled):
     root = _package(tmp_path, "cost_fixture")
     entry = installed_entry(root, "cost", root.name)
     monkeypatch.syspath_prepend(str(tmp_path))
-    parsed = []
-    parse = ast.parse
-    monkeypatch.setattr(ast, "parse", lambda *args, **kwargs: parsed.append(1) or parse(*args, **kwargs))
+    parsed = _parsed_sources(monkeypatch, root)
     sources = SourceDiscovery({entry.name: ReviewedSource(root.name, root, frozenset({"heinzel"}))})
     origin = Origin(distribution=entry.dist.name, version=entry.dist.version, builtin=False)
     try:
@@ -65,7 +152,7 @@ def test_loading_a_captured_plugin_reads_and_parses_each_file_once(tmp_path, mon
         assert captured is not None
         assert sys.modules[f"{root.name}.part3"].value == 3
         assert sorted(reads) == sorted(["__init__.py", *(f"part{number}.py" for number in range(MODULES))])
-        assert len(parsed) == MODULES + 1
+        assert sorted(parsed) == sorted(reads)  # for its imports and to run it: one parse
         captured.finder.snapshot.verify()
         assert len(reads) == MODULES + 1
     finally:
