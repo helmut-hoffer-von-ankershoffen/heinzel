@@ -838,15 +838,19 @@ def _made_good(
 
 
 def _same_checkout(source: GateSource, job: dict[str, Any], read: Callable[[str], bytes]) -> None:
-    """Each checkout of this repository in a repeated job is the tested merge; others are not judged here."""
+    """Each checkout of this repository in a repeated job is the tested merge, in the Sonar scan the head (ci.yml).
+
+    Checkouts of other repositories are not judged here.
+    """
+    tested, what = (source.source.head, "head") if job["name"] == "Sonar scan" else (source.commit, "merge commit")
     for step in job["steps"]:
         if step["name"].startswith("Run actions/checkout@") and step["conclusion"] == "success":
             log = read(f"actions/jobs/{job['id']}/steps/{step['number']}/logs")
             synced = re.findall(rb"(?m)^\d{4}-[^ \r\n]+ Syncing repository: ([^ \r\n]+)\r?$", log)
             require(len(synced) == 1, f"ambiguous checkout in the repeated job {job['name']}")
             require(
-                synced[0].decode() != REPOSITORY or full_checkout(log) == source.commit,
-                f"the repeated job {job['name']} tested another merge commit",
+                synced[0].decode() != REPOSITORY or full_checkout(log) == tested,
+                f"the repeated job {job['name']} tested another {what}",
             )
 
 

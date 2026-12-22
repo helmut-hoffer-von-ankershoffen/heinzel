@@ -248,6 +248,40 @@ def test_a_repeated_job_may_check_out_another_repository_beside_the_tested_merge
     assert recorded.verify() == "Whole-project coverage measured by full PR CI"
 
 
+def repeat_the_sonar_scan(recorded, checked_out):
+    """The scan failed in attempt 1 and ran again: the one job that checks out the head, not the merge (ci.yml)."""
+    recorded.job("Sonar scan", 1)["conclusion"] = "failure"
+    job = recorded.job("Sonar scan")
+    job.update(started_at="2026-12-22T20:06:30Z", completed_at="2026-12-22T20:08:30Z", runner_id=7, runner_name="x 7")
+    recorded.evidence[f"actions/jobs/{job['id']}/steps/2/logs"] = {
+        "lines": [
+            f"2026-12-22T20:06:31Z Syncing repository: {recorded.fg.REPOSITORY}",
+            "2026-12-22T20:06:32Z [command]/usr/bin/git log -1 --format=%H",
+            f"2026-12-22T20:06:32Z {checked_out}",
+        ]
+    }
+
+
+def test_a_repeated_sonar_scan_counts_when_it_scanned_the_head(recorded):
+    repeat_the_sonar_scan(recorded, recorded.pull["head"]["sha"])
+    assert recorded.verify() == "Whole-project coverage measured by full PR CI"
+    assert "Sonar scan" in recorded.notes[0]
+
+
+@pytest.mark.parametrize("other", ["merge", "another commit"])
+def test_a_repeated_sonar_scan_of_anything_but_the_head_is_refused(recorded, other):
+    repeat_the_sonar_scan(recorded, recorded.merge if other == "merge" else OTHER)
+    with pytest.raises(recorded.fg.CandidateError, match="repeated job Sonar scan tested another head"):
+        recorded.verify()
+
+
+def test_only_the_sonar_scan_may_check_out_the_head(recorded):
+    lines = recorded.log("Coverage tests (unit)", 3)
+    lines[:] = [line.replace(recorded.merge, recorded.pull["head"]["sha"]) for line in lines]
+    with pytest.raises(recorded.fg.CandidateError, match="tested another merge commit"):
+        recorded.verify()
+
+
 def test_focused_main_evidence_still_needs_its_first_attempt(recorded):
     gate = recorded.fg.Gate(recorded.fg.REPOSITORY, "", recorded.pull["head"]["sha"], "fictional")
     with pytest.raises(recorded.fg.CandidateError, match="successful original attempt"):
