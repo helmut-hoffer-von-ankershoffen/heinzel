@@ -73,7 +73,7 @@ MediaPlayer requests Now Playing artwork on its own queue. Build the probe for t
 `HEINZEL_APP_INTENTS` condition and run it in a booted simulator; a main-actor artwork handler traps (signal 5):
 
 ```sh
-printf 'import Foundation\nenum ActivityWidgetData { static func sharedCatalogURL() -> URL? { nil } }\n' > apple/.build/GroupURL.swift
+printf 'import Foundation\nenum ActivityWidgetData { static let musicChatKind = ""; static func sharedCatalogURL() -> URL? { nil } }\n' > apple/.build/GroupURL.swift
 xcrun -sdk iphonesimulator swiftc -parse-as-library -swift-version 6 -D HEINZEL_APP_INTENTS -target arm64-apple-ios18.0-simulator apple/Shared/AlbumLibrary.swift apple/Shared/SoundscapeRepeat.swift apple/Shared/SoundscapePlayback.swift apple/tests/NowPlayingArtworkTests.swift apple/.build/GroupURL.swift -o apple/.build/now-playing-artwork-tests
 xcrun simctl spawn booted apple/.build/now-playing-artwork-tests
 ```
