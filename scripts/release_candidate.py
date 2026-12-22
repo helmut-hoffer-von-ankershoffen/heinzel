@@ -106,6 +106,8 @@ ACCEPTANCE_ENTRY = re.compile(r'(\s*)"([^"]+)": (.+)')
 RELEASE_BUMP = frozenset({"pyproject.toml", "uv.lock"})
 """The version and the lock: every release diff changes both."""
 RC_VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)rc[1-9][0-9]*")
+TEST_LEVELS = ("unit", "integration-1", "integration-2", "integration-3", "integration-4")
+"""The Linux test cells (ci.yml `test`): the unit level and the integration level's four lanes, side by side."""
 UNIT_CELL = "Test (ubuntu-24.04, Python 3.15, unit)"
 FOCUSED_SUCCESS = frozenset(
     {
@@ -139,7 +141,7 @@ FULL_MAIN_PUSH = frozenset(
         "Lint, contracts and types",
         "Dependency audit",
         *(f"make setup ({runner})" for runner in ("ubuntu-24.04", "ubuntu-24.04-arm")),
-        *(f"Test (ubuntu-24.04, Python 3.15, {level})" for level in ("unit", "integration")),
+        *(f"Test (ubuntu-24.04, Python 3.15, {level})" for level in TEST_LEVELS),
         "Coverage tests (unit)",
         "Coverage tests (integration-1)",
         "Coverage tests (integration-2)",
@@ -427,7 +429,7 @@ COVERAGE_PARTS = ("unit", "integration-1", "integration-2")
 
 
 def expected_jobs(event: str) -> dict[str, str]:
-    """Name the complete reviewed full-candidate workload: two test cells, six E2E cells and four Mac jobs."""
+    """Name the complete reviewed full-candidate workload: five test cells, six E2E cells and four Mac jobs."""
     require(event in ("pull_request", "workflow_dispatch"), "unsupported candidate event")
     success = {
         "Main batch admission",
@@ -450,7 +452,7 @@ def expected_jobs(event: str) -> dict[str, str]:
         "Release candidate source",
         "CI OK",
         *[f"make setup ({runner})" for runner in ("ubuntu-24.04", "ubuntu-24.04-arm")],
-        *[f"Test (ubuntu-24.04, Python 3.15, {level})" for level in ("unit", "integration")],
+        *[f"Test (ubuntu-24.04, Python 3.15, {level})" for level in TEST_LEVELS],
         *[f"End-to-end {suite} (ubuntu-24.04)" for suite in ("supervised", "cli", "web-1", "web-2", "web-3", "web-4")],
         "Electron (ubuntu-24.04)",
         *[f"Consumer (heinzel-{name})" for name in CONSUMERS],
@@ -478,7 +480,7 @@ def focused_jobs(event: str) -> dict[str, str]:
     """The focused inventory of a release candidate whose diff to its base is the release bump alone.
 
     Every job of the full inventory is named: FOCUSED_SUCCESS (and the event's own pull request checks) succeed, the
-    integration cell is left out of the test matrix, and every other job is skipped, a matrix under its unexpanded
+    integration cells are left out of the test matrix, and every other job is skipped, a matrix under its unexpanded
     name. Only `validate` admits it, for an rc version with a release-only diff on a fully tested base.
     """
     full = expected_jobs(event)
@@ -490,7 +492,7 @@ def focused_jobs(event: str) -> dict[str, str]:
     require(success <= set(full), "a focused job is not in the full inventory")
     inventory = dict.fromkeys(success, "success")
     for name in full:
-        if name in success or name.startswith("Test ("):  # the unit cell runs, the integration cell is excluded
+        if name in success or name.startswith("Test ("):  # the unit cell runs, the integration cells are excluded
             continue
         template = next((value for prefix, value in SKIPPED_MATRICES.items() if name.startswith(prefix)), name)
         inventory[template] = "skipped"
