@@ -1,8 +1,11 @@
 // Settings that need a restart wait here until one "Restart and apply" writes them all in one request and restarts
-// once. The list outlives a settings page and the dialog itself ("Keep for later"), but not a reload of the app.
+// once. The list outlives a settings page and the dialog itself ("Keep for later"), and a reload of the page (hz's own
+// update, the person's, a restart of the Mac app): it is kept in the tab's session storage, as the composer's text
+// is, with the same limits. A secret is never stored: while one waits, the page holds its reload instead.
 import { useSyncExternalStore } from "react";
 import { api, unwrap } from "@/api/client";
 import { carryAcrossRestarts, type ExpectedSetting } from "@/features/runtime/lifecycle/controller";
+import { registerReloadHold } from "@/features/runtime/updates/work";
 
 export type PendingSetting = {
   /** `section.key`, as `hz system config set` names it. */
@@ -28,14 +31,90 @@ type State = {
   saved: boolean;
 };
 
+const STORAGE_KEY = "hz.pending-settings.v1";
+/** The same limits as the composer's saved text: one text is at most 4000 characters, and the whole is bounded. */
+const MAX_TEXT = 4000;
+const MAX_CHANGES = 50;
+const MAX_STORED = 64_000;
+
+function plain(value: unknown, depth = 0): boolean {
+  if (value === null || ["string", "number", "boolean"].includes(typeof value)) return true;
+  if (depth > 6 || typeof value !== "object") return false;
+  const parts = Array.isArray(value) ? value : Object.values(value as object);
+  return parts.length <= 200 && parts.every((part) => plain(part, depth + 1));
+}
+
+function isSetting(value: unknown): value is PendingSetting {
+  if (!value || typeof value !== "object") return false;
+  const item = value as Partial<PendingSetting>;
+  const expected = item.expected as Partial<ExpectedSetting> | null | undefined;
+  return (
+    typeof item.key === "string" &&
+    /^[A-Za-z0-9_.-]{1,200}$/.test(item.key) &&
+    typeof item.title === "string" &&
+    item.title.length <= 200 &&
+    (item.text === null || (typeof item.text === "string" && item.text.length <= MAX_TEXT)) &&
+    typeof item.over === "string" &&
+    item.over.length <= MAX_TEXT &&
+    plain(item.value) &&
+    !!expected &&
+    typeof expected.section === "string" &&
+    typeof expected.key === "string" &&
+    plain(expected.value)
+  );
+}
+
+/** What this tab kept: only a whole, plain record counts; anything else is as if nothing was kept. */
+function restore(): Pick<State, "changes"> {
+  try {
+    const raw = sessionStorage.getItem(STORAGE_KEY);
+    if (raw === null || raw.length > MAX_STORED) return { changes: [] };
+    const record = JSON.parse(raw) as { version?: unknown; changes?: unknown };
+    if (record.version !== 1 || !Array.isArray(record.changes) || record.changes.length > MAX_CHANGES)
+      return { changes: [] };
+    const changes = record.changes as unknown[];
+    return changes.every(isSetting) ? { changes } : { changes: [] };
+  } catch {
+    return { changes: [] };
+  }
+}
+
+/** False when the tab could not keep them: the page then holds its reload (see below). */
+let kept = true;
+
+function remember(next: State) {
+  // A secret's change never reaches the storage (its `expected` is null); it holds the reload instead. Written
+  // changes wait only for the restart and are in the configuration: nothing is lost with them.
+  const storable = next.saved ? [] : next.changes.filter((change) => change.expected !== null);
+  try {
+    if (storable.length === 0) {
+      sessionStorage.removeItem(STORAGE_KEY);
+      kept = true;
+      return;
+    }
+    const encoded = JSON.stringify({ version: 1, changes: storable });
+    if (encoded.length > MAX_STORED) throw new Error("too large");
+    sessionStorage.setItem(STORAGE_KEY, encoded);
+    kept = sessionStorage.getItem(STORAGE_KEY) === encoded;
+  } catch {
+    kept = false;
+  }
+}
+
 const empty: State = { changes: [], dropped: [], saving: false, saved: false };
-let state = empty;
+let state: State = { ...empty, ...restore() };
 const listeners = new Set<() => void>();
 
 function update(next: Partial<State>) {
   state = { ...state, ...next };
+  remember(state);
   for (const listener of listeners) listener();
 }
+
+// An automatic update reloads the page when nothing holds it. What could not be stored (a secret, a full tab) holds it.
+registerReloadHold(
+  () => !state.saved && state.changes.length > 0 && (!kept || state.changes.some((change) => change.expected === null)),
+);
 
 export const pendingSettings = {
   get: () => state,
@@ -96,6 +175,7 @@ export const pendingSettings = {
   /** For tests: forget everything. */
   reset() {
     state = empty;
+    kept = true;
     for (const listener of listeners) listener();
   },
 };
