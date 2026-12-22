@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { assertActionStructure } from "@/components/PaneActions";
 import { shell } from "@/test/fixtures";
 import { expectPane } from "@/test/pane";
@@ -770,6 +770,35 @@ describe("Graphic widget rows", () => {
     expect(within(items[0] as HTMLElement).getByText("Snow")).toHaveClass("sr-only");
     for (const icon of rows.querySelectorAll("svg")) expect(icon).toHaveAttribute("aria-hidden");
     await expectAccessible(card.parentElement as HTMLElement);
+  });
+
+  it("tells the time in a zone by the app's own clock, not by the minute of the last reading", async () => {
+    const strip = {
+      summary: "Works 09:00 to 17:00",
+      now_minute: 716,
+      segments: merged.widget.rows[2]?.timeline?.segments,
+    };
+    const row = { label: "Berlin", value: "11:56", clock_zone: "Europe/Berlin", tone: "neutral", timeline: strip };
+    const rows = [row, { label: "Auckland", value: "23:56", clock_zone: "Pacific/Auckland", tone: "neutral" }];
+    const widget = { ...merged.widget, value: "11:56", clock_zone: "Europe/Berlin", rows } as typeof merged.widget;
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-22T11:00:29Z") });
+    try {
+      mockApi({ ...answers, "/api/system/ui/widgets": [{ ...merged, widget }] });
+      renderAt("/");
+      const card = (await screen.findByText("Woodtown")).closest("li") as HTMLElement;
+      expect(within(card).getAllByText("12:00")).toHaveLength(2);
+      expect(within(card).getByText("Wed 00:00")).toBeInTheDocument(); // there it is tomorrow already
+      expect(card).not.toHaveTextContent("11:56");
+      const mark = () => Number.parseFloat((card.querySelector("[data-now]") as HTMLElement).style.left);
+      expect(mark()).toBeCloseTo(50);
+      expect(widgetText(widget)).toContain("Berlin: 12:00");
+      vi.setSystemTime(new Date("2026-12-22T11:05:01Z")); // no new reading, only time passing
+      await waitFor(() => expect(within(card).getAllByText("12:05")).toHaveLength(2), { timeout: 5000 });
+      expect(within(card).getByText("Wed 00:05")).toBeInTheDocument();
+      expect(mark()).toBeCloseTo((725 / 1440) * 100);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("stacks the rows: each row's text on one line and its strip below it, outside that line", async () => {

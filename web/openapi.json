@@ -9588,6 +9588,18 @@
         "additionalProperties": false,
         "description": "One compact entry under a graphic, e.g. a day of a forecast: `Sun`, an icon, `-4 to 0°C`, `0% rain`.",
         "properties": {
+          "clock_zone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An IANA time zone, e.g. Europe/Berlin: the app shows the time now there in place of `value` and keeps it current. The weekday stands before it on another day than in the graphic's `clock_zone`.",
+            "title": "Clock Zone"
+          },
           "detail": {
             "anyOf": [
               {
@@ -9770,6 +9782,18 @@
             ],
             "description": "A line under the value, e.g. `Light traffic`.",
             "title": "Caption"
+          },
+          "clock_zone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An IANA time zone, e.g. Europe/Berlin: the app shows the time now there in place of `value` and keeps it current. The now mark of every row's `timeline` then moves with it too.",
+            "title": "Clock Zone"
           },
           "detail": {
             "anyOf": [

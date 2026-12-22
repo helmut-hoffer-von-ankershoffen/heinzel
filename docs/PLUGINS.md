@@ -119,6 +119,12 @@ timeline or sparkline spans the card below it, so the strips of all rows share t
 default is `columns`. An older Heinzel refuses the unknown field, so a plugin that also runs there passes it only when
 `"row_layout" in GraphicWidget.model_fields`.
 
+A graphic that shows the time names the zone too: `GraphicWidget(value="12:00", clock_zone="Europe/Berlin")`, and the
+same on a `GraphicRow`. The app then shows the time now there from its own clock, never the minute of the last reading;
+a row on another day than the graphic's zone has its weekday in front, and the now mark of every timeline moves along.
+`value` stays for the CLI and MCP. Pass it only when `"clock_zone" in GraphicWidget.model_fields`: an older Heinzel
+refuses the unknown field.
+
 A `GraphicWidget` may also carry `shares=ShareBar(summary=..., segments=[...])`: one full-width stacked bar of how a
 whole divides, with a legend, e.g. where a process spends its CPU time. Up to six `ShareSegment(label, share, detail)`
 (`label` and `detail` up to 80 characters, `share` 0 to 1, the shares adding up to at most 1, each label once), the

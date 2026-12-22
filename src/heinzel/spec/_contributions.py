@@ -469,6 +469,19 @@ class TimelineSegment(_Data):
         return self
 
 
+def _zone(value: str) -> str:
+    if not is_timezone(value, available_timezones):
+        msg = f"{value!r} isn't an IANA time zone, e.g. Europe/Berlin"
+        raise ValueError(msg)
+    return value
+
+
+ClockZone = Annotated[str, AfterValidator(_zone)]
+CLOCK_ZONE = (
+    "An IANA time zone, e.g. Europe/Berlin: the app shows the time now there in place of `value` and keeps it current. "
+)
+
+
 @_published_data
 class Timeline(_Data):
     """A 24-hour strip of one local day, e.g. working hours in a time zone, with where now is; `summary` says it all."""
@@ -506,6 +519,10 @@ class GraphicRow(_Data):
     )
     detail: Value | None = Field(default=None, description="A short second figure, e.g. `0% rain`.")
     hint: Text | None = Field(default=None, description="More on the entry, shown as its tooltip.")
+    clock_zone: ClockZone | None = Field(
+        default=None,
+        description=CLOCK_ZONE + "The weekday stands before it on another day than in the graphic's `clock_zone`.",
+    )
     tone: Tone = Field(default="neutral", description="How the value reads: neutral, ok, warn or bad.")
     timeline: Timeline | None = Field(
         default=None, description="A thin 24-hour strip under the entry, e.g. working hours in its time zone and now."
@@ -561,6 +578,9 @@ class GraphicWidget(_Data):
     kind: Literal["graphic"] = Field(default="graphic", description="A graphic.")
     label: Text = Field(description="What it shows, e.g. `Commute home`.")
     value: Value = Field(description="The big figure as shown, up to 16 characters, e.g. `12 min`.")
+    clock_zone: ClockZone | None = Field(
+        default=None, description=CLOCK_ZONE + "The now mark of every row's `timeline` then moves with it too."
+    )
     caption: Text | None = Field(default=None, description="A line under the value, e.g. `Light traffic`.")
     detail: GraphicDetail | None = Field(
         default=None,
@@ -680,13 +700,6 @@ def _url(value: str) -> str:
 def _path(value: str) -> str:
     if not IN_APP_PATH.fullmatch(value):
         raise ValueError(link_problem(value) or f"{value!r} isn't an in-app path")
-    return value
-
-
-def _zone(value: str) -> str:
-    if not is_timezone(value, available_timezones):
-        msg = f"{value!r} isn't an IANA time zone, e.g. Europe/Berlin"
-        raise ValueError(msg)
     return value
 
 

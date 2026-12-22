@@ -10729,6 +10729,11 @@ export interface components {
          */
         GraphicRow: {
             /**
+             * Clock Zone
+             * @description An IANA time zone, e.g. Europe/Berlin: the app shows the time now there in place of `value` and keeps it current. The weekday stands before it on another day than in the graphic's `clock_zone`.
+             */
+            clock_zone?: string | null;
+            /**
              * Detail
              * @description A short second figure, e.g. `0% rain`.
              */
@@ -10782,6 +10787,11 @@ export interface components {
              * @description A line under the value, e.g. `Light traffic`.
              */
             caption?: string | null;
+            /**
+             * Clock Zone
+             * @description An IANA time zone, e.g. Europe/Berlin: the app shows the time now there in place of `value` and keeps it current. The now mark of every row's `timeline` then moves with it too.
+             */
+            clock_zone?: string | null;
             /**
              * Detail
              * @description A longer second line under the caption, up to 160 characters, e.g. `Partly cloudy · feels like -7°C, wear a scarf`.

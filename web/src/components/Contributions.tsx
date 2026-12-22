@@ -884,6 +884,20 @@ export function HeaderActions({ menu }: { menu?: HeaderMenu } = {}) {
   ) : null;
 }
 
+/** The time now in `zone` as the app's own clock says; on another day than in `here`, its weekday before it. */
+function clockNow(now: Date, zone: string, here?: string | null): string {
+  const day = (of: string) => now.toLocaleDateString("en-GB", { weekday: "short", timeZone: of });
+  return `${here && day(zone) !== day(here) ? `${day(zone)} ` : ""}${zoneTime(now, zone)}`;
+}
+
+/** A graphic's figure: a time ticks here (`clock_zone`), since the server's is as old as the last reading. */
+function Figure({ value, zone, here }: Readonly<{ value: string; zone?: string | null; here?: string | null }>) {
+  return zone ? <ClockFigure zone={zone} here={here} /> : value;
+}
+function ClockFigure({ zone, here }: Readonly<{ zone: string; here?: string | null }>) {
+  return clockNow(useNow(), zone, here);
+}
+
 /** The text of a widget, for "Ask <Name>" and the footer. */
 export function widgetText(widget: Widget): string {
   switch (widget.kind) {
@@ -898,13 +912,16 @@ export function widgetText(widget: Widget): string {
     case "chart":
       return `${widget.title}: ${widget.summary}`;
     case "graphic": {
+      const now = new Date();
+      const figure = (one: { value: string; clock_zone?: string | null }) =>
+        one.clock_zone ? clockNow(now, one.clock_zone, widget.clock_zone) : one.value;
       const lines = [widget.caption, widget.detail].filter(Boolean).join("; ");
       const rows = (widget.rows ?? []).map(
         (row) =>
-          `${row.label}: ${[row.icon_label, row.value, row.detail && `(${row.detail})`, row.timeline && `[${row.timeline.summary}]`, row.spark && `[${row.spark.summary}]`].filter(Boolean).join(" ")}`,
+          `${row.label}: ${[row.icon_label, figure(row), row.detail && `(${row.detail})`, row.timeline && `[${row.timeline.summary}]`, row.spark && `[${row.spark.summary}]`].filter(Boolean).join(" ")}`,
       );
       const bars = widget.shares ? `. ${widget.shares.summary}` : "";
-      return `${widget.label}: ${widget.value}${lines ? ` (${lines})` : ""}${rows.length ? `. ${rows.join("; ")}` : ""}${bars}`;
+      return `${widget.label}: ${figure(widget)}${lines ? ` (${lines})` : ""}${rows.length ? `. ${rows.join("; ")}` : ""}${bars}`;
     }
   }
 }
@@ -921,8 +938,24 @@ const STRETCH: Record<TimelineData["segments"][number]["kind"], string> = {
   night: "h-1/3 bg-[repeating-linear-gradient(135deg,var(--color-muted-foreground)_0_2px,transparent_2px_4px)]",
 };
 
-/** A thin 24-hour strip of one local day with where now is; the summary is its text alternative. */
-function TimelineStrip({ timeline }: { timeline: TimelineData }) {
+/** The mark of now on a strip. */
+function NowMark({ minute }: Readonly<{ minute: number }>) {
+  return (
+    <span
+      data-now=""
+      className="absolute -top-0.5 -bottom-0.5 w-0.5 -translate-x-1/2 rounded-full bg-foreground"
+      style={{ left: `${(minute / DAY) * 100}%` }}
+    />
+  );
+}
+function ClockMark({ zone }: Readonly<{ zone: string }>) {
+  const [hours = 0, minutes = 0] = zoneTime(useNow(), zone).split(":").map(Number);
+  return <NowMark minute={hours * 60 + minutes} />;
+}
+
+/** A thin 24-hour strip of one local day with where now is, there (`here`) by the app's own clock; the summary is its
+ *  text alternative. */
+function TimelineStrip({ timeline, here }: Readonly<{ timeline: TimelineData; here?: string | null }>) {
   const at = (minute: number) => `${(minute / DAY) * 100}%`;
   return (
     <span
@@ -942,13 +975,7 @@ function TimelineStrip({ timeline }: { timeline: TimelineData }) {
           />
         ))}
       </span>
-      {timeline.now_minute != null && (
-        <span
-          data-now=""
-          className="absolute -top-0.5 -bottom-0.5 w-0.5 -translate-x-1/2 rounded-full bg-foreground"
-          style={{ left: at(timeline.now_minute) }}
-        />
-      )}
+      {timeline.now_minute != null && (here ? <ClockMark zone={here} /> : <NowMark minute={timeline.now_minute} />)}
     </span>
   );
 }
@@ -956,7 +983,7 @@ function TimelineStrip({ timeline }: { timeline: TimelineData }) {
 type RowData = NonNullable<GraphicData["rows"]>[number];
 
 /** One compact entry. Stacked, its text is one line and its strip or sparkline spans the card below it. */
-function GraphicEntry({ row, stacked }: Readonly<{ row: RowData; stacked: boolean }>) {
+function GraphicEntry({ row, stacked, here }: Readonly<{ row: RowData; stacked: boolean; here?: string | null }>) {
   const name = (
     <span
       className={cn("flex items-center gap-1 text-xs text-muted-foreground", stacked ? "min-w-0 flex-1" : "mb-auto")}
@@ -975,7 +1002,7 @@ function GraphicEntry({ row, stacked }: Readonly<{ row: RowData; stacked: boolea
           TONE_TEXT[row.tone ?? "neutral"],
         )}
       >
-        {row.value}
+        <Figure value={row.value} zone={row.clock_zone} here={here} />
       </span>
       {row.detail && <span className="text-xs text-muted-foreground tabular-nums">{row.detail}</span>}
     </>
@@ -994,7 +1021,7 @@ function GraphicEntry({ row, stacked }: Readonly<{ row: RowData; stacked: boolea
         </>
       )}
       {row.hint && <span className="sr-only">{row.hint}</span>}
-      {row.timeline && <TimelineStrip timeline={row.timeline} />}
+      {row.timeline && <TimelineStrip timeline={row.timeline} here={here} />}
       {row.spark && <Sparkline spark={row.spark} />}
     </li>
   );
@@ -1002,7 +1029,11 @@ function GraphicEntry({ row, stacked }: Readonly<{ row: RowData; stacked: boolea
 
 /** The compact entries under a graphic, e.g. the next days: side by side while they fit, wrapping on a phone, or
  *  stacked so every row's strip starts and ends at the same edges. */
-function GraphicRows({ rows, layout }: Readonly<{ rows: RowData[]; layout: GraphicData["row_layout"] }>) {
+function GraphicRows({
+  rows,
+  layout,
+  here,
+}: Readonly<{ rows: RowData[]; layout: GraphicData["row_layout"]; here?: string | null }>) {
   if (!rows.length) return null;
   const stacked = layout === "stacked";
   const columns = rows.some((row) => row.spark)
@@ -1014,7 +1045,7 @@ function GraphicRows({ rows, layout }: Readonly<{ rows: RowData[]; layout: Graph
       className={cn("grid gap-x-3 pt-2", stacked ? "grid-cols-1 gap-y-3" : cn("gap-y-2", columns))}
     >
       {rows.map((row) => (
-        <GraphicEntry key={row.label} row={row} stacked={stacked} />
+        <GraphicEntry key={row.label} row={row} stacked={stacked} here={here} />
       ))}
     </ul>
   );
@@ -1144,13 +1175,13 @@ function WidgetBody({ widget, run }: { widget: Widget; run: (effect: Effect) => 
               <p
                 className={cn("text-2xl font-semibold tabular-nums @[15rem]/graphic:text-3xl", TONE_TEXT[widget.tone])}
               >
-                {widget.value}
+                <Figure value={widget.value} zone={widget.clock_zone} />
               </p>
               {widget.caption && <p className="text-sm text-pretty text-muted-foreground">{widget.caption}</p>}
               {widget.detail && <p className="text-xs text-muted-foreground">{widget.detail}</p>}
             </div>
           </div>
-          <GraphicRows rows={widget.rows ?? []} layout={widget.row_layout} />
+          <GraphicRows rows={widget.rows ?? []} layout={widget.row_layout} here={widget.clock_zone} />
           {widget.shares && <ShareBar shares={widget.shares} />}
         </div>
       );
