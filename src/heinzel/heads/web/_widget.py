@@ -26,7 +26,7 @@ from fastapi.responses import JSONResponse, Response
 from heinzel.heads.web._pairing import add_pairing
 from heinzel.heads.web._sign_ins import SignIns
 from heinzel.heads.web._widget_fence_routes import add_widget_fence, paired_token
-from heinzel.kernel import CallIdentity, CurrentUser, HeinzelError, Notifications, OperationLet
+from heinzel.kernel import CallIdentity, CurrentUser, HeinzelError, NoticeKind, Notifications, OperationLet
 
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
@@ -128,9 +128,20 @@ def _snapshot_response(
 
 
 def _end_pushes(kernel: "_head_view.HeadKernel", *, last: bool) -> None:
-    """End the pushes of a device that was just unpaired (ADR 0176)."""
-    if kernel.provides(Notifications):
-        kernel.resolve(Notifications).device_unpaired(last=last)
+    """End the pushes of a device that was just unpaired (ADR 0176); say so when some may still be its own."""
+    if not kernel.provides(Notifications):
+        return
+    notifications = kernel.resolve(Notifications)
+    if unlinked := notifications.device_unpaired(last=last):
+        notifications.emit(
+            NoticeKind.DOCTOR,
+            "An unpaired device may still get push notices",
+            f"Not known to which paired device they belong: {', '.join(unlinked)}. If one was the device you just "
+            "unpaired, remove it: `hz system notify push` lists the ids for `push-unregister`.",
+            route="/settings",
+            command="hz system notify push",
+            key="push-unlinked:" + ",".join(unlinked),
+        )
 
 
 def add_widget(  # noqa: PLR0913, PLR0917 - both apps, the kernel and the three credential stores

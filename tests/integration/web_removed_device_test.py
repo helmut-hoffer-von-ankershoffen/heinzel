@@ -343,6 +343,7 @@ def test_a_pairing_that_ended_unused_takes_everything_along_and_is_said_once(mak
 @pytest.fixture
 def ended(make_kernel, monkeypatch) -> tuple[Kernel, list[bool]]:
     """A kernel, and what its notices were told about unpaired devices."""
+    monkeypatch.setenv("HZ_SYSTEM_NOTIFY__DOCTOR", "true")  # the suite's isolation switches this kind off
     kernel, told = make_kernel(builtins=True), []
     service = kernel.resolve(Notifications)
     monkeypatch.setattr(service, "device_unpaired", lambda *, last=False: told.append(last) or ["Old iPhone"])
@@ -359,6 +360,12 @@ def test_unpairing_in_the_app_ends_the_devices_pushes(ended, monkeypatch):
         answer = client.request("DELETE", "/api/_web/device", headers={"authorization": f"Bearer {token}"})
         assert len(answer.json()["revoked"]) == 1
     assert told == [False, True]  # the second was the last one
+    notices = [
+        n for n in kernel.resolve(Notifications).recent(20) if n.title.startswith("An unpaired device may still")
+    ]
+    assert len(notices) == 1  # said once, though it held for both
+    assert "Old iPhone" in notices[0].body
+    assert "push-unregister" in notices[0].body
 
 
 def test_unpairing_on_the_command_line_ends_them_and_names_what_it_cant_link(ended, monkeypatch, tmp_path):
