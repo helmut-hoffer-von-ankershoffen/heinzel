@@ -82,9 +82,14 @@ def measured(tmp_path):
         ("--stable", "-c"),
         ("--wheel-sha256", "A" * 64),
         ("--wheel-sha256", "a" * 63),
+        ("--rounds", "0"),
+        ("--rounds", "1000"),
+        ("--passes", "-3"),
+        ("--quiet", "86400"),
+        ("--quiet", "nan"),
     ],
 )
-def test_nothing_but_a_version_and_a_digest_reaches_a_command(tmp_path, commands, capsys, name, value):
+def test_nothing_but_a_version_a_digest_and_small_numbers_reaches_a_command(tmp_path, commands, capsys, name, value):
     given = {"--version": "0.9.101", "--stable": "0.9.99", "--commit": "a" * 40, "--wheel-sha256": DIGEST} | {
         name: value
     }

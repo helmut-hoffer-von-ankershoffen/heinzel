@@ -141,10 +141,23 @@ def install(folder: Path, name: str, version: str, source: str) -> Path:
     return target / "bin/hz"
 
 
-def measure(variants: dict[str, Path], passes: int, rounds: int, quiet: float) -> dict[str, dict[str, float]]:
+def bounded(name: str, value: float, most: int) -> int:
+    """`value` as a whole number from 1 to `most`, so only such a number can reach a command line.
+
+    Raises:
+        NotMeasuredError: It is outside.
+    """
+    number = int(value)
+    if not 1 <= number <= most:
+        msg = f"{name} is {value:g}, not a number from 1 to {most}"
+        raise NotMeasuredError(msg)
+    return number
+
+
+def measure(variants: dict[str, Path], passes: int, rounds: int, quiet: int) -> dict[str, dict[str, float]]:
     """The median of each metric over `passes` runs of the bench, for each variant."""
     bench = Path(__file__).with_name("perf_bench.py")
-    command = [sys.executable, "-I", str(bench), "--rounds", str(rounds), "--idle", f"{quiet:g}"]
+    command = [sys.executable, "-I", str(bench), "--rounds", str(rounds), "--idle", str(quiet)]
     command += [part for name, hz in variants.items() for part in ("--hz", f"{name}={hz}")]
     reports = [json.loads(run(command, dict(os.environ), 900 + 2 * quiet))["variants"] for _ in range(passes)]
     return {
@@ -179,6 +192,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         version, stable, digest = exact(args.version), exact(args.stable), exact_digest(args.wheel_sha256)
+        passes, rounds = bounded("--passes", args.passes, 20), bounded("--rounds", args.rounds, 100)
+        quiet = bounded("--quiet", args.quiet, 600)
         wheel = f"{CORE}/v{version}/heinzel-{version}-py3-none-any.whl#sha256={digest}"
         with tempfile.TemporaryDirectory(prefix="heinzel-performance-") as name:
             folder = Path(name).resolve()
@@ -186,7 +201,7 @@ def main(argv: list[str] | None = None) -> int:
                 "stable": install(folder, "stable", stable, f"heinzel=={stable}"),
                 "candidate": install(folder, "candidate", version, f"heinzel @ {wheel}"),
             }
-            measured = measure(variants, args.passes, args.rounds, args.quiet)
+            measured = measure(variants, passes, rounds, quiet)
     except (NotMeasuredError, OSError, KeyError, ValueError) as error:
         print(f"error: not measured: {error}", file=sys.stderr)
         return 1
@@ -198,8 +213,8 @@ def main(argv: list[str] | None = None) -> int:
         "wheel_sha256": digest,
         "from": stable,
         "run_id": int(os.environ.get("GITHUB_RUN_ID", "0")),
-        "passes": args.passes,
-        "quiet_seconds": args.quiet,
+        "passes": passes,
+        "quiet_seconds": quiet,
         "variants": measured,
     }
     RESULT.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
