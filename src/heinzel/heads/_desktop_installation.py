@@ -254,7 +254,7 @@ def _lock_exclusive(fd: int, reporter: Reporter) -> None:
             if waited >= LOCK_WAIT:
                 msg = (
                     f"Another Heinzelmännchen install, update or removal has held the desktop lock for "
-                    f"{LOCK_WAIT:.0f} seconds. Wait for it to finish or quit it (look for `hz app` in `ps aux`), "
+                    f'{LOCK_WAIT:.0f} seconds. Wait for it to finish or quit it (look for "hz app" in `ps aux`), '
                     "then run the command again."
                 )
                 raise DesktopInstallationError(msg, say.busy()) from None

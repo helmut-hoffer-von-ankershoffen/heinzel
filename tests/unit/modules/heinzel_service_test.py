@@ -570,7 +570,7 @@ def test_show_reports_requirements_with_their_adapters_and_what_is_unmet(make, d
     assert shown.inputs == {"merged": "code-host.merged_pull_requests", "issues": "tracker.issues_updated"}
     assert shown.outputs == {"digest": "markdown"}
     assert [(p.action, p.provided) for p in shown.publishes] == [("notes.publish", True)]
-    assert "hz inbox" in shown.publishes[0].note
+    assert "hz heinzel drafts" in shown.publishes[0].note
     assert (shown.tools, shown.timeout_seconds, shown.max_usd) == (["Read", "Grep"], 600.0, 0.5)
 
 

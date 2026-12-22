@@ -29,6 +29,7 @@ from tomlkit.exceptions import ParseError
 from heinzel import Config, ConfigEditor, ConfigListChange, CurrentUser, HeinzelError, Kernel, ModuleSettings
 from heinzel.kernel import (
     FILENAME,
+    KERNEL_SECTION,
     PROJECT_FILENAME,
     ConfigFile,
     env_prefix,
@@ -48,7 +49,12 @@ from heinzel.modules.system.config._models import (
 from heinzel.modules.system.config._options import apply, lookup
 from heinzel.modules.system.config._reveal import Revealer
 from heinzel.modules.system.config._schema import reference_hints, setting_schemas
+from heinzel.services.core._config import field_name
+from heinzel.services.core._config_problem import tables_of
+from heinzel.spec._capability_bindings import CAPABILITIES_SECTION
 
+MASKED = "**********"
+"""What a secret setting shows, also a wrong one, as pydantic writes it."""
 HEADER = """\
 # Heinzelmännchen configuration.
 # Precedence, lowest first: defaults < site < user (this file) < project hz.toml < $HZ_CONFIG < environment.
@@ -84,7 +90,9 @@ class ConfigService(ConfigEditor):
         """
         # Read now, not as booted: `hz ui serve` keeps running while it and terminals change the files.
         config = self._kernel.config.reread()
-        sections = [(section, _fresh(config, section, settings)) for section, settings in self._kernel.settings_of()]
+        found = [(section, *self._in_effect(config, model, section)) for model, section in tables_of(self._kernel)]
+        sections = [(section, settings) for section, settings, _ in found]
+        wrong = {(section, key): value for section, _, values in found for key, value in values.items()}
         schemas = {type(settings): setting_schemas(type(settings)) for _, settings in sections}
         for section, settings in sections:
             if section == "hz" and "features" in schemas[type(settings)]:
@@ -105,7 +113,7 @@ class ConfigService(ConfigEditor):
                 SettingInfo(
                     section=section,
                     key=key,
-                    value=to_jsonable_python(getattr(settings, key)),
+                    value=to_jsonable_python(wrong.get((section, key), getattr(settings, key))),
                     env=f"{env_prefix(section)}{key.upper()}",
                     description=field.description or "",
                     section_title=type(settings).section_title,
@@ -118,6 +126,35 @@ class ConfigService(ConfigEditor):
                 if self._permitted(field)
             ],
         )
+
+    def _in_effect(
+        self, config: Config, model: type[ModuleSettings], section: str
+    ) -> tuple[ModuleSettings, dict[str, Any]]:
+        """A table's settings as the files say now, and beside them each value they don't accept, as it is written.
+
+        So one wrong value never hides the others, and a person sees it where they correct it. A head that started
+        with valid settings keeps showing those.
+        """
+        try:
+            return config.settings(model, section), {}
+        except ValidationError as exc:
+            bad = {str(error["loc"][0]) for error in exc.errors() if error["loc"]}
+        try:
+            read_first = {KERNEL_SECTION: self._kernel.settings, CAPABILITIES_SECTION: self._kernel.capability_settings}
+            return read_first.get(section) or self._kernel.resolve(model), {}
+        except ValidationError:  # it was wrong when hz started
+            table = {field_name(key): value for key, value in config.section(section).items()}
+        good = {key: value for key, value in table.items() if key not in bad}
+        try:
+            settings = Config(files=(), data=_nest(section, good)).settings(model, section)
+        except ValidationError:  # a variable sets it, or a rule across the table's settings refuses them
+            settings = model.model_construct()
+        fields = {name: field for name, field in model.model_fields.items() if name in bad}
+        return settings, {
+            name: MASKED if "Secret" in str(field.annotation) else table[name]
+            for name, field in fields.items()
+            if name in table
+        }
 
     @staticmethod
     def _source(
@@ -315,7 +352,7 @@ class ConfigService(ConfigEditor):
                 raise HeinzelError(msg)
             current = getattr(config.settings(model, section), name)
             if not _string_collection(current):
-                msg = f"{key} is not a plain list of strings; use `hz system config set {key}` with its declared value."
+                msg = f"{key} is not a plain list of strings; give its whole value: `hz system config set {key} VALUE`."
                 raise HeinzelError(msg)
             stored = _table(_load(self._scope_file(scope)), section).unwrap().get(name, [])
             if not _string_collection(stored) or not isinstance(stored, list):
@@ -426,14 +463,14 @@ class ConfigService(ConfigEditor):
         """
         section, _, name = key.rpartition(".")
         renamed = self._kernel.renamed(section)
-        for candidate, settings in self._kernel.settings_of():
-            if name not in type(settings).model_fields:
+        for model, candidate in tables_of(self._kernel):  # the models only: a wrong value is corrected here
+            if name not in model.model_fields:
                 continue
             if candidate == section:
-                return section, name, type(settings)
+                return section, name, model
             if candidate == renamed:
                 if old:  # removing the old key is how it moves (ADR 0051)
-                    return section, name, type(settings)
+                    return section, name, model
                 msg = (
                     f"[{section}] is now [{renamed}]: use {renamed}.{name}, e.g. hz system config get {renamed}.{name}"
                 )
@@ -445,8 +482,8 @@ class ConfigService(ConfigEditor):
     def _example(self, key: str, section: str, name: str, model: type[ModuleSettings]) -> str:
         """How to write a value for `key`: what kind of value it takes and a command line that sets one."""
         schema = model.model_json_schema()["properties"].get(name, {})
-        current = next((getattr(s, name) for c, s in self._kernel.settings_of() if c == section), None)
-        value: Any = to_jsonable_python(current)
+        config = self._kernel.config
+        value: Any = to_jsonable_python(getattr(self._in_effect(config, model, section)[0], name))
         if choices := schema.get("enum"):
             kind = ""  # the validation message already lists the choices
             value = choices[0]
@@ -541,7 +578,10 @@ def _serialized(path: Path) -> Generator[None]:
                 raise HeinzelError(msg)
             fcntl.flock(descriptor, fcntl.LOCK_EX)
         except OSError as error:
-            msg = "The configuration could not be locked safely; inspect its directory and try again."
+            msg = (
+                f"The configuration could not be locked safely: {error.strerror}. {target.parent} must be a folder you "
+                "may write; then try again."
+            )
             raise HeinzelError(msg) from error
         yield
     finally:
@@ -552,14 +592,6 @@ def _serialized(path: Path) -> Generator[None]:
 def _variables() -> frozenset[str]:
     """The names of the environment variables now, in capitals: pydantic-settings matches them regardless of case."""
     return frozenset(name.upper() for name in os.environ)
-
-
-def _fresh(config: Config, section: str, booted: ModuleSettings) -> ModuleSettings:
-    """`section`'s settings as the files say now; as booted when a file now holds a value they don't accept."""
-    try:
-        return config.settings(type(booted), section)
-    except ValidationError:
-        return booted
 
 
 def _parse_value(value: str) -> Any:  # noqa: ANN401 - any TOML value

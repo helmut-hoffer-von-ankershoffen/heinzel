@@ -3550,12 +3550,15 @@ Keep a plugin from git at its installed version in every update, or undo that wi
 **Usage**:
 
 ```console
-$ hz system keep [OPTIONS]
+$ hz system keep [OPTIONS] [plugin]
 ```
+
+**Arguments**:
+
+* `plugin <str>`: The plugin from git to keep as installed; without it, lists the kept ones.
 
 **Options**:
 
-* `--plugin <str>`: The plugin from git to keep as installed; without it, lists the kept ones.
 * `--undo / --no-undo`: Let the plugin update again.  [default: no-undo]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.

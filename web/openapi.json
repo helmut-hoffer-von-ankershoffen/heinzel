@@ -7006,7 +7006,7 @@
         "description": "A credential a module needs: its name and purpose, never a value (ADR 0030).",
         "properties": {
           "command": {
-            "description": "How to store it, e.g. `hz system credential set github token`.",
+            "description": "How to store it, e.g. `hz system credential set token --service github`.",
             "title": "Command",
             "type": "string"
           },
@@ -17803,7 +17803,7 @@
             "type": "string"
           },
           "note": {
-            "description": "What happens: drafts await `hz inbox`, which isn't built yet; nothing is published.",
+            "description": "What happens: `hz heinzel drafts` shows the drafts; nothing is published.",
             "title": "Note",
             "type": "string"
           },

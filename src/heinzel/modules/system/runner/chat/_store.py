@@ -27,8 +27,8 @@ from pathlib import Path
 
 from pydantic import JsonValue, ValidationError
 
-from heinzel import ActionGate, CurrentUser, HeinzelError, Kernel, ProposedCall, Settings
-from heinzel.kernel import McpChatSessions
+from heinzel import ActionGate, CurrentUser, HeinzelError, Kernel, OperationLet, ProposedCall, Settings
+from heinzel.kernel import McpChatSessions, command_words, operation_path, public_parameters
 from heinzel.kernel._browser import BROWSER_MODULE, QUOTED_NOTICE
 from heinzel.modules.system.runner._models import RunnerSettings
 from heinzel.modules.system.runner.chat._models import (
@@ -42,6 +42,7 @@ from heinzel.modules.system.runner.chat._models import (
 )
 from heinzel.modules.system.runner.chat._policy import guarded_settings, refusal
 from heinzel.services.core._durable_state import StateUnreadableError, read_text
+from heinzel.services.session._tool_presentation import whole_command
 
 PRIVATE_DIR = 0o700
 PRIVATE_FILE = 0o600
@@ -122,13 +123,22 @@ class ChatStore(McpChatSessions):
     """Reads, writes and prunes chat sessions."""
 
     def __init__(
-        self, settings: Settings, chat: ChatSettings, runner: RunnerSettings, current: CurrentUser | None = None
+        self,
+        settings: Settings,
+        chat: ChatSettings,
+        runner: RunnerSettings,
+        current: CurrentUser | None = None,
+        kernel: Kernel | None = None,
     ) -> None:
-        """Keep sessions under the state directory, within the chat settings' bounds."""
+        """Keep sessions under the state directory, within the chat settings' bounds.
+
+        `kernel` knows the command behind an action; without one an action shows its name and its arguments.
+        """
         self.root = settings.state_dir / "chat"
         self._chat = chat
         self._runner = runner
         self._current = current
+        self._kernel = kernel
 
     def personal_owner(self) -> str:
         """Return the authenticated principal for a personal chat, failing closed if unavailable.
@@ -260,7 +270,7 @@ class ChatStore(McpChatSessions):
                 # ends by saying whose words the quoted name is.
                 pass
             else:
-                action.command = describe(action.module, action.operation, action.arguments)
+                action.command = describe(self._kernel, action.module, action.operation, action.arguments)
         chat.costs = self.costs(chat.messages)
         return chat
 
@@ -862,22 +872,30 @@ class StoreGate(ActionGate):
                 operation=call.operation,
                 tool=call.tool,
                 arguments=arguments,
-                command=describe(call.module, call.operation, arguments),
+                command=describe(self._kernel, call.module, call.operation, arguments),
             )
         if reason := refusal(call.module, call.operation, call.arguments, guarded_settings(self._kernel)):
             raise HeinzelError(reason)
         return self._store.propose(call)
 
 
-def describe(module: str, operation: str, arguments: dict[str, JsonValue]) -> str:
-    """An action as a command line, built from what runs: `hz system config set --key org.role --value lead`."""
-    words = ["hz", *module.split(".")]
-    if words[-1] != operation:  # a module that is one operation of its own name reads as that command
-        words.append(operation)
+def describe(kernel: Kernel | None, module: str, operation: str, arguments: dict[str, JsonValue]) -> str:
+    """An action as the command that does the same, built from what runs: `hz system config set org.role lead`.
+
+    What the command line does not have, or not with these arguments, shows its name and each argument.
+    """
+    found = [] if kernel is None else [(kernel, *one) for one in kernel.lets(OperationLet)]
+    for known, record, let in found:
+        if record.qualname != module or let.name != operation or not (let.heads is None or "cli" in let.heads):
+            continue
+        parameters = public_parameters(known, let)
+        if set(arguments) <= {parameter.name for parameter in parameters}:
+            return whole_command(command_words(operation_path(known, record, let)), parameters, arguments)
+    words = [f"{module}.{operation}"]
     for name, value in arguments.items():
         if value is not None:
             text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
-            words += [f"--{name.replace('_', '-')}", shlex.quote(text)]
+            words.append(f"{name}={shlex.quote(text)}")
     return " ".join(words)
 
 

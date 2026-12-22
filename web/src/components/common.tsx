@@ -71,7 +71,7 @@ function QueryFailure({ error, retry }: { error: Error; retry?: () => unknown })
     return (
       <div role="alert" className="flex flex-col items-start gap-2 rounded-md border border-bad/40 p-3 text-sm">
         <p>{t("token.refused")}</p>
-        <CopyCommand command="hz ui" />
+        <CopyCommand command="hz ui open" />
       </div>
     );
   }

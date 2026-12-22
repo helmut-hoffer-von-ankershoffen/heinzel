@@ -9,7 +9,7 @@ Four kinds of API, by configuration in `[ai.access]`:
   Anthropic's Messages API and the key as a Bearer token (ADR 0159); such an endpoint lists no models, so none are
   discovered;
 
-The key is the credential `ai.access/api-key` in the keychain (`hz system credential set ai.access api-key`) or the
+The key is the credential `ai.access/api-key` in the keychain (`hz system credential set api-key`) or the
 vendor's own variable, e.g. `ANTHROPIC_API_KEY`; it goes only over https, or over http to this machine. The
 vendor's client comes with an extra (`heinzel[anthropic]`, `heinzel[openai]`; endpoints use OpenAI's or
 Anthropic's); the core itself imports only `pydantic_ai`, never a vendor SDK. `status` reads configuration and the
@@ -79,7 +79,7 @@ TEST_INSTRUCTIONS = "Reply with the single word OK."
 TEST_OUTPUT_TOKENS = 16
 DETAIL_LIMIT = 300
 SET_MODEL = "hz system config set ai.access.model anthropic:claude-sonnet-4-5"
-SET_KEY = "hz system credential set ai.access api-key"
+SET_KEY = "hz system credential set api-key --service ai.access"
 SETTINGS_CHANGED = "Model API settings changed"
 RESTART = "Test again: the next test loads the saved settings. If this repeats, restart Heinzel."
 

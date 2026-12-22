@@ -9258,7 +9258,7 @@ export interface components {
         CredentialDoc: {
             /**
              * Command
-             * @description How to store it, e.g. `hz system credential set github token`.
+             * @description How to store it, e.g. `hz system credential set token --service github`.
              */
             command: string;
             /**
@@ -15283,7 +15283,7 @@ export interface components {
             action: string;
             /**
              * Note
-             * @description What happens: drafts await `hz inbox`, which isn't built yet; nothing is published.
+             * @description What happens: `hz heinzel drafts` shows the drafts; nothing is published.
              */
             note: string;
             /**

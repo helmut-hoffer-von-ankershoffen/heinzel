@@ -56,7 +56,7 @@ def answers_toml(answers: Mapping[str, object]) -> str:
     for key, value in answers.items():
         section, _, name = key.rpartition(".")
         sections.setdefault(section, []).append(f"{name} = {toml_value(value)}")
-    header = "# Answers for `hz setup --answers <file>`; never secrets: those come from `hz system credential set`.\n"
+    header = "# Answers for `hz setup --answers <file>`; never secrets: `hz system credential set NAME` takes those.\n"
     return header + "".join(f"\n[{section}]\n" + "\n".join(lines) + "\n" for section, lines in sections.items())
 
 

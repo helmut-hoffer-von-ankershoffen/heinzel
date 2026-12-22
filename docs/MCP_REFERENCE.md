@@ -2365,6 +2365,7 @@ Module `system`. Changes state. Result: `KeptReport {kept: list[KeptPlugin], mes
       ],
       "default": null,
       "description": "The plugin from git to keep as installed; without it, lists the kept ones.",
+      "positional": true,
       "title": "Plugin"
     },
     "undo": {

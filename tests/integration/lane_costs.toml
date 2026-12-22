@@ -8,6 +8,7 @@
 "integration/acceptance_timeout_test.py" = 2.5
 "integration/activity_busy_connector_test.py" = 1.1
 "integration/activity_import_test.py" = 0.9
+"integration/advice_test.py" = 18.5
 "integration/ai_access_key_test.py" = 1.7
 "integration/ai_access_test.py" = 5.2
 "integration/ai_access_test_all_test.py" = 1.3
@@ -237,6 +238,7 @@
 "integration/acceptance_timeout_test.py" = 2.5
 "integration/activity_busy_connector_test.py" = 1.1
 "integration/activity_import_test.py" = 0.9
+"integration/advice_test.py" = 18.5
 "integration/ai_access_key_test.py" = 1.7
 "integration/ai_access_test.py" = 5.2
 "integration/ai_access_test_all_test.py" = 1.3

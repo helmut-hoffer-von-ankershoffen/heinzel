@@ -367,7 +367,9 @@ def _playbooks(doc: PluginPage) -> list[str]:
             lines.append("")
         if p.templates:
             lines += [
-                "Templates: " + ", ".join(f"`{t}`" for t in p.templates) + " (`hz workflow new --template <name>`).",
+                "Templates: "
+                + ", ".join(f"`{t}`" for t in p.templates)
+                + " (`hz heinzel new NAME --template <name>`).",
                 "",
             ]
         if p.defaults:
@@ -381,7 +383,7 @@ def _jobs(doc: PluginPage) -> list[str]:
     lines = [
         "## Jobs",
         "",
-        "Run by `hz system daemon` on a schedule (ADR 0020).",
+        "Run by the daemon on a schedule (`hz system daemon jobs`, ADR 0020).",
         "",
         "| Job | What it does | Schedule | Missed slots | Timeout | Reads |",
         "| --- | --- | --- | --- | --- | --- |",

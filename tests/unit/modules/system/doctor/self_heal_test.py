@@ -174,7 +174,7 @@ class World:
         )
 
     def healer(self) -> Healer:
-        walk = Walk(SimpleNamespace(), dry_run=False, guided=False)
+        walk = Walk(SimpleNamespace(), dry_run=False, guided=False, automatic=True)
         return Healer(self.repair(), self.daemon.state_dir, walk.run, clock=lambda: self.now, sleep=self.slept.append)
 
     def run(self, after: timedelta = _self_heal.INTERVAL):
@@ -379,7 +379,7 @@ def test_a_person_step_carries_its_settings_page():
     from heinzel.kernel._lifecycle_repair import PersonAction
 
     finding = RepairFinding(check="daemon", problem="p", action="a", person=PersonAction("allow it", LOGIN_ITEMS_PANE))
-    step = Walk(SimpleNamespace(), dry_run=False, guided=False).check("daemon", lambda: finding)
+    step = Walk(SimpleNamespace(), dry_run=False, guided=False, automatic=True).check("daemon", lambda: finding)
     assert (step.outcome, step.settings_page) == ("needs-you", LOGIN_ITEMS_PANE)
 
 

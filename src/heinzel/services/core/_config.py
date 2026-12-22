@@ -83,7 +83,7 @@ class Config:
         """Find and merge the configuration files for the working directory; the home directory when that is gone.
 
         Raises:
-            HeinzelError: If a configuration file is not valid TOML.
+            HeinzelError: If a configuration file can't be read or is not valid TOML.
         """
         find = cast("Callable[[Path], tuple[ConfigFile, ...]]", _published("config_files", config_files))
         return cls._read(find(cwd or _working_directory()))
@@ -94,7 +94,7 @@ class Config:
         A configuration none of whose files exists (one built in code, as tests do) is kept as it is.
 
         Raises:
-            HeinzelError: If a configuration file is not valid TOML.
+            HeinzelError: If a configuration file can't be read or is not valid TOML.
         """
         return self._read(self.files) if any(file.exists for file in self.files) else self
 
@@ -106,8 +106,11 @@ class Config:
             if file.exists:
                 try:
                     content = tomllib.loads(file.path.read_bytes().decode())  # bytes: no newline translation
-                except tomllib.TOMLDecodeError as exc:
-                    msg = f"{file.path} is not valid TOML: {exc}"
+                except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
+                    msg = f"{file.path} is not valid TOML: {exc}. Correct it in a text editor."
+                    raise HeinzelError(msg) from exc
+                except OSError as exc:
+                    msg = f"{file.path} can't be read: {exc.strerror}. Make it readable for your user."
                     raise HeinzelError(msg) from exc
                 layers.append((file, content))
                 merge_tables(data, content)
