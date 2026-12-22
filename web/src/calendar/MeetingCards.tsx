@@ -316,7 +316,18 @@ function PrivateMark() {
   );
 }
 
-export function JoinLink({ url, block = false, className }: { url: string; block?: boolean; className?: string }) {
+export function JoinLink({
+  url,
+  block = false,
+  title,
+  className,
+}: {
+  url: string;
+  block?: boolean;
+  /** Which meeting, where the button stands away from its card. */
+  title?: string;
+  className?: string;
+}) {
   const https = httpsOnly(url) ?? url;
   return (
     <Button
@@ -327,7 +338,7 @@ export function JoinLink({ url, block = false, className }: { url: string; block
       onClick={() => openUrl(https)}
     >
       <Video aria-hidden="true" />
-      {t("calendar.act.join")}
+      {title ? <span className="truncate">{t("calendar.card.joinTitle", { title })}</span> : t("calendar.act.join")}
     </Button>
   );
 }
@@ -692,7 +703,7 @@ export function PhoneActionBar({ state }: { state: MeetingState }) {
       {card ? (
         <MeetingActs card={card} state={state} bar />
       ) : (
-        join && <JoinLink url={join} block className="min-w-0 flex-1" />
+        join && <JoinLink url={join} block title={cards?.first?.event.title || undefined} className="min-w-0 flex-1" />
       )}
     </div>
   );

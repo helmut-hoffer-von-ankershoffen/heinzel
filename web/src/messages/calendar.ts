@@ -392,6 +392,7 @@ export const calendar = {
   "calendar.card.yourAnswer": "Your answer: {answer}",
   "calendar.card.private": "Private",
   "calendar.card.join": "Join",
+  "calendar.card.joinTitle": "Join: {title}",
   "calendar.card.joinTo": "Join {provider}",
   "calendar.card.more": "More",
   "calendar.card.going": "You are on your way.",

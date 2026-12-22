@@ -85,6 +85,13 @@ it("repeats Join and the offered actions in the phone's bottom bar", async () =>
   expect(within(bar).getByRole("button", { name: "Running late\u2026" })).toBeInTheDocument();
 });
 
+it("names the meeting on a Join that stands away from its card", async () => {
+  const { container } = sidebar("now-overlap");
+  await screen.findByRole("region", { name: /^Now/ });
+  const bar = container.querySelector("[data-phone-bar]") as HTMLElement;
+  expect(within(bar).getByRole("button", { name: "Join: Quarterly planning" })).toBeInTheDocument();
+});
+
 it("has no bottom bar when there is nothing to join or do", async () => {
   const { container } = sidebar("nothing");
   await screen.findByText("Nothing until the end of tomorrow.");
