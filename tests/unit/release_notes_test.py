@@ -211,7 +211,8 @@ def test_the_printed_candidate_notes_keep_a_commit_the_changelog_lacks(tmp_path,
     path = tmp_path / "CHANGELOG.md"
     path.write_text(CANDIDATES, encoding="utf-8")
     monkeypatch.setattr(release_notes, "tag_subjects", lambda _tag: ["fix: late (#7)", "feat: two (#2)"])
-    monkeypatch.setattr("sys.argv", ["release_notes.py", "v0.3.0rc10", str(path)])
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("sys.argv", ["release_notes.py", "v0.3.0rc10"])
     assert release_notes.main() == 0
     printed = capsys.readouterr().out
     assert "### Also in this release\n\n- fix: late (#7)\n" in printed

@@ -73,6 +73,7 @@ from heinzel.modules.system.daemon._units import (
     plist_path,
     systemd_paths,
 )
+from heinzel.services.install._reinstall_advice import repair_command, tool_version
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -660,7 +661,7 @@ class QuiescenceChecks:
                 return marker
             msg = (
                 "The daemon lifecycle is changing or requires recovery. After the earlier installer and its processes "
-                "exit, retry with `uvx --from heinzel@latest hz-install` using the same tool directories. "
+                f"exit, retry with `{repair_command(tool_version(installation))}` using the same tool directories. "
                 "Restart the machine first if the earlier process group persists. "
                 "A legacy or conflicting record requires inspection."
             )

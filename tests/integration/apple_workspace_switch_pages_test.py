@@ -114,17 +114,26 @@ def test_authenticated_recovery_keeps_the_same_draft_route_and_does_not_repeat_w
     assert set(requests) == {"GET"}
 
 
-def test_a_new_session_reaches_the_open_page_without_a_reload(switch_probe: Path) -> None:
+@pytest.mark.timeout(75)  # The page has to fall asleep first.
+@pytest.mark.parametrize("scenario", ["renew-session", "renew-asleep"])
+def test_a_new_session_reaches_the_open_page_without_a_reload(switch_probe: Path, scenario: str) -> None:
+    """Also a page WebKit suspended because nobody sees it, as behind the locked screen of 22 December."""
     with LoopbackThreadingHTTPServer(("127.0.0.1", 0), _handler(200)) as server:
         Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
         try:
-            subprocess.run(
-                [str(switch_probe), "renew-session", f"http://127.0.0.1:{server.server_port}"],
-                check=True,
-                timeout=scaled(30),
+            result = subprocess.run(
+                [str(switch_probe), scenario, f"http://127.0.0.1:{server.server_port}"],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=scaled(45),
             )
         finally:
             server.shutdown()
+    assert result.returncode == 0, result.stderr
+    slept = int(result.stdout.split("SLEPT ", 1)[1].split(" ", 1)[0])
+    if scenario == "renew-asleep" and slept < 5_000:
+        pytest.skip(f"WebKit did not suspend the hidden page here (longest pause {slept} ms)")
 
 
 def test_remote_monitor_confirms_loss_suspends_and_discards_late_results(switch_probe: Path) -> None:

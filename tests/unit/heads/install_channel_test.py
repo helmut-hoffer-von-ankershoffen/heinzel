@@ -14,6 +14,7 @@ from heinzel.heads import bootstrap, install
 from heinzel.heads._tool_install import ToolTarget
 from heinzel.heads.cli import _uninstall
 from heinzel.kernel import EdgeRelease
+from heinzel.services.install import _reinstall_advice as advice
 
 pytestmark = pytest.mark.unit
 
@@ -182,6 +183,14 @@ def test_an_unreadable_channel_stops_before_any_app_is_chosen(mac, capsys, conte
     assert mac.read == []
 
 
+def test_a_uv_tool_does_not_vouch_for_an_app_in_another_python(mac, monkeypatch, capsys):
+    wrote(mac, "0.9.99rc21")
+    mac.target.prefix.mkdir(parents=True)
+    monkeypatch.setattr(install.Installation, "installed_core_version", lambda _self: "0.9.99rc21")
+    assert dry_run(capsys)[0] == 0
+    assert dry_run(capsys, "--python", "/isolated/bin/python")[0] == 1
+
+
 @pytest.mark.parametrize("arguments", [[], ["--dry-run"], ["--python", "/isolated/bin/python"]])
 def test_data_of_a_newer_app_refuses_the_older_one_and_names_the_command(mac, capsys, arguments):
     wrote(mac, "0.9.99rc21")
@@ -190,7 +199,7 @@ def test_data_of_a_newer_app_refuses_the_older_one_and_names_the_command(mac, ca
     assert "written by 0.9.99rc21, which is newer than 0.9.98" in message
     assert "nothing was changed" in message
     url = f"{install.PROFILE_ROOT}/app-v0.9.99rc21/standard.json"
-    assert f"`uvx --from heinzel==0.9.99rc21 hz-install --profile {url}`" in message
+    assert f"`uvx --from heinzel==0.9.99rc21 hz-install --profile {url}`, or name another app with --profile" in message
 
 
 def test_edge_never_goes_below_the_kept_candidate_either(mac, capsys):
@@ -302,6 +311,15 @@ def test_a_profile_with_another_core_than_the_accepted_wheel_is_refused(mac, cap
     assert "not the wheel that passed the acceptance tests" in err
 
 
+def test_a_final_release_without_an_app_never_hides_the_command_for_the_kept_candidate(mac, capsys):
+    choose(mac, "edge")
+    wrote(mac, "0.9.99rc21")
+    mac.releases = Releases(STABLE, "0.9.99rc21", "0.9.99", accepted=("0.9.99rc21",))
+    status, _out, err = dry_run(capsys)
+    assert status == 1
+    assert advice.exact_command(Version("0.9.99rc21")) in err
+
+
 def test_edge_takes_stable_once_it_is_the_newest(mac, capsys):
     choose(mac, "edge")
     mac.releases = Releases(STABLE, "0.9.98rc3", accepted=("0.9.98rc3",))
@@ -310,28 +328,28 @@ def test_edge_takes_stable_once_it_is_the_newest(mac, capsys):
 
 def test_every_kept_record_counts_and_damaged_ones_do_not(mac, monkeypatch, tmp_path):
     settings = Settings(data_dir=mac.data, state_dir=mac.state)
-    monkeypatch.setattr(channel, "desktop_isolated", lambda: False)
+    monkeypatch.setattr(advice, "desktop_isolated", lambda: False)
     monkeypatch.setattr(channel.Path, "home", lambda: tmp_path)
-    assert channel.kept_version(settings) is None
+    assert advice.kept_version(settings) is None
     wrote(mac, "not a version")
-    assert channel.kept_version(settings) is None
+    assert advice.kept_version(settings) is None
     wrote(mac, "0.9.90")
-    assert str(channel.kept_version(settings)) == "0.9.90"
+    assert str(advice.kept_version(settings)) == "0.9.90"
     (mac.state / "daemon").mkdir()
     (mac.state / "daemon/heartbeat.json").write_text('{"version": "0.9.91"}')
-    assert str(channel.kept_version(settings)) == "0.9.91"
+    assert str(advice.kept_version(settings)) == "0.9.91"
     stream = mac.state / "state/adoption"
     stream.mkdir(parents=True)
     (stream / "2026-11.jsonl").write_text('{"hz": "0.9.95"}\n')
     (stream / "2026-12.jsonl").write_text('{"hz": "0.9.94"}\n{"hz": "0.9.92"}\n{"hz"')
-    assert str(channel.kept_version(settings)) == "0.9.92"
+    assert str(advice.kept_version(settings)) == "0.9.92"
     record = tmp_path / ".config/heinzel/desktop-installation.json"
     record.parent.mkdir(parents=True)
     record.write_text('{"release": "0.9.93", "a_field_of_tomorrow": 1}')
-    assert str(channel.kept_version(settings)) == "0.9.93"
+    assert str(advice.kept_version(settings)) == "0.9.93"
     record.unlink()
     record.symlink_to(mac.data / "standard-app.json")
-    assert str(channel.kept_version(settings)) == "0.9.92"
+    assert str(advice.kept_version(settings)) == "0.9.92"
 
 
 def test_the_bare_launchers_recovery_follows_the_channel_too(mac, monkeypatch, tmp_path):
@@ -364,13 +382,13 @@ def test_the_bare_launchers_recovery_follows_the_channel_too(mac, monkeypatch, t
         ("edge", "0.9.98", "uvx heinzel@latest"),
         ("edge", "0.9.99rc21", "uvx heinzel@0.9.99rc21"),
         (None, "0.9.99rc21", "uvx heinzel@0.9.99rc21"),
-        ("stable", "0.9.99rc21", channel.exact_command(Version("0.9.99rc21"))),
+        ("stable", "0.9.99rc21", advice.exact_command(Version("0.9.99rc21"))),
         ("edge", "0.9.99.dev1", "uvx heinzel@latest"),
         ("edge", "unknown", "uvx heinzel@latest"),
     ],
 )
 def test_the_uninstall_advice_fits_the_channel(name, running, command):
-    assert channel.reinstall_command(name, running) == command
+    assert advice.reinstall_command(name, running) == command
 
 
 def test_the_uninstall_preview_names_the_command_for_the_kept_channel(mac, monkeypatch, capsys):

@@ -150,6 +150,50 @@ it.each([
   expect(browser).toHaveBeenCalledWith({ action: "tabs" });
 });
 
+/** The page sleeps: the clock goes on, its timers don't. */
+const sleep = (ms: number) => vi.setSystemTime(Date.now() + ms);
+/** 22 December, 05:00 to 06:30: a hidden page ran for about 5 seconds in every 5 minutes. */
+const wakes = async (times: number) => {
+  for (let wake = 0; wake < times; wake++) {
+    sleep(295_000);
+    await wait(5_000);
+  }
+};
+
+it("follows a page that is awake for 5 seconds in every 5 minutes", async () => {
+  const { restart } = follow();
+  await wait(5_000);
+  await wakes(2);
+  expect(restart).toHaveBeenCalledTimes(1);
+  await wakes(24);
+  expect(restart).toHaveBeenCalledTimes(1);
+});
+
+it("never restarts on what the desktop said before the page slept", async () => {
+  const { restart } = follow();
+  await wait(5_000);
+  // While the page slept someone came back: the answer takes a second and says so.
+  inUse.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(true), 1_000)));
+  await wakes(3);
+  expect(restart).not.toHaveBeenCalled();
+  inUse.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(false), 1_000)));
+  await wakes(3);
+  expect(restart).toHaveBeenCalledTimes(1);
+});
+
+it("does not count an answer that was on its way when the page fell asleep", async () => {
+  const { restart } = follow();
+  await wait(4_500);
+  let late: (used: boolean) => void = () => {};
+  inUse.mockImplementationOnce(() => new Promise((resolve) => (late = resolve)));
+  await wait(1_000);
+  inUse.mockImplementation(() => new Promise(() => {}));
+  sleep(295_000);
+  late(false);
+  await wait(3_500);
+  expect(restart).not.toHaveBeenCalled();
+});
+
 it("tries again later when the server refused, but not after a cancel", async () => {
   const restart = vi.fn(() => restartRefused(TARGET));
   const { result } = follow(restart);

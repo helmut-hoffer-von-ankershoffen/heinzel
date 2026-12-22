@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { followDesktopUse, noticeTyping, pageInUse } from "./appUse";
+import { type DesktopUse, followDesktopUse, noticeTyping, pageInUse } from "./appUse";
 import type { UpdateStatus } from "./controller";
 import { reloadHeld, workOnScreen } from "./work";
 
@@ -65,20 +65,19 @@ const held = (): boolean => reloadHeld() || workOnScreen() || pageInUse();
 export function useDesktopCountdown(target: string | null, enabled: boolean, idle: boolean, restart: () => void) {
   const [seconds, setSeconds] = useState<number | null>(null);
   const [manual, setManual] = useState(false);
-  const desktopInUse = useRef(true);
+  const desktopUse = useRef<() => DesktopUse>(() => "unknown");
   const askDesktop = useRef(false);
   const onMac = localMacClient() !== null;
   useEffect(() => (onMac ? noticeTyping() : undefined), [onMac]);
   useEffect(() => {
     if (!target) return;
-    desktopInUse.current = true;
     askDesktop.current = false;
-    return followDesktopUse(
-      () => askDesktop.current,
-      (inUse) => {
-        desktopInUse.current = inUse;
-      },
-    );
+    const desktop = followDesktopUse(() => askDesktop.current);
+    desktopUse.current = desktop.use;
+    return () => {
+      desktop.stop();
+      desktopUse.current = () => "unknown";
+    };
   }, [target]);
   useEffect(() => {
     setSeconds(null);
@@ -95,8 +94,15 @@ export function useDesktopCountdown(target: string | null, enabled: boolean, idl
         return;
       }
       const now = Date.now();
-      if (!idle || desktopInUse.current || held()) {
+      const use = desktopUse.current();
+      if (!idle || use === "used" || held()) {
         if (decision) store(null);
+        setSeconds(null);
+        return;
+      }
+      // Not known: no countdown begins and none ends, but one under way stays. After every sleep of the page the
+      // desktop answers first; dropping the countdown instead would never let a page that sleeps most of the time end it.
+      if (use === "unknown" && (!decision || (decision.deadline ?? now) <= now)) {
         setSeconds(null);
         return;
       }
@@ -109,7 +115,7 @@ export function useDesktopCountdown(target: string | null, enabled: boolean, idl
       }
       const attempt = () => {
         if (!active || read(target)?.deadline !== deadline) return;
-        if (desktopInUse.current || held()) return;
+        if (desktopUse.current() !== "free" || held()) return;
         store({ target, deadline: null });
         setSeconds(null);
         setManual(true);

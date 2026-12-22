@@ -13,8 +13,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from heinzel import __version__
-from heinzel.heads._install_channel import LATEST_COMMAND, reinstall_command
 from heinzel.kernel import Config, HeinzelError, OfflineUninstall, Settings, boot
+from heinzel.services.install._reinstall_advice import LATEST_COMMAND, reinstall_command
 
 REMOVED = (
     "the Heinzel tool with its plugins and the `hz` command",

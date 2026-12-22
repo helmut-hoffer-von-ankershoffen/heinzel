@@ -49,6 +49,7 @@ from heinzel.modules.system.daemon._manager_commands import (
 )
 from heinzel.modules.system.daemon._runtime import lock
 from heinzel.modules.system.daemon._units import LABEL
+from heinzel.services.install._reinstall_advice import repair_command
 
 if TYPE_CHECKING:
     import subprocess
@@ -74,7 +75,7 @@ NEXT_STEP = {
     "handover-pending.json": "A daemon update handover stopped midway. hz keeps the marker because nothing proves "
     f"its outcome; inspect it with `hz system daemon status` and {SUPPORT}.",
     "standard-install-pending.json": "A standard install stopped midway. Run the standard installer again: "
-    "`uvx --from heinzel@latest hz-install`.",
+    "`{reinstall}`.",
     "host": "An installation change is in progress or was interrupted. Let a running `hz system update` finish; "
     f"if none runs, run `hz system update` again, and if it still refuses, {SUPPORT}.",
 }
@@ -156,11 +157,12 @@ class LifecycleRepair:
                 apply=self._recover_handover,
                 automatic=True,
             )
-        key = gate.name if gate.name in NEXT_STEP else "host"
+        step = NEXT_STEP[gate.name if gate.name in NEXT_STEP else "host"]
+        step = step.replace("{reinstall}", repair_command(__version__))
         return RepairFinding(
             check=GATES_CHECK,
             problem=f"{gate.name} remained from a change that did not finish, so every daemon change refuses.",
-            action=f"Nothing hz may do automatically. {NEXT_STEP[key]}",
+            action=f"Nothing hz may do automatically. {step}",
         )
 
     def recover_mutation_by_proof(self, prove: "Callable[[frozenset[Path]], tuple[bool, str]]") -> str:

@@ -35,6 +35,7 @@ from heinzel.kernel._lifecycle_repair import LifecycleRepair, PersonAction, Repa
 from heinzel.modules.system._startup_adoption import Adoption, adopt_locked
 from heinzel.modules.system.daemon._service import DaemonService
 from heinzel.modules.system.lifecycle._service import WebService
+from heinzel.services.install._reinstall_advice import repair_command
 
 CONTINUITY = "installation continuity"
 GATES = "daemon gates"
@@ -43,7 +44,10 @@ WEB = "web launcher"
 STARTUP_PENDING = ".heinzel-startup-pending"
 STARTUP_STATE = ".heinzel-startup-state"
 DAEMON_LABEL = "io.github.helmut-hoffer-von-ankershoffen.heinzel.daemon"
-REINSTALL = "uvx --from heinzel@latest hz-install"
+
+
+def _install_again() -> str:
+    return f"Nothing hz may do automatically. Install the standard app again: `{repair_command(__version__)}`"
 
 
 def reinstall_commands(platform: str, web_port: int | None) -> list[str]:
@@ -53,7 +57,7 @@ def reinstall_commands(platform: str, web_port: int | None) -> list[str]:
         if platform == "darwin"
         else "systemctl --user stop hz-daemon.timer hz-daemon.service"
     )
-    commands = [stop, REINSTALL, "hz system daemon restart"]
+    commands = [stop, repair_command(__version__), "hz system daemon restart"]
     if web_port is not None:
         commands.append(f"hz ui install --port {web_port}")
     return commands
@@ -154,7 +158,7 @@ class Continuity:
                 check=CONTINUITY,
                 problem=f"The tool's verified record ({STARTUP_STATE} in {prefix}) {record}, so hz refuses to change "
                 "its services.",
-                action=f"Nothing hz may do automatically. Install the standard app again: `{REINSTALL}`",
+                action=_install_again(),
             )
         try:
             installation.startup_fingerprint()
@@ -163,7 +167,7 @@ class Continuity:
                 check=CONTINUITY,
                 problem=f"hz can't inspect the installed tool in {prefix} ({exc}); a Python from another installer, "
                 "such as Homebrew, can cause this.",
-                action=f"Nothing hz may do automatically. Install the standard app again: `{REINSTALL}`",
+                action=_install_again(),
             )
         problem = (
             f"The installed tool in {prefix} differs from the state hz last verified (it was changed outside "

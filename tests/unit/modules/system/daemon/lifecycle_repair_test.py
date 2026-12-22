@@ -86,6 +86,7 @@ class Daemon(LifecycleRepair):
 def host_gate(monkeypatch):
     from heinzel.modules.system.daemon import _lifecycle_repair
 
+    monkeypatch.setattr(_lifecycle_repair, "__version__", "0.9.75")  # a final release, whose advice is the latest
     monkeypatch.setattr(_lifecycle_repair, "host_maintenance_gate", lambda prefix: prefix.parent / "host-gate")
 
 

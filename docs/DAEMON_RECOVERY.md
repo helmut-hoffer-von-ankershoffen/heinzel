@@ -27,7 +27,7 @@ For an older owned web launcher, run `hz ui install` at its recorded port before
 
 If the installed program no longer matches its checkpoint (for example `uv tool` rebuilt it by hand), it cannot vouch
 for the interrupted update. Run `hz system doctor fix`: it names the commands that stop the daemon, reinstall with
-`uvx --from heinzel@latest hz-install` and start the daemon again. The installer accepts the marker only when the update
+the installer that fits your update channel and data, and start the daemon again. The installer accepts the marker only when the update
 that wrote it provably ended and no rollback copy or other pending change remains. The marker stays until the new
 program is verified, so a failed install can be run again; then the marker and any daemon handover request are moved to
 the archive.

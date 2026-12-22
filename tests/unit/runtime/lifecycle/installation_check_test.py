@@ -22,6 +22,7 @@ def tool(tmp_path, monkeypatch):
     entry = tmp_path / "bin/hz"
     entry.parent.mkdir()
     entry.symlink_to(prefix / "bin/hz")
+    monkeypatch.setattr(_installation_check, "__version__", "0.9.75")  # a final release, whose advice is the latest
     monkeypatch.setattr(_installation_check, "verified_installed_path", lambda found: found / "bin/uv")
     installation = SimpleNamespace(prefix=prefix, is_tool=True, startup_state_matches=lambda: True)
     return installation, entry, prefix / "bin/uv"
