@@ -18,7 +18,7 @@ from typer.testing import CliRunner
 
 from heinzel import __version__
 from heinzel.heads import _desktop_installation as desktop
-from heinzel.heads import _desktop_kept, _install_channel
+from heinzel.heads import _desktop_kept, _desktop_seal, _install_channel
 from heinzel.heads import _desktop_release as release
 from heinzel.heads.cli import _app, _uninstall
 from heinzel.heads.web import _auto_update, _updates
@@ -58,6 +58,7 @@ class GitHub:
         }
         self.version, self.archive = version, name
         self.heads, self.public, self.gone = [], True, 404
+        self.missing = False
 
     def open(self, request, timeout=None):
         url = request if isinstance(request, str) else request.full_url
@@ -74,6 +75,8 @@ class GitHub:
             headers = Message()
             headers["X-RateLimit-Remaining"], headers["X-RateLimit-Reset"] = "0", str(self.reset)
             raise HTTPError(url, 403, "rate limit exceeded", headers, io.BytesIO())
+        if self.missing:
+            raise HTTPError(url, 404, "Not Found", Message(), io.BytesIO())
         self.left -= 1
         assets = [
             {"name": name, "id": number, "digest": "sha256:" + hashlib.sha256(data).hexdigest()}
@@ -271,3 +274,56 @@ def test_a_download_that_is_not_what_was_signed_is_refused_and_no_way_around_is_
     monkeypatch.setattr(_install_channel, "release_source", lambda _settings: signed)
     assert update()[0] == 1
     assert (github.api, mac.open, _desktop_kept.has(__version__, "electron")) == ([], True, False)
+
+
+@pytest.fixture
+def changed(mac, monkeypatch, tmp_path):
+    """An installed app of this very version that somebody changed; it is closed, so the doctor may replace it."""
+    mac.open = False
+    assert update()[0] == 0
+    mark = mac.bundle / "Contents/changed"
+    mark.touch()
+    monkeypatch.setattr(desktop, "foreign", lambda b: "it was changed." if (b / "Contents/changed").exists() else None)
+    monkeypatch.setattr(desktop, "inspect_bundle", lambda b: _desktop_seal.SealReport(b, None, "none", ""))
+    monkeypatch.setattr(desktop, "clear_our_quarantine", lambda _bundle: False)
+    return lambda: desktop.doctor_desktop(fix=True, home=tmp_path)
+
+
+def _withdrawn(_monkeypatch, github):
+    github.missing = True
+
+
+def _offline(monkeypatch, _github):
+    def fail(*_args, **_kwargs):
+        raise URLError(OSError())
+
+    monkeypatch.setattr(release, "build_opener", lambda *_handlers: SimpleNamespace(open=fail))
+    monkeypatch.setattr(release, "RETRY_PAUSE", 0)
+
+
+def _never_notarized(monkeypatch, _github):
+    def refuse(_bundle):
+        reason = "Apple's notarization of it can't be confirmed."
+        raise _desktop_seal.ForeignAppError(reason)
+
+    monkeypatch.setattr(desktop, "require_release", refuse)
+
+
+def _limited(_monkeypatch, github):
+    github.left = 0
+
+
+@pytest.mark.parametrize(
+    ("trouble", "advice"),
+    [
+        (_withdrawn, "Run hz system update for a newer version of Heinzel, then run hz app install."),
+        (_never_notarized, "Run hz system update for a newer version of Heinzel, then run hz app install."),
+        (_offline, "Check the network, then run hz app doctor --fix again."),
+        (_limited, "When that is solved, run hz app doctor --fix again."),
+    ],
+)
+def test_the_doctors_advice_fits_the_reason(github, changed, monkeypatch, trouble, advice):
+    trouble(monkeypatch, github)
+    with pytest.raises(desktop.DesktopInstallationError, match="nothing was changed") as caught:
+        changed()
+    assert caught.value.problem.action == advice

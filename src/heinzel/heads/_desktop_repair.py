@@ -7,7 +7,17 @@ from pathlib import Path
 from heinzel import HeinzelError
 from heinzel.heads import _desktop_messages as say
 from heinzel.heads._desktop_receipt import Receipt
-from heinzel.heads._desktop_release import DesktopFlavor
+from heinzel.heads._desktop_release import DesktopFlavor, ReleaseGoneError
+from heinzel.heads._desktop_seal import ForeignAppError
+
+
+def _problem(reason: str, why: Exception) -> say.Problem:
+    """What a person reads: the advice has to fit why the published app could not be had."""
+    if isinstance(why, (ReleaseGoneError, ForeignAppError)):
+        return say.damaged_without_release(reason, why)
+    if isinstance(why, OSError) or (type(why) is HeinzelError and isinstance(why.__cause__, OSError)):
+        return say.damaged_without_network(reason, why)
+    return say.kept_damaged(reason, why)
 
 
 def install_again(install: Callable[..., str], bundle: Path, config: Path, record: Receipt, reason: str) -> str:
@@ -33,7 +43,7 @@ def install_again(install: Callable[..., str], bundle: Path, config: Path, recor
             repair=True,
         )
     except (HeinzelError, OSError, subprocess.SubprocessError) as exc:
-        raise DesktopInstallationError(say.not_repaired(reason, exc), say.kept_damaged(reason, exc)) from exc
+        raise DesktopInstallationError(say.not_repaired(reason, exc), _problem(reason, exc)) from exc
     if state == "deferred":
         msg = "Quit Heinzelmännchen before repairing the desktop app."
         raise DesktopInstallationError(msg, say.app_running(bundle.parent, command="doctor --fix"))

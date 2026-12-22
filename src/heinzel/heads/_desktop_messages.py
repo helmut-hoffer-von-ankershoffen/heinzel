@@ -219,8 +219,19 @@ def not_repaired(reason: str, why: Exception) -> str:
 
 
 def kept_damaged(reason: str, why: Exception) -> Problem:
-    """The published app could not be had, so the changed one stays."""
+    """The published app could not be had for a reason of its own, told beside this, so the changed one stays."""
+    return Problem(not_repaired(reason, why), "When that is solved, run hz app doctor --fix again.")
+
+
+def damaged_without_network(reason: str, why: Exception) -> Problem:
+    """GitHub could not be reached, so the changed app stays."""
     return Problem(not_repaired(reason, why), "Check the network, then run hz app doctor --fix again.")
+
+
+def damaged_without_release(reason: str, why: Exception) -> Problem:
+    """That release's app is gone, or not one that may be installed: trying again never helps."""
+    advice = "Run hz system update for a newer version of Heinzel, then run hz app install."
+    return Problem(not_repaired(reason, why), advice)
 
 
 def installed_again(version: str, reason: str) -> str:
