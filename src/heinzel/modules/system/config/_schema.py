@@ -2,6 +2,7 @@
 
 import warnings
 from typing import Any, cast
+from weakref import WeakKeyDictionary
 
 from pydantic.errors import PydanticInvalidForJsonSchema, PydanticUserError
 from pydantic.json_schema import PydanticJsonSchemaWarning
@@ -10,21 +11,32 @@ from heinzel import ModuleSettings
 from heinzel.kernel import toml_value
 
 _PREFIX = "#/$defs/"
+_generated: WeakKeyDictionary[type[ModuleSettings], dict[str, Any]] = WeakKeyDictionary()
+"""The schema of each settings class: declared in code, so it is the same for as long as the class exists."""
 
 
 def setting_schemas(model: type[ModuleSettings]) -> dict[str, dict[str, Any]]:
-    """Each field's JSON Schema, with every `$ref` resolved inline; empty when the model has no JSON Schema."""
+    """Each field's JSON Schema, with every `$ref` resolved inline; empty when the model has no JSON Schema.
+
+    The caller owns what it gets and may write into it: `_inline` copies every table and list.
+    """
+    schema = _generated.get(model)
+    if schema is None:
+        schema = _generated[model] = _generate(model)
+    definitions = cast("dict[str, Any]", schema.get("$defs", {}))
+    properties = cast("dict[str, Any]", schema.get("properties", {}))
+    return {name: _inline(node, definitions, frozenset()) for name, node in properties.items()}
+
+
+def _generate(model: type[ModuleSettings]) -> dict[str, Any]:
     try:
         with warnings.catch_warnings():
             # A default JSON can't hold is left out of the schema; `default` on the setting still says what it is.
             warnings.simplefilter("ignore", PydanticJsonSchemaWarning)
             # By field name, not alias: a setting also read from GH_TOKEN is still `github_token` in its table.
-            schema = model.model_json_schema(by_alias=False)
+            return model.model_json_schema(by_alias=False)
     except (PydanticInvalidForJsonSchema, PydanticUserError):
         return {}  # a plugin's setting of a type JSON Schema can't describe: the form falls back to text
-    definitions = cast("dict[str, Any]", schema.get("$defs", {}))
-    properties = cast("dict[str, Any]", schema.get("properties", {}))
-    return {name: _inline(node, definitions, frozenset()) for name, node in properties.items()}
 
 
 def _inline(node: object, definitions: dict[str, Any], seen: frozenset[str]) -> Any:  # noqa: ANN401 - free-form JSON Schema

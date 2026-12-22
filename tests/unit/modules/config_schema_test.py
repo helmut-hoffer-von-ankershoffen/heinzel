@@ -132,3 +132,24 @@ def test_a_file_and_the_docs_say_the_choices_and_an_example_settings_shows_as_co
     assert reference_hints(schema) == ' Choices: a, b. Example: ["x", "{y}"].'
     assert reference_hints({"type": "string"}) == ""
     assert reference_hints(None) == ""
+
+
+def test_a_schema_is_generated_once_and_what_a_caller_writes_into_it_stays_with_the_caller(monkeypatch):
+    class CountedSettings(ModuleSettings):
+        """Settings whose schema generation is counted."""
+
+        lobby: Room = Field(default=Room(name="Lobby"), description="Where guests wait.")
+
+    generated = []
+    generate = CountedSettings.model_json_schema
+    monkeypatch.setattr(
+        CountedSettings, "model_json_schema", lambda **kwargs: generated.append(1) or generate(**kwargs)
+    )
+    first = setting_schemas(CountedSettings)
+    expected = repr(first)
+    first["lobby"]["x-options"] = {"source": "values"}
+    first["lobby"]["default"]["name"] = "Changed"
+    first["lobby"]["properties"]["seats"]["maximum"] = 1
+    first["lobby"]["required"].append("changed")
+    assert repr(setting_schemas(CountedSettings)) == expected
+    assert generated == [1]

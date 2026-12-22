@@ -9,6 +9,9 @@ __lazy_modules__ = [
     "heinzel.modules.org._discovery",
 ]
 
+import contextvars
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from typing import Annotated, Protocol, cast
 from zoneinfo import ZoneInfo
@@ -48,6 +51,8 @@ CALENDAR = Requirement.parse("calendar:read")
 CALENDAR_WRITE = Requirement.parse("calendar:write")
 SET_LOCATION = "set_working_location"
 LOOKAHEAD_DAYS = 2
+READERS = 4
+"""Calendars of one answer read at the same time; the meetings answer runs three such rounds side by side."""
 MAX_CALENDARS = 100
 """The window ends at midnight this many days after today: the rest of today and all of tomorrow."""
 
@@ -161,6 +166,34 @@ def read_selected(
     return [Event.model_validate(e.model_dump(exclude={"calendar_id"})) for e in events], warnings, chosen
 
 
+def _read_calendar(reader: CalendarSources, source: CalendarSource, window: Window) -> tuple[list[Copy], str | None]:
+    """The events of one calendar and why it could not be read; what a read gave before it failed still counts."""
+    held: list[Copy] = []
+    try:
+        held.extend(
+            (source.id, source.primary, _on_local_days(event, window.since.tzinfo))
+            for event in reader.events_for(source.id, window)
+        )
+    except HeinzelError as exc:
+        return held, f"{clean_text(source.title)}: {exc}"
+    except Exception as exc:  # noqa: BLE001 - keep other calendars visible when one adapter read fails
+        return held, f"{clean_text(source.title)}: {type(exc).__name__}"
+    return held, None
+
+
+def _side_by_side[T](read: Callable[[CalendarSource], T], sources: list[CalendarSource]) -> list[T]:
+    """What `read` gives for each source, in their order, a few at a time.
+
+    Each calendar is a network call of its own; one after the other, the footer's meeting waited for their sum.
+    """
+    if len(sources) < 2:  # noqa: PLR2004 - nothing to run beside it
+        return [read(source) for source in sources]
+    with ThreadPoolExecutor(max_workers=min(len(sources), READERS), thread_name_prefix="hz-calendar-read") as pool:
+        # Each in a copy of the caller's context, as `_meetings_cache.read_all` runs its reads.
+        started = [pool.submit(contextvars.copy_context().run, read, source) for source in sources]
+        return [one.result() for one in started]
+
+
 def _week_sources(
     calendar: Calendar, window: Window, adapter: str, selection: CalendarSelection
 ) -> tuple[list[CalendarWeekEvent], list[CalendarSource] | None, list[str]]:
@@ -180,18 +213,13 @@ def _week_sources(
     ignored: set[str] = set(selection.excluded) if adapter == selection.adapter else set()
     copies: list[Copy] = []
     warnings: list[str] = []
-    for source in sources:
-        if source.id in ignored:
-            continue
-        try:
-            copies.extend(
-                (source.id, source.primary, _on_local_days(event, window.since.tzinfo))
-                for event in source_reader.events_for(source.id, window)
-            )
-        except HeinzelError as exc:
-            warnings.append(f"{clean_text(source.title)}: {exc}")
-        except Exception as exc:  # noqa: BLE001 - keep other calendars visible when one adapter read fails
-            warnings.append(f"{clean_text(source.title)}: {type(exc).__name__}")
+    for held, warning in _side_by_side(
+        lambda source: _read_calendar(source_reader, source, window),
+        [source for source in sources if source.id not in ignored],
+    ):
+        copies += held
+        if warning is not None:
+            warnings.append(warning)
     # The one merge point of every surface: an entry several calendars hold is shown once (`_calendar_merge`).
     own = any(source.primary for source in sources)
     return _labeled(merge_copies(copies, own=own)), sources, warnings

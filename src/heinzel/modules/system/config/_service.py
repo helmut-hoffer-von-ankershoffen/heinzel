@@ -96,6 +96,7 @@ class ConfigService(ConfigEditor):
                 for key in type(settings).model_fields
             }
             apply(by_key, lookup(self._kernel))
+        environment = _variables()
         return ConfigReport(
             files=[self._file(file) for file in config.files],
             can_reveal=self.revealer.unsupported() is None,
@@ -109,7 +110,7 @@ class ConfigService(ConfigEditor):
                     description=field.description or "",
                     section_title=type(settings).section_title,
                     default=_default(field),
-                    source=self._source(config, section, key, type(settings).ignored_in_project),
+                    source=self._source(config, section, key, type(settings).ignored_in_project, environment),
                     json_schema=schemas[type(settings)].get(key),
                 )
                 for section, settings in sections
@@ -119,10 +120,11 @@ class ConfigService(ConfigEditor):
         )
 
     @staticmethod
-    def _source(config: Config, section: str, key: str, ignored_in_project: frozenset[str]) -> str:
+    def _source(
+        config: Config, section: str, key: str, ignored_in_project: frozenset[str], environment: frozenset[str]
+    ) -> str:
         """Which layer the value in effect comes from: the environment, the last file that sets it, or the default."""
-        # pydantic-settings matches variable names regardless of case.
-        if f"{env_prefix(section)}{key}".upper() in {name.upper() for name in os.environ}:
+        if f"{env_prefix(section)}{key}".upper() in environment:
             return "env"
         for file, content in reversed(config.layers):
             if file.scope == "project" and key in ignored_in_project:
@@ -305,7 +307,7 @@ class ConfigService(ConfigEditor):
             section, name, model = self._locate(key)
             self._require(model.model_fields[name], write=True)
             config = self._kernel.config.reread()
-            source = self._source(config, section, name, model.ignored_in_project)
+            source = self._source(config, section, name, model.ignored_in_project, _variables())
             if source in {"env", "explicit"} or (scope == "user" and source == "project"):
                 msg = (
                     f"{key} is controlled by {source}; inspect it with `hz system config get {key}` before changing it."
@@ -543,6 +545,11 @@ def _serialized(path: Path) -> Generator[None]:
     finally:
         if descriptor >= 0:
             os.close(descriptor)
+
+
+def _variables() -> frozenset[str]:
+    """The names of the environment variables now, in capitals: pydantic-settings matches them regardless of case."""
+    return frozenset(name.upper() for name in os.environ)
 
 
 def _fresh(config: Config, section: str, booted: ModuleSettings) -> ModuleSettings:

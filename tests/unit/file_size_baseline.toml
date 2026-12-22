@@ -12,7 +12,7 @@
 "src/heinzel/modules/system/daemon/_service.py" = 1722
 "src/heinzel/modules/system/lifecycle/_service.py" = 1108
 "src/heinzel/modules/system/notify/_service.py" = 949
-"src/heinzel/modules/system/plugin/_service.py" = 2521
+"src/heinzel/modules/system/plugin/_service.py" = 2519
 "src/heinzel/modules/system/plugin/_sources.py" = 848
 "src/heinzel/modules/system/runner/chat/_service.py" = 1186
 "src/heinzel/modules/team/_service.py" = 903

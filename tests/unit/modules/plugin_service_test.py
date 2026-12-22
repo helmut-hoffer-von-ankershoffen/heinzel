@@ -144,6 +144,19 @@ def test_fresh_inventory_is_explicit_and_does_not_recurse_or_change_loaded_modul
     assert service.installed()[0].version == "1.0.0"
 
 
+def test_pending_lists_the_installed_entry_points_once(make_kernel, tmp_path, monkeypatch):
+    service = service_for(make_kernel, tmp_path)
+    service.distributions = None
+    listed = []
+    real = _service.entry_points
+    monkeypatch.setattr(_service, "entry_points", lambda **kwargs: listed.append(kwargs) or real(**kwargs))
+    service.pending()
+    assert len(listed) == 1
+    monkeypatch.setitem(service._kernel.errors, "broken", "No module named 'broken'")
+    assert service._errors_by_distribution() == {"broken": "No module named 'broken'"}
+    assert len(listed) == 2
+
+
 def test_pending_compares_in_process_and_asks_a_fresh_interpreter_only_for_a_new_difference(
     make_kernel, tmp_path, monkeypatch
 ):

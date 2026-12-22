@@ -290,7 +290,7 @@ class SourceOnlyFinder(importlib.abc.MetaPathFinder, importlib.abc.Loader):
             raise HeinzelError(msg)
         origin = spec.origin
         path = Path(origin).relative_to(self.snapshot.root).as_posix()
-        code = compile(self.files[path], origin, "exec", dont_inherit=True)
+        code = self.snapshot.code(path)
         if self.runtime is not None:
             module.__dict__["__builtins__"] = dict(vars(builtins), __import__=self.runtime.import_module)
 
@@ -397,6 +397,7 @@ def capture_entry(
         _check_entry_loaded(module, finder)
         records = tuple(walk(module, origin))
         finder.snapshot.verify()
+        finder.snapshot.forget_code()
         return CapturedEntry(finder, records, approved_runtime, entry, origin, _has_declaration(entry))
     except BaseException:
         sys.meta_path.remove(finder)

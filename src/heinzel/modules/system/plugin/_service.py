@@ -325,14 +325,13 @@ class PluginService(_refresh_service.RefreshesPlugins, _restore.RecordedSet):
         milliseconds. Only when the difference is new does one fresh interpreter ask which themes it brings.
         """
         loaded = self._loaded_versions()
-        installed = {name: dist.version for name, dist in self._plugin_distributions().items()}
-        names = {name: dist.name for name, dist in self._plugin_distributions().items()}
+        installed = self._plugin_distributions()
         found: list[tuple[str, str, str | None]] = []
-        for name, version in sorted(installed.items()):
+        for name, dist in sorted(installed.items()):
             if name not in loaded:
-                found.append((names[name], "installed", version))
-            elif loaded[name] not in {None, version}:
-                found.append((names[name], "updated", version))
+                found.append((dist.name, "installed", dist.version))
+            elif loaded[name] not in {None, dist.version}:
+                found.append((dist.name, "updated", dist.version))
         found.extend((name, "removed", None) for name in sorted(loaded) if name not in installed)
         if not found:
             return PluginPending(changes=[], restart_required=False)
@@ -2046,13 +2045,12 @@ class PluginService(_refresh_service.RefreshesPlugins, _restore.RecordedSet):
 
     def _errors_by_distribution(self) -> dict[str, str]:
         """Load errors of plugins (the kernel keys them by entry point name) by distribution."""
-        errors: dict[str, str] = {}
+        if not self._kernel.errors:
+            return {}  # without listing every installed distribution
         by_entry_point = {
             ep.name: canonicalize_name(ep.dist.name) for ep in entry_points(group=ENTRY_POINT_GROUP) if ep.dist
         }
-        for name, problem in self._kernel.errors.items():
-            errors[by_entry_point.get(name, canonicalize_name(name))] = problem
-        return errors
+        return {by_entry_point.get(name, canonicalize_name(name)): why for name, why in self._kernel.errors.items()}
 
     def _user_disabled(self) -> list[str]:
         """`[hz] disabled_modules` as your user file sets it, the one file `enable` and `disable` write."""

@@ -14,7 +14,7 @@ import sys
 import time
 from collections import deque
 from collections.abc import Iterable, Mapping
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -44,6 +44,9 @@ MEMBERS = 12
 """Members a family lists, the busiest first; the count says how many there are."""
 HISTORY = 64
 """Process tables kept: one a minute covers the hour window."""
+
+FIELDS = ("pid", "ppid", "name", "exe", "cpu_times", "create_time")
+"""What a row needs of a process, by psutil's names."""
 
 
 class Row(BaseModel):
@@ -93,11 +96,15 @@ class ComputeBreakdown(BaseModel):
     estimated: bool = Field(default=False, description="True when some figures are averages since process start.")
 
 
-def _app(row: Row) -> bool:
-    if APP_MARKER not in row.path:
+def _app_path(path: str) -> bool:
+    if APP_MARKER not in path:
         return False
-    bundle = row.path.split(APP_MARKER, 1)[0].rsplit("/", 1)[-1]
+    bundle = path.split(APP_MARKER, 1)[0].rsplit("/", 1)[-1]
     return bundle.startswith(APP_PREFIX)
+
+
+def _app(row: Row) -> bool:
+    return _app_path(row.path)
 
 
 def _python(row: Row) -> bool:
@@ -232,43 +239,103 @@ def breakdown(
     return ComputeBreakdown(window=window, families=families, estimated=estimated)
 
 
-def _responsible() -> object | None:
-    if sys.platform == "darwin":
-        with contextlib.suppress(OSError, AttributeError):
-            function = ctypes.CDLL(None).responsibility_get_pid_responsible_for_pid
-            function.restype, function.argtypes = ctypes.c_int, [ctypes.c_int]
-            return function
-    return None
+class _MacProcesses:
+    """What macOS says about processes, asked with libproc and only for what tells Heinzel's processes from others.
+
+    psutil asks for one process at a time and twice for each, and the system walks all of them for every answer: with
+    1,300 processes that was most of what the web app's Today page cost, for some twenty processes of Heinzel's.
+    """
+
+    ALL, CHILDREN = 1, 6
+    """`PROC_ALL_PIDS` and `PROC_PPID_ONLY` of `sys/proc_info.h`."""
+    LONGEST_PATH = 4096
+    SPARE = 64
+    """Room for processes that start between asking how many there are and listing them."""
+
+    def __init__(self) -> None:
+        """Find the functions.
+
+        Raises:
+            OSError: If the library is missing.
+            AttributeError: If this macOS has no such function.
+        """
+        library = ctypes.CDLL("/usr/lib/libproc.dylib")
+        self._list, self._path = library.proc_listpids, library.proc_pidpath
+        self._list.argtypes = [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_int]
+        self._path.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
+        self._responsible = ctypes.CDLL(None).responsibility_get_pid_responsible_for_pid
+        self._responsible.argtypes = [ctypes.c_int]
+        self._buffer = ctypes.create_string_buffer(self.LONGEST_PATH)
+
+    def _pids(self, kind: int, of: int = 0) -> list[int]:
+        size = ctypes.sizeof(ctypes.c_int)
+        room = self._list(kind, of, None, 0) // size + self.SPARE
+        while True:
+            found = (ctypes.c_int * room)()
+            count = self._list(kind, of, found, room * size) // size
+            if count < room:
+                return [pid for pid in found[:count] if pid > 0]
+            room *= 2
+
+    def _is_app(self, pid: int) -> bool:
+        length = self._path(pid, self._buffer, self.LONGEST_PATH)
+        return length > 0 and _app_path(self._buffer.raw[:length].decode(errors="replace"))
+
+    def of_heinzel(self, roots: Iterable[int]) -> dict[int, int | None]:
+        """The processes `heinzel_rows` keeps, each with the other process macOS holds responsible for it.
+
+        Raises:
+            OSError: If macOS lists no processes.
+        """
+        every = self._pids(self.ALL)
+        if not every:
+            msg = "macOS lists no processes"
+            raise OSError(msg)
+        responsible = {pid: owner for pid in every if (owner := self._responsible(pid)) > 0 and owner != pid}
+        charged: dict[int, list[int]] = {}
+        for pid, owner in responsible.items():
+            charged.setdefault(owner, []).append(pid)
+        listed = set(every)
+        waiting = [*roots, *(pid for pid in every if self._is_app(pid))]
+        ours: set[int] = set()
+        while waiting:
+            pid = waiting.pop()
+            if pid in ours or pid not in listed:
+                continue
+            ours.add(pid)
+            waiting += [child for child in (*self._pids(self.CHILDREN, pid), *charged.get(pid, ())) if child > 1]
+        return {pid: responsible.get(pid) for pid in sorted(ours)}
 
 
-def read_table() -> list[Row]:
-    """The process table now; a process that is gone or may not be read is left out."""
+def _row(info: Mapping[str, Any], responsible: int | None = None) -> Row:
+    times = info.get("cpu_times")
+    return Row(
+        pid=info["pid"],
+        ppid=info.get("ppid") or 0,
+        name=info.get("name") or "",
+        path=info.get("exe") or "",
+        cpu_seconds=(times.user + times.system) if times else 0.0,
+        started=info.get("create_time") or 0.0,
+        responsible=responsible,
+    )
+
+
+def read_table(roots: Iterable[int]) -> list[Row]:
+    """The processes now, at least all of Heinzel's; one that is gone or may not be read is left out.
+
+    On macOS only Heinzel's processes are read in full, elsewhere every process.
+    """
     import psutil  # noqa: PLC0415 - boot and the web head never import psutil (startup_imports_test)
 
-    responsible = _responsible()
-    rows: list[Row] = []
-    for process in psutil.process_iter(["pid", "ppid", "name", "exe", "cpu_times", "create_time"]):
-        info = process.info
-        times = info.get("cpu_times")
-        pid = info.get("pid") or 0
-        if pid <= 0:
-            continue
-        owner = None
-        if responsible is not None:
-            with contextlib.suppress(Exception):
-                owner = int(responsible(pid))  # type: ignore[operator]
-        rows.append(
-            Row(
-                pid=pid,
-                ppid=info.get("ppid") or 0,
-                name=info.get("name") or "",
-                path=info.get("exe") or "",
-                cpu_seconds=(times.user + times.system) if times else 0.0,
-                started=info.get("create_time") or 0.0,
-                responsible=owner if owner and owner != pid else None,
-            )
-        )
-    return rows
+    if sys.platform == "darwin":
+        with contextlib.suppress(OSError, AttributeError):
+            rows: list[Row] = []
+            for pid, responsible in _MacProcesses().of_heinzel(roots).items():
+                with contextlib.suppress(psutil.NoSuchProcess):
+                    info = psutil.Process(pid).as_dict(FIELDS)  # pyright: ignore[reportUnknownMemberType]
+                    rows.append(_row(info, responsible))
+            return rows
+    return [_row(process.info) for process in psutil.process_iter(FIELDS) if process.pid > 0]
 
 
 _history = History()
@@ -280,7 +347,7 @@ def current(roots: Mapping[int, str] | set[int], window: int) -> ComputeBreakdow
     import psutil  # noqa: PLC0415 - boot and the web head never import psutil (startup_imports_test)
 
     try:
-        table = read_table()
+        table = read_table(roots)
     except psutil.Error:
         return None
     return breakdown(_history, table, roots, window, time.time())
