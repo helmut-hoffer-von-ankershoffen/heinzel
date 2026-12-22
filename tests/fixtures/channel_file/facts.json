@@ -13,19 +13,11 @@
         "channels": {
           "beta": {
             "version": "0.9.100",
-            "published_at": "2026-12-22T11:58:00Z",
-            "wheel": {
-              "url": "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download/v0.9.100/heinzel-0.9.100-py3-none-any.whl",
-              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-            }
+            "published_at": "2026-12-22T11:58:00Z"
           },
           "dev": {
             "version": "0.9.101.dev3",
-            "published_at": "2026-12-22T11:58:00Z",
-            "wheel": {
-              "url": "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download/v0.9.101.dev3/heinzel-0.9.101.dev3-py3-none-any.whl",
-              "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-            }
+            "published_at": "2026-12-22T11:58:00Z"
           }
         },
         "withdrawn": [
@@ -42,14 +34,30 @@
           "beta": null,
           "dev": {
             "version": "0.9.101.dev2",
-            "published_at": "2026-12-22T11:58:00Z",
-            "wheel": {
-              "url": "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download/v0.9.101.dev2/heinzel-0.9.101.dev2-py3-none-any.whl",
-              "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
-            }
+            "published_at": "2026-12-22T11:58:00Z"
           }
         },
         "withdrawn": []
+      }
+    },
+    "future": {
+      "now": "2027-12-22T12:00:00Z",
+      "serial": 1829476800,
+      "expires_at": "2027-12-29T12:00:00Z",
+      "content": {
+        "channels": {
+          "beta": {
+            "version": "0.9.100",
+            "published_at": "2026-12-22T11:58:00Z"
+          },
+          "dev": {
+            "version": "0.9.101.dev3",
+            "published_at": "2026-12-22T11:58:00Z"
+          }
+        },
+        "withdrawn": [
+          "0.9.101.dev2"
+        ]
       }
     }
   }

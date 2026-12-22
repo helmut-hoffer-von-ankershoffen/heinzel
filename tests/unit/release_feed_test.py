@@ -69,7 +69,7 @@ KEY = TestKey(bytes.fromhex(FACTS["private_key_hex"]))
 
 
 # ------------------------------------------------------------------------------------------------ the shared files
-@pytest.mark.parametrize("name", ["current", "older"])
+@pytest.mark.parametrize("name", ["current", "older", "future"])
 def test_the_shared_file_is_exactly_what_this_side_writes(name):
     facts = FACTS["files"][name]
     now = datetime.fromisoformat(facts["now"])
@@ -139,16 +139,15 @@ def test_a_release_candidate_with_rc_in_its_name_is_named_for_dev(chain):
     assert newest(chain, *rows, stable="0.9.98") == {"beta": None, "dev": "0.9.99rc28"}
 
 
-def test_an_entry_names_the_releases_own_wheel_by_the_accepted_digest(chain):
+def test_an_entry_only_names_a_version_so_the_key_alone_can_do_no_harm(chain):
     offer = feed.channels(chain, [release("v0.9.101")], "0.9.99")["beta"]
-    assert offer == {
-        "version": "0.9.101",
-        "published_at": "2026-12-29T00:00:00Z",
-        "wheel": {
-            "url": f"https://github.com/{chain.REPOSITORY}/releases/download/v0.9.101/heinzel-0.9.101-py3-none-any.whl",
-            "sha256": WHEEL,
-        },
-    }
+    assert offer == {"version": "0.9.101", "published_at": "2026-12-29T00:00:00Z"}
+    for name in ("current", "older", "future"):  # no address and no digest for a thief of the key to set
+        payload = feed.opened((SHARED / f"{name}.json").read_bytes())[0]
+        assert not [word for word in (b"http", b"url", b"sha256") if word in payload]
+    with_address = {"channels": {"beta": {**offer, "url": "https://example.com/x.whl"}, "dev": None}, "withdrawn": []}
+    with pytest.raises(feed.FeedError, match="names versions only"):
+        feed.finish(with_address, KEY, None, NOW)
 
 
 def test_versions_sort_as_pep_440_does():
@@ -164,7 +163,10 @@ def test_versions_sort_as_pep_440_does():
 # ------------------------------------------------------------------------------------------------ only forward
 def offers(beta, dev, withdrawn=()):
     return {
-        "channels": {"beta": beta and {"version": beta}, "dev": dev and {"version": dev}},
+        "channels": {
+            name: version and {"version": version, "published_at": "2026-12-29T00:00:00Z"}
+            for name, version in (("beta", beta), ("dev", dev))
+        },
         "withdrawn": list(withdrawn),
     }
 
@@ -197,11 +199,17 @@ def test_a_withdrawn_version_is_remembered_and_never_offered_again():
 def test_the_serial_rises_also_when_the_clock_stands_still_or_goes_back():
     first = feed.finish(offers(None, None), KEY, None, NOW)
     serials = [json.loads(feed.opened(first)[0])["serial"]]
-    for now in (NOW, NOW - timedelta(days=1), NOW + timedelta(days=1)):
+    for now in (NOW, NOW - timedelta(minutes=5), NOW + timedelta(days=1)):
         first = feed.finish(offers(None, None), KEY, first, now)
         serials.append(json.loads(feed.opened(first)[0])["serial"])
     start = int(NOW.timestamp())
     assert serials == [start, start + 1, start + 2, start + 86400]
+
+
+def test_nothing_continues_a_serial_far_ahead():
+    """hz refuses it, so somebody else signed it: a lost key, or a wrong clock."""
+    with pytest.raises(feed.FeedError, match="is ahead of the clock"):
+        feed.finish(offers(None, None), KEY, (SHARED / "future.json").read_bytes(), NOW)
 
 
 # ------------------------------------------------------------------------------------------------ the commands

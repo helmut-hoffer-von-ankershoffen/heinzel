@@ -18,6 +18,11 @@ leave it out only when there is none.
   when an upload stopped halfway and no file is there; starting again at 1 would lock every hz out.
 - The key's name is the first 16 hex digits of the SHA-256 of its raw public key, so no setting can disagree.
 
+**The key alone can do no harm.** The file only names versions: no address, no digest. hz builds the address from its
+own fixed repository, takes the digest from that release's `acceptance.json`, never goes below the installed version,
+and refuses a serial or date more than ten minutes ahead. So whoever has the key can at worst name another genuine
+accepted release. hz remembers the highest serial for each key name, so a spare key starts its own count.
+
 The private key does not exist yet; the owner makes it. It belongs in the secret `HEINZEL_CHANNEL_KEY` of a GitHub
 environment `release-channel` that admits branch `main` only. No other job names that environment.
 """
@@ -42,6 +47,8 @@ if TYPE_CHECKING:
 
 CONTEXT = b"heinzel-channels-v1\n"
 VALID = timedelta(days=7)
+AHEAD = timedelta(minutes=10)
+"""How far a serial or date may be ahead of the clock; hz refuses more."""
 TAG = re.compile(r"v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:(\.dev|rc)([1-9]\d*))?", re.ASCII)
 RANK = {".dev": 0, "rc": 1, None: 2}
 ED25519_SPKI = bytes.fromhex("302a300506032b6570032100")
@@ -103,23 +110,14 @@ def order(version: str) -> tuple[int, int, int, int, int]:
 
 # ------------------------------------------------------------------------------------------------ the content
 def entry(chain: Any, release: dict[str, Any]) -> dict[str, Any] | None:  # noqa: ANN401 - the sibling script
-    """What the file says about an accepted release; None when it is not accepted.
+    """What the file says about an accepted release: its version and since when; None when it is not accepted.
 
     `marker_of` refuses a marker whose digest is not the published wheel's.
     """
     marker = chain.marker_of(release)
     if marker is None or marker.get("accepted") is not True:
         return None
-    tag = str(release["tag_name"])
-    name = f"heinzel-{tag[1:]}-py3-none-any.whl"
-    return {
-        "version": tag[1:],
-        "published_at": release["published_at"],
-        "wheel": {
-            "url": f"https://github.com/{chain.REPOSITORY}/releases/download/{tag}/{name}",
-            "sha256": marker["wheel_sha256"],
-        },
-    }
+    return {"version": str(release["tag_name"])[1:], "published_at": release["published_at"]}
 
 
 def channels(chain: Any, releases: list[dict[str, Any]], stable: str) -> dict[str, dict[str, Any] | None]:  # noqa: ANN401
@@ -203,9 +201,16 @@ def finish(data: dict[str, Any], key: Key, previous: bytes | None, now: datetime
         FeedError: The previous file does not verify, or `data` forgets a withdrawn version.
     """
     before = None if previous is None else verified(previous, key)
+    if before is not None and int(before["serial"]) > (now + AHEAD).timestamp():
+        msg = f"the serial {before['serial']} online now is ahead of the clock: a person finds out who signed it"
+        raise FeedError(msg)
     if set(data) != {"channels", "withdrawn"} or set(data["channels"]) != {"beta", "dev"}:
         msg = "only the content that `build` writes is signed"
         raise FeedError(msg)
+    for offer in data["channels"].values():
+        if offer is not None and set(offer) != {"version", "published_at"}:
+            msg = "the file names versions only; hz finds and checks everything else itself"
+            raise FeedError(msg)
     if before is not None and not set(before.get("withdrawn", [])) <= set(data["withdrawn"]):
         msg = "the content forgets a withdrawn version"
         raise FeedError(msg)
