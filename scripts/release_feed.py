@@ -24,7 +24,8 @@ agree, never goes below the installed version, and refuses a serial or date more
 names a version only when main's own run accepted it and the wheel carries the provenance of our own publishing workflow
 for the tag's commit; what lies on a release proves neither. So neither a leaked key alone nor write access to the
 releases alone can bring in another wheel; whoever has both still can. hz
-remembers the highest serial for each key name, so a spare key starts its own count.
+remembers one highest serial for all keys. After a change to the spare key it still rises, because it follows the clock
+and nothing here continues a serial ahead of it; the old file is removed first, since this key did not sign it.
 
 The private key does not exist yet; the owner makes it. It belongs in the secret `HEINZEL_CHANNEL_KEY` of a GitHub
 environment `release-channel` that admits branch `main` only. No other job names that environment.
