@@ -7,7 +7,7 @@ import stat
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Self
 from zoneinfo import ZoneInfo
@@ -862,3 +862,20 @@ def test_without_an_iphone_nothing_is_ready(make) -> None:
     assert not service.countdown_push_ready()
     _register(service, Device(MAC, "macos"))
     assert not service.countdown_push_ready()
+
+
+def test_steps_pushed_by_a_clock_that_was_ahead_go_again_at_their_time(make, relay, clock) -> None:
+    service, true = make(), clock.now
+    _register(service, Device())
+    due = int((true + timedelta(hours=3)).timestamp())
+    clock.now = true + timedelta(hours=3)
+    assert service.countdown_push_ready()
+    assert service.push_countdown(countdown_alert(due=due)) == 1
+    for number in range(COUNTDOWN_PER_HOUR):
+        service.push_countdown(countdown_alert(name=f"{number:016x}"))
+    clock.now = true + timedelta(minutes=1)
+    assert service.countdown_push_ready()  # asked at every look
+    assert service.push_countdown(countdown_alert(name="ffffffffffffffff")) == 1, "the hour's limit is free again"
+    clock.now = true + timedelta(hours=3)
+    assert service.countdown_push_ready()
+    assert [service.push_countdown(countdown_alert(due=due)) for _ in range(2)] == [1, 0]

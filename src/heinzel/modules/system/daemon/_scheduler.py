@@ -333,6 +333,7 @@ class Scheduler:
 
     def _plan(self, task: Task, now: datetime) -> None:
         state = self.states[task.id]
+        state.set_right(now, BACKOFF_MAX)
         trial = state.quarantined is not None
         if self._held(task, state, now):
             return

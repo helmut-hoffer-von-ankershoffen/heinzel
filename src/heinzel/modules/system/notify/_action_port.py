@@ -48,10 +48,13 @@ class DeviceActionPort(Notifications):
         if settings is None or not settings.pushes(NoticeKind.CALENDAR):
             return False
         try:
-            return any(device.platform == "ios" for device in self.pusher.pushable())
+            if not any(device.platform == "ios" for device in self.pusher.pushable()):
+                return False
+            self.pusher.forget_ahead(self._clock())
         except Exception as exc:  # noqa: BLE001 - isolation boundary: unreadable devices get nothing
             log_event(_EVENTS, "notify.push.unavailable", level=logging.WARNING, problem=type(exc).__name__)
             return False
+        return True
 
     def push_countdown(self, alert: "CountdownAlert") -> int:
         """Push one step of the meeting countdown to the iPhones, once; kept out of the notice list."""

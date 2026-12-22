@@ -55,6 +55,7 @@ from heinzel.modules.system.notify._push_payload import (
     no_offer,
 )
 from heinzel.modules.system.notify._push_seal import b64, load_cipher, open_sealed, seal, unb64
+from heinzel.services.core._remembered import remembered
 
 __all__ = ["b64", "open_sealed", "seal", "unb64"]
 
@@ -679,6 +680,16 @@ class Pusher:
                     if device.platform == "macos":
                         to_mac.append(notice.id)
         return pushed, sorted(set(to_mac))
+
+    def forget_ahead(self, now: datetime) -> None:
+        """Drop the countdown steps a clock that was ahead pushed: in truth their time has not come, and they go again.
+
+        Asked at every look for due steps: once the time they were written for is reached, nothing tells them apart.
+        """
+        with self.ledger.locked() as state:
+            sent = state["countdown"]
+            for key in [key for key, at in sent.items() if remembered(datetime.fromisoformat(at), now) is None]:
+                del sent[key]
 
     def send_countdown(self, alert: "CountdownAlert", now: datetime) -> int:
         """Push one countdown step to every iPhone and iPad; how many took it.
