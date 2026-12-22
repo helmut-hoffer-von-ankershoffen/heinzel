@@ -145,8 +145,10 @@ def test_the_saved_plan_of_a_computer_that_left_dev_keeps_its_wheel_updating(tmp
 # ------------------------------------------------------------------------------------------------ the name stays gone
 CHANNEL_WORD = re.compile(
     r"""["'`]edge["'`]|\bedge[ -](?:channel|releases?|builds?|wheels?|candidates?|fleet|installations?|versions?)\b"""
-    r"""|\b(?:on|follows?|(?<!edge )to|from|than|leaving) edge\b|\bedge(?:_|-v|-channel|\.yml|\.json)|(?<!pad)_edge\b"""
-    r"""|\bEDGE_|[a-z]\.edge\b(?!Runtime)|[=|]edge\b|EdgeRelease|\bEdge (?:channel|release|build|wheel)|\bEdge until""",
+    r"""|\b(?:on|follows?|(?<!edge )to|from|than|leaving) edge\b|\bedge(?:_|-v|-channel|\.yml|\.json)"""
+    r"""|(?<!pad)_edge\b"""
+    r"""|\bEDGE_|[a-z]\.edge\b(?!Runtime)|[=|]edge\b|EdgeRelease"""
+    r"""|\bEdge (?:channel|release|build|wheel)|\bcalled Edge""",
 )
 ALLOWED = {
     "src/heinzel/services/core/_earlier_channel.py": "the one place that reads the earlier name, with its end",

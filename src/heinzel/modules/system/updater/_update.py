@@ -355,6 +355,7 @@ class UpdateService(UpdateChannels):
             raise HeinzelError(msg)
         prefix = self._installation.prefix.resolve(strict=True)
         own_wheel = self._own_wheel(pin, "stable" if announced.digest is None else "dev")
+        indexed = pin.kind in ("index", "default") and pin.git is None
         if announced.digest is not None:
             if announced.core is None or not (own_wheel or pin.kind in ("release", "index", "default")):
                 return refused_by_hand(target, "This installation is pinned on purpose")
@@ -367,9 +368,7 @@ class UpdateService(UpdateChannels):
             core_requirement = pin.at(commit)
         elif own_wheel and announced.core:  # back on Stable: to the package index
             core_requirement = f"{pin.name}>={announced.core}"
-        elif (pin.kind in ("index", "default") and pin.git is None) or (
-            pin.is_release_wheel and announced.core is None
-        ):
+        elif indexed or (pin.is_release_wheel and announced.core is None):
             core_requirement = pin.requirement  # plugins only: hz stays the release wheel it is
         else:
             msg = "Only installations from release tags or the package index update themselves."
