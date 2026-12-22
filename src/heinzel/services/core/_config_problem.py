@@ -57,18 +57,12 @@ def of_setting(
     if not isinstance(problem, ValidationError):
         return None
     names = dict.fromkeys(str(error["loc"][0]) for error in problem.errors() if error["loc"])
-    section = next(
-        (
-            section
-            for model, section in tables
-            if model.__name__ == problem.title and names and set(names) <= set(model.model_fields)
-        ),
-        None,
-    )
-    if section is None:
-        return None
-    config = _config()
-    return _what(problem, f"{section}."), " ".join(_step(config, section, name, environment) for name in names)
+    for model, section in tables:
+        if model.__name__ == problem.title and names and set(names) <= set(model.model_fields):
+            config = _config()
+            steps = [_step(config, section, name, environment, model.user_only_fields()) for name in names]
+            return _what(problem, f"{section}."), " ".join(steps)
+    return None
 
 
 def sentence(problem: Exception, kernel: HasSettings) -> str | None:
@@ -93,12 +87,17 @@ def _config() -> Config:
         return Config.empty()
 
 
-def _step(config: Config, section: str, name: str, environment: Mapping[str, str]) -> str:
-    """Where a setting gets its value from: a variable wins over the files, the last file over the others."""
+def _step(config: Config, section: str, name: str, environment: Mapping[str, str], user_only: frozenset[str]) -> str:
+    """Where a setting gets its value from: a variable wins over the files, the last file over the others.
+
+    A project's file never sets a `user_only` one, so it is not the place to correct it.
+    """
     variable = f"{env_prefix(section)}{name}".upper()
     if any(key.upper() == variable for key in environment):
         return f"The environment variable {variable} sets it: correct it, or run `unset {variable}`."
     for file, content in reversed(config.layers):
+        if file.scope == "project" and name in user_only:
+            continue
         table = Config(files=(), data=content).section(section)
         if key := next((key for key in table if key.replace("-", "_") == name), None):
             return f"Correct or delete {key} under [{section}] in {file.path}."

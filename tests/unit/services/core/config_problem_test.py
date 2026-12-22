@@ -40,6 +40,16 @@ def test_a_variable_wins_over_the_files_and_is_unset(file):
     assert "run `unset HZ_LOG_LEVEL`" in then
 
 
+def test_the_file_of_a_project_is_not_named_for_what_it_cannot_set(file, tmp_path, monkeypatch):
+    file.write_text('[hz]\nui_port = "x"\nlog_level = "INFO"\n')
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "hz.toml").write_text(f'[hz]\nui_port = 8000\nlog_level = "{SECRET}"\n')
+    monkeypatch.chdir(project)
+    assert f"in {file}." in at_start(problem_of(Settings, ui_port="x"), {})[1]
+    assert f"in {project / 'hz.toml'}." in at_start(problem_of(Settings, log_level=SECRET), {})[1]
+
+
 def test_a_problem_nobody_can_place_names_every_place(file):
     file.write_text("[hz]\n")
     _, then = at_start(problem_of(Settings, log_level=SECRET), {"HZ_UI_PORT": "1", "PATH": "/bin"})

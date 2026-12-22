@@ -146,7 +146,7 @@ class ConfigService(ConfigEditor):
             read_first = {KERNEL_SECTION: self._kernel.settings, CAPABILITIES_SECTION: self._kernel.capability_settings}
             return read_first.get(section) or self._kernel.resolve(model), {}
         except ValidationError:  # it was wrong when hz started
-            table = {field_name(key): value for key, value in config.section(section).items()}
+            table = {field_name(key): value for key, value in config.trusted_section(model, section).items()}
         good = {key: value for key, value in table.items() if key not in bad}
         try:
             settings = Config(files=(), data=_nest(section, good)).settings(model, section)
