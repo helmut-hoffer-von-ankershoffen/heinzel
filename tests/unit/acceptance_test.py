@@ -374,11 +374,15 @@ def test_a_release_candidate_sorts_below_its_final_and_above_the_previous_one():
     assert key("0.9.2") < key("0.9.66")
 
 
-def test_a_release_candidate_needs_its_own_foreground_row():
-    """No inheritance: release preparation adds each rc's own row (scripts/prepare_release_ui.py)."""
-    final = max(harness.FOREGROUND_UI, key=harness.release_key)
-    with pytest.raises(harness.StepFailed):
-        harness.foreground_ui_command(f"{final}rc1")
+def test_an_unlisted_candidate_above_every_row_takes_the_newest_command(monkeypatch):
+    """Its own row is on its release branch only; a final, or a version below the newest row, stays unknown."""
+    rows = {"0.9.66": ("ui", "old"), "0.9.99rc10": ("ui", "ten"), "0.9.99rc2": ("ui", "two")}
+    monkeypatch.setattr(harness, "FOREGROUND_UI", rows)
+    for version, name in {"0.9.99rc2": "two", "0.9.99rc11": "ten", "0.9.100rc1": "ten"}.items():
+        assert harness.foreground_ui_command(version) == ("ui", name)
+    for version in ("0.9.99rc9", "0.9.67rc1", "0.9.99", "0.9.100", "0.9.100rc0", "0.9.100.dev1", ""):
+        with pytest.raises(harness.StepFailed, match="no recognized foreground UI command"):
+            harness.foreground_ui_command(version)
 
 
 def test_a_release_candidate_run_binds_the_rc_tag_assets_and_accepts_only_that_core(monkeypatch, tmp_path):
