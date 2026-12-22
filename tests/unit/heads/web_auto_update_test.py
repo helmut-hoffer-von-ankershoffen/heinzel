@@ -1585,13 +1585,13 @@ def test_an_update_that_stays_pending_never_keeps_the_app_from_following(make_ke
     monkeypatch.setattr(_desktop_installation, "install_desktop", lambda *_a, **_kw: "deferred")
     network, here, tries = [False], [False], []
 
-    def fetch(_version):
+    def fetch(_self, _version, _now):
         tries.append(clock.now)
         if not network[0]:
             raise HeinzelError("no network")  # noqa: EM101, TRY003 - a stand-in
         here[0] = True
 
-    monkeypatch.setattr(_desktop_ahead.AppAhead, "fetch", staticmethod(fetch))
+    monkeypatch.setattr(_desktop_ahead.AppAhead, "fetch", fetch)
     monkeypatch.setattr(_desktop_ahead._desktop_kept, "ready", lambda *_: here[0])
     kernel.bind(ReleaseSource, Releases("1.0.0"))
     kernel.bind(PluginReleases, Nothing())

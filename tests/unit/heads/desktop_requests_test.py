@@ -3,10 +3,12 @@
 GitHub is a counting fake below the real release check; the installer runs for real on a throwaway home (`mac`).
 """
 
+import errno
 import hashlib
 import io
 import json
 import time
+from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from email.message import Message
 from pathlib import Path
@@ -411,3 +413,93 @@ def _fresh(mac):
     folder = mac.bundle.parents[1] / "fresh"
     folder.mkdir()
     return folder
+
+
+def _behind_a_link(monkeypatch, tmp_path):
+    (tmp_path / "real").mkdir()
+    folder = tmp_path / "link"
+    folder.symlink_to(tmp_path / "real")
+    monkeypatch.setattr(_desktop_kept, "_folder", lambda: folder)
+
+
+def _no_room_for_the_copy(monkeypatch, _tmp_path):
+    def full(*_args, **_kwargs):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(_desktop_kept.shutil, "copyfile", full)
+
+
+def _emptied_by_macos(monkeypatch, _tmp_path):
+    accept = _desktop_kept.accept
+
+    def then_gone(version, flavor):
+        accept(version, flavor)
+        _desktop_kept.forget()
+
+    monkeypatch.setattr(_desktop_kept, "accept", then_gone)
+
+
+def _not_writable(monkeypatch, _tmp_path):
+    def refuse(_folder):
+        raise PermissionError(errno.EACCES, "Permission denied")
+
+    monkeypatch.setattr(_desktop_kept, "private_directory", refuse)
+
+
+@pytest.mark.parametrize("trouble", [_behind_a_link, _no_room_for_the_copy, _emptied_by_macos, _not_writable])
+def test_an_app_that_cannot_be_kept_is_downloaded_once_and_still_follows(mac, github, monkeypatch, tmp_path, trouble):
+    """hz loaded up to 119 MB again at every check, 60 times an hour on Dev."""
+    trouble(monkeypatch, tmp_path)
+    server = Server()
+    server.reason = lambda: None
+    server.check(60)
+    assert github.downloads.count(github.archive) == 1
+    assert AutoUpdater.app_waits(server, "electron") is None  # the countdown may start: the installer loads it itself
+    server.check(23 * 60)
+    assert github.downloads.count(github.archive) == 4  # every 6 hours
+    code, error = update()
+    assert code == 0, error.export_text()
+    assert (mac.bundle / "release").read_text() == __version__
+
+
+@pytest.mark.parametrize(
+    ("raised", "reason"),
+    [
+        (OSError(errno.ENOSPC, "No space left on device"), "No space left"),  # while the download is written
+        (RuntimeError("a fault nobody expected"), "ended without a result"),
+    ],
+)
+def test_a_download_that_ends_in_any_way_is_noted_and_not_repeated(mac, github, monkeypatch, raised, reason):
+    loads = []
+
+    def load(*_args, **_kwargs):
+        loads.append(1)
+        raise raised
+
+    monkeypatch.setattr(desktop, "fetch_archive", load)
+    server = Server()
+    server.reason = lambda: None
+    for _ in range(60):
+        with suppress(RuntimeError):  # the scheduler logs it and goes on
+            server.check(1)
+        server.now += timedelta(minutes=1)
+    assert len(loads) == 1
+    assert reason in AutoUpdater.app_waits(server, "electron")[0]
+
+
+def test_a_disk_that_is_full_while_the_download_is_written_waits_six_hours(mac, github, monkeypatch):
+    """The installer words it as a failed download and tries three times; the cause says what it was."""
+    monkeypatch.setattr(release, "RETRY_PAUSE", 0)
+    written = []
+
+    def full(target, *_args, **_kwargs):
+        def write():
+            written.append(target.name)
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+        release._retrying(write, f"Downloading {target.name}", release.SILENT)
+
+    monkeypatch.setattr(release, "_download", full)
+    server = Server()
+    server.check(5 * 60)
+    assert len(written) == release.ATTEMPTS

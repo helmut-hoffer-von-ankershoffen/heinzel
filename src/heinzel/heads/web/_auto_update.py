@@ -160,12 +160,13 @@ class AutoUpdater(Schedule):
         """Download the app of this hz while an update of hz or a plugin is pending; it is not installed now."""
         if not self._app_refreshes():
             return
+        now = self._clock()
         try:
             found = desktop_app_here()
             if found is not None and found.version and Version(found.version) < Version(self._version):
-                self._app_ahead.fetch(self._version)
+                with self._app_ahead.trying(self._version, now):
+                    self._app_ahead.fetch(self._version, now)
         except (HeinzelError, OSError, SubprocessError, InvalidVersion) as exc:
-            self._app_ahead.failed(self._version, self._clock(), exc)
             log_event(log, "update.auto.desktop", level=logging.WARNING, outcome="error", error=str(exc))
 
     def _refresh_desktop(self) -> None:
@@ -174,10 +175,13 @@ class AutoUpdater(Schedule):
             return
         from heinzel.heads._desktop_installation import install_desktop  # noqa: PLC0415 - managed Mac app only
 
+        now = self._clock()
         try:
             entries = self._kernel.resolve(Installation).tool_entrypoints()
             executable = next((entry for entry in entries if entry.name == "hz"), None)
-            if executable is not None:
+            if executable is None:
+                return
+            with self._app_ahead.trying(self._version, now):
                 status = install_desktop(self._version, executable, update_only=True)
                 if status in {"updated", "current", "installed-pending"}:
                     desktop_update_succeeded(Path.home())
@@ -185,9 +189,8 @@ class AutoUpdater(Schedule):
                 if status in {"updated", "deferred", "installed-pending"}:
                     log_event(log, "update.auto.desktop", status=status)
                 if status == "deferred":  # open: have everything here, so the countdown's install needs no network
-                    self._app_ahead.fetch(self._version)
+                    self._app_ahead.fetch(self._version, now)
         except (HeinzelError, OSError, SubprocessError) as exc:
-            self._app_ahead.failed(self._version, self._clock(), exc)
             log_event(log, "update.auto.desktop", level=logging.WARNING, outcome="error", error=str(exc))
 
 
