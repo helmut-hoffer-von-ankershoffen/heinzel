@@ -76,35 +76,32 @@ enum LiveActivityController {
             return
         }
         let update = ActivityContent(state: state, staleDate: CountdownPresentation.redraw(object))
-        let dismissal = CountdownPresentation.dismissal(object, now: .now, grace: graceOverride(defaults))
-        let live = AttentionPresentation(object).live && dismissal > .now
-        let started = CountdownPresentation.Started(id: id, dismissal: dismissal)
-        if running != nil {
-            await change(id, to: update, live: live, dismissal: dismissal)
-            return
-        }
-        // Ended by an earlier call (see `change`): the system removes it at its dismissal date, no app needed. It
-        // cannot be updated, so a newer object replaces it, and an answer ends it. The system allows the new one while
-        // the app is in front or runs one of the activity's buttons; otherwise the old one stays until its date.
+        // Ended by an earlier call (see `change`): the system removes it at its date, no app needed, and ignores a new one.
         let ended = all.filter { $0.activityState == .ended }
-        if let shown = ended.first {
-            guard shown.attributes.open(shown.content.state)?.attention?.rev != object.rev else { return }
+        let step = CountdownPresentation.step(
+            object, id: id, running: running != nil,
+            ended: ended.first.map { $0.attributes.open($0.content.state)?.attention?.rev ?? -1 },
+            started: CountdownPresentation.Started(defaults.string(forKey: startedKey)), now: .now, grace: graceOverride(defaults))
+        switch step {
+        case .keep: break
+        case .update(let until): await change(id, to: update, until: until)
+        case .start(let until):
+            if await start(attributes, update, dismissal: until) { remember(id, until, defaults) }
+        case .replace(let until, let orRemove):
             let old = Set(ended.map(\.id))
-            if !live {
-                await endEnded(old, .after(Date.now.addingTimeInterval(CountdownPresentation.answerGrace)))
-            } else if await start(attributes, update, dismissal: dismissal) {
-                await endEnded(old, .immediate)
-                defaults.set(started.stored, forKey: startedKey)
-            }
-        } else if live, CountdownPresentation.Started(defaults.string(forKey: startedKey))?
-            .allows(id, until: dismissal, now: .now) ?? true {
-            if await start(attributes, update, dismissal: dismissal) { defaults.set(started.stored, forKey: startedKey) }
+            let replaced = await start(attributes, update, dismissal: until)
+            if replaced || orRemove { await endNow(old) }
+            if replaced && !orRemove { remember(id, until, defaults) }
         }
     }
 
-    private nonisolated static func endEnded(_ ids: Set<String>, _ policy: ActivityUIDismissalPolicy) async {
+    private static func remember(_ id: String, _ dismissal: Date, _ defaults: UserDefaults) {
+        defaults.set(CountdownPresentation.Started(id: id, dismissal: dismissal).stored, forKey: startedKey)
+    }
+
+    private nonisolated static func endNow(_ ids: Set<String>) async {
         for activity in Activity<MeetingActivity>.activities where ids.contains(activity.id) {
-            await activity.end(nil, dismissalPolicy: policy)
+            await activity.end(nil, dismissalPolicy: .immediate)
         }
     }
 
@@ -146,12 +143,11 @@ enum LiveActivityController {
     /// Off the main actor: an activity is not sendable, so it is looked up and changed in one place.
     /// An activity that is ended cannot change again, and only an ended one has a dismissal date the system keeps with
     /// the app closed. So a live countdown shows its content and ends in the same call: it stays on the Lock Screen
-    /// until `dismissal`. An answer leaves it for `CountdownPresentation.answerGrace` more seconds.
-    private nonisolated static func change(_ id: String, to content: ActivityContent<LiveSealedState>, live: Bool,
-                                           dismissal: Date) async {
+    /// until then.
+    private nonisolated static func change(_ id: String, to content: ActivityContent<LiveSealedState>,
+                                           until: Date) async {
         for activity in Activity<MeetingActivity>.activities
             where activity.attributes.id == id && (activity.activityState == .active || activity.activityState == .stale) {
-            let until = live ? dismissal : Date.now.addingTimeInterval(CountdownPresentation.answerGrace)
             await activity.end(content, dismissalPolicy: .after(until))
         }
     }
@@ -245,7 +241,7 @@ enum LiveActivityController {
     }
 
     /// `-HeinzelDemoActivity countdown -HeinzelDemoSituation free|none|follow -HeinzelDemoMinutes <left>`, with
-    /// `-HeinzelDemoPhase going|gonext|end`: an invented object, shown and scheduled as the real one would be.
+    /// `-HeinzelDemoPhase going|gonext|ended|end`: an invented object, shown and scheduled as the real one would be.
     private static func countdownDemo(_ defaults: UserDefaults) async {
         let situation = defaults.string(forKey: "HeinzelDemoSituation") ?? "follow"
         let phase = defaults.string(forKey: "HeinzelDemoPhase") ?? ""
@@ -273,6 +269,15 @@ enum LiveActivityController {
         await show(shown, workspace: demoWorkspace, defaults: defaults)
         await AttentionNotifications.sync(shown, center: UNUserNotificationCenter.current())
         await logPending()
+        if phase == "ended" {
+            // Answered a moment later, as Ended is on the Lock Screen: the card says so and goes after `answerGrace`.
+            try? await Task.sleep(for: .seconds(4))
+            let answered = AttentionObject(
+                id: "demo", rev: 2, mode: mode, target: target, current: shown.current, next: shown.next, speaker: shown.speaker,
+                told: false, muted: false, skip: false, done: .init(kind: .ended, at: Int(Date.now.timeIntervalSince1970)), can: [])
+            await show(answered, workspace: demoWorkspace, defaults: defaults)
+            await AttentionNotifications.sync(answered, center: UNUserNotificationCenter.current())
+        }
         if phase == "gonext" {
             await show(object(.going), workspace: demoWorkspace, defaults: defaults)
             await AttentionNotifications.sync(object(.going), center: UNUserNotificationCenter.current())

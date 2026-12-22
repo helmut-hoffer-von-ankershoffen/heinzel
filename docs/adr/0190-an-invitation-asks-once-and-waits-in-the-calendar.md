@@ -38,8 +38,8 @@ Chosen option: **hz plans one silent card and a list; the clients draw**.
 - **It asks once.** Without a click it folds after half a minute into the list under the meeting cards, and comes back
   only when the meeting moves. On the Mac it has no sound, and waits while a display is mirrored, titles are hidden, the
   screen is locked or a call runs.
-- **What it says**: who asks, what, when, where, and one line on the day then: free, an overlap, no break before or
-  after, or outside the working hours. A private one has no title.
+- **What it says**: who asks, what, when, where, and one line on the day then: free, an overlap, focus time or time
+  off, no break before or after, or outside the working hours. A private one has no title.
 - **The answer**: Accept and Maybe go out after five seconds, with Undo until then. Decline first shows what the
   organizer gets. What the display says afterwards is what the calendar confirmed. An answer belongs to the invitation
   and the time it was given for: if that one moved or is gone, nothing is sent, and the card says so. In a series the
