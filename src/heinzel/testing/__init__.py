@@ -18,7 +18,8 @@ stores credentials asks for `hz_credentials`, which keeps them in memory; one th
 
 A project that declares the markers `unit`, `integration` and `e2e` (Heinzelmännchen and every plugin from its
 template) also gets the test-suite policy of docs/CODING_STANDARDS.md: every test carries exactly one of them, they
-run in that order, and each test has its level's timeout (`TIMEOUTS`) unless it sets `@pytest.mark.timeout`.
+run in that order, and each test has its level's timeout (`TIMEOUTS`) unless it sets `@pytest.mark.timeout`. A unit
+test's timeout is CPU time, so a stalled machine turns no test red (`heinzel.testing._limits`).
 """
 
 import json
@@ -28,6 +29,14 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
 import pytest
+
+from heinzel.testing._limits import (
+    BUDGET,
+    UNIT_HANG,
+    pytest_runtest_makereport,  # noqa: F401 - pytest finds the hooks in this module
+    pytest_runtest_protocol,  # noqa: F401
+    pytest_terminal_summary,  # noqa: F401
+)
 
 # The levels and deadline helpers live in a module without a Heinzelmännchen import: a test that needs only `scaled`
 # then does not depend, for the pre-push test selection (scripts/related_tests.py), on the kernel the fixtures build.
@@ -235,13 +244,21 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         return
     scale = timeout_scale()
     for item in items:
+        level = CATEGORIES[_category_index(item)]
         marker = item.get_closest_marker("timeout")
-        if marker is None:
-            item.add_marker(pytest.mark.timeout(scaled(TIMEOUTS[CATEGORIES[_category_index(item)]])))
-        elif scale != 1 and (marker.args or "timeout" in marker.kwargs):
+        own = marker is not None and (marker.args or "timeout" in marker.kwargs)
+        if marker is not None and not own:
+            continue  # only options (method, func_only): pytest-timeout's own setting is the limit
+        seconds, options = TIMEOUTS[level], {}
+        if marker is not None:
             seconds = marker.args[0] if marker.args else marker.kwargs["timeout"]
-            options = {key: value for key, value in marker.kwargs.items() if key != "timeout"}  # method, func_only
-            item.add_marker(pytest.mark.timeout(seconds * scale, **options), append=False)  # first marker wins
+            options = {key: value for key, value in marker.kwargs.items() if key != "timeout"}
+        limit = seconds
+        if level == "unit" and seconds:  # 0 or None switches the timeout off
+            item.stash[BUDGET] = scaled(seconds)
+            limit = max(seconds, UNIT_HANG)
+        if limit and (marker is None or scale != 1 or limit != seconds):
+            item.add_marker(pytest.mark.timeout(limit * scale, **options), append=False)  # first marker wins
 
 
 def _category_index(item: pytest.Item) -> int:

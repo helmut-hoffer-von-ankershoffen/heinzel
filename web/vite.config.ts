@@ -80,8 +80,9 @@ export default defineConfig({
     setupFiles: ["./src/test/setup.ts"],
     include: ["src/**/*.test.{ts,tsx}", "e2e/**/*.test.mjs"],
     css: false,
-    // A test's budget, not a speed check: several builds running at once (agents, CI neighbours) can starve a jsdom
-    // render of CPU for seconds, and vitest's 5 s default then fails tests that pass alone.
-    testTimeout: 20_000,
+    // Only stops a hang: several builds running at once (agents, CI neighbours) can starve a jsdom render of CPU, and a
+    // test cut off half-way runs on into the next ones. src/test/budget.ts judges a slow test by its CPU time.
+    testTimeout: 60_000,
+    hookTimeout: 60_000,
   },
 });

@@ -22,6 +22,7 @@ from heinzel.testing import (
     scaled,
     timeout_scale,
 )
+from heinzel.testing._limits import BUDGET, UNIT_HANG
 
 pytestmark = pytest.mark.unit
 
@@ -33,6 +34,7 @@ MARKERS = [f"{level}: description" for level in CATEGORIES]
 class FakeItem:
     nodeid: str
     markers: dict[str, pytest.Mark] = field(default_factory=dict)
+    stash: pytest.Stash = field(default_factory=pytest.Stash)
 
     def get_closest_marker(self, name: str) -> pytest.Mark | None:
         return self.markers.get(name)
@@ -62,10 +64,28 @@ def test_orders_tests_by_level_and_gives_each_its_timeout_unless_set():
     pytest_collection_modifyitems(config(MARKERS), items)  # type: ignore[arg-type]
     assert [i.nodeid for i in items] == ["u", "i", "e"]
     assert [i.markers["timeout"].args[0] for i in items] == [
-        scaled(TIMEOUTS["unit"]),
+        scaled(UNIT_HANG),
         scaled(60),
         scaled(TIMEOUTS["e2e"]),
     ]
+    assert [i.stash.get(BUDGET, None) for i in items] == [scaled(TIMEOUTS["unit"]), None, None]
+
+
+@pytest.mark.parametrize(("own", "hang"), [(2, 60), (30, 60), (120, 120)])
+def test_a_unit_tests_own_timeout_is_its_budget_and_a_hang_ends_no_earlier_than_the_limit(own, hang):
+    marked = item("u", "unit", timeout=own)
+    pytest_collection_modifyitems(config(MARKERS), [marked])  # type: ignore[arg-type]
+    assert marked.stash[BUDGET] == scaled(own)
+    assert marked.markers["timeout"].args[0] == scaled(hang)
+
+
+@pytest.mark.parametrize("mark", [pytest.mark.timeout(0), pytest.mark.timeout(func_only=True)])
+def test_a_unit_test_without_seconds_of_its_own_keeps_its_marker(mark):
+    marked = item("u", "unit")
+    marked.markers["timeout"] = mark.mark
+    pytest_collection_modifyitems(config(MARKERS), [marked])  # type: ignore[arg-type]
+    assert marked.markers["timeout"] == mark.mark
+    assert BUDGET not in marked.stash
 
 
 def test_a_scaled_timeout_keeps_the_markers_other_options(monkeypatch):
@@ -98,7 +118,8 @@ def test_sets_no_timeout_without_pytest_timeout():
 def test_this_suite_runs_with_the_policy(request):
     marker = request.node.get_closest_marker("timeout")
     assert marker
-    assert marker.args[0] == scaled(TIMEOUTS["unit"])
+    assert marker.args[0] == scaled(UNIT_HANG)
+    assert request.node.stash[BUDGET] == scaled(TIMEOUTS["unit"])
 
 
 @pytest.mark.parametrize(
@@ -117,7 +138,8 @@ def test_scale_multiplies_level_and_explicit_timeouts(monkeypatch):
     integration_item = item("i", "integration", timeout=60)  # unscaled: the marker under test
     items = [item("u", "unit"), integration_item]
     pytest_collection_modifyitems(config(MARKERS), items)  # type: ignore[arg-type]
-    assert [i.markers["timeout"].args[0] for i in items] == [15, 180]
+    assert [i.markers["timeout"].args[0] for i in items] == [180, 180]
+    assert items[0].stash[BUDGET] == 15
 
 
 def test_coding_standards_state_the_enforced_timeouts():
@@ -128,6 +150,7 @@ def test_coding_standards_state_the_enforced_timeouts():
         for level, seconds in re.findall(r"^\| `(\w+)` \|.*\| (\d+) s\b[^|]*\|$", standards, re.MULTILINE)
     }
     assert documented == TIMEOUTS
+    assert f"| {TIMEOUTS['unit']} s of CPU time; a hang ends after {UNIT_HANG} s |" in standards
 
 
 @pytest.mark.parametrize("pyproject", ["pyproject.toml", "template/pyproject.toml.jinja"])
@@ -135,6 +158,7 @@ def test_marker_descriptions_state_the_enforced_timeouts(pyproject):
     text = (REPO / pyproject).read_text(encoding="utf-8")
     described = {level: int(seconds) for level, seconds in re.findall(r'"(\w+): [^"]*Timeout (\d+) s\b', text)}
     assert described == TIMEOUTS
+    assert f"Timeout {TIMEOUTS['unit']} s of CPU time; a hang ends after {UNIT_HANG} s." in text
 
 
 def test_plugins_get_the_policy_from_heinzel_testing():

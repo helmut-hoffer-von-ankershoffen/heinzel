@@ -121,9 +121,13 @@ The `heinzel.testing` pytest plugin enforces the markers and the timeouts below,
 
 | Marker | What it tests | Collaborators | Network | Timeout |
 | --- | --- | --- | --- | --- |
-| `unit` | One layer of one module in isolation | Mocked, except shared kernel utilities | Never | 5 s |
+| `unit` | One layer of one module in isolation | Mocked, except shared kernel utilities | Never | 5 s of CPU time; a hang ends after 60 s |
 | `integration` | Interactions across layers (head → kernel → module → service) or between modules | Real objects, real file I/O, real subprocesses; external services mocked | Never | 15 s |
 | `e2e` | Complete workflows as a user runs them (`uv tool install`, `hz system plugin add`) | Everything real | Yes | 120 s, or longer set on the test; ≥ 5 min ⇒ also `long_running` |
+
+A unit test is judged by the CPU time it used, with the child processes it waited for, so a stalled machine turns none
+red. When only its wall time is over 5 s, it runs once more: over 5 s again and it fails, for it sleeps or waits;
+otherwise it passes and the summary names it. `@pytest.mark.timeout(N)` on a unit test sets N in place of the 5 s.
 
 - File names end in `_test.py` and mirror `src/`: `tests/unit/kernel/kernel_test.py` tests `src/heinzel/kernel/_kernel.py`.
 - Arrange–act–assert, one behaviour per test, names that state the behaviour:
