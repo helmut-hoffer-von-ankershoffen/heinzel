@@ -45,11 +45,13 @@ Each private case supplies an explicitly fictional name, handle, role, time zone
 and `HZ_TEAM__NAME` configuration. This is noninteractive setup input; it does not prove interactive onboarding or
 discover a real person's identity. Installed foreground starts read the private prefix's Core distribution metadata,
 require the case's expected version, and use `hz ui serve` for the versions with explicit entries in `FOREGROUND_UI`
-(0.9.66, the oldest app that can update, and later). Unknown versions fail before foreground startup. The harness still checks the
+(0.9.66, the oldest app that can update, and later). A release candidate's own entry is only on its release branch, so
+the harness on main gives an unlisted candidate above every entry the newest entry's command. Other unknown
+versions fail before foreground startup. The harness still checks the
 installed bytes and running app.
 
 Core release preparation verifies the current CLI command tree and adds the exact version to `FOREGROUND_UI` in the
-release PR. Candidate CI checks the declared version against the CLI command tree. Check an entry without running
+release PR or the candidate's stamp. Publication requires that exact entry. Candidate CI checks the declared version against the CLI command tree. Check an entry without running
 acceptance with `python3 -I scripts/acceptance/run_acceptance.py --check-foreground-ui VERSION`.
 
 Preflight runs before any case and executes nothing: PyPI latest and its wheel digest, the governed latest app tag,

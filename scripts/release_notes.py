@@ -101,6 +101,41 @@ def previous_candidate(changelog: str, version: str) -> str | None:
     return f"{match[1]}rc{max(earlier)}" if earlier else None
 
 
+def with_previous_candidate(changelog: str, version: str) -> str:
+    """`changelog` plus the section of the candidate tagged before `version`, read from that tag when it is not here.
+
+    A candidate's section is in the stamp on its own release branch, never on main, so the next one's tree lacks it.
+
+    Raises:
+        ValueError: If the earlier tag's changelog has no section for it.
+    """
+    match = CANDIDATE.fullmatch(version)
+    if match is None:
+        return changelog
+    tags = subprocess.run(  # noqa: S603 - fixed git argv, the version matched CANDIDATE
+        ["git", "tag", "--list", f"v{match[1]}rc*"],  # noqa: S607
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    ).stdout.split()
+    numbers = [int(found[2]) for tag in tags if (found := CANDIDATE.fullmatch(tag))]
+    earlier = [number for number in numbers if number < int(match[2])]
+    if not earlier:
+        return changelog
+    previous = f"{match[1]}rc{max(earlier)}"
+    if re.search(rf"^## \[{re.escape(previous)}\]", changelog, flags=re.MULTILINE):
+        return changelog
+    tagged = subprocess.run(  # noqa: S603
+        ["git", "show", f"v{previous}:CHANGELOG.md"],  # noqa: S607
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    ).stdout
+    return f"{changelog.rstrip()}\n\n## [{previous}]\n\n{section(tagged, previous)}"
+
+
 def entry_key(entry: str) -> str:
     """What makes an entry the same in two sections: its own pull request, the last it names, or else its text.
 
@@ -170,7 +205,7 @@ def main() -> int:
     try:
         changelog = Path("CHANGELOG.md").read_text(encoding="utf-8")
         notes = with_missing(section(changelog, version), tag_subjects(version))
-        print(since_previous_candidate(changelog, version, notes), end="")
+        print(since_previous_candidate(with_previous_candidate(changelog, version), version, notes), end="")
     except ValueError as exc:
         print(exc, file=sys.stderr)
         return 1

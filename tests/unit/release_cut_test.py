@@ -177,6 +177,57 @@ def test_a_stamp_on_the_base_passes_the_publish_release_source_check(repo):
     assert done.stdout.strip() == f"commit={git('rev-parse', 'HEAD')}"
 
 
+def test_the_tail_and_the_next_cut_read_a_tagged_candidate_from_main_without_its_stamp(repo):
+    """The stamp stays on its release branch: what reads the candidate later has main's tree, which never names it."""
+    root, git = repo
+    first = (
+        SECTION.format(v="0.9.99rc17").rstrip()
+        + "\n- *(web)* A reviewed change ([#1402](https://example.invalid/1402))\n"
+    )
+    stamp_and_tag(root, git, "0.9.99rc17", first)
+    harness = root / "scripts/acceptance/run_acceptance.py"
+
+    def isolated(code):
+        return subprocess.run(
+            [sys.executable, "-I", "-c", code, str(harness)],
+            capture_output=True,
+            text=True,
+            timeout=scaled(30),
+            check=False,
+        )
+
+    judge = "import runpy, sys; print(runpy.run_path(sys.argv[1])['foreground_ui_command']('0.9.99rc17'))"
+    listed = "import runpy, sys; print(runpy.run_path(sys.argv[1])['check_release_ui'](['0.9.99rc17']))"
+    assert isolated(listed).returncode == 0  # the tag's own tree lists it: publication requires that
+    git("checkout", "--quiet", "--detach", "refs/remotes/origin/main")
+    for name in (*cut.STAMPED, cut.CHANGELOG):
+        assert "0.9.99rc17" not in (root / name).read_text(encoding="utf-8")
+    judged = isolated(judge)
+    assert judged.stdout.strip() == "('ui', 'serve')", judged.stderr  # acceptance, on main
+    assert isolated(listed).returncode == 1  # main's tree still cannot publish it
+
+    (root / "feature.py").write_text("code = 2\n")
+    git("commit", "--all", "-m", "fix(web): the next change (#1403)")
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+    planned = cut.plan(root, git("rev-parse", "HEAD"), git("tag", "--list").split())
+    assert planned is not None
+    assert (planned["version"], planned["current"]) == ("0.9.99rc18", PIN)
+    both = first.replace("rc17", "rc18") + "- *(web)* The next change ([#1403](https://example.invalid/1403))\n"
+    stamp_and_tag(root, git, "0.9.99rc18", both)
+    notes = subprocess.run(
+        [sys.executable, "-I", str(ROOT / "scripts/release_notes.py"), "v0.9.99rc18"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        timeout=scaled(30),
+        check=False,
+    )
+    assert notes.returncode == 0, notes.stderr
+    assert "new since v0.9.99rc17" in notes.stdout  # read from the tag, not the older section main has
+    assert "#1403" in notes.stdout
+    assert "#1402" not in notes.stdout
+
+
 def test_a_stamp_that_changes_code_is_refused(repo):
     root, git = repo
     base = git("rev-parse", "HEAD")
