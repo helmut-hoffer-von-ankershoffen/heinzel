@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 from heinzel.kernel._logging import log_event
 
 if TYPE_CHECKING:
-    from heinzel.kernel import Kernel
+    from heinzel.kernel._head_view import HeadKernel
 
 logger = logging.getLogger(__name__)
 
@@ -22,7 +22,7 @@ RUN_JOB = ["system", "daemon", "run-job"]
 """What the background service starts for every run of a job: it serves no views, so their bundles stay unread."""
 
 
-def _boot_run() -> "Kernel":
+def _boot_run() -> "HeadKernel":
     """The kernel for one run of a job, with only the job's own plugin if the background service says that is enough.
 
     If that plugin can't be loaded alone, this process starts again, once and in full; no job ran yet.
