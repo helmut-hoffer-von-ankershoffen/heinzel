@@ -174,6 +174,19 @@ def _wheel_of(version: Version, files: object) -> IndexRelease | None:
     return None
 
 
+def flagged(release: Fields) -> bool:
+    """Whether GitHub flags the release as a pre-release: held for acceptance, or a candidate.
+
+    Only its clear "no" makes a release Stable; an answer without the flag says nothing.
+    """
+    return release.get("prerelease") is not False
+
+
+def is_public(release: Fields) -> bool:
+    """Whether GitHub's answer clearly shows a published release that is Stable: no draft, no pre-release."""
+    return release.get("draft") is False and not flagged(release)
+
+
 def wheel_digest(release: Fields, version: Version) -> str | None:
     """The sha256 GitHub computed for a REST API release's wheel asset; None if it names none."""
     assets = release.get("assets")
@@ -347,8 +360,8 @@ class Lookup:
             named = Version(str(fields.get("tag_name", "")).removeprefix("v"))
         except InvalidVersion:
             named = None
-        held = bool(fields.get("prerelease")) and not release.version.is_prerelease
-        if fields.get("draft") or held or named != release.version:
+        held = flagged(fields) and not release.version.is_prerelease
+        if fields.get("draft") is not False or held or named != release.version:
             msg = f"GitHub shows no published release {version}"
             raise ValueError(msg)
         if (digest := wheel_digest(fields, release.version)) is not None and digest != release.sha256:

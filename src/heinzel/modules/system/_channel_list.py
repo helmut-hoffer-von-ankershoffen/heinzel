@@ -6,7 +6,7 @@ requests an hour per address, shared by every Mac behind one router, and Dev che
 one failure, is kept on disk for `KEPT` and used by every hz process of this computer.
 """
 
-__lazy_modules__ = ["heinzel.modules.system._release_pages"]
+__lazy_modules__ = ["heinzel.modules.system._release_index", "heinzel.modules.system._release_pages"]
 
 import json
 import os
@@ -16,6 +16,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
 
+from heinzel.modules.system._release_index import is_public
 from heinzel.modules.system._release_pages import ReleasePages
 
 KEPT = timedelta(minutes=10)
@@ -92,7 +93,7 @@ class ChannelList:
 def _is_stable(item: object) -> bool:
     """Whether `item` is a published final release."""
     release = cast("dict[str, object]", item) if isinstance(item, dict) else {}
-    if release.get("draft") or release.get("prerelease"):
+    if not is_public(release):
         return False
     return re.fullmatch(r"v\d+\.\d+\.\d+", str(release.get("tag_name"))) is not None
 

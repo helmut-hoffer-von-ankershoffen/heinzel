@@ -704,7 +704,7 @@ class CookieImport:
             request["profile"] = profile
         answer = self._send("cookies_consent", request)
         grant = answer.get("grant")
-        if answer.get("allowed") is not True or not isinstance(grant, str):
+        if answer.get("allowed") is not True or not isinstance(grant, str) or not grant:
             verb = "imported" if purpose == "import" else "removed"
             msg = (
                 f"The first {done} sites were {verb}; the rest was not: you did not allow it in the desktop app."
