@@ -29,6 +29,7 @@ from heinzel.modules.org._attention_drafts import Draft
 from heinzel.modules.org._reminder_service import Profile
 from heinzel.services.core._attention import Given, State
 from heinzel.services.core._attention_overlap import Picked
+from heinzel.services.core._invitations import Known as Invited
 
 KEEP = timedelta(days=1)
 """An object's record not served this long is dropped."""
@@ -87,6 +88,8 @@ class _Facts(BaseModel):
     answers: dict[str, Given] = Field(default_factory=dict[str, Given])
     picks: dict[str, Picked] = Field(default_factory=dict[str, Picked])
     week: dict[str, Ran] = Field(default_factory=dict[str, Ran])
+    invitations: dict[str, Invited] | None = None
+    reviewed: str = ""
 
 
 @dataclass
@@ -100,6 +103,10 @@ class Store:
     """Which of several meetings at once the person goes to, by that meeting."""
     week: dict[str, Ran] = field(default_factory=dict[str, Ran])
     """How this week's meetings ended, by a digest of the meeting and its start."""
+    invitations: dict[str, Invited] | None = None
+    """What is known of invitations, by occurrence; None before the first read ever, which makes nothing new."""
+    reviewed: str = ""
+    """The day whose morning review was put away or answered."""
 
 
 _RECORDS = TypeAdapter(dict[str, Record])
@@ -122,13 +129,27 @@ def _loaded(path: Path, more: Path, now: datetime) -> Store:
     fresh = {name: record for name, record in records.items() if now - record.touched <= KEEP}
     picks = {name: held for name, held in facts.picks.items() if held.start > (now - KEEP).timestamp()}
     week = {name: held for name, held in facts.week.items() if held.end > (now - KEEP_WEEK).timestamp()}
-    return Store(records=fresh, folder=path.parent, answers=facts.answers, picks=picks, week=week)
+    return Store(
+        records=fresh,
+        folder=path.parent,
+        answers=facts.answers,
+        picks=picks,
+        week=week,
+        invitations=facts.invitations,
+        reviewed=facts.reviewed,
+    )
 
 
 def _split(store: Store) -> tuple[bytes, bytes]:
     """The two files' bytes: what every hz reads, and the newer facts."""
     old: dict[str, dict[str, JsonValue]] = {}
-    facts = _Facts(answers=store.answers, picks=store.picks, week=store.week)
+    facts = _Facts(
+        answers=store.answers,
+        picks=store.picks,
+        week=store.week,
+        invitations=store.invitations,
+        reviewed=store.reviewed,
+    )
     for name, record in store.records.items():
         shown: dict[str, JsonValue] = record.model_dump(mode="json", exclude_defaults=True, exclude={"state", "draft"})
         state: dict[str, JsonValue] = record.state.model_dump(mode="json", exclude_defaults=True)
@@ -209,10 +230,13 @@ def opened(now: datetime, *, keep: bool = True) -> Generator[Store]:
         raise HeinzelError(msg) from None
 
 
-def forget_week() -> None:
-    """Nothing about the week is kept once no calendar is connected, it is signed out, or the countdown is off."""
+def forget(*, week: bool = True) -> None:
+    """Nothing is kept of invitations once they are off; nor of the `week` once the countdown is off or signed out."""
     path = Path(Profile.selected().environment["HZ_STATE_DIR"]) / "calendar-reminders" / "attention-more.json"
     with contextlib.suppress(HeinzelError, OSError):  # the next read tries again
-        if path.exists() and b'"week"' in path.read_bytes():
+        held = path.read_bytes() if path.exists() else b""
+        if b'"invitations"' in held or (week and b'"week"' in held):
             with opened(datetime.now(UTC)) as store:
-                store.week.clear()
+                store.invitations = None
+                if week:
+                    store.week.clear()

@@ -139,12 +139,13 @@ def clock() -> datetime:
     return datetime.now(UTC)
 
 
-def read_events(
+def read_events(  # noqa: PLR0913, PLR0917 - what is read, from where, and how far
     calendar: Calendar,
     view: CapabilityView,
     choice: Chosen | None = None,
     home: str | None = None,
     last: LastGood | None = None,
+    ahead: timedelta = AHEAD,
 ) -> CalendarEvents:
     """Read the connected calendar around `now`; a calendar that fails this once keeps its last good events.
 
@@ -158,7 +159,7 @@ def read_events(
         return CalendarEvents()
     try:
         now = clock()
-        window = Window(since=now - AROUND, until=now + AHEAD)
+        window = Window(since=now - AROUND, until=now + ahead)
         selection = effective_selection(adapter, None, choice)
         events, warnings, chosen, complete, kept, unread = read_steady(calendar, window, adapter, selection, last, now)
     except HeinzelError:

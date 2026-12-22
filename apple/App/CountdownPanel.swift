@@ -71,6 +71,8 @@ struct CountdownWiring {
     /// Whether others see this screen as macOS can tell: a mirrored display (a projector, AirPlay). macOS has no public
     /// way to know that an app records or shares the screen, so nothing here claims to notice that.
     var mirrored: @MainActor () -> Bool = CountdownAudience.mirrored
+    /// Whether a call runs: some app uses the microphone.
+    var inCall: @MainActor () -> Bool = CountdownCall.active
     /// Minutes by car from here to an address; nil where it cannot be known. The countdown never waits for it.
     var travel: @MainActor (_ address: String) async -> Int? = { await CountdownTravel.minutes(to: $0) }
 }
@@ -323,7 +325,7 @@ final class CountdownModel {
     /// Draws the look; the probe swaps it for one made from the generated script.
     var art: CountdownArt = .shared
     var locked = false
-    var inCall = false
+    private(set) var inCall = false
 
     private let wiring: CountdownWiring
     private let clock: () -> Date
@@ -356,6 +358,8 @@ final class CountdownModel {
     func tick() {
         now = clock()
         mirrored = wiring.mirrored()
+        checkCall()
+        tickInvitations()
         if let object, now.timeIntervalSince1970 >= Double(object.target) + Self.stale { apply(nil) }
         if hiddenAt != nil && !hiddenUntilNextStep { hiddenAt = nil }
         if let problemAt, now.timeIntervalSince(problemAt) >= Self.problemLife { say(nil) }
@@ -388,6 +392,7 @@ final class CountdownModel {
     }
 
     var form: CountdownForm? {
+        if invited != nil || invitedNote != nil { return .grown }
         guard let object, let presentation else { return nil }
         return .of(object, presentation, now: now, opened: opened || choice != nil)
     }
@@ -417,7 +422,119 @@ final class CountdownModel {
         return object.skip || skippedLocally.contains(object.id) || hiddenUntilNextStep
     }
 
-    var windowShown: Bool { object != nil && !locked && !away }
+    var windowShown: Bool { invited != nil || invitedNote != nil || object != nil && !locked && !away }
+
+    // MARK: Invitations
+
+    private(set) var invitations: AttentionInvitations?
+    /// The Accept or Maybe that goes out at `at`, until then it can be undone.
+    private(set) var pendingAnswer: (invitation: AttentionInvitation, act: AttentionAct, at: Date)?
+    /// The invitation whose Decline the person looks at before it goes out. It stays this one, whatever hz puts first.
+    private(set) var declining: AttentionInvitation?
+    /// What became of the last answer, in words, for a moment.
+    private(set) var answered: (words: String, at: Date)?
+    private var invitedSince: Date?
+    private var answering = false
+    static let undoTime: TimeInterval = 5
+    /// How long a card nobody touches stays before it folds into the calendar.
+    static let invitedLife: TimeInterval = 30
+    static let answeredLife: TimeInterval = 4
+    static let changed = "That invitation changed or is gone. Nothing was sent."
+
+    /// A countdown always wins; before an audience, on a locked screen or in a call an invitation waits.
+    private var mayInvite: Bool { object == nil && !locked && audience == .alone }
+
+    /// The card shown now.
+    var invited: AttentionInvitations? {
+        guard mayInvite, !inCall, let invitations, !invitations.invitations.isEmpty else { return nil }
+        return invitations
+    }
+
+    /// The one on the card: the one being answered, else hz's first.
+    var invitation: AttentionInvitation? {
+        guard let items = invited?.invitations else { return nil }
+        guard let held = declining ?? pendingAnswer?.invitation else { return items.first }
+        return items.first { $0.id == held.id } ?? held
+    }
+
+    /// What became of an answer, once no card is left to say it on.
+    var invitedNote: String? { mayInvite && !inCall && invited == nil ? answered?.words : nil }
+
+    /// Asked only while there is something a call matters for: a sound, or an invitation that would show.
+    private func checkCall() {
+        let waits = mayInvite && invitations?.invitations.isEmpty == false
+        inCall = (object != nil || waits) && wiring.inCall()
+    }
+
+    /// An answer to `item`, the one the button stood on. Accept and Maybe wait for an Undo, Decline first shows what it
+    /// sends.
+    func answer(_ act: AttentionAct, _ item: AttentionInvitation) {
+        guard let card = invited, pendingAnswer == nil, !answering else { return }
+        (invitedSince, answered) = (now, nil)
+        guard card.invitations.contains(where: { $0.same(item) }), declining?.same(item) != false else {
+            return nothingSent()
+        }
+        if act == .decline {
+            if declining == nil { declining = item; return }
+            declining = nil
+            Task { await send(item, act) }
+        } else {
+            declining = nil
+            pendingAnswer = (item, act, now.addingTimeInterval(Self.undoTime))
+        }
+    }
+
+    private func nothingSent() { (declining, answered) = (nil, (Self.changed, now)) }
+    func undoAnswer() { (pendingAnswer, invitedSince) = (nil, now) }
+    func keepInvitation() { (declining, invitedSince) = (nil, now) }
+
+    /// hz's newest card. What the person is answering stays on it, or is said to have changed.
+    private func receive(_ card: AttentionInvitations?) {
+        guard pendingAnswer == nil, !answering else { return }
+        if card?.id != invitations?.id { invitedSince = nil }
+        invitations = card
+        if let held = declining, card?.invitations.contains(where: { $0.same(held) }) != true { nothingSent() }
+        checkCall()
+    }
+
+    /// Later, or half a minute without a click: into the calendar's list, and it does not come back by itself.
+    func putAway() async {
+        answered = nil
+        guard let card = invitations else { return }
+        (invitations, declining) = (nil, nil)
+        _ = await perform(.invitation(card.id, .later))
+        await refresh()
+    }
+
+    private func send(_ invitation: AttentionInvitation, _ act: AttentionAct) async {
+        answering = true
+        defer { answering = false }
+        let words: String
+        switch await perform(.invitation(invitation.id, act, of: invitation)) {
+        case .done(let response) where response.answered == true:
+            invitations = response.invitation
+            words = "Your calendar says \(act == .accept ? "accepted" : act == .tentative ? "maybe" : "declined"): \(invitation.name)."
+        case .stale(let response):
+            invitations = response.invitation
+            words = response.error ?? Self.changed
+        case .notSent(let response): words = response.error ?? "Not answered. It stays in your calendar."
+        case .unknown: words = "That invitation is gone. Nothing was answered."
+        default: words = "Not confirmed. Look in your calendar."
+        }
+        (answered, invitedSince) = ((words, now), now)
+        if invitations == nil { await refresh() }
+    }
+
+    private func tickInvitations() {
+        if let held = pendingAnswer, now >= held.at {
+            pendingAnswer = nil
+            Task { await send(held.invitation, held.act) }
+        }
+        if let answered, now.timeIntervalSince(answered.at) >= Self.answeredLife { self.answered = nil }
+        guard invited != nil else { invitedSince = nil; return }
+        guard let since = invitedSince else { invitedSince = now; return }
+        if pendingAnswer == nil, !answering, declining == nil, now.timeIntervalSince(since) >= Self.invitedLife { Task { await putAway() } }
+    }
 
     /// The meeting running now, as hz's last read named it.
     private(set) var running: AttentionRunning?
@@ -686,7 +803,7 @@ final class CountdownModel {
         case .skip: dismiss(); self.choice = .hide
         case .directions: openDirections()
         case .arrived, .back, .accept, .tentative, .break, .focus, .stay: await send(choice)
-        case .choose, .leave: break  // only ever offered on one of several meetings, see `press(_:on:)`
+        case .choose, .leave, .later: break  // only ever offered on one of several meetings, see `press(_:on:)`
         case .approve: break
         }
     }
@@ -834,6 +951,16 @@ final class CountdownModel {
         apply(held.object)
     }
 
+    /// One act to hz, whatever it is about; nil when this Mac cannot answer.
+    private func perform(_ action: AttentionAction) async -> AttentionActOutcome? {
+        guard let connection = await wiring.connection() else { return nil }
+        switch await wiring.signer() {
+        case .ready(let signer): return await connection.client.act(action, signer: signer)
+        case .session: return await wiring.session(action) ?? .unreachable
+        case .needs: return nil
+        }
+    }
+
     @discardableResult
     private func act(_ action: AttentionAction) async -> AttentionResponse? {
         say(nil)
@@ -912,7 +1039,9 @@ final class CountdownModel {
             hidesTitles = response.hideTitles ?? hidesTitles
             apply(response.object)
             followTitles()
+            receive(response.invitation)
             await refreshLook()
+            if invitations != nil { await prepareLook() }
             await updateTravel()
         case .off, .rejected:
             running = nil
@@ -1247,13 +1376,77 @@ struct CountdownView: View {
     private var reduced: Bool { reducesMotion ?? systemReducesMotion }
 
     var body: some View {
-        if let object = model.face, let shown = model.presentation, let form = model.form {
+        if let card = model.invited, let item = model.invitation {
+            invitation(card, item)
+        } else if let words = model.invitedNote {
+            Text(words).font(.system(size: 12.5)).fixedSize(horizontal: false, vertical: true)
+                .invitationCard(palette)
+        } else if let object = model.face, let shown = model.presentation, let form = model.form {
             let moving = still == nil && !reduced && shown.live && object.mode != .going
                 && !object.unanswered && (shown.stage >= 1 || shown.macSound == .ringOnce || shown.macSound == .ringRepeating)
             TimelineView(.animation(minimumInterval: 1 / 30, paused: !moving)) { timeline in
                 surface(object, shown, form, time: still ?? timeline.date.timeIntervalSinceReferenceDate)
             }
         }
+    }
+
+    /// An invitation: small, still and silent, with the three answers.
+    private func invitation(_ card: AttentionInvitations, _ item: AttentionInvitation) -> some View {
+        func clock(_ epoch: Int) -> String {
+            Date(timeIntervalSince1970: TimeInterval(epoch)).formatted(date: .omitted, time: .shortened)
+        }
+        let start = Date(timeIntervalSince1970: TimeInterval(item.start))
+        let day = Calendar.current.isDate(start, inSameDayAs: model.now) ? "Today"
+            : start.formatted(.dateTime.weekday(.wide).day().month(.abbreviated))
+        let facts = [item.who.map { "\($0) asks" }, item.placeLine].compactMap { $0 }.joined(separator: " · ")
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 9) {
+                // The person's own Heinzel, still; the menu bar's glyph until it is known, as for the countdown.
+                (model.head.map { Image(nsImage: $0) } ?? Image("MenuBarIcon").renderingMode(.template))
+                    .resizable().scaledToFit().frame(width: 34, height: 34).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    if let heading = card.heading { Text(heading).font(.system(size: 12)).foregroundStyle(palette.sub) }
+                    Text(item.cancelled ? "Cancelled: \(item.name)" : item.name).font(.system(size: 13.5, weight: .semibold)).lineLimit(2)
+                    Text("\(day) \(clock(item.start)) – \(clock(item.end))").font(.system(size: 12)).foregroundStyle(palette.sub)
+                    if !facts.isEmpty { Text(facts).font(.system(size: 12)).foregroundStyle(palette.sub).lineLimit(1) }
+                    if let was = item.was { Text("Moved from \(clock(was)). Still fine?").font(.system(size: 12)) }
+                    Text(item.cancelled ? "You are free then." : item.dayLine { $0.formatted(date: .omitted, time: .shortened) })
+                        .font(.system(size: 12.5))
+                    if item.repeats == true, !item.cancelled {
+                        Text("One date of a series: your answer is for this date.").font(.system(size: 12)).foregroundStyle(palette.sub)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                icon("xmark", label: "Later", on: false) { Task { await model.putAway() } }
+            }
+            if let said = model.answered { Text(said.words).font(.system(size: 12.5)).fixedSize(horizontal: false, vertical: true) }
+            if model.pendingAnswer != nil {
+                HStack(spacing: 6) {
+                    Text(model.pendingAnswer?.act == .accept ? "Accept goes out in a moment." : "Maybe goes out in a moment.")
+                        .font(.system(size: 12.5))
+                    Spacer(minLength: 0)
+                    button("Undo") { model.undoAnswer() }.fixedSize()
+                }
+            } else if model.declining != nil {
+                message("To the organiser", "Your calendar answers \"declined\". No message is sent.")
+                HStack(spacing: 6) {
+                    button("Decline", .warn) { model.answer(.decline, item) }
+                    button("Keep") { model.keepInvitation() }
+                }
+            } else if item.cancelled {
+                button("OK") { await model.putAway() }
+            } else {
+                HStack(spacing: 6) {
+                    button("Accept", .go) { model.answer(.accept, item) }
+                    button("Maybe") { model.answer(.tentative, item) }
+                    button("Decline…") { model.answer(.decline, item) }
+                }
+            }
+        }
+        .invitationCard(palette)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Invitation: \(item.name)")
     }
 
     private func surface(_ object: AttentionObject, _ shown: AttentionPresentation, _ form: CountdownForm,
@@ -1779,6 +1972,22 @@ struct CountdownView: View {
     }
 }
 
+private extension View {
+    /// The small still card of an invitation and of what became of its answer.
+    func invitationCard(_ palette: CountdownPalette) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 20)
+        return frame(maxWidth: .infinity, alignment: .leading)
+            .foregroundStyle(palette.ink)
+            .padding(CountdownForm.grown.inset())
+            .frame(width: 344)
+            .fixedSize(horizontal: false, vertical: true)
+            .background(palette.glass, in: shape)
+            .overlay { shape.strokeBorder(palette.edge, lineWidth: 1) }
+            .padding(6)
+            .privacySensitive()
+    }
+}
+
 // MARK: - The window
 
 /// Floats over other apps and never takes the keyboard or activates Heinzel.
@@ -1845,7 +2054,6 @@ final class CountdownPanelController {
         ticking = Task { [weak self] in
             while !Task.isCancelled, let self {
                 model.tick()
-                model.inCall = model.object != nil && CountdownCall.active()
                 update()
                 try? await Task.sleep(for: .seconds(1))
             }
@@ -1866,7 +2074,7 @@ final class CountdownPanelController {
     /// A click changes the model between two ticks: follow it at once.
     private func observe() {
         withObservationTracking {
-            _ = (model.revealed, model.form, model.look, model.windowShown, model.choice, model.draft, model.problem, model.muted, model.setup, model.showsSound)
+            _ = (model.invited, model.pendingAnswer?.at, model.declining, model.inCall, model.answered?.at, model.revealed, model.form, model.look, model.windowShown, model.choice, model.draft, model.problem, model.muted, model.setup, model.showsSound)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.ticking != nil else { return }

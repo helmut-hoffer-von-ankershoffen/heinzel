@@ -7430,6 +7430,64 @@
         "title": "DaemonStatus",
         "type": "object"
       },
+      "DayLine": {
+        "description": "One fact about your day at that time; the client words it.",
+        "properties": {
+          "end": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "That meeting's end, in epoch seconds.",
+            "title": "End"
+          },
+          "kind": {
+            "description": "Free, overlapping a meeting of yours, without a break after or before one, or outside your hours.",
+            "enum": [
+              "free",
+              "overlaps",
+              "right_after",
+              "right_before",
+              "outside_hours"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "That meeting's start, in epoch seconds.",
+            "title": "Start"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The meeting it touches; null when that one is private.",
+            "title": "Title"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "DayLine",
+        "type": "object"
+      },
       "DefaultView": {
         "description": "A setting a playbook recommends; never applied without your yes.",
         "properties": {
@@ -12591,6 +12649,14 @@
             "description": "The command that connects a calendar, when none is.",
             "title": "Fix"
           },
+          "invitations": {
+            "description": "The invitations of the next days you have not answered.",
+            "items": {
+              "$ref": "#/components/schemas/OpenInvitation"
+            },
+            "title": "Invitations",
+            "type": "array"
+          },
           "long_run": {
             "anyOf": [
               {
@@ -14118,6 +14184,122 @@
           "seq"
         ],
         "title": "NotificationProposalRef",
+        "type": "object"
+      },
+      "OpenInvitation": {
+        "description": "An invitation in the web app's list, with what its answer needs.",
+        "properties": {
+          "day": {
+            "$ref": "#/components/schemas/DayLine",
+            "description": "What your day looks like then."
+          },
+          "end": {
+            "description": "When it ends, in epoch seconds.",
+            "title": "End",
+            "type": "integer"
+          },
+          "event": {
+            "description": "The event's id, to answer it.",
+            "title": "Event",
+            "type": "string"
+          },
+          "id": {
+            "description": "A digest naming this occurrence, never the provider's event id.",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "description": "New, changed (it moved after you accepted), or cancelled.",
+            "enum": [
+              "new",
+              "changed",
+              "cancelled"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "repeats": {
+            "default": false,
+            "description": "Whether it is one date of a series; an answer is for this date.",
+            "title": "Repeats",
+            "type": "boolean"
+          },
+          "start": {
+            "description": "When it starts, in epoch seconds.",
+            "title": "Start",
+            "type": "integer"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its title; null for a private one.",
+            "title": "Title"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where it opens in the calendar, the whole series too.",
+            "title": "Url"
+          },
+          "was": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it started before it moved.",
+            "title": "Was"
+          },
+          "where": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where it is as one short line.",
+            "title": "Where"
+          },
+          "who": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who asks, by display name; never an address.",
+            "title": "Who"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "start",
+          "end",
+          "day",
+          "event"
+        ],
+        "title": "OpenInvitation",
         "type": "object"
       },
       "OpenUrl": {

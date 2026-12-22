@@ -21,6 +21,8 @@ enum AttentionAct: String, Codable, Sendable, CaseIterable {
     case choose, leave
     /// A short break until it is time to go; the focus time that follows; staying in the running meeting to its own end.
     case `break`, focus, stay
+    /// Puts invitations away; they stay in the calendar's list.
+    case later
     /// Sends a draft the person was shown; never listed in `can`.
     case approve
 }
@@ -581,6 +583,67 @@ struct AttentionHeld: Equatable, Sendable {
     }
 }
 
+/// One invitation without an answer, or a meeting that moved or was cancelled, as hz plans it (ADR 0190).
+struct AttentionInvitation: Codable, Equatable, Sendable, Identifiable {
+    struct Day: Codable, Equatable, Sendable {
+        /// free, overlaps, right_after, right_before or outside_hours.
+        let kind: String
+        var title: String? = nil
+        var start: Int? = nil
+        var end: Int? = nil
+    }
+
+    let id: String
+    /// new, changed or cancelled.
+    let kind: String
+    /// Nil for a private one.
+    var title: String? = nil
+    let start: Int
+    let end: Int
+    var was: Int? = nil
+    var who: String? = nil
+    var placeLine: String? = nil
+    var `repeats`: Bool? = nil
+    let day: Day
+
+    enum CodingKeys: String, CodingKey { case id, kind, title, start, end, was, who, placeLine = "where", `repeats`, day }
+
+    var cancelled: Bool { kind == "cancelled" }
+    /// Whether `other` is this one, as the person saw it: the same occurrence at the same time.
+    func same(_ other: AttentionInvitation) -> Bool {
+        id == other.id && start == other.start && end == other.end && kind == other.kind
+    }
+    var name: String { title.map(AttentionPresentation.short) ?? "Private invitation" }
+
+    /// What the day looks like then, in one line.
+    func dayLine(_ time: (Date) -> String) -> String {
+        func at(_ epoch: Int?) -> String { epoch.map { time(Date(timeIntervalSince1970: TimeInterval($0))) } ?? "" }
+        let other = day.title.map(AttentionPresentation.short) ?? "a private entry"
+        return switch day.kind {
+        case "overlaps": "Overlaps \(other), \(at(day.start)) to \(at(day.end))."
+        case "right_after": "Right after \(other), no break."
+        case "right_before": "Right before \(other), no break."
+        case "outside_hours": "Outside your working hours."
+        default: "You are free then."
+        }
+    }
+}
+
+/// What pops up now: one invitation, several at once, or the morning's review.
+struct AttentionInvitations: Codable, Equatable, Sendable {
+    let id: String
+    let shows: String
+    var invitations: [AttentionInvitation] = []
+    var overlaps: Int = 0
+
+    /// Over more than one: "3 invitations, 1 with an overlap", in the morning "Open for today and tomorrow: 3".
+    var heading: String? {
+        guard invitations.count > 1 else { return nil }
+        let count = shows == "morning" ? "Open for today and tomorrow: \(invitations.count)" : "\(invitations.count) invitations"
+        return overlaps == 0 ? count : "\(count), \(overlaps) with an overlap"
+    }
+}
+
 struct AttentionResponse: Codable, Equatable, Sendable {
     let v: Int
     var object: AttentionObject? = nil
@@ -594,6 +657,10 @@ struct AttentionResponse: Codable, Equatable, Sendable {
     var overlap: AttentionOverlap? = nil
     /// The person's setting "Hide titles in the pop-up"; nil in the answer to an act and from an older hz.
     var hideTitles: Bool? = nil
+    /// Invitations to show while nothing is counted down; nil in the answer to an act on a countdown.
+    var invitation: AttentionInvitations? = nil
+    /// Answers to an act on an invitation: true only once the calendar confirmed it.
+    var answered: Bool? = nil
     var draft: AttentionDraft? = nil
     /// Answers to `approve`: true only once the adapter confirmed the message or the decline.
     var sent: Bool? = nil
@@ -602,7 +669,7 @@ struct AttentionResponse: Codable, Equatable, Sendable {
     var error: String? = nil
 
     enum CodingKeys: String, CodingKey {
-        case v, object, running, coming, asked, overlap, hideTitles = "hide_titles", draft, sent, declined, error
+        case v, object, running, coming, asked, overlap, hideTitles = "hide_titles", invitation, answered, draft, sent, declined, error
     }
 
     /// Whether this answer says `draft` was carried out. Nothing else may be shown as sent.

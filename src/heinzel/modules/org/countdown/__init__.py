@@ -7,7 +7,7 @@ messages people or changes meetings in your name. What they do runs in the backg
 and never holds it up or fails it.
 """
 
-from typing import ClassVar
+from typing import ClassVar, Literal
 
 from pydantic import Field
 
@@ -20,7 +20,7 @@ class MeetingSettings(ModuleSettings):
     section_title: ClassVar[str | None] = "Meeting countdown"
 
     ignored_in_project: ClassVar[frozenset[str]] = frozenset(
-        {"extend_notify_slack", "extend_updates_calendar", "hide_titles", "week_line"}
+        {"extend_notify_slack", "extend_updates_calendar", "hide_titles", "week_line", "invitations"}
     )
 
     extend_notify_slack: bool = Field(
@@ -42,6 +42,13 @@ class MeetingSettings(ModuleSettings):
         title="Hide titles in the pop-up",
         description="For when you share your screen or show it on a second display: hz can't know about either. On a "
         "mirrored display they are hidden anyway.",
+        json_schema_extra={"x-live": True},  # read again with every look at the countdown
+    )
+    invitations: Literal["pop-up", "menu", "off"] = Field(
+        default="pop-up",
+        title="Invitations",
+        description="Where new invitations show, with Accept, Maybe and Decline: as a small silent card on your Mac "
+        "when you are free, only in the calendar and its menu, or not at all.",
         json_schema_extra={"x-live": True},  # read again with every look at the countdown
     )
     week_line: bool = Field(

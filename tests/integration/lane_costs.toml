@@ -115,6 +115,7 @@
 "integration/installation_test.py" = 7.2
 "integration/integration_halves_test.py" = 9.4
 "integration/integration_timing_test.py" = 3.7
+"integration/invitations_test.py" = 4.9
 "integration/journey_test.py" = 12.4
 "integration/kept_plugin_real_uv_test.py" = 142.7
 "integration/layer_test.py" = 6.2
@@ -343,6 +344,7 @@
 "integration/installation_test.py" = 7.2
 "integration/integration_halves_test.py" = 9.4
 "integration/integration_timing_test.py" = 3.7
+"integration/invitations_test.py" = 4.9
 "integration/journey_test.py" = 12.4
 "integration/kept_plugin_real_uv_test.py" = 142.7
 "integration/layer_test.py" = 6.2

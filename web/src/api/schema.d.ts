@@ -9486,6 +9486,33 @@ export interface components {
             version_mismatch: boolean;
         };
         /**
+         * DayLine
+         * @description One fact about your day at that time; the client words it.
+         */
+        DayLine: {
+            /**
+             * End
+             * @description That meeting's end, in epoch seconds.
+             */
+            end?: number | null;
+            /**
+             * Kind
+             * @description Free, overlapping a meeting of yours, without a break after or before one, or outside your hours.
+             * @enum {string}
+             */
+            kind: "free" | "overlaps" | "right_after" | "right_before" | "outside_hours";
+            /**
+             * Start
+             * @description That meeting's start, in epoch seconds.
+             */
+            start?: number | null;
+            /**
+             * Title
+             * @description The meeting it touches; null when that one is private.
+             */
+            title?: string | null;
+        };
+        /**
          * DefaultView
          * @description A setting a playbook recommends; never applied without your yes.
          */
@@ -12327,6 +12354,11 @@ export interface components {
              * @description The command that connects a calendar, when none is.
              */
             fix?: string | null;
+            /**
+             * Invitations
+             * @description The invitations of the next days you have not answered.
+             */
+            invitations?: components["schemas"]["OpenInvitation"][];
             /** @description Before the day's first meeting: two hours or more of meetings without a break. */
             long_run?: components["schemas"]["LongRun"] | null;
             /** @description That a meeting moved or was cancelled, for a minute. */
@@ -13125,6 +13157,71 @@ export interface components {
              * @description Exclusive journal cursor for this reference.
              */
             seq: number;
+        };
+        /**
+         * OpenInvitation
+         * @description An invitation in the web app's list, with what its answer needs.
+         */
+        OpenInvitation: {
+            /** @description What your day looks like then. */
+            day: components["schemas"]["DayLine"];
+            /**
+             * End
+             * @description When it ends, in epoch seconds.
+             */
+            end: number;
+            /**
+             * Event
+             * @description The event's id, to answer it.
+             */
+            event: string;
+            /**
+             * Id
+             * @description A digest naming this occurrence, never the provider's event id.
+             */
+            id: string;
+            /**
+             * Kind
+             * @description New, changed (it moved after you accepted), or cancelled.
+             * @enum {string}
+             */
+            kind: "new" | "changed" | "cancelled";
+            /**
+             * Repeats
+             * @description Whether it is one date of a series; an answer is for this date.
+             * @default false
+             */
+            repeats: boolean;
+            /**
+             * Start
+             * @description When it starts, in epoch seconds.
+             */
+            start: number;
+            /**
+             * Title
+             * @description Its title; null for a private one.
+             */
+            title: string | null;
+            /**
+             * Url
+             * @description Where it opens in the calendar, the whole series too.
+             */
+            url?: string | null;
+            /**
+             * Was
+             * @description When it started before it moved.
+             */
+            was?: number | null;
+            /**
+             * Where
+             * @description Where it is as one short line.
+             */
+            where?: string | null;
+            /**
+             * Who
+             * @description Who asks, by display name; never an address.
+             */
+            who?: string | null;
         };
         /**
          * OpenUrl
@@ -21922,6 +22019,7 @@ export type SchemaCredentialInfo = components['schemas']['CredentialInfo'];
 export type SchemaCrossHistoryPage = components['schemas']['CrossHistoryPage'];
 export type SchemaCrossHistoryRequest = components['schemas']['CrossHistoryRequest'];
 export type SchemaDaemonStatus = components['schemas']['DaemonStatus'];
+export type SchemaDayLine = components['schemas']['DayLine'];
 export type SchemaDefaultView = components['schemas']['DefaultView'];
 export type SchemaDelivered = components['schemas']['Delivered'];
 export type SchemaDelivery = components['schemas']['Delivery'];
@@ -22033,6 +22131,7 @@ export type SchemaNoticeList = components['schemas']['NoticeList'];
 export type SchemaNotificationProposal = components['schemas']['NotificationProposal'];
 export type SchemaNotificationProposalPage = components['schemas']['NotificationProposalPage'];
 export type SchemaNotificationProposalRef = components['schemas']['NotificationProposalRef'];
+export type SchemaOpenInvitation = components['schemas']['OpenInvitation'];
 export type SchemaOpenUrl = components['schemas']['OpenUrl'];
 export type SchemaOpened = components['schemas']['Opened'];
 export type SchemaOperationAudience = components['schemas']['OperationAudience'];

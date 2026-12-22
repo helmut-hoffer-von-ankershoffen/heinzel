@@ -27,7 +27,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, JsonValue
 from heinzel import Calendar, Event, HeinzelError, Kernel, Window
 from heinzel.kernel import CapabilityView, SignInLet
 from heinzel.modules.org._agenda import CALENDAR, CalendarSelection, SourceRead, week_sources
-from heinzel.modules.org._attention_store import forget_week
+from heinzel.modules.org._attention_store import forget
 from heinzel.modules.org._calendar_merge import Copy, copy_key, merge_copies
 from heinzel.modules.org._reminder_service import Profile
 from heinzel.services.core._attention import CalendarEvents, Unread
@@ -209,7 +209,7 @@ class LastGood:
         with self._lock:
             self._held = {}
             self._write({})
-        forget_week()
+        forget()
 
     def _write(self, entries: dict[str, _Entry]) -> None:
         path = self._path()
@@ -284,7 +284,14 @@ def read_steady(  # noqa: PLR0913, PLR0917 - what is read, from where, and what 
         merged = [event for _, event in merge_copies(whole[1])]
         kept = frozenset(event.id for event in merged)
         return merged, [], True, True, kept, Unread(since=int(whole[0].timestamp()))
-    plain = [Event.model_validate(event.model_dump(exclude={"calendar_id", "where"})) for event in events]
+    plain = [
+        # The two that name a date of a series are never dumped; an invitation says by them what an answer is for.
+        Event.model_validate(
+            event.model_dump(exclude={"calendar_id", "where"})
+            | {"ical_uid": event.ical_uid, "original_start": event.original_start}
+        )
+        for event in events
+    ]
     chosen = sources is None or any(source.id not in ignored for source in sources)
     if sources is None and not warnings:
         holder.keep(adapter, "", [(None, True, event) for event in plain], now)

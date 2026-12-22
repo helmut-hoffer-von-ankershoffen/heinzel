@@ -17,6 +17,7 @@ from heinzel import Event, Invitee
 from heinzel.kernel import clean_text
 from heinzel.modules.org._agenda import LOOKAHEAD_DAYS, Agenda, CalendarWeek
 from heinzel.modules.org._attention_week import WeekLine
+from heinzel.modules.org._invitation_service import OpenInvitation
 from heinzel.services.core._attention import Changed, Object, Saved, Unread
 from heinzel.services.core._attention_choices import Act, Choice, permitted
 from heinzel.services.core._attention_next import After, Price
@@ -159,6 +160,9 @@ class MeetingCards(BaseModel):
         default=None, description="Before the day's first meeting: two hours or more of meetings without a break."
     )
     notice: Changed | None = Field(default=None, description="That a meeting moved or was cancelled, for a minute.")
+    invitations: list[OpenInvitation] = Field(
+        default_factory=list[OpenInvitation], description="The invitations of the next days you have not answered."
+    )
     week: WeekLine | None = Field(
         default=None, description="How this week's meetings ended, once there is something to say; for you alone."
     )
