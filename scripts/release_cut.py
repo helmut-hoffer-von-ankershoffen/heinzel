@@ -525,6 +525,7 @@ def run_plan(args: argparse.Namespace) -> int:
     """`plan`: wait for a tested base, then print the cut as JSON (or that the newest release holds the base)."""
     rules = script("release_base")
     read, download = github()
+    read = rules.remembering(read)  # over the whole wait: a red run that is deleted meanwhile still counts
     try:
         base = decide_base(
             lambda head: rules.decide(read, download, head, args.contains),

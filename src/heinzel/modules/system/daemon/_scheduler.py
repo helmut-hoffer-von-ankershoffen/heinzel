@@ -14,21 +14,23 @@ __lazy_modules__ = [
     "heinzel.modules.system.daemon._runtime",
 ]
 
+import contextlib
 import json
 import logging
 import math
 import signal
 from collections import deque
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Generator, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
-from typing import Literal, Protocol, cast
+from typing import Protocol, cast
 
 from heinzel import CatchUp
 from heinzel.kernel._logging import log_event
 from heinzel.modules.system.daemon import _schedule as schedule
 from heinzel.modules.system.daemon._runtime import write_private
+from heinzel.modules.system.daemon._task_state import Task, TaskState, TaskStatus, iso
 from heinzel.services.core import _activity_recorder as activity
 from heinzel.spec._activity import BucketKey
 
@@ -42,6 +44,10 @@ BACKOFF_FIRST = timedelta(seconds=1)
 BACKOFF_MAX = timedelta(minutes=15)
 QUARANTINE_AFTER = 5
 """Failed runs in a row after which a task stops until another version of hz or its plugin, or `resume-job`."""
+SHUT_DOWN = "stopped: the background service shut down"
+"""The error of a run that outlasted the shutdown."""
+MAX_DOUBLINGS = 16
+"""The backoff stops growing long before this; without a cap the number of failures would overflow it."""
 MEMORY_LIMIT_MB = 512.0
 """A child above this resident memory is killed and its run recorded as failed."""
 LOOK_FIRST = 1.0
@@ -78,6 +84,8 @@ ADMIT_RETRY_FIRST = timedelta(seconds=1)
 """The first retry after a refusal, doubled for each further one up to ADMIT_RETRY: a lock that was only busy."""
 EXIT_INACTIVE = 4
 """Exit code of a run that had nothing to do (its job returned `JobInactive`)."""
+EXIT_TIMED_OUT = 124
+"""Exit code of a run whose job used up its time: the child ends itself then, before the supervisor has to kill it."""
 STATE_VERSION = 1
 
 
@@ -118,80 +126,6 @@ Spawner = Callable[[str, datetime | None], Child]
 """Start a child for a task id and its slot (None for a resident task)."""
 
 
-@dataclass(frozen=True, slots=True)
-class Task:
-    """What the scheduler needs to know about one job."""
-
-    id: str
-    trigger: Literal["cron", "every", "resident"]
-    schedule: str = ""
-    every: timedelta | None = None
-    max_parallel: int = 1
-    overlap: Literal["skip", "queue"] = "skip"
-    timeout: timedelta = timedelta(minutes=15)
-    catch_up: CatchUp = CatchUp.LATEST
-    release: str = ""
-    """The plugin and version the job comes from, empty for hz's own: another version may carry the fix."""
-
-
-@dataclass(slots=True)
-class TaskState:
-    """What the scheduler remembers about one task, durably in `scheduler.json`."""
-
-    last_slot: datetime | None = None
-    failures: int = 0
-    backoff_until: datetime | None = None
-    quarantined: str | None = None
-    """The version of hz, and of the job's plugin, that quarantined it; another version of either lifts it."""
-    quarantined_at: datetime | None = None
-    last_start: datetime | None = None
-    last_end: datetime | None = None
-    last_exit: int | None = None
-    last_error: str | None = None
-    skipped: int = 0
-    restart_at: datetime | None = None
-
-    def lift(self) -> None:
-        """End the quarantine and the backoff."""
-        self.quarantined, self.quarantined_at, self.failures, self.backoff_until = None, None, 0, None
-
-    def dump(self) -> dict[str, str | int | None]:
-        """As JSON."""
-        return {
-            "last_slot": _iso(self.last_slot),
-            "failures": self.failures,
-            "backoff_until": _iso(self.backoff_until),
-            "quarantined": self.quarantined,
-            "quarantined_at": _iso(self.quarantined_at),
-            "last_start": _iso(self.last_start),
-            "last_end": _iso(self.last_end),
-            "last_exit": self.last_exit,
-            "last_error": self.last_error,
-            "skipped": self.skipped,
-            "restart_at": _iso(self.restart_at),
-        }
-
-    @classmethod
-    def load(cls, data: Mapping[str, object]) -> "TaskState":
-        """From JSON; what is missing or malformed falls back to its default."""
-        failures, skipped, last_exit = data.get("failures"), data.get("skipped"), data.get("last_exit")
-        quarantined, error = data.get("quarantined"), data.get("last_error")
-        since = _parse(data.get("quarantined_at")) or _parse(data.get("last_end"))  # older files lack the time
-        return cls(
-            last_slot=_parse(data.get("last_slot")),
-            failures=failures if type(failures) is int and failures >= 0 else 0,
-            backoff_until=_parse(data.get("backoff_until")),
-            quarantined=quarantined if isinstance(quarantined, str) else None,
-            quarantined_at=since if isinstance(quarantined, str) else None,
-            last_start=_parse(data.get("last_start")),
-            last_end=_parse(data.get("last_end")),
-            last_exit=last_exit if type(last_exit) is int else None,
-            last_error=error if isinstance(error, str) else None,
-            skipped=skipped if type(skipped) is int and skipped >= 0 else 0,
-            restart_at=_parse(data.get("restart_at")),
-        )
-
-
 @dataclass(slots=True)
 class Running:
     """A child the scheduler started and still watches."""
@@ -208,48 +142,14 @@ class Running:
     """When, on the monotonic clock, the memory of its known processes may be read again."""
     cpu_credited: float = 0.0
     """The child tree's CPU seconds already credited to the job's activity bucket."""
+    trial: bool = False
+    """The one run with which a quarantined task may show that it finishes in time again."""
     stop_asked: bool = False
     """The supervisor's shutdown sent it SIGTERM while it ran."""
 
     def stopped_as_asked(self, code: int) -> bool:
         """Whether this end is the one the shutdown asked for: neither a failure of the job nor proof that it works."""
         return self.stop_asked and code == -signal.SIGTERM
-
-
-@dataclass(frozen=True, slots=True)
-class TaskStatus:
-    """One task in the heartbeat and in `hz system daemon status`."""
-
-    id: str
-    trigger: str
-    next: datetime | None
-    running: int
-    last: datetime | None
-    failing: bool
-    rss_mb: float | None
-    quarantined: bool
-    overdue: bool
-    error: str | None
-    since: datetime | None = None
-    """When its oldest running run started."""
-    quarantined_since: datetime | None = None
-
-    def dump(self) -> dict[str, object]:
-        """As JSON."""
-        return {
-            "id": self.id,
-            "trigger": self.trigger,
-            "next": _iso(self.next),
-            "running": self.running,
-            "last": _iso(self.last),
-            "failing": self.failing,
-            "rss_mb": self.rss_mb,
-            "quarantined": self.quarantined,
-            "overdue": self.overdue,
-            "error": self.error,
-            "since": _iso(self.since),
-            "quarantined_since": _iso(self.quarantined_since),
-        }
 
 
 @dataclass(slots=True)
@@ -318,7 +218,8 @@ class Scheduler:
         self._reap(now, mono)
         if not self.draining and not self.paused:
             for task in self.tasks:
-                self._plan(task, now)
+                with self._contained(task.id, now):
+                    self._plan(task, now)
             self._start_queued(now, mono)
         self._release_if_idle()
         self.save()
@@ -351,8 +252,9 @@ class Scheduler:
                 if run.child.poll() is None:
                     _quietly(run.child.kill)
                     killed.append(task_id)
-                    self._ended(task_id, run, now, -signal.SIGKILL, "stopped: the background service shut down")
                     runs.remove(run)
+                    with self._contained(task_id, now):
+                        self._ended(task_id, run, now, -signal.SIGKILL, SHUT_DOWN)
         self._release_if_idle()
         self.save()
         return killed
@@ -415,6 +317,7 @@ class Scheduler:
                     error=state.last_error,
                     since=min((run.started for run in runs), default=None),
                     quarantined_since=state.quarantined_at,
+                    trial=any(run.trial for run in runs),
                 )
             )
         return result
@@ -430,7 +333,8 @@ class Scheduler:
 
     def _plan(self, task: Task, now: datetime) -> None:
         state = self.states[task.id]
-        if state.quarantined is not None or (state.backoff_until is not None and now < state.backoff_until):
+        trial = state.quarantined is not None
+        if self._held(task, state, now):
             return
         if task.trigger == "resident":
             if (
@@ -449,7 +353,7 @@ class Scheduler:
                 logger, "daemon.schedule.clock_back", level=logging.WARNING, task=task.id, last_slot=after.isoformat()
             )
             after = state.last_slot = now
-        if task.catch_up is CatchUp.ALL:
+        if task.catch_up is CatchUp.ALL and not trial:  # a trial is one run: the newest slot, past all the missed ones
             slots = schedule.due_slots(task.schedule, task.every, after, now, self.zone)
         else:
             latest = schedule.latest_due(task.schedule, task.every, after, now, self.zone)
@@ -467,6 +371,14 @@ class Scheduler:
             self.queue[task.id].append(slot)
             self.queued_at.setdefault(task.id, now)
 
+    def _held(self, task: Task, state: TaskState, now: datetime) -> bool:
+        """Whether a quarantine without a trial due, or the backoff, keeps the task from starting."""
+        if state.quarantined is not None:
+            due = state.trial_from(now)
+            if self.running[task.id] or self.queue[task.id] or due is None or due > now:
+                return True
+        return state.backoff_until is not None and now < state.backoff_until
+
     def _start_queued(self, now: datetime, mono: float) -> None:
         pending = sorted(
             ((slot, task) for task in self.tasks for slot in self.queue[task.id]), key=lambda item: item[0]
@@ -474,7 +386,7 @@ class Scheduler:
         for _slot, task in pending:
             if self._total() >= self.max_children:
                 return
-            if len(self.running[task.id]) >= task.max_parallel:
+            if len(self.running[task.id]) >= task.max_parallel or not self.queue[task.id]:  # emptied by a quarantine
                 continue
             resident = task.trigger == "resident"
             if now < self._refused_until.get(resident, now):
@@ -493,7 +405,8 @@ class Scheduler:
             slot = self.queue[task.id].popleft()
             if not self.queue[task.id]:
                 self.queued_at.pop(task.id, None)
-            self._spawn(task, None if task.trigger == "resident" else slot, now, mono)
+            with self._contained(task.id, now):
+                self._spawn(task, None if task.trigger == "resident" else slot, now, mono)
 
     def _refuse(self, now: datetime, *, resident: bool) -> None:
         """A lifecycle gate refused a start: ask again after 1, 2, 4 … ADMIT_RETRY seconds, not on the next 50 ms loop.
@@ -514,11 +427,13 @@ class Scheduler:
         try:
             child = self.spawner(task.id, slot)
         except OSError as exc:
-            self._failed(task.id, state, now, f"could not start: {exc}")
+            self._failed(task.id, state, now, f"could not start: {exc}", trial=state.quarantined is not None)
             return
         state.last_start = now
-        self.running[task.id].append(Running(child, slot, now, mono, look_at=mono + LOOK_FIRST))
-        log_event(logger, "daemon.child.started", task=task.id, pid=child.pid, slot=_iso(slot) or "resident")
+        self.running[task.id].append(  # what a quarantined task starts is its trial: `_quarantine` emptied its queue
+            Running(child, slot, now, mono, look_at=mono + LOOK_FIRST, trial=state.quarantined is not None)
+        )
+        log_event(logger, "daemon.child.started", task=task.id, pid=child.pid, slot=iso(slot) or "resident")
 
     # Watching ---------------------------------------------------------------------------------------------------------
 
@@ -528,15 +443,18 @@ class Scheduler:
             task = by_id[task_id]
             for run in list(runs):
                 error: str | None = None
+                timed_out = False
                 code = run.child.poll()
                 if code is None:
-                    looked = _look(task_id, run, mono)
+                    looked = False
+                    with self._contained(task_id, now):
+                        looked = _look(task_id, run, mono)
                     if looked and run.rss_mb is not None and run.rss_mb > self.memory_limit_mb:
                         _quietly(run.child.kill)
                         code, error = -signal.SIGKILL, f"killed: {run.rss_mb:.0f} MB above {self.memory_limit_mb:.0f}"
                     elif mono >= self._deadline(task, run):
                         _quietly(run.child.kill)
-                        code, error = -signal.SIGKILL, f"killed: ran longer than {task.timeout}"
+                        code, error, timed_out = -signal.SIGKILL, f"killed: ran longer than {task.timeout}", True
                     else:
                         continue
                 elif run.stopped_as_asked(code):
@@ -544,10 +462,13 @@ class Scheduler:
                     self._stopped(task_id, now, code)
                     runs.remove(run)
                     continue
+                elif code == EXIT_TIMED_OUT:
+                    error, timed_out = f"timed out: ran longer than {task.timeout}", True
                 else:
                     error = None if code in {0, EXIT_INACTIVE} else f"exited with {code}"
-                self._ended(task_id, run, now, code, error)
-                runs.remove(run)
+                runs.remove(run)  # first: whatever its bookkeeping does, it ended
+                with self._contained(task_id, now):
+                    self._ended(task_id, run, now, code, error, timed_out=timed_out)
 
     def _stopped(self, task_id: str, now: datetime, code: int) -> None:
         """A planned stop: the failures counted so far neither grow nor go, and the next supervisor starts it again."""
@@ -555,16 +476,21 @@ class Scheduler:
         state.last_end, state.last_exit = now, code
         log_event(logger, "daemon.child.stopped", task=task_id)
 
-    def _ended(self, task_id: str, run: Running, now: datetime, code: int, error: str | None) -> None:
+    def _ended(  # noqa: PLR0913 - one ended run and how it ended
+        self, task_id: str, run: Running, now: datetime, code: int, error: str | None, *, timed_out: bool = False
+    ) -> None:
         _credit_cpu(task_id, run)
         state = self.states[task_id]
         state.last_end, state.last_exit = now, code
         if error is not None:
-            self._failed(task_id, state, now, error)
+            self._failed(task_id, state, now, error, timed_out=timed_out, trial=run.trial)
             return
-        state.failures, state.backoff_until = 0, None
-        if state.quarantined is None:  # a parallel run that worked doesn't lift it, so its reason stays
-            state.last_error = None
+        if state.quarantined is not None:
+            if not run.trial:  # a parallel run that worked doesn't lift it, so its reason stays
+                return
+            log_event(logger, "daemon.task.released", task=task_id)
+        state.lift()
+        state.last_error = None
         if run.slot is None:  # a resident task: start it again, throttled
             wait = timedelta(0)
             if code == EXIT_INACTIVE:
@@ -573,14 +499,26 @@ class Scheduler:
                 wait = RESIDENT_THROTTLE
             state.restart_at = now + wait
 
-    def _failed(self, task_id: str, state: TaskState, now: datetime, error: str) -> None:
+    def _failed(  # noqa: PLR0913 - one failed run and how it failed
+        self, task_id: str, state: TaskState, now: datetime, error: str, *, timed_out: bool = False, trial: bool = False
+    ) -> None:
+        if state.quarantined is not None:
+            if trial and error != SHUT_DOWN:  # one that was cut off, or an older parallel run, says nothing new
+                state.last_error, state.trials = error, timed_out
+                log_event(logger, "daemon.task.trial_failed", level=logging.WARNING, task=task_id, error=error)
+            return
         state.failures += 1
+        state.timeouts += timed_out
         state.last_error = error
-        backoff = min(BACKOFF_FIRST * 2 ** (state.failures - 1), BACKOFF_MAX)
+        backoff = min(BACKOFF_FIRST * 2 ** min(state.failures - 1, MAX_DOUBLINGS), BACKOFF_MAX)
         state.backoff_until = now + backoff
         if state.failures >= QUARANTINE_AFTER:
             state.quarantined = self._release_of(next(task for task in self.tasks if task.id == task_id))
-            state.quarantined_at = state.quarantined_at or now
+            state.quarantined_at = now
+            state.trials = state.timeouts >= state.failures
+            state.skipped += len(self.queue[task_id])  # slots that waited are no trials
+            self.queue[task_id].clear()
+            self.queued_at.pop(task_id, None)
             log_event(
                 logger,
                 "daemon.task.quarantined",
@@ -600,6 +538,15 @@ class Scheduler:
             )
 
     # Helpers ----------------------------------------------------------------------------------------------------------
+
+    @contextlib.contextmanager
+    def _contained(self, task_id: str, now: datetime) -> Generator[None]:
+        """Keep an error in one task's bookkeeping to that task: it waits BACKOFF_MAX, and the others go on."""
+        try:
+            yield
+        except Exception:  # noqa: BLE001 - one job's error is logged and never ends the scheduler
+            log_event(logger, "daemon.task.bookkeeping_failed", level=logging.ERROR, task=task_id, exc_info=True)
+            self.states[task_id].backoff_until = now + BACKOFF_MAX
 
     def _release_of(self, task: Task) -> str:
         return f"{self.version} {task.release}".rstrip()
@@ -627,9 +574,16 @@ class Scheduler:
         return sum(len(runs) for runs in self.running.values())
 
     def _next(self, task: Task, now: datetime) -> datetime | None:
+        try:
+            return self._due_next(task, now)
+        except Exception:  # noqa: BLE001 - one job's error is logged and never ends the scheduler
+            log_event(logger, "daemon.task.next_unknown", level=logging.ERROR, task=task.id, exc_info=True)
+            return now + BACKOFF_MAX
+
+    def _due_next(self, task: Task, now: datetime) -> datetime | None:
         state = self.states[task.id]
-        if state.quarantined is not None:
-            return None
+        if state.quarantined is not None and not self.queue[task.id]:
+            return self._next_trial(task, state, now)
         if self.queue[task.id]:
             return max(now, self._refused_until.get(task.trigger == "resident", now))
         if task.trigger == "resident":
@@ -639,6 +593,17 @@ class Scheduler:
             return max(filter(None, (state.restart_at, state.backoff_until, refused, now)))
         upcoming = schedule.next_due(task.schedule, task.every, now, self.zone)
         return max(upcoming, state.backoff_until) if state.backoff_until else upcoming
+
+    def _next_trial(self, task: Task, state: TaskState, now: datetime) -> datetime | None:
+        """When a quarantined task is tried next: at its next slot, at most once an hour; None if never or right now."""
+        earliest = state.trial_from(now)
+        if earliest is None or self.running[task.id]:
+            return None
+        after = state.last_slot or now
+        if task.catch_up is CatchUp.SKIP:  # a slot that passed by then is not made up for
+            after = max(after, earliest - SKIP_WINDOW)
+        slot = schedule.next_due(task.schedule, task.every, min(after, earliest), self.zone)
+        return max(slot, earliest)
 
     def _deadline(self, task: Task, run: Running) -> float:
         """When, on the monotonic clock, a run has used up its time; a resident one never does."""
@@ -690,17 +655,3 @@ def _quietly(action: Callable[[], None]) -> None:
         action()
     except OSError:
         log_event(logger, "daemon.child.signal_failed", level=logging.WARNING, exc_info=True)
-
-
-def _iso(moment: datetime | None) -> str | None:
-    return moment.isoformat() if moment is not None else None
-
-
-def _parse(value: object) -> datetime | None:
-    if not isinstance(value, str):
-        return None
-    try:
-        parsed = datetime.fromisoformat(value)
-    except ValueError:
-        return None
-    return parsed if parsed.tzinfo is not None else None

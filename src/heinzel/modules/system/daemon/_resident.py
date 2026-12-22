@@ -52,11 +52,12 @@ from heinzel.modules.system.daemon._runtime import TickLog, acquire, describe, l
 from heinzel.modules.system.daemon._scheduler import (
     DRAIN_SECONDS,
     EXIT_INACTIVE,
+    EXIT_TIMED_OUT,
     OVERDUE,
     Scheduler,
     Spawner,
-    Task,
 )
+from heinzel.modules.system.daemon._task_state import Task
 from heinzel.modules.system.daemon._wakeups import Wakeups
 from heinzel.services.core import _activity_recorder as activity
 from heinzel.services.core._activity import sampling
@@ -76,6 +77,11 @@ SUPERVISOR_LOCK = "supervisor.lock"
 RESUME_REQUESTS = "resume-requests.json"
 KEEPING_LABELS = {"org:calendar-reminders": "Calendar reminders"}
 """Plain words for why the service keeps running, by resident task (e9g0); others show their id."""
+
+
+TRIED = "It is tried at its next time, at most once an hour, and runs again when that finishes in time"
+NEEDS_ANOTHER_VERSION = "It runs again with another version of hz or of its plugin"
+"""What lifts a quarantine for running too long (another version does too), and any other."""
 
 
 class ResidentService:
@@ -223,8 +229,10 @@ class ResidentService:
             task.id: Quarantine(
                 since=since.astimezone(self._zone) if (since := task.quarantined_since or task.last) else None,
                 reason=task.error or "it failed repeatedly",
-                lifted_by="It runs again with another version of hz or of its plugin, or now with "
-                f"`hz system daemon resume-job {task.id}`",
+                lifted_by=f"{f'{TRIED}. {NEEDS_ANOTHER_VERSION}' if task.trial or task.next else NEEDS_ANOTHER_VERSION}"
+                f", or now with `hz system daemon resume-job {task.id}`",
+                trying=task.trial,
+                next_trial=task.next.astimezone(self._zone) if task.next else None,
             )
             for task in stopped
         }
@@ -519,7 +527,7 @@ def _rss() -> float | None:
 
 
 def exit_code(run: JobRun) -> int:
-    """A child's exit code: 1 failed, EXIT_INACTIVE for a resident job with nothing to do, else 0."""
+    """A child's exit code: 1 failed or EXIT_TIMED_OUT, EXIT_INACTIVE for a resident job with nothing to do, else 0."""
     if run.disposition is Disposition.FAILED:
-        return 1
+        return EXIT_TIMED_OUT if run.timed_out else 1
     return EXIT_INACTIVE if run.wake is Wake.RESIDENT and run.disposition is Disposition.SKIPPED else 0

@@ -1493,10 +1493,8 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
             return JobRun(
                 job=job.id, as_of=due.slot, wake=due.wake, disposition=Disposition.SKIPPED, error=outcome.value.reason
             )
-        if skip is not None:
-            disposition = Disposition.SKIPPED
-        else:
-            disposition = Disposition.FAILED if outcome.error else Disposition.RENDERED
+        ended = Disposition.FAILED if outcome.error else Disposition.RENDERED
+        disposition = ended if skip is None else Disposition.SKIPPED
         receipt = ledger.append(
             job=job.id,
             wake=due.wake,
@@ -1516,6 +1514,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
             disposition=disposition,
             error=outcome.error,
             receipt=receipt.id,
+            timed_out=outcome.abandoned is not None,
         )
 
     def _due(self, ledger: Ledger, job: Job, manual: str | None, now: datetime, log: TickLog | None) -> list[Due]:

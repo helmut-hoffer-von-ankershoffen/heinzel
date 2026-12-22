@@ -17983,6 +17983,19 @@
             "title": "Lifted By",
             "type": "string"
           },
+          "next_trial": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it is tried next; None if it never is.",
+            "title": "Next Trial"
+          },
           "reason": {
             "description": "What went wrong in the run that stopped it.",
             "title": "Reason",
@@ -18000,6 +18013,12 @@
             ],
             "description": "When the job was stopped; None if that wasn't recorded.",
             "title": "Since"
+          },
+          "trying": {
+            "default": false,
+            "description": "Whether a trial run goes now; it runs again if that works.",
+            "title": "Trying",
+            "type": "boolean"
           }
         },
         "required": [
@@ -23290,7 +23309,7 @@
                 "type": "null"
               }
             ],
-            "description": "When it is due next; None while it runs or is stopped.",
+            "description": "When it is due next, or tried next if it is quarantined; None while it runs.",
             "title": "Next"
           },
           "overdue": {
@@ -23348,6 +23367,12 @@
             ],
             "description": "When its oldest running run started.",
             "title": "Since"
+          },
+          "trial": {
+            "default": false,
+            "description": "Whether a trial run of the quarantined job goes now.",
+            "title": "Trial",
+            "type": "boolean"
           },
           "trigger": {
             "description": "cron, every or resident.",
