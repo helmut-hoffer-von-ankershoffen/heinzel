@@ -275,22 +275,41 @@ def channel_profile(settings: Settings) -> AppProfile:
 
 
 def excluded_plugins(history: Path) -> set[str]:
-    """Explicit removals win over default inclusion; a subsequent explicit add clears that exclusion."""
+    """Explicit removals win over default inclusion; a subsequent explicit add clears that exclusion.
+
+    Only a missing history means no removals. A history that can't be read, or a line that does not parse, stops the
+    installer: a plugin the person removed would be installed again.
+
+    Raises:
+        HeinzelError: If the history can't be read now or holds a line that does not parse.
+    """
     excluded: set[str] = set()
-    if not history.is_file():
+    try:
+        text = history.read_text(encoding="utf-8")
+    except FileNotFoundError:
         return excluded
-    for line in history.read_text(encoding="utf-8").splitlines():
+    except OSError as error:
+        why = error.strerror or type(error).__name__
+        msg = f"The plugin history {history} can't be read now ({why}); nothing was installed."
+        raise HeinzelError(msg) from error
+    for number, line in enumerate(text.splitlines(), start=1):
+        if not line.strip():
+            continue
         try:
             event = json.loads(line)
-            name = canonicalize_name(event.get("distribution") or "")
-            if not name:
-                continue
-            if event.get("action") == "remove":
-                excluded.add(name)
-            elif event.get("action") in {"add", "develop"}:
-                excluded.discard(name)
-        except (ValueError, TypeError, AttributeError):
+        except ValueError:
+            msg = f"Line {number} of the plugin history {history} can't be read; nothing was installed."
+            raise HeinzelError(msg) from None
+        if not isinstance(event, dict):
+            continue  # valid JSON that is no event
+        distribution = event.get("distribution")
+        name = canonicalize_name(distribution) if isinstance(distribution, str) else ""
+        if not name:
             continue
+        if event.get("action") == "remove":
+            excluded.add(name)
+        elif event.get("action") in {"add", "develop"}:
+            excluded.discard(name)
     return excluded
 
 

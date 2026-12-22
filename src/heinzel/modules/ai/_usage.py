@@ -10,6 +10,7 @@ __lazy_modules__ = [
 
 import contextlib
 import fcntl
+import json
 import logging
 import os
 import tempfile
@@ -148,6 +149,7 @@ class UsageLedger(UsageLog):
         # The newest lines within KEEP, and never more than half the limit, so a busy ledger isn't rewritten each run.
         text = read_text(self.path, "The AI cost file")  # unreadable: no cut now, the file only grows until it is
         kept = [e.model_dump_json() for e in self._parsed(text or "") if e.at >= cutoff]
+        kept += self._foreign(text or "")
         while kept and sum(len(line) + 1 for line in kept) > LIMIT // 2:
             kept = kept[len(kept) // 4 or 1 :]
         handle, temporary = tempfile.mkstemp(dir=self.path.parent, prefix=".usage-", suffix=".jsonl")  # 0600
@@ -166,6 +168,21 @@ class UsageLedger(UsageLog):
         except OSError:
             return []
         return self._parsed(text, since)
+
+    @staticmethod
+    def _foreign(text: str) -> list[str]:
+        """The lines that are JSON but don't fit this version (a cost line of a newer hz): they stay, as they are."""
+        found: list[str] = []
+        for line in text.splitlines():
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue  # a torn line is no entry
+            try:
+                UsageEntry.model_validate(row)
+            except ValidationError:
+                found.append(line)  # valid JSON, other fields: a newer hz wrote it
+        return found
 
     @staticmethod
     def _parsed(text: str, since: datetime | None = None) -> list[UsageEntry]:

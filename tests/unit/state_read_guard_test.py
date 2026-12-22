@@ -39,37 +39,48 @@ OPEN_PLAN = (
     "OPEN: a failed read keeps this process's own plan, which it saved last; another server's newer change may go"
 )
 GATE = "a gate: unreadable means refused or nothing allowed, never more"
+INSTALLER = (
+    "the installer stops when this can't be read or is cut: a removed plugin is not installed again, a record is kept"
+)
+USAGE = "reading only; the cut (`_prune`) keeps every line this build can't parse, as it is (`_foreign`)"
+PARSE_ONLY = "parses a file hz does not write (a service file, an installed plugin's data); nothing is written back"
+SHOWN = "hz's own log, only shown; nothing is written back"
+UNUSED_ENTRY = (
+    "an entry of `push.json` that does not parse stays in the file and gets no pushes; it is never written over"
+)
+TOLD = "a note of what was told: a failure leaves the memory of the process and the notice key"
+NAMED = "the chat is skipped and named; refused if nothing else is found"
 LINES = "a journal of lines: a line that does not parse is skipped, a failed read is the caller's or not swallowed"
 READ_PARSE = "content that was read completely and does not fit is not a record; a failed read refuses (`read_text`)"
 KEPT = "a copy of the file is kept first (`keep_damaged`), then the entries are judged one by one"
 
 ALLOWED: dict[tuple[str, str], str] = {
+    ("modules/system/notify/_told.py", "remember"): TOLD,
+    ("modules/system/notify/_told.py", "told_names"): TOLD,
+    ("modules/system/runner/chat/_store.py", "ChatStore._naming"): NAMED,
+    ("modules/ai/_usage.py", "UsageLedger._foreign"): USAGE,
     ("heads/_desktop_release.py", "_accepted"): RUNTIME,
-    ("heads/install.py", "excluded_plugins"): SETTINGS,
     ("heads/web/_terminal.py", "_authenticated"): RUNTIME,
     ("heads/web/_terminal.py", "_control"): RUNTIME,
-    ("modules/ai/_usage.py", "UsageLedger._parsed"): LINES,
+    ("modules/ai/_usage.py", "UsageLedger._parsed"): USAGE,
     ("modules/ai/access/_chatgpt.py", "_stored_fields"): RUNTIME,
     ("modules/ai/access/_mcp_stdio.py", "StdioMcp._take"): RUNTIME,
     ("modules/org/_attention_store.py", "_facts_of"): KEPT,
-    ("modules/org/_reminder_service.py", "_recorded_executable"): CACHE,
+    ("modules/org/_reminder_service.py", "_recorded_executable"): PARSE_ONLY,
     ("modules/system/bookmark/_service.py", "BookmarkService._favicon"): CACHE,
     ("modules/system/claude/_client.py", "_message"): RUNTIME,
-    ("modules/system/daemon/_runtime.py", "tail"): RUNTIME,
-    ("modules/system/notify/_push.py", "Pusher.devices_in"): LINES,
+    ("modules/system/daemon/_runtime.py", "tail"): SHOWN,
+    ("modules/system/notify/_push.py", "Pusher.devices_in"): UNUSED_ENTRY,
     ("modules/system/plugin/_service.py", "PluginService.history"): LINES,
     ("modules/system/runner/_claude.py", "_auth_status"): RUNTIME,
     ("modules/system/runner/_claude.py", "_events"): RUNTIME,
-    ("modules/system/runner/chat/_store.py", "ChatStore._actions_chats"): READ_PARSE,
-    ("modules/system/runner/chat/_store.py", "ChatStore.find_personal_chat"): READ_PARSE,
     ("modules/system/runner/chat/_store.py", "ChatStore.proposals"): LINES,
     ("modules/system/state/_streams.py", "_lines"): LINES,
     ("modules/system/state/_streams.py", "problems"): LINES,
-    ("modules/system/updater/_announced.py", "plugin_commit"): CACHE,
+    ("modules/system/updater/_announced.py", "plugin_commit"): PARSE_ONLY,
     ("modules/system/write/_service.py", "WriteLog._entries"): LINES,
     ("modules/telemetry/_service.py", "_parse"): LINES,
     ("modules/telemetry/_service.py", "_parsed"): LINES,
-    ("services/install/_continuity_records.py", "kept_records"): RUNTIME,
     ("services/install/_trusted_profile.py", "profile_artifacts"): RUNTIME,
     ("services/session/_tool_presentation.py", "pre_parsed"): RUNTIME,
     ("_testing_fakes.py", "install_fake_release.now"): RUNTIME,
