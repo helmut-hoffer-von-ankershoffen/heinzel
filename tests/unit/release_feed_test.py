@@ -96,7 +96,8 @@ def test_nothing_is_signed_on_top_of_a_changed_or_foreign_file():
 # ------------------------------------------------------------------------------------------------ what it names
 def release(tag, *, accepted=True, draft=False, prerelease=True):
     row = {"tag_name": tag, "draft": draft, "prerelease": prerelease, "published_at": "2026-12-29T00:00:00Z"}
-    return row | {"ok": accepted}
+    wheel = {"name": f"heinzel-{tag[1:]}-py3-none-any.whl", "digest": f"sha256:{WHEEL}"}
+    return row | {"ok": accepted, "assets": [wheel]}
 
 
 @pytest.fixture
@@ -104,7 +105,8 @@ def chain(monkeypatch):
     real = feed.load_chain()
 
     def marker(row):
-        return None if row["ok"] is None else {"accepted": row["ok"], "wheel_sha256": WHEEL}
+        told = {"schema": 1, "version": row["tag_name"][1:], "wheel_sha256": row.get("told", WHEEL)}
+        return None if row["ok"] is None else told | {"accepted": row["ok"]}
 
     monkeypatch.setattr(real, "marker_of", marker)
     return real
@@ -139,15 +141,21 @@ def test_a_release_candidate_with_rc_in_its_name_is_named_for_dev(chain):
     assert newest(chain, *rows, stable="0.9.98") == {"beta": None, "dev": "0.9.99rc28"}
 
 
-def test_an_entry_only_names_a_version_so_the_key_alone_can_do_no_harm(chain):
+def test_an_entry_names_a_version_and_its_wheel_but_never_an_address(chain):
     offer = feed.channels(chain, [release("v0.9.101")], "0.9.99")["beta"]
-    assert offer == {"version": "0.9.101", "published_at": "2026-12-29T00:00:00Z"}
-    for name in ("current", "older", "future"):  # no address and no digest for a thief of the key to set
+    assert offer == {"version": "0.9.101", "published_at": "2026-12-29T00:00:00Z", "sha256": WHEEL}
+    for name in ("current", "older", "future"):  # no address for a thief of the key to set
         payload = feed.opened((SHARED / f"{name}.json").read_bytes())[0]
-        assert not [word for word in (b"http", b"url", b"sha256") if word in payload]
+        assert not [word for word in (b"http", b"url") if word in payload]
     with_address = {"channels": {"beta": {**offer, "url": "https://example.com/x.whl"}, "dev": None}, "withdrawn": []}
-    with pytest.raises(feed.FeedError, match="names versions only"):
+    with pytest.raises(feed.FeedError, match="its wheel's sha256, nothing else"):
         feed.finish(with_address, KEY, None, NOW)
+
+
+def test_nothing_is_named_whose_acceptance_is_about_another_wheel(chain):
+    for wrong in ({"told": "c" * 64}, {"assets": []}):
+        with pytest.raises(feed.FeedError, match=r"acceptance of 0\.9\.101 is not about its uploaded wheel"):
+            feed.channels(chain, [release("v0.9.101") | wrong], "0.9.99")
 
 
 def test_versions_sort_as_pep_440_does():
@@ -164,7 +172,7 @@ def test_versions_sort_as_pep_440_does():
 def offers(beta, dev, withdrawn=()):
     return {
         "channels": {
-            name: version and {"version": version, "published_at": "2026-12-29T00:00:00Z"}
+            name: version and {"version": version, "published_at": "2026-12-29T00:00:00Z", "sha256": WHEEL}
             for name, version in (("beta", beta), ("dev", dev))
         },
         "withdrawn": list(withdrawn),

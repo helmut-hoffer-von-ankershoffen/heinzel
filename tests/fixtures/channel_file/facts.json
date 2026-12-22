@@ -13,11 +13,13 @@
         "channels": {
           "beta": {
             "version": "0.9.100",
-            "published_at": "2026-12-22T11:58:00Z"
+            "published_at": "2026-12-22T11:58:00Z",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
           },
           "dev": {
             "version": "0.9.101.dev3",
-            "published_at": "2026-12-22T11:58:00Z"
+            "published_at": "2026-12-22T11:58:00Z",
+            "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
           }
         },
         "withdrawn": [
@@ -34,7 +36,8 @@
           "beta": null,
           "dev": {
             "version": "0.9.101.dev2",
-            "published_at": "2026-12-22T11:58:00Z"
+            "published_at": "2026-12-22T11:58:00Z",
+            "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
           }
         },
         "withdrawn": []
@@ -48,11 +51,13 @@
         "channels": {
           "beta": {
             "version": "0.9.100",
-            "published_at": "2026-12-22T11:58:00Z"
+            "published_at": "2026-12-22T11:58:00Z",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
           },
           "dev": {
             "version": "0.9.101.dev3",
-            "published_at": "2026-12-22T11:58:00Z"
+            "published_at": "2026-12-22T11:58:00Z",
+            "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
           }
         },
         "withdrawn": [
