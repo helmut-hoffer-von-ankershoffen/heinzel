@@ -474,6 +474,22 @@ def test_the_reason_for_a_quarantine_survives_a_restart_and_a_shutdown_during_a_
     assert again.hours(1).quarantined is False
 
 
+def test_timeouts_counted_by_an_older_hz_do_not_stop_a_job_without_trials(play, tmp_path):
+    """0.9.99rc31 wrote how often a job failed in a row, but not that all of it were timeouts."""
+    state = {"last_slot": "2026-10-05T10:00:00+02:00", "failures": 4, "backoff_until": None, "quarantined": None}
+    state |= {"quarantined_at": None, "last_start": "2026-10-05T09:55:00+02:00", "last_exit": -9, "skipped": 29}
+    state |= {"last_end": "2026-10-05T09:57:30+02:00", "last_error": "killed: ran longer than 0:02:00"}
+    written = {"version": 1, "tasks": {OFTEN.id: state | {"restart_at": None}}}
+    (tmp_path / "scheduler.json").write_text(json.dumps(written))
+    game = play(*[HANGS] * 5, WORKS, saved=True)
+    status = game.hours(0.2)
+    assert (status.quarantined, game.state.skipped) == (False, 29)  # one more timeout is the first that counts
+    status = game.hours(0.6)
+    assert status.quarantined
+    assert status.next is not None
+    assert game.hours(1.1).quarantined is False
+
+
 def test_an_error_in_one_jobs_bookkeeping_stays_with_that_job(make, clocks, spawner, monkeypatch):
     broken, fine = Task("a:broken", "cron", "* * * * *"), Task("b:fine", "cron", "* * * * *")
     scheduler = make(broken, fine)

@@ -205,6 +205,8 @@ class TaskState:
         """From JSON; what is missing or malformed falls back to its default."""
         failures, skipped, last_exit = data.get("failures"), data.get("skipped"), data.get("last_exit")
         timeouts = data.get("timeouts")
+        if timeouts is None:  # an older hz did not tell timeouts from crashes: its count says nothing about trials
+            failures = 0
         quarantined, error = data.get("quarantined"), data.get("last_error")
         since = _parse(data.get("quarantined_at")) or _parse(data.get("last_end"))  # older files lack the time
         return cls(
