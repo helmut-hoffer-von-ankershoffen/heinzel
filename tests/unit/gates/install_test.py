@@ -1044,6 +1044,15 @@ INSTALLED = [
         refusal=HeinzelError,
     ),
     Gate(
+        function=_announced.allows_core,
+        ask=ask_allows,
+        good=lambda: Case(requires=["heinzel>=0.9"]),
+        also={
+            "an older hz only": (("requires",), ["heinzel<0.9.100"]),
+            "a requirement nobody can read": (("requires",), ["heinzel <<< 0.9.100"]),
+        },
+    ),
+    Gate(
         function=_update_core.UpdateCore._require_generation,
         ask=ask_running,
         good=lambda: Case(installed="0.9.99", fingerprint="g1"),
