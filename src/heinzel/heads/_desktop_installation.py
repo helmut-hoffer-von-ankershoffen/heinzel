@@ -38,6 +38,7 @@ from heinzel.heads._desktop_seal import (
     ensure_sealed,
     inspect_bundle,
     mark_quarantined,
+    require_release,
 )
 from heinzel.heads._desktop_stale import STAGE_PREFIX, clear_stale_staging
 from heinzel.heads._desktop_sync import sync_directory as _sync_directory
@@ -513,12 +514,11 @@ def _verify_bundle(bundle: Path, version: str, flavor: DesktopFlavor = DesktopFl
 
 
 def _prepare_for_gatekeeper(bundle: Path, *, keep_quarantine: bool) -> None:
-    """Seal the checksum- and provenance-verified staging bundle; quarantine it only when asked.
+    """Take only an app this project signed and Apple notarized; quarantine it only when asked.
 
-    The release was downloaded and verified by Heinzel itself, so macOS has not quarantined it. Adding our
-    own mark to a bundle with a broken seal is what made macOS call it damaged (owner report, 0.9.26).
+    macOS has not quarantined what Heinzel downloaded, so it would not ask Apple itself.
     """
-    ensure_sealed(bundle)
+    require_release(bundle)
     if keep_quarantine:
         mark_quarantined(bundle)
 

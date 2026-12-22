@@ -1,5 +1,6 @@
 """The desktop seal and quarantine rules, against a scripted codesign/xattr/spctl that never touches a real app."""
 
+import inspect
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -19,13 +20,19 @@ class FakeMac:
     sealed: bool = True
     signable: bool = True
     quarantine: str | None = None
+    ours: bool = True
+    notarized: bool = True
+    tools: bool = True
     calls: list[tuple[str, ...]] = field(default_factory=list)
 
     def run(self, *command: str) -> subprocess.CompletedProcess[str]:
         self.calls.append(command)
+        if not self.tools:
+            raise FileNotFoundError(command[0])
         tool, *args = command
         if tool == "/usr/bin/codesign" and args[0] == "--verify":
-            ok = self.sealed
+            rule = next((arg for arg in args if arg.startswith("-R=")), "")
+            ok = self.sealed and (self.ours or not rule) and (self.notarized or "notarized" not in rule)
             err = "" if ok else "code has no resources but signature indicates they must be present"
             return subprocess.CompletedProcess(command, 0 if ok else 1, "", err)
         if tool == "/usr/bin/codesign":
@@ -109,11 +116,42 @@ def test_the_report_says_in_plain_words_what_macos_will_do(mac, sealed, quaranti
 
 
 @pytest.mark.parametrize("keep", [False, True])
-def test_the_installer_seals_before_commit_and_quarantines_only_on_request(mac, keep):
-    mac.sealed = False
+def test_the_installer_takes_a_signed_and_notarized_app_and_quarantines_only_on_request(mac, keep):
     desktop._prepare_for_gatekeeper(BUNDLE, keep_quarantine=keep)
-    assert mac.sealed
     assert seal.quarantine_state(BUNDLE) == ("ours" if keep else "none")
+    first, second, *_ = mac.calls
+    assert first[:4] == ("/usr/bin/codesign", "--verify", "--deep", "--strict")
+    assert f'certificate leaf[subject.OU] = "{seal.TEAM}"' in first[4]
+    assert second[2] == f"{first[4]} and notarized"
+
+
+@pytest.mark.parametrize(
+    ("changes", "why"),
+    [
+        ({"sealed": False}, "not signed by this project, or was changed since"),
+        ({"ours": False}, "not signed by this project, or was changed since"),
+        ({"notarized": False}, "Apple's notarization of it can't be confirmed"),
+        ({"tools": False}, "macOS could not check its signature"),
+    ],
+)
+def test_an_app_that_is_not_ours_is_refused_and_never_sealed_here(mac, changes, why):
+    for name, value in changes.items():
+        setattr(mac, name, value)
+    with pytest.raises(seal.ForeignAppError, match=why) as caught:
+        desktop._prepare_for_gatekeeper(BUNDLE, keep_quarantine=False)
+    assert "Your present app is unchanged." in caught.value.problem.happened
+    assert not any("--sign" in call for call in mac.calls)
+
+
+def test_no_setting_and_no_variable_can_turn_the_check_off(mac, monkeypatch):
+    mac.ours = False
+    for name in ("HZ_DESKTOP_ISOLATED", "HZ_DEV", "HZ_DESKTOP_TEAM", "HZ_DESKTOP_UNSIGNED"):
+        monkeypatch.setenv(name, "1")
+    with pytest.raises(seal.ForeignAppError):
+        seal.require_release(BUNDLE)
+    source = inspect.getsource(seal)
+    assert "environ" not in source
+    assert "import Settings" not in source
 
 
 @pytest.fixture
@@ -209,12 +247,12 @@ def test_hz_app_doctor_json_reports_the_same_facts(mac, owned, monkeypatch, seal
     assert state["repairs"] == []
 
 
-@pytest.mark.parametrize(("keep", "words"), [(False, "double-click"), (True, "Open Anyway")])
+@pytest.mark.parametrize(("keep", "words"), [(False, "double-click"), (True, "asks once")])
 def test_the_sealed_row_is_honest_about_trust(keep, words):
     from heinzel.heads import _desktop_messages as copy
 
     row = copy.install_rows(keep_quarantine=keep)(copy.CHECK_SEAL)
     assert row is not None
-    assert row.label == "Sealed"
-    assert row.detail.startswith("local code seal; ")
+    assert row.label == "Signed"
+    assert row.detail.startswith("by this project, notarized by Apple; ")
     assert words in row.detail

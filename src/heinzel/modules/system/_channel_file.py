@@ -73,6 +73,8 @@ def _exact(version: str) -> str:
 type ExactVersion = Annotated[str, AfterValidator(_exact)]
 type Accepted = Callable[[str], str | None]
 """The digest of the wheel a release's acceptance marker accepted; None when it is not accepted."""
+type Latest = tuple[str, str | None]
+"""A version and its page on github.com."""
 type Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 
 
@@ -176,6 +178,10 @@ class Channels(_Part):
             msg = f"it is valid for longer than {LONGEST.days} days, or for no time"
             raise ValueError(msg)
         return self
+
+    def due(self) -> bool:
+        """Whether a newer file should be there by now: what it names may be behind, so the old ways are asked too."""
+        return datetime.now(UTC) - self.issued_at >= RENEWED
 
     def named(self, channel: str) -> list[SignedRelease]:
         """What the file names for `channel`: Dev also takes Beta's candidate, whichever is newer."""
@@ -336,6 +342,11 @@ class ChannelFile:
         own, offered = found.channels.stable, found.offered(channel)
         if own is not None and offered is not None:
             release = offered.wheel_release()
+            listed = indexed() if found.due() else None
+            if listed is not None and listed.version not in found.withdrawn | {release.version}:
+                release = max(release, listed, key=lambda item: Version(item.version))
+            if release is listed:
+                return release
             if _ACCEPTED.get(release.version) == release.sha256:
                 return release
             if offered is not own or accepted(own.version) == own.sha256:
@@ -343,23 +354,35 @@ class ChannelFile:
                 return release
         return found.newest(channel, indexed(), accepted)
 
-    def stable(self, timeout: float) -> str | None:
-        """Stable's version; None when the file doesn't say or can't be used: Stable is then found as without it."""
+    def stable(self, timeout: float, otherwise: Callable[[], Latest]) -> Latest:
+        """Stable's version and page; `otherwise` finds it without the file, and also counts once the file is due.
+
+        Raises:
+            OSError: If the file doesn't say it and nobody else answers.
+            ValueError: If the file doesn't say it and what answers is no release.
+        """
+        found: Channels | None = None
         with suppress(ChannelFileError, OSError):
             found = self.read(timeout)
-            if found is not None and found.channels.stable is not None:
-                return found.channels.stable.version
-        return None
+        if found is None or found.channels.stable is None:
+            return otherwise()
+        version = found.channels.stable.version
+        if found.due():
+            with suppress(OSError, ValueError, KeyError, TypeError):  # the file still says something
+                listed = otherwise()
+                if listed[0] not in found.withdrawn and Version(listed[0]) > Version(version):
+                    return listed
+        return version, f"https://github.com/{REPOSITORY}/releases/tag/v{version}"
 
     def plugins(self, channel: str, timeout: float) -> dict[str, SignedPlugin]:
-        """Our own plugins' newest versions for the hz `channel` offers; empty when the file doesn't say.
+        """Our own plugins' newest versions for the hz `channel` offers; empty when the file doesn't say or is due.
 
         Whoever isn't named is asked for on the package index, as without the file. It never means that it is gone.
         """
         last = _LAST.get(self._seen) if self._seen is not None and self._keys else None
         with suppress(ChannelFileError, OSError):
             found = last[1] if last and SYSTEM_CLOCK.monotonic() - last[0] < RECENT else self.read(timeout)
-            offered = None if found is None else found.offered(channel)
+            offered = None if found is None or found.due() else found.offered(channel)
             return (offered.plugins if offered is not None else None) or {}
         return {}
 

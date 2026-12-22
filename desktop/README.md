@@ -84,25 +84,25 @@ and says why; once the account is an administrator, `hz app install` moves it.
 `hz app install` moves an earlier `~/Applications` install into `/Applications` in one rename while the app is
 closed, so there is only ever one copy. Automatic updates keep the app where it is, `hz app uninstall` removes it
 from whichever folder holds it, and both commands print the real path. Heinzel Notifier stays in `~/Applications`:
-it is a per-user helper that Heinzel launches itself, not an app people open. The app is not signed
-with an Apple Developer ID and not notarized by Apple. Every macOS build carries an ad-hoc code seal
-(`codesign --sign -`, no identity), because Apple silicon refuses to run arm64 code without a valid signature.
+it is a per-user helper that Heinzel launches itself, not an app people open. The published app is signed with this
+project's Apple Developer ID and notarized by Apple. `hz app install` and automatic updates install nothing else, and
+keep the present app when a download fails that check; it needs no network. A local build carries only an ad-hoc code
+seal (`codesign --sign -`, no identity), because Apple silicon refuses to run arm64 code without a valid signature.
 
 What macOS does with it (macOS 15 to 27 on Apple silicon):
 
 - Valid seal, not quarantined: a double-click opens it. This is the default after `hz app install`, since Heinzel
   downloaded and verified the bytes itself and macOS never quarantined them.
-- Valid seal, quarantined (`hz app install --keep-quarantine`, or a copy downloaded with a browser): macOS says it
-  cannot verify the app. Choose Done, open System Settings, Privacy & Security, and click Open Anyway next to
+- Published app, quarantined (`hz app install --keep-quarantine`, or a copy downloaded with a browser): macOS asks once.
+- Local build, quarantined: macOS says it cannot verify the app. Choose Done, open System Settings, Privacy & Security, and click Open Anyway next to
   Heinzelmaennchen. Right-click, Open no longer skips this step on current macOS.
 - Broken seal and quarantined: macOS says the app "is damaged and can't be opened" and offers only Move to Trash.
   Releases up to 0.9.26 shipped without a bundle seal and the installer quarantined them, which produced this.
 
 `hz app doctor` reports the signature, quarantine and Gatekeeper's `spctl --assess` verdict in plain words without
-launching anything (an unnotarized app is always "rejected" there; that is expected). `hz app doctor --fix`, with the
+launching anything (a local build is always "rejected" there; that is expected). `hz app doctor --fix`, with the
 app closed, reseals a broken installed bundle ad hoc and removes only the quarantine mark Heinzel
-itself added. Installs and automatic updates check the seal of the verified download before it reaches
-the Applications folder, and reseal it locally if a release lacks one.
+itself added.
 
 ## Local unsigned packaging
 

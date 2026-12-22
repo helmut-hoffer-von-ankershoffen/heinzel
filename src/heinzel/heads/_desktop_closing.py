@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Protocol
 
 from heinzel.heads import _desktop_messages as say
+from heinzel.heads import _desktop_seal as seal
 from heinzel.heads import _desktop_widget as widget
 from heinzel.heads._desktop_log import step
 from heinzel.heads._desktop_release import DesktopFlavor
@@ -103,5 +104,7 @@ def verified_archive(version: str, directory: Path, reporter: Reporter, flavor: 
         candidate = extract(archive, expanded)
     with reporter.phase(say.CHECK_BUNDLE):
         installer.verify_installed_bundle(candidate, version, flavor)
+    with reporter.phase(say.CHECK_SEAL):
+        seal.require_release(candidate)
     shutil.rmtree(expanded)
     return archive

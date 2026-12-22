@@ -10,7 +10,9 @@ page is the contract between the two. Beta and Dev need it; Stable only learns f
 2. `https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download/channels/channels.json`
 
 Both serve the same bytes, and neither is trusted: only the signature counts. hz asks the second when the first gives no
-usable file, or one issued more than 24 hours ago, and takes the higher serial. A problem at one address is not reported
+usable file, or one issued more than 24 hours ago, and takes the higher serial. If that one is older than 24 hours too,
+hz also asks GitHub and PyPI as without the file and takes what is newer, so a file nobody renews hides nothing. Reading
+one address takes at most 10 seconds in all. A problem at one address is not reported
 while the other gives a usable file.
 
 The second is the asset `channels.json` of a GitHub release with the tag `channels`, flagged as a pre-release and never Latest.
@@ -157,7 +159,10 @@ The highest serial number is kept in the cache folder, one for all keys: a file 
 same old file. Whoever empties the folder can be shown an older file again, but only until that one expires.
 
 **What this does not stop:** a leaked key alone cannot bring in another wheel or Mac app, and neither can write access to
-the releases alone. Someone who has both can. For the Mac app that is less than before: a Mac no longer checks GitHub's
-attestation of an app the file names. hz does not check the wheel's build attestation.
+the releases alone. Someone who has both can bring in another wheel; hz does not check the wheel's build attestation.
+
+The Mac app has a third lock, whatever vouched for the download: hz installs only an app signed with this project's
+Developer ID and notarized by Apple. It needs no network for that. In return it does not check GitHub's attestation of an
+app the file names.
 
 Both sides test against the same files in `tests/fixtures/channel_file/`; change them on both sides or not at all.

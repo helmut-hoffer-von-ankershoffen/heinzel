@@ -205,6 +205,14 @@ def bad_archive() -> Problem:
     )
 
 
+def not_our_app(reason: str) -> Problem:
+    """The downloaded app is not signed by this project or not notarized; `reason` says which."""
+    return Problem(
+        f"The downloaded desktop app was not installed: {reason} Your present app is unchanged.",
+        "Try again later. If it is refused again, report what this prints: hz app install --details.",
+    )
+
+
 def isolated_session() -> Problem:
     """The person explicitly opted out of the desktop app for this session."""
     return Problem(
@@ -279,7 +287,7 @@ CONFIRM_ASSETS = "Confirming the release assets did not change"
 CHECK_RUNNING = "Checking whether the app is running"
 EXTRACT = "Extracting the app"
 CHECK_BUNDLE = "Checking the app bundle (identifier, version, Apple silicon)"
-CHECK_SEAL = "Checking the app's code seal"
+CHECK_SEAL = "Checking the app's signature and Apple's notarization"
 WRITE_RECEIPT = "Writing the install receipt"
 VERIFY_INSTALLED = "Verifying the installed app"
 WAIT_FOR_LOCK = "Waiting for another Heinzelmännchen install, update or removal to finish..."
@@ -299,8 +307,8 @@ def remove(bundle: Path) -> str:
 # Rows: a 10-character past-tense label, one fact each.
 DOWNLOADING = "Downloading"
 VERIFIED = "checksum and build provenance match the GitHub release"
-SEALED = "local code seal; no quarantine, so it opens with a double-click"
-SEALED_KEEP_QUARANTINE = "local code seal; marked as downloaded, so macOS asks once (Privacy & Security, Open Anyway)"
+SEALED = "by this project, notarized by Apple; it opens with a double-click"
+SEALED_KEEP_QUARANTINE = "by this project, notarized by Apple; marked as downloaded, so macOS asks once"
 RECORDED = "hz owns this copy; hz app doctor checks it, hz app uninstall removes it"
 
 
@@ -323,7 +331,7 @@ def install_rows(*, keep_quarantine: bool) -> Callable[[str], Row | None]:
     verified = Row("Verified", VERIFIED)
     rows = {
         **dict.fromkeys(_VERIFY_STEPS, verified),
-        CHECK_SEAL: Row("Sealed", SEALED_KEEP_QUARANTINE if keep_quarantine else SEALED),
+        CHECK_SEAL: Row("Signed", SEALED_KEEP_QUARANTINE if keep_quarantine else SEALED),
         WRITE_RECEIPT: Row("Installed"),
         VERIFY_INSTALLED: Row("Recorded", RECORDED),
     }

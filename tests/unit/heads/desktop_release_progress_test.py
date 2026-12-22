@@ -163,7 +163,7 @@ def _install_steps(reporter: StepReporter, clock: list[float] | None = None) -> 
 
 ROWS = [
     "  ok Verified   checksum and build provenance match the GitHub release",
-    "  ok Sealed     local code seal; no quarantine, so it opens with a double-click",
+    "  ok Signed     by this project, notarized by Apple; it opens with a double-click",
     "  ok Installed  /Applications/Heinzelmaennchen.app",
     "  ok Recorded   hz owns this copy; hz app doctor checks it, hz app uninstall removes it",
 ]

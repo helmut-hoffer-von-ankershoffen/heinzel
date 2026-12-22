@@ -160,9 +160,10 @@ class GitHubReleases(SignedSource):
         """
         if self.channel in CANDIDATE_CHANNELS:  # their newest build or candidate, or Stable once it is newer
             return channel_release(self, self.channel, timeout).version, None
-        if (named := self._signed.stable(timeout)) is not None:
-            return named, f"https://github.com/{self.repository}/releases/tag/v{named}"
-        try:  # then from github.com's redirect, which costs none of the anonymous REST API's hourly quota
+        return self._signed.stable(timeout, partial(self._latest_listed, timeout))
+
+    def _latest_listed(self, timeout: float) -> tuple[str, str | None]:
+        try:  # first from github.com's redirect, which costs none of the anonymous REST API's hourly quota
             url = _github.latest_release_url(self.repository, timeout)
             return str(_stable(url.rsplit("/", 1)[1], prerelease=False)), _github_link(url)
         except (OSError, ValueError):

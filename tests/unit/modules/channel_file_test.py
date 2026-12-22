@@ -1,25 +1,29 @@
 """The signed channel file: what is used, and what counts as absent (docs/CHANNEL_FILE.md)."""
 
 import base64
-import contextlib
 import email.message
 import hashlib
 import io
 import json
 import re
+import threading
 import time
 import urllib.error
 from datetime import UTC, datetime, timedelta
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from heinzel import __version__
+from heinzel._adapter_system import SYSTEM_CLOCK
 from heinzel.kernel import EdgeRelease
 from heinzel.modules.system import GitHubReleases, _channel_file, _channel_keys, _github, _release_index
 from heinzel.modules.system._channel_file import CONTEXT, OWN_URL, URL, WHEELS, ChannelFile
 from heinzel.services.install._channels import ChannelFileError
+from heinzel.testing import scaled
+from tests.fixtures.local_http import LoopbackThreadingHTTPServer
 
 pytestmark = pytest.mark.unit
 
@@ -410,17 +414,67 @@ def test_a_file_that_should_have_been_renewed_is_compared_and_the_higher_number_
     assert reader(tmp_path).read(1).serial == 7
 
 
-def test_our_own_address_is_read_without_following_a_redirect(monkeypatch):
-    seen = []
+@pytest.fixture
+def server():
+    """A real server on this computer: `/slow` sends a byte at a time for ever, `/moved` redirects to `/file`."""
+    stop = threading.Event()
+    asked = []
 
-    class Opener:
-        def open(self, request, timeout):
-            seen.append((request.full_url, dict(request.header_items())))
-            return contextlib.closing(io.BytesIO(b"x" * 50))
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            asked.append((self.path, self.headers["User-Agent"]))
+            if self.path == "/moved":
+                self.send_response(301)
+                self.send_header("Location", "/file")
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"x" * 50)
+            while self.path == "/slow" and not stop.wait(0.02):
+                try:
+                    self.wfile.write(b"x")
+                except OSError:
+                    return
 
-    monkeypatch.setattr(_github.urllib.request, "build_opener", lambda handler: seen.append(handler) or Opener())
-    assert len(_github.read_unredirected(OWN_URL, 1, 10)) == 11
-    assert seen == [_github._NoRedirects, (OWN_URL, {"User-agent": f"heinzel/{__version__}"})]
+        def log_message(self, *_args):
+            pass
+
+    made = LoopbackThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=made.serve_forever, daemon=True)
+    thread.start()
+    yield f"http://127.0.0.1:{made.server_port}", asked
+    stop.set()
+    made.shutdown()
+    made.server_close()
+    thread.join()
+
+
+def test_our_own_address_is_read_without_following_a_redirect(server):
+    url, asked = server
+    assert len(_github.read_unredirected(f"{url}/file", 5, 10)) == 11
+    with pytest.raises(urllib.error.HTTPError) as caught:
+        _github.read_unredirected(f"{url}/moved", 5, 10)
+    caught.value.close()
+    assert asked == [("/file", f"heinzel/{__version__}"), ("/moved", f"heinzel/{__version__}")]
+
+
+def test_a_server_that_sends_slowly_for_ever_is_given_up_after_one_limit(server, monkeypatch):
+    """Each piece came within the connection's timeout, so the whole read had no end."""
+    monkeypatch.setattr(_github, "WHOLE_READ", 0.3)
+    url = f"{server[0]}/slow"
+    with pytest.raises(TimeoutError):
+        _github.read_unredirected(url, 5, _channel_file.MAX_BYTES)
+    limit = SYSTEM_CLOCK.deadline(scaled(5))
+    while url in _github._reading and SYSTEM_CLOCK.monotonic() < limit:
+        SYSTEM_CLOCK.sleep(0.01)
+    assert url not in _github._reading  # the read in the background ended as well
+
+
+def test_an_address_that_still_hangs_is_not_asked_a_second_time(monkeypatch):
+    monkeypatch.setattr(_github, "_reading", {OWN_URL})
+    with pytest.raises(TimeoutError):
+        _github._within(OWN_URL, lambda: pytest.fail("asked again"))
 
 
 # Stable, the Mac app and our plugins
@@ -513,7 +567,8 @@ def test_the_reader_takes_the_full_file_the_release_side_writes(tmp_path, monkey
     for channel in ("stable", "beta"):  # nothing on Beta: it follows Stable, and so do its plugins
         assert made.plugins(channel, 1)["heinzel-slack"].model_dump() == slack
     assert made.plugins("edge", 1) == {}  # its release names no plugins: the package index is asked
-    assert made.stable(1) == "0.9.99"
+    monkeypatch.setattr(_channel_file.Channels, "due", lambda _self: False)
+    assert made.stable(1, lambda: pytest.fail("the file says it"))[0] == "0.9.99"
 
 
 def with_stable(version="0.9.99", **changes):
@@ -535,6 +590,46 @@ def test_stable_learns_from_the_file_first_and_from_github_without_one(served, m
     for body in (signed(content()), tampered(), OSError("offline")):  # says nothing of Stable, or can't be used
         served["body"] = body
         assert source.latest(1)[0] == "0.9.98"
+
+
+OLD = timedelta(hours=25)
+
+
+def aged(age, version="0.9.99", **changes):
+    channels = {"beta": None, "dev": None, "stable": release(version, plugins=CLOCK)}
+    return signed(content(channels=channels, age=age, **changes))
+
+
+@pytest.mark.parametrize(
+    ("age", "listed", "withdrawn", "expected"),
+    [
+        (timedelta(0), "0.9.100", [], "0.9.99"),  # renewed: nobody else is asked
+        (OLD, "0.9.100", [], "0.9.100"),
+        (OLD, "0.9.98", [], "0.9.99"),
+        (OLD, "0.9.100", ["0.9.100"], "0.9.99"),
+        (OLD, None, [], "0.9.99"),  # nobody else answers
+    ],
+)
+def test_a_file_nobody_renews_hides_nothing_newer(  # noqa: PLR0913, PLR0917 - one row each
+    served, releases, monkeypatch, tmp_path, age, listed, withdrawn, expected
+):
+    served["body"] = aged(age, withdrawn=withdrawn)
+    releases.indexed = listed
+    asked = []
+
+    def latest(repository, _timeout):
+        asked.append(repository)
+        if listed is None:
+            raise OSError
+        return f"https://github.com/{repository}/releases/tag/v{listed}"
+
+    monkeypatch.setattr(_github, "latest_release_url", latest)
+    monkeypatch.setattr(_github, "get_json", lambda *_: (_ for _ in ()).throw(OSError()))
+    stable = GitHubReleases(_channel_file.REPOSITORY, "stable", tmp_path)
+    assert stable.latest(1)[0] == expected
+    assert bool(asked) is (age == OLD)
+    assert releases.beta_release(1).version == releases.edge_release(1).version == expected
+    assert bool(stable.named_plugins(1)) is (age != OLD)  # due: the package index is asked for every plugin
 
 
 def test_with_stable_in_the_file_the_package_index_is_not_asked_and_a_marker_only_once(served, releases, monkeypatch):

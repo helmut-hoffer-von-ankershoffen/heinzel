@@ -1,13 +1,13 @@
-"""Keep the verified, unsigned desktop bundle openable: a valid ad-hoc seal and honest quarantine handling.
+"""Who signed the desktop app, whether macOS will open it, and honest quarantine handling.
 
 macOS on Apple silicon refuses to run arm64 code without a valid signature. A quarantined bundle whose
 signature is missing or broken is reported as "damaged" with only a Move to Trash choice. A bundle with a
 valid ad-hoc signature is merely "not notarized": it opens directly when it is not quarantined, and otherwise
 macOS offers its standard Open Anyway path in System Settings.
 
-Heinzel downloads the release itself (no browser, so macOS adds no quarantine), checks its sha256 against the
-release manifest and its build provenance. Only after that does the installer check the seal, add a local
-ad-hoc seal when a release shipped without one, and leave the bundle unquarantined unless asked to keep it.
+Heinzel downloads the release itself, so macOS adds no quarantine and never asks Apple about the app. The installer
+therefore asks itself, whatever vouched for the download: only an app signed with this project's Developer ID and
+notarized by Apple is installed (`require_release`). A local ad-hoc seal only repairs an app that is installed already.
 Nothing here ever launches the app.
 """
 
@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Literal
 
 from heinzel import HeinzelError
+from heinzel.heads import _desktop_messages as say
 
 _CODESIGN = "/usr/bin/codesign"
 _XATTR = "/usr/bin/xattr"
@@ -26,12 +27,28 @@ AGENT = "Heinzel"
 """The quarantine agent name the installer writes, so only our own mark is ever removed."""
 _OUR_MARK = f"0081;00000000;{AGENT};"
 _TIMEOUT = 120
+TEAM = "FTG4WSW86A"
+"""The project's team at Apple, as every published app names it. Nothing a user sets changes it."""
+_SIGNED_BY_US = (
+    "anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists"
+    f' and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "{TEAM}"'
+)
+"""Apple's rule for a Developer ID application, with our team."""
 
 type QuarantineState = Literal["none", "ours", "other"]
 
 
 class DesktopSealError(HeinzelError):
     """The desktop bundle's code signature could not be made valid."""
+
+
+class ForeignAppError(DesktopSealError):
+    """The downloaded app is not one this project signed and Apple notarized; it is never installed."""
+
+    def __init__(self, reason: str) -> None:
+        """Keep `reason` for the log and tell a person what happened."""
+        super().__init__(f"The desktop app was refused: {reason}")
+        self.problem = say.not_our_app(reason)
 
 
 def _run(*command: str) -> subprocess.CompletedProcess[str]:
@@ -45,10 +62,39 @@ def _last_line(result: subprocess.CompletedProcess[str]) -> str:
     return lines[-1] if lines else f"exit status {result.returncode}"
 
 
+def _first_line(result: subprocess.CompletedProcess[str], bundle: Path) -> str:
+    """What codesign found, without the temporary folder; the lines after it only name the processor."""
+    lines = result.stderr.strip().splitlines()
+    return lines[0].removeprefix(f"{bundle}: ") if lines else f"exit status {result.returncode}"
+
+
 def seal_problem(bundle: Path) -> str | None:
     """Return why the bundle's signature is not valid, or None when `codesign --verify --deep --strict` passes."""
     result = _run(_CODESIGN, "--verify", "--deep", "--strict", str(bundle))
     return None if result.returncode == 0 else _last_line(result)
+
+
+def require_release(bundle: Path) -> None:
+    """Refuse an app that this project didn't sign, that changed since, or that Apple didn't notarize.
+
+    It needs no network: a published app carries Apple's ticket (stapled). Gatekeeper's own switch doesn't matter
+    either, because the signature is asked and not `spctl`, which accepts everything once someone turned it off.
+
+    Raises:
+        ForeignAppError: If any of the three is missing, or macOS can't tell.
+    """
+    try:
+        signed = _run(_CODESIGN, "--verify", "--deep", "--strict", f"-R={_SIGNED_BY_US}", str(bundle))
+        if signed.returncode:
+            reason = f"it is not signed by this project, or was changed since ({_first_line(signed, bundle)})."
+            raise ForeignAppError(reason)
+        notarized = _run(_CODESIGN, "--verify", f"-R={_SIGNED_BY_US} and notarized", str(bundle))
+    except (OSError, subprocess.SubprocessError) as exc:
+        reason = f"macOS could not check its signature ({type(exc).__name__})."
+        raise ForeignAppError(reason) from exc
+    if notarized.returncode:
+        reason = f"Apple's notarization of it can't be confirmed ({_first_line(notarized, bundle)})."
+        raise ForeignAppError(reason)
 
 
 def ensure_sealed(bundle: Path) -> bool:
@@ -141,7 +187,7 @@ class SealReport:
     def lines(self) -> list[str]:
         """Describe the state for a person, one fact per line."""
         signature = (
-            "Signature: valid ad-hoc seal (unsigned app from this project, not notarized by Apple)."
+            "Signature: valid."
             if self.problem is None
             else f"Signature: broken ({self.problem}). macOS will call the app damaged."
         )

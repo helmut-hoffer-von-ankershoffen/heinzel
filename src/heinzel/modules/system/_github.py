@@ -7,15 +7,19 @@ configured). The token, if any, never leaves api.github.com: redirects elsewhere
 import hashlib
 import http.client
 import json
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
+from concurrent.futures import Future
 from typing import Any, override
 
 from pydantic import SecretStr
 
 from heinzel import __version__
+from heinzel._adapter_system import SYSTEM_CLOCK
 from heinzel.services.core import _github_limit
 
 GITHUB_API = "https://api.github.com"
@@ -226,40 +230,81 @@ def asset_host(url: str) -> bool:
     return parts.scheme == "https" and (host == "github.com" or host.endswith(".githubusercontent.com"))
 
 
-def read_asset(url: str, timeout: float) -> bytes:
-    """A public release asset, without a token; at most `MAX_BYTES` + 1.
+WHOLE_READ = 10.0
+"""Seconds one small file may take in all: the timeout of a connection counts only between two packets."""
+_reading: set[str] = set()
+
+
+def _within[T](url: str, ask: Callable[[], T]) -> T:
+    """What `ask` reads from `url`, or no answer after `WHOLE_READ`, however slowly the server sends.
+
+    A read that is given up ends in the background; until then `url` is not asked again, so none pile up.
 
     Raises:
-        OSError: If GitHub cannot be reached, answers with an error or redirects elsewhere.
+        TimeoutError: If it takes longer, or the read before still does.
+    """
+    msg = f"no whole answer within {WHOLE_READ:.0f} s"
+    if url in _reading:
+        raise TimeoutError(msg)
+    answer: Future[T] = Future()
+
+    def read() -> None:
+        try:
+            found = ask()
+        except BaseException as exc:  # noqa: BLE001 - raised again where it was asked
+            _reading.discard(url)
+            answer.set_exception(exc)
+        else:
+            _reading.discard(url)  # before the answer: whoever gets it may ask again at once
+            answer.set_result(found)
+
+    _reading.add(url)
+    threading.Thread(target=read, name="hz-read", daemon=True).start()
+    try:
+        return answer.result(WHOLE_READ)
+    except TimeoutError as exc:
+        raise TimeoutError(msg) from exc
+
+
+def read_asset(url: str, timeout: float) -> bytes:
+    """A small public release asset, without a token; at most `MAX_BYTES` + 1 and `WHOLE_READ` seconds.
+
+    Raises:
+        OSError: If GitHub cannot be reached, answers with an error, too slowly or redirects elsewhere.
         ValueError: If `url` is not on github.com over HTTPS.
     """
     if not asset_host(url):
         msg = f"not a GitHub asset URL: {url}"
         raise ValueError(msg)
     request = urllib.request.Request(url, headers={"User-Agent": f"heinzel/{__version__}"})  # noqa: S310 - https, checked
-    opener = urllib.request.build_opener(_AssetRedirects)
+    return _within(url, lambda: _read(_AssetRedirects, request, timeout, MAX_BYTES + 1))
+
+
+def _read(redirects: type, request: urllib.request.Request, timeout: float, most: int) -> bytes:
+    until = SYSTEM_CLOCK.deadline(WHOLE_READ)
+    body = b""
     try:
-        with opener.open(request, timeout=timeout) as response:
-            body: bytes = response.read(MAX_BYTES + 1)
+        with urllib.request.build_opener(redirects).open(request, timeout=timeout) as response:
+            while len(body) < most and (piece := response.read1(most - len(body))):
+                body += piece
+                if SYSTEM_CLOCK.monotonic() > until:
+                    raise TimeoutError
             return body
     except http.client.HTTPException as exc:
         raise OSError(exc) from exc
 
 
 def read_unredirected(url: str, timeout: float, limit: int) -> bytes:
-    """A public file at a fixed HTTPS address of ours, without a token or a redirect; at most `limit` + 1 bytes.
+    """A public file at our own fixed address, without a token or a redirect.
+
+    At most `limit` + 1 bytes, in at most `WHOLE_READ` seconds.
 
     Raises:
         HTTPError: If it answers with an error or a redirect (an `OSError`).
-        OSError: If it can't be reached.
+        OSError: If it can't be reached or is too slow.
     """
     request = urllib.request.Request(url, headers={"User-Agent": f"heinzel/{__version__}"})  # noqa: S310 - a constant
-    try:
-        with urllib.request.build_opener(_NoRedirects).open(request, timeout=timeout) as response:
-            body: bytes = response.read(limit + 1)
-            return body
-    except http.client.HTTPException as exc:
-        raise OSError(exc) from exc
+    return _within(url, lambda: _read(_NoRedirects, request, timeout, limit + 1))
 
 
 def get_json(url: str, token: SecretStr | None, timeout: float) -> Any:  # noqa: ANN401 - free-form JSON

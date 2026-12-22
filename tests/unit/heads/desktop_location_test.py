@@ -366,7 +366,7 @@ def test_install_reports_one_row_per_step_group_when_not_a_terminal(mac):
     assert [line.split()[:2] for line in text.splitlines()] == [
         ["Installing"],
         ["ok", "Verified"],
-        ["ok", "Sealed"],
+        ["ok", "Signed"],
         ["ok", "Installed"],
         ["ok", "Recorded"],
     ]

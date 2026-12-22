@@ -240,8 +240,8 @@ Install the desktop app for this version of Heinzel.
 Install or refresh the desktop app to match this hz version. Use `hz system update` to update Heinzel core
 and plugins. An installed app keeps its flavor unless you choose another.
 
-The app is unsigned and not notarized by Apple. Heinzel checks the download&#x27;s sha256 and build
-provenance, makes sure its ad-hoc code seal is valid, and by default does not quarantine it.
+Heinzel installs only an app that this project signed with its Apple Developer ID and that Apple
+notarized. It checks the download&#x27;s origin and sha256 too, and by default does not quarantine the app.
 
 **Usage**:
 
