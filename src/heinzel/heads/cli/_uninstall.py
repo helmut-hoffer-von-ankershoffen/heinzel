@@ -14,7 +14,7 @@ from pathlib import Path
 
 from heinzel import __version__
 from heinzel.kernel import Config, HeinzelError, OfflineUninstall, Settings, boot
-from heinzel.services.install._reinstall_advice import LATEST_COMMAND, reinstall_command
+from heinzel.services.install._reinstall_advice import LATEST_COMMAND, reinstall_advice, reinstall_command
 
 REMOVED = (
     "the Heinzel tool with its plugins and the `hz` command",
@@ -96,7 +96,8 @@ def _desktop_after(desktop: Path) -> str:
 def _again(found: Plan | None) -> str:
     """How to come back; without a readable configuration the installer itself says which channel it needs."""
     command = reinstall_command(None, __version__) if found is None else found.reinstall
-    return f"Install again any time with `{command}`."
+    more = reinstall_advice(__version__)
+    return f"Install again any time with `{command}`." + (f"\n{more}" if more else "")
 
 
 def _preview(found: Plan) -> str:

@@ -251,13 +251,15 @@ class Schedule(SchedulePluginNews, ScheduleRetry):
             )
         if settings.update_channel == "main":
             return "Automatic updates follow Stable, Beta and Dev only; this installation follows main."
-        return self._installation_reason()
+        return self._installation_reason(settings.update_channel)
 
-    def _installation_reason(self) -> str | None:
+    def _installation_reason(self, channel: str) -> str | None:
         """Why this installation can't update itself; None when it can, also from a release wheel hz itself chose."""
         if self._restart is None:
             return "This server can't restart itself, so it can't update itself."
-        if _chosen_wheel.follows(self._kernel.settings.state_dir, self._kernel.resolve(Installation).core_pin()):
+        if _chosen_wheel.follows(
+            self._kernel.settings.state_dir, self._kernel.resolve(Installation).core_pin(), channel
+        ):
             return None
         return None if self._follows_releases() else PINNED
 

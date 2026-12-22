@@ -2698,12 +2698,36 @@ def test_leaving_dev_for_stable_waits_and_says_so():
     assert "Nothing is downgraded" in result.message
 
 
-@pytest.mark.parametrize(("wheel", "noted"), [(EDGE_WHEEL, True), ("https://example.invalid/heinzel-1.0.0.whl", False)])
-def test_a_release_wheel_named_with_source_is_noted_as_the_persons_choice(tmp_path, wheel, noted):
-    pin = CorePin("url", f"heinzel @ {wheel}", wheel)
-    service = _channels(pin, FakeChannels())
+@pytest.mark.parametrize(
+    ("source", "noted"),
+    [
+        (f"heinzel @ {EDGE_WHEEL}#sha256={'a' * 64}", True),
+        (EDGE_WHEEL, True),
+        ("https://example.invalid/hz.whl", False),
+    ],
+)
+def test_a_release_wheel_named_with_source_is_noted_before_it_installs(tmp_path, source, noted):
+    service = _channels(CorePin("index", "heinzel"), FakeChannels())
     service._state = FileInstallationState(tmp_path)
-    assert _chosen_wheel.follows(tmp_path, pin) is noted  # an unnoted release wheel is hz's own; another URL never is
-    service.update(wheel, current="0.4.0")
-    assert not _chosen_wheel.follows(tmp_path, pin)
-    assert (tmp_path / "auto-update/chosen-wheel").exists() is noted
+    service.update(source, current="0.4.0")
+    pin = CorePin("url", source, EDGE_WHEEL)
+    assert (tmp_path / _chosen_wheel.NOTE).exists() is noted
+    assert not _chosen_wheel.follows(tmp_path, pin, "stable")
+    assert _chosen_wheel.follows(tmp_path, pin, "edge") is not noted
+
+
+def test_a_choice_that_cannot_be_noted_installs_nothing(tmp_path):
+    (tmp_path / "real").mkdir()
+    (tmp_path / "link").symlink_to(tmp_path / "real")
+    service = _channels(CorePin("index", "heinzel"), FakeChannels())
+    service._state = FileInstallationState(tmp_path / "link")
+    with pytest.raises((HeinzelError, OSError)):
+        service.update(EDGE_WHEEL, current="0.4.0")
+    assert service.installs == []
+
+
+def test_a_wheel_hz_takes_on_beta_is_noted_as_its_own(tmp_path):
+    service = _channels(CorePin("index", "heinzel"), FakeChannels(edge="0.5.0"))
+    service._state = FileInstallationState(tmp_path)
+    service.update(current="0.4.0", channel="beta")
+    assert _chosen_wheel.follows(tmp_path, _edge_pin(), "stable")

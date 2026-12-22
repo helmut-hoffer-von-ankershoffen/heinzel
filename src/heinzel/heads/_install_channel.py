@@ -17,7 +17,7 @@ from heinzel import Config, HeinzelError, Settings
 from heinzel.kernel import EdgeRelease, ReleaseSource, boot
 from heinzel.services.core._settings import unknown_update_channel
 from heinzel.services.install._channels import channel_release, label
-from heinzel.services.install._reinstall_advice import exact_command, is_build, published_form
+from heinzel.services.install._reinstall_advice import after_command, exact_command, is_build, published_form
 
 RELEASE_TIMEOUT = 15
 """Seconds to wait for each answer about a release candidate."""
@@ -141,4 +141,6 @@ def refuse_older(selected: Version, kept: Version | None) -> None:
         f"The Heinzel data on this computer was written by {kept}, which is newer than {selected}, the app this "
         f"command would install, so nothing was changed; {way}"
     )
+    if more := after_command(kept):
+        msg = f"{msg}\n{more}"
     raise HeinzelError(msg)

@@ -13,6 +13,7 @@ from heinzel.heads import _desktop_installation as installer
 from heinzel.heads import _desktop_release, _desktop_update
 from heinzel.heads.cli import _app
 from heinzel.kernel import CorePin
+from heinzel.services.install import _chosen_wheel
 
 pytestmark = pytest.mark.unit
 RELEASES = "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download"
@@ -42,6 +43,8 @@ def test_exit_refresh_respects_current_settings_and_core_source(monkeypatch, tmp
     config = SimpleNamespace(
         reread=lambda: SimpleNamespace(settings=lambda *_args: settings.model_copy(update={"state_dir": tmp_path}))
     )
+    if pin == EDGE_WHEEL and settings.update_channel == "stable":
+        _chosen_wheel.note_own(tmp_path, EDGE_WHEEL.ref)
     installation = SimpleNamespace(core_pin=lambda: pin, tool_entrypoints=lambda: (executable,))
     kernel = SimpleNamespace(config=config, resolve=lambda _service: installation)
     install = Mock(side_effect=["deferred", "updated"])

@@ -74,7 +74,8 @@ def announce(installed, tmp_path, digest: str):
     announced = Announcement(
         "2.0.0", {}, digest=digest, exclude_newer=now + timedelta(days=1), exclude_newer_core=now + timedelta(days=1)
     )
-    service = UpdateService(installed, None, home=tmp_path / "home")  # type: ignore[arg-type] - no release source is asked
+    state = FileInstallationState(tmp_path / "person")
+    service = UpdateService(installed, None, home=tmp_path / "home", state=state)  # type: ignore[arg-type] - asks none
     return service.apply_announced(announced, current="1.0.0", folder=tmp_path / "state", trial=lambda _v: True)
 
 
@@ -295,6 +296,7 @@ def test_from_beta_back_to_stable_waits_and_then_the_newer_stable_installs_by_it
     """The whole way with real uv: Beta's wheel, the choice of Stable, an older Stable, a newer one, and the next."""
     digest = hashlib.sha256(releases.read_bytes()).hexdigest()
     assert announce(installed, tmp_path, digest).updated  # Beta installed 2.0.0 from its release's wheel
+    assert _chosen_wheel.follows(tmp_path / "person", installed.core_pin(), "stable")  # and noted it as hz's own
     assert installed.core_pin().is_edge
     web = Web(make_kernel, installed, tmp_path, running="2.0.0")
     assert web.updater.reason() is None  # it said "pinned", for good
@@ -324,8 +326,28 @@ def test_a_wheel_a_person_named_stays_until_the_person_updates(installed, tmp_pa
     digest = hashlib.sha256(releases.read_bytes()).hexdigest()
     assert announce(installed, tmp_path, digest).updated
     web = Web(make_kernel, installed, tmp_path, running="2.0.0")
-    _chosen_wheel.remember(web.settings.state_dir, installed.core_pin())  # what `hz system update --source` notes
+    _chosen_wheel.note_chosen(web.settings.state_dir, installed.core_pin().ref)  # as `hz system update --source` does
     web.published.stable = "2.1.0"
     web.pass_time()
     assert "pinned" in (web.updater.reason() or "")
     assert web.installs == []
+
+
+def test_a_wheel_chosen_with_an_earlier_hz_stays_a_pin_and_one_stuck_since_dev_is_freed(
+    installed, tmp_path, releases, make_kernel
+):
+    """Neither has a note: only the saved plan of a computer that followed Dev tells them apart."""
+    digest = hashlib.sha256(releases.read_bytes()).hexdigest()
+    assert announce(installed, tmp_path, digest).updated
+    web = Web(make_kernel, installed, tmp_path, running="2.0.0")
+    (web.settings.state_dir / _chosen_wheel.NOTE).unlink()
+    wheel(tmp_path / "wheels", "heinzel", "2.1.0", requires=("fakedep>=1",), script="hz")
+    web.published.stable = "2.1.0"
+    web.pass_time()
+    assert web.installs == []
+    assert environment_versions(installed.prefix)["heinzel"] == "2.0.0"
+    with web.updater._editing() as plan:
+        plan.edge_seen = "2.0.0"
+    web.pass_time()
+    assert web.installs == ["2.1.0"]
+    assert environment_versions(installed.prefix)["heinzel"] == "2.1.0"

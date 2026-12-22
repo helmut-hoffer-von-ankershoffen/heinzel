@@ -606,8 +606,8 @@ def test_back_on_stable_hzs_own_wheel_moves_to_the_index_and_one_chosen_by_hand_
     pin = CorePin("url", f"heinzel @ {wheel}", ref=wheel)
     monkeypatch.setattr(tool, "core_pin", lambda: pin)
     monkeypatch.setattr(update, "_state", FileInstallationState(tmp_path / "person"))
+    (_chosen_wheel.note_chosen if by_hand else _chosen_wheel.note_own)(tmp_path / "person", wheel)
     if by_hand:
-        _chosen_wheel.remember(tmp_path / "person", pin)
         with pytest.raises(HeinzelError, match="release tags or the package index"):
             update.apply_announced(news(), current="1.0.0", folder=tmp_path / "state", trial=lambda v: True)
         assert runs == []
@@ -617,6 +617,18 @@ def test_back_on_stable_hzs_own_wheel_moves_to_the_index_and_one_chosen_by_hand_
     command, constraints = runs[0]
     assert command[3] == "heinzel>=9.9.9"
     assert "heinzel==9.9.9" in constraints  # exactly the announced one
+
+
+def test_a_plugins_update_never_makes_a_chosen_wheel_hzs_own(tmp_path, monkeypatch):
+    update, tool, _, _ = service(tmp_path, monkeypatch)
+    wheel = f"{RELEASE_WHEEL_PREFIX}0.9.90/heinzel-0.9.90-py3-none-any.whl"
+    pin = CorePin("url", f"heinzel @ {wheel}", ref=wheel)
+    monkeypatch.setattr(tool, "core_pin", lambda: pin)
+    monkeypatch.setattr(update, "_state", FileInstallationState(tmp_path / "person"))
+    _chosen_wheel.note_chosen(tmp_path / "person", wheel)
+    plugins = Announcement(None, {"heinzel-clock": "2.0.0"}, exclude_newer=CUTOFF, exclude_newer_core=CORE_CUTOFF)
+    assert update.apply_announced(plugins, current="1.0.0", folder=tmp_path / "state", trial=lambda v: True).updated
+    assert not _chosen_wheel.follows(tmp_path / "person", pin, "stable")
 
 
 @pytest.mark.parametrize("from_tag", [False, True])
