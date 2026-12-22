@@ -2,49 +2,24 @@
 # requires-python = ">=3.15"
 # dependencies = []
 # ///
-"""The signed file that names the newest hz on Beta and Dev, for clients that must not ask GitHub's API or PyPI.
+"""Write and sign the channel file: the newest hz on Beta and Dev. `docs/CHANNEL_FILE.md` is the contract with hz.
 
-  release_feed.py build OUT                 write the payload from the published releases (reads only)
-  release_feed.py sign PAYLOAD KEY OUT      sign it; KEY is a file with the Ed25519 private key (PKCS #8 PEM)
+  release_feed.py build OUT [PREVIOUS]           the content from the published releases (reads GitHub, has no key)
+  release_feed.py sign CONTENT OUT KEY [PREVIOUS]  number, date and sign it; KEY is an Ed25519 PKCS #8 PEM file
 
-`channel-file.yml` runs both after a candidate's acceptance, after a promotion and once a day, and replaces the file at
-its one fixed address (`ADDRESS`; a release download has no request limit). Stable is not in it: Stable stays GitHub's
-Latest with its `acceptance.json`.
+`channel-file.yml` runs both after an accepted verdict, after a promotion and once a day: the file is valid for 7 days,
+and an hz that knows a key finds nothing new on Beta and Dev without a valid file. PREVIOUS is the file online now;
+leave it out only when there is none.
 
-**The file** is one JSON object, so a client never pairs a payload with another signature:
+- `beta`: the newest accepted X.Y.Z that is not Stable yet and is newer than Stable, else null.
+- `dev`: the newest accepted build, X.Y.ZrcN or X.Y.Z that is newer than Stable, else null.
+- `withdrawn`: every version a file ever offered that is no longer public. A channel goes back only past those.
+- `serial`: the seconds since 1970, and always above the previous one, whose signature must verify. So it also rises
+  when an upload stopped halfway and no file is there; starting again at 1 would lock every hz out.
+- The key's name is the first 16 hex digits of the SHA-256 of its raw public key, so no setting can disagree.
 
-    {"payload": "<base64>", "signatures": [{"key": "<key id>", "signature": "<base64>"}]}
-
-`payload` is the UTF-8 JSON below, byte for byte as signed. A signature is Ed25519 over `CONTEXT` followed by those
-bytes. The key id is the first 16 hex digits of the SHA-256 of the raw 32-byte public key. More than one signature is
-there while keys change over.
-
-    {"schema": 1, "project": "heinzel",
-     "serial": 1766404800,                    seconds since 1970 when it was written; only ever rises
-     "issued_at": "2026-12-22T12:00:00Z",
-     "expires_at": "2026-12-29T12:00:00Z",
-     "channels": {
-       "beta": {"version": "0.9.100", "tag": "v0.9.100", "accepted": true, "published_at": "...",
-                "wheel": {"url": "https://github.com/...", "sha256": "..."},
-                "profile": {"url": "https://github.com/...", "sha256": "..."}},   the app and plugins it was tested with
-       "dev": {...}}}
-
-A channel without a release is null, and so is the `profile` of a version without an accepted acceptance. `beta` is the
-newest accepted plain number X.Y.Z, promoted or not. `dev` is the newest published version of any kind; `accepted`
-says whether a machine may install it unattended.
-
-**A client** (in this order; any failure means: keep the installed version, say so, try again later, never guess):
-
-1. checks a signature by a key built into hz over `CONTEXT` + payload, before it parses the payload;
-2. refuses another `schema` or `project`, and a `serial` lower than the highest it has seen (rollback);
-3. after `expires_at` offers nothing from it and warns (freeze); hz keeps running;
-4. takes the newer of the channel's version and Stable, and never a version older than the installed one;
-5. installs the wheel only with exactly this `sha256`.
-
-**The key** does not exist yet; the owner makes it. The private key is the secret `HEINZEL_CHANNEL_KEY` of a GitHub
-environment `release-channel` that admits branch `main` only; no other job names that environment. The public key is
-built into hz, together with that of a spare key kept offline, so a lost or stolen key can be replaced by an update
-that the spare one signs. It must not be an Apple or a PyPI credential: whoever holds it can only name published files.
+The private key does not exist yet; the owner makes it. It belongs in the secret `HEINZEL_CHANNEL_KEY` of a GitHub
+environment `release-channel` that admits branch `main` only. No other job names that environment.
 """
 
 from __future__ import annotations
@@ -57,20 +32,20 @@ import re
 import subprocess
 import sys
 import tempfile
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-CONTEXT = b"heinzel update channels v1\n"
-"""Signed before the payload, so this key's signature is never one of anything else."""
+CONTEXT = b"heinzel-channels-v1\n"
 VALID = timedelta(days=7)
-RELEASE, NAME = "update-channels", "channels.json"
-ADDRESS = f"https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download/{RELEASE}/{NAME}"
-TAG = re.compile(r"(?:edge-)?v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:(\.dev|rc)([1-9]\d*))?", re.ASCII)
+TAG = re.compile(r"v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:(\.dev|rc)([1-9]\d*))?", re.ASCII)
 RANK = {".dev": 0, "rc": 1, None: 2}
+ED25519_SPKI = bytes.fromhex("302a300506032b6570032100")
+"""What precedes the raw 32 bytes in an Ed25519 public key's DER form."""
 PUBLIC_KEY_BYTES = 32
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
 UNREADABLE = (ValueError, RuntimeError, LookupError, TypeError, OSError, subprocess.SubprocessError)
@@ -78,6 +53,23 @@ UNREADABLE = (ValueError, RuntimeError, LookupError, TypeError, OSError, subproc
 
 class FeedError(RuntimeError):
     """No file may be written: the reason is in the message."""
+
+
+class Key(Protocol):
+    """An Ed25519 key pair."""
+
+    @property
+    def public(self) -> bytes:
+        """The raw 32 bytes of the public key."""
+        ...
+
+    def sign(self, message: bytes) -> bytes:
+        """The signature of `message`."""
+        ...
+
+    def verify(self, signature: bytes, message: bytes) -> bool:
+        """Whether this key made `signature` over `message`."""
+        ...
 
 
 def load_chain() -> Any:  # noqa: ANN401 - a reviewed sibling script, loaded by path
@@ -96,164 +88,215 @@ def load_chain() -> Any:  # noqa: ANN401 - a reviewed sibling script, loaded by 
     return module
 
 
-def order(tag: str) -> tuple[int, int, int, int, int]:
-    """PEP 440 order of a version tag: X.Y.Z.devN < X.Y.ZrcN < X.Y.Z.
+def order(version: str) -> tuple[int, int, int, int, int]:
+    """PEP 440 order of a version: X.Y.Z.devN < X.Y.ZrcN < X.Y.Z.
 
     Raises:
-        FeedError: It is no version tag.
+        FeedError: It is no version.
     """
-    match = TAG.fullmatch(tag)
+    match = TAG.fullmatch(f"v{version}")
     if match is None:
-        msg = f"{tag!r} is no version tag"
+        msg = f"{version!r} is no version"
         raise FeedError(msg)
     return int(match[1]), int(match[2]), int(match[3]), RANK[match[4]], int(match[5] or 0)
 
 
-def entry(chain: Any, release: dict[str, Any], marker: dict[str, Any] | None) -> dict[str, Any] | None:  # noqa: ANN401
-    """What the file says about one release; None when it has no wheel with a digest."""
-    tag = str(release["tag_name"])
-    version = tag.removeprefix("edge-").removeprefix("v")
-    name = f"heinzel-{version}-py3-none-any.whl"
-    wheel = chain.asset_digest(release, name)
-    if wheel is None:
+# ------------------------------------------------------------------------------------------------ the content
+def entry(chain: Any, release: dict[str, Any]) -> dict[str, Any] | None:  # noqa: ANN401 - the sibling script
+    """What the file says about an accepted release; None when it is not accepted.
+
+    `marker_of` refuses a marker whose digest is not the published wheel's.
+    """
+    marker = chain.marker_of(release)
+    if marker is None or marker.get("accepted") is not True:
         return None
-    accepted = marker is not None and marker.get("accepted") is True
-    app = f"https://github.com/{chain.PLUGINS}/releases/download/app-v{version}/standard.json"
+    tag = str(release["tag_name"])
+    name = f"heinzel-{tag[1:]}-py3-none-any.whl"
     return {
-        "version": version,
-        "tag": tag,
-        "accepted": accepted,
-        "published_at": release.get("published_at"),
-        "wheel": {"url": f"https://github.com/{chain.REPOSITORY}/releases/download/{tag}/{name}", "sha256": wheel},
-        "profile": {"url": app, "sha256": marker["profile_sha256"]} if accepted and marker else None,
+        "version": tag[1:],
+        "published_at": release["published_at"],
+        "wheel": {
+            "url": f"https://github.com/{chain.REPOSITORY}/releases/download/{tag}/{name}",
+            "sha256": marker["wheel_sha256"],
+        },
     }
 
 
-def channels(chain: Any, releases: list[dict[str, Any]]) -> dict[str, dict[str, Any] | None]:  # noqa: ANN401
-    """The newest release of Beta (accepted plain numbers) and of Dev (everything published)."""
-    listed = sorted(
-        (row for row in releases if row.get("draft") is False and TAG.fullmatch(str(row.get("tag_name")))),
-        key=lambda row: order(row["tag_name"]),
-        reverse=True,
-    )
-    beta = dev = None
-    for release in listed:
-        plain = chain.FINAL.fullmatch(release["tag_name"].removeprefix("v")) is not None
-        if dev is not None and not plain:
+def channels(chain: Any, releases: list[dict[str, Any]], stable: str) -> dict[str, dict[str, Any] | None]:  # noqa: ANN401
+    """The newest accepted release of Beta and of Dev above `stable`."""
+    found: dict[str, dict[str, Any] | None] = {"beta": None, "dev": None}
+    listed = [row for row in releases if row.get("draft") is False and TAG.fullmatch(str(row.get("tag_name")))]
+    for release in sorted(listed, key=lambda row: order(row["tag_name"][1:]), reverse=True):
+        version = release["tag_name"][1:]
+        plain = chain.FINAL.fullmatch(version) is not None
+        if order(version) <= order(stable) or release.get("prerelease") is not True or (found["dev"] and not plain):
             continue
-        found = entry(chain, release, chain.marker_of(release))
-        if found is None:
+        offer = entry(chain, release)
+        if offer is None:
             continue
-        dev = dev or found
-        if plain and found["accepted"]:
-            beta = found
+        found["dev"] = found["dev"] or offer
+        if plain:
+            found["beta"] = offer
             break
-    return {"beta": beta, "dev": dev}
+    return found
 
 
-def build(
+def content(
     found: dict[str, dict[str, Any] | None],
     before: dict[str, Any] | None,
-    now: datetime,
-    withdrawn: Callable[[str], bool],
-) -> bytes:
-    """The payload; `before` is the one published now, and `withdrawn` says that a version is not public any more.
+    stable: str,
+    public: Callable[[str], bool],
+) -> dict[str, Any]:
+    """The channels and what was withdrawn, compared with the file `before`.
 
     Raises:
-        FeedError: It would not be newer than the published file, or a channel would go back or lose its release while
-            that release is still public (a cut-short list of releases looks like that).
+        FeedError: A channel would lose or lower a release that is still public and not Stable; a cut-short list of
+            releases looks like that.
     """
-    serial = int(now.timestamp())
-    if before is not None:
-        if serial <= int(before["serial"]):
-            msg = f"the published file has serial {before['serial']}, not older than {serial}"
+    offered = [old["version"] for old in (before or {}).get("channels", {}).values() if old]
+    withdrawn = {str(version) for version in (before or {}).get("withdrawn", [])}
+    withdrawn |= {version for version in offered if not public(version)}
+    for name, old in (before or {}).get("channels", {}).items():
+        new = found.get(name)
+        if not old or old["version"] in withdrawn or order(old["version"]) <= order(stable):
+            continue
+        if new is None or order(new["version"]) < order(old["version"]):
+            msg = f"{name} would go back from {old['version']}, which is still published"
             raise FeedError(msg)
-        for name, old in before["channels"].items():
-            new = found.get(name)
-            if old and (new is None or order(new["tag"]) < order(old["tag"])) and not withdrawn(old["tag"]):
-                msg = f"{name} would go back from {old['version']}, which is still published"
-                raise FeedError(msg)
-    data = {
-        "schema": 1,
+    if back := [offer["version"] for offer in found.values() if offer and offer["version"] in withdrawn]:
+        msg = f"{back[0]} was withdrawn; a withdrawn version never comes back"
+        raise FeedError(msg)
+    return {"channels": found, "withdrawn": sorted(withdrawn, key=order)}
+
+
+# ------------------------------------------------------------------------------------------------ the signature
+def key_name(public: bytes) -> str:
+    """The name hz keeps the public key under."""
+    return hashlib.sha256(public).hexdigest()[:16]
+
+
+def opened(document: bytes) -> tuple[bytes, list[dict[str, str]]]:
+    """The payload's exact bytes and the signatures of a channel file; nothing is verified here."""
+    data = json.loads(document)
+    return base64.b64decode(data["payload"], validate=True), data["signatures"]
+
+
+def verified(document: bytes, key: Key) -> dict[str, Any]:
+    """The payload of the file online now, once `key` signed it.
+
+    Raises:
+        FeedError: It did not; a person looks at the file before another one is signed.
+    """
+    payload, signatures = opened(document)
+    for item in signatures:
+        signature = base64.b64decode(item["signature"], validate=True)
+        if item["key"] == key_name(key.public) and key.verify(signature, CONTEXT + payload):
+            return dict(json.loads(payload))
+    msg = "the channel file online now is not signed by this key; nothing is signed on top of it"
+    raise FeedError(msg)
+
+
+def finish(data: dict[str, Any], key: Key, previous: bytes | None, now: datetime) -> bytes:
+    """The channel file: `data` numbered, dated and signed.
+
+    Raises:
+        FeedError: The previous file does not verify, or `data` forgets a withdrawn version.
+    """
+    before = None if previous is None else verified(previous, key)
+    if set(data) != {"channels", "withdrawn"} or set(data["channels"]) != {"beta", "dev"}:
+        msg = "only the content that `build` writes is signed"
+        raise FeedError(msg)
+    if before is not None and not set(before.get("withdrawn", [])) <= set(data["withdrawn"]):
+        msg = "the content forgets a withdrawn version"
+        raise FeedError(msg)
+    full = {
+        "format": 1,
         "project": "heinzel",
-        "serial": serial,
+        "serial": max(int(now.timestamp()), int(before["serial"]) + 1 if before else 1),
         "issued_at": now.strftime(STAMP),
         "expires_at": (now + VALID).strftime(STAMP),
-        "channels": found,
+        **data,
     }
-    return (json.dumps(data, sort_keys=True, separators=(",", ":")) + "\n").encode()
+    payload = json.dumps(full, sort_keys=True, separators=(",", ":")).encode()
+    signature = key.sign(CONTEXT + payload)
+    signatures = [{"key": key_name(key.public), "signature": base64.b64encode(signature).decode()}]
+    return (json.dumps({"payload": base64.b64encode(payload).decode(), "signatures": signatures}) + "\n").encode()
 
 
-def openssl(*arguments: str) -> bytes:
-    """One OpenSSL command; its output. OpenSSL 3 signs Ed25519 (the hosted Ubuntu image has it)."""
-    return subprocess.run(  # noqa: S603 - fixed arguments, the key only by its path
-        ["openssl", *arguments],  # noqa: S607
-        capture_output=True,
-        check=True,
-        timeout=30,
-    ).stdout
+def openssl(*arguments: str) -> subprocess.CompletedProcess[bytes]:
+    """One OpenSSL command. OpenSSL 3, which the hosted Ubuntu image has, signs Ed25519 without any package."""
+    return subprocess.run(["openssl", *arguments], capture_output=True, check=False, timeout=30)  # noqa: S603, S607
 
 
-def sign(payload: bytes, key: Path) -> bytes:
-    """The finished file: the payload and its signature by the private key in `key`.
+@dataclass(frozen=True)
+class PemKey:
+    """The private key in a PEM file, used through OpenSSL; its bytes never enter this process."""
 
-    Raises:
-        FeedError: The payload is no payload of this script, or the key is no Ed25519 key.
-    """
-    data = json.loads(payload)
-    if not isinstance(data, dict) or data.get("schema") != 1 or data.get("project") != "heinzel":
-        msg = "only a payload of `build` is signed"
-        raise FeedError(msg)
-    public = openssl("pkey", "-in", str(key), "-pubout", "-outform", "DER")
-    if len(public) != 12 + PUBLIC_KEY_BYTES or not public.startswith(bytes.fromhex("302a300506032b6570032100")):
-        msg = "the key is no Ed25519 key"
-        raise FeedError(msg)
-    with tempfile.TemporaryDirectory() as folder:
-        message = Path(folder) / "message"
-        message.write_bytes(CONTEXT + payload)
-        signature = openssl("pkeyutl", "-sign", "-inkey", str(key), "-rawin", "-in", str(message))
-    return envelope(payload, public[-PUBLIC_KEY_BYTES:], signature)
+    path: Path
+    public: bytes
 
+    @classmethod
+    def load(cls, path: Path) -> PemKey:
+        """The key in `path`.
 
-def envelope(payload: bytes, public: bytes, signature: bytes) -> bytes:
-    """The one JSON object clients download."""
-    data = {
-        "payload": base64.b64encode(payload).decode(),
-        "signatures": [
-            {"key": hashlib.sha256(public).hexdigest()[:16], "signature": base64.b64encode(signature).decode()}
-        ],
-    }
-    return (json.dumps(data) + "\n").encode()
+        Raises:
+            FeedError: It is no Ed25519 private key.
+        """
+        public = openssl("pkey", "-in", str(path), "-pubout", "-outform", "DER").stdout
+        if len(public) != len(ED25519_SPKI) + PUBLIC_KEY_BYTES or not public.startswith(ED25519_SPKI):
+            msg = "the key is no Ed25519 key"
+            raise FeedError(msg)
+        return cls(path, public.removeprefix(ED25519_SPKI))
 
+    def sign(self, message: bytes) -> bytes:
+        """The signature of `message`.
 
-def published(chain: Any) -> dict[str, Any] | None:  # noqa: ANN401 - the reviewed sibling script
-    """The payload at `ADDRESS` now, None when there is no file yet. Its signature is the clients' business."""
-    release = chain.get(f"releases/tags/{RELEASE}")
-    if not release or not any(asset.get("name") == NAME for asset in release.get("assets", [])):
-        return None
-    data = json.loads(base64.b64decode(json.loads(chain.fetch(ADDRESS))["payload"], validate=True))
-    return dict(data)
+        Raises:
+            FeedError: OpenSSL did not sign.
+        """
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "message"
+            source.write_bytes(message)
+            done = openssl("pkeyutl", "-sign", "-inkey", str(self.path), "-rawin", "-in", str(source))
+        if done.returncode:
+            msg = "OpenSSL did not sign the file"
+            raise FeedError(msg)
+        return done.stdout
+
+    def verify(self, signature: bytes, message: bytes) -> bool:
+        """Whether this key made `signature` over `message`."""
+        with tempfile.TemporaryDirectory() as folder:
+            source, proof = Path(folder) / "message", Path(folder) / "signature"
+            source.write_bytes(message)
+            proof.write_bytes(signature)
+            options = ("-inkey", str(self.path), "-rawin", "-in", str(source), "-sigfile", str(proof))
+            return openssl("pkeyutl", "-verify", *options).returncode == 0
 
 
 def main(arguments: list[str]) -> int:
     """The command line."""
     command, *rest = arguments or [""]
-    if {"build": 1, "sign": 3}.get(command) != len(rest):
-        print("Usage: release_feed.py build OUT | sign PAYLOAD KEY OUT", file=sys.stderr)
+    if len(rest) not in {"build": (1, 2), "sign": (3, 4)}.get(command, ()):
+        print("Usage: release_feed.py build OUT [PREVIOUS] | sign CONTENT OUT KEY [PREVIOUS]", file=sys.stderr)
         return 2
     try:
         if command == "build":
+            previous = Path(rest[1]).read_bytes() if len(rest) > 1 else None
             chain = load_chain()
-            payload = build(
-                channels(chain, chain.releases(chain.get)),
-                published(chain),
-                datetime.now(UTC),
-                lambda tag: chain.get(f"releases/tags/{tag}") is None,
+            stable = chain.latest_final_version(chain.get)
+            data = content(
+                channels(chain, chain.releases(chain.get), stable),
+                None if previous is None else json.loads(opened(previous)[0]),
+                stable,
+                lambda version: chain.release_of(chain.get, version) is not None,
             )
-            Path(rest[0]).write_bytes(payload)
-            print(payload.decode(), end="")
+            text = json.dumps(data, indent=2) + "\n"
+            Path(rest[0]).write_text(text, encoding="utf-8")
+            print(text, end="")
         else:
-            Path(rest[2]).write_bytes(sign(Path(rest[0]).read_bytes(), Path(rest[1])))
+            previous = Path(rest[3]).read_bytes() if len(rest) > 3 else None  # noqa: PLR2004 - the optional last one
+            data = json.loads(Path(rest[0]).read_text(encoding="utf-8"))
+            Path(rest[1]).write_bytes(finish(data, PemKey.load(Path(rest[2])), previous, datetime.now(UTC)))
     except UNREADABLE as error:
         print(f"error: {error}", file=sys.stderr)
         return 1

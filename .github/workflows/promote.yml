@@ -114,7 +114,7 @@ jobs:
   channel-file:
     name: Name it in the signed channel file
     needs: promote
-    if: ${{ !cancelled() && needs.promote.result == 'success' && contains(vars.RELEASE_CHANNELS, 'beta') }}
+    if: ${{ !cancelled() && needs.promote.result == 'success' && vars.CHANNEL_FILE == 'on' }}
     permissions:
       contents: write
     uses: ./.github/workflows/channel-file.yml

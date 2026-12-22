@@ -364,7 +364,7 @@ jobs:
   channel-file:
     name: Name it in the signed channel file
     needs: verdict
-    if: ${{ !cancelled() && needs.verdict.result == 'success' && contains(vars.RELEASE_CHANNELS, 'beta') }}
+    if: ${{ !cancelled() && needs.verdict.result == 'success' && vars.CHANNEL_FILE == 'on' }}
     permissions:
       contents: write
     uses: ./.github/workflows/channel-file.yml

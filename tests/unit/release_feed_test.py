@@ -1,7 +1,6 @@
-"""The signed file that names the newest Beta and Dev: what it holds, that it only moves forward, and its signature."""
+"""The writing side of the channel file: what it names, that it only moves forward, and the exact signed bytes."""
 
 import base64
-import hashlib
 import importlib.util
 import json
 import shutil
@@ -28,14 +27,76 @@ feed = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = feed
 SPEC.loader.exec_module(feed)
 WORKFLOWS = ROOT / ".github/workflows"
+SHARED = ROOT / "tests/fixtures/channel_file"
+"""Read by hz's own reader too (channel_file_test.py): change it only together with that side."""
+FACTS = json.loads((SHARED / "facts.json").read_text(encoding="utf-8"))
 NOW = datetime(2026, 12, 30, 12, tzinfo=UTC)
-WHEEL, PROFILE = "b" * 64, "c" * 64
+WHEEL = "b" * 64
 
 
-def release(tag, *, accepted=None, draft=False, wheel=WHEEL):
-    version = tag.removeprefix("edge-").removeprefix("v")
-    assets = [{"name": f"heinzel-{version}-py3-none-any.whl", "digest": f"sha256:{wheel}"}] if wheel else []
-    return {"tag_name": tag, "draft": draft, "published_at": "2026-12-29T00:00:00Z", "assets": assets, "ok": accepted}
+class TestKey:
+    """A key made of public bytes; no real key exists."""
+
+    __test__ = False
+
+    def __init__(self, private):
+        self.private = ed25519.Ed25519PrivateKey.from_private_bytes(private)
+        self.public = self.private.public_key().public_bytes_raw()
+
+    def sign(self, message):
+        return self.private.sign(message)
+
+    def verify(self, signature, message):
+        try:
+            self.private.public_key().verify(signature, message)
+        except InvalidSignature:
+            return False
+        return True
+
+    def pem(self, folder):
+        return pem(folder, self.private)
+
+
+def pem(folder, key):
+    path = folder / "key.pem"
+    path.write_bytes(
+        key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+    )
+    return path
+
+
+KEY = TestKey(bytes.fromhex(FACTS["private_key_hex"]))
+
+
+# ------------------------------------------------------------------------------------------------ the shared files
+@pytest.mark.parametrize("name", ["current", "older"])
+def test_the_shared_file_is_exactly_what_this_side_writes(name):
+    facts = FACTS["files"][name]
+    now = datetime.fromisoformat(facts["now"])
+    written = feed.finish(facts["content"], KEY, None, now)
+    assert written == (SHARED / f"{name}.json").read_bytes()  # Ed25519 signs the same bytes the same way every time
+    payload = json.loads(feed.opened(written)[0])
+    assert (payload["format"], payload["project"]) == (1, "heinzel")
+    assert (payload["serial"], payload["expires_at"]) == (facts["serial"], facts["expires_at"])
+    assert datetime.fromisoformat(payload["expires_at"]) - datetime.fromisoformat(payload["issued_at"]) == feed.VALID
+    assert FACTS["context"].encode() == feed.CONTEXT
+    assert (base64.b64encode(KEY.public).decode(), feed.key_name(KEY.public)) == (
+        FACTS["public_key"],
+        FACTS["key_name"],
+    )
+
+
+def test_nothing_is_signed_on_top_of_a_changed_or_foreign_file():
+    facts = FACTS["files"]["current"]
+    for document, key in (("tampered", KEY), ("current", TestKey(bytes(32)))):
+        with pytest.raises(feed.FeedError, match="not signed by this key"):
+            feed.finish(facts["content"], key, (SHARED / f"{document}.json").read_bytes(), NOW)
+
+
+# ------------------------------------------------------------------------------------------------ what it names
+def release(tag, *, accepted=True, draft=False, prerelease=True):
+    row = {"tag_name": tag, "draft": draft, "prerelease": prerelease, "published_at": "2026-12-29T00:00:00Z"}
+    return row | {"ok": accepted}
 
 
 @pytest.fixture
@@ -43,118 +104,107 @@ def chain(monkeypatch):
     real = feed.load_chain()
 
     def marker(row):
-        return None if row["ok"] is None else {"accepted": row["ok"], "profile_sha256": PROFILE}
+        return None if row["ok"] is None else {"accepted": row["ok"], "wheel_sha256": WHEEL}
 
     monkeypatch.setattr(real, "marker_of", marker)
     return real
 
 
-def newest(chain, *rows):
-    return {name: found and found["version"] for name, found in feed.channels(chain, list(rows)).items()}
+def newest(chain, *rows, stable="0.9.99"):
+    return {name: offer and offer["version"] for name, offer in feed.channels(chain, list(rows), stable).items()}
 
 
-def test_beta_is_the_newest_accepted_plain_number_and_dev_the_newest_of_all(chain):
+def test_each_channel_names_its_newest_accepted_release_above_stable(chain):
     rows = [
-        release("v0.9.99", accepted=True),
+        release("v0.9.99", prerelease=False),
         release("v0.9.100", accepted=False),  # it failed: its number stays unused
-        release("v0.9.101", accepted=True),
-        release("v0.9.102"),  # not judged yet
+        release("v0.9.101"),
+        release("v0.9.102", accepted=None),  # not judged yet
         release("v0.9.103.dev31"),
-        release("v0.9.104", accepted=True, draft=True),  # withdrawn
-        release("v0.9.105", accepted=True, wheel=None),
-        release("update-channels"),
-        release("app-v0.9.109", accepted=True),
+        release("v0.9.103.dev32", accepted=None),
+        release("v0.9.104", draft=True),  # withdrawn
+        release("channels"),
+        release("app-v0.9.109"),
+        release("edge-v0.9.110.dev1"),
     ]
-    assert newest(chain, *rows) == {"beta": "0.9.101", "dev": "0.9.103.dev31"}
-    assert newest(chain, *reversed(rows)) == {"beta": "0.9.101", "dev": "0.9.103.dev31"}
+    assert newest(chain, *rows) == newest(chain, *reversed(rows)) == {"beta": "0.9.101", "dev": "0.9.103.dev31"}
     assert newest(chain, *rows[:3]) == {"beta": "0.9.101", "dev": "0.9.101"}
-    assert newest(chain, release("v0.9.99rc28", accepted=True)) == {"beta": None, "dev": "0.9.99rc28"}
-    assert newest(chain) == {"beta": None, "dev": None}
+    assert newest(chain, *rows, stable="0.9.101") == {"beta": None, "dev": "0.9.103.dev31"}  # promoted
+    assert newest(chain, *rows, stable="0.9.103") == {"beta": None, "dev": None}
 
 
-def test_an_entry_binds_the_wheel_and_the_plugins_it_was_accepted_with(chain):
-    found = feed.channels(chain, [release("v0.9.101", accepted=True), release("v0.9.102.dev3")])
-    assert found["beta"] == {
+def test_a_release_candidate_with_rc_in_its_name_is_named_for_dev(chain):
+    """An hz that knows a key asks nowhere else, so an rcN the file leaves out would never reach a Dev Mac."""
+    rows = [release("v0.9.98", prerelease=False), release("v0.9.99rc9"), release("v0.9.99rc28")]
+    assert newest(chain, *rows, stable="0.9.98") == {"beta": None, "dev": "0.9.99rc28"}
+
+
+def test_an_entry_names_the_releases_own_wheel_by_the_accepted_digest(chain):
+    offer = feed.channels(chain, [release("v0.9.101")], "0.9.99")["beta"]
+    assert offer == {
         "version": "0.9.101",
-        "tag": "v0.9.101",
-        "accepted": True,
         "published_at": "2026-12-29T00:00:00Z",
         "wheel": {
             "url": f"https://github.com/{chain.REPOSITORY}/releases/download/v0.9.101/heinzel-0.9.101-py3-none-any.whl",
             "sha256": WHEEL,
         },
-        "profile": {
-            "url": f"https://github.com/{chain.PLUGINS}/releases/download/app-v0.9.101/standard.json",
-            "sha256": PROFILE,
-        },
     }
-    assert (found["dev"]["accepted"], found["dev"]["profile"]) == (False, None)
 
 
 def test_versions_sort_as_pep_440_does():
     from packaging.version import Version
 
-    tags = ["v0.9.99rc2", "v0.9.99rc10", "v0.9.99", "v0.9.100.dev2", "v0.9.100.dev31", "v0.9.100", "v0.10.0"]
-    mixed = [*tags[3:], *tags[:3]]
-    assert sorted(mixed, key=feed.order) == tags == sorted(tags, key=lambda tag: Version(tag[1:]))
-    with pytest.raises(feed.FeedError, match="no version tag"):
-        feed.order("v1.0")
+    versions = ["0.9.99rc2", "0.9.99rc10", "0.9.99", "0.9.100.dev2", "0.9.100.dev31", "0.9.100", "0.10.0"]
+    mixed = [*versions[3:], *versions[:3]]
+    assert sorted(mixed, key=feed.order) == versions == sorted(mixed, key=Version)
+    with pytest.raises(feed.FeedError, match="no version"):
+        feed.order("1.0")
 
 
-def some(tag):
-    return {"tag": tag, "version": tag[1:]}
+# ------------------------------------------------------------------------------------------------ only forward
+def offers(beta, dev, withdrawn=()):
+    return {
+        "channels": {"beta": beta and {"version": beta}, "dev": dev and {"version": dev}},
+        "withdrawn": list(withdrawn),
+    }
 
 
-def payload(found=None, before=None, now=NOW, withdrawn=lambda _: False):
-    return feed.build(found or {"beta": some("v0.9.101"), "dev": some("v0.9.101")}, before, now, withdrawn)
+def compared(new, before, *, stable="0.9.99", gone=()):
+    return feed.content(new["channels"], before, stable, lambda version: version not in gone)
 
 
-def test_the_payload_rises_and_expires():
-    first = json.loads(payload())
-    assert first["schema"] == 1
-    assert first["serial"] == int(NOW.timestamp())
-    assert datetime.fromisoformat(first["expires_at"]) - datetime.fromisoformat(first["issued_at"]) == feed.VALID
-    later = json.loads(payload(before=first, now=NOW + timedelta(seconds=1)))
-    assert later["serial"] > first["serial"]
-    with pytest.raises(feed.FeedError, match="not older than"):
-        payload(before=first)
+def test_a_channel_goes_back_only_past_a_withdrawn_or_a_promoted_version():
+    before = offers("0.9.101", "0.9.102.dev3")
+    for lower in (offers("0.9.100", "0.9.102.dev3"), offers(None, "0.9.102.dev3")):
+        with pytest.raises(feed.FeedError, match=r"beta would go back from 0\.9\.101, which is still published"):
+            compared(lower, before)
+        assert compared(lower, before, gone=["0.9.101"])["withdrawn"] == ["0.9.101"]
+    assert compared(offers(None, "0.9.102.dev3"), before, stable="0.9.101")["withdrawn"] == []  # it is Stable now
+    with pytest.raises(feed.FeedError, match="dev would go back"):
+        compared(offers("0.9.101", None), before)  # what a cut-short list of releases looks like
 
 
-@pytest.mark.parametrize("beta", [some("v0.9.100"), None])
-def test_a_channel_goes_back_only_when_its_release_was_withdrawn(beta):
-    before = json.loads(payload())
-    later = NOW + timedelta(hours=1)
-    found = {"beta": beta, "dev": some("v0.9.102")}
-    with pytest.raises(feed.FeedError, match=r"beta would go back from 0\.9\.101, which is still published"):
-        payload(found, before, later)
-    asked = []
-    assert json.loads(payload(found, before, later, lambda tag: not asked.append(tag)))["channels"] == found
-    assert asked == ["v0.9.101"]
+def test_a_withdrawn_version_is_remembered_and_never_offered_again():
+    before = offers(None, "0.9.102.dev3", ["0.9.101"])
+    assert compared(offers(None, "0.9.102.dev4"), before)["withdrawn"] == ["0.9.101"]
+    with pytest.raises(feed.FeedError, match=r"0\.9\.101 was withdrawn"):
+        compared(offers("0.9.101", "0.9.102.dev4"), before)
+    signed = feed.finish(before, KEY, None, NOW)
+    with pytest.raises(feed.FeedError, match="forgets a withdrawn version"):
+        feed.finish(offers(None, "0.9.102.dev4"), KEY, signed, NOW)
 
 
-def raw(key):
-    return key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+def test_the_serial_rises_also_when_the_clock_stands_still_or_goes_back():
+    first = feed.finish(offers(None, None), KEY, None, NOW)
+    serials = [json.loads(feed.opened(first)[0])["serial"]]
+    for now in (NOW, NOW - timedelta(days=1), NOW + timedelta(days=1)):
+        first = feed.finish(offers(None, None), KEY, first, now)
+        serials.append(json.loads(feed.opened(first)[0])["serial"])
+    start = int(NOW.timestamp())
+    assert serials == [start, start + 1, start + 2, start + 86400]
 
 
-def pem(tmp_path, key):
-    path = tmp_path / "key.pem"
-    path.write_bytes(
-        key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
-    )
-    return path
-
-
-def read_as_a_client(data, public):
-    """The first of the client's rules, as the module's text says it."""
-    document = json.loads(data)
-    signed = base64.b64decode(document["payload"], validate=True)
-    (signature,) = document["signatures"]
-    assert signature["key"] == hashlib.sha256(public).hexdigest()[:16]
-    verifier = ed25519.Ed25519PublicKey.from_public_bytes(public)
-    verifier.verify(base64.b64decode(signature["signature"], validate=True), b"heinzel update channels v1\n" + signed)
-    return json.loads(signed)
-
-
+# ------------------------------------------------------------------------------------------------ the commands
 @pytest.fixture
 def openssl():
     """OpenSSL 3 or newer, as on the hosted runner; macOS's own LibreSSL can't sign Ed25519."""
@@ -165,61 +215,52 @@ def openssl():
 
 
 @pytest.mark.usefixtures("openssl")
-def test_a_client_accepts_the_file_and_no_changed_byte(tmp_path):
-    key = ed25519.Ed25519PrivateKey.generate()  # made here, used once; no real key exists
-    source, target = tmp_path / "payload.json", tmp_path / "channels.json"
-    source.write_bytes(payload())
-    assert feed.main(["sign", str(source), str(pem(tmp_path, key)), str(target)]) == 0
-    assert read_as_a_client(target.read_bytes(), raw(key)) == json.loads(source.read_bytes())
-    document = json.loads(target.read_bytes())
-    changed = base64.b64decode(document["payload"]).replace(b"0.9.101", b"0.9.100")
-    document["payload"] = base64.b64encode(changed).decode()
-    with pytest.raises(InvalidSignature):
-        read_as_a_client(json.dumps(document), raw(key))
+def test_the_sign_command_continues_the_file_online_with_openssl_alone(tmp_path, capsys):
+    source, target, key = tmp_path / "content.json", tmp_path / "channels.json", KEY.pem(tmp_path)
+    source.write_text(json.dumps(FACTS["files"]["current"]["content"]))
+    online = str(SHARED / "current.json")
+    assert feed.main(["sign", str(source), str(target), str(key), online]) == 0
+    payload = feed.verified(target.read_bytes(), KEY)  # another implementation accepts OpenSSL's signature
+    assert payload["serial"] > FACTS["files"]["current"]["serial"]
+    target.unlink()
+    assert feed.main(["sign", str(source), str(target), str(key), str(SHARED / "tampered.json")]) == 1
+    assert "not signed by this key" in capsys.readouterr().err
+    other = pem(tmp_path, ec.generate_private_key(ec.SECP256R1()))
+    assert feed.main(["sign", str(source), str(target), str(other)]) == 1
+    source.write_text('{"channels": {}}')
+    assert feed.main(["sign", str(source), str(target), str(KEY.pem(tmp_path))]) == 1
+    assert not target.exists()
 
 
-@pytest.mark.usefixtures("openssl")
-def test_only_a_payload_and_only_an_ed25519_key_signs(tmp_path, capsys):
-    source = tmp_path / "payload.json"
-    source.write_text('{"schema": 1}')
-    key = pem(tmp_path, ed25519.Ed25519PrivateKey.generate())
-    assert feed.main(["sign", str(source), str(key), str(tmp_path / "out")]) == 1
-    source.write_bytes(payload())
-    key = pem(tmp_path, ec.generate_private_key(ec.SECP256R1()))
-    assert feed.main(["sign", str(source), str(key), str(tmp_path / "out")]) == 1
-    assert "no Ed25519 key" in capsys.readouterr().err
-    assert not (tmp_path / "out").exists()
-
-
-def test_the_build_command_reads_the_published_file_and_writes_the_next(tmp_path, monkeypatch, chain, capsys):
-    before = json.dumps({"payload": base64.b64encode(payload()).decode(), "signatures": []}).encode()
-    rows = [release("v0.9.101", accepted=True), release("v0.9.102", accepted=True)]
-    answers = {f"releases/tags/{feed.RELEASE}": {"assets": [{"name": feed.NAME}]}}
+def test_the_build_command_reads_the_releases_and_the_file_online(tmp_path, monkeypatch, chain, capsys):
+    rows = [release("v0.9.101"), release("v0.9.102.dev1")]
     fake = SimpleNamespace(**vars(chain))
-    fake.get, fake.releases, fake.fetch = answers.get, lambda _: rows, {feed.ADDRESS: before}.__getitem__
+    fake.get, fake.releases = {"releases/latest": {"tag_name": "v0.9.99"}}.get, lambda _: rows
+    fake.release_of = lambda _, version: None if version == "0.9.101.dev3" else {"tag_name": f"v{version}"}
     monkeypatch.setattr(feed, "load_chain", lambda: fake)
-    monkeypatch.setattr(feed, "datetime", SimpleNamespace(now=lambda _: NOW + timedelta(hours=1)))
-    out = tmp_path / "payload.json"
-    assert feed.main(["build", str(out)]) == 0
-    assert json.loads(out.read_bytes())["channels"]["beta"]["version"] == "0.9.102"
-    rows.clear()  # an empty list of releases is no reason to empty the file
-    answers |= {"releases/tags/v0.9.101": {"tag_name": "v0.9.101"}}
-    assert feed.main(["build", str(out)]) == 1
-    assert "would go back" in capsys.readouterr().err
+    out = tmp_path / "content.json"
+    assert feed.main(["build", str(out), str(SHARED / "current.json")]) == 0
+    data = json.loads(out.read_text())
+    assert data["channels"]["beta"]["version"] == "0.9.101"
+    assert data["withdrawn"] == ["0.9.101.dev2", "0.9.101.dev3"]
+    rows.clear()
+    assert feed.main(["build", str(out), str(SHARED / "current.json")]) == 1
+    assert "beta would go back from 0.9.100" in capsys.readouterr().err
     assert feed.main(["build"]) == 2
 
 
-def test_only_the_sign_job_sees_the_key_and_it_stays_dark_without_beta():
+# ------------------------------------------------------------------------------------------------ the workflow
+def test_only_the_sign_job_sees_the_key_and_it_stays_dark_until_switched_on():
     data = yaml.safe_load((WORKFLOWS / "channel-file.yml").read_text(encoding="utf-8"))
     build, sign = data["jobs"]["build"], data["jobs"]["sign"]
-    assert "contains(vars.RELEASE_CHANNELS, 'beta')" in build["if"]
+    assert "vars.CHANNEL_FILE == 'on'" in build["if"]
     assert "github.ref == 'refs/heads/main'" in build["if"]
     assert sign["needs"] == "build"  # skipped with it
     assert sign["runs-on"] == "ubuntu-24.04"
     assert sign["environment"] == "release-channel"
     assert "secrets." not in str(build)
     holders = [step for step in sign["steps"] if "secrets." in str(step)]
-    assert [step["name"] for step in holders] == ["Sign the payload"]
+    assert [step["name"] for step in holders] == ["Sign the content"]
     assert "setup-uv" not in str(sign)  # nothing is installed beside the key
     named = {
         path.name
@@ -235,4 +276,4 @@ def test_the_file_is_written_after_an_accepted_verdict_and_after_a_promotion(wor
     job = yaml.safe_load((WORKFLOWS / workflow).read_text(encoding="utf-8"))["jobs"]["channel-file"]
     assert job["uses"] == "./.github/workflows/channel-file.yml"
     assert job["needs"] == after
-    assert f"needs.{after}.result == 'success' && contains(vars.RELEASE_CHANNELS, 'beta')" in job["if"]
+    assert f"needs.{after}.result == 'success' && vars.CHANNEL_FILE == 'on'" in job["if"]

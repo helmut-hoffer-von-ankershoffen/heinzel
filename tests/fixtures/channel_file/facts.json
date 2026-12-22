@@ -1,0 +1,56 @@
+{
+  "about": "For tests only: this private key is public. Shared by release_feed_test.py (writes) and channel_file_test.py (reads).",
+  "private_key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "public_key": "A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=",
+  "key_name": "56475aa75463474c",
+  "context": "heinzel-channels-v1\n",
+  "files": {
+    "current": {
+      "now": "2026-12-22T12:00:00Z",
+      "serial": 1797940800,
+      "expires_at": "2026-12-29T12:00:00Z",
+      "content": {
+        "channels": {
+          "beta": {
+            "version": "0.9.100",
+            "published_at": "2026-12-22T11:58:00Z",
+            "wheel": {
+              "url": "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download/v0.9.100/heinzel-0.9.100-py3-none-any.whl",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          },
+          "dev": {
+            "version": "0.9.101.dev3",
+            "published_at": "2026-12-22T11:58:00Z",
+            "wheel": {
+              "url": "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download/v0.9.101.dev3/heinzel-0.9.101.dev3-py3-none-any.whl",
+              "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          }
+        },
+        "withdrawn": [
+          "0.9.101.dev2"
+        ]
+      }
+    },
+    "older": {
+      "now": "2026-12-21T12:00:00Z",
+      "serial": 1797854400,
+      "expires_at": "2026-12-28T12:00:00Z",
+      "content": {
+        "channels": {
+          "beta": null,
+          "dev": {
+            "version": "0.9.101.dev2",
+            "published_at": "2026-12-22T11:58:00Z",
+            "wheel": {
+              "url": "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download/v0.9.101.dev2/heinzel-0.9.101.dev2-py3-none-any.whl",
+              "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+            }
+          }
+        },
+        "withdrawn": []
+      }
+    }
+  }
+}

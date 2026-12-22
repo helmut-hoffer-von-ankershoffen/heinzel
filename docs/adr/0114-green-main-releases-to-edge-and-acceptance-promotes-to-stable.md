@@ -549,9 +549,9 @@ pre-release flag and sets Latest in one call, and has `pypi.yml` upload the same
 distribution. Nothing is rebuilt or signed. A stopped promotion goes on when it is started again; a file changed in
 between stops it.
 
-**Channel file** (`channel-file.yml`, `scripts/release_feed.py`, which holds the format and the client's rules): one
-file signed with an Ed25519 key of its own names the newest accepted Beta and the newest Dev with their digests, at a
-fixed address without a request limit. It is written after an accepted verdict, after a promotion and daily, and
-expires after 7 days. It never moves a channel back while that release is public. The key belongs in a GitHub
-environment `release-channel` that admits `main` only; the owner makes it, and a spare one kept offline. Until then,
-and until `RELEASE_CHANNELS` names `beta`, nothing is written.
+**Channel file, the writing side** (`channel-file.yml`, `scripts/release_feed.py`; the contract is
+`docs/CHANNEL_FILE.md`): written after an accepted verdict, after a promotion and daily, and signed with an Ed25519 key
+of its own in the GitHub environment `release-channel`, which admits `main` only. A channel never goes back while its
+release is public, and nothing is signed on top of a file this key did not sign. The repository variable `CHANNEL_FILE`
+switches it on. The first file is online before the release whose hz knows the key, because that hz no longer asks
+elsewhere.
