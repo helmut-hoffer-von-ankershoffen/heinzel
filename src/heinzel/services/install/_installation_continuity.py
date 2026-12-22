@@ -10,15 +10,17 @@ import stat
 import sys
 import time
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Protocol
 
 from heinzel.services.install import _continuity_records
+from heinzel.services.install._bytecode import CACHE, is_bytecode, same_entries
 from heinzel.services.install._continuity_records import DIRECTORY as _DIRECTORY
 from heinzel.services.install._continuity_records import FLAGS as _FLAGS
 from heinzel.services.install._continuity_records import PENDING as _PENDING
 from heinzel.services.install._continuity_records import RECORD as _RECORD
-from heinzel.services.install._interpreter_refusal import RESTORE
+from heinzel.services.install._interpreter_refusal import external_parents
 from heinzel.services.install._interpreter_refusal import unverified as _unverified
 from heinzel.spec._errors import HeinzelError
 
@@ -51,6 +53,7 @@ _SNAPSHOTS = 3
 _ATTEMPTS = 5
 """Reads in all, counting those that noticed a change under them and start the pair again."""
 _RETRY_SECONDS = 0.05
+GONE = "Installation changed during inspection (entry gone)."
 _settled: dict[Path, tuple[object, str, str, int]] = {}
 _seen: set[Path] = set()
 
@@ -95,37 +98,19 @@ def _regular(fd: int, digest: _Digest, budget: list[int]) -> None:
         raise _ChangedError(msg)
 
 
-def _external_parents(path: Path) -> None:
-    for parent in path.parents:
-        info = parent.stat()
-        sticky_root = info.st_uid == 0 and bool(info.st_mode & stat.S_ISVTX)
-        if info.st_uid not in {0, os.getuid()} or (info.st_mode & 0o022 and not sticky_root):
-            # Homebrew's group-writable folders land here: name the folder and the uv-managed Python that avoids it.
-            msg = (
-                f"External interpreter directory {parent} has unsafe ownership or permissions. "
-                "Reinstall with a uv-managed Python: uv tool install --reinstall --managed-python heinzel, "
-                f"then add the plugins back: {RESTORE}"
-            )
-            raise HeinzelError(msg)
+def _place(info: os.stat_result) -> tuple[int, ...]:
+    """A folder's identity: device, inode, mode, owner and group. Its size and times change with any entry in it."""
+    return _identity(info)[:5]
 
 
 def _ignored(relative: str, name: str) -> bool:
     """Entries a fingerprint never reads: bytecode, and the continuity files at the top (`relative` is "")."""
-    return name.endswith((".pyc", ".pyo")) or (not relative and name in {_RECORD, _PENDING})
+    return is_bytecode(relative, name) or (not relative and name in {_RECORD, _PENDING})
 
 
 def _benign(directory: int, relative: str, names: list[str], before: tuple[int, ...], after: tuple[int, ...]) -> bool:
-    """Whether a directory changed only by entries a fingerprint ignores, such as Python writing bytecode.
-
-    Its device, inode, mode and owner must be the same, and every entry the walk reads must still be there, alone.
-    """
-    if before[:5] != after[:5]:  # device, inode, mode, owner and group; size and times change with any entry
-        return False
-    with os.scandir(directory) as scan:
-        now = sorted(entry.name for entry in scan)
-    return [name for name in names if not _ignored(relative, name)] == [
-        name for name in now if not _ignored(relative, name)
-    ]
+    """Whether a directory changed only by entries a fingerprint ignores, such as Python writing bytecode."""
+    return before[:5] == after[:5] and same_entries(directory, names, partial(_ignored, relative))
 
 
 class Observation:
@@ -150,15 +135,22 @@ class Observation:
             if self.budget[0] > _MAX_FILES:
                 msg = "Installation has too many files to inspect."
                 raise HeinzelError(msg)
-            info = os.stat(name, dir_fd=directory, follow_symlinks=False)
+            compiled = is_bytecode(relative, name)
+            try:
+                info = os.stat(name, dir_fd=directory, follow_symlinks=False)
+            except FileNotFoundError as exc:
+                if compiled:  # Python has moved it to its place
+                    continue
+                raise _ChangedError(GONE) from exc
             _owned(info)
-            if name.endswith((".pyc", ".pyo")) and stat.S_ISREG(info.st_mode):
+            if compiled and stat.S_ISREG(info.st_mode):
                 continue
             encoded = os.fsencode(path)
-            if name != "__pycache__" or not stat.S_ISDIR(info.st_mode):
+            if name != CACHE or not stat.S_ISDIR(info.st_mode):
                 self.digest.update(len(encoded).to_bytes(8, "big") + encoded + info.st_mode.to_bytes(4, "big"))
                 if self.strict_identity:
-                    self.digest.update(repr(_identity(info)).encode("ascii"))
+                    held = _place(info) if stat.S_ISDIR(info.st_mode) else _identity(info)
+                    self.digest.update(repr(held).encode("ascii"))
             self.entry(directory, name, path, info)
         after = _identity(os.fstat(directory))
         if before != after and not _benign(directory, relative, names, before, after):
@@ -168,9 +160,15 @@ class Observation:
     def entry(self, directory: int, name: str, path: str, info: os.stat_result) -> None:
         if stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode):
             is_directory = stat.S_ISDIR(info.st_mode)
-            fd = os.open(name, _DIRECTORY if is_directory else _FLAGS, dir_fd=directory)
             try:
-                if _identity(info) != _identity(os.fstat(fd)):
+                fd = os.open(name, _DIRECTORY if is_directory else _FLAGS, dir_fd=directory)
+            except FileNotFoundError as exc:
+                if is_directory and name == CACHE:  # never counted, so nothing is missing
+                    return
+                raise _ChangedError(GONE) from exc
+            try:
+                same = _place if is_directory else _identity  # what is in a folder is compared by `visit`
+                if same(info) != same(os.fstat(fd)):
                     msg = "Installation changed during inspection (entry identity)."
                     raise _ChangedError(msg)
                 if is_directory:
@@ -206,7 +204,7 @@ class Observation:
             if path.parent != Path("bin") or not re.fullmatch(r"python(?:3(?:\.\d+)?)?", name):
                 msg = "Installation contains an unsafe external link."
                 raise HeinzelError(msg)
-            _external_parents(target)
+            external_parents(target)
             fd = os.open(target, _FLAGS)
             try:
                 info_target = os.fstat(fd)
@@ -292,7 +290,7 @@ def _snapshot(
         if folder_identity:
             observation.digest.update(f"{info.st_dev}:{info.st_ino}\0".encode("ascii"))
         if strict_identity:
-            observation.digest.update(repr(_identity(info)).encode("ascii"))
+            observation.digest.update(repr(_place(info)).encode("ascii"))
         observation.visit(root, "")
     finally:
         os.close(root)
@@ -732,7 +730,7 @@ def external_python(path: Path) -> tuple[str, str, tuple[int, ...]]:
     try:
         if not path.is_absolute() or path.resolve(strict=True) != path:
             raise HeinzelError(_unverified(path, "is not a plain absolute path (a link, or relative)"))
-        _external_parents(path)
+        external_parents(path)
         fd = os.open(path, _FLAGS)
         try:
             info = os.fstat(fd)

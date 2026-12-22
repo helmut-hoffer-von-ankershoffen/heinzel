@@ -14,6 +14,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -271,6 +272,68 @@ def test_real_uv_changes_nothing_while_the_index_does_not_list_a_release_yet(too
     assert not (tmp_path / "state").exists()  # and no copy was taken
     aside.rename(clock)
     assert apply(tool, tmp_path, starts=True).updated
+
+
+COMPILING = """
+import itertools, pathlib, sys, time
+import importlib._bootstrap_external as python
+prefix = pathlib.Path(sys.argv[1])
+for number in itertools.count():
+    for package in prefix.glob("lib/python*/site-packages/*/"):
+        if package.name.endswith(".dist-info"):
+            continue
+        cache = package / "__pycache__"
+        try:
+            cache.mkdir(exist_ok=True)
+            python._write_atomic(str(cache / f"module_{number % 40}.cpython-315.pyc"), b"inert" * 4000, 0o644)
+            if number % 50 == 49:
+                for file in cache.iterdir():
+                    file.unlink(missing_ok=True)
+                cache.rmdir()
+        except OSError:
+            pass
+    if number == 3:
+        print("compiling", flush=True)
+"""
+"""A process that imports one module after the other from the tool, as Python itself writes them."""
+
+
+@pytest.mark.parametrize("starts", [True, False])
+def test_real_uv_updates_and_puts_back_while_processes_keep_importing_from_the_tool(
+    tool, tmp_path, monkeypatch, starts
+):
+    """The Pro, 23 Dec 00:25: "Installation changed during inspection (snapshot mismatch)", with half of it done."""
+    command = [sys.executable, "-I", "-S", "-c", COMPILING, str(tool.prefix)]
+    with (
+        subprocess.Popen(command, stdout=subprocess.PIPE, text=True) as one,
+        subprocess.Popen(command, stdout=subprocess.PIPE, text=True) as two,
+    ):
+        try:
+            assert one.stdout.readline() == two.stdout.readline() == "compiling\n"
+            for _ in range(3):
+                assert tool.rollback_identity() == tool.rollback_identity()
+            uv = tool._runner
+
+            def alone(command, environment=None):
+                """uv stumbles over a folder that is filled while it removes it (`undisturbed`); not our matter here."""
+                changing = command[1:3] == ["tool", "install"]
+                for process in (one, two) if changing else ():
+                    process.send_signal(signal.SIGSTOP)
+                try:
+                    return uv(command, environment)
+                finally:
+                    for process in (one, two) if changing else ():
+                        process.send_signal(signal.SIGCONT)
+
+            monkeypatch.setattr(tool, "_runner", alone)
+            result = apply(tool, tmp_path, starts=starts)
+            assert (one.poll(), two.poll()) == (None, None)
+        finally:
+            one.kill()
+            two.kill()
+    assert (result.updated, result.restored) == (starts, not starts), result.message
+    assert environment_versions(tool.prefix)["heinzel"] == ("2.0.0" if starts else "1.0.0")
+    assert tool.startup_state_matches() is not starts  # the record is the put-back one's; no lifecycle renews it here
 
 
 # A release that needs a newer Python than the tool runs on ------------------------------------------------------------

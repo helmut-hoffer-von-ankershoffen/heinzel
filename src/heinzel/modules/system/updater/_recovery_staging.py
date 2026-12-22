@@ -7,9 +7,10 @@ __lazy_modules__ = [
 ]
 
 import json
+import os
 import shutil
 import stat
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -25,6 +26,7 @@ from heinzel.kernel.install._installation_continuity import tool_python
 from heinzel.modules.system._recovery_boot import NAME, file_digest, owned_path, path_absent, seal_tree
 from heinzel.modules.system.updater._announced import sync_directory, sync_tree
 from heinzel.modules.system.updater._busy import InstallationBusyError
+from heinzel.services.install._bytecode import CACHE, is_bytecode, without_bytecode
 
 
 def _requires_recovery(state: Path, launcher_ready: Callable[[Path], bool] | None) -> bool:
@@ -43,14 +45,25 @@ def _requires_recovery(state: Path, launcher_ready: Callable[[Path], bool] | Non
 
 def _size(source: Path) -> int:
     total = 0
-    for path in source.rglob("*"):
+    for path in _sources(source):
         info = path.lstat()
         if not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)):
             msg = "The installed runtime contains links or special files and cannot be staged for automatic recovery."
             raise HeinzelError(msg)
-        if stat.S_ISREG(info.st_mode) and not path.name.endswith((".pyc", ".pyo")):
+        if stat.S_ISREG(info.st_mode):
             total += info.st_size
     return total
+
+
+def _sources(folder: Path) -> Iterator[Path]:
+    """Everything in `folder` but compiled code, which other processes write and replace meanwhile.
+
+    Yields:
+        Each folder and file.
+    """
+    for directory, folders, files in os.walk(folder):
+        folders[:] = [name for name in folders if name != CACHE]
+        yield from (Path(directory, name) for name in (*folders, *files) if not is_bytecode(directory, name))
 
 
 def _prepare(installation: Installation, state: Path) -> None:
@@ -85,7 +98,7 @@ def _prepare(installation: Installation, state: Path) -> None:
     staged = destination.with_suffix(".partial")
     staged.mkdir(mode=0o700)
     library = staged / "site"
-    shutil.copytree(source, library, symlinks=True, ignore=shutil.ignore_patterns("*.pyc", "*.pyo"))
+    shutil.copytree(source, library, symlinks=True, ignore=without_bytecode)
     library.chmod(0o700)
     _, seal = seal_tree(library)
     if installation.startup_fingerprint() != generation or not installation.startup_state_matches():
@@ -111,7 +124,7 @@ def _adopt_proven(installation: Installation, state: Path, data: Path) -> None:
 
 
 def _size_for_snapshot(prefix: Path) -> int:
-    return sum(info.st_size for path in prefix.rglob("*") if stat.S_ISREG((info := path.lstat()).st_mode))
+    return sum(info.st_size for path in _sources(prefix) if stat.S_ISREG((info := path.lstat()).st_mode))
 
 
 def retire_staged_recovery(state: Path) -> None:

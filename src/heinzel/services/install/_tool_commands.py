@@ -23,6 +23,7 @@ from packaging.requirements import InvalidRequirement, Requirement
 from heinzel.services.core._environment import subprocess_environment
 from heinzel.services.core._progress import Progress
 from heinzel.services.install import _installation_continuity, _own_wheel, _receipt_pins, _tool_links, _tool_python
+from heinzel.services.install._bytecode import undisturbed
 from heinzel.services.install._uv_locate import missing_uv_message, with_search_path
 from heinzel.spec._errors import HeinzelError
 
@@ -492,7 +493,9 @@ class ToolCommands:
                     command,
                     self.own_wheel,
                     self.prefix,
-                    lambda given: self._runner(given, environment) if environment else self._runner(given),
+                    lambda given: undisturbed(
+                        lambda: self._runner(given, environment) if environment else self._runner(given)
+                    ),
                 )
             except BaseException as exc:
                 if lost := self._put_back(kept):
