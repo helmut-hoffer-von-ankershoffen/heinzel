@@ -104,6 +104,11 @@ it("says there is nothing, or what is wrong with the calendar", async () => {
     await expectAccessible(shown.container);
     shown.unmount();
   }
+  const beside = show("next", "sidebar", { unread: { since, every: false } });
+  expect(await screen.findByText(/^Can't read one of your calendars since/)).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: /^Next/ })).toBeInTheDocument();
+  await expectAccessible(beside.container);
+  beside.unmount();
   show("problem", "window");
   expect(await screen.findByText("Open Heinzel to connect your calendar")).toBeInTheDocument();
 });

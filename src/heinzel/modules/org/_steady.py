@@ -6,29 +6,36 @@ were known, and the answer says since when it can't be read.
 """
 
 import contextlib
+import hashlib
+import json
 import os
 import secrets
 import threading
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import cast
 
-from pydantic import BaseModel, Field, JsonValue, ValidationError
+from pydantic import AwareDatetime, BaseModel, ConfigDict, JsonValue
 
-from heinzel import Calendar, Event, HeinzelError, Window
-from heinzel.modules.org._agenda import CalendarSelection, SourceRead, week_sources
+from heinzel import Calendar, Event, HeinzelError, Kernel, Window
+from heinzel.kernel import CapabilityView, SignInLet
+from heinzel.modules.org._agenda import CALENDAR, CalendarSelection, SourceRead, week_sources
 from heinzel.modules.org._calendar_merge import Copy, copy_key, merge_copies
 from heinzel.modules.org._reminder_service import Profile
-from heinzel.services.core._attention import Unread
+from heinzel.services.core._attention import CalendarEvents, Unread
+from heinzel.services.core._meeting_events import has_others
 
 HELD_FIELDS = frozenset(
     {
-        *("id", "title", "start", "end", "all_day", "organizer", "attendees", "status", "conference_id"),
-        *("conference_url", "location", "response", "organized_by_user", "rooms", "kind", "free", "private"),
-        *("working_location", "ical_uid", "original_start"),
+        *("id", "title", "start", "end", "all_day", "status", "conference_id", "conference_url", "location"),
+        *("response", "organized_by_user", "rooms", "kind", "free", "private", "working_location"),
     }
 )
-"""What the countdown needs of an event; its notes, colours and web address are not kept."""
+"""What the countdown needs of an event, as the calendar has it; its notes, colours and web address are not kept. Of
+the people only how many take part and, while the invitation is unanswered, the name of who asks: the countdown serves
+it (`organizer`). No address is kept."""
 GOOD_FOR = timedelta(hours=24)
 """How far ahead a read reaches, and how long it is used."""
 AFTER = timedelta(minutes=15)
@@ -36,91 +43,169 @@ AFTER = timedelta(minutes=15)
 WRITE_EVERY = timedelta(minutes=1)
 """An unchanged calendar is written again after this long, for the time it was read."""
 
+type _Packed = dict[str, JsonValue]
 
-class _Held(BaseModel):
+
+class _Entry(BaseModel):
+    """One calendar in the file."""
+
+    model_config = ConfigDict(extra="forbid")
+    at: AwareDatetime
+    primary: bool
+    events: list[_Packed]
+
+
+@dataclass(frozen=True)
+class _Read:
     at: datetime
-    primary: bool = True
-    events: list[dict[str, JsonValue]] = Field(default_factory=list[dict[str, JsonValue]])
-
-
-class _File(BaseModel):
-    calendars: dict[str, _Held] = Field(default_factory=dict[str, _Held])
+    copies: list[Copy]
 
 
 def _folder() -> Path:
     return Path(Profile.selected().environment["HZ_STATE_DIR"]) / "calendar-reminders"
 
 
-def _packed(event: Event) -> dict[str, JsonValue]:
-    kept: dict[str, JsonValue] = event.model_dump(mode="json", include=set(HELD_FIELDS), exclude_defaults=True)
+def _packed(event: Event) -> _Packed:
+    kept: _Packed = event.model_dump(mode="json", include=set(HELD_FIELDS), exclude_defaults=True)
+    here = sum(guest.response != "declined" for guest in event.attendees) - (event.response is not None)
+    if (others := max(here, int(has_others(event)))) > 0:
+        kept["others"] = others
+    if event.organizer is not None and not event.organized_by_user:
+        kept["asks"] = (event.organizer.name or "") if event.response == "pending" else ""
     if event.ical_uid is not None:
-        kept["ical_uid"] = event.ical_uid
+        kept["uid"] = event.ical_uid
     if event.original_start is not None:
         kept["original_start"] = event.original_start.isoformat()
     return kept
 
 
+def _unpacked(kept: _Packed) -> Event:
+    """The event as far as it was kept; its guests are nobody in particular."""
+    data = dict(kept)
+    others, asks, uid = data.pop("others", 0), data.pop("asks", None), data.pop("uid", None)
+    guests: list[JsonValue] = [{} for _ in range(others if isinstance(others, int) else 0)]
+    if data.get("response") is not None:
+        guests.append({"response": data["response"]})
+    organizer: JsonValue = None if asks is None else {"name": asks or None}
+    return Event.model_validate({**data, "attendees": guests, "organizer": organizer, "ical_uid": uid})
+
+
+def _name(adapter: str, calendar: str) -> str:
+    """A calendar by a digest: its id is often an address."""
+    return hashlib.sha256(f"{adapter}\0{calendar}".encode()).hexdigest()[:16]
+
+
 class LastGood:
-    """Each calendar's last good read, for a read that fails: a meeting never vanishes by a glitch."""
+    """Each calendar's last good read, for a read that fails: a meeting never vanishes by a glitch.
+
+    The file holds one adapter's selected calendars, none older than `GOOD_FOR`; it is gone once nothing is in it.
+    """
 
     def __init__(self, folder: Callable[[], Path] | None = _folder) -> None:
         """Start from what an hz before this one kept in `folder`; None keeps it in memory only."""
         self._folder = folder
-        self._held: dict[str, _Held] | None = None
-        self._written: dict[str, _Held] = {}
+        self._held: dict[str, _Read] | None = None
+        self._written: dict[str, tuple[datetime, _Entry]] = {}
         self._lock = threading.Lock()
 
-    def _all(self) -> dict[str, _Held]:
+    def _path(self) -> Path | None:
+        with contextlib.suppress(HeinzelError):
+            return None if self._folder is None else self._folder() / "attention-calendars.json"
+        return None
+
+    def _all(self) -> dict[str, _Read]:
         if self._held is None:
             self._held = {}
-            if self._folder is not None:
-                with contextlib.suppress(OSError, ValidationError, HeinzelError):
-                    self._held = _File.model_validate_json(self._path(self._folder).read_bytes()).calendars
+            path = self._path()
+            found: object = None
+            if path is not None:
+                with contextlib.suppress(OSError, ValueError, RecursionError):
+                    found = json.loads(path.read_bytes())
+            entries = cast("dict[str, object]", found) if isinstance(found, dict) else {}
+            for name, raw in entries.items():
+                with contextlib.suppress(Exception):  # a damaged entry is nothing kept, whatever is wrong with it
+                    entry = _Entry.model_validate(raw)
+                    copies: list[Copy] = [(None, entry.primary, _unpacked(event)) for event in entry.events]
+                    self._held[name] = _Read(entry.at, copies)
+                    self._written[name] = entry.at, entry
         return self._held
-
-    @staticmethod
-    def _path(folder: Callable[[], Path]) -> Path:
-        return folder() / "attention-calendars.json"
 
     def keep(self, adapter: str, calendar: str, copies: list[Copy], now: datetime) -> None:
         """Remember what one calendar holds for the next day."""
-        name = f"{adapter}\0{calendar}"
-        held = _Held(at=now, primary=any(copy[1] for copy in copies), events=[_packed(copy[2]) for copy in copies])
         with self._lock:
-            found = self._all()
-            found[name] = held
-            before = self._written.get(name)
-            if self._folder is None or (
-                before is not None and before.events == held.events and now - before.at < WRITE_EVERY
-            ):
-                return
-            self._written[name] = held
-            kept = {key: one for key, one in found.items() if now - one.at < GOOD_FOR}
-            with contextlib.suppress(OSError, HeinzelError):  # the next read tries again; the memory still has it
-                self._write(self._path(self._folder), _File(calendars=kept))
-
-    @staticmethod
-    def _write(path: Path, held: _File) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        partial = path.with_name(f".{path.stem}.{secrets.token_hex(6)}")
-        with os.fdopen(os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as handle:
-            handle.write(held.model_dump_json(exclude_defaults=True).encode())
-        partial.replace(path)
+            self._all()[_name(adapter, calendar)] = _Read(now, copies)
 
     def of(self, adapter: str, calendar: str, now: datetime) -> tuple[datetime, list[Copy]] | None:
         """When it was read last and what it held then that is not long over; None when it was never read."""
         with self._lock:
-            held = self._all().get(f"{adapter}\0{calendar}")
-        if held is None:
-            return None
-        events = [Event.model_validate(event) for event in held.events] if now - held.at < GOOD_FOR else []
-        source = calendar or None
-        return held.at, [(source, held.primary, event) for event in events if event.end + AFTER > now]
+            held = self._all().get(_name(adapter, calendar))
+        return None if held is None else (held.at, _still(held, calendar or None, now))
 
-    def names(self, adapter: str) -> list[str]:
-        """The calendars of `adapter` that were read before."""
+    def whole(self, adapter: str, ignored: set[str], now: datetime) -> tuple[datetime, list[Copy]] | None:
+        """What all its calendars but the `ignored` ones held, when not even their list can be read."""
+        left_out = {_name(adapter, calendar) for calendar in ignored}
         with self._lock:
-            return [name.partition("\0")[2] for name in self._all() if name.partition("\0")[0] == adapter]
+            held = [read for name, read in self._all().items() if name not in left_out]
+        if not held:
+            return None
+        return min(read.at for read in held), [copy for read in held for copy in _still(read, None, now)]
+
+    def tidy(self, now: datetime, only: set[tuple[str, str]] | None = None) -> None:
+        """Write what is kept, without calendars other than `only` and anything older than `GOOD_FOR`."""
+        with self._lock:
+            held = self._all()
+            if only is not None:
+                names = {_name(*one) for one in only}
+                for name in held.keys() - names:
+                    del held[name]
+            entries: dict[str, _Entry] = {}
+            for name, read in held.items():
+                if not timedelta(0) <= now - read.at < GOOD_FOR:
+                    held[name] = _Read(read.at, [])
+                    continue
+                with contextlib.suppress(Exception):  # an event that can't be written costs the file, never the read
+                    packed = [_packed(copy[2]) for copy in read.copies]
+                    entries[name] = _Entry(at=read.at, primary=any(copy[1] for copy in read.copies), events=packed)
+            before = {name: (entry.primary, entry.events) for name, (_, entry) in self._written.items()}
+            same = before == {name: (entry.primary, entry.events) for name, entry in entries.items()}
+            if same and all(entry.at - self._written[name][0] < WRITE_EVERY for name, entry in entries.items()):
+                return
+            self._write(entries)
+
+    def look_after(self, now: datetime, *, needed: bool) -> None:
+        """Drop what is too old, or everything once nothing needs it."""
+        if needed:
+            self.tidy(now)
+        else:
+            self.forget()
+
+    def forget(self) -> None:
+        """Nothing is kept any more: no calendar is connected, it is signed out, or the countdown is off."""
+        with self._lock:
+            self._held = {}
+            self._write({})
+
+    def _write(self, entries: dict[str, _Entry]) -> None:
+        path = self._path()
+        self._written = {name: (entry.at, entry) for name, entry in entries.items()}
+        if path is None:
+            return
+        with contextlib.suppress(OSError):  # the next read tries again; the memory still has it
+            if not entries:
+                path.unlink(missing_ok=True)
+                return
+            path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            partial = path.with_name(f".{path.stem}.{secrets.token_hex(6)}")
+            data = {name: entry.model_dump(mode="json") for name, entry in entries.items()}
+            with os.fdopen(os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as handle:
+                json.dump(data, handle)
+            partial.replace(path)
+
+
+def _still(read: _Read, calendar: str | None, now: datetime) -> list[Copy]:
+    if now - read.at >= GOOD_FOR:
+        return []
+    return [(calendar, primary, event) for _, primary, event in read.copies if event.end + AFTER > now]
 
 
 type Steady = tuple[list[Event], list[str], bool, bool, frozenset[str], Unread | None]
@@ -165,17 +250,19 @@ def read_steady(  # noqa: PLR0913, PLR0917 - what is read, from where, and what 
     try:
         events, sources, warnings = week_sources(calendar, window, adapter, selection, steady)
     except Exception:
-        found = [holder.of(adapter, name, now) for name in holder.names(adapter) if name not in ignored]
-        known = [held for held in found if held is not None]
-        if not known:
+        whole = holder.whole(adapter, ignored, now)
+        holder.tidy(now)
+        if whole is None:
             raise
-        merged = [event for _, event in merge_copies(copy for _, copies in known for copy in copies)]
-        oldest = int(min(at for at, _ in known).timestamp())
-        return merged, [], True, True, frozenset(event.id for event in merged), Unread(since=oldest)
+        merged = [event for _, event in merge_copies(whole[1])]
+        kept = frozenset(event.id for event in merged)
+        return merged, [], True, True, kept, Unread(since=int(whole[0].timestamp()))
     plain = [Event.model_validate(event.model_dump(exclude={"calendar_id", "where"})) for event in events]
     chosen = sources is None or any(source.id not in ignored for source in sources)
     if sources is None and not warnings:
         holder.keep(adapter, "", [(None, True, event) for event in plain], now)
+    named = [""] if sources is None else [source.id for source in sources if source.id not in ignored]
+    holder.tidy(now, {(adapter, name) for name in named})
     ids = frozenset(event.id for event in events if event.calendar_id in failing)
     unread = None
     if since:
@@ -183,3 +270,35 @@ def read_steady(  # noqa: PLR0913, PLR0917 - what is read, from where, and what 
         read_now = [source for source in sources or [] if source.id not in ignored and source.id not in failing]
         unread = Unread(since=min(times, default=None), every=not read_now)
     return plain, warnings, chosen, None not in since, ids, unread
+
+
+def unless_signed_out(
+    kernel: Kernel, view: CapabilityView, last: LastGood, read: Callable[[], CalendarEvents]
+) -> CalendarEvents:
+    """What `read` gives; a calendar that fails because its owner signed out is no longer judged from what was kept.
+
+    Raises:
+        HeinzelError: If the calendar can't be read and nothing of it is kept.
+    """
+    try:
+        found = read()
+    except HeinzelError:
+        if _signed_out(kernel, view):
+            last.forget()
+        raise
+    if found.unread is None or not _signed_out(kernel, view):
+        return found
+    last.forget()
+    return read()
+
+
+def _signed_out(kernel: Kernel, view: CapabilityView) -> bool:
+    """Whether the calendar's connector says, by what this computer holds, that nobody is signed in."""
+    adapter = view.serves(CALENDAR)[0]
+    let = next((let for record, let in kernel.lets(SignInLet) if record.qualname == adapter), None)
+    if let is None:
+        return False
+    try:
+        return kernel.call(let.factory).status(live=False).signed_in is False
+    except Exception:  # noqa: BLE001 - a connector that can't say is not signed out
+        return False

@@ -10,6 +10,7 @@ import pytest
 from heinzel import JobInactive, Status
 from heinzel.modules import org
 from heinzel.modules.org import _reminder_service as service
+from heinzel.modules.org._steady import LastGood
 
 pytestmark = pytest.mark.unit
 
@@ -89,15 +90,23 @@ class Notifications:
         return self._enabled
 
 
+def _remind(**given):
+    return org.calendar_reminders(kernel=None, last=LastGood(None), **given)
+
+
 def test_the_resident_task_waits_while_reminders_are_off(monkeypatch):
     monkeypatch.setattr(org, "retire", lambda _p: pytest.fail("retired while off"))
-    result = org.calendar_reminders(kernel=None, notifications=Notifications(enabled=False), view=Served())
+    result = org.calendar_reminders(
+        kernel=None, notifications=Notifications(enabled=False), view=Served(), last=LastGood(None)
+    )
     assert isinstance(result, JobInactive)
 
 
 def test_the_resident_task_waits_without_a_calendar(monkeypatch):
     monkeypatch.setattr(org, "retire", lambda _p: pytest.fail("retired without a calendar"))
-    result = org.calendar_reminders(kernel=None, notifications=Notifications(enabled=True), view=Served(None))
+    result = org.calendar_reminders(
+        kernel=None, notifications=Notifications(enabled=True), view=Served(None), last=LastGood(None)
+    )
     assert isinstance(result, JobInactive)
     assert result.reason == "No calendar is connected."
 
@@ -105,7 +114,9 @@ def test_the_resident_task_waits_without_a_calendar(monkeypatch):
 def test_the_resident_task_leaves_a_changed_worker_alone_and_delivers_nothing(home, monkeypatch):
     monkeypatch.setattr(org, "retire", lambda _p: "changed")
     monkeypatch.setattr(org, "run_reminders", lambda *_a: pytest.fail("would remind twice"))
-    result = org.calendar_reminders(kernel=None, notifications=Notifications(enabled=True), view=Served())
+    result = org.calendar_reminders(
+        kernel=None, notifications=Notifications(enabled=True), view=Served(), last=LastGood(None)
+    )
     assert isinstance(result, JobInactive)
     assert "changed outside Heinzel" in result.reason
 
@@ -114,7 +125,12 @@ def test_the_resident_task_retires_the_worker_then_runs_the_cycle(home, monkeypa
     order = []
     monkeypatch.setattr(org, "retire", lambda _p: order.append("retire") or "removed")
     monkeypatch.setattr(org, "run_reminders", lambda *_a: order.append("run"))
-    assert org.calendar_reminders(kernel=None, notifications=Notifications(enabled=True), view=Served()) is None
+    assert (
+        org.calendar_reminders(
+            kernel=None, notifications=Notifications(enabled=True), view=Served(), last=LastGood(None)
+        )
+        is None
+    )
     assert order == ["retire", "run"]
 
 

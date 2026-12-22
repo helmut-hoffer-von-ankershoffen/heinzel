@@ -5,22 +5,29 @@ as often as the background service asks. The unit tables say what one instant sh
 between two.
 """
 
+import contextlib
+import json
 import threading
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 import pytest
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 
-from heinzel import HeinzelError, Notifications
+from heinzel import Event, HeinzelError, Notifications
+from heinzel.kernel import CapabilityView
 from heinzel.modules import org
+from heinzel.modules.org import _steady
 from heinzel.modules.org._attention_drafts import Writes
 from heinzel.modules.org._attention_service import FEATURE, push_due, serve_read
 from heinzel.modules.org._steady import LastGood
 from heinzel.modules.system.notify._action_port import DeviceActionPort
 from heinzel.services.core._attention import CalendarEvents, CountdownAlert
+from heinzel.spec._calendar import Invitee
+from heinzel.spec._contacts import Participant
 from tests.integration.web_attention_test import BOUNDARY, TOKEN, World, _drafted, _meeting
 
 pytestmark = pytest.mark.integration
@@ -728,8 +735,10 @@ def test_the_end_and_the_next_start_are_pushed_while_the_calendar_fails(
         world.now = BOUNDARY + timedelta(seconds=second)
         push_due(source, phone, Writes(mail=True, calendar=True))
     rung = list(phone.rung.values())
-    assert said(rung, "Time is up") == ["0 Time is up. next in 10 minutes."]
-    assert said(rung, "Now.") == ["0 Now."]
+    assert [line.partition(" (as of ")[0] for line in rung if line.startswith("0 ")] == [
+        "0 Time is up. next in 10 minutes.",
+        "0 Now.",
+    ]
 
 
 @pytest.fixture
@@ -773,7 +782,7 @@ def test_a_meeting_beside_it_never_takes_the_steps_of_one_in_a_failing_calendar(
     two.failing = {"team"}
     _restart(two)
     found = _rings(two, -15, 1)
-    assert said(found, "Now.") == ["0 Now."]
+    assert len(said(found, "Now.")) == 1
     assert said(found, "next in 5 minutes")
 
 
@@ -807,18 +816,128 @@ def test_without_a_single_good_read_there_is_no_answer(two: World) -> None:
     assert two.client.get("/api/_web/attention", headers=two.widget).status_code == 503
 
 
-def test_what_is_kept_of_the_calendars_is_the_owners_alone(two: World, settings) -> None:
-    two.events = [_meeting("next", 0, 60).model_copy(update={"description": "secret notes", "ical_uid": "uid-1"})]
-    two.now = at(-30)
-    two.read()
-    path = settings.state_dir / "calendar-reminders/attention-calendars.json"
+def _kept_file(settings) -> Path:
+    return settings.state_dir / "calendar-reminders/attention-calendars.json"
+
+
+def _read_and_kept(world: World, *events: Event) -> None:
+    world.events = list(events) or [_meeting("next", 0, 60)]
+    world.held = {event.id: "team" for event in world.events}
+    world.now = at(-30)
+    world.read()
+
+
+def test_of_the_calendars_only_what_the_countdown_needs_is_kept_for_the_owner(two: World, settings) -> None:
+    guests = [Invitee(name="Ada Guest", email="ada@example.com"), Invitee(email="me@example.com")]
+    asking = {"response": "pending", "organizer": Participant(name="Ben Asks", email="ben@example.com")}
+    more = {"description": "secret notes", "ical_uid": "uid-1", "attendees": guests}
+    settled = _meeting("next", 0, 60).model_copy(update=more)
+    _read_and_kept(two, settled, _meeting("asked", 5, 60).model_copy(update={**more, **asking, "ical_uid": "uid-2"}))
+    path = _kept_file(settings)
     assert path.stat().st_mode & 0o777 == 0o600
     text = path.read_text(encoding="utf-8")
     assert "uid-1" in text
-    assert "secret notes" not in text
+    assert "Ben Asks" in text, "who asks is served while the invitation is unanswered"
+    for hidden in ("secret notes", "Ada Guest", "@example.com", "team"):
+        assert hidden not in text, hidden
+    two.failing = {"team"}
+    _restart(two)
+    two.now = at(-8)
+    item = two.read()
+    assert (item["next"]["title"], item["level"], item["also"]) == ("next", "full", None)
+
+
+def test_what_is_kept_is_gone_after_a_day_and_at_once_without_a_calendar(
+    two: World, settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _kept_file(settings)
+    _read_and_kept(two)
     two.failing = {"work", "team"}
-    two.now = at(60 * 24)
+    two.now = at(-31 + 24 * 60)
+    two.read()
+    assert path.exists()
+    two.now = at(-30 + 24 * 60)
     assert two.read() is None
-    two.now = at(60 * 24 - 31)
-    two.events = []
-    assert two.client.get("/api/_web/attention", headers=two.widget).json()["unread"]["every"] is True
+    assert not path.exists()
+    two.failing = set()
+    for gone in ("disconnected", "off", "signed out"):
+        _read_and_kept(two)
+        assert path.exists(), gone
+        with monkeypatch.context() as patch:
+            if gone == "disconnected":
+                patch.setattr(CapabilityView, "serves", lambda *_: (None, "not connected"))
+            elif gone == "off":
+                patch.setenv("HZ_FEATURES", "")
+            else:
+                patch.setattr(_steady, "_signed_out", lambda *_: True)
+                two.failing = {"work", "team"}
+            with contextlib.suppress(HeinzelError):
+                two.kernel.call(org.attention)
+        assert not path.exists(), gone
+        two.failing = set()
+
+
+def test_a_calendar_switched_off_is_not_kept(two: World, settings) -> None:
+    _read_and_kept(two)
+    assert "next" in _kept_file(settings).read_text(encoding="utf-8")
+    session = {"Authorization": f"Bearer {TOKEN}"}
+    chosen = {"adapter": "fixturecalendar", "excluded": ["team"]}
+    assert two.client.post("/api/org/calendar-choose", headers=session, json=chosen).status_code == 200
+    two.read()
+    assert "next" not in _kept_file(settings).read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        lambda entry: {**entry, "at": "2026-12-07T10:00:00"},
+        lambda entry: {**entry, "at": "2999-01-01T00:00:00Z"},
+        lambda entry: {**entry, "events": [{**entry["events"][0], "start": "soon"}]},
+        lambda entry: {**entry, "events": [{**entry["events"][0], "start": "2026-12-07T10:00:00"}]},
+        lambda entry: {**entry, "events": [{**entry["events"][0], "others": "many", "kind": "later"}]},
+        lambda entry: {**entry, "events": 7},
+        lambda entry: {**entry, "more": 1},
+        lambda _: None,
+    ],
+    ids=["no zone", "from the future", "no time", "event without zone", "wrong kinds", "no list", "unknown", "null"],
+)
+def test_a_damaged_entry_is_nothing_kept_and_the_healthy_calendar_goes_on(two: World, settings, damage) -> None:
+    two.events = [_meeting("mine", 0, 60), _meeting("shared", 2, 60)]
+    two.held = {"shared": "team"}
+    two.now = at(-30)
+    two.read()
+    path = _kept_file(settings)
+    kept = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(
+        json.dumps({k: damage(v) if v["events"] and v["events"][0]["id"] == "shared" else v for k, v in kept.items()}),
+        encoding="utf-8",
+    )
+    _restart(two)
+    two.failing = {"team"}
+    two.now = at(-8)
+    assert two.read()["next"]["title"] == "mine"
+
+
+def test_a_meeting_from_an_old_read_says_so_wherever_it_is_shown(two: World) -> None:
+    two.events = [_meeting("current", -60, 0), _meeting("next", 10, 60)]
+    two.held = {"current": "team", "next": "team"}
+    two.now = at(-9)
+    two.read()
+    two.failing = {"team"}
+    two.now = at(-8)
+    body = two.client.get("/api/_web/attention", headers=two.widget).json()
+    zone = two.kernel.call(org.attention_events).home
+    since = at(-9).astimezone(ZoneInfo(zone) if zone else None)
+    line = f"as of {since:%H:%M} \u00b7 Video call"
+    assert body["object"]["next"]["where"] == body["coming"]["where"] == body["running"]["where"] == line
+    assert body["object"]["current"]["title"] == "current", "its place line is the next one's"
+    draft = _drafted(two, body["object"], "late", minutes=5)
+    assert "as of" not in draft["text"] + draft["subject"]
+    assert all(line.endswith(f" (as of {since:%H:%M})") for line in _rings(two, -7, 1))
+    two.events = [_meeting("alone", 60, 120)]
+    two.held, two.failing = {"alone": "team"}, set()
+    two.now = at(62)
+    two.read()
+    two.failing = {"team"}
+    two.now = at(115)
+    assert two.read()["current"]["title"].startswith("alone \u00b7 as of ")

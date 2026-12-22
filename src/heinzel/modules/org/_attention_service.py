@@ -23,6 +23,7 @@ from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 from pathlib import Path
 from typing import Literal, Self
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError, model_validator
 
@@ -49,6 +50,7 @@ from heinzel.services.core._attention import (
     Done,
     Known,
     Object,
+    Running,
     Speaker,
     State,
     anchor,
@@ -69,6 +71,7 @@ from heinzel.services.core._attention import (
 )
 from heinzel.services.core._attention_alerts import alerts
 from heinzel.services.core._attention_choices import Act, permitted
+from heinzel.services.core._meeting_events import title_of
 
 FEATURE = "attention_countdown"
 AROUND = timedelta(hours=1)
@@ -118,6 +121,8 @@ def read_events(
     """
     adapter, problem = view.serves(CALENDAR)
     if adapter is None or problem is not None:
+        if last is not None:
+            last.forget()
         return CalendarEvents()
     try:
         now = clock()
@@ -229,17 +234,63 @@ def serve_read(
     found = source()
     with opened(now, keep=keep) as store:
         item = _current(found, store, now, writes or Writes(), speaker)[0]
-    if item is not None:
-        item = for_apps(item)
+        item = None if item is None else _served(found, store, item, now)
     if found.provider is None:
         return AttentionRead(object=item)
     return AttentionRead(
         object=item,
         unread=found.unread,
-        running=running(found.events, now, found.home),
-        coming=coming(found.events, now, found.home),
-        asked=asked(found.events, now, found.home),
+        running=_dated(found, running(found.events, now, found.home)),
+        coming=_dated(found, coming(found.events, now, found.home)),
+        asked=_dated(found, asked(found.events, now, found.home)),
     )
+
+
+def _as_of(found: CalendarEvents) -> str | None:
+    """When a failing calendar was last read, in the person's zone; with the day when that was not today."""
+    if found.unread is None or found.unread.since is None:
+        return None
+    zone = ZoneInfo(found.home) if found.home else None
+    at, today = datetime.fromtimestamp(found.unread.since, UTC).astimezone(zone), clock().astimezone(zone)
+    return f"as of {at:%H:%M}" if at.date() == today.date() else f"as of {at:%a %H:%M}"
+
+
+def _dated[R: Running](found: CalendarEvents, shown: R | None) -> R | None:
+    """A meeting beside the Mac's menu bar icon, whose line says when it was read, if that was a while ago."""
+    kept = {(title_of(e), int(e.start.timestamp())) for e in found.events if e.id in found.kept}
+    said = _as_of(found)
+    if shown is None or said is None or (shown.title, shown.start) not in kept:
+        return shown
+    return shown.model_copy(update={"where": _joined(said, shown.where)})
+
+
+def _joined(said: str, line: str | None) -> str:
+    return said if line is None else f"{said} \u00b7 {line}"
+
+
+def _served(found: CalendarEvents, store: Store, item: Object, now: datetime) -> Object:
+    """`item` as every app is told it. A meeting known only from an old read says so where its place is shown.
+
+    An app without a place line for the running meeting shows it with that meeting's title. What is told to others
+    never holds it: drafts are written from the object before this.
+    """
+    said, day = _as_of(found), _day(found, store)
+    if said is None:
+        return for_apps(item)
+    update: dict[str, object] = {}
+    event, running = upcoming(day, now, item.id), ending(day, now, item.id)
+    if item.next is not None and event is not None and event.id in found.kept:
+        update["next"] = item.next.model_copy(update={"where": _joined(said, item.next.where)})
+    if item.current is not None and running is not None and running.id in found.kept and item.next is None:
+        update["current"] = item.current.model_copy(update={"title": f"{item.current.title} \u00b7 {said}"})
+    return for_apps(item.model_copy(update=update))
+
+
+def _from_old(item: Object) -> str:
+    """What a push adds when it speaks of a meeting known only from an old read, as its line says (`_served`)."""
+    line = (item.next.where if item.next else item.current.title if item.current else None) or ""
+    said = next((part for part in line.split(" \u00b7 ") if part.startswith("as of ")), None)
+    return "" if said is None else f" ({said})"
 
 
 def push_due(
@@ -258,6 +309,7 @@ def push_due(
     item = serve_read(source, writes, speaker).object
     if item is None:
         return PUSH_POLL
+    old = _from_old(item)
     now = clock().timestamp()
     wait = PUSH_POLL
     for alert in alerts(item):
@@ -265,7 +317,7 @@ def push_due(
         if ahead > 0:
             wait = min(wait, timedelta(seconds=ahead))
         elif -ahead < PUSH_LATE.total_seconds():
-            notifications.push_countdown(alert)
+            notifications.push_countdown(alert.model_copy(update={"body": f"{alert.body}{old}"}))
     return wait
 
 
@@ -421,7 +473,7 @@ def _decide(  # noqa: PLR0913, PLR0917 - the request's parts and who speaks
     if allowed and answer is not None and event is not None:
         held = claim(store, anchor_of(event, found.provider or ""), answer, says(found, event.id), now)
     if not allowed or held == "busy":
-        body = AttentionRead(object=for_apps(item)).model_dump(mode="json")
+        body = AttentionRead(object=_served(found, store, item, now)).model_dump(mode="json")
         return AttentionAnswer(status=HTTPStatus.CONFLICT, body=body)
     if answer is not None:
         _raise(store, item.id)
@@ -431,7 +483,7 @@ def _decide(  # noqa: PLR0913, PLR0917 - the request's parts and who speaks
     elif event is not None and needs_draft(request.act, item):
         draft = compose(request.act, request.minutes, item, event, now)
         store.records[item.id] = store.records[item.id].model_copy(update={"draft": draft})
-        body = AttentionRead(object=for_apps(item)).model_dump(mode="json")
+        body = AttentionRead(object=_served(found, store, item, now)).model_dump(mode="json")
         return AttentionAnswer(status=HTTPStatus.OK, body={**body, "draft": draft.shown()})
     elif request.act not in {"accept", "tentative"}:
         # Joining or going stands, whatever the calendar says to an answer that goes with it.
@@ -599,7 +651,9 @@ def _body(
     speaker: Speaker | None,
 ) -> dict[str, JsonValue]:
     current = _current(found, store, now, writes or Writes(), speaker)[0]
-    return AttentionRead(object=None if current is None else for_apps(current)).model_dump(mode="json")
+    return AttentionRead(object=None if current is None else _served(found, store, current, now)).model_dump(
+        mode="json"
+    )
 
 
 def _current(

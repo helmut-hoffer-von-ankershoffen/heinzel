@@ -163,12 +163,15 @@ meeting moved by more than 15 minutes. An answer given where the calendar's own 
 it failed) waits only for one that is not answered yet: any other word in a fresh read is a later answer and counts.
 
 Each calendar's last good read of the next 24 hours is kept beside the countdown's state (`attention-calendars.json`,
-readable by the owner only, titles and guests included, without notes and links to the calendar), replaced by each good
-read and used for 24 hours at most. A failing calendar is judged from it, however long it fails and across a restart,
-so its meetings are still said at their start and end. What was kept is never evidence, and an answer a healthy
-calendar gives now is never overruled by a copy a failing one held. While a calendar can't be read, the answer says
-since when (`unread`), and a screen with nothing to show says so instead of looking free. Only when no calendar was ever
-read is there no answer (503).
+readable by the owner only) and replaced by each good read. It holds titles, times, places, video links and the
+person's own answer; of the others only how many they are and, while an invitation is unanswered, the name of who asks,
+which the countdown shows. No address, notes or guest names. It is deleted after 24 hours, and at once when no calendar
+is connected, its connector is signed out, a calendar is switched off, or the countdown is off; a damaged entry counts
+as nothing kept. A failing calendar is judged from it, however long it fails and across a restart, so its meetings are
+still said at their start and end, with "as of 09:40" in the line and in the push. What was kept is never evidence, and
+an answer a healthy calendar gives now is never overruled by a copy a failing one held. While a calendar can't be read,
+the answer says since when (`unread`), and a screen with nothing to show says so instead of looking free. Only when no
+calendar was ever read is there no answer (503).
 
 Each cell says what happens 1 minute after the click, 5 minutes after it, at the start and at the end of the meeting.
 The click comes 9 minutes before a meeting of 20 minutes. A click that answers nothing (Join and On my way to an accepted

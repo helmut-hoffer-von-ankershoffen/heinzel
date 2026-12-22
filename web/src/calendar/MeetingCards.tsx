@@ -109,6 +109,8 @@ function Cards_({ variant, state }: { variant: Variant; state: MeetingState }) {
           state={state}
         />
       )}
+      {/* Under what is shown too: a meeting in the calendar that can't be read is not among these cards. */}
+      {unread && (chosen || cards.asked) && <p className="text-sm text-muted-foreground">{unread}</p>}
     </div>
   );
 }

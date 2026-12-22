@@ -95,7 +95,7 @@ from heinzel.modules.org._reminder_service import uninstall as uninstall_reminde
 from heinzel.modules.org._reminder_worker import WorkerReads
 from heinzel.modules.org._reminder_worker import run as run_reminders
 from heinzel.modules.org._selection import CalendarChoice
-from heinzel.modules.org._steady import LastGood
+from heinzel.modules.org._steady import LastGood, unless_signed_out
 from heinzel.modules.org._sync import SyncItem, SyncReport, SyncService, render_sync
 from heinzel.modules.org.countdown import MeetingSettings
 from heinzel.services.core._attention import (
@@ -239,12 +239,22 @@ def calendar_reminders_status(notifications: Notifications, kernel: Kernel) -> C
     optional=True,
     health_feature="attention_countdown",
 )
-def attention_events(
-    calendar: Calendar, view: CapabilityView, settings: OrgSettings, choice: CalendarChoice, last: LastGood
+def attention_events(  # noqa: PLR0913, PLR0917 - the injected lets
+    calendar: Calendar,
+    kernel: Kernel,
+    view: CapabilityView,
+    settings: OrgSettings,
+    choice: CalendarChoice,
+    last: LastGood,
 ) -> CalendarEvents:
-    """The events of your selected calendars around now, for the meeting countdown."""
+    """The events of your selected calendars around now, for the meeting countdown.
+
+    Raises:
+        HeinzelError: If no calendar can be read and none was read in the last day.
+    """
     # The zone set in your profile, else this computer's: its city places a room on a day without a working location.
-    return read_events(calendar, view, choice, getattr(local_now(settings.timezone).tzinfo, "key", None), last)
+    home = getattr(local_now(settings.timezone).tzinfo, "key", None)
+    return unless_signed_out(kernel, view, last, lambda: read_events(calendar, view, choice, home, last))
 
 
 MAIL_WRITE = Requirement.parse("mail:write")
@@ -266,8 +276,10 @@ def _speaker(kernel: Kernel) -> Speaker | None:
 
 
 @module.operation(private=True, heads=set())
-def attention(kernel: Kernel, view: CapabilityView) -> AttentionRead:
+def attention(kernel: Kernel, view: CapabilityView, last: LastGood) -> AttentionRead:
     """The meeting countdown to show now, if any."""
+    if not countdown_enabled():
+        last.forget()
     return serve_read(lambda: kernel.call(attention_events), _writes(view), _speaker(kernel))
 
 
@@ -423,11 +435,14 @@ def attention_respond(calendar: Calendar, event: str, response: Literal["accepte
 # Reminders as a task of the resident background service (ADR 0169): it runs 0126's worker cycle under the same
 # consent and maintenance locks, and retires the separate worker unit for this profile when that is unchanged.
 @module.job(resident=True, name="calendar-reminders")
-def calendar_reminders(kernel: Kernel, notifications: Notifications, view: CapabilityView) -> JobInactive | None:
+def calendar_reminders(
+    kernel: Kernel, notifications: Notifications, view: CapabilityView, last: LastGood
+) -> JobInactive | None:
     """Deliver meeting reminders on time, refreshing your calendar about every 30 seconds.
 
     With the meeting countdown and pushes to an iPhone on, it pushes the countdown's steps instead.
     """
+    last.look_after(local_now(None), needed=countdown_enabled() and view.serves(CALENDAR)[0] is not None)
     pushing = countdown_enabled() and notifications.countdown_push_ready()
     if not pushing and not notifications.enabled(NoticeKind.CALENDAR):
         return JobInactive(reason="Calendar reminders are off.")
