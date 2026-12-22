@@ -1,6 +1,7 @@
 """GitHub's list of releases for the channels Beta and Dev, asked seldom enough for its anonymous request limit.
 
-Builds and candidates with a plain number are not on PyPI, so only this list names them. GitHub answers 60 anonymous
+Builds and candidates with a plain number are not on PyPI. The signed channel file (`_channel_file`) names them; without
+it, only this list does. GitHub answers 60 anonymous
 requests an hour per address, shared by every Mac behind one router, and Dev checks every minute. So one answer, or
 one failure, is kept on disk for `KEPT` and used by every hz process of this computer.
 """

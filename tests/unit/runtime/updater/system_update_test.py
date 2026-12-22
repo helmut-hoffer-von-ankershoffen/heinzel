@@ -21,7 +21,7 @@ from heinzel.modules.system._service import DEFAULT_REPOSITORY, GitHubReleases, 
 from heinzel.modules.system.updater import _update_install
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
 from heinzel.modules.system.updater._update import UpdateService
-from heinzel.modules.system.updater._update_rules import blocking_plugins
+from heinzel.modules.system.updater._update_rules import blocking_plugins, core_line
 from heinzel.services.install import _chosen_wheel
 
 pytestmark = pytest.mark.unit
@@ -2731,3 +2731,24 @@ def test_a_wheel_hz_takes_on_beta_is_noted_as_its_own(tmp_path):
     service._state = FileInstallationState(tmp_path)
     service.update(current="0.4.0", channel="beta")
     assert _chosen_wheel.follows(tmp_path, _edge_pin(), "stable")
+
+
+@pytest.mark.parametrize("channel", ["beta", "edge"])
+def test_a_refused_channel_file_keeps_the_version_and_every_place_says_why(channel):
+    from heinzel.services.install._channels import ChannelFileError
+
+    class Refused(FakeChannels):
+        def edge_release(self, timeout):
+            reason = "it expired 2026-12-29 12:00 UTC"
+            raise ChannelFileError(reason)
+
+        beta_release = edge_release
+
+    service = _channels(_edge_pin(), Refused())
+    with pytest.raises(HeinzelError, match=r"it expired 2026-12-29 12:00 UTC.*hz 0\.9\.100 stays as it is"):
+        service.update(current="0.9.100", channel=channel)
+    assert service.installs == []
+    assert "it expired 2026-12-29 12:00 UTC" in service.channel_summary(channel, "0.9.100")
+    assert service._asked_latest("0.9.100", channel) is None
+    line = core_line("0.9.100", None, channel, service._lookup_failure)
+    assert line.startswith("hz 0.9.100 stays: the signed list of new releases can't be used: it expired 2026-12-29")

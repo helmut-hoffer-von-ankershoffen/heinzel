@@ -566,3 +566,15 @@ they run a version with this rule. One that was only ever updated by hand, witho
 GitHub's list is read on, at most 6 pages, until it names a stable release, so many builds never hide Beta's candidate;
 an answer that took more pages is kept longer. A build has no app profile: the command that brings it back installs its
 wheel alone with `uv tool install`, and says how the plugins come back.
+
+**Amendment, 22 Dec: a signed channel file for Beta and Dev.** One file at a fixed address names the newest version on
+each, the sha256 of its wheel and the withdrawn versions ([the format and the signing step](../CHANNEL_FILE.md)). An
+Ed25519 key inside hz verifies it before use. A rising serial number refuses an older file, an expiry of at most 14 days
+refuses a frozen one. hz downloads only from its fixed repository, and installs only when the signed file, the release's
+`acceptance.json` and the downloaded bytes all name the same hash. So neither a leaked key alone nor write access to the
+releases alone can bring in another wheel. Someone who has both still can.
+
+hz takes the newer of the file and Stable, so Dev and Beta never fall behind Stable as the earlier `edge.json` did.
+Missing, invalid, older or expired, nothing is taken from it: hz stays on its version and says why, and never falls back
+to a way that checks less. Stable does not read it. Until a public key is shipped, hz does not ask for it, and Beta and
+Dev are found as described above.

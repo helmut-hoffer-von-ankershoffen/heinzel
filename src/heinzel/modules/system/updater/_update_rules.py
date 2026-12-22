@@ -290,10 +290,12 @@ def stays_line(current: str, latest: str, channel: str) -> str:
     return f"You stay on hz {current} until {name} is newer; it has {latest} now. Nothing is downgraded."
 
 
-def core_line(current: str, latest: str | None, channel: str) -> str:
-    """What happens to hz itself, in one line of the plan."""
+def core_line(current: str, latest: str | None, channel: str, failure: str | None = None) -> str:
+    """What happens to hz itself, in one line of the plan; `failure` says why its newest release is not known."""
     if channel == "main":
         return f"hz {shown_version(current)} moves to the newest commit of main."
+    if latest is None and failure is not None and channel in CANDIDATE_CHANNELS:
+        return f"hz {shown_version(current)} stays: {failure}"
     if latest is None:
         return f"hz {shown_version(current)}: the newest release couldn't be asked; the update asks again."
     if not is_newer(latest, current):

@@ -75,6 +75,18 @@ def offered(channel: str, offers: Iterable[Offer], accepted: Callable[[str], str
         yield offer
 
 
+class NothingOfferedError(ValueError):
+    """No published release is one the channel takes."""
+
+
+class ChannelFileError(ValueError):
+    """The signed channel file is missing or must not be used, with why: the installed version stays."""
+
+    def __init__(self, reason: str) -> None:
+        """Say `reason` in a sentence a person can read."""
+        super().__init__(f"the signed list of new releases can't be used: {reason}")
+
+
 class _Source[R](Protocol):
     """What a release source answers for the channels before Stable."""
 
@@ -87,4 +99,14 @@ def channel_release[R](source: _Source[R], channel: str, timeout: float) -> R:
     return source.beta_release(timeout) if channel == "beta" else source.edge_release(timeout)
 
 
-__all__ = ["CANDIDATE_CHANNELS", "Offer", "channel_release", "label", "offered", "shown_version", "takes"]
+__all__ = [
+    "CANDIDATE_CHANNELS",
+    "ChannelFileError",
+    "NothingOfferedError",
+    "Offer",
+    "channel_release",
+    "label",
+    "offered",
+    "shown_version",
+    "takes",
+]

@@ -671,7 +671,7 @@ class UpdateService(UpdateChannels):
             current=current,
             latest=latest,
             target=latest if latest is not None and channel != "main" and is_newer(latest, current) else None,
-            core=core_line(current, latest, channel),
+            core=core_line(current, latest, channel, self._lookup_failure),
             plugins=plans,
             desktop=self._desktop_installed(),
             desktop_running=self._desktop_installed() and self._running(),

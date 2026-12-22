@@ -1,0 +1,112 @@
+# The channel file
+
+hz on Beta and Dev learns of a new release from one small signed file, before it asks PyPI or GitHub's API
+([ADR 0114](adr/0114-green-main-releases-to-edge-and-acceptance-promotes-to-stable.md)). The release side writes it; this
+page is the contract between the two. Stable never needs it. The reader is `src/heinzel/modules/system/_channel_file.py`.
+
+## Address
+
+`https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download/channels/channels.json`
+
+It is the asset `channels.json` of a GitHub release with the tag `channels`, flagged as a pre-release and never Latest.
+The tag is no version, so no lookup mistakes it for a release. Downloads of assets do not count toward the 60 requests an
+hour GitHub's API allows an address.
+
+## Envelope
+
+```json
+{
+  "payload": "<base64 of the payload's exact bytes>",
+  "signatures": [{ "key": "<16 hex digits>", "signature": "<base64 of the 64-byte Ed25519 signature>" }]
+}
+```
+
+Base64 is the standard alphabet with padding, without line breaks. The signed bytes are the text `heinzel-channels-v1`,
+one line feed (`0x0A`), then the payload's bytes. `key` is the first 16 hex digits of the SHA-256 of the raw 32-byte
+public key. One valid signature by a key hz knows is enough. The whole file is at most 256 KiB.
+
+## Payload
+
+UTF-8 JSON:
+
+```json
+{
+  "format": 1,
+  "project": "heinzel",
+  "serial": 1797940800,
+  "issued_at": "2026-12-22T12:00:00Z",
+  "expires_at": "2026-12-29T12:00:00Z",
+  "channels": {
+    "beta": { "version": "X.Y.Z", "published_at": "2026-12-22T11:58:00Z", "sha256": "<64 lowercase hex digits>" },
+    "dev": null
+  },
+  "withdrawn": ["X.Y.Z.devN"]
+}
+```
+
+| Field | Rule |
+| --- | --- |
+| `format`, `project` | exactly `1` and `heinzel` |
+| `serial` | a whole number, higher in every file: the larger of the Unix time in seconds and the last serial plus 1 |
+| `issued_at`, `expires_at` | with a time zone; at most 14 days apart. Use 7 days and write a new file every day |
+| `channels.beta` | the newest accepted `X.Y.Z` that is not Stable yet, or `null` |
+| `channels.dev` | the newest accepted release before Stable: a build `X.Y.Z.devN`, `X.Y.ZrcN` or candidate; or `null` |
+| `version` | in the file form: `X.Y.Z.devN`, never `X.Y.Z-dev.N` |
+| `published_at` | when GitHub published it, with a time zone |
+| `sha256` | of the release's wheel `heinzel-<version>-py3-none-any.whl` |
+| `withdrawn` | versions nobody may get any more; none of them may be offered in the same file |
+
+`withdrawn` may be left out. There is no address in the file: hz builds it from its own fixed repository and the release's
+tag `v<version>`. hz ignores fields it does not know, so later files can say more.
+
+## Signing step
+
+1. Run after a release is public and accepted, after a withdrawal, and once a day. Run one at a time.
+2. Read the present file and verify it: the new `serial` is the larger of the Unix time and its serial plus 1. Stop if
+   it is there and does not verify. A serial more than 10 minutes ahead of the clock is refused by hz.
+3. Take each digest from the uploaded asset, and compare it with the release's `acceptance.json` (`wheel_sha256`).
+4. Serialize the payload once, sign those bytes, and put the same bytes into the envelope. In Python this is:
+
+   ```python
+   payload = json.dumps(content).encode()
+   signature = key.sign(b"heinzel-channels-v1\n" + payload)
+   envelope = {
+       "payload": base64.b64encode(payload).decode(),
+       "signatures": [{"key": key_name, "signature": base64.b64encode(signature).decode()}],
+   }
+   ```
+
+5. Upload it as `channels.json`, replacing the old asset, then download it again and verify it.
+
+The private key is a PKCS #8 PEM file (`openssl genpkey -algorithm ed25519`). It lives only in the secret
+`HEINZEL_CHANNEL_KEY` of the environment `release-channel`, which admits the branch `main` alone. Its public key (32 raw
+bytes in base64) goes into `src/heinzel/modules/system/_channel_keys.py` under its 16 digits. To replace a key, ship the
+new public key beside the old one and sign with both.
+
+**Order matters.** Until hz ships a key it never asks for the file. From then on, Beta and Dev depend on it: a valid file
+must be online before that release, and a daily run that fails needs an alarm, because an expired file stops their
+updates.
+
+## What hz refuses
+
+| Attack or fault | What stops it |
+| --- | --- |
+| Changed content, an unknown signer | the signature |
+| An older file served again | a serial number lower than the highest seen, or the same one with other content |
+| A serial number that would lock out later files | more than 10 minutes ahead of the clock is refused |
+| New files kept away | the expiry |
+| Another wheel under a genuine version | the file, `acceptance.json` and the downloaded bytes must name the same digest |
+| Missing, malformed or expired | nothing is taken from it |
+
+hz then stays on its version and says why. It never falls back to a way that checks less. With a valid file it takes the
+newer of what the file names and Stable, which GitHub's Latest and PyPI vouch for. Someone can always go to Stable, which
+does not read the file.
+
+The highest serial number is kept for each key in the cache folder. Whoever empties it can be shown an older file again,
+but only until that one expires. Every known key that signed a file must allow its number, so after a key is lost, sign
+with the spare key alone: its count is its own.
+
+**What this does not stop:** a leaked key alone cannot bring in another wheel, and neither can write access to the
+releases alone. Someone who has both can. hz does not check the wheel's build attestation.
+
+Both sides test against the same files in `tests/fixtures/channel_file/`; change them on both sides or not at all.

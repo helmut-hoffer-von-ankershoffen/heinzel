@@ -33,7 +33,13 @@ from heinzel.modules.system.updater._update_rules import (
     stays_line,
 )
 from heinzel.services.install import _chosen_wheel
-from heinzel.services.install._channels import CANDIDATE_CHANNELS, channel_release, label, shown_version
+from heinzel.services.install._channels import (
+    CANDIDATE_CHANNELS,
+    ChannelFileError,
+    channel_release,
+    label,
+    shown_version,
+)
 
 log = get_logger("update")
 EDGE_TODAY_SECONDS = 300
@@ -44,6 +50,9 @@ _edge_today: dict[str, tuple[float, str, bool]] = {}
 
 class UpdateChannels(UpdateInstall):
     """Moves the installation within or between the update channels."""
+
+    _today_failure: str | None = None
+    """Why `channel_today` last knew nothing, when the signed channel file said so."""
 
     def _asked_latest(self, current: str, channel: UpdateChannel = "stable") -> str | None:
         """Hz's newest release: the one an agreed plan asked, else asked now; None if it can't be asked.
@@ -57,6 +66,9 @@ class UpdateChannels(UpdateInstall):
             return self._newest(channel, current)
         except RateLimitedError as exc:
             self._lookup_failure = rate_limited_lookup(exc.reset)
+            return None
+        except ChannelFileError as exc:
+            self._lookup_failure = f"{exc}."
             return None
         # Isolation boundary: whatever the package source raises, the plan says it couldn't be asked.
         except Exception:  # noqa: BLE001
@@ -277,7 +289,8 @@ class UpdateChannels(UpdateInstall):
         try:
             version = self._newest(channel, __version__)
         # Isolation boundary: not knowing the channel's release must not stop showing it; the caller says so.
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            self._today_failure = str(exc) if isinstance(exc, ChannelFileError) else None
             return None, False
         return version, self.is_candidate(version)
 
@@ -306,7 +319,7 @@ class UpdateChannels(UpdateInstall):
             if chosen in CANDIDATE_CHANNELS:
                 newest, _candidate = self.channel_today(chosen)  # kept a while: Settings and the pane ask it often
                 if newest is None:
-                    msg = "the releases could not be read"
+                    msg = self._today_failure or "the releases could not be read"
                     raise LookupError(msg)  # noqa: TRY301 - said below like any other failure to ask
                 if not is_newer(newest, current):
                     return stays_line(current, newest, chosen)

@@ -16,7 +16,7 @@ from pydantic import ValidationError
 from heinzel import Config, HeinzelError, Settings
 from heinzel.kernel import EdgeRelease, ReleaseSource, boot
 from heinzel.services.core._settings import unknown_update_channel
-from heinzel.services.install._channels import channel_release, label
+from heinzel.services.install._channels import ChannelFileError, channel_release, label
 from heinzel.services.install._reinstall_advice import after_command, exact_command, is_build, published_form
 
 RELEASE_TIMEOUT = 15
@@ -87,10 +87,11 @@ def accepted_candidates(source: ReleaseSource, channel: str = "edge") -> Iterato
             accepted = source.accepted_wheel(release.version, RELEASE_TIMEOUT)
             if accepted and accepted == release.sha256:
                 yield release
-    except (OSError, ValueError, TypeError):
+    except (OSError, ValueError, TypeError) as error:
+        why = f": {error}" if isinstance(error, ChannelFileError) else ""
         msg = (
             f"Your update channel is {label(channel)}, but the release candidates could not be read; nothing was "
-            "changed. "
+            f"changed{why}. "
             "Check your connection and run the same command again, or name an app with --profile."
         )
         raise HeinzelError(msg) from None

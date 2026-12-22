@@ -22,6 +22,7 @@ from collections import defaultdict
 from collections.abc import Callable
 from datetime import UTC, date, datetime
 from email.parser import HeaderParser
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal, cast, override
 from urllib.parse import urlsplit
@@ -35,7 +36,7 @@ from heinzel.kernel import EdgeRelease, Installation, ReleaseCache, ReleaseFacts
 from heinzel.kernel._desktop_app import desktop_app_here
 from heinzel.kernel._install_source import installed_from, source_record
 from heinzel.kernel._logging import log_event
-from heinzel.modules.system import _channel_list, _github, _release_index
+from heinzel.modules.system import _channel_file, _channel_list, _github, _release_index
 from heinzel.modules.system._models import (
     InstalledPlugin,
     ModuleInfo,
@@ -46,7 +47,14 @@ from heinzel.modules.system._models import (
 )
 from heinzel.modules.system._pypi import PYPI, fetch
 from heinzel.modules.system._release_pages import ReleasePages
-from heinzel.services.install._channels import CANDIDATE_CHANNELS, Offer, channel_release, label, offered
+from heinzel.services.install._channels import (
+    CANDIDATE_CHANNELS,
+    NothingOfferedError,
+    Offer,
+    channel_release,
+    label,
+    offered,
+)
 
 DEFAULT_REPOSITORY = "helmut-hoffer-von-ankershoffen/heinzel"
 """Where releases come from when the installation doesn't say, e.g. in a development checkout."""
@@ -120,14 +128,18 @@ class GitHubReleases(ReleaseSource):
     address, only after them.
     """
 
-    def __init__(self, repository: str, channel: str = "stable", cache_dir: Path | None = None) -> None:
+    def __init__(
+        self, repository: str, channel: str = "stable", cache_dir: Path | None = None, *, signed: bool = True
+    ) -> None:
         """Ask the releases of `repository` (`owner/name`); on Beta and Dev the check asks for theirs instead.
 
         `cache_dir` keeps PyPI's last answer with its ETag and the publication moments learned; None keeps nothing.
+        Without `signed` the channel file is not asked: only to prove a version that is installed already.
         """
         self.repository = repository
         self.channel = channel
         self.cache_dir = cache_dir
+        self._signed = _channel_file.ChannelFile(repository, cache_dir, None if signed else {})
         self._listing = _channel_list.ChannelList(repository, cache_dir)
         self._index = _release_index.Lookup(repository, RELEASE_WHEELS, cache_dir)
 
@@ -286,15 +298,19 @@ class GitHubReleases(ReleaseSource):
     def edge_release(self, timeout: float) -> EdgeRelease:
         """Dev's release: the highest published one, a build, a candidate or Stable (ADR 0114).
 
-        PyPI lists the `rcN` candidates and Stable. Builds and candidates with a plain number are only in GitHub's
-        list, which is asked at most every `_channel_list.KEPT`. Dev never falls behind Stable: a stable release is
-        newer than its own candidates, and the next candidates are newer than it.
+        Once this hz knows a key, only the signed channel file and Stable count (`_channel_file`). Until then, PyPI
+        lists the `rcN` candidates and Stable, and only GitHub's list, asked at most every `_channel_list.KEPT`, names
+        builds and candidates with a plain number. Dev never falls behind Stable: a stable release is newer than its
+        own candidates, and the next candidates are newer than it.
 
         Raises:
             OSError: If GitHub can't be reached or answers with an error, e.g. when rate-limited.
             TypeError: If the answer is no list.
             ValueError: If the answer is too large or not JSON, or the highest release has no wheel with a digest.
         """
+        if (signed := self._signed.read(timeout)) is not None:
+            stable = self._newest_indexed(timeout, prereleases=False)
+            return signed.newest("edge", stable, partial(self.accepted_wheel, timeout=timeout))
         indexed = self._newest_indexed(timeout, prereleases=True)
         if indexed is None:
             return self._listed("edge", timeout, asked_now=True)
@@ -313,6 +329,9 @@ class GitHubReleases(ReleaseSource):
             NothingOfferedError: If neither is known.
             ValueError: If the highest release has no wheel with a digest.
         """
+        if (signed := self._signed.read(timeout)) is not None:
+            stable = self._newest_indexed(timeout, prereleases=False)
+            return signed.newest("beta", stable, partial(self.accepted_wheel, timeout=timeout))
         indexed = self._newest_indexed(timeout, prereleases=False)
         try:
             listed = self._listed("beta", timeout)
@@ -349,6 +368,11 @@ class GitHubReleases(ReleaseSource):
             ValueError: If the answer is too large or not JSON, names another or no published release, or has no
                 wheel of the official repository with a digest.
         """
+        signed = self._signed.read(timeout)
+        if signed is not None and (named := signed.wheel(version, partial(self.accepted_wheel, timeout=timeout))):
+            return named
+        if signed is not None:  # a final version the file doesn't name is Stable, and only PyPI and Latest say so
+            return self._index.edge(*self._index.wheel(version, timeout))
         if self._indexed():
             try:
                 return self._index.edge(*self._index.wheel(version, timeout))
@@ -396,10 +420,6 @@ class GitHubReleases(ReleaseSource):
             if reached or len(items) < PAGE_SIZE:
                 break
         return [found[key] for key in sorted(found, reverse=True)]
-
-
-class NothingOfferedError(ValueError):
-    """GitHub's list holds no release the channel takes."""
 
 
 def _not_accepted(_version: str) -> str | None:
