@@ -663,7 +663,7 @@ def test_only_promote_yml_and_only_for_a_release_operator(monkeypatch, capsys, t
     monkeypatch.setattr(promotion, "finish", lambda _, version: asked.append(version))
     monkeypatch.setenv("RELEASE_OPERATORS", "owner, helper")
     workflow = f"{chain.REPOSITORY}/.github/workflows/promote.yml@refs/heads/main"
-    record = tmp_path / "promotion.json"
+    monkeypatch.chdir(tmp_path)
     for ref, actor, code in (
         (workflow, "owner", 0),
         (workflow, "stranger", 1),
@@ -673,9 +673,11 @@ def test_only_promote_yml_and_only_for_a_release_operator(monkeypatch, capsys, t
     ):
         monkeypatch.setenv("GITHUB_WORKFLOW_REF", ref)
         monkeypatch.setenv("GITHUB_TRIGGERING_ACTOR", actor)
-        assert promotion.main([VERSION, "--apply", str(record)]) == code
+        assert promotion.main([VERSION, "--apply"]) == code
         assert promotion.main([VERSION, "--finish"]) == code
-    assert asked == [("owner", record), VERSION]
+    assert asked == [("owner", Path("promotion.json")), VERSION]
+    with pytest.raises(SystemExit):
+        promotion.main([VERSION, "--apply", "../elsewhere.json"])  # no argument names the file
     assert "no release operator" in capsys.readouterr().err
     assert promotion.main([VERSION]) == 0  # anybody may look
     assert asked[-1] == ("owner", None)

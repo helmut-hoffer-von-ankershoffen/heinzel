@@ -77,11 +77,12 @@ jobs:
           enable-cache: false
       - name: Take exactly the published wheel
         env:
+          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
           WHEEL: ${{ needs.pins.outputs.wheel }}
         run: |
           name="heinzel-$VERSION-py3-none-any.whl"
-          curl -fsSL --retry 5 --max-time 300 --create-dirs -o "dist/$name" "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/$name"
+          gh release download "v$VERSION" -R "$GITHUB_REPOSITORY" -p "$name" -D dist
           echo "$WHEEL  dist/$name" | shasum -a 256 -c -
       - name: The published Stable updates in place to this wheel, serves and answers
         env:

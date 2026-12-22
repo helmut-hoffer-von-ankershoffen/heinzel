@@ -54,12 +54,9 @@ class TestKey:
             return False
         return True
 
-    def pem(self, folder):
-        return pem(folder, self.private)
-
 
 def pem(folder, key):
-    path = folder / "key.pem"
+    path = folder / "channel.pem"
     path.write_bytes(
         key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
     )
@@ -286,25 +283,43 @@ def openssl():
         pytest.skip("needs OpenSSL 3")
 
 
+@pytest.fixture
+def work(tmp_path, monkeypatch):
+    """The directory a job is started in; the script finds every file by a fixed name in it."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "work").mkdir()
+    return tmp_path / "work"
+
+
 @pytest.mark.usefixtures("openssl")
-def test_the_sign_command_continues_the_file_online_with_openssl_alone(tmp_path, capsys):
-    source, target, key = tmp_path / "content.json", tmp_path / "channels.json", KEY.pem(tmp_path)
+def test_the_sign_command_continues_the_file_online_with_openssl_alone(work, capsys):
+    source, online, target = work / "content.json", work / "previous.json", work.parent / "channels.json"
+    pem(work, KEY.private)
     source.write_text(json.dumps(FACTS["files"]["current"]["content"]))
-    online = str(SHARED / "current.json")
-    assert feed.main(["sign", str(source), str(target), str(key), online]) == 0
+    online.write_bytes((SHARED / "current.json").read_bytes())
+    assert feed.main(["sign"]) == 0
     payload = feed.verified(target.read_bytes(), KEY)  # another implementation accepts OpenSSL's signature
     assert payload["serial"] > FACTS["files"]["current"]["serial"]
     target.unlink()
-    assert feed.main(["sign", str(source), str(target), str(key), str(SHARED / "tampered.json")]) == 1
+    online.write_bytes((SHARED / "tampered.json").read_bytes())
+    assert feed.main(["sign"]) == 1
     assert "not signed by this key" in capsys.readouterr().err
-    other = pem(tmp_path, ec.generate_private_key(ec.SECP256R1()))
-    assert feed.main(["sign", str(source), str(target), str(other)]) == 1
+    online.unlink()
+    pem(work, ec.generate_private_key(ec.SECP256R1()))
+    assert feed.main(["sign"]) == 1
+    pem(work, KEY.private)
     source.write_text('{"channels": {}}')
-    assert feed.main(["sign", str(source), str(target), str(KEY.pem(tmp_path))]) == 1
+    assert feed.main(["sign"]) == 1
     assert not target.exists()
 
 
-def test_the_build_command_reads_the_releases_and_the_file_online(tmp_path, monkeypatch, chain, capsys):
+@pytest.mark.parametrize("arguments", [[], ["build", "/etc/hosts"], ["sign", "a", "b", "c"], ["other"]])
+def test_no_argument_names_a_file(work, arguments):
+    assert feed.main(arguments) == 2
+    assert list(work.iterdir()) == []
+
+
+def test_the_build_command_reads_the_releases_and_the_file_online(work, monkeypatch, chain, capsys):
     rows = [release("v0.9.101"), release("v0.9.102.dev1")]
     fake = SimpleNamespace(**vars(chain))
     fake.get, fake.releases = {"releases/latest": {"tag_name": "v0.9.99"}}.get, lambda _: rows
@@ -312,15 +327,14 @@ def test_the_build_command_reads_the_releases_and_the_file_online(tmp_path, monk
     monkeypatch.setattr(feed, "load_chain", lambda: fake)
     built = [row for row in rows if ".dev" in row["tag_name"]]
     monkeypatch.setattr(feed, "load_builds", lambda: SimpleNamespace(builds=lambda _: built if rows else []))
-    out = tmp_path / "content.json"
-    assert feed.main(["build", str(out), str(SHARED / "current.json")]) == 0
-    data = json.loads(out.read_text())
+    (work / "previous.json").write_bytes((SHARED / "current.json").read_bytes())
+    assert feed.main(["build"]) == 0
+    data = json.loads((work / "content.json").read_text())
     assert data["channels"]["beta"]["version"] == "0.9.101"
     assert data["withdrawn"] == ["0.9.101.dev2", "0.9.101.dev3"]
     rows.clear()
-    assert feed.main(["build", str(out), str(SHARED / "current.json")]) == 1
+    assert feed.main(["build"]) == 1
     assert "beta would go back from 0.9.100" in capsys.readouterr().err
-    assert feed.main(["build"]) == 2
 
 
 # ------------------------------------------------------------------------------------------------ the workflow

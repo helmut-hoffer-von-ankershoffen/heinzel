@@ -45,8 +45,7 @@ jobs:
           online="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate \
             --jq '.[] | select(.tag_name == "channels") | .assets[] | select(.name == "channels.json") | .name')"
           if [ -n "$online" ]; then gh release download channels -R "$GITHUB_REPOSITORY" -p channels.json -O work/previous.json; fi
-          uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_feed.py build work/content.json \
-            ${online:+work/previous.json}
+          uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_feed.py build
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: channel-content
@@ -76,11 +75,9 @@ jobs:
           CHANNEL_KEY: ${{ secrets.HEINZEL_CHANNEL_KEY }}
         run: |
           test -n "$CHANNEL_KEY" || { echo "error: environment release-channel has no HEINZEL_CHANNEL_KEY" >&2; exit 1; }
-          trap 'rm -f "$RUNNER_TEMP/channel.pem"' EXIT
-          (umask 077 && printf '%s\n' "$CHANNEL_KEY" > "$RUNNER_TEMP/channel.pem")
-          previous=()
-          if [ -f work/previous.json ]; then previous=(work/previous.json); fi
-          python3 -I scripts/release_feed.py sign work/content.json channels.json "$RUNNER_TEMP/channel.pem" "${previous[@]}"
+          trap 'rm -f work/channel.pem' EXIT # nothing of work/ is kept or uploaded by this job
+          (umask 077 && printf '%s\n' "$CHANNEL_KEY" > work/channel.pem)
+          python3 -I scripts/release_feed.py sign
       - name: Replace the file at its fixed address
         env:
           GH_TOKEN: ${{ github.token }}

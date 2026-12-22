@@ -98,7 +98,7 @@ jobs:
         shell: bash # with pipefail: a refusal must not pass through tee
         run: |
           uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_promote.py "$VERSION" \
-            --apply promotion.json --open-bugs "$OPEN_BUGS" --urgent "$URGENT" | tee -a "$GITHUB_STEP_SUMMARY"
+            --apply --open-bugs "$OPEN_BUGS" --urgent "$URGENT" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: promotion-record
@@ -148,10 +148,11 @@ jobs:
         run: |
           commit="$(python3 -I scripts/release_stage.py commit "v$VERSION")"
           wheel="heinzel-$VERSION-py3-none-any.whl"
-          digest="$(gh release view "v$VERSION" -R "$GITHUB_REPOSITORY" --json assets --jq ".assets[] | select(.name == \"$wheel\") | .digest")"
+          read -r url digest < <(gh release view "v$VERSION" -R "$GITHUB_REPOSITORY" --json assets \
+            --jq ".assets[] | select(.name == \"$wheel\") | [.url, .digest] | join(\" \")")
           python3 -I scripts/release_control.py status pypi success --commit "$commit" --description "PyPI serves the promoted wheel"
           python3 -I scripts/release_control.py notify-plugins --version "$VERSION" --commit "$commit" \
-            --wheel-url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/$wheel" --wheel-sha256 "${digest#sha256:}"
+            --wheel-url "$url" --wheel-sha256 "${digest#sha256:}"
 
   # Beta takes only accepted releases, so the signed file that names the newest one is written again now. It is a run of
   # its own (channel-file.yml): this one gets neither its key nor a right to write releases.

@@ -117,7 +117,7 @@ jobs:
           WHEEL: ${{ needs.pins.outputs.wheel }}
         run: >-
           uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_performance.py
-          --version "$VERSION" --stable "$STABLE" --commit "$COMMIT" --wheel-sha256 "$WHEEL" --output performance.json
+          --version "$VERSION" --stable "$STABLE" --commit "$COMMIT" --wheel-sha256 "$WHEEL"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:

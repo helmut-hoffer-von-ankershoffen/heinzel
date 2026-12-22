@@ -638,7 +638,26 @@ def _asset_identity(release: dict) -> dict:
     }
 
 
-def verify_file(path: Path, manifest: dict, commit: str) -> str:
+def core_files(tag: str) -> tuple[str, str]:
+    """The names of the core's wheel and source distribution of `tag`, computed, never read from a manifest."""
+    version = version_for(tag)
+    return f"heinzel-{version}-py3-none-any.whl", f"heinzel-{version}.tar.gz"
+
+
+def source_ref(manifest: dict, tag: str) -> str:
+    """The ref the release was built from: main or its own tag, one of these two words and not the manifest's text.
+
+    Raises:
+        ReleaseError: The manifest names another one.
+    """
+    for ref in ("refs/heads/main", f"refs/tags/{exact_tag(tag)}"):
+        if manifest["producer"].get("source_ref") == ref:
+            return ref
+    msg = "The release was built from another ref than main or its own tag."
+    raise ReleaseError(msg)
+
+
+def verify_file(path: Path, manifest: dict, commit: str, tag: str) -> str:
     """The sha256 of `path`, once Publish's provenance covers it: this commit, this producer run and this very name.
 
     Raises:
@@ -657,7 +676,7 @@ def verify_file(path: Path, manifest: dict, commit: str) -> str:
         "--source-digest",
         commit,
         "--source-ref",
-        manifest["producer"]["source_ref"],
+        source_ref(manifest, tag),
         "--deny-self-hosted-runners",
         "--format",
         "json",
@@ -705,12 +724,11 @@ def verify_signed(directory: Path, tag: str, published: dict, commit: str) -> di
     verify_producer(manifest, tag, commit, run, branch)
     verify_assets(published, directory, tag, manifest)
     files = manifest.get("files", {})
-    version = version_for(tag)
-    if set(files) != {f"heinzel-{version}-py3-none-any.whl", f"heinzel-{version}.tar.gz"}:
+    if set(files) != set(core_files(tag)):
         msg = "The signed manifest must contain exactly the core wheel and source distribution."
         raise ReleaseError(msg)
-    for name in ["artifact-manifest.json", *sorted(files)]:
-        verify_file(directory / name, manifest, commit)
+    for name in ("artifact-manifest.json", *core_files(tag)):
+        verify_file(directory / name, manifest, commit, tag)
     return manifest
 
 
@@ -727,10 +745,10 @@ def promote(directory: Path, tag: str, root: Path = ROOT) -> None:
     commit = verify_source(root, tag, published)
     verify_remote_tag(root, tag, commit)
     manifest = verify_signed(directory, tag, published, commit)
-    files, producer = manifest["files"], manifest["producer"]
+    producer = manifest["producer"]
     dist = directory / "dist"
     dist.mkdir()
-    for name in files:
+    for name in core_files(tag):  # `verify_signed` found exactly these in the manifest
         (directory / name).rename(dist / name)
     actual = verify_artifacts(dist, tag, commit)
     if manifest != {**actual, "producer": producer}:
@@ -742,7 +760,7 @@ def promote(directory: Path, tag: str, root: Path = ROOT) -> None:
     if _asset_identity(refreshed) != _asset_identity(published):
         msg = "The published release changed during promotion."
         raise ReleaseError(msg)
-    keep_back(dist, tag, producer["source_ref"])
+    keep_back(dist, tag, source_ref(manifest, tag))
 
 
 def exact_tag(argument: str) -> str:

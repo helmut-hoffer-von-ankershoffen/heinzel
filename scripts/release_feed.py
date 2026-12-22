@@ -4,12 +4,15 @@
 # ///
 """Write and sign the channel file: the newest hz on Beta and Dev. `docs/CHANNEL_FILE.md` is the contract with hz.
 
-  release_feed.py build OUT [PREVIOUS]           the content from the published releases (reads GitHub, has no key)
-  release_feed.py sign CONTENT OUT KEY [PREVIOUS]  number, date and sign it; KEY is an Ed25519 PKCS #8 PEM file
+  release_feed.py build   work/content.json from the published releases (reads GitHub, has no key)
+  release_feed.py sign    channels.json: that content numbered, dated and signed with work/channel.pem, an Ed25519
+                          PKCS #8 PEM file
+
+Both work on fixed names below the current directory, so no argument can point them at another file. The file online now
+lies in work/previous.json; leave it out only when there is none.
 
 `channel-file.yml` runs both after an accepted verdict, after a promotion and once a day: the file is valid for 7 days,
-and an hz that knows a key finds nothing new on Beta and Dev without a valid file. PREVIOUS is the file online now;
-leave it out only when there is none.
+and an hz that knows a key finds nothing new on Beta and Dev without a valid file.
 
 - `beta`: the newest accepted X.Y.Z that is not Stable yet and is newer than Stable, else null.
 - `dev`: the newest accepted build, X.Y.ZrcN or X.Y.Z that is newer than Stable, else null.
@@ -60,6 +63,9 @@ ED25519_SPKI = bytes.fromhex("302a300506032b6570032100")
 PUBLIC_KEY_BYTES = 32
 PUBLISHER, BUILDER = "publish.yml", "dev-build.yml"
 """The workflows that attest what they upload: of candidates and releases, and of builds."""
+CONTENT, PREVIOUS = Path("work/content.json"), Path("work/previous.json")
+KEY, SIGNED = Path("work/channel.pem"), Path("channels.json")
+"""Every file this script reads or writes, in the directory it is started in."""
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
 UNREADABLE = (ValueError, RuntimeError, LookupError, TypeError, OSError, subprocess.SubprocessError)
 
@@ -324,13 +330,12 @@ class PemKey:
 
 def main(arguments: list[str]) -> int:
     """The command line."""
-    command, *rest = arguments or [""]
-    if len(rest) not in {"build": (1, 2), "sign": (3, 4)}.get(command, ()):
-        print("Usage: release_feed.py build OUT [PREVIOUS] | sign CONTENT OUT KEY [PREVIOUS]", file=sys.stderr)
+    if arguments not in (["build"], ["sign"]):
+        print("Usage: release_feed.py build | sign", file=sys.stderr)
         return 2
     try:
-        if command == "build":
-            previous = Path(rest[1]).read_bytes() if len(rest) > 1 else None
+        previous = PREVIOUS.read_bytes() if PREVIOUS.exists() else None
+        if arguments == ["build"]:
             chain = load_chain()
             stable = chain.latest_final_version(chain.get)
             data = content(
@@ -340,12 +345,11 @@ def main(arguments: list[str]) -> int:
                 lambda version: chain.release_of(chain.get, version) is not None,
             )
             text = json.dumps(data, indent=2) + "\n"
-            Path(rest[0]).write_text(text, encoding="utf-8")
+            CONTENT.write_text(text, encoding="utf-8")
             print(text, end="")
         else:
-            previous = Path(rest[3]).read_bytes() if len(rest) > 3 else None  # noqa: PLR2004 - the optional last one
-            data = json.loads(Path(rest[0]).read_text(encoding="utf-8"))
-            Path(rest[1]).write_bytes(finish(data, PemKey.load(Path(rest[2])), previous, datetime.now(UTC)))
+            data = json.loads(CONTENT.read_text(encoding="utf-8"))
+            SIGNED.write_bytes(finish(data, PemKey.load(KEY), previous, datetime.now(UTC)))
     except UNREADABLE as error:
         print(f"error: {error}", file=sys.stderr)
         return 1

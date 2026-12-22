@@ -5,7 +5,7 @@
 """Make a candidate on Beta the Stable release: the very same files, nothing built and nothing signed (ADR 0114).
 
   release_promote.py X.Y.Z                    dry run, here or in CI: judge every proof, say what would happen
-  release_promote.py X.Y.Z --apply RECORD     steps 1 and 2; writes the record to the file RECORD too
+  release_promote.py X.Y.Z --apply            steps 1 and 2; writes the record to promotion.json here too
   release_promote.py X.Y.Z --finish           steps 3 and 4, once 1 and 2 are done
       --open-bugs JSON    who knows the bugs says so: {"version": "X.Y.Z", "checked_at": "ISO time", "open": []}
       --urgent REASON     an urgent fix needs URGENT_MINUTES on Beta, not BETA_HOURS; it replaces no other proof
@@ -67,6 +67,8 @@ STABLE_UPDATE_WORKFLOW = ".github/workflows/stable-update.yml"
 nothing of them lies on the release. `judge` of scripts/release_performance.py is asked again here."""
 FRESH_INSTALL_CASE = "2"
 """`uvx heinzel` on a machine without hz, in scripts/acceptance/run_acceptance.py."""
+RECORD = Path("promotion.json")
+"""Where `--apply` leaves the record for promote.yml to keep as its artifact; no argument names it."""
 CHANGING = frozenset({"promotion.json", "release-record.json"})
 """Records that a later run may write again: the promotion's own and the tail's stage table."""
 UNSIGNED = CHANGING | {"acceptance.json", "provenance.intoto.jsonl", "provenance.sigstore.json"}
@@ -688,7 +690,7 @@ def signed_files(tag: str, release: dict[str, Any], commit: str) -> tuple[dict[s
                     chain.run(["gh", "release", "download", tag, "-R", chain.REPOSITORY, "--dir", str(target), *wanted])
             manifest = dict(rule.verify_signed(files, tag, release, commit))
             verified = {name: chain.hashlib.sha256((files / name).read_bytes()).hexdigest() for name in core}
-            verified |= {name: rule.verify_file(rest / name, manifest, commit) for name in others}
+            verified |= {name: rule.verify_file(rest / name, manifest, commit, tag) for name in others}
             return manifest, verified
         finally:
             chain.run(["git", "-C", str(ROOT), "worktree", "remove", "--force", str(tree)])
@@ -704,7 +706,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("version")
     acting = parser.add_mutually_exclusive_group()
-    acting.add_argument("--apply", type=Path, metavar="RECORD", help="do steps 1 and 2; promote.yml only")
+    acting.add_argument("--apply", action="store_true", help="do steps 1 and 2; promote.yml only")
     acting.add_argument("--finish", action="store_true", help="do steps 3 and 4; promote.yml only")
     parser.add_argument("--open-bugs", default="")
     parser.add_argument("--urgent", default="")
@@ -730,7 +732,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.finish:
             finish(world, args.version)
             return 0
-        good = promote(world, Request(args.version, args.open_bugs, args.urgent, actor), record=args.apply)
+        request = Request(args.version, args.open_bugs, args.urgent, actor)
+        good = promote(world, request, record=RECORD if args.apply else None)
     except UNREADABLE as exc:  # every refusal here is a RuntimeError or ValueError with its reason
         print(f"error: {exc}", file=sys.stderr)
         return 1

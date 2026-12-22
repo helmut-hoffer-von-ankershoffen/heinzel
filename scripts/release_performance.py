@@ -4,7 +4,7 @@
 # ///
 """Measure a candidate beside today's Stable on one Mac, and say whether a person would notice it as worse (ADR 0114).
 
-  release_performance.py --version X.Y.Z --stable X.Y.Z --commit SHA --wheel-sha256 DIGEST --output performance.json
+  release_performance.py --version X.Y.Z --stable X.Y.Z --commit SHA --wheel-sha256 DIGEST
 
 It installs the published standard app of each version, by digest, into a Python environment of its own in a temporary
 folder, and lets `scripts/perf_bench.py` run both side by side in its sandboxes: the same machine, the same minutes, the
@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import statistics
 import subprocess
 import sys
@@ -32,6 +33,8 @@ if TYPE_CHECKING:
 
 CORE = "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download"
 APPS = "https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins/releases/download"
+RESULT = Path("performance.json")
+"""The one file it writes, in the directory it is started in."""
 PASSES, ROUNDS, QUIET_SECONDS = 3, 10, 240
 TOLERANCE = 1.10
 METRICS = {
@@ -70,6 +73,32 @@ def judge(stable: Mapping[str, Any], candidate: Mapping[str, Any]) -> tuple[list
         elif new > old * TOLERANCE and new - old > noise:
             worse.append(f"{words}: {old:g} to {new:g} {unit}")
     return missing, worse
+
+
+def exact(version: str) -> str:
+    """`version` written again from its numbers: X.Y.Z or X.Y.ZrcN, so nothing else can reach a command line.
+
+    Raises:
+        NotMeasuredError: It is no such version.
+    """
+    match = re.fullmatch(r"(\d{1,6})\.(\d{1,6})\.(\d{1,6})(?:rc(\d{1,6}))?", version, re.ASCII)
+    if match is None:
+        msg = f"{version!r} is no version X.Y.Z or X.Y.ZrcN"
+        raise NotMeasuredError(msg)
+    major, minor, patch, candidate = (None if part is None else int(part) for part in match.groups())
+    return f"{major}.{minor}.{patch}" + ("" if candidate is None else f"rc{candidate}")
+
+
+def exact_digest(digest: str) -> str:
+    """`digest` written again from its number: 64 hex digits.
+
+    Raises:
+        NotMeasuredError: It is no sha256.
+    """
+    if re.fullmatch(r"[0-9a-f]{64}", digest, re.ASCII) is None:
+        msg = "the wheel's sha256 is not 64 hex digits"
+        raise NotMeasuredError(msg)
+    return f"{int(digest, 16):064x}"
 
 
 def run(command: list[str], env: dict[str, str], seconds: float) -> str:
@@ -144,18 +173,18 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     for name in ("--version", "--stable", "--commit", "--wheel-sha256"):
         parser.add_argument(name, required=True)
-    parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--passes", type=int, default=PASSES)
     parser.add_argument("--rounds", type=int, default=ROUNDS)
     parser.add_argument("--quiet", type=float, default=QUIET_SECONDS, help="seconds in which nobody asks for anything")
     args = parser.parse_args(argv)
-    wheel = f"{CORE}/v{args.version}/heinzel-{args.version}-py3-none-any.whl#sha256={args.wheel_sha256}"
     try:
+        version, stable, digest = exact(args.version), exact(args.stable), exact_digest(args.wheel_sha256)
+        wheel = f"{CORE}/v{version}/heinzel-{version}-py3-none-any.whl#sha256={digest}"
         with tempfile.TemporaryDirectory(prefix="heinzel-performance-") as name:
             folder = Path(name).resolve()
             variants = {
-                "stable": install(folder, "stable", args.stable, f"heinzel=={args.stable}"),
-                "candidate": install(folder, "candidate", args.version, f"heinzel @ {wheel}"),
+                "stable": install(folder, "stable", stable, f"heinzel=={stable}"),
+                "candidate": install(folder, "candidate", version, f"heinzel @ {wheel}"),
             }
             measured = measure(variants, args.passes, args.rounds, args.quiet)
     except (NotMeasuredError, OSError, KeyError, ValueError) as error:
@@ -164,16 +193,16 @@ def main(argv: list[str] | None = None) -> int:
     result = {
         "schema": 1,
         "project": "heinzel",
-        "version": args.version,
+        "version": version,
         "commit": args.commit,
-        "wheel_sha256": args.wheel_sha256,
-        "from": args.stable,
+        "wheel_sha256": digest,
+        "from": stable,
         "run_id": int(os.environ.get("GITHUB_RUN_ID", "0")),
         "passes": args.passes,
         "quiet_seconds": args.quiet,
         "variants": measured,
     }
-    args.output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    RESULT.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     missing, worse = judge(measured["stable"], measured["candidate"])
     text = summary(result, missing, worse)
     print(text)

@@ -584,6 +584,17 @@ def test_a_candidates_sdist_is_verified_with_the_rest_and_kept_out_of_the_upload
     assert len([call for call in calls if call[0] == "attestation"]) == 3
 
 
+def test_names_and_refs_of_a_release_are_computed_and_never_the_manifests_words():
+    for ref in ("refs/heads/main", "refs/tags/v1.2.3"):
+        assert release.source_ref({"producer": {"source_ref": ref}}, "v1.2.3") == ref
+    for ref in ("refs/tags/v1.2.4", "refs/heads/topic", "--repo=other/repo", None):
+        with pytest.raises(release.ReleaseError, match="another ref than main or its own tag"):
+            release.source_ref({"producer": {"source_ref": ref}}, "v1.2.3")
+    assert release.core_files("v1.2.3") == ("heinzel-1.2.3-py3-none-any.whl", "heinzel-1.2.3.tar.gz")
+    with pytest.raises(release.ReleaseError):
+        release.core_files("v1.2.3/../x")
+
+
 def test_only_a_final_uploads_its_source_distribution():
     assert release.upload_names("v1.2.3rc4") == {"heinzel-1.2.3rc4-py3-none-any.whl"}
     assert release.upload_names("v1.2.3") == {"heinzel-1.2.3-py3-none-any.whl", "heinzel-1.2.3.tar.gz"}
@@ -602,7 +613,7 @@ def test_wrong_or_unfinished_official_producer_fails_closed(promotion, change):
             "run": ("id", 124),
             "attempt": ("run_attempt", 2),
             "source": ("head_sha", "b" * 40),
-            "workflow": ("path", ".github/workflows/edge.yml"),
+            "workflow": ("path", ".github/workflows/dev-build.yml"),
             "repository": ("repository", {"full_name": "other/repo"}),
             "status": ("status", "in_progress"),
             "conclusion": ("conclusion", "failure"),

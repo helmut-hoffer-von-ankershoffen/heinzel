@@ -45,9 +45,10 @@ def test_a_number_that_is_none_is_not_measured_never_better(value):
 
 
 @pytest.fixture
-def commands(monkeypatch):
+def commands(monkeypatch, tmp_path):
     """Every command in place of the real one; the bench answers from `state.reports`, one report a pass."""
     state = SimpleNamespace(calls=[], environments=[], reports=[], shown=None)
+    monkeypatch.chdir(tmp_path)  # it writes performance.json where it is started
 
     def run(command, *, env, **_):
         state.calls.append(command)
@@ -67,8 +68,31 @@ def commands(monkeypatch):
 def measured(tmp_path):
     output = tmp_path / "performance.json"
     given = ["--version", "0.9.101", "--stable", "0.9.99", "--commit", "a" * 40, "--wheel-sha256", DIGEST]
-    code = performance.main([*given, "--output", str(output)])
+    code = performance.main(given)
     return code, json.loads(output.read_text()) if output.exists() else None
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("--version", "0.9.101 --profile=x"),
+        ("--version", "../0.9.101"),
+        ("--version", "0.9.101.dev1"),
+        ("--stable", "0.9.99\n"),
+        ("--stable", "-c"),
+        ("--wheel-sha256", "A" * 64),
+        ("--wheel-sha256", "a" * 63),
+    ],
+)
+def test_nothing_but_a_version_and_a_digest_reaches_a_command(tmp_path, commands, capsys, name, value):
+    given = {"--version": "0.9.101", "--stable": "0.9.99", "--commit": "a" * 40, "--wheel-sha256": DIGEST} | {
+        name: value
+    }
+    assert performance.main([f"{key}={part}" for key, part in given.items()]) == 1
+    assert "not measured" in capsys.readouterr().err
+    assert commands.calls == []
+    assert not (tmp_path / "performance.json").exists()
+    assert performance.exact("0.9.99rc28") == "0.9.99rc28"
 
 
 def test_both_published_apps_run_side_by_side_and_the_median_counts(tmp_path, commands, monkeypatch, capsys):
