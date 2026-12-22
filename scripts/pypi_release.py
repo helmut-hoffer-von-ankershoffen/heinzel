@@ -94,19 +94,48 @@ def version_for(tag: str) -> str:
     return tag[1:]
 
 
-def _stages() -> ModuleType:
-    """`scripts/release_stage.py`, the one answer to "candidate or release?".
+def _sibling(name: str) -> ModuleType:
+    """`scripts/NAME.py`: `release_stage` is the one answer to "candidate or release?", `release_chain` reads GitHub.
 
     Raises:
         ReleaseError: It cannot be loaded.
     """
-    spec = importlib.util.spec_from_file_location("_heinzel_release_stage", ROOT / "scripts/release_stage.py")
+    spec = importlib.util.spec_from_file_location(f"_heinzel_{name}", ROOT / f"scripts/{name}.py")
     if spec is None or spec.loader is None:  # pragma: no cover - a file path always has a source loader
-        msg = "The release stage cannot be loaded."
+        msg = f"scripts/{name}.py cannot be loaded."
         raise ReleaseError(msg)
     module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
+
+
+def verify_promotion(tag: str, commit: str, release: dict[str, object]) -> int:
+    """The promotion run that made this candidate a release, bound to its commit and wheel (`promoted_by`).
+
+    Raises:
+        ReleaseError: The record on the release was not written by one, or cannot be read.
+    """
+    stages, chain = _sibling("release_stage"), _sibling("release_chain")
+    version = version_for(tag)
+    try:
+        record = chain.fetch(f"https://github.com/{REPOSITORY}/releases/download/{tag}/{stages.PROMOTION}")
+        if hashlib.sha256(record).hexdigest() != chain.asset_digest(release, stages.PROMOTION):
+            msg = f"{stages.PROMOTION} differs from its digest on GitHub"
+            raise ReleaseError(msg)
+        run: int = stages.promoted_by(
+            chain.get,
+            chain.download_artifact,
+            record,
+            version=version,
+            commit=commit,
+            wheel=chain.asset_digest(release, f"heinzel-{version}-py3-none-any.whl"),
+            operators=os.environ.get("RELEASE_OPERATORS", ""),
+        )
+    except (ValueError, RuntimeError, LookupError, TypeError, zipfile.BadZipFile) as error:
+        msg = f"{tag} was not promoted by a promotion run: {error}"
+        raise ReleaseError(msg) from error
+    return run
 
 
 def is_candidate(tag: str) -> bool:
@@ -276,7 +305,7 @@ def verify_source(root: Path, tag: str, release: dict[str, object]) -> str:
         ReleaseError: If the source or published release identity disagrees.
     """
     commit = verify_checkout(root, tag)
-    stages = _stages()
+    stages = _sibling("release_stage")
     try:
         origin = stages.BRANCH if verify_source_rule(root, tag, commit) else stages.MAIN
         candidate = stages.stage(tag, origin, release) == stages.CANDIDATE
@@ -294,6 +323,8 @@ def verify_source(root: Path, tag: str, release: dict[str, object]) -> str:
         or release.get("html_url") != f"https://github.com/{REPOSITORY}/releases/tag/{tag}"
     ):
         raise ReleaseError(NOT_GENUINE)
+    if origin == stages.BRANCH and not candidate:
+        verify_promotion(tag, commit, release)
     return commit
 
 
@@ -607,6 +638,35 @@ def _asset_identity(release: dict) -> dict:
     }
 
 
+def verify_file(path: Path, manifest: dict, commit: str) -> str:
+    """The sha256 of `path`, once Publish's provenance covers it: this commit, this producer run and this very name.
+
+    Raises:
+        ReleaseError: It does not.
+    """
+    proof = _gh(
+        "attestation",
+        "verify",
+        str(path),
+        "--repo",
+        REPOSITORY,
+        "--signer-workflow",
+        f"{REPOSITORY}/.github/workflows/publish.yml",
+        "--signer-digest",
+        commit,
+        "--source-digest",
+        commit,
+        "--source-ref",
+        manifest["producer"]["source_ref"],
+        "--deny-self-hosted-runners",
+        "--format",
+        "json",
+    )
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    verify_provenance(proof, manifest, path.name, digest)
+    return digest
+
+
 def verify_signed(directory: Path, tag: str, published: dict, commit: str) -> dict:
     """Verify the downloaded manifest, wheel and source distribution against GitHub, the producer and provenance.
 
@@ -650,26 +710,7 @@ def verify_signed(directory: Path, tag: str, published: dict, commit: str) -> di
         msg = "The signed manifest must contain exactly the core wheel and source distribution."
         raise ReleaseError(msg)
     for name in ["artifact-manifest.json", *sorted(files)]:
-        path = directory / name
-        proof = _gh(
-            "attestation",
-            "verify",
-            str(path),
-            "--repo",
-            REPOSITORY,
-            "--signer-workflow",
-            f"{REPOSITORY}/.github/workflows/publish.yml",
-            "--signer-digest",
-            commit,
-            "--source-digest",
-            commit,
-            "--source-ref",
-            producer["source_ref"],
-            "--deny-self-hosted-runners",
-            "--format",
-            "json",
-        )
-        verify_provenance(proof, manifest, name, hashlib.sha256(path.read_bytes()).hexdigest())
+        verify_file(directory / name, manifest, commit)
     return manifest
 
 

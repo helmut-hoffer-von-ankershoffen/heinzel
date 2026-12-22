@@ -23,15 +23,22 @@ hand, a release of `main` flagged as pre-release, a plain tag that is neither on
   commit TAG   print the tag's commit, read by its exact ref: a branch of the same name never counts
   signs TAG    may this tag's own Publish run sign? run in the tag's checkout; prints `candidate`, else refuses
 
+The stage is a description, not a permission: a file called `promotion.json` can be written by whoever may write
+releases. What cannot be undone, the upload to PyPI, asks `promoted_by` too: the record must be the one a promotion run
+of ours wrote.
+
 Exit 0 answered, 1 refused. Loads on Python 3.9, as `scripts/pypi_release.py`.
 """
 
 from __future__ import annotations
 
 import importlib.util
+import io
+import json
 import os
 import re
 import sys
+import zipfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -51,6 +58,12 @@ PROMOTION = "promotion.json"
 PLAIN_CHANNEL = "beta"
 """The value in the repository variable RELEASE_CHANNELS that switches candidates to plain numbers."""
 SHA = re.compile(r"[0-9a-f]{40}")
+REPOSITORY = "helmut-hoffer-von-ankershoffen/heinzel"
+PROMOTE_WORKFLOW = ".github/workflows/promote.yml"
+PROMOTE_JOBS = ("Judge the proofs of v{}", "Make v{} Stable")
+"""The jobs of a promotion that judge and write; a third one uploads to PyPI, so the run itself is still going then."""
+RECORD_ARTIFACT = "promotion-record"
+MAX_RECORD, MAX_RUNS = 64 * 1024, 10
 
 
 class StageError(ValueError):
@@ -134,6 +147,74 @@ def from_github(read: Callable[[str], Any], tag: str) -> str:
     if not PLAIN.fullmatch(tag):  # the shape already says it; the record may still contradict it
         return stage(tag, ELSEWHERE, read(f"releases/tags/{tag}") if RC.fullmatch(tag) else None)
     return stage(tag, origin_on_github(read, tag), read(f"releases/tags/{tag}"))
+
+
+def promoted_by(  # noqa: PLR0913 - the readers, and what the record must be about
+    read: Callable[[str], Any],
+    download: Callable[[int], bytes],
+    record: bytes,
+    *,
+    version: str,
+    commit: str,
+    wheel: str,
+    operators: str,
+) -> int:
+    """The promotion run that wrote exactly this `record` for exactly this version, commit and wheel.
+
+    The run is `promote.yml` on `main`, started by a release operator, not a dry run (its title says so); its jobs that
+    judge the proofs and make the version Stable succeeded; and its artifact holds the record byte for byte. Only that
+    run can have made the artifact, so nobody makes a record count by putting a file on the release.
+
+    Raises:
+        StageError: The record is about something else, or no such run wrote it.
+    """
+    data = json.loads(record) if len(record) <= MAX_RECORD else None
+    wanted = {"schema": 1, "project": "heinzel", "version": version, "commit": commit, "wheel_sha256": wheel}
+    if not isinstance(data, dict) or any(data.get(key) != value for key, value in wanted.items()):
+        msg = f"{PROMOTION} is not about v{version}, its commit and its wheel"
+        raise StageError(msg)
+    allowed = {name for name in re.split(r"[,\s]+", operators.strip()) if name}
+    name = PROMOTE_WORKFLOW.rpartition("/")[2]
+    listed = (read(f"actions/workflows/{name}/runs?branch=main&event=workflow_dispatch&per_page=100") or {}).get(
+        "workflow_runs", []
+    )
+    runs = [run for run in listed if run.get("display_title") == f"Promote v{version}"]
+    for run in runs[:MAX_RUNS]:
+        if (
+            run.get("path") == PROMOTE_WORKFLOW
+            and run.get("event") == "workflow_dispatch"
+            and run.get("head_branch") == "main"
+            and all((run.get(key) or {}).get("full_name") == REPOSITORY for key in ("repository", "head_repository"))
+            and (run.get("triggering_actor") or {}).get("login") in allowed
+            and _jobs_passed(read, run["id"], version)
+            and run_file(read, download, run["id"], RECORD_ARTIFACT, PROMOTION) == record
+        ):
+            return int(run["id"])
+    msg = f"no promotion run of v{version} by a release operator wrote this {PROMOTION}"
+    raise StageError(msg)
+
+
+def _jobs_passed(read: Callable[[str], Any], run: int, version: str) -> bool:
+    jobs = (read(f"actions/runs/{run}/jobs?filter=latest&per_page=100") or {}).get("jobs", [])
+    passed = [job.get("name") for job in jobs if (job.get("status"), job.get("conclusion")) == ("completed", "success")]
+    return all(passed.count(name.format(version)) == 1 for name in PROMOTE_JOBS)
+
+
+def run_file(
+    read: Callable[[str], Any], download: Callable[[int], bytes], run: int, artifact: str, name: str
+) -> bytes | None:
+    """The one file `name` in the run's one `artifact`, None when there is no such single file.
+
+    Only the run itself can have made its artifact, so this is what a file on a release is compared with.
+    """
+    data = read(f"actions/runs/{run}/artifacts?name={artifact}&per_page=100") or {}
+    rows = [row for row in data.get("artifacts", []) if row.get("name") == artifact]
+    if len(rows) != 1 or rows[0].get("expired") is not False or (rows[0].get("workflow_run") or {}).get("id") != run:
+        return None
+    with zipfile.ZipFile(io.BytesIO(download(rows[0]["id"]))) as archive:
+        if archive.namelist() != [name] or archive.getinfo(name).file_size > MAX_RECORD:
+            return None
+        return archive.read(name)
 
 
 def signs(tag: str, channels: str, origin: Callable[[], str], release: Callable[[], Mapping[str, Any] | None]) -> str:

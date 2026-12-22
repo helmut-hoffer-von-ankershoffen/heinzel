@@ -46,6 +46,7 @@ jobs:
       - name: Download and independently verify the genuine signed release assets
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_OPERATORS: ${{ vars.RELEASE_OPERATORS }} # a promoted candidate needs the run of one of them
         run: |
           version="${TAG#v}"
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir release-artifacts \

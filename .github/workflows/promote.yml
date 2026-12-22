@@ -2,9 +2,12 @@ name: Promote
 run-name: "Promote v${{ inputs.version }}${{ !inputs.apply && ' (dry run)' || '' }}"
 
 # Make a candidate on Beta the Stable release (ADR 0114, scripts/release_promote.py): judge every proof about exactly
-# this version, then clear the pre-release flag, set Latest and have pypi.yml upload the same wheel. No build, no
-# signature, no Apple secret. A missing proof refuses and is named. Without `apply` it only prints what it would do.
-# A stopped promotion is resumed by dispatching it again. Only an actor in vars.RELEASE_OPERATORS promotes.
+# this version, clear the pre-release flag and set Latest, then have pypi.yml upload the same wheel and the plugins
+# repository make the same standard app its Latest. No build, no signature, no Apple secret. A missing proof refuses and
+# is named. Without `apply` it only prints what it would do. A stopped promotion is resumed by dispatching it again.
+# Only an actor in vars.RELEASE_OPERATORS promotes. PyPI believes the record only when a run with this title, with the
+# first two jobs passed under exactly these names, holds it as its artifact `promotion-record`
+# (scripts/release_stage.py promoted_by): change the names there too.
 
 on:
   workflow_dispatch:
@@ -22,7 +25,7 @@ on:
         type: string
         default: ""
       urgent:
-        description: "Why an urgent fix takes less than 24 h on Beta (replaces no other proof)"
+        description: "Why an urgent fix takes less than 24 h on Beta: 60 minutes at least, and every other proof"
         type: string
         default: ""
 
@@ -31,6 +34,7 @@ permissions: {}
 concurrency:
   group: core-release-latest # the one queue of every write to Latest (release-tail.yml, verdict)
   cancel-in-progress: false
+  queue: max # as the tail's verdict: neither drops the other's waiting run
 
 jobs:
   check:
@@ -66,12 +70,11 @@ jobs:
     needs: check
     if: inputs.apply && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 20
     permissions:
       contents: write # the record, the flag and Latest
-      actions: write # dispatches pypi.yml at the tag
+      actions: read
       attestations: read
-      statuses: write # the release/<stage> ledger
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -84,7 +87,7 @@ jobs:
         env:
           RELEASE_HOLD: ${{ vars.RELEASE_HOLD }}
         run: python3 -I scripts/release_control.py gate verdict
-      - name: Judge again, then promote the same files
+      - name: Judge again, then record it, clear the flag and set Latest
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_OPERATORS: ${{ vars.RELEASE_OPERATORS }}
@@ -93,8 +96,47 @@ jobs:
           URGENT: ${{ inputs.urgent }}
         shell: bash # with pipefail: a refusal must not pass through tee
         run: |
-          uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_promote.py "$VERSION" --apply \
-            --open-bugs "$OPEN_BUGS" --urgent "$URGENT" | tee -a "$GITHUB_STEP_SUMMARY"
+          uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_promote.py "$VERSION" \
+            --apply promotion.json --open-bugs "$OPEN_BUGS" --urgent "$URGENT" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: promotion-record
+          path: promotion.json
+          if-no-files-found: error
+          overwrite: true # a rerun of this job writes its own
+          retention-days: 90
+
+  finish:
+    name: Bring v${{ inputs.version }} to PyPI and its standard app to Latest
+    needs: promote
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: write # dispatches pypi.yml at the tag
+      statuses: write # the release/<stage> ledger
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-uv
+        with:
+          enable-cache: false
+      - name: Hold gate
+        env:
+          RELEASE_HOLD: ${{ vars.RELEASE_HOLD }}
+        run: python3 -I scripts/release_control.py gate pypi
+      - name: Upload the same wheel to PyPI, then make the same standard app Latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TOKEN: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && secrets.RELEASE_TOKEN || '' }} # starts the plugins' compose.yml
+          RELEASE_OPERATORS: ${{ vars.RELEASE_OPERATORS }}
+          VERSION: ${{ inputs.version }}
+        shell: bash
+        run: |
+          uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_promote.py "$VERSION" --finish \
+            | tee -a "$GITHUB_STEP_SUMMARY"
       # As the tail does for a final: a missing token or a failed dispatch is logged, it never fails the release.
       - name: Tell the plugins repository that this version is Stable (core-released)
         continue-on-error: true

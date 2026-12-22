@@ -2,8 +2,11 @@
 
 import ast
 import importlib.util
+import io
+import json
 import re
 import sys
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -184,6 +187,114 @@ def test_the_scripts_a_runners_own_python_loads_keep_to_its_syntax():
     """The tail's jobs run `python3 -I`: Ubuntu's 3.12; the source check's callers may be older."""
     for name, version in (("release_stage", (3, 9)), ("release_chain", (3, 12))):
         ast.parse((ROOT / f"scripts/{name}.py").read_text(encoding="utf-8"), feature_version=version)
+
+
+RECORD = json.dumps(
+    {"schema": 1, "project": "heinzel", "version": "0.9.100", "commit": STAMP, "wheel_sha256": "c" * 64}
+).encode()
+RUN = 7
+
+
+class Promotions:
+    """One successful promotion run of v0.9.100 and its artifact; a test breaks one fact."""
+
+    def __init__(self):
+        repo = {"full_name": stages.REPOSITORY}
+        self.run = {
+            "id": RUN,
+            "path": stages.PROMOTE_WORKFLOW,
+            "event": "workflow_dispatch",
+            "head_branch": "main",
+            "display_title": f"Promote {NUMBER}",
+            "status": "in_progress",  # it waits for the upload that asks for it
+            "repository": repo,
+            "head_repository": repo,
+            "triggering_actor": {"login": "owner"},
+        }
+        self.jobs = [
+            {"name": name.format("0.9.100"), "status": "completed", "conclusion": "success"}
+            for name in stages.PROMOTE_JOBS
+        ] + [{"name": "Bring v0.9.100 to PyPI", "status": "in_progress", "conclusion": None}]
+        self.artifact = {"id": 9, "name": stages.RECORD_ARTIFACT, "expired": False, "workflow_run": {"id": RUN}}
+        self.files = {stages.PROMOTION: RECORD}
+
+    def read(self, path):
+        if path.startswith("actions/workflows/promote.yml/runs?"):
+            return {"workflow_runs": [{"display_title": f"Promote {NUMBER} (dry run)"}, self.run]}
+        if path.startswith(f"actions/runs/{RUN}/jobs?"):
+            return {"jobs": self.jobs}
+        assert path.startswith(f"actions/runs/{RUN}/artifacts?")
+        return {"artifacts": [self.artifact]}
+
+    def download(self, artifact):
+        assert artifact == 9
+        packed = io.BytesIO()
+        with zipfile.ZipFile(packed, "w") as archive:
+            for name, content in self.files.items():
+                archive.writestr(name, content)
+        return packed.getvalue()
+
+    def ask(self, record=RECORD, operators="owner, helper"):
+        about = {"version": "0.9.100", "commit": STAMP, "wheel": "c" * 64}
+        return stages.promoted_by(self.read, self.download, record, **about, operators=operators)
+
+
+def test_the_record_counts_when_a_promotion_run_of_an_operator_wrote_it():
+    assert Promotions().ask() == RUN
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        lambda facts: facts.run.update(display_title=f"Promote {NUMBER} (dry run)"),
+        lambda facts: facts.run.update(display_title="Promote v0.9.101"),
+        lambda facts: facts.run.update(path=".github/workflows/other.yml"),
+        lambda facts: facts.run.update(head_branch="topic"),
+        lambda facts: facts.run.update(event="push"),
+        lambda facts: facts.run.update(head_repository={"full_name": "someone/heinzel"}),
+        lambda facts: facts.run.update(triggering_actor={"login": "stranger"}),
+        lambda facts: facts.jobs[0].update(conclusion="failure"),
+        lambda facts: facts.jobs[1].update(status="in_progress", conclusion=None),
+        lambda facts: facts.jobs.pop(1),
+        lambda facts: facts.artifact.update(expired=True),
+        lambda facts: facts.artifact.update(workflow_run={"id": 8}),
+        lambda facts: facts.files.update({stages.PROMOTION: RECORD + b" "}),
+        lambda facts: facts.files.update({"more": b""}),
+    ],
+    ids=[
+        "dry-run",
+        "version",
+        "workflow",
+        "branch",
+        "event",
+        "fork",
+        "actor",
+        "not-judged",
+        "not-made",
+        "no-job",
+        "expired",
+        "other-run",
+        "bytes",
+        "files",
+    ],
+)
+def test_no_other_run_makes_a_record_count(broken):
+    facts = Promotions()
+    broken(facts)
+    with pytest.raises(stages.StageError, match="no promotion run of v0"):
+        facts.ask()
+
+
+def test_a_record_about_anything_else_or_without_operators_never_counts():
+    facts = Promotions()
+    for key, value in (("version", "0.9.101"), ("commit", OTHER), ("wheel_sha256", "d" * 64), ("schema", 2)):
+        with pytest.raises(stages.StageError, match="is not about v0"):
+            facts.ask(json.dumps(json.loads(RECORD) | {key: value}).encode())
+    for record in (b"{}", b"[]", b" " * (stages.MAX_RECORD + 1)):  # an empty file of the right name was once enough
+        with pytest.raises(stages.StageError, match="is not about v0"):
+            facts.ask(record)
+    with pytest.raises(stages.StageError, match="no promotion run"):
+        facts.ask(operators="")
 
 
 # The tests of a version's text for "rc" that stay, each with why the text is enough there.

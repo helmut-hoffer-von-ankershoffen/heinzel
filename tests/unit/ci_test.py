@@ -334,7 +334,7 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
     },
     "promote.yml": {
         "gh workflow run channel-file.yml": "starts the signed channel file, which has the key, as a run of its own",
-        "python3 -I scripts/release_control.py gate verdict": "the release hold gate before Latest moves",
+        "python3 -I scripts/release_control.py gate": "the release hold gates before Latest moves and before PyPI",
         "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_promote.py": (
             "judges the proofs of one candidate, then makes the same files the Stable release"
         ),

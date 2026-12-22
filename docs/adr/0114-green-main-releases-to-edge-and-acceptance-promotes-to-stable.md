@@ -540,14 +540,19 @@ the stamp at the head of its release branch (never a commit of `main`), only bef
 the same source rule, base rule and protected-tag checks as a candidate `X.Y.ZrcN`.
 
 **Promotion** (`promote.yml`, `scripts/release_promote.py`): a release operator dispatches it, or `sm` does. It refuses
-and names whatever is missing of these, each about exactly this version: the signed original files, the one complete CI
-run on the candidate's commit, the accepted `acceptance.json`, 24 hours on Beta since then (an urgent fix may give a
-reason for less), `stable-update.json` (a copy of a Stable installation updated to it and back, by
-`.github/workflows/stable-update.yml` on `main`), no open P0 or P1 as the caller read it within the hour, and a number
-above Latest. Then it writes `promotion.json` on the release with the proofs and every file's digest, clears the
-pre-release flag and sets Latest in one call, and has `pypi.yml` upload the same wheel at the tag, without the source
-distribution. Nothing is rebuilt or signed. A stopped promotion goes on when it is started again; a file changed in
-between stops it.
+and names whatever is missing of these, each about exactly this version: Publish's provenance for every file, the Mac
+apps like the wheel; the one complete CI run on the candidate's commit; the accepted `acceptance.json`; the standard app
+that was accepted with it; 24 hours on Beta since then (an urgent fix with a recorded reason: at least 60 minutes);
+`stable-update.json` (a copy of a Stable installation updated to it and back, by `.github/workflows/stable-update.yml`
+on `main`); no open P0 or P1 as the caller read it within the hour; and a number above Latest. Then it writes
+`promotion.json` with the proofs, who promoted it and every file's digest, clears the pre-release flag and sets Latest
+in one call, but never while Latest is newer. After that `pypi.yml` uploads the same wheel at the tag, without the
+source distribution, and the plugins repository makes the same `app-vX.Y.Z` its Latest. Nothing is rebuilt or signed. A
+stopped promotion goes on when it is started again; a file changed in between stops it.
+
+PyPI can not be undone, so `pypi.yml` does not believe the record because it lies on the release. It asks for the
+`promote.yml` run on `main` by a release operator whose judging and writing jobs passed and whose own artifact is this
+record, byte for byte (`promoted_by` in `scripts/release_stage.py`). That run is still going then: it waits for PyPI.
 
 **Channel file, the writing side** (`channel-file.yml`, `scripts/release_feed.py`; the contract is
 `docs/CHANNEL_FILE.md`): written after an accepted verdict, after a promotion and daily, and signed with an Ed25519 key

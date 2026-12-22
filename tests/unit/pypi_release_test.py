@@ -998,8 +998,11 @@ def plain_record(*names, prerelease):
 def test_a_candidate_under_a_plain_number_reaches_pypi_only_by_its_promotion(monkeypatch, parent, record, refusal):
     monkeypatch.setattr(release, "verify_checkout", lambda *_: COMMIT)
     monkeypatch.setattr(release, "verify_source_rule", lambda *_: parent)
+    asked = []
+    monkeypatch.setattr(release, "verify_promotion", lambda *given: asked.append(given))
     if refusal is None:
         assert release.verify_source(ROOT, "v1.2.3", record) == COMMIT
+        assert asked == ([("v1.2.3", COMMIT, record)] if parent else [])  # a final cut on main has no promotion
     else:
         with pytest.raises(release.ReleaseError, match=refusal):
             release.verify_source(ROOT, "v1.2.3", record)
@@ -1043,3 +1046,38 @@ def test_a_promoted_candidate_uploads_its_wheel_alone(tmp_path, monkeypatch, tag
         (dist / sdist).write_bytes(files[sdist])
     with pytest.raises(SystemExit, match="Unexpected or missing"):
         exec(program, {})  # noqa: S102 - exercise the exact trusted workflow verifier
+
+
+def test_a_file_called_promotion_json_is_no_promotion(monkeypatch):
+    """The gate reads the record's bytes and asks for the run that wrote them; its operators come from the variable."""
+    record = b'{"version": "1.2.3"}'
+    asset = {"name": "promotion.json", "digest": f"sha256:{hashlib.sha256(record).hexdigest()}"}
+    wheel = {"name": "heinzel-1.2.3-py3-none-any.whl", "digest": "sha256:" + "b" * 64}
+    asked = []
+
+    def sibling(name, real=release._sibling):
+        module = real(name)
+        if name == "release_chain":
+            monkeypatch.setattr(module, "fetch", lambda _: record)
+        else:
+
+            def promoted_by(_read, _download, content, **about):
+                asked.append((content, about))
+                if about["operators"] != "owner":
+                    message = "no promotion run wrote this"
+                    raise module.StageError(message)
+                return 7
+
+            monkeypatch.setattr(module, "promoted_by", promoted_by)
+        return module
+
+    monkeypatch.setattr(release, "_sibling", sibling)
+    monkeypatch.setenv("RELEASE_OPERATORS", "owner")
+    assert release.verify_promotion("v1.2.3", COMMIT, {"assets": [asset, wheel]}) == 7
+    about = {"version": "1.2.3", "commit": COMMIT, "wheel": "b" * 64, "operators": "owner"}
+    assert asked == [(record, about)]
+    monkeypatch.delenv("RELEASE_OPERATORS")
+    with pytest.raises(release.ReleaseError, match="was not promoted by a promotion run: no promotion run wrote this"):
+        release.verify_promotion("v1.2.3", COMMIT, {"assets": [asset, wheel]})
+    with pytest.raises(release.ReleaseError, match="differs from its digest"):
+        release.verify_promotion("v1.2.3", COMMIT, {"assets": [asset | {"digest": "sha256:" + "c" * 64}, wheel]})

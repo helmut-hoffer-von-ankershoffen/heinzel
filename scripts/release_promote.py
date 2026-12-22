@@ -4,16 +4,19 @@
 # ///
 """Make a candidate on Beta the Stable release: the very same files, nothing built and nothing signed (ADR 0114).
 
-  release_promote.py X.Y.Z                 dry run: judge every proof, print what a promotion would do
-  release_promote.py X.Y.Z --apply         promote (promote.yml, or a release operator by hand)
+  release_promote.py X.Y.Z                    dry run, here or in CI: judge every proof, say what would happen
+  release_promote.py X.Y.Z --apply RECORD     steps 1 and 2; writes the record to the file RECORD too
+  release_promote.py X.Y.Z --finish           steps 3 and 4, once 1 and 2 are done
       --open-bugs JSON    who knows the bugs says so: {"version": "X.Y.Z", "checked_at": "ISO time", "open": []}
-      --urgent REASON     an urgent fix may shorten the time on Beta; it never replaces another proof
+      --urgent REASON     an urgent fix needs URGENT_MINUTES on Beta, not BETA_HOURS; it replaces no other proof
 
-Every proof is about exactly this version and is read now; a missing one refuses by its name:
+Only `promote.yml` applies: PyPI takes the wheel only with a record that one of its runs wrote (`promoted_by` in
+`scripts/release_stage.py`). Every proof is about exactly this version and is read now; a missing one refuses by name:
 
-  files          the GitHub wheel, source distribution and manifest are the signed originals of the tag's own build
+  files          every file on the release is the signed original of the tag's own build, the Mac apps like the wheel
   tests          the one CI run on the candidate's commit ran the complete inventory, every job green
   acceptance     the release's accepted `acceptance.json`, bound to the wheel, from a trusted tail run
+  standard app   app-vX.Y.Z is the pre-release that was accepted, by its profile's digest
   time on Beta   BETA_HOURS since the candidate was accepted and public
   stable update  `stable-update.json`: a copy of a Stable installation went from today's Latest to it, and back
   open bugs      no open P0 or P1 against it, said at most BUGS_MINUTES ago
@@ -21,12 +24,13 @@ Every proof is about exactly this version and is read now; a missing one refuses
 
 Then, each step skipped when it is done already, so a stopped promotion is resumed by running it again:
 
-  1. `promotion.json` on the release: the proofs and the digest of every file
-  2. the pre-release flag cleared and Latest set, in one call
+  1. `promotion.json` on the release: the proofs, who promoted it, and the digest of every file
+  2. the pre-release flag cleared and Latest set, in one call; never while Latest is newer
   3. `pypi.yml` at the tag uploads the same wheel; PyPI must then serve the same sha256
+  4. the plugins repository makes app-vX.Y.Z, unchanged, its Latest
 
-From step 2 on the version is a release (`scripts/release_stage.py`) and a second run only finishes what is left.
-Exit 0 done or promotable, 1 refused.
+Until step 2 is done the version stays a candidate, and a second run judges everything again. After it the version is a
+release (`scripts/release_stage.py`), and a second run only finishes what is left. Exit 0 done or promotable, 1 refused.
 """
 
 from __future__ import annotations
@@ -51,14 +55,19 @@ if TYPE_CHECKING:
 
 ROOT = Path(__file__).resolve().parents[1]
 BETA_HOURS = 24
+URGENT_MINUTES = 60
 BUGS_MINUTES = 60
 STABLE_UPDATE = "stable-update.json"
+VERDICT_JOB = "Verdict, marker, Latest"
 STABLE_UPDATE_WORKFLOW = ".github/workflows/stable-update.yml"
 """The workflow whose run proves the update from Stable and back; its run-name is `Stable update vX.Y.Z`."""
-STATUS_RECORD = "release-record.json"
-"""The stage table the tail attaches, and replaces when it runs again; no file anybody installs."""
+CHANGING = frozenset({"promotion.json", "release-record.json", STABLE_UPDATE})
+"""Records that a later run may write again: the promotion's own, the tail's stage table and a repeated proof."""
+UNSIGNED = CHANGING | {"acceptance.json", "provenance.intoto.jsonl", "provenance.sigstore.json"}
+"""What Publish's provenance can not cover: later records and the provenance itself. Nobody installs any of them."""
+KEPT_VERDICT = re.compile(r"acceptance-run-[1-9][0-9]*\.json")
 PYPI_WORKFLOW = "pypi.yml"
-PYPI_WAIT, PYPI_SERVES_WAIT, POLL = 1800, 300, 15
+PYPI_WAIT, PYPI_SERVES_WAIT, APP_WAIT, POLL = 1800, 300, 2400, 15
 UNREADABLE = (ValueError, RuntimeError, LookupError, TypeError, AttributeError, OSError, subprocess.SubprocessError)
 
 
@@ -90,9 +99,13 @@ class World:
 
     read: Callable[[str], Any]
     fetch: Callable[[str], bytes]
+    download: Callable[[int], bytes]
     run: Callable[[list[str]], str]
     pypi: Callable[[str], str | None]
-    signed: Callable[[str, dict[str, Any], str], dict[str, Any]]
+    signed: Callable[[str, dict[str, Any], str], tuple[dict[str, Any], dict[str, str]]]
+    """The signed manifest, and the sha256 of each release file whose provenance was verified."""
+    read_app: Callable[[str], dict[str, Any] | None]
+    run_plugins: Callable[[list[str]], str]
     now: Callable[[], datetime] = lambda: datetime.now(UTC)
     sleep: Callable[[float], None] = time.sleep
 
@@ -104,6 +117,7 @@ class Request:
     version: str
     open_bugs: str = ""
     urgent: str = ""
+    actor: str = ""
 
 
 @dataclass
@@ -128,7 +142,7 @@ def need(condition: object, message: str) -> None:
 
 
 def digests(release: dict[str, Any]) -> dict[str, str]:
-    """The provider sha256 of every file of the release, without the two records its workflows write on it.
+    """The provider sha256 of every file of the release, without the records that a later run may write again.
 
     Raises:
         PromotionError: A file has no unique digest.
@@ -138,16 +152,16 @@ def digests(release: dict[str, Any]) -> dict[str, str]:
         name = str(asset.get("name"))
         digest = script("release_chain").asset_digest(release, name)
         need(digest and asset.get("state", "uploaded") == "uploaded", f"{name} has no unique digest on GitHub")
-        if name not in {script("release_stage").PROMOTION, STATUS_RECORD}:
+        if name not in CHANGING:
             found[name] = digest
     return found
 
 
-def document(world: World, facts: Facts, name: str) -> dict[str, Any]:
-    """The JSON file `name` of the release, its bytes bound to the provider digest.
+def raw_document(world: World, facts: Facts, name: str) -> bytes:
+    """The bytes of the file `name` of the release, bound to the provider digest.
 
     Raises:
-        PromotionError: It is missing, differs from its digest or is no JSON object.
+        PromotionError: It is missing or differs from its digest.
     """
     chain = script("release_chain")
     tag = facts.release["tag_name"]
@@ -155,7 +169,16 @@ def document(world: World, facts: Facts, name: str) -> dict[str, Any]:
     need(digest, f"{tag} has no {name}")
     raw = world.fetch(f"https://github.com/{chain.REPOSITORY}/releases/download/{tag}/{name}")
     need(chain.hashlib.sha256(raw).hexdigest() == digest, f"{name} differs from its digest on GitHub")
-    data = json.loads(raw)
+    return raw
+
+
+def document(world: World, facts: Facts, name: str) -> dict[str, Any]:
+    """The JSON file `name` of the release.
+
+    Raises:
+        PromotionError: It is missing, differs from its digest or is no JSON object.
+    """
+    data = json.loads(raw_document(world, facts, name))
     need(isinstance(data, dict), f"{name} is no JSON object")
     return dict(data)
 
@@ -176,15 +199,23 @@ def moment(text: object) -> datetime:
 
 # ------------------------------------------------------------------------------------------------ the proofs
 def prove_files(world: World, facts: Facts, request: Request) -> str:
-    """The published files are the signed originals of the tag's own build."""
-    manifest = world.signed(f"v{request.version}", facts.release, facts.commit)
+    """Every published file is the signed original of the tag's own build; only the known records are not signed."""
+    manifest, verified = world.signed(f"v{request.version}", facts.release, facts.commit)
     wheel = f"heinzel-{request.version}-py3-none-any.whl"
     need(manifest.get("files", {}).get(wheel) == facts.wheel, "the signed manifest names another wheel")
     need(
         manifest.get("producer", {}).get("source_ref") == f"refs/tags/v{request.version}",
         "the files were not built at the candidate's own tag",
     )
-    return f"wheel {facts.wheel[:12]}, {len(digests(facts.release))} files with a digest"
+    published = digests(facts.release)
+    foreign = sorted(
+        name
+        for name, digest in published.items()
+        if verified.get(name) != digest and name not in UNSIGNED and not KEPT_VERDICT.fullmatch(name)
+    )
+    need(not foreign, f"not the files Publish built and signed: {', '.join(foreign[:5])}")
+    need(verified.get(wheel) == facts.wheel, "the wheel's provenance was not verified")
+    return f"wheel {facts.wheel[:12]}, {len(verified)} signed files"
 
 
 def prove_tests(world: World, facts: Facts, request: Request) -> str:
@@ -248,18 +279,52 @@ def prove_acceptance(world: World, facts: Facts, request: Request) -> str:
         type(run) is int and chain.trusted_tail_run(world.read, request.version, run),
         "the acceptance marker names no trusted tail run",
     )
+    jobs = (world.read(f"actions/runs/{run}/jobs?filter=latest&per_page=100") or {}).get("jobs", [])
+    need(
+        [job.get("conclusion") for job in jobs if job.get("name") == VERDICT_JOB] == ["success"],
+        f"the verdict job of tail run {run} did not accept it",
+    )
     facts.marker = marker
     return f"accepted in run {run}"
 
 
+def app_profile(app: dict[str, Any] | None, facts: Facts, version: str) -> dict[str, Any]:
+    """The published standard app of `version`, whose profile is the accepted one.
+
+    The profile binds each plugin and the core wheel by digest, so its own digest stands for the whole app.
+
+    Raises:
+        PromotionError: It is not published, or it is another one than was accepted.
+    """
+    need(app and app.get("draft") is False, f"app-v{version} is not published in the plugins repository")
+    found = script("release_chain").asset_digest(app, "standard.json")
+    need(found and found == facts.marker.get("profile_sha256"), f"app-v{version} is not the app that was accepted")
+    return dict(app or {})
+
+
+def prove_app(world: World, facts: Facts, request: Request) -> str:
+    """The standard app that was accepted with these files waits as a pre-release, ready for step 4."""
+    need(facts.marker, "hz is not accepted, so no app was accepted with it")
+    app = app_profile(world.read_app(request.version), facts, request.version)
+    need(app.get("prerelease") is True, f"app-v{request.version} is no pre-release any more")
+    return f"app-v{request.version}, profile {facts.marker['profile_sha256'][:12]}"
+
+
 def prove_beta(world: World, facts: Facts, request: Request) -> str:
-    """BETA_HOURS on Beta: public and accepted, since no Beta installation takes it before. `urgent` shortens it."""
+    """BETA_HOURS on Beta: public and accepted, since no Beta installation takes it before.
+
+    With a reason in `urgent`, URGENT_MINUTES are enough: also an urgent fix has run on the Beta Macs.
+    """
     need(facts.marker, "it is not accepted, so no Mac on Beta was offered it")
     since = max(moment(facts.release.get("published_at")), moment(facts.marker.get("at")))
     age = world.now() - since
     need(age >= timedelta(0), "its times lie in the future")
     hours = age.total_seconds() / 3600
     if hours < BETA_HOURS and request.urgent.strip():
+        need(
+            age >= timedelta(minutes=URGENT_MINUTES),
+            f"{age.total_seconds() / 60:.0f} min on Beta; also an urgent fix needs {URGENT_MINUTES}",
+        )
         return f"{hours:.1f} h of {BETA_HOURS} h, shortened as urgent: {' '.join(request.urgent.split())}"
     ready = since + timedelta(hours=BETA_HOURS)
     need(hours >= BETA_HOURS, f"{hours:.1f} h of {BETA_HOURS} h on Beta; ready at {ready:%Y-%m-%d %H:%M} UTC")
@@ -293,6 +358,10 @@ def prove_stable_update(world: World, facts: Facts, request: Request) -> str:
         and all((run.get(key) or {}).get("full_name") == chain.REPOSITORY for key in ("repository", "head_repository")),
         f"{STABLE_UPDATE} names no successful run of {STABLE_UPDATE_WORKFLOW} on main",
     )
+    made = script("release_stage").run_file(
+        world.read, world.download, number, STABLE_UPDATE.removesuffix(".json"), STABLE_UPDATE
+    )
+    need(made == raw_document(world, facts, STABLE_UPDATE), f"run {number} wrote another {STABLE_UPDATE}")
     return f"{found['from']} to {request.version} and back in run {number}"
 
 
@@ -306,7 +375,8 @@ def prove_bugs(world: World, _: Facts, request: Request) -> str:
     bugs = said.get("open")
     need(isinstance(bugs, list), "the bug list names no list `open`")
     need(not bugs, f"open P0 or P1: {', '.join(map(str, bugs))}")
-    return f"none open at {said['checked_at']}"
+    how = " ".join(str(said.get("query") or "said by hand").split())
+    return f"none open at {said['checked_at']}, {how}"
 
 
 def prove_order(_: World, facts: Facts, request: Request) -> str:
@@ -320,6 +390,7 @@ PROOFS: tuple[tuple[str, Callable[[World, Facts, Request], str]], ...] = (
     ("files", prove_files),
     ("tests", prove_tests),
     ("acceptance", prove_acceptance),
+    ("standard app", prove_app),
     ("time on Beta", prove_beta),  # after acceptance: it reads the marker that one checked
     ("stable update", prove_stable_update),
     ("open bugs", prove_bugs),
@@ -387,7 +458,7 @@ def check_record(record: dict[str, Any], facts: Facts, version: str) -> None:
 
 
 def write_record(world: World, facts: Facts, request: Request, verdicts: list[Verdict]) -> None:
-    """Step 1: `promotion.json`, once."""
+    """Step 1: `promotion.json`, written again by each run that judged, while the version is still a candidate."""
     name = script("release_stage").PROMOTION
     data = {
         "schema": 1,
@@ -398,6 +469,7 @@ def write_record(world: World, facts: Facts, request: Request, verdicts: list[Ve
         "from": facts.latest,
         "at": world.now().strftime("%Y-%m-%dT%H:%M:%SZ"),
         "run": os.environ.get("GITHUB_RUN_ID", ""),
+        "actor": request.actor,
         "proofs": {verdict.name: verdict.detail for verdict in verdicts},
         "files": digests(facts.release),
     }
@@ -405,7 +477,7 @@ def write_record(world: World, facts: Facts, request: Request, verdicts: list[Ve
         path = Path(folder) / name
         path.write_text(json.dumps(data, sort_keys=True) + "\n", encoding="utf-8")
         repository = script("release_chain").REPOSITORY
-        world.run(["gh", "release", "upload", f"v{request.version}", str(path), "-R", repository])
+        world.run(["gh", "release", "upload", f"v{request.version}", str(path), "-R", repository, "--clobber"])
 
 
 def make_latest(world: World, version: str) -> None:
@@ -419,6 +491,7 @@ def make_latest(world: World, version: str) -> None:
     latest = chain.latest_final_version(world.read)
     if release.get("prerelease") is False and chain.vkey(latest) >= chain.vkey(version):
         return
+    need(chain.vkey(latest) <= chain.vkey(version), f"Stable moved to {latest} meanwhile; v{version} stays on Beta")
     world.run(["gh", "release", "edit", f"v{version}", "--prerelease=false", "--latest", "-R", chain.REPOSITORY])
     release = chain.release_of(world.read, version) or {}
     need(release.get("prerelease") is False, f"v{version} still has the pre-release flag")
@@ -463,91 +536,155 @@ def upload_to_pypi(world: World, version: str, wheel: str) -> None:
     need(served(PYPI_SERVES_WAIT), f"PyPI does not serve heinzel {version} yet; run the promotion again")
 
 
-def promote(world: World, request: Request, *, apply: bool, say: Callable[[str], None] = print) -> bool:
-    """Judge, then promote (`apply`) or print what would happen; whether it is done or could be.
+def promote_app(world: World, facts: Facts, version: str) -> None:
+    """Step 4: the plugins repository makes the accepted app its Latest, once PyPI has its core.
+
+    Its composition does that by itself when it is started without inputs (`held_to_finalize` in its `next_app.py`).
+
+    Raises:
+        PromotionError: The app is another one than was accepted, or it did not become a full release in time.
+    """
+    if app_profile(world.read_app(version), facts, version).get("prerelease") is False:
+        return
+    plugins = script("release_chain").PLUGINS
+    world.run_plugins(["gh", "workflow", "run", "compose.yml", "-R", plugins, "--ref", "main"])
+    deadline = world.now() + timedelta(seconds=APP_WAIT)
+    while app_profile(world.read_app(version), facts, version).get("prerelease") is not False:
+        need(world.now() < deadline, f"app-v{version} is still a pre-release; run the promotion again")
+        world.sleep(POLL)
+
+
+def standing(world: World, version: str) -> tuple[Facts, bool, bool]:
+    """The facts, whether the version is a release already, and whether a record lies on it; both checked."""
+    stages = script("release_stage")
+    facts = gather(world, version)
+    released = stages.from_github(world.read, f"v{version}") == stages.RELEASE
+    recorded = script("release_chain").asset_digest(facts.release, stages.PROMOTION) is not None
+    if recorded:
+        check_record(document(world, facts, stages.PROMOTION), facts, version)
+    need(recorded or not released, f"v{version} was released from main; there is nothing to promote")
+    return facts, released, recorded
+
+
+def promote(world: World, request: Request, *, record: Path | None, say: Callable[[str], None] = print) -> bool:
+    """Judge, then do steps 1 and 2 (`record`: where to put the record) or say what would happen.
 
     Raises:
         PromotionError: A step failed; the steps done stay, and running it again goes on from there.
     """
-    version = request.version
-    stages = script("release_stage")
-    facts = gather(world, version)
-    stage = stages.from_github(world.read, f"v{version}")
-    recorded = script("release_chain").asset_digest(facts.release, stages.PROMOTION) is not None
-    if recorded:
-        check_record(document(world, facts, stages.PROMOTION), facts, version)
+    version, stages = request.version, script("release_stage")
+    facts, released, _ = standing(world, version)
     verdicts: list[Verdict] = []
-    if stage == stages.CANDIDATE:
+    if released:
+        say(f"ok   v{version} is a release already; only what is left is done")
+    else:
         verdicts = judge(world, facts, request)
         for verdict in verdicts:
             say(f"{'ok  ' if verdict.good else 'MISSING'} {verdict.name}: {verdict.detail}")
         if missing := [verdict.name for verdict in verdicts if not verdict.good]:
             say(f"refused: v{version} stays on Beta; missing: {', '.join(missing)}")
             return False
-    else:
-        need(recorded, f"v{version} was released from main; there is nothing to promote")
-        say(f"ok   v{version} is promoted already; finishing what is left")
-    steps: tuple[tuple[str, Callable[[], None]], ...] = (
-        ("record the proofs and digests in promotion.json", lambda: write_record(world, facts, request, verdicts)),
-        ("clear the pre-release flag and set Latest", lambda: make_latest(world, version)),
-        (f"upload the same wheel {facts.wheel[:12]} to PyPI", lambda: upload_to_pypi(world, version, facts.wheel)),
-    )
-    for text, step in steps[1:] if recorded else steps:
-        if not apply:
-            say(f"dry  would {text}")
-            continue
-        step()
-        say(f"ok   {text}")
-    if apply:
-        after = gather(world, version)
-        check_record(document(world, after, stages.PROMOTION), after, version)
-        need(
-            stages.from_github(world.read, f"v{version}") == stages.RELEASE,
-            f"v{version} is no release after its promotion",
-        )
-        say(f"ok   v{version} is Stable: the files of its Beta, unchanged")
+    if record is None:
+        for text in (
+            "record the proofs and digests in promotion.json",
+            "clear the pre-release flag and set Latest",
+            f"upload the same wheel {facts.wheel[:12]} to PyPI",
+            f"make app-v{version} the Latest standard app",
+        ):
+            say(f"dry  would {text}, unless it is done")
+        return True
+    if not released:
+        write_record(world, facts, request, verdicts)
+        say("ok   the proofs and digests are in promotion.json")
+    make_latest(world, version)
+    say(f"ok   v{version} is a full release; Latest is {script('release_chain').latest_final_version(world.read)}")
+    after, released, _ = standing(world, version)
+    need(released, f"v{version} is no release after its promotion")
+    record.write_bytes(raw_document(world, after, stages.PROMOTION))
     return True
 
 
+def finish(world: World, version: str, *, say: Callable[[str], None] = print) -> None:
+    """Steps 3 and 4 for a version that is a release by its promotion.
+
+    Raises:
+        PromotionError: It is none, or a step failed; running the promotion again goes on from there.
+    """
+    chain = script("release_chain")
+    facts, released, _ = standing(world, version)
+    need(released, f"v{version} is still a candidate; nothing goes to PyPI")
+    facts.marker = document(world, facts, chain.MARKER)
+    upload_to_pypi(world, version, facts.wheel)
+    say(f"ok   PyPI serves the same wheel {facts.wheel[:12]}")
+    promote_app(world, facts, version)
+    say(f"ok   app-v{version} is the standard app, unchanged")
+    say(f"ok   v{version} is Stable: the files of its Beta")
+
+
 # ------------------------------------------------------------------------------------------------ the real world
-def signed_files(tag: str, release: dict[str, Any], commit: str) -> dict[str, Any]:
-    """The signed manifest, after checking the tag's checkout, the downloaded bytes and their provenance."""
+def signed_files(tag: str, release: dict[str, Any], commit: str) -> tuple[dict[str, Any], dict[str, str]]:
+    """The signed manifest and the digest of every signed release file, after verifying the provenance of each.
+
+    The core's three files are checked like PyPI does; every other one, the Mac apps first, by the same provenance.
+    """
     rule, chain = script("pypi_release"), script("release_chain")
     version = tag.removeprefix("v")
-    names = ("artifact-manifest.json", f"heinzel-{version}-py3-none-any.whl", f"heinzel-{version}.tar.gz")
+    core = ("artifact-manifest.json", f"heinzel-{version}-py3-none-any.whl", f"heinzel-{version}.tar.gz")
+    others = [name for name in digests(release) if name not in {*core, *UNSIGNED} and not KEPT_VERDICT.fullmatch(name)]
     with tempfile.TemporaryDirectory() as folder:
-        tree, files = Path(folder) / "tag", Path(folder) / "files"
+        tree, files, rest = (Path(folder) / name for name in ("tag", "files", "rest"))
         chain.run(["git", "-C", str(ROOT), "worktree", "add", "--quiet", "--detach", str(tree), f"refs/tags/{tag}"])
         try:
             need(rule.verify_checkout(tree, tag) == commit, f"{tag} names another commit here than on GitHub")
             rule.verify_remote_tag(tree, tag, commit)
-            wanted = [part for name in names for part in ("--pattern", name)]
-            chain.run(["gh", "release", "download", tag, "-R", chain.REPOSITORY, "--dir", str(files), *wanted])
-            return dict(rule.verify_signed(files, tag, release, commit))
+            for target, names in ((files, core), (rest, others)):
+                wanted = [part for name in names for part in ("--pattern", name)]
+                if names:
+                    chain.run(["gh", "release", "download", tag, "-R", chain.REPOSITORY, "--dir", str(target), *wanted])
+            manifest = dict(rule.verify_signed(files, tag, release, commit))
+            verified = {name: chain.hashlib.sha256((files / name).read_bytes()).hexdigest() for name in core}
+            verified |= {name: rule.verify_file(rest / name, manifest, commit) for name in others}
+            return manifest, verified
         finally:
             chain.run(["git", "-C", str(ROOT), "worktree", "remove", "--force", str(tree)])
 
 
 def allowed(actor: str, operators: str) -> bool:
-    """In CI only a release operator (RELEASE_OPERATORS) promotes; by hand GitHub's own rights decide."""
-    return not os.environ.get("GITHUB_ACTIONS") or actor in {name for name in re.split(r"[,\s]+", operators) if name}
+    """A release operator (RELEASE_OPERATORS)."""
+    return bool(actor) and actor in {name for name in re.split(r"[,\s]+", operators) if name}
 
 
 def main(argv: list[str] | None = None) -> int:
     """The command line."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("version")
-    parser.add_argument("--apply", action="store_true", help="promote; without it nothing is written")
+    acting = parser.add_mutually_exclusive_group()
+    acting.add_argument("--apply", type=Path, metavar="RECORD", help="do steps 1 and 2; promote.yml only")
+    acting.add_argument("--finish", action="store_true", help="do steps 3 and 4; promote.yml only")
     parser.add_argument("--open-bugs", default="")
     parser.add_argument("--urgent", default="")
     args = parser.parse_args(argv)
-    chain = script("release_chain")
-    world = World(chain.get, chain.fetch, chain.run, chain.pypi_wheel_digest, signed_files)
+    chain, env = script("release_chain"), os.environ
+    world = World(
+        read=chain.get,
+        fetch=chain.fetch,
+        download=chain.download_artifact,
+        run=chain.run,
+        pypi=chain.pypi_wheel_digest,
+        signed=signed_files,
+        read_app=chain.get_app,
+        run_plugins=lambda command: str(chain.run(command, env=chain.gh_env(env.get("RELEASE_TOKEN")))),
+    )
+    actor = env.get("GITHUB_TRIGGERING_ACTOR", "")
     try:
-        if args.apply:
-            actor = os.environ.get("GITHUB_TRIGGERING_ACTOR", "")
-            need(allowed(actor, os.environ.get("RELEASE_OPERATORS", "")), f"{actor or '?'} is no release operator")
-        good = promote(world, Request(args.version, args.open_bugs, args.urgent), apply=args.apply)
+        if args.apply or args.finish:
+            workflow = f"{chain.REPOSITORY}/.github/workflows/promote.yml@refs/heads/main"
+            need(env.get("GITHUB_WORKFLOW_REF") == workflow, "only promote.yml on main promotes; here it is a dry run")
+            need(allowed(actor, env.get("RELEASE_OPERATORS", "")), f"{actor or '?'} is no release operator")
+        if args.finish:
+            finish(world, args.version)
+            return 0
+        good = promote(world, Request(args.version, args.open_bugs, args.urgent, actor), record=args.apply)
     except UNREADABLE as exc:  # every refusal here is a RuntimeError or ValueError with its reason
         print(f"error: {exc}", file=sys.stderr)
         return 1

@@ -166,11 +166,12 @@ def _restamp(root, git, branch, content, message="chore(release): v1.2.4"):
         git("update-ref", f"refs/remotes/{branch}", "HEAD")
 
 
-def test_a_stamp_on_its_release_branch_passes_the_release_source_rule(stamped):
+def test_a_stamp_on_its_release_branch_passes_the_release_source_rule(stamped, monkeypatch):
     root, git, published = stamped
     with pytest.raises(release.ReleaseError, match="without a promotion"):  # a stamp's flag cleared by hand
         release.verify_source(root, "v1.2.4", published)
     published["assets"] = [{"name": "promotion.json"}]
+    monkeypatch.setattr(release, "verify_promotion", lambda *_: 7)  # its own unit tests cover the run behind it
     assert release.verify_source(root, "v1.2.4", published) == git("rev-parse", "HEAD")
 
 
