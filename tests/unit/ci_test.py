@@ -335,7 +335,10 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
     "stable-update.yml": {
         'stage="$(python3 -I scripts/release_stage.py github': "names the candidate, Stable and the exact wheel",
         "python3 -I scripts/acceptance/stable_update.py": "updates a clean Mac by hz's own updater, and goes back",
-        "jq -e --arg version": "puts the proven result on the candidate's release",
+        "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_performance.py": (
+            "measures the published candidate beside Stable on the same Mac"
+        ),
+        "jq -e --arg version": "puts the proven results on the candidate's release",
     },
     "promote.yml": {
         "gh workflow run channel-file.yml": "starts the signed channel file, which has the key, as a run of its own",

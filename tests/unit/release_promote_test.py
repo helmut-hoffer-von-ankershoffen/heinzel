@@ -73,8 +73,8 @@ class GitHub:
         }
         self.contents[promotion.PERFORMANCE] = self.contents[promotion.STABLE_UPDATE] | {
             "variants": {
-                "stable": dict.fromkeys(promotion.METRICS, 100.0),
-                "candidate": dict.fromkeys(promotion.METRICS, 105.0),
+                "stable": dict.fromkeys(promotion.script("release_performance").METRICS, 100.0),
+                "candidate": dict.fromkeys(promotion.script("release_performance").METRICS, 105.0),
             }
         }
         self.receipts = {
@@ -444,9 +444,13 @@ ACCEPTANCE, UPDATED = "acceptance.json", promotion.STABLE_UPDATE
             "macOS: the receipt is about other files",
         ),
         (drop(promotion.PERFORMANCE), "performance", "has no performance.json"),
-        (measured("candidate", web_footprint_mb=111), "performance", "worse than 0.9.99: web_footprint_mb 100 to 111"),
+        (
+            measured("candidate", web_footprint_mb=111),
+            "performance",
+            "worse than 0.9.99: Memory of the web server: 100 to 111 MB",
+        ),
         (measured("candidate", cli_start_ms=None), "performance", "not measured: cli_start_ms"),
-        (measured("stable", api_p50_ms=0), "performance", "not measured: api_p50_ms"),
+        (measured("stable", web_footprint_mb=0), "performance", "not measured: web_footprint_mb"),
         (attribute(app=None), "standard app", "is not published in the plugins repository"),
         (lambda github: github.app.update(profile="f" * 64), "standard app", "not the app that was accepted"),
         (lambda github: github.app.update(prerelease=False), "standard app", "no pre-release any more"),

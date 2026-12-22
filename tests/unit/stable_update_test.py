@@ -308,7 +308,9 @@ def test_the_workflow_is_a_dry_run_by_default_and_only_its_last_job_writes():
     jobs = data["jobs"]
     assert jobs["prove"]["if"] == "inputs.apply"
     assert jobs["prove"]["permissions"] == {"contents": "read", "attestations": "read"}
-    assert jobs["record"]["needs"] == "prove"
+    assert jobs["measure"]["if"] == "inputs.apply"
+    assert jobs["measure"]["permissions"] == {"contents": "read"}
+    assert jobs["record"]["needs"] == ["prove", "measure"]
     assert [name for name, job in jobs.items() if job["permissions"]["contents"] == "write"] == ["record"]
     assert "secrets." not in str(data)
     assert "checkout" not in str(jobs["record"])  # the job that writes runs nothing of the tree, and no hz

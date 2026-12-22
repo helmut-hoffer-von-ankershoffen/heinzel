@@ -20,7 +20,7 @@ Only `promote.yml` applies: PyPI takes the wheel only with a record that one of 
   standard app   app-vX.Y.Z is the pre-release that was accepted, by its profile's digest
   time on Beta   BETA_HOURS since the candidate was accepted and public
   stable update  `stable-update.json`: a copy of a Stable installation went from today's Latest to it, and back
-  performance    `performance.json`: start, answers, memory and idle work at most TOLERANCE above Stable's, side by side
+  performance    `performance.json`: start, quiet CPU and memory are not worse than Stable's, measured beside it
   open bugs      no open P0 or P1 against it, said at most BUGS_MINUTES ago
   order          it is newer than Latest
 
@@ -65,20 +65,9 @@ PERFORMANCE = "performance.json"
 STABLE_UPDATE_WORKFLOW = ".github/workflows/stable-update.yml"
 """The workflow whose runs write both files, each as an artifact of its own name; its title is `Stable update vX.Y.Z`.
 
-`performance.json` is the report of scripts/perf_bench.py for the variants `stable` and `candidate` on one clean Mac,
-with the fields `prove_performance` checks. No job writes it yet: it belongs there, as job `measure` beside `prove`."""
+`performance.json` is written by scripts/release_performance.py, whose `judge` is asked again here."""
 FRESH_INSTALL_CASE = "2"
 """`uvx heinzel` on a machine without hz, in scripts/acceptance/run_acceptance.py."""
-TOLERANCE = 1.10
-METRICS = (
-    "cli_start_ms",
-    "api_p50_ms",
-    "web_footprint_mb",
-    "daemon_footprint_mb",
-    "web_idle_instructions_per_s",
-    "daemon_idle_instructions_per_s",
-)
-"""What a person would notice, by the names of scripts/perf_bench.py; idle CPU as instructions, which barely vary."""
 CHANGING = frozenset({"promotion.json", "release-record.json", STABLE_UPDATE, PERFORMANCE})
 """Records that a later run may write again: the promotion's own, the tail's stage table and a repeated proof."""
 UNSIGNED = CHANGING | {"acceptance.json", "provenance.intoto.jsonl", "provenance.sigstore.json"}
@@ -413,20 +402,10 @@ def prove_performance(world: World, facts: Facts, request: Request) -> str:
     """The candidate is not slower, larger or busier than Stable was beside it on the same Mac."""
     found = made_by_run(world, facts, request, PERFORMANCE)
     stable, candidate = ((found.get("variants") or {}).get(name) or {} for name in ("stable", "candidate"))
-    missing = [
-        name
-        for name in METRICS
-        if not all(type(side.get(name)) in {int, float} and side[name] > 0 for side in (stable, candidate))
-    ]
+    missing, worse = script("release_performance").judge(stable, candidate)
     need(not missing, f"not measured: {', '.join(missing)}")
-    worse = [
-        f"{name} {stable[name]:g} to {candidate[name]:g}"
-        for name in METRICS
-        if candidate[name] > stable[name] * TOLERANCE
-    ]
-    need(not worse, f"more than {TOLERANCE - 1:.0%} worse than {found['from']}: {'; '.join(worse)}")
-    largest = max(candidate[name] / stable[name] - 1 for name in METRICS)
-    return f"at most {largest:+.0%} against {found['from']} in run {found['run_id']}"
+    need(not worse, f"worse than {found['from']}: {'; '.join(worse)}")
+    return f"not worse than {found['from']} beside it in run {found['run_id']}"
 
 
 def prove_bugs(world: World, _: Facts, request: Request) -> str:

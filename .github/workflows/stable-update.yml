@@ -2,9 +2,10 @@ name: Stable update
 run-name: "Stable update v${{ inputs.version }}${{ !inputs.apply && ' (dry run)' || '' }}"
 
 # Prove for one candidate on Beta that a Stable installation moves to it by hz's own updater, and back again, on a clean
-# macOS VM (scripts/acceptance/stable_update.py; ADR 0114). The result is the file stable-update.json on the candidate's
-# release, which the promotion reads (scripts/release_promote.py); it counts only from a successful run of this workflow
-# on main whose title is exactly `Stable update vX.Y.Z`.
+# macOS VM (scripts/acceptance/stable_update.py; ADR 0114), and that it is not slower, larger or busier than Stable beside
+# it (scripts/release_performance.py). The results are stable-update.json and performance.json on the candidate's
+# release, which the promotion reads (scripts/release_promote.py); they count only from a successful run of this
+# workflow on main whose title is exactly `Stable update vX.Y.Z`.
 # Without `apply` it only says what it would prove. No secret: the Mac job gets the job's read-only token, because
 # `hz app install` checks the app's origin with `gh`; only the last job, which runs no hz, may write to the release.
 
@@ -92,23 +93,59 @@ jobs:
           path: stable-update.json
           if-no-files-found: error
 
+  # Both versions side by side on one Mac in the same minutes: today's Stable is the limit, never a fixed number.
+  measure:
+    name: Measure it beside Stable
+    needs: pins
+    if: inputs.apply
+    runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","heinzel-mac-ci"]') || 'macos-latest' }} # heinzel-mac: trusted events only, fork PRs stay hosted
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-uv
+        with:
+          enable-cache: false
+      - name: Start, quiet CPU and memory of Stable and the candidate
+        env:
+          VERSION: ${{ inputs.version }}
+          STABLE: ${{ needs.pins.outputs.stable }}
+          COMMIT: ${{ needs.pins.outputs.commit }}
+          WHEEL: ${{ needs.pins.outputs.wheel }}
+        run: >-
+          uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_performance.py
+          --version "$VERSION" --stable "$STABLE" --commit "$COMMIT" --wheel-sha256 "$WHEEL" --output performance.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: performance
+          path: performance.json
+          if-no-files-found: error
+
   record:
-    name: Put the result on the release
-    needs: prove
+    name: Put both results on the release
+    needs: [prove, measure]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      contents: write # the one file stable-update.json
+      contents: write # the two files stable-update.json and performance.json
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: stable-update
-      - name: Replace stable-update.json on the candidate's release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: performance
+      - name: Replace both files on the candidate's release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
         run: |
           jq -e --arg version "$VERSION" --argjson run "$GITHUB_RUN_ID" \
             '.version == $version and .run_id == $run and .updated == true and .returned == true' stable-update.json
-          gh release upload "v$VERSION" stable-update.json -R "$GITHUB_REPOSITORY" --clobber
+          jq -e --arg version "$VERSION" --argjson run "$GITHUB_RUN_ID" '.version == $version and .run_id == $run' performance.json
+          gh release upload "v$VERSION" stable-update.json performance.json -R "$GITHUB_REPOSITORY" --clobber
