@@ -234,7 +234,7 @@ def _answer(
 
 def _later(found: CalendarEvents, name: str, around: Around) -> AttentionAnswer | None:
     """Put away what the card `name` shows, or the one invitation `name`; it stays in the list."""
-    with opened(clock()) as store:
+    with opened(clock(), act=True) as store:
         shown = _plan(found, store, around)[0]
         known = dict(store.invitations or {})
         whole = shown is not None and shown.id == name

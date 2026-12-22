@@ -253,7 +253,7 @@ def _locked(path: Path) -> Generator[None]:
 
 
 @contextmanager
-def opened(now: datetime, *, keep: bool = True) -> Generator[Store]:
+def opened(now: datetime, *, keep: bool = True, act: bool = False) -> Generator[Store]:
     """The store under its lock, written back when changed; with `keep` False, only looked at.
 
     Yields:
@@ -261,6 +261,7 @@ def opened(now: datetime, *, keep: bool = True) -> Generator[Store]:
 
     Raises:
         HeinzelError: If the store is damaged, busy or unwritable.
+        StateUnreadableError: If a click (`act`) finds the file unreadable now.
     """
     folder = Path(Profile.selected().environment["HZ_STATE_DIR"]) / "calendar-reminders"
     path, more = folder / "attention.json", folder / "attention-more.json"
@@ -273,6 +274,8 @@ def opened(now: datetime, *, keep: bool = True) -> Generator[Store]:
             except (
                 StateUnreadableError
             ) as refused:  # go on with nothing in memory; the unread file is never written over
+                if act:  # a click is refused: confirmed and not kept, it would be made, and told others, again
+                    raise
                 refused_once(refused, path)
                 store, readable = Store(records={}, folder=folder), False
             yield store
