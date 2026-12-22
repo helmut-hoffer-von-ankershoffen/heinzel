@@ -200,6 +200,10 @@ class ReleaseSource(Protocol):
         """The newest edge release: what the edge channel installs, and what Settings shows Edge takes today."""
         ...
 
+    def beta_release(self, timeout: float) -> _EdgeRelease:
+        """The newest release on Beta: an accepted candidate, or Stable."""
+        ...
+
     def edge_wheel(self, version: str, timeout: float) -> _EdgeRelease:
         """Release `version`'s wheel and digest as edge installs it, asked again before an automatic install."""
         ...

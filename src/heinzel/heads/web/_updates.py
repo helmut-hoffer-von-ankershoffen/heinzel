@@ -358,7 +358,10 @@ def _refuse_automatic(
     if request.url.hostname not in {"127.0.0.1", "localhost", "::1"}:
         raise HTTPException(status_code=409, detail="Only the local workspace can restart the Mac app.")
     if not (
-        restartable and settings.auto_update and settings.update_check and settings.update_channel in {"stable", "edge"}
+        restartable
+        and settings.auto_update
+        and settings.update_check
+        and settings.update_channel in {"stable", "beta", "edge"}
     ):
         raise HTTPException(status_code=409, detail="Automatic desktop updates are off.")
     if busy():

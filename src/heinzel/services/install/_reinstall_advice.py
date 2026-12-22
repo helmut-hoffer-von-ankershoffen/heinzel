@@ -23,6 +23,8 @@ if TYPE_CHECKING:
     from heinzel.services.install._installation import Installation
 
 PROFILE_ROOT = "https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins/releases/download"
+RELEASE_WHEELS = "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download/v"
+"""Where each release's wheel lives. Its own copy: an older hz that finishes its update imports this file only."""
 LATEST_COMMAND = "uvx heinzel@latest"
 LATEST_INSTALLER = "uvx --from heinzel@latest hz-install"
 MAX_RECORD = 1024 * 1024
@@ -86,7 +88,10 @@ def published_form(version: Version) -> bool:
 
 def exact_command(version: Version) -> str:
     """The command that installs exactly the standard app `version`, whatever the channel says."""
-    return f"uvx --from heinzel=={version} hz-install --profile {PROFILE_ROOT}/app-v{version}/standard.json"
+    # Only release candidates and stable are on PyPI. A candidate for Beta has a stable number, so its number can't
+    # tell; its wheel is on GitHub either way.
+    core = f"heinzel=={version}" if version.pre else f"{RELEASE_WHEELS}{version}/heinzel-{version}-py3-none-any.whl"
+    return f"uvx --from {core} hz-install --profile {PROFILE_ROOT}/app-v{version}/standard.json"
 
 
 def _parsed(version: str | None) -> Version | None:

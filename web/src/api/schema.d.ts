@@ -2473,9 +2473,9 @@ export interface paths {
          * Show the update channel, or say what switching changes and, with `--yes`, switch.
          * @description Show the update channel, or say what switching changes and, with `--yes`, switch.
          *
-         *     Default is stable. Switching installs nothing until `hz system update`, and survives updates. Going from edge to
-         *     stable never downgrades: edge stays until stable is as new. The report also names the release edge takes today
-         *     (`edge`), and whether it is a release candidate, so the choice is clear before one exists.
+         *     The channels are stable (the default), beta (the next release, a day earlier) and dev (every new build; stored as
+         *     `edge`). Switching installs nothing until `hz system update`, and survives updates. Going back never downgrades:
+         *     what is installed stays until the chosen channel is as new. The report also names what Beta and Dev take today.
          */
         post: operations["system_channel"];
         delete?: never;
@@ -5018,8 +5018,8 @@ export interface paths {
          *     Why it is not always automatic: automatic updates (setting `auto_update`, `hz system config set auto_update true`)
          *     run in the web server. About every 30 minutes it looks for the newest published stable release (not a draft or
          *     prerelease) and installs it once it is `auto_update_min_age_hours` old (plugins:
-         *     `auto_update_plugin_min_age_hours`); this command installs that same release now, without the wait. On the edge
-         *     channel it looks every minute and a new release installs at once, unless a minimum age is set by hand. The output
+         *     `auto_update_plugin_min_age_hours`); this command installs that same release now, without the wait. On Dev
+         *     it looks every minute and a new release installs at once, unless a minimum age is set by hand. The output
          *     names the web server's next automatic check and each release it holds back, as the running server says them.
          *
          *     Each step shows as it runs, on stderr: the checklist on a terminal, a line per step otherwise. With `--json`
@@ -7164,23 +7164,28 @@ export interface components {
          */
         ChannelReport: {
             /**
+             * Beta
+             * @description The release Beta takes today; none when it can't be asked now.
+             */
+            beta?: string | null;
+            /**
              * Changed
              * @description Whether this call switched the channel.
              */
             changed: boolean;
             /**
              * Channel
-             * @description The channel followed now: stable, edge or main.
+             * @description The channel followed now: stable, beta, edge (shown as Dev) or main.
              */
             channel: string;
             /**
              * Edge
-             * @description The release the edge channel takes today, as the updater asks for it; none when it can't be asked now.
+             * @description The release Dev takes today, as the updater asks for it; none when it can't be asked now.
              */
             edge?: string | null;
             /**
              * Edge Candidate
-             * @description Whether that release is a release candidate; false when edge is stable today.
+             * @description Whether Dev's release is a build or a release candidate by its number.
              * @default false
              */
             edge_candidate: boolean;
@@ -7190,6 +7195,12 @@ export interface components {
              * @default
              */
             installed: string;
+            /**
+             * Installed Ahead
+             * @description Whether that version is newer than the followed channel's newest release: it stays until the channel is as new, never downgraded.
+             * @default false
+             */
+            installed_ahead: boolean;
             /**
              * Installed Candidate
              * @description Whether that version is a release candidate: on stable it stays until stable is as new, never downgraded.
@@ -20014,7 +20025,7 @@ export interface components {
              * Channel
              * @description The update channel this installation follows; null if unknown.
              */
-            channel?: ("stable" | "edge" | "main") | null;
+            channel?: ("stable" | "beta" | "edge" | "main") | null;
             /**
              * Source
              * @description Where the uv tool receipt installs Core from, without its ref; null if unknown.
@@ -25449,7 +25460,7 @@ export interface operations {
         parameters: {
             query?: {
                 /** @description The channel to move to; without it, shows the current one. */
-                to?: ("stable" | "edge" | "main") | null;
+                to?: ("stable" | "beta" | "dev" | "edge" | "main") | null;
                 /** @description Make the change that was described; without it, nothing changes. */
                 yes?: boolean;
             };
@@ -28937,8 +28948,8 @@ export interface operations {
             query?: {
                 /** @description Install from here instead, e.g. git+https://github.com/org/heinzel@v1.2.0 or a wheel. */
                 source?: string | null;
-                /** @description Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest published stable release, also from `main` or edge once it is as new; `edge`: the newest release candidate, or stable once it is newer; or `main`: its newest commit. */
-                channel?: ("stable" | "edge" | "main" | "release") | null;
+                /** @description Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest published stable release, also from the other channels once it is as new; `beta`: the newest accepted candidate, or stable once it is newer; `dev` (stored as `edge`, which works too): the newest build, candidate or stable release; or `main`: its newest commit. */
+                channel?: ("stable" | "beta" | "dev" | "edge" | "main" | "release") | null;
                 /** @description Accepted and ignored: the update never asks, so there is nothing to agree to. */
                 yes?: boolean;
                 /** @description The `token` of the plan that was shown (`--preview`). The update then installs exactly that plan; if a release appeared since, it changes nothing and answers with the new plan. */

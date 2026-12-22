@@ -33,7 +33,7 @@ CHANGELOG = "CHANGELOG.md"
 ACCEPTANCE = "scripts/acceptance/run_acceptance.py"
 PROJECT = "pyproject.toml"
 PROJECT_VERSION = re.compile(r'^name = "heinzel"\nversion = "([^"\n]*)"$', re.MULTILINE)
-VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:rc[0-9]+)?")
+VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:rc[0-9]+|\.dev[0-9]+)?")
 SHA = re.compile(r"[0-9a-f]{40}")
 CHANGELOG_URL = "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/tag/v"
 BIDI = frozenset(map(chr, (0x061C, 0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A))))

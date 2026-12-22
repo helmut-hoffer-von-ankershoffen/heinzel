@@ -14,9 +14,9 @@ enum ReleaseVersion {
 
     static func shown(release: String?, marketing: String?) -> String? {
         // Unset ("" or the unexpanded "$(...)"), malformed, or of another X.Y.Z: the marketing version.
-        guard let release, release.wholeMatch(of: /[0-9]+\.[0-9]+\.[0-9]+(rc[1-9][0-9]*)?/) != nil else { return marketing }
+        guard let release, release.wholeMatch(of: /[0-9]+\.[0-9]+\.[0-9]+(rc[1-9][0-9]*|\.dev[0-9]+)?/) != nil else { return marketing }
         guard let marketing else { return release }
-        return release == marketing || release.hasPrefix(marketing + "rc") ? release : marketing
+        return release == marketing || release.hasPrefix(marketing + "rc") || release.hasPrefix(marketing + ".dev") ? release : marketing
     }
 
     static func of(_ bundle: Bundle) -> String? {
@@ -229,7 +229,7 @@ struct Endpoint: Equatable {
         guard let answer = try? JSONDecoder().decode(Answer.self, from: data), let version = text(answer.version)
         else { return nil }
         return WorkspacePublicVersion(version: version, installed: text(answer.installed),
-                                      channel: text(answer.channel).flatMap { ["stable", "edge", "main"].contains($0) ? $0 : nil })
+                                      channel: text(answer.channel).flatMap { ["stable", "beta", "edge", "main"].contains($0) ? $0 : nil })
     }
 
     static func connectionIssue(at origin: URL, using existingSession: URLSession? = nil) async -> WorkspaceProblem? {
@@ -419,7 +419,7 @@ struct Endpoint: Equatable {
 }
 
 /// What a listed workspace answers without a sign-in: the release it runs (pre-release suffix included), the one
-/// installed when the Mac knows it, and the update channel (`stable`, `edge` or `main`).
+/// installed when the Mac knows it, and the update channel (`stable`, `beta`, `edge` or `main`).
 struct WorkspacePublicVersion: Codable, Equatable, Sendable {
     let version: String
     var installed: String? = nil

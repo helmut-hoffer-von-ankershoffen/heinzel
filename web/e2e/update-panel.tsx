@@ -323,6 +323,8 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
       statement: "",
       installed: "0.9.92",
       installed_candidate: false,
+      installed_ahead: false,
+      beta: "0.9.94",
       // Edge names the newest release the pane knows (`status.latest`), so the pane says one set of versions.
       ...(params.get("edge") === "rc"
         ? { edge: "0.9.95rc1", edge_candidate: true }

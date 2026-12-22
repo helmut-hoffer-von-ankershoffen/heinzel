@@ -14,7 +14,7 @@ import { HeinzelSwarm } from "@/components/HeinzelSwarm";
 import { PaneAction } from "@/components/PaneActions";
 import { Prose } from "@/components/Prose";
 import { AutoUpdate } from "@/features/runtime/updates/AutoUpdate";
-import { t } from "@/i18n";
+import { shownVersion, t } from "@/i18n";
 import { releaseTime } from "@/lib/releaseTime";
 import { installedTime, zoneDateTime } from "@/lib/zoneTime";
 import { UpdateStatus } from "../features/runtime/UpdateStatus";
@@ -196,9 +196,9 @@ export function StatusBar({
         <FooterPart id="@version" priority={950} className="mr-auto">
           {info.data && (
             <FooterItem
-              label={`v${info.data.version}`}
+              label={`v${shownVersion(info.data.version)}`}
               state="off"
-              text={`v${info.data.version}`}
+              text={`v${shownVersion(info.data.version)}`}
               align="left"
               freeform="The about card links to its release on GitHub and the release notes are prose with their own links."
               popoverClassName="w-[min(28rem,calc(var(--hz-viewport-width,100vw)_-_2rem))]"

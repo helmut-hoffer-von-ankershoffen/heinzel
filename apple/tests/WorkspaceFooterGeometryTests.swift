@@ -142,6 +142,9 @@ import Foundation
         precondition(ReleaseVersion.shown(release: "0.9.98rc1", marketing: "0.9.99") == "0.9.99")  // never another train
         precondition(ReleaseVersion.shown(release: "0.9.99rc0", marketing: "0.9.99") == "0.9.99")
         precondition(ReleaseVersion.shown(release: nil, marketing: nil) == nil)
+        precondition(ReleaseVersion.shown(release: "0.9.100.dev31", marketing: "0.9.100") == "0.9.100.dev31")
+        precondition(WorkspaceReleaseText.readable("0.9.100.dev31") == "0.9.100-dev.31")
+        precondition(WorkspaceReleaseText.readable("0.9.99rc27") == "0.9.99rc27")
         print("PASS: a release candidate shows its full version, never TestFlight's X.Y.Z alone")
         ClientIdentity.backendVersion = "0.9.54"
         precondition(ClientIdentity.backendVersion == "0.9.54")
@@ -176,7 +179,7 @@ import Foundation
         sourced["daemonLoaded"] = true
         sourced["daemonObservationStale"] = false
         let edge = WorkspaceVersionObservation.fromPayload(sourced, now: now)
-        precondition(edge?.installSourceLabel == "Edge build" && edge?.channelLabel == "Edge")
+        precondition(edge?.installSourceLabel == "GitHub release" && edge?.channelLabel == "Dev")
         precondition(edge?.backgroundServiceStatus == "Active")
         sourced["daemonObservationStale"] = true
         precondition(WorkspaceVersionObservation.fromPayload(sourced, now: now)?.backgroundServiceStatus == "Last tick overdue")

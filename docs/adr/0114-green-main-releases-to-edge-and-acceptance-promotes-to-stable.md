@@ -531,3 +531,24 @@ heard of, and an update can roll back to the older one. `update_channel` therefo
 `stable`, so the other settings always load. Doctor says so (`update channel`, degraded), `hz-install` says so on
 stderr and installs stable, and `hz system config set` still refuses to write such a value. Files that cannot be read
 at all still stop the installation. A channel is only offered once the release before it has this rule.
+
+**Amendment, 22 Dec (owner decision): three channels, Dev, Beta and Stable.** What each takes is one function
+(`services/install/_channels.py`) that the updater, the installer and the release cache share:
+
+| Channel | Stored as | Takes |
+| --- | --- | --- |
+| Stable | `stable` | final versions `X.Y.Z` GitHub does not flag as a pre-release, as before |
+| Beta | `beta` | those, and accepted `X.Y.Z` that GitHub flags as a pre-release |
+| Dev | `edge` | everything: also builds `X.Y.Z.devN` and today's `X.Y.ZrcN` |
+
+- Dev stays stored as `edge`, because a version an update rolls back to knows no `dev`; `--channel dev` and
+  `--to dev` are accepted. People read Dev everywhere, and a build as `0.9.100-dev.31`.
+- A flagged `X.Y.Z` counts on Beta and Dev only once its acceptance marker names its wheel's digest. Automatic updates
+  ask the same of every release on both channels, a build included.
+- Versions decide by order and nothing downgrades. Leaving Dev for Beta or Stable waits until that channel is as new
+  and says so.
+- Beta and Dev install the release's own wheel from GitHub. Builds and plain candidates are not on PyPI, so GitHub's
+  list of releases names them. It is asked at most every 10 minutes per computer, a failure included, because GitHub
+  allows 60 anonymous requests an hour per address. PyPI still finds `rcN` within a minute on Dev. Beta is looked at
+  every 30 minutes, like Stable, and installs at once.
+- The desktop app of a flagged `X.Y.Z` installs only when the release's acceptance marker accepts that version.

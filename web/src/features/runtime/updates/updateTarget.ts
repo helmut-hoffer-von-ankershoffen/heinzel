@@ -73,8 +73,11 @@ function what(core: string | null, plugins: Change[]): string {
   return core ?? pluginWords ?? "";
 }
 
+/** The channel's name in a sentence: `edge` is what people read as Dev. */
+const buildName = (channel: string): string => (channel === "edge" ? t("channel.edge") : channel);
+
 function labelOf(core: string | null, build: string | null, plugins: number, unchecked: boolean, mode: Mode): string {
-  if (build) return t("updates.action.build", { channel: build });
+  if (build) return t("updates.action.build", { channel: buildName(build) });
   if (core && mode === "retry") return t("updates.action.retry", { version: core });
   if (core && mode === "optional")
     return t(unchecked ? "updates.action.nowUnchecked" : "updates.action.now", { version: core });
@@ -114,7 +117,11 @@ export function target(plan: SchemaUpdatePlan, { auto, channel, mode = "update" 
   const unchecked = core !== null && held ? core : null;
   const label = changes ? labelOf(core, build, plugins.length, unchecked !== null, mode) : t("updates.action.none");
   const words = what(
-    build ? t("updates.target.build", { channel: build }) : core ? t("updates.target.core", { version: core }) : null,
+    build
+      ? t("updates.target.build", { channel: buildName(build) })
+      : core
+        ? t("updates.target.core", { version: core })
+        : null,
     plugins,
   );
   const line = named

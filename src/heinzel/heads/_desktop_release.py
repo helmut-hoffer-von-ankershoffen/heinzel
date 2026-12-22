@@ -57,11 +57,16 @@ def platform_flavor(asked: DesktopFlavor | None, system: str | None = None) -> D
 
 
 REPOSITORY = "helmut-hoffer-von-ankershoffen/heinzel"
-# A published release: a final X.Y.Z or a release candidate X.Y.ZrcN (a GitHub pre-release with its own desktop assets).
-VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:rc[1-9][0-9]*)?")
+# A published release: a final X.Y.Z, a release candidate X.Y.ZrcN or a build X.Y.Z.devN, each with its own desktop
+# assets; GitHub flags the last two, and a candidate that has a plain number, as pre-releases.
+VERSION = re.compile(
+    r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:rc[1-9][0-9]*|\.dev(?:0|[1-9][0-9]*))?"
+)
 MANIFEST_NAME = "desktop-artifact-manifest.json"
 CORE_MANIFEST_NAME = "artifact-manifest.json"
 PROOF_NAME = "provenance.sigstore.json"
+ACCEPTANCE_NAME = "acceptance.json"
+MAX_MARKER = 4096
 API_TIMEOUT = 20
 """Seconds GitHub's API may stay silent before the request counts as stalled."""
 DOWNLOAD_TIMEOUT = 30
@@ -198,9 +203,10 @@ def _release_assets(tag: str, names: set[str], reporter: Reporter = SILENT) -> d
     except _NotFoundError as exc:
         msg = f"No desktop app is published for hz {tag.removeprefix('v')} yet: GitHub has no release {tag}. {LATER}"
         raise HeinzelError(msg) from exc
-    # A release candidate (`vX.Y.ZrcN`, the edge channel's) is published as a GitHub pre-release and carries its own
-    # desktop assets, verified like stable's (ADR 0114). A final version flagged pre-release is held for acceptance.
-    candidate = "rc" in tag
+    # A build or a release candidate (`vX.Y.Z.devN`, `vX.Y.ZrcN`) is published as a GitHub pre-release and carries its
+    # own desktop assets, verified like stable's (ADR 0114). A plain number flagged pre-release is a candidate for Beta
+    # once its acceptance marker is there, and held until then.
+    candidate = "rc" in tag or ".dev" in tag or _accepted(tag, release, reporter)
     flagged = release.get("prerelease")
     if (
         release.get("tag_name") != tag
@@ -235,6 +241,30 @@ def _release_assets(tag: str, names: set[str], reporter: Reporter = SILENT) -> d
         msg = "The official release does not provide the complete desktop artifact."
         raise HeinzelError(msg)
     return assets
+
+
+def _accepted(tag: str, release: dict[str, Any], reporter: Reporter) -> bool:
+    """Whether the flagged release `tag` carries an acceptance marker that accepts exactly this version."""
+    if release.get("prerelease") is not True or all(asset["name"] != ACCEPTANCE_NAME for asset in release["assets"]):
+        return False
+    request = Request(f"https://github.com/{REPOSITORY}/releases/download/{tag}/{ACCEPTANCE_NAME}")
+
+    def fetch() -> bytes:
+        with build_opener(_ReleaseRedirects()).open(request, timeout=API_TIMEOUT) as response:
+            return cast("bytes", response.read(MAX_MARKER + 1))
+
+    data = _retrying(fetch, "Asking GitHub whether the release is accepted", reporter)
+    if len(data) > MAX_MARKER:
+        return False
+    try:
+        marker = TypeAdapter(dict[str, Any]).validate_json(data, strict=True)
+    except ValidationError:
+        return False
+    return (
+        marker.get("project") == "heinzel"
+        and marker.get("version") == tag.removeprefix("v")
+        and marker.get("accepted") is True
+    )
 
 
 def _digest(path: Path) -> str:
@@ -486,6 +516,8 @@ def fetch_archive(
 
 
 def version_parts(version: str) -> tuple[int, ...]:
-    """The ordering of a release version: X.Y.ZrcN sorts after X.Y.Z(rc N-1) and before the final X.Y.Z."""
-    final, _, candidate = version.partition("rc")
-    return (*(int(part) for part in final.split(".")), 0 if candidate else 1, int(candidate or 0))
+    """The ordering of a release version: X.Y.Z.devN before X.Y.ZrcN before the final X.Y.Z, each by its number."""
+    final, build, number = version.partition(".dev")
+    if not build:
+        final, _, number = version.partition("rc")
+    return (*(int(part) for part in final.split(".")), 0 if build else 1 if number else 2, int(number or 0))

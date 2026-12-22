@@ -259,21 +259,24 @@ export const runtime = {
   // The update channel (setting `hz.update_channel`): Settings → Updates and the Updates pane (bead 51mra).
   "channel.title": "Update channel",
   "channel.stable": "Stable",
-  "channel.edge": "Edge",
+  // `edge` is the stored word of the channel people read as Dev.
+  "channel.edge": "Dev",
+  "channel.beta": "Beta",
   "channel.main": "Main branch",
   "channel.stableWhat":
-    "Stable: releases that passed the full tests. Going back to Stable never downgrades: what is installed stays until Stable is as new.",
-  "channel.edgeWhat":
-    "Edge also takes release candidates and edge plugins before the full tests; you can switch back any time.",
-  "channel.edgeRc": "Edge today: release candidate {version}.",
-  "channel.edgeNone": "Edge today: the newest release, {version}; no newer release candidate.",
-  "channel.edgeUnknown": "Edge today: couldn't check right now.",
-  "channel.confirmTitle": "Switch to Edge?",
+    "Stable: releases that passed every test. Going back to Stable never downgrades: what is installed stays until Stable is as new.",
+  "channel.betaWhat": "Beta: the next release about a day earlier, while it is still being tried out.",
+  "channel.edgeWhat": "Dev: every new build at once, with fewer tests. You can switch back any time.",
+  "channel.today": "{channel} today: {version}.",
+  "channel.todayUnknown": "{channel} today: couldn't check right now.",
+  "channel.confirmTitle": "Switch to {channel}?",
   "channel.confirmWhat": "Nothing installs now.",
+  "channel.betaUpdates": "On Beta, Heinzelmännchen installs each accepted candidate by itself, about one a day.",
   "channel.edgeUpdates":
-    "On Edge, Heinzelmännchen installs new release candidates by itself once they have passed their acceptance tests and are old enough, at most one an hour. The desktop app does not update by itself on Edge: you update it in the Updates pane.",
-  "channel.stays": "You have release candidate {version}. It stays until Stable is as new; nothing is downgraded.",
-  "channel.confirm": "Switch to Edge",
+    "On Dev, Heinzelmännchen installs each new build by itself once its checks passed, often several a day.",
+  "channel.stays":
+    "You have {version}, which is newer than {channel}. It stays until {channel} is as new; nothing is downgraded.",
+  "channel.confirm": "Switch to {channel}",
   "channel.cancel": "Cancel",
   "channel.saved": "Saved. The next update check uses {channel}.",
   "channel.failed": "Couldn't save the update channel: {reason} Nothing changed.",

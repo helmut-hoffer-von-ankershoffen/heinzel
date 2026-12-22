@@ -56,6 +56,11 @@ class Releases:
         self._check()
         return self.edge_wheel(str(max(map(Version, self.versions))), 1)
 
+    def beta_release(self, _timeout):
+        self._check()
+        plain = [item for item in map(Version, self.versions) if not item.is_prerelease]
+        return self.edge_wheel(str(max(plain)), 1)
+
     def edge_wheel(self, version, _timeout):
         if version not in self.versions:
             msg = "withdrawn"
@@ -191,6 +196,35 @@ def test_a_channel_only_a_newer_hz_knows_installs_stable_and_says_so(mac, capsys
     assert "hz.update_channel names an update channel this version does not know" in err
     assert "follows Stable" in err
     assert "nightly" not in err
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [("beta", "0.9.100"), ("edge", "0.9.101.dev3"), ("dev", "0.9.101.dev3"), ("stable", STABLE)],
+)
+def test_the_installer_follows_the_updaters_rule_on_every_channel(mac, capsys, name, expected):
+    choose(mac, name)
+    mac.releases = Releases(STABLE, "0.9.100", "0.9.101.dev3", accepted=("0.9.100", "0.9.101.dev3"))
+    mac.profiles |= {version: published(version) for version in ("0.9.100", "0.9.101.dev3")}
+    status, out, _err = dry_run(capsys)
+    assert status == 0
+    assert f"Heinzelmännchen {expected}: " in out
+
+
+def test_a_build_without_an_app_gives_way_to_the_one_before_it(mac, capsys):
+    choose(mac, "dev")
+    mac.releases = Releases(STABLE, "0.9.101.dev2", "0.9.101.dev3", accepted=("0.9.101.dev2", "0.9.101.dev3"))
+    mac.profiles["0.9.101.dev2"] = published("0.9.101.dev2")
+    assert "Heinzelmännchen 0.9.101.dev2: " in dry_run(capsys)[1]
+
+
+def test_the_way_back_to_a_candidate_names_its_wheel_because_it_is_not_on_pypi(mac, capsys):
+    wrote(mac, "0.9.100")
+    assert dry_run(capsys)[0] == 1
+    wrote(mac, "0.9.100")
+    message = dry_run(capsys)[2]
+    assert "uvx --from https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download/v0.9.100/" in message
+    assert "heinzel-0.9.100-py3-none-any.whl hz-install --profile" in message
 
 
 def test_a_uv_tool_does_not_vouch_for_an_app_in_another_python(mac, monkeypatch, capsys):

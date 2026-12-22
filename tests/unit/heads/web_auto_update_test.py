@@ -388,7 +388,7 @@ def test_a_postpone_from_any_window_holds_for_every_window_and_a_reload(make_ker
 def test_nothing_happens_while_off_or_on_another_channel_or_pinned(make_kernel, tmp_path):
     for options, words in [
         ({"on": False}, "off"),
-        ({"channel": "main"}, "stable and edge channels only"),
+        ({"channel": "main"}, "follow Stable, Beta and Dev only"),
         ({"restart": False}, "can't restart"),
         ({"pin": "commit"}, "pinned"),
     ]:
@@ -1111,7 +1111,7 @@ def _skips(caplog):
     [
         ({"on": False}, "Automatic updates are off."),
         ({"checks": False}, "check"),
-        ({"channel": "main"}, "stable and edge channels only"),
+        ({"channel": "main"}, "follow Stable, Beta and Dev only"),
         ({"restart": False}, "can't restart"),
         ({"pin": "commit"}, "pinned"),
     ],

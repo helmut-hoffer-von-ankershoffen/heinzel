@@ -28,7 +28,14 @@ export type MessageKey = keyof typeof en;
 
 /** The message for `key`, with `{name}` placeholders filled from `values`. */
 export function t(key: MessageKey, values: Record<string, string | number> = {}): string {
-  return en[key].replace(/\{(\w+)\}/g, (match, name: string) => (name in values ? String(values[name]) : match));
+  return en[key].replace(/\{(\w+)\}/g, (match, name: string) =>
+    name in values ? shownVersion(String(values[name])) : match,
+  );
+}
+
+/** A build's version as people read it: `0.9.100-dev.31`, not the file form `0.9.100.dev31`. Other text stays. */
+export function shownVersion(text: string): string {
+  return text.replace(/^(\d+\.\d+\.\d+(?:rc\d+)?)\.dev(\d+)$/, "$1-dev.$2");
 }
 
 const usd = new Intl.NumberFormat("en", {

@@ -19,6 +19,7 @@ from rich.text import Text
 from heinzel import __version__
 from heinzel.heads.cli._render import TerminalSafe
 from heinzel.kernel import HeinzelError, ReleaseCache, ReleaseSource
+from heinzel.services.install._channels import shown_version
 
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
@@ -51,7 +52,9 @@ def notice(kernel: "_head_view.HeadKernel") -> str | None:
     if not enabled(kernel):
         return None
     latest = ReleaseCache(kernel.settings.cache_dir).newer_than(__version__, kernel.settings.update_channel)
-    return f"hz {latest} is available (installed {__version__}): hz system update\n{WHATS_NEW}" if latest else None
+    if not latest:
+        return None
+    return shown_version(f"hz {latest} is available (installed {__version__}): hz system update\n{WHATS_NEW}")
 
 
 def print_notice(kernel: "_head_view.HeadKernel", console: Console) -> None:
@@ -66,7 +69,7 @@ def changelog_header(kernel: "_head_view.HeadKernel") -> str | None:
         latest := ReleaseCache(kernel.settings.cache_dir).newer_than(__version__, kernel.settings.update_channel)
     ):
         return None
-    return f"You're on hz {__version__}; hz {latest} is available: hz system update. {WHATS_NEW}"
+    return shown_version(f"You're on hz {__version__}; hz {latest} is available: hz system update. {WHATS_NEW}")
 
 
 def print_changelog_header(kernel: "_head_view.HeadKernel", console: Console, result: object) -> None:

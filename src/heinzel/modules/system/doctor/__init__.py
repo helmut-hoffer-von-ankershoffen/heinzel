@@ -20,6 +20,7 @@ from heinzel.modules.system.doctor import _activity, _compute
 from heinzel.modules.system.doctor import _repair_walk as fixing
 from heinzel.modules.system.doctor._self_heal import Healer, HealReport
 from heinzel.services.core._settings import unknown_update_channel
+from heinzel.services.install._channels import shown_version
 from heinzel.spec._activity import WINDOWS, ActivityReport
 
 MINIMUM_PYTHON = (3, 15)
@@ -386,11 +387,11 @@ def release_check(settings: Settings) -> Check:
         return Check(
             name="release",
             status=Status.UP,
-            detail=f"hz {latest} is available (installed {__version__}){failed}",
+            detail=shown_version(f"hz {latest} is available (installed {__version__}){failed}"),
             fix="hz system update",
         )
     if cache.latest is not None:
-        detail = f"hz {__version__} is up to date (latest release {cache.latest}){failed}"
+        detail = shown_version(f"hz {__version__} is up to date (latest release {cache.latest}){failed}")
     elif cache.error:
         detail = f"no release known yet; the last check failed: {cache.error}"
     else:
