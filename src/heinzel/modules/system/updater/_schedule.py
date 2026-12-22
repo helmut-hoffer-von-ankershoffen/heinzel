@@ -43,6 +43,7 @@ from heinzel.kernel import (
     DaemonAttestation,
     Installation,
     OperationLet,
+    PluginRelease,
     PluginReleases,
     ReleaseCache,
     ReleaseSource,
@@ -422,7 +423,7 @@ class Schedule(SchedulePluginNews, ScheduleRetry):
             core_ok = False
             errors.append(f"hz: {error_reason(exc)}")
         try:
-            news = self._check_plugins(settings, now)
+            news = self._check_plugins(settings, now, core.core)
         except Exception as exc:  # noqa: BLE001 - the same for the plugins
             log_event(log, "update.auto.check", outcome="error", target="plugins", error=str(exc))
             news = None
@@ -469,19 +470,21 @@ class Schedule(SchedulePluginNews, ScheduleRetry):
         if index is None:
             return _schedule_edge.CoreCheck()
         held: str | None = None
-        asked = 0
+        young: list[PluginRelease] = []
+        asked, hours = 0, settings.auto_update_min_age_hours
         for candidate in _core_candidates(index, version, Version(self._version)):
-            if not _old_enough(candidate.uploaded_at, settings.auto_update_min_age_hours, now):
+            if not _old_enough(candidate.uploaded_at, hours, now):
+                young.append(candidate)
                 continue
             verdict, commit = self._core_verdict(source, candidate.version)
             if verdict == "accepted":
-                return _schedule_edge.CoreCheck(candidate.version, commit)
+                return _schedule_edge.with_young(_schedule_edge.CoreCheck(candidate.version, commit), young, hours)
             if verdict == "held" and held is None:
                 held = candidate.version
             asked += 1
             if asked >= CORE_FALLBACKS:
                 break
-        return _schedule_edge.CoreCheck(held=held)
+        return _schedule_edge.with_young(_schedule_edge.CoreCheck(held=held), young, hours)
 
     def _core_verdict(self, source: ReleaseSource, version: str) -> tuple[str, str | None]:
         """Whether hz `version` may install itself ("accepted"), waits for acceptance ("held") or never ("pre-release").

@@ -163,3 +163,20 @@ release from PyPI installs at once when PyPI's files are exactly files of the pu
 Its statement was never signature-checked, so it proved only write access to the repository, which the Release's own
 digests prove as well. Every other release, and every release on `stable`, waits `auto_update_plugin_min_age_hours` (24) as before. The check
 runs every minute on edge (ADR 0114, amended 18 Dec).
+
+**Amendment, 22 Dec: the newest release that is old enough and fits, not only the newest one.** A plugin with eight
+releases in 25 hours stayed where it was on `stable` for four days, because the minimum age was measured for its newest
+release alone. Automatic updates now look from the newest release back to the installed one, on PyPI and at release
+tags, and take the first that is old enough, that hz allows (the hz installed with it, `Requires-Dist: heinzel`) and
+that can move with what it needs of other plugins. The next one follows once it is old enough. They never step back.
+
+- **Withdrawn while it waited:** a release that is yanked, or whose tag or GitHub Release is gone, a draft or a
+  pre-release, is passed over. Whoever replaces a faulty release has to withdraw it: a newer version alone says nothing
+  against the one before, for every quick release would look the same.
+- **Requests:** PyPI's one answer lists all releases. Of a tag that waits, GitHub is asked once for its Release and
+  again when it is due; at most 12 tags of a plugin are new at one check. What a release needs is read once.
+- **What the status says:** the release that comes next and the newest one, each with its time, and why the newest
+  release that is old enough but doesn't fit waits. A release hz doesn't allow is no longer left to uv, which undid
+  the whole update for it.
+- **hz itself** follows the same rule on `beta` and `edge` when a person set a minimum age, or while the newest release
+  has no verdict; `stable` did already. Once a signed channel file is used, only the releases it names count.

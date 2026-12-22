@@ -6,24 +6,30 @@ updates install it at the first check after it is published (18 Dec: no wait on 
 hz, accepted (its acceptance marker says so, for exactly the wheel's digest GitHub names), and its wheel is the one
 first seen for that version: a wheel replaced under the same tag holds that version for good. Only a minimum age set
 by hand (`auto_update_min_age_hours` in a settings file or variable; on edge its default is 0) makes it wait; nothing
-soaks after an install. Anything unknown holds it; `hz system update` installs it by hand without asking.
+soaks after an install. Anything unknown holds it; `hz system update` installs it by hand without asking. While the
+newest one waits, the newest older one that may install now goes first, so quick releases never keep hz where it is.
 
 Residual: whoever can write the releases can replace a wheel and its marker together before any Mac saw either; only
 verifying the wheel's attestation closes that, on stable too.
 """
 
+__lazy_modules__ = ["heinzel.modules.system.updater._schedule_policy"]
+
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
+from functools import partial
 
 from packaging.version import InvalidVersion, Version
 
-from heinzel.kernel import EdgeRelease, ReleaseCache, ReleaseSource, Settings
+from heinzel.kernel import EdgeRelease, PluginRelease, ReleaseCache, ReleaseSource, Settings
+from heinzel.kernel._logging import log_event
 from heinzel.kernel._logging import step as log_step
 from heinzel.modules.system.updater._schedule_kernel import UpdateKernel
 from heinzel.modules.system.updater._schedule_plan import ACCEPTANCE_EVENT, TIMEOUT, Plan, found, success_message
 from heinzel.modules.system.updater._schedule_plan import done as _done
+from heinzel.modules.system.updater._schedule_policy import CORE_FALLBACKS
 from heinzel.services.install._channels import CANDIDATE_CHANNELS, channel_release, shown_version
 
 _SHA256_LENGTH = 64
@@ -170,6 +176,21 @@ def _too_soon(release: EdgeRelease, hours: int, now: datetime) -> str | None:
     return f"it is under {hours} hours old; it installs itself from {_at(due)}." if now < due else None
 
 
+def with_young(check: CoreCheck, young: list[PluginRelease], hours: int) -> CoreCheck:
+    """On Stable: `check` with the newest release still too new held, and when it and the one before it install.
+
+    `young` are the releases passed over for their age, newest first; one of unknown age is not named.
+    """
+    due = [(item.version, item.uploaded_at + timedelta(hours=hours)) for item in young if item.uploaded_at is not None]
+    if not due or due[0][0] != young[0].version:
+        return check
+    (newest, last), (following, first) = due[0], min(due, key=lambda item: item[1])
+    reason = f"{_what(newest)} {newest} waits: it is under {hours} hours old; it installs itself from {_at(last)}."
+    if following != newest:
+        reason += f" Before it, {following} installs itself from {_at(first)}."
+    return replace(check, held=newest, reason=reason)
+
+
 def _untrusted(release: EdgeRelease, accepted: Callable[[str], str | None]) -> str | None:
     """Why `release` is not trusted to install itself: not accepted, no checkable digest, or not the accepted wheel."""
     wheel = accepted(release.version)
@@ -186,7 +207,10 @@ def _untrusted(release: EdgeRelease, accepted: Callable[[str], str | None]) -> s
 def check_edge_core(  # noqa: PLR0913, PLR0917 - the kernel, the plan and the facts of this look
     kernel: UpdateKernel, settings: Settings, now: datetime, running: str, plan: Plan, events: logging.Logger
 ) -> CoreCheck:
-    """Edge's newest release, a release candidate or stable, once it may install itself; else the one held, and why.
+    """The newest release on Beta or Dev once it may install itself; else it is held, with why.
+
+    Then the newest older one that may install now is announced all the same: it was published at least the minimum age
+    ago and is accepted. Releases in quick succession would otherwise keep hz where it is.
 
     Whatever the release source raises (no published release, no wheel with a digest, offline, an unreadable
     acceptance marker) fails the look: nothing new is announced.
@@ -202,11 +226,21 @@ def check_edge_core(  # noqa: PLR0913, PLR0917 - the kernel, the plan and the fa
             s.skip("not accepted")
             return None
 
-    return edge_core(
-        release,
-        running=running,
-        hours=core_min_age_hours(settings),
-        now=now,
-        seen=(plan.edge_seen, plan.edge_seen_digest),
-        accepted=accepted,
-    )
+    hours = core_min_age_hours(settings)
+    seen = plan.edge_seen, plan.edge_seen_digest
+    judged = partial(edge_core, running=running, hours=hours, now=now, seen=seen, accepted=accepted)
+    newest = judged(release)
+    if newest.held is None:
+        return newest
+    try:  # the newest one waits: an older one that may install now goes first
+        below, until = newest.held, now - timedelta(hours=hours)
+        for _ in range(CORE_FALLBACKS):
+            older = source.older_release(settings.update_channel, below, until, TIMEOUT)
+            if older is None or Version(older.version) <= Version(running):
+                break
+            if (first := judged(older)).core is not None:
+                return replace(newest, core=first.core, digest=first.digest)
+            below = older.version
+    except (OSError, ValueError, TypeError) as exc:  # the newest one's answer stands
+        log_event(events, "update.auto.older", level=logging.DEBUG, outcome="error", error=str(exc))
+    return newest

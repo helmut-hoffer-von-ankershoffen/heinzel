@@ -103,6 +103,14 @@ class ReleaseSource:
         """
         raise NotImplementedError
 
+    def older_release(self, channel: str, below: str, until: datetime, timeout: float) -> EdgeRelease | None:
+        """The newest release on Beta or Dev below version `below` that was published by `until`; None without one.
+
+        Asked when the newest one has to wait, so that releases in quick succession never keep hz where it is.
+        """
+        del channel, below, until, timeout
+        return None
+
     def edge_wheel(self, version: str, timeout: float) -> EdgeRelease:
         """Release `version` as the edge channel installs it: its wheel bound by its digest, asked again now.
 

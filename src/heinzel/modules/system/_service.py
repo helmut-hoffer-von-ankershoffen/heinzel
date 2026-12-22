@@ -350,9 +350,10 @@ class GitHubReleases(SignedSource):
                 return self._index.edge(*self._index.newest(timeout, prereleases=prereleases))
         return None
 
-    def _listed(self, channel: str, timeout: float) -> EdgeRelease:
-        """The newest release of `channel` in GitHub's list; its publication moment is kept."""
-        answer = self._listing.read(NEWEST, timeout)
+    @override
+    def _listed(self, channel: str, timeout: float, keep: Callable[[object], bool] = lambda _item: True) -> EdgeRelease:
+        """The newest release of `channel` in GitHub's list that `keep` keeps; its publication moment is kept."""
+        answer = [item for item in self._listing.read(NEWEST, timeout) if keep(item)]
         release = _edge_release(answer, channel, lambda version: self.accepted_wheel(version, timeout))
         if release.published_at is not None:
             self._index.moments.remember(self.repository, release.version, release.published_at)

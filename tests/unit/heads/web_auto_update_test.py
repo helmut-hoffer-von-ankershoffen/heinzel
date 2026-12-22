@@ -923,7 +923,11 @@ def test_a_newer_release_too_new_never_holds_back_an_older_one_old_enough(make_k
     kernel.bind(PluginReleases, Train(uploads))
     kernel.bind(ReleaseSource, releases := Accepting("9.9.9", {"9.9.9", "9.9.8", "9.9.7", "9.9.6"}))
     made.check(clock.now)
-    assert (made.plan.core, made.plan.commit, made.plan.core_held) == ("9.9.7", COMMIT, None)
+    assert (made.plan.core, made.plan.commit, made.plan.core_held) == ("9.9.7", COMMIT, "9.9.9")
+    assert made.status().core_held_reason == (
+        "Release 9.9.9 waits: it is under 6 hours old; it installs itself from 2026-11-02 14:39 UTC. "
+        "Before it, 9.9.8 installs itself from 2026-11-02 09:04 UTC."
+    )
     assert releases.asked == ["9.9.7"]  # the too-new ones are never asked for acceptance
     clock.now = START + timedelta(hours=1)
     made.check(clock.now)
@@ -1530,7 +1534,8 @@ def test_a_young_release_is_not_asked_for_its_verdict(make_kernel, tmp_path):
     kernel.bind(ReleaseSource, Releases(accepted=AssertionError("asked too early")))
     kernel.bind(PluginReleases, Plugins(core_uploaded=START))
     advance(made, clock, 5 * 60)
-    assert (made.status().core, made.status().core_held, made.status().core_checked) == (None, None, True)
+    assert (made.status().core, made.status().core_held, made.status().core_checked) == (None, "9.9.9", True)
+    assert "it installs itself from 2026-11-02 15:00 UTC" in made.status().core_held_reason
 
 
 def test_the_hold_survives_a_restart_in_the_saved_plan():

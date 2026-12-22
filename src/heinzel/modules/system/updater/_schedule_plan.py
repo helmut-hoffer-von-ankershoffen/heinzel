@@ -99,9 +99,9 @@ class Plan:
     held_plugins: list[str] = field(default_factory=list[str])
     """One line per plugin release the last check held back: still too new, or another plugin can't move with it."""
     core_held: str | None = None
-    """A newer hz release the last check held back, because its release is not accepted (yet)."""
+    """A newer hz release the last check held back: not accepted (yet), or too new."""
     core_held_reason: str | None = None
-    """Why `core_held` waits, in plain words, when the edge channel holds it; None for stable's acceptance wait."""
+    """Why `core_held` waits, in plain words, and from when it installs; None for stable's acceptance wait."""
     digest: str | None = None
     """On edge: the sha256 of the announced hz release's wheel when it was announced; asked again before installing."""
     edge_seen: str | None = None
@@ -537,18 +537,19 @@ class AutoUpdateStatus(BaseModel):
     )
     plugins_held: list[str] = Field(
         default_factory=list[str],
-        description="One line per plugin release held back: too new for `auto_update_plugin_min_age_hours` (with "
-        "when it is accepted), or because another plugin can't move with it.",
+        description="What waits of the plugins, one line each: the release that comes next and the newest one while "
+        "they are too new for `auto_update_plugin_min_age_hours` (with when they install), or a release that another "
+        "plugin or hz does not allow.",
     )
     core_held: str | None = Field(
         default=None,
-        description="A newer hz release automatic updates hold back because it is not accepted yet; installing it by "
-        "hand (`hz system update`) still works.",
+        description="A newer hz release automatic updates hold back because it is not accepted yet or too new; an "
+        "older one may install before it (`core`). Installing it by hand (`hz system update`) still works.",
     )
     core_held_reason: str | None = Field(
         default=None,
-        description="On the edge channel: why automatic updates hold `core_held` back, in plain words (not accepted "
-        "yet, too new, or the installed one is still being tried out); None on stable, where it is acceptance.",
+        description="Why automatic updates hold `core_held` back, in plain words, with when it installs if it is too "
+        "new; None on stable while it is not accepted.",
     )
     blocked: str | None = Field(
         default=None,

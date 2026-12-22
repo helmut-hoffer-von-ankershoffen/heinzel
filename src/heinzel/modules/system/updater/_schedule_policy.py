@@ -190,6 +190,8 @@ class AgeGate:
     now: datetime
     edge: bool = False
     """Whether this installation follows edge: `announceable` installs followed and first-party releases at once."""
+    core: str | None = None
+    """The hz the plugins install beside: the release announced with them, or the one that runs. None: not judged."""
 
     def __call__(self, release: PluginRelease) -> bool:
         """Whether `release` is old enough to install now."""
