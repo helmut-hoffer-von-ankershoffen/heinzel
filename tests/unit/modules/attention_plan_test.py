@@ -65,7 +65,7 @@ def following(start: int = 0, end: int = 30, *, others: bool = True) -> Event:
 FREE_EARLY = ["onmyway", "late", "decline", "mute", "skip"]
 FREE_JOIN = ["join", *FREE_EARLY]
 NONE = ["ended", "extend", "mute", "skip"]
-FOLLOW = ["join", "onmyway", "late", "extend", "ended", "decline", "gonext", "mute", "skip"]
+FOLLOW = ["join", "onmyway", "extend", "late", "ended", "decline", "gonext", "mute", "skip"]
 GOING = ["join", "late", "arrived", "tell", "back", "mute", "skip"]
 TABLE: dict[str, tuple[list[Event], str, list[list[str]]]] = {
     "free": ([following()], "free", [FREE_JOIN] * 7 + [[]]),
@@ -131,13 +131,9 @@ def test_a_block_without_other_people_is_never_ended_late_or_missed() -> None:
     assert (ending.mode, ending.can, ending.quiet) == ("meet-none", ["ended", "extend", "mute", "skip"], False)
     after = plan([current(), unlinked(others=False)], at(-2))
     assert after is not None
-    assert (after.mode, after.can) == ("meet-follow", ["onmyway", "extend", "ended", "mute", "skip"]), "nobody to tell"
-    assert not after.quiet, "the running meeting's end still counts aloud"
-    going = plan([current(), unlinked(others=False)], at(-2), State(id=after.id, mode="free"))
-    assert going is not None
-    assert (going.mode, going.quiet, going.can) == ("free", True, ["onmyway", "mute", "skip"])
-    ended = [State(id=after.id, mode="free")]
-    assert plan([current(), unlinked(others=False)], at(1), ended) is None, "ended before a block: never late for it"
+    assert (after.mode, after.can) == ("meet-none", ["ended", "extend", "mute", "skip"]), "a block is nobody's meeting"
+    assert after.after is not None
+    assert (after.quiet, after.after.kind) == (False, "own"), "the running meeting's end still counts aloud"
 
 
 def test_state_applies_to_its_own_object_only() -> None:
@@ -257,7 +253,7 @@ def test_a_start_at_the_end_of_a_meeting_counts_after_a_meeting_inside_it() -> N
         item = plan(events, at(minute))
         assert item is not None, minute
         assert (item.mode, item.target, item.next and item.next.title) == (
-            "free",
+            "meet-follow",
             int(ELEVEN.timestamp()),
             "Supplier review",
         )

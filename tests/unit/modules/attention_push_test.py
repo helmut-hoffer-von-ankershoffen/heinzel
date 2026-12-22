@@ -75,7 +75,11 @@ def test_free_steps_ring_as_the_phone_does() -> None:
 
 
 def test_the_end_of_a_meeting_rings_at_zero() -> None:
-    assert [(a.offset, a.sound, a.body) for a in alerts(item("meet-none"))] == [(0, "standard", "Time is up.")]
+    assert [(a.offset, a.sound, a.body) for a in alerts(item("meet-none"))] == [
+        (-5, "tap", "5 minutes left. Decide, and who does what."),
+        (-2, "tap", "2 minutes. Wrap up."),
+        (0, "standard", "Time is up."),
+    ]
     follow = alerts(item("meet-follow"))
     assert [(a.offset, a.sound) for a in follow] == [
         (-5, "tap"),

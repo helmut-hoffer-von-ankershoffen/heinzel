@@ -40,7 +40,7 @@ struct AttentionStateTests {
         precondition(object.speaker.session == "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV", "the speaker's session decodes")
         precondition(object.speaker.name == "Mina" && object.done == nil && !object.muted && !object.skip && !object.told)
         precondition(object.allows(.gonext) && object.allows(.extend) && object.allows(.join))
-        precondition(object.row.filter { !$0.more }.map(\.word) == ["join", "onmyway", "late", "stay"] && object.loudness == .full)
+        precondition(object.row.filter { !$0.more }.map(\.word) == ["join", "onmyway", "stay"] && object.loudness == .full)
         let empty = AttentionResponse.decode(Data(#"{"v":1,"object":null}"#.utf8))!
         precondition(empty.object == nil)
         precondition(AttentionResponse.decode(Data(#"{"v":2,"object":null}"#.utf8)) == nil)
@@ -96,8 +96,8 @@ struct AttentionStateTests {
             ]),
             (.meetNone, [
                 (-10, "Roadmap sync ends at 11:00.", .none, .silent, .silent, .silent),
-                (-5, "5 minutes left here.", .none, .silent, .silent, .haptic),
-                (-2, "2 minutes left.", .amber, .silent, .silent, .haptic),
+                (-5, "5 minutes left. Decide, and who does what.", .none, .silent, .haptic, .haptic),
+                (-2, "2 minutes. Wrap up.", .amber, .silent, .haptic, .haptic),
                 (-1, "One minute left.", .amber, .silent, .silent, .silent),
                 (0, "Time is up.", .red, .silent, .sound, .sound),
                 (1, "1 min over time.", .red, .silent, .silent, .silent),
@@ -106,8 +106,8 @@ struct AttentionStateTests {
             ]),
             (.meetFollow, [
                 (-10, "Ends at 11:00, then Supplier review.", .none, .silent, .silent, .silent),
-                (-5, "5 minutes left here. Supplier review is next.", .none, .silent, .haptic, .haptic),
-                (-2, "2 minutes, then Supplier review.", .amber, .silent, .haptic, .haptic),
+                (-5, "5 minutes left. Decide, and who does what. Supplier review is next.", .none, .silent, .haptic, .haptic),
+                (-2, "2 minutes. Wrap up, then Supplier review.", .amber, .silent, .haptic, .haptic),
                 (-1, "One minute, then Supplier review.", .amber, .silent, .haptic, .haptic),
                 (0, "Supplier review now. Roadmap sync is over time.", .red, .silent, .sound, .sound),
                 (1, "1 min late for Supplier review.", .red, .ringOnce, .silent, .silent),
@@ -174,6 +174,7 @@ struct AttentionStateTests {
         precondition(at(0, make(.free)).detail == "Supplier review · 11:00")
         placeLines()
         headlines()
+        severalAtOnce()
         let going = at(-2, make(.going))
         precondition(going.line == "You are on your way to Supplier review." && going.countdown == "11:00")
         precondition(going.colour == .none && going.macSound == .silent && going.phoneSound == .silent)
@@ -191,7 +192,7 @@ struct AttentionStateTests {
             id: "a1", rev: 1, mode: .meetFollow, target: boundary, nextStart: boundary, current: .init(title: long),
             next: .init(title: long), speaker: .init(name: "Mina", hat: "#0f766e"), told: false, muted: false,
             skip: false, can: [])
-        precondition(at(-2, wordy).line == "2 minutes, then \(cut).", at(-2, wordy).line)
+        precondition(at(-2, wordy).line == "2 minutes. Wrap up, then \(cut).", at(-2, wordy).line)
         precondition(at(0, wordy).line == "\(cut) now. \(cut) is over time.")
         precondition(at(-2, wordy).detail == "Next: \(cut) · 11:00")
         precondition(at(0, make(.free)).line == "Now." && at(-5, make(.free)).line == "Supplier review in 5 minutes.")
@@ -210,13 +211,36 @@ struct AttentionStateTests {
         precondition(skipped.macSound == .silent && skipped.phoneSound == .silent && skipped.live)
     }
 
+    /// Two meetings at once: when to leave the running one, and both names while the person has not chosen.
+    static func severalAtOnce() {
+        var leaving = make(.meetFollow)
+        leaving.runsUntil = boundary + 900
+        precondition([-10, -5, -2, -1, 0, 2].map { at($0, leaving).line } == [
+            "Leave at 11:00 for Supplier review.", "Leave in 5 minutes for Supplier review.",
+            "2 minutes. Say goodbye, then Supplier review.", "One minute, then Supplier review.",
+            "Supplier review now. Roadmap sync is still on.", "2 min late for Supplier review."])
+        precondition(at(-5, leaving).headline == "Leave in 5 minutes." && at(0, leaving).headline == "Time to leave.")
+        // A break is silent until it is time to go; the steps after it are planned.
+        var resting = make(.free)
+        (resting.pause, resting.goAt) = (true, boundary - 120)
+        precondition(at(-5, resting).phoneSound == .silent && at(-5, resting).colour == .none)
+        precondition(at(-2, resting).phoneSound == .soundAndHaptic && at(0, resting).colour == .red)
+        var either = make(.free)
+        either.also = .init(title: "Budget round", start: boundary)
+        either.either = []
+        precondition(at(-5, either).line == "Supplier review or Budget round in 5 minutes.")
+        var focus = make(.meetNone)
+        focus.current = .init(title: "Deep work", kind: "focus")
+        precondition(at(0, focus).line == "Focus time is over.")
+    }
+
     /// The first line of a surface that also shows the sub line: it never names what the sub line names.
     static func headlines() {
         let steps = [-10, -5, -2, -1, 0, 1]
         let table: [(AttentionMode, [String])] = [
-            (.meetFollow, ["Ends at 11:00.", "5 minutes left here.", "2 minutes left.", "One minute left.", "Time is up.",
+            (.meetFollow, ["Ends at 11:00.", "5 minutes left. Decide, and who does what.", "2 minutes. Wrap up.", "One minute left.", "Time is up.",
                            "1 min late."]),
-            (.meetNone, ["Ends at 11:00.", "5 minutes left here.", "2 minutes left.", "One minute left.", "Time is up.",
+            (.meetNone, ["Ends at 11:00.", "5 minutes left. Decide, and who does what.", "2 minutes. Wrap up.", "One minute left.", "Time is up.",
                          "1 min over time."]),
             (.free, ["Up next.", "Starts in 5 minutes.", "2 minutes. Time to get up.", "One minute. They are waiting.",
                      "Now.", "1 min late."]),
@@ -236,7 +260,7 @@ struct AttentionStateTests {
         precondition(at(0, make(.going)).headline == "It has started.")
         precondition(at(-2, make(.going)).detail == "Supplier review" && at(-2, make(.going)).place == "Video call")
         // The one-line surfaces keep the full sentence, which the server's `_spoken` repeats.
-        precondition(at(-5, make(.meetFollow)).line == "5 minutes left here. Supplier review is next.")
+        precondition(at(-5, make(.meetFollow)).line == "5 minutes left. Decide, and who does what. Supplier review is next.")
         precondition(at(-5, make(.meetFollow)).headline != at(-5, make(.meetFollow)).line)
         let done = at(0, make(.meetFollow, done: .init(kind: .joined, at: boundary)))
         precondition(done.headline == done.line && done.headline == "Joined Supplier review.")

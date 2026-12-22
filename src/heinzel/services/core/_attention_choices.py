@@ -32,6 +32,12 @@ Act = Literal[
     "tell",
     "accept",
     "tentative",
+    "break",
+    "focus",
+    "travel",
+    "choose",
+    "stay",
+    "leave",
 ]
 Level = Literal["full", "soft", "silent"]
 """How loud the display is: `full` grows, wiggles, moves to the middle and sounds; `soft` (you said maybe) grows at the
@@ -58,6 +64,16 @@ Word = Literal[
     "decline_invitation",
     "accept_join",
     "accept_onmyway",
+    "break",
+    "break_late",
+    "focus",
+    "choose",
+    "choose_instead",
+    "stay_here",
+    "rejoin",
+    "join_still",
+    "join_late",
+    "leave",
 ]
 
 
@@ -88,6 +104,9 @@ class Can(BaseModel):
 
     tell: bool = Field(default=True, description="Someone of the next meeting can be written to.")
     ask: bool = Field(default=True, description="A stay-longer is told to the next meeting's organiser.")
+    follow: bool = Field(
+        default=False, description="A stay-longer tells someone on chat, or moves a meeting for its guests."
+    )
     answer: bool = Field(default=True, description="The invitation can be answered through the calendar.")
 
 
@@ -100,37 +119,73 @@ def level(upcoming: Event | None, *, others: bool, running: bool) -> Level:
     return "silent" if upcoming.response == "pending" or not others else "full"
 
 
-def choices(  # noqa: PLR0913 - the situation, the next meeting and what can be carried out
-    mode: Mode,
-    upcoming: Event | None,
-    *,
-    link: bool,
-    others: bool,
-    can: Can | None = None,
-    announced: bool = False,
-) -> list[Choice]:
+class Way(BaseModel):
+    """What decides the row besides the situation and the answer."""
+
+    model_config = ConfigDict(frozen=True)
+
+    link: bool = False  # the next meeting has a video link
+    others: bool = False  # someone besides the person takes part in it
+    announced: bool = False  # they were told already that the person is coming
+    after: str | None = None  # what follows the running meeting when no meeting does: `After.kind`
+    time_left: bool = False  # a break fits before it is time to go
+    overlaps: bool = False  # the next meeting starts before the running one ends
+    either: bool = False  # two start then and nobody chose: each has its own Join
+    away: bool = False  # the person is out of office then
+
+
+_ABOUT_ONE = frozenset({"join", "onmyway", "late", "decline", "break", "stay"})
+"""The acts that concern one next meeting."""
+
+
+def choices(mode: Mode, upcoming: Event | None, way: Way, can: Can | None = None) -> list[Choice]:
     """The row for one situation: first what is one click away, then what is behind More.
 
-    `link` says whether `upcoming` has a video link, `others` whether someone besides the person takes part,
-    `announced` that they were already told that the person is coming.
+    At most four stand in sight. In a running meeting ending it is the easiest click, going to the next one included,
+    and making it longer is never filled.
     """
     can = can or Can()
     if upcoming is not None and upcoming.response == "pending":
         can = can.model_copy(update={"tell": False})  # whoever sent an unanswered invitation gets no message
     if mode == "meet-none" or upcoming is None:
-        return [
-            Choice(act="ended", word="ended", primary=True),
-            Choice(act="extend", word="extend"),
-            *_hiding(sounds=True),
-        ]
+        return _nothing_next(way, can)
     if mode == "going":
-        return _going(upcoming, link=link, others=others, can=can, announced=announced)
+        return _going(upcoming, link=way.link, others=way.others, can=can, announced=way.announced)
     if upcoming.response == "pending":
-        return _unanswered(link=link, can=can)
-    return _coming(mode, upcoming, link=link, others=others, can=can)
+        return _unanswered(link=way.link, can=can)
+    row = _coming(mode, upcoming, way, can)
+    if way.either:
+        return [choice for choice in row if choice.act not in _ABOUT_ONE]
+    return _declining_first(row) if way.away else row
 
 
-def _coming(mode: Mode, upcoming: Event, *, link: bool, others: bool, can: Can) -> list[Choice]:
+def _nothing_next(way: Way, can: Can) -> list[Choice]:
+    first = {
+        "focus": [Choice(act="focus", word="focus", primary=True)],
+        "back": [Choice(act="join", word="rejoin", primary=True)],
+    }.get(way.after or "", [])
+    return [
+        *first,
+        Choice(act="ended", word="ended", primary=not first),
+        *([Choice(act="join", word="join_still")] if way.after == "still" else []),
+        Choice(act="extend", word="extend", tells=can.follow),
+        *_hiding(sounds=True),
+    ]
+
+
+def _declining_first(row: list[Choice]) -> list[Choice]:
+    """Out of office: declining stands first, and a break is behind More."""
+    decline = [choice.model_copy(update={"more": False}) for choice in row if choice.act == "decline"]
+    rest = [
+        choice.model_copy(update={"more": choice.more or (bool(decline) and choice.act == "break")})
+        for choice in row
+        if choice.act != "decline"
+    ]
+    return [*decline, *rest]
+
+
+def _coming(mode: Mode, upcoming: Event, way: Way, can: Can) -> list[Choice]:
+    link, others, time_left = way.link, way.others, way.time_left
     somewhere = is_somewhere(upcoming)
     late = [Choice(act="late", word="late", tells=True)] if others and can.tell else []
     decline = [Choice(act="decline", word="decline", more=True, tells=True)] if others and can.answer else []
@@ -148,14 +203,24 @@ def _coming(mode: Mode, upcoming: Event, *, link: bool, others: bool, can: Can) 
             Choice(act="accept", word="accept"),
             Choice(act="decline", word="decline_invitation", tells=True),
         ]
-        late, decline = [choice.model_copy(update={"more": True}) for choice in late], []
-    row += late
+        late, decline = _behind(late), []
     if mode == "meet-follow":
+        # Going, or a break before it, ends the running meeting; staying longer comes last.
         row += [
-            Choice(act="extend", word="stay", tells=others and can.ask, more=maybe),
+            *([Choice(act="break", word="break", more=maybe)] if time_left else []),
+            *([Choice(act="stay", word="stay_here", more=maybe)] if way.overlaps else []),
+            Choice(act="extend", word="stay", tells=(others and can.ask) or can.follow, more=maybe or way.overlaps),
+            *_behind(late),
+            *([] if time_left or not late else [Choice(act="late", word="break_late", more=True, tells=True)]),
             Choice(act="ended", word="ended", more=True),
         ]
+    else:
+        row += late
     return [*row, *decline, *_hiding(sounds=mode == "meet-follow" or (others and not maybe))]
+
+
+def _behind(row: list[Choice]) -> list[Choice]:
+    return [choice.model_copy(update={"more": True}) for choice in row]
 
 
 def _unanswered(*, link: bool, can: Can) -> list[Choice]:

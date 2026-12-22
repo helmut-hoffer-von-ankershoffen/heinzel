@@ -468,7 +468,7 @@ def test_every_way_to_answer_goes_through_the_same_claim(
 
 
 def test_the_other_of_two_joined_stays_joined_when_the_first_is_cancelled(day: World) -> None:
-    day.events = [_meeting("one", 0, 60), _meeting("two", 0, 60)]
+    day.events = pair()
     day.now = at(-6)
     day.done(day.read(), "join", other=True)
     calendar(day, one="cancelled")()
@@ -962,8 +962,8 @@ def test_a_read_that_began_first_and_fails_last_never_wipes_the_good_one(
     _restart(world)
     assert world.read()["mode"] == "free"
     assert [line.partition(" (as of ")[0] for line in found] == [
-        "-5 5 minutes left here. next is next.",
-        "-2 2 minutes, then next.",
+        "-5 5 minutes left. Decide, and who does what. next is next.",
+        "-2 2 minutes. Wrap up, then next.",
         "-1 One minute, then next.",
         "0 Time is up. next in 10 minutes.",
         "-5 next in 5 minutes.",
@@ -1011,3 +1011,291 @@ def test_a_file_nobody_can_read_goes_with_the_next_read(two: World, settings) ->
     two.failing = {"work", "team"}
     two.client.get("/api/_web/attention", headers=two.widget)
     assert not path.exists()
+
+
+def elsewhere(name: str, start: int, end: int, **fields: object) -> Event:
+    """A meeting with a call of its own."""
+    return _meeting(name, start, end).model_copy(
+        update={"conference_url": f"https://meet.example.com/{name}", **fields}
+    )
+
+
+def pair() -> list[Event]:
+    """Two accepted meetings that start together."""
+    return [elsewhere("one", 0, 60), elsewhere("two", 0, 60)]
+
+
+def test_a_break_is_silent_until_it_is_time_to_go_and_then_counts_down(day: World) -> None:
+    day.events = [_meeting("current", -60, 0), _meeting("next", 12, 60)]
+    found = runs(day, -9, 15, {-2: act(day, "break")})
+    assert found[:1] == ["-5 5 minutes left. Decide, and who does what. next is next."]
+    assert found[1:] == [
+        "-2 2 minutes. Time to get up.",
+        "-1 One minute. They are waiting.",
+        "0 Now.",
+        "2 2 min late.",
+    ], "a call: time to go two minutes before"
+
+
+def test_ending_early_gives_minutes_back_and_is_said_once(day: World) -> None:
+    day.events = [_meeting("current", -60, 0)]
+    day.now = at(-7)
+    done = day.act(day.read(), "ended").json()["object"]
+    assert (done["saved"]["minutes"], done["saved"]["people"], done["done"]["kind"]) == (7, 2, "ended")
+    day.now = at(-6)
+    assert day.read() is None
+
+
+def test_starting_focus_ends_the_meeting_and_says_one_soft_line_at_its_end(day: World) -> None:
+    focus = _meeting("Deep work", 0, 60, others=False).model_copy(update={"kind": "focus_time", "conference_url": None})
+    day.events = [_meeting("current", -60, 0), focus]
+    found = runs(day, -4, 63, {-3: act(day, "focus")})
+    assert found == ["0 Focus time is over."]
+
+
+def test_longer_counts_how_often_and_takes_fifteen_minutes(day: World) -> None:
+    day.events = [_meeting("current", -60, 0)]
+    day.now = at(-4)
+    once = day.act(day.read(), "extend", minutes=15).json()["object"]
+    assert (once["extended"], once["target"]) == (1, int(at(15).timestamp()))
+    day.now = at(14)
+    assert day.act(day.read(), "extend", minutes=5).json()["object"]["extended"] == 2
+    assert day.act(day.read(), "extend", minutes=7).status_code == 400
+
+
+def test_the_way_a_device_found_moves_the_time_to_leave(day: World) -> None:
+    street = {"location": "1 Example Street, Exampleton"}
+    day.events = [_meeting("next", 0, 60).model_copy(update=street)]
+    day.now = at(-55)
+    body = day.client.get("/api/_web/attention", headers=day.widget).json()
+    assert body["object"] is None
+    way = {"id": body["coming"]["id"], "rev": 0}
+    assert body["coming"]["address"] == street["location"]
+    assert day.act(way, "travel", minutes=32).status_code == 200
+    assert day.read() is None, "knowing the way shows nothing"
+    found = runs(day, -40, -30)
+    assert found == ["-37 Time to leave for next."]
+
+
+@pytest.mark.parametrize("change", ["moved", "cancelled"])
+def test_a_change_of_the_meeting_shown_is_said_once(day: World, change: str) -> None:
+    day.events = [_meeting("current", -60, 0), _meeting("next", 0, 30)]
+    day.now = at(-6)
+    day.read()
+
+    def notice() -> dict | None:
+        return day.client.get("/api/_web/attention", headers=day.widget).json()["notice"]
+
+    assert notice() is None
+    (moves(day, "next", 20) if change == "moved" else calendar(day, next="cancelled"))()
+    said_now = notice()
+    assert said_now is not None
+    assert (said_now["kind"], said_now["title"], said_now["was"]) == (change, "next", int(BOUNDARY.timestamp()))
+    assert said_now["start"] == (int(at(20).timestamp()) if change == "moved" else None)
+    day.now = at(-4.9)
+    assert notice() is None
+
+
+def body_of(world: World) -> dict:
+    return world.client.get("/api/_web/attention", headers=world.widget).json()
+
+
+def option(world: World, title: str) -> dict:
+    return next(one for one in body_of(world)["overlap"]["options"] if one["title"] == title)
+
+
+def _drafted_for(world: World, title: str, act: str, **fields: object) -> dict:
+    """The preview of an act on one of several meetings; nothing is sent by it."""
+    before = (list(world.declined), list(world.mailed))
+    answer = world.act(option(world, title), act, **fields)
+    assert answer.status_code == 200, answer.text
+    assert (world.declined, world.mailed) == before
+    return answer.json()["draft"]
+
+
+def goes_to(world: World, title: str) -> Callable[[], object]:
+    def do() -> object:
+        answer = world.act(option(world, title), "choose")
+        assert answer.status_code == 200, answer.text
+        return answer
+
+    return do
+
+
+def test_the_choice_made_in_the_morning_counts_at_the_start_and_tells_nobody(day: World) -> None:
+    day.events = pair()
+    day.now = at(-40)
+    asked = body_of(day)["overlap"]
+    assert (asked["ask"], asked["decided"], [one["title"] for one in asked["options"]]) == (
+        "quiet",
+        False,
+        ["one", "two"],
+    )
+    goes_to(day, "two")()
+    assert (day.declined, day.mailed) == ([], [])
+    found = runs(day, -12, 3)
+    assert said(found, "two in 5 minutes")
+    assert not said(found, "one in")
+    day.now = at(-3)
+    item = day.read()
+    assert (item["next"]["title"], item["also"]["title"], item["also"]["aside"]) == ("two", "one", True)
+    goes_to(day, "one")()
+    assert day.read()["next"]["title"] == "one", "changeable until the end"
+
+
+def test_joining_one_of_two_is_the_choice(day: World) -> None:
+    day.events = pair()
+    day.now = at(-3)
+    assert day.read()["either"]
+    joined = day.act(option(day, "two"), "join")
+    assert joined.json()["object"]["done"]["kind"] == "joined"
+    assert joined.json()["object"]["next"]["title"] == "two"
+    assert body_of(day)["overlap"]["decided"] is True
+    found = runs(day, -2, 62)
+    assert not said(found, "one")
+    assert len(said(found, "Time is up")) == 1, "the end of the one joined, and only that"
+
+
+def test_the_one_set_aside_is_declined_or_told_only_after_its_preview(day: World) -> None:
+    day.events = [elsewhere("one", 0, 30), elsewhere("two", 0, 60), elsewhere("three", 0, 60)]
+    day.now = at(-20)
+    goes_to(day, "one")()
+    late = option(day, "two")
+    assert (late["late"], [choice["word"] for choice in late["choices"]]) == (
+        30,
+        ["decline", "join_late", "leave", "choose_instead"],
+    )
+    assert day.act(late, "late", minutes=17).status_code == 400
+    draft = _drafted_for(day, "two", "late", minutes=30)
+    assert "30 min late" in draft["text"]
+    assert day.mailed == []
+    assert day.act(option(day, "two"), "approve", draft=draft["id"]).json()["sent"] is True
+    assert len(day.mailed) == 1
+    assert [choice["word"] for choice in option(day, "two")["choices"] if not choice["more"]] == ["choose_instead"]
+    draft = _drafted_for(day, "three", "decline")
+    assert day.act(option(day, "three"), "approve", draft=draft["id"]).json()["declined"] is True
+    assert day.declined == ["three"]
+    assert [one["title"] for one in body_of(day)["overlap"]["options"]] == ["one", "two"]
+
+
+def test_left_as_it_is_sends_nothing_and_asks_no_more(day: World) -> None:
+    day.events = pair()
+    day.now = at(-20)
+    goes_to(day, "one")()
+    assert day.act(option(day, "two"), "leave").status_code == 200
+    assert [choice["word"] for choice in option(day, "two")["choices"] if not choice["more"]] == ["choose_instead"]
+    assert (day.declined, day.mailed) == ([], [])
+
+
+@pytest.mark.parametrize("change", ["cancelled", "moved"])
+def test_the_chosen_one_falls_away_the_other_counts_again_and_hz_says_why(day: World, change: str) -> None:
+    day.events = pair()
+    day.now = at(-20)
+    goes_to(day, "two")()
+    day.now = at(-15)
+    (calendar(day, two="cancelled") if change == "cancelled" else moves(day, "two", 90))()
+    notice = body_of(day)["notice"]
+    assert (notice["kind"], notice["title"], notice["instead"]) == (change, "two", "one")
+    found = runs(day, -14, 3)
+    assert said(found, "one in 5 minutes")
+    assert body_of(day)["notice"] is None
+
+
+def test_staying_in_the_running_one_moves_its_end_back_to_where_it_was(day: World) -> None:
+    day.events = [elsewhere("current", -60, 20), elsewhere("next", 0, 60)]
+    day.now = at(-4)
+    item = day.read()
+    assert (item["mode"], item["runs_until"]) == ("meet-follow", int(at(20).timestamp()))
+    assert day.act(item, "stay").status_code == 200
+    found = runs(day, -3, 25)
+    assert said(found, "Time is up") == ["0 Time is up."]
+    assert not said(found, "late")
+    day.now = at(16)
+    ends = day.read()
+    assert (ends["target"], ends["after"]["kind"], ends["after"]["title"]) == (
+        int(at(20).timestamp()),
+        "still",
+        "next",
+    )
+    joined = day.done(ends, "join")
+    assert joined is None or joined["done"]["kind"] == "joined"
+    assert len(said(runs(day, 50, 62), "Time is up")) == 1, "joined late: its end counts"
+
+
+def test_stepping_out_and_back_says_both_ends(day: World) -> None:
+    day.events = [elsewhere("long", -60, 60), elsewhere("short", 0, 15)]
+    found = runs(day, -9, 63, {-1: act(day, "join"), 14: act(day, "join")})
+    assert len(said(found, "Time is up")) == 1, "the long one's; joining it again ended the short one"
+    assert said(found, "Leave in 5 minutes for short.")
+    day.events = [elsewhere("long2", -60, 60), elsewhere("short2", 0, 15)]
+    found = runs(day, -9, 63, {-1: act(day, "onmyway")})
+    assert len(said(found, "Time is up")) == 2, "both ends when nothing more is said"
+
+
+def test_an_older_hz_keeps_reading_the_state_with_a_choice_in_it(day: World, settings) -> None:
+    day.events = pair()
+    day.now = at(-9)
+    goes_to(day, "two")()
+    day.read()
+    folder = settings.state_dir / "calendar-reminders"
+    TypeAdapter(dict[str, _OldRecord]).validate_json((folder / "attention.json").read_bytes())
+    assert "picks" in (folder / "attention-more.json").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("fails", ["chosen", "aside"])
+def test_the_choice_holds_while_one_of_the_calendars_fails_and_hz_restarts(two: World, fails: str) -> None:
+    two.events, two.held = pair(), {"one": "team"}
+    two.now = at(-40)
+    goes_to(two, "two" if fails == "aside" else "one")()
+    chosen, other = ("two", "one") if fails == "aside" else ("one", "two")
+    two.failing = {"team"}
+    _restart(two)
+    found = _rings(two, -12, 62)
+    assert said(found, f"{chosen} in 5 minutes")
+    assert not said(found, f"{other} in 5 minutes")
+    assert len(said(found, "Time is up")) == 1
+    two.now = at(-15)
+    assert option(two, "one")["where"].startswith("as of ")
+    assert not option(two, "two")["where"].startswith("as of ")
+
+
+@pytest.mark.parametrize("name", ["join", "onmyway"])
+def test_going_to_one_of_two_never_silences_a_later_one(day: World, name: str) -> None:
+    day.events = [elsewhere("a", 0, 120), elsewhere("b", 0, 30), elsewhere("c", 90, 150)]
+    found = runs(day, -9, 93, {-3: act(day, name)})
+    assert found[-5:] == [
+        "-5 Leave in 5 minutes for c.",
+        "-2 2 minutes. Say goodbye, then c.",
+        "-1 One minute, then c.",
+        "0 c now. a is still on.",
+        "2 2 min late for c.",
+    ]
+
+
+def test_staying_asks_again_at_the_next_start_inside_the_same_meeting(day: World) -> None:
+    day.events = [elsewhere("long", -60, 120), elsewhere("one", 0, 20), elsewhere("two", 60, 90)]
+    found = runs(day, -9, 65, {-3: act(day, "stay")})
+    assert not said(found, "one now")
+    assert "0 two now. long is still on." in found
+    assert "2 2 min late for two." in found
+
+
+def test_an_iphone_keeps_the_next_starts_steps_during_a_break(day: World) -> None:
+    day.events = [elsewhere("current", -60, 0), elsewhere("next", 12, 60)]
+    day.now = at(-2)
+    item = day.done(day.read(), "break")
+    assert (item["pause"], item["level"], item["quiet"]) == (True, "full", False), "an app plans from the level"
+    assert runs(day, -1, 15) == [
+        "-2 2 minutes. Time to get up.",
+        "-1 One minute. They are waiting.",
+        "0 Now.",
+        "2 2 min late.",
+    ], "silent until it is time to go"
+
+
+def test_my_own_appointment_during_a_meeting_is_announced(day: World) -> None:
+    doctor = _meeting("Doctor", 0, 40, others=False).model_copy(
+        update={"conference_url": None, "location": "1 Example Street, Exampleton", "organized_by_user": True}
+    )
+    day.events = [elsewhere("current", -60, 30), doctor]
+    assert [line.split()[0] for line in runs(day, -9, 3)] == ["-5", "-2", "-1", "0", "2"]

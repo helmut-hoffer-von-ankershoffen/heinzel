@@ -6,6 +6,8 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from heinzel.services.core._attention_choices import Act, Choice, Level, Mode
+from heinzel.services.core._attention_next import After, Price
+from heinzel.services.core._attention_overlap import Chain, LongRun, Overlap
 from heinzel.spec._calendar import Event
 from heinzel.spec._org import CalendarSpeaker
 
@@ -18,6 +20,9 @@ class _Record(BaseModel):
 
 class Current(_Record):
     title: str = Field(description="The running meeting's title.")
+    kind: Literal["meeting", "own", "focus"] = Field(
+        default="meeting", description="A meeting with others, a block of your own, or focus time you started."
+    )
 
 
 class Running(_Record):
@@ -31,12 +36,34 @@ class Running(_Record):
         description='Where it is as one short line (the room nearest you, "+N" for other rooms, or the video '
         "service when it has no room); null when the calendar says neither.",
     )
+    id: str | None = Field(default=None, description="On `coming`: what a device names to say how long the way is.")
+    address: str | None = Field(default=None, description="On `coming`: where to travel to, if it is an address.")
+
+
+class Notice(_Record):
+    """The meeting shown a moment ago changed: said once, quietly."""
+
+    kind: Literal["moved", "cancelled"] = Field(description="What happened to it.")
+    title: str = Field(description="Its title.")
+    was: int = Field(description="When it was to start, in epoch seconds.")
+    start: int | None = Field(default=None, description="When it starts now; null for a cancelled one.")
+    instead: str | None = Field(
+        default=None, description="The meeting that counts again, because you had chosen the other one."
+    )
 
 
 class Asked(Running):
     """A meeting coming up that you have not settled: named as such, never as your next one."""
 
     answer: Literal["pending", "tentative"] = Field(description="Not answered yet, or you said maybe.")
+
+
+class Saved(_Record):
+    """A meeting you ended early: said once, kindly."""
+
+    minutes: int = Field(description="How many minutes you gave back.")
+    people: int = Field(description="To how many people, you included.")
+    at: int = Field(description="When, in epoch seconds.")
 
 
 class Next(_Record):
@@ -53,6 +80,7 @@ class Next(_Record):
         description="`place` when it is somewhere to travel to, for directions; null for a link, a video service or "
         "booked rooms.",
     )
+    people: int = Field(default=0, description="How many others take part, as far as the calendar says.")
 
 
 class Also(_Record):
@@ -64,6 +92,8 @@ class Also(_Record):
     join: str | None = Field(default=None, description="Its https video link, if any.")
     unanswered: bool = Field(default=False, description="Whether you have not answered its invitation.")
     maybe: bool = Field(default=False, description="Whether you said maybe to it.")
+    aside: bool = Field(default=False, description="Whether you do not go to it, because you chose the other one.")
+    own: bool = Field(default=False, description="Whether it is a block of your own that begins during the meeting.")
 
 
 class Speaker(_Record):
@@ -133,6 +163,13 @@ class State(_Record):
     announced: bool = False  # the next meeting was told that you are coming
     to: str | None = None  # the next meeting these acts were about: its name without a time, "" for none
     to_start: int = 0  # and its start then, in epoch seconds
+    pause: bool = False  # a short break until it is time to go
+    travel: int | None = None  # minutes to the next meeting's address, as a device found them
+    extended: int = 0  # how often the running meeting was made longer
+    saved: Saved | None = None  # ended before its time
+    focus: str | None = None  # the focus time started after it: the key of its end
+    followed: int = 0  # when a stay-longer went to others, in epoch seconds
+    way: Literal["slack", "mail", "none"] | None = None  # which way its message went, once that is known
     other: bool = False  # joined the other meeting at the same time, the object's `also`
 
 
@@ -189,6 +226,46 @@ class Object(_Record):
         description="Between two meetings: when the one before ended by itself, in epoch seconds, so that its last "
         "step is still said when the push comes a moment late.",
     )
+    after: After | None = Field(
+        default=None, description="What follows the running or just ended meeting when no meeting comes right after it."
+    )
+    prices: list[Price] = Field(
+        default_factory=list[Price], description="What each stay-longer costs, shown before it is chosen."
+    )
+    extended: int = Field(default=0, description="How often this meeting was made longer already.")
+    go_at: int | None = Field(
+        default=None,
+        description="When to set out for the next meeting, in epoch seconds: 2 minutes before a call, 5 before a "
+        "room, the way there plus 5 before an address.",
+    )
+    pause: bool = Field(
+        default=False,
+        description="Whether you take a short break: silent until `go_at`. `level` is the one from then on, so that "
+        "an app plans the steps of the next start.",
+    )
+    followed: str | None = Field(
+        default=None,
+        description="For a minute after a stay-longer: what went to whom, which way, and what moved.",
+    )
+    nudge: bool = Field(
+        default=False,
+        description="A block of your own that begins while a meeting runs: one soft line at its start, for all that "
+        "`level` is silent.",
+    )
+    saved: Saved | None = Field(default=None, description="That you ended the meeting early; for half a minute.")
+    either: list[Choice] | None = Field(
+        default=None,
+        description="Set while more than one accepted meeting starts then and you have not chosen: the row to draw "
+        "under the read's `overlap`, which names them all, each with its own acts. `choices` then still concerns the "
+        "first of them, for an app from before the choice.",
+    )
+    runs_until: int | None = Field(
+        default=None,
+        description="While the next meeting starts before the running one ends: the running one's own end, in epoch "
+        "seconds. `target` is then when to leave.",
+    )
+    then: Chain | None = Field(default=None, description="What follows the next meeting without a break.")
+    away: bool = Field(default=False, description="Whether you are out of office when the next meeting is on.")
 
     @property
     def situation(self) -> Mode:
@@ -221,6 +298,13 @@ class AttentionRead(BaseModel):
     unread: Unread | None = Field(
         default=None, description="Since when a calendar can't be read: a screen with nothing to show says so."
     )
+    overlap: Overlap | None = Field(
+        default=None, description="Accepted meetings that overlap: the group to choose from next, chosen or not."
+    )
+    long_run: LongRun | None = Field(
+        default=None, description="Before the day's first meeting: two hours or more of meetings without a break."
+    )
+    notice: Notice | None = Field(default=None, description="That the meeting shown moved or was cancelled.")
 
 
 class CountdownAlert(_Record):
@@ -245,6 +329,7 @@ class CalendarEvents(BaseModel):
     """The events around now from the connected calendar; `provider` is None while none is connected."""
 
     provider: str | None = Field(default=None, description="The calendar adapter read; null while none is connected.")
+    me: str = Field(default="", description="Your own address, to tell whether you are required or optional.")
     events: list[Event] = Field(default_factory=list[Event], description="The events around now.")
     at: datetime | None = Field(default=None, description="When reading began; null when nobody knows.")
     complete: bool = Field(

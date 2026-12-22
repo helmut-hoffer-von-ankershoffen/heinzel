@@ -98,14 +98,14 @@
         "identifier": "heinzel.attention.a1b2c3d4e5f60718.-5",
         "due": 1796637300,
         "title": "Mina",
-        "body": "5 minutes left here. Quarterly supplier review with the whol… is next.",
+        "body": "5 minutes left. Decide, and who does what. Quarterly supplier review with the whol… is next.",
         "sound": "tap"
       },
       {
         "identifier": "heinzel.attention.a1b2c3d4e5f60718.-2",
         "due": 1796637480,
         "title": "Mina",
-        "body": "2 minutes, then Quarterly supplier review with the whol….",
+        "body": "2 minutes. Wrap up, then Quarterly supplier review with the whol….",
         "sound": "tap"
       },
       {
@@ -165,14 +165,14 @@
         "identifier": "heinzel.attention.a1b2c3d4e5f60718.-5",
         "due": 1796637300,
         "title": "Mina",
-        "body": "5 minutes left here. Quarterly supplier review with the whol… is next.",
+        "body": "5 minutes left. Decide, and who does what. Quarterly supplier review with the whol… is next.",
         "sound": "tap"
       },
       {
         "identifier": "heinzel.attention.a1b2c3d4e5f60718.-2",
         "due": 1796637480,
         "title": "Mina",
-        "body": "2 minutes, then Quarterly supplier review with the whol….",
+        "body": "2 minutes. Wrap up, then Quarterly supplier review with the whol….",
         "sound": "tap"
       },
       {
@@ -225,6 +225,20 @@
     },
     "alerts": [
       {
+        "identifier": "heinzel.attention.a1b2c3d4e5f60718.-5",
+        "due": 1796637300,
+        "title": "Mina",
+        "body": "5 minutes left. Decide, and who does what.",
+        "sound": "tap"
+      },
+      {
+        "identifier": "heinzel.attention.a1b2c3d4e5f60718.-2",
+        "due": 1796637480,
+        "title": "Mina",
+        "body": "2 minutes. Wrap up.",
+        "sound": "tap"
+      },
+      {
         "identifier": "heinzel.attention.a1b2c3d4e5f60718.0",
         "due": 1796637600,
         "title": "Mina",
@@ -241,14 +255,16 @@
       "target": 1796637600,
       "next_start": 1796638500,
       "current": {
-        "title": "Roadmap sync"
+        "title": "Roadmap sync",
+        "kind": "meeting"
       },
       "next": {
         "title": "Supplier review",
         "place": "Room Linde (7) [Video Room]",
         "where": "Room Linde",
         "join": "https://meet.example.com/x",
-        "address": null
+        "address": null,
+        "people": 1
       },
       "speaker": {
         "name": "Heinzel",
@@ -263,8 +279,9 @@
       "can": [
         "join",
         "onmyway",
-        "late",
+        "break",
         "extend",
+        "late",
         "ended",
         "decline",
         "gonext",
@@ -294,8 +311,17 @@
           "accept": false
         },
         {
-          "act": "late",
-          "word": "late",
+          "act": "break",
+          "word": "break",
+          "more": false,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        },
+        {
+          "act": "extend",
+          "word": "stay",
           "more": false,
           "primary": false,
           "enabled": true,
@@ -303,9 +329,9 @@
           "accept": false
         },
         {
-          "act": "extend",
-          "word": "stay",
-          "more": false,
+          "act": "late",
+          "word": "late",
+          "more": true,
           "primary": false,
           "enabled": true,
           "tells": true,
@@ -351,21 +377,58 @@
       "also": null,
       "follows": true,
       "level_after": null,
-      "ended_at": null
+      "ended_at": null,
+      "after": null,
+      "prices": [
+        {
+          "minutes": 5,
+          "costs": "nothing",
+          "title": null,
+          "takes": 0,
+          "people": 0,
+          "late": 0
+        },
+        {
+          "minutes": 10,
+          "costs": "nothing",
+          "title": null,
+          "takes": 0,
+          "people": 0,
+          "late": 0
+        },
+        {
+          "minutes": 15,
+          "costs": "nothing",
+          "title": null,
+          "takes": 0,
+          "people": 0,
+          "late": 0
+        }
+      ],
+      "extended": 0,
+      "go_at": 1796638200,
+      "pause": false,
+      "followed": null,
+      "nudge": false,
+      "saved": null,
+      "either": null,
+      "runs_until": null,
+      "then": null,
+      "away": false
     },
     "alerts": [
       {
         "identifier": "heinzel.attention.2aab9d7322951c46.-5",
         "due": 1796637300,
         "title": "Heinzel",
-        "body": "5 minutes left here. Supplier review is next.",
+        "body": "5 minutes left. Decide, and who does what. Supplier review is next.",
         "sound": "tap"
       },
       {
         "identifier": "heinzel.attention.2aab9d7322951c46.-2",
         "due": 1796637480,
         "title": "Heinzel",
-        "body": "2 minutes, then Supplier review.",
+        "body": "2 minutes. Wrap up, then Supplier review.",
         "sound": "tap"
       },
       {
@@ -397,7 +460,8 @@
         "place": null,
         "where": "Video call",
         "join": "https://meet.example.com/x",
-        "address": null
+        "address": null,
+        "people": 1
       },
       "speaker": {
         "name": "Heinzel",
@@ -480,7 +544,19 @@
       "also": null,
       "follows": false,
       "level_after": null,
-      "ended_at": null
+      "ended_at": null,
+      "after": null,
+      "prices": [],
+      "extended": 0,
+      "go_at": 1796637480,
+      "pause": false,
+      "followed": null,
+      "nudge": false,
+      "saved": null,
+      "either": null,
+      "runs_until": null,
+      "then": null,
+      "away": false
     },
     "alerts": [
       {
@@ -505,7 +581,8 @@
         "place": null,
         "where": "Video call",
         "join": "https://meet.example.com/x",
-        "address": null
+        "address": null,
+        "people": 1
       },
       "speaker": {
         "name": "Heinzel",
@@ -588,7 +665,19 @@
       "also": null,
       "follows": false,
       "level_after": null,
-      "ended_at": null
+      "ended_at": null,
+      "after": null,
+      "prices": [],
+      "extended": 0,
+      "go_at": 1796637480,
+      "pause": false,
+      "followed": null,
+      "nudge": false,
+      "saved": null,
+      "either": null,
+      "runs_until": null,
+      "then": null,
+      "away": false
     },
     "alerts": []
   },
@@ -605,7 +694,8 @@
         "place": "Room Linde (7) [Video Room]",
         "where": "Room Linde",
         "join": "https://meet.example.com/x",
-        "address": null
+        "address": null,
+        "people": 1
       },
       "speaker": {
         "name": "Heinzel",
@@ -688,7 +778,19 @@
       "also": null,
       "follows": false,
       "level_after": null,
-      "ended_at": null
+      "ended_at": null,
+      "after": null,
+      "prices": [],
+      "extended": 0,
+      "go_at": 1796637300,
+      "pause": false,
+      "followed": null,
+      "nudge": false,
+      "saved": null,
+      "either": null,
+      "runs_until": null,
+      "then": null,
+      "away": false
     },
     "alerts": []
   },
@@ -700,7 +802,8 @@
       "target": 1796637600,
       "next_start": null,
       "current": {
-        "title": "Roadmap sync"
+        "title": "Roadmap sync",
+        "kind": "meeting"
       },
       "next": null,
       "speaker": {
@@ -766,13 +869,73 @@
         "where": null,
         "join": null,
         "unanswered": false,
-        "maybe": true
+        "maybe": true,
+        "aside": false,
+        "own": false
       },
       "follows": false,
       "level_after": null,
-      "ended_at": null
+      "ended_at": null,
+      "after": {
+        "kind": "last",
+        "title": null,
+        "start": null,
+        "end": null,
+        "join": null,
+        "tomorrow": null
+      },
+      "prices": [
+        {
+          "minutes": 5,
+          "costs": "nothing",
+          "title": null,
+          "takes": 0,
+          "people": 0,
+          "late": 0
+        },
+        {
+          "minutes": 10,
+          "costs": "nothing",
+          "title": null,
+          "takes": 0,
+          "people": 0,
+          "late": 0
+        },
+        {
+          "minutes": 15,
+          "costs": "nothing",
+          "title": null,
+          "takes": 0,
+          "people": 0,
+          "late": 0
+        }
+      ],
+      "extended": 0,
+      "go_at": null,
+      "pause": false,
+      "followed": null,
+      "nudge": false,
+      "saved": null,
+      "either": null,
+      "runs_until": null,
+      "then": null,
+      "away": false
     },
     "alerts": [
+      {
+        "identifier": "heinzel.attention.2aab9d7322951c46.-5",
+        "due": 1796637300,
+        "title": "Heinzel",
+        "body": "5 minutes left. Decide, and who does what.",
+        "sound": "tap"
+      },
+      {
+        "identifier": "heinzel.attention.2aab9d7322951c46.-2",
+        "due": 1796637480,
+        "title": "Heinzel",
+        "body": "2 minutes. Wrap up.",
+        "sound": "tap"
+      },
       {
         "identifier": "heinzel.attention.2aab9d7322951c46.0",
         "due": 1796637600,

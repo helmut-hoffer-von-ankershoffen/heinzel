@@ -226,7 +226,7 @@ def test_the_row_stands_on_the_card_it_is_about() -> None:
     assert cards.first is not None
     assert cards.then is not None
     assert [choice.act for choice in cards.first.choices] == ["extend", "ended"]
-    assert [choice.act for choice in cards.then.choices] == ["join", "onmyway", "late", "decline"]
+    assert [choice.act for choice in cards.then.choices] == ["join", "onmyway", "break", "late", "decline"]
     assert [choice.act for choice in cards.then.choices if choice.primary] == ["join"]
 
 

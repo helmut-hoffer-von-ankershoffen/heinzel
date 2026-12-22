@@ -148,7 +148,8 @@ class LastGood:
             held, name = self._all(), _name(adapter, calendar)
             before = held.get(name)
             if before is None or not now < before.at <= now + CLOCK_OFF:
-                held[name] = _Read(now, copies)
+                # The read may reach further ahead; what is kept lasts a day, and so does what is in it.
+                held[name] = _Read(now, [copy for copy in copies if copy[2].start < now + GOOD_FOR])
 
     def of(self, adapter: str, calendar: str, now: datetime) -> tuple[datetime, list[Copy]] | None:
         """When it was read last and what it held then that is not long over; None when it was never read."""

@@ -11,8 +11,8 @@ and the answer says so. The answer says `sent` or `declined` only when the adapt
 import hashlib
 import math
 import secrets
-from datetime import datetime
-from typing import Literal
+from datetime import UTC, datetime
+from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
@@ -33,6 +33,9 @@ class Writes(BaseModel):
     model_config = ConfigDict(frozen=True)
     mail: bool = False
     calendar: bool = False
+    notify: bool = False
+    """The switch "tell the next meeting" (ADR 0185) is on, and move: "move your own meetings"."""
+    move: bool = False
 
 
 class Draft(BaseModel):
@@ -56,6 +59,9 @@ class Draft(BaseModel):
     to: str = Field(default="organiser", description="Who the preview names: a display name, never an address.")
     subject: str = ""
     text: str
+    mail: bool = Field(default=True, description="Whether `text` is sent as a message; else `also` is all it does.")
+    also: str = Field(default="", description="What else a stay-longer does for others, in words, shown with it.")
+    until: int = Field(default=0, description="A stay-longer's new end, in epoch seconds, as it was shown.")
 
     @property
     def addresses(self) -> list[str]:
@@ -64,7 +70,8 @@ class Draft(BaseModel):
 
     def shown(self) -> dict[str, JsonValue]:
         """What the client shows before the person approves."""
-        return {"id": self.id, "to": self.to, "subject": self.subject, "text": self.text, "effect": self.effect}
+        text = "\n\n".join(part for part in (self.text if self.mail else "", self.also) if part)
+        return {"id": self.id, "to": self.to, "subject": self.subject, "text": text, "effect": self.effect}
 
 
 def _organiser(event: Event) -> str | None:
@@ -116,21 +123,29 @@ def _named_organiser(event: Event) -> str:
     return f"{name} (organiser)" if name and "@" not in name else "organiser"
 
 
-LONGEST = 10 * 60
+LONGEST = 15 * 60
 """The longest stay-longer, in seconds."""
 
 
-def able(item: Object, event: Event | None, writes: Writes) -> Can:
+def able(item: Object, event: Event | None, writes: Writes, now: datetime, *, follow: bool = False) -> Can:
     """What the connected adapters could carry out for `event`, the meeting after `item`'s boundary.
 
-    A stay-longer that always ends before the next meeting starts is told to nobody.
+    A stay-longer is told only to a meeting it can make the person late for and that has not begun; `follow` says
+    whether it does anything else for others.
     """
     if event is None:
-        return Can(tell=False, ask=False, answer=False)
+        return Can(tell=False, ask=False, answer=False, follow=follow)
+    asks = now < event.start and item.target + LONGEST > event.start.timestamp()
+    found = reach(event, writes)
+    return found.model_copy(update={"ask": found.ask and asks, "follow": follow})
+
+
+def reach(event: Event, writes: Writes) -> Can:
+    """What the connected adapters could carry out for `event`, whatever runs before it."""
     outside = _organiser(event) is not None
     return Can(
         tell=writes.mail and (outside or bool(_guests(event))),
-        ask=writes.mail and outside and item.target + LONGEST > event.start.timestamp(),
+        ask=writes.mail and outside,
         answer=writes.calendar and event.response is not None and not event.organized_by_user,
     )
 
@@ -165,6 +180,45 @@ def answering(act: Literal["accept", "tentative"], item: Object, event: Event) -
 
 RESPONSES: dict[Act, Literal["accepted", "tentative"]] = {"accept": "accepted", "tentative": "tentative"}
 """The calendar's word for each answer."""
+
+
+class Does(Protocol):
+    """What a stay-longer to an epoch second does for others beside the mail, in words (`_extend_preview.Longer`)."""
+
+    @property
+    def writes(self) -> Writes: ...
+    def says(self, seconds: int, now: datetime) -> str: ...
+
+
+def _at(seconds: int) -> datetime:
+    return datetime.fromtimestamp(seconds, UTC)
+
+
+def longer(minutes: int, item: Object, event: Event | None, now: datetime, does: Does) -> Draft:
+    """The draft of a stay-longer: the mail to the next meeting, if it makes one late, and what else it does."""
+    until = arrival("extend", minutes, item, now)
+    also = does.says(until, now)
+    base = {"act": "extend", "minutes": minutes, "rev": item.rev, "until": until, "also": also}
+    if (
+        event is not None
+        and does.writes.mail
+        and not does.writes.notify
+        and _organiser(event) is not None
+        and now < event.start < _at(until)
+    ):
+        return compose("extend", minutes, item, event, now).model_copy(update=base)
+    return Draft.model_validate(
+        {
+            **base,
+            "id": f"d-{secrets.token_hex(6)}",
+            "effect": "message",
+            "event": "" if event is None else event.id,
+            "to": "others",
+            "text": "",
+            "mail": False,
+            "also": also or "Nobody is told, and nothing moves.",
+        }
+    )
 
 
 def compose(act: str, minutes: int | None, item: Object, event: Event, now: datetime) -> Draft:

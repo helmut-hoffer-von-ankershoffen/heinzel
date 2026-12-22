@@ -5,7 +5,14 @@
 // The types below are the generated answer (`SchemaMeetingCards`) with its optional lists filled in by `normalise`.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
-import type { SchemaChoice, SchemaMeetingCard, SchemaMeetingCards } from "@/api/client";
+import type {
+  SchemaAfter,
+  SchemaChoice,
+  SchemaMeetingCard,
+  SchemaMeetingCards,
+  SchemaPrice,
+  SchemaSaved,
+} from "@/api/client";
 import { keys } from "@/api/keys";
 import { token } from "@/api/token";
 import { t } from "@/i18n";
@@ -64,7 +71,21 @@ export type MeetingCard = {
   guests: GuestGroups;
   choices: Choice[];
 };
-export type Countdown = { id: string; rev: number; muted: boolean; skip: boolean; going?: boolean };
+export type Price = SchemaPrice;
+export type Countdown = {
+  id: string;
+  rev: number;
+  muted: boolean;
+  skip: boolean;
+  going?: boolean;
+  pause?: boolean;
+  go_at?: number | null;
+  /** What follows the running meeting, by the calendar's own types. */
+  after?: SchemaAfter | null;
+  /** What 5, 10 and 15 more minutes cost; empty while nothing can be made longer. */
+  prices?: Price[];
+  extended?: number;
+};
 export type MeetingCards = {
   v: 1;
   now: string;
@@ -80,6 +101,7 @@ export type MeetingCards = {
   web_today?: string | null;
   countdown_target?: number | null;
   countdown?: Countdown | null;
+  saved?: SchemaSaved | null;
   problem?: string | null;
   fix?: string | null;
   /** Since when (epoch seconds) a calendar can't be read; `every` when none can. */
@@ -148,8 +170,18 @@ export const WORDS = {
   accept: "calendar.act.accept",
   maybe: "calendar.act.maybe",
   decline_invitation: "calendar.act.decline_invitation",
+  break: "calendar.act.break",
+  break_late: "calendar.act.break_late",
+  focus: "calendar.act.focus",
   accept_join: "calendar.act.accept_join",
   accept_onmyway: "calendar.act.accept_onmyway",
+  choose: "calendar.act.choose",
+  choose_instead: "calendar.act.choose_instead",
+  stay_here: "calendar.act.stay_here",
+  rejoin: "calendar.act.rejoin",
+  join_still: "calendar.act.join_still",
+  join_late: "calendar.act.join_late",
+  leave: "calendar.act.leave",
 } as const satisfies Record<Choice["word"], string>;
 
 const full = (card: SchemaMeetingCard | null | undefined): MeetingCard | null =>
@@ -368,10 +400,40 @@ export function runAttention(act: string): boolean {
 }
 
 export type Draft = { id: string; to?: string | null; subject?: string; text: string; effect?: string };
-type Minutes = 1 | 2 | 5 | 10;
+type Minutes = 1 | 2 | 5 | 10 | 15;
 /** A choice opened on the card `on`: its minutes, and the message the server prepared, when someone is told. */
 export type Pending = { choice: Choice; on: string; minutes: Minutes; draft: Draft | null; rev: number };
 export const MINUTES = [1, 2, 5, 10] as const;
+
+const peopleText = (count: number) =>
+  count === 1 ? t("calendar.price.one") : t("calendar.price.many", { count: Math.max(count, 2) });
+
+/** What one stay-longer costs, in one line: "10 min longer: Supplier review waits 5 min, 4 people." */
+export function priceText(price: Price): string {
+  return t(`calendar.price.${price.costs}`, {
+    minutes: price.minutes,
+    takes: price.takes ?? 0,
+    title: price.title ?? t("calendar.after.private"),
+    people: peopleText(price.people ?? 0),
+  });
+}
+
+/** What comes after the running meeting, in one line. */
+export function afterText(after: SchemaAfter, zone: string | null): string {
+  const at = (epoch: number | null | undefined) => (epoch ? clock(epoch * 1000, zone) : "");
+  if (after.kind === "last")
+    return after.tomorrow
+      ? t("calendar.after.lastWith", { title: after.tomorrow.title, start: at(after.tomorrow.start) })
+      : t("calendar.after.last");
+  const title = after.title ?? t("calendar.after.private");
+  return t(`calendar.after.${after.kind}`, { title, start: at(after.start), end: at(after.end) });
+}
+
+/** "7 min back for 5 people.", said once after a meeting was ended early. */
+export const savedText = (saved: SchemaSaved) =>
+  saved.people > 1
+    ? t("calendar.saved", { minutes: saved.minutes, people: peopleText(saved.people) })
+    : t("calendar.saved.alone", { minutes: saved.minutes });
 type AttentionAnswer = { status: number; body: { error?: string; draft?: Draft; object?: { rev: number } | null } };
 
 async function webAct(request: Record<string, unknown>): Promise<AttentionAnswer> {

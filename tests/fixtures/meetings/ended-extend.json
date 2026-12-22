@@ -3,9 +3,46 @@
     "answerable": false,
     "asked": null,
     "countdown": {
+      "after": {
+        "end": null,
+        "join": null,
+        "kind": "last",
+        "start": null,
+        "title": null,
+        "tomorrow": null
+      },
+      "extended": 0,
+      "go_at": null,
       "going": false,
       "id": "6b5f0b8034f41679",
       "muted": false,
+      "pause": false,
+      "prices": [
+        {
+          "costs": "nothing",
+          "late": 0,
+          "minutes": 5,
+          "people": 0,
+          "takes": 0,
+          "title": null
+        },
+        {
+          "costs": "nothing",
+          "late": 0,
+          "minutes": 10,
+          "people": 0,
+          "takes": 0,
+          "title": null
+        },
+        {
+          "costs": "nothing",
+          "late": 0,
+          "minutes": 15,
+          "people": 0,
+          "takes": 0,
+          "title": null
+        }
+      ],
       "rev": 0,
       "skip": false
     },
@@ -129,6 +166,7 @@
     "fix": null,
     "now": "2026-12-07T15:02:00Z",
     "problem": null,
+    "saved": null,
     "then": null,
     "timezone": "UTC",
     "unanswered": 0,
@@ -151,8 +189,17 @@
       "writable": null
     },
     "attention": {
+      "after": {
+        "end": null,
+        "join": null,
+        "kind": "last",
+        "start": null,
+        "title": null,
+        "tomorrow": null
+      },
       "also": null,
       "answer": null,
+      "away": false,
       "can": [
         "ended",
         "extend",
@@ -198,11 +245,16 @@
         }
       ],
       "current": {
+        "kind": "meeting",
         "title": "Quarterly planning"
       },
       "done": null,
+      "either": null,
       "ended_at": null,
+      "extended": 0,
+      "followed": null,
       "follows": false,
+      "go_at": null,
       "id": "6b5f0b8034f41679",
       "level": "full",
       "level_after": null,
@@ -210,9 +262,39 @@
       "muted": false,
       "next": null,
       "next_start": null,
+      "nudge": false,
       "organizer": null,
+      "pause": false,
+      "prices": [
+        {
+          "costs": "nothing",
+          "late": 0,
+          "minutes": 5,
+          "people": 0,
+          "takes": 0,
+          "title": null
+        },
+        {
+          "costs": "nothing",
+          "late": 0,
+          "minutes": 10,
+          "people": 0,
+          "takes": 0,
+          "title": null
+        },
+        {
+          "costs": "nothing",
+          "late": 0,
+          "minutes": 15,
+          "people": 0,
+          "takes": 0,
+          "title": null
+        }
+      ],
       "quiet": false,
       "rev": 0,
+      "runs_until": null,
+      "saved": null,
       "skip": false,
       "speaker": {
         "hat": "#0f766e",
@@ -220,6 +302,7 @@
         "session": null
       },
       "target": 1796655600,
+      "then": null,
       "told": false
     },
     "now": "2026-12-07T15:02:00+00:00",

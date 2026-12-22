@@ -1,0 +1,100 @@
+"""What a stay-longer would do for others, worked out before it is done, so that the person sees it first (ADR 0191)."""
+
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
+
+from heinzel import Event
+from heinzel.modules.org._attention_drafts import LONGEST, Draft, Writes
+from heinzel.modules.org._extend_followup import Extension, Way, plan, selves
+from heinzel.services.core._attention import Known, Object, ending, told_late
+from heinzel.services.core._meeting_events import title_of
+
+NOBODY = "Nobody is told, and nothing moves."
+
+
+@dataclass(frozen=True)
+class Longer:
+    """The running meeting an object ends, and what making it longer may do."""
+
+    day: Known
+    item: Object
+    writes: Writes
+    kept: frozenset[str] = frozenset()
+    """Ids of the events known only from an old read."""
+
+    def until(self, seconds: int, now: datetime) -> Extension | None:
+        """The extension to the epoch second `seconds`; None when the object is no meeting's end."""
+        running = ending(self.day, now, self.item.id)
+        if running is None:
+            return None
+        following = next(iter(told_late(self.day, now, running)), None)
+        return Extension(
+            running=running,
+            until=datetime.fromtimestamp(seconds, UTC),
+            events=list(self.day.events),
+            item=self.item.id,
+            following=following,
+        )
+
+    def says(self, seconds: int, now: datetime, way: Way | None = None) -> str:
+        """In words, what others get and what moves at that end; empty when nothing does.
+
+        One message goes one way: Slack, or mail to someone Slack does not reach; `way` is the one it went.
+        """
+        extension = self.until(seconds, now)
+        if extension is None or not (self.writes.notify or self.writes.move):
+            return ""
+        work = plan(
+            extension,
+            notify=self.writes.notify,
+            move=self.writes.move and self.writes.calendar,
+            me=selves(extension.events, self.day.me),
+        )
+        lines: list[str] = []
+        if work.notice is not None and extension.following is not None and way != "none":
+            by = {"slack": "Slack", "mail": "Mail"}.get(way or "", "Slack, else mail" if self.writes.mail else "Slack")
+            lines.append(f'{by}, to {_whom(extension.following, work.notice.to)}: "{work.notice.text}"')
+        zone = ZoneInfo(self.day.home) if self.day.home else None
+        moves = {"running": (extension.running, "ends"), "next": (extension.following, "starts")}
+        for move in work.moves:
+            event, verb = moves[move.which]
+            at = move.change.end if move.which == "running" else move.change.start
+            if event is not None and at is not None:
+                lines.append(
+                    f"{title_of(event)} {verb} at {at.astimezone(zone):%H:%M} in the calendar, for its guests."
+                )
+        return "\n".join(lines)
+
+    def _latest(self, now: datetime) -> int:
+        return max(self.item.target, int(now.timestamp())) + LONGEST
+
+    def tells(self, now: datetime) -> bool:
+        """Whether some stay-longer from here does anything for others."""
+        return bool(self.says(self._latest(now), now))
+
+    def plain(self, now: datetime) -> bool:
+        """Whether it goes out without a preview: the switches of ADR 0185 are the person's standing yes to one case.
+
+        That is the one next meeting, someone else's, read just now, and the person's own running one. Several that
+        begin together, one the person organizes, or one known only from an old read is shown first.
+        """
+        running = ending(self.day, now, self.item.id)
+        if running is None or not self.tells(now) or running.id in self.kept:
+            return False
+        following = told_late(self.day, now, running)
+        alone = len(following) == 1 and not following[0].organized_by_user and following[0].id not in self.kept
+        return alone or not following
+
+    def still(self, draft: Draft, now: datetime) -> bool:
+        """Whether the approved stay-longer would do exactly what the person was shown."""
+        return draft.until > now.timestamp() and self.says(draft.until, now) == draft.also
+
+
+def _whom(event: Event, address: str) -> str:
+    """The name of who gets it, never the address."""
+    people = [event.organizer, *event.attendees]
+    name = next(
+        (p.name for p in people if p is not None and p.email and p.email.casefold() == address.casefold()), None
+    )
+    return name if name and "@" not in name else ("a guest" if event.organized_by_user else "the organiser")

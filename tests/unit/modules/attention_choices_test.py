@@ -66,7 +66,8 @@ LINKED: dict[str, Any] = {"conference_url": LINK}
 ROOMED: dict[str, Any] = {"location": ROOM}
 BOTH: dict[str, Any] = {**LINKED, **ROOMED}
 FREE_MORE = ["decline", "mute", "hide"]
-IN_MORE = ["ended", "decline", "mute", "hide"]
+IN_MORE = ["late", "break_late", "ended", "decline", "mute", "hide"]
+BREAK_MORE = ["late", "ended", "decline", "mute", "hide"]
 UNANSWERED = ["*accept", "maybe", "decline_invitation"]
 
 ROWS: dict[str, tuple[list[Event], float, str | None, str, list[str], list[str]]] = {
@@ -80,7 +81,7 @@ ROWS: dict[str, tuple[list[Event], float, str | None, str, list[str], list[str]]
         -4,
         None,
         "meet-follow",
-        ["*join", "onmyway", "late", "stay"],
+        ["*join", "onmyway", "stay"],
         IN_MORE,
     ),
     "in-meeting-next-in-15-minutes": (
@@ -88,16 +89,16 @@ ROWS: dict[str, tuple[list[Event], float, str | None, str, list[str], list[str]]
         -4,
         None,
         "meet-follow",
-        ["join", "*onmyway", "late", "stay"],
-        IN_MORE,
+        ["join", "*onmyway", "break", "stay"],
+        BREAK_MORE,
     ),
     "in-meeting-next-overlaps": (
         [meeting("now", -60, 20), meeting("next", 0, 30, **BOTH)],
         -4,
         None,
         "meet-follow",
-        ["join", "*onmyway", "late", "stay"],
-        IN_MORE,
+        ["join", "*onmyway", "stay_here"],
+        ["stay", *IN_MORE],
     ),
     "in-meeting-nothing-after": ([NOW], -4, None, "meet-none", ["*ended", "extend"], ["mute", "hide"]),
     "in-meeting-next-in-16-minutes": (
@@ -245,8 +246,8 @@ def test_the_end_before_a_gap_says_when_the_next_one_starts() -> None:
     item = plan([NOW, meeting("next", 10, 40)], at(-4))
     assert item is not None
     assert [(alert.offset, alert.body) for alert in alerts(item)] == [
-        (-5, "5 minutes left here. Supplier review is next."),
-        (-2, "2 minutes, then Supplier review."),
+        (-5, "5 minutes left. Decide, and who does what. Supplier review is next."),
+        (-2, "2 minutes. Wrap up, then Supplier review."),
         (-1, "One minute, then Supplier review."),
         (0, "Time is up. Supplier review in 10 minutes."),
     ]

@@ -3,9 +3,14 @@
     "answerable": false,
     "asked": null,
     "countdown": {
+      "after": null,
+      "extended": 0,
+      "go_at": 1796651700,
       "going": false,
       "id": "b59bda6fee7e9682",
       "muted": false,
+      "pause": false,
+      "prices": [],
       "rev": 0,
       "skip": false
     },
@@ -149,6 +154,7 @@
     "fix": null,
     "now": "2026-12-07T14:03:00Z",
     "problem": null,
+    "saved": null,
     "then": {
       "can": [],
       "choices": [],
@@ -386,8 +392,10 @@
       "writable": null
     },
     "attention": {
+      "after": null,
       "also": null,
       "answer": "accepted",
+      "away": false,
       "can": [
         "join",
         "onmyway",
@@ -454,8 +462,12 @@
       ],
       "current": null,
       "done": null,
+      "either": null,
       "ended_at": null,
+      "extended": 0,
+      "followed": null,
       "follows": false,
+      "go_at": 1796651700,
       "id": "b59bda6fee7e9682",
       "level": "full",
       "level_after": null,
@@ -464,14 +476,20 @@
       "next": {
         "address": "Main street 1, Springfield",
         "join": "https://meet.example.com/abc",
+        "people": 4,
         "place": "Main street 1, Springfield",
         "title": "Quarterly planning",
         "where": "Main street 1, Springfield"
       },
       "next_start": 1796652000,
+      "nudge": false,
       "organizer": null,
+      "pause": false,
+      "prices": [],
       "quiet": false,
       "rev": 0,
+      "runs_until": null,
+      "saved": null,
       "skip": false,
       "speaker": {
         "hat": "#0f766e",
@@ -479,6 +497,10 @@
         "session": null
       },
       "target": 1796652000,
+      "then": {
+        "more": 1,
+        "until": 1796657400
+      },
       "told": false
     },
     "now": "2026-12-07T14:03:00+00:00",

@@ -5915,6 +5915,40 @@ export interface components {
             module: string;
         };
         /**
+         * After
+         * @description What follows the running meeting.
+         */
+        After: {
+            /**
+             * End
+             * @description When it ends, in epoch seconds.
+             */
+            end?: number | null;
+            /**
+             * Join
+             * @description Of a meeting that is still on: its https video link.
+             */
+            join?: string | null;
+            /**
+             * Kind
+             * @description meeting (right after), focus, away (out of office), place (another working location), own (a block without guests), later (something later today), last (nothing more today), back (the longer meeting you stepped out of is still on) or still (the one you did not choose is still on).
+             * @enum {string}
+             */
+            kind: "meeting" | "focus" | "away" | "place" | "own" | "later" | "last" | "back" | "still";
+            /**
+             * Start
+             * @description When it starts, in epoch seconds; you are free until then.
+             */
+            start?: number | null;
+            /**
+             * Title
+             * @description Its title; null for the last one and for a private entry.
+             */
+            title?: string | null;
+            /** @description After the last one: tomorrow's first meeting. */
+            tomorrow?: components["schemas"]["Tomorrow"] | null;
+        };
+        /**
          * Agenda
          * @description The meeting you are in now and your next one, or why they can't be read.
          */
@@ -7940,7 +7974,7 @@ export interface components {
              * Act
              * @description What it does; `directions` is the client's own: it opens the way to the next meeting's address.
              */
-            act: ("join" | "late" | "decline" | "ended" | "gonext" | "extend" | "mute" | "skip" | "onmyway" | "arrived" | "back" | "tell" | "accept" | "tentative") | "directions";
+            act: ("join" | "late" | "decline" | "ended" | "gonext" | "extend" | "mute" | "skip" | "onmyway" | "arrived" | "back" | "tell" | "accept" | "tentative" | "break" | "focus" | "travel" | "choose" | "stay" | "leave") | "directions";
             /**
              * Enabled
              * @description False for a quiet note in the act's place (no video link).
@@ -7970,7 +8004,7 @@ export interface components {
              * @description The key of its text in the client's message file.
              * @enum {string}
              */
-            word: "join" | "no_link" | "onmyway" | "start" | "late" | "stay" | "extend" | "ended" | "decline" | "mute" | "hide" | "directions" | "arrived" | "tell" | "back" | "accept" | "maybe" | "decline_invitation" | "accept_join" | "accept_onmyway";
+            word: "join" | "no_link" | "onmyway" | "start" | "late" | "stay" | "extend" | "ended" | "decline" | "mute" | "hide" | "directions" | "arrived" | "tell" | "back" | "accept" | "maybe" | "decline_invitation" | "accept_join" | "accept_onmyway" | "break" | "break_late" | "focus" | "choose" | "choose_instead" | "stay_here" | "rejoin" | "join_still" | "join_late" | "leave";
         };
         /**
          * ChromeProfileInfo
@@ -9097,6 +9131,19 @@ export interface components {
          * @description The meeting countdown's object a web action names (`attention-web-act`): its id, revision and switches.
          */
         CountdownRef: {
+            /** @description What follows the running meeting. */
+            after?: components["schemas"]["After"] | null;
+            /**
+             * Extended
+             * @description How often the running meeting was made longer already.
+             * @default 0
+             */
+            extended: number;
+            /**
+             * Go At
+             * @description When to set out for the next meeting, in epoch seconds.
+             */
+            go_at?: number | null;
             /**
              * Going
              * @description Whether you are on your way: nothing presses any more.
@@ -9113,6 +9160,17 @@ export interface components {
              * @description Whether sounds are off for it.
              */
             muted: boolean;
+            /**
+             * Pause
+             * @description Whether you take a short break until `go_at`.
+             * @default false
+             */
+            pause: boolean;
+            /**
+             * Prices
+             * @description What each stay-longer costs.
+             */
+            prices?: components["schemas"]["Price"][];
             /**
              * Rev
              * @description Its revision; an action names the one it saw.
@@ -12113,7 +12171,7 @@ export interface components {
              * Can
              * @description The countdown's acts for this meeting now. Empty when the countdown is off.
              */
-            can?: ("join" | "late" | "decline" | "ended" | "gonext" | "extend" | "mute" | "skip" | "onmyway" | "arrived" | "back" | "tell" | "accept" | "tentative")[];
+            can?: ("join" | "late" | "decline" | "ended" | "gonext" | "extend" | "mute" | "skip" | "onmyway" | "arrived" | "back" | "tell" | "accept" | "tentative" | "break" | "focus" | "travel" | "choose" | "stay" | "leave")[];
             /**
              * Choices
              * @description The countdown's row for this meeting, in order, as the countdown window draws it: about the running meeting on its card, about the next one on that one's. Empty when the countdown is off.
@@ -12184,6 +12242,8 @@ export interface components {
              * @description Why there are no cards: no calendar, or it can't be read.
              */
             problem?: string | null;
+            /** @description That a meeting was ended early; for half a minute. */
+            saved?: components["schemas"]["Saved"] | null;
             /** @description THEN: the meeting after the first, until the end of tomorrow. */
             then: components["schemas"]["MeetingCard"] | null;
             /**
@@ -14579,6 +14639,46 @@ export interface components {
             ready: boolean;
         };
         /**
+         * Price
+         * @description What a stay-longer costs, shown before it is chosen.
+         */
+        Price: {
+            /**
+             * Costs
+             * @description Nothing, a meeting that waits, or minutes of focus time, your own block or your time off.
+             * @enum {string}
+             */
+            costs: "nothing" | "waits" | "focus" | "own" | "away";
+            /**
+             * Late
+             * @description How many meetings become late, the ones after the first included.
+             * @default 0
+             */
+            late: number;
+            /**
+             * Minutes
+             * @description How much longer.
+             */
+            minutes: number;
+            /**
+             * People
+             * @description How many people wait.
+             * @default 0
+             */
+            people: number;
+            /**
+             * Takes
+             * @description Minutes the others wait, or that are taken from it.
+             * @default 0
+             */
+            takes: number;
+            /**
+             * Title
+             * @description What it costs, by title.
+             */
+            title?: string | null;
+        };
+        /**
          * ProcessActivity
          * @description One long-lived hz process: its facts, its three windows and its sampler.
          */
@@ -15819,6 +15919,27 @@ export interface components {
              * @enum {string}
              */
             state: "running" | "slowed" | "paused" | "off";
+        };
+        /**
+         * Saved
+         * @description A meeting you ended early: said once, kindly.
+         */
+        Saved: {
+            /**
+             * At
+             * @description When, in epoch seconds.
+             */
+            at: number;
+            /**
+             * Minutes
+             * @description How many minutes you gave back.
+             */
+            minutes: number;
+            /**
+             * People
+             * @description To how many people, you included.
+             */
+            people: number;
         };
         /**
          * Scene
@@ -19273,6 +19394,19 @@ export interface components {
              */
             output_tokens?: number | null;
         };
+        /** Tomorrow */
+        Tomorrow: {
+            /**
+             * Start
+             * @description When it starts, in epoch seconds.
+             */
+            start: number;
+            /**
+             * Title
+             * @description Tomorrow's first meeting.
+             */
+            title: string;
+        };
         /**
          * Tool
          * @description A capability method the connector implements: what hz can do through it.
@@ -21412,6 +21546,7 @@ export type SchemaActivityWindow = components['schemas']['ActivityWindow'];
 export type SchemaAdapterCandidate = components['schemas']['AdapterCandidate'];
 export type SchemaAdapterDoc = components['schemas']['AdapterDoc'];
 export type SchemaAdapterInfo = components['schemas']['AdapterInfo'];
+export type SchemaAfter = components['schemas']['After'];
 export type SchemaAgenda = components['schemas']['Agenda'];
 export type SchemaAgentResult = components['schemas']['AgentResult'];
 export type SchemaAgentWrite = components['schemas']['AgentWrite'];
@@ -21655,6 +21790,7 @@ export type SchemaPrerequisiteCheck = components['schemas']['PrerequisiteCheck']
 export type SchemaPrerequisiteDefinition = components['schemas']['PrerequisiteDefinition'];
 export type SchemaPrerequisiteDoc = components['schemas']['PrerequisiteDoc'];
 export type SchemaPrerequisiteReport = components['schemas']['PrerequisiteReport'];
+export type SchemaPrice = components['schemas']['Price'];
 export type SchemaProcessActivity = components['schemas']['ProcessActivity'];
 export type SchemaProcessFacts = components['schemas']['ProcessFacts'];
 export type SchemaProfile = components['schemas']['Profile'];
@@ -21694,6 +21830,7 @@ export type SchemaRunCommand = components['schemas']['RunCommand'];
 export type SchemaRunMeasure = components['schemas']['RunMeasure'];
 export type SchemaRunOperation = components['schemas']['RunOperation'];
 export type SchemaSamplerState = components['schemas']['SamplerState'];
+export type SchemaSaved = components['schemas']['Saved'];
 export type SchemaScene = components['schemas']['Scene'];
 export type SchemaSceneStep = components['schemas']['SceneStep'];
 export type SchemaScheduleBinding = components['schemas']['ScheduleBinding'];
@@ -21784,6 +21921,7 @@ export type SchemaTimelineSegment = components['schemas']['TimelineSegment'];
 export type SchemaToggleControl = components['schemas']['ToggleControl'];
 export type SchemaToggled = components['schemas']['Toggled'];
 export type SchemaTokenUsage = components['schemas']['TokenUsage'];
+export type SchemaTomorrow = components['schemas']['Tomorrow'];
 export type SchemaTool = components['schemas']['Tool'];
 export type SchemaToolActivity = components['schemas']['ToolActivity'];
 export type SchemaToolReference = components['schemas']['ToolReference'];

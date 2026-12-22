@@ -11,7 +11,8 @@
       "place": null,
       "where": "Video call",
       "join": "https://meet.example.com/x",
-      "address": null
+      "address": null,
+      "people": 1
     },
     "speaker": {
       "name": "Heinzel",
@@ -93,7 +94,19 @@
     "also": null,
     "follows": false,
     "level_after": null,
-    "ended_at": null
+    "ended_at": null,
+    "after": null,
+    "prices": [],
+    "extended": 0,
+    "go_at": 1796637480,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
   },
   "free-room": {
     "id": "f507185d58e88666",
@@ -107,7 +120,8 @@
       "place": "Room Linde (7) [Video Room]",
       "where": "Room Linde",
       "join": null,
-      "address": null
+      "address": null,
+      "people": 1
     },
     "speaker": {
       "name": "Heinzel",
@@ -188,7 +202,19 @@
     "also": null,
     "follows": false,
     "level_after": null,
-    "ended_at": null
+    "ended_at": null,
+    "after": null,
+    "prices": [],
+    "extended": 0,
+    "go_at": 1796637300,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
   },
   "free-room-and-link": {
     "id": "f507185d58e88666",
@@ -202,7 +228,8 @@
       "place": "Room Linde (7) [Video Room]",
       "where": "Room Linde",
       "join": "https://meet.example.com/x",
-      "address": null
+      "address": null,
+      "people": 1
     },
     "speaker": {
       "name": "Heinzel",
@@ -284,7 +311,19 @@
     "also": null,
     "follows": false,
     "level_after": null,
-    "ended_at": null
+    "ended_at": null,
+    "after": null,
+    "prices": [],
+    "extended": 0,
+    "go_at": 1796637300,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
   },
   "free-nothing-known": {
     "id": "f507185d58e88666",
@@ -298,7 +337,8 @@
       "place": null,
       "where": null,
       "join": null,
-      "address": null
+      "address": null,
+      "people": 1
     },
     "speaker": {
       "name": "Heinzel",
@@ -379,7 +419,19 @@
     "also": null,
     "follows": false,
     "level_after": null,
-    "ended_at": null
+    "ended_at": null,
+    "after": null,
+    "prices": [],
+    "extended": 0,
+    "go_at": 1796637300,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
   },
   "in-meeting-next-after": {
     "id": "2aab9d7322951c46",
@@ -388,14 +440,16 @@
     "target": 1796637600,
     "next_start": 1796637600,
     "current": {
-      "title": "Roadmap sync"
+      "title": "Roadmap sync",
+      "kind": "meeting"
     },
     "next": {
       "title": "Supplier review",
       "place": null,
       "where": "Video call",
       "join": "https://meet.example.com/x",
-      "address": null
+      "address": null,
+      "people": 1
     },
     "speaker": {
       "name": "Heinzel",
@@ -410,8 +464,8 @@
     "can": [
       "join",
       "onmyway",
-      "late",
       "extend",
+      "late",
       "ended",
       "decline",
       "gonext",
@@ -441,8 +495,8 @@
         "accept": false
       },
       {
-        "act": "late",
-        "word": "late",
+        "act": "extend",
+        "word": "stay",
         "more": false,
         "primary": false,
         "enabled": true,
@@ -450,9 +504,18 @@
         "accept": false
       },
       {
-        "act": "extend",
-        "word": "stay",
-        "more": false,
+        "act": "late",
+        "word": "late",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "late",
+        "word": "break_late",
+        "more": true,
         "primary": false,
         "enabled": true,
         "tells": true,
@@ -498,7 +561,44 @@
     "also": null,
     "follows": false,
     "level_after": null,
-    "ended_at": null
+    "ended_at": null,
+    "after": null,
+    "prices": [
+      {
+        "minutes": 5,
+        "costs": "waits",
+        "title": "Supplier review",
+        "takes": 5,
+        "people": 1,
+        "late": 1
+      },
+      {
+        "minutes": 10,
+        "costs": "waits",
+        "title": "Supplier review",
+        "takes": 10,
+        "people": 1,
+        "late": 1
+      },
+      {
+        "minutes": 15,
+        "costs": "waits",
+        "title": "Supplier review",
+        "takes": 15,
+        "people": 1,
+        "late": 1
+      }
+    ],
+    "extended": 0,
+    "go_at": 1796637480,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
   },
   "in-meeting-next-in-15-minutes": {
     "id": "2aab9d7322951c46",
@@ -507,14 +607,16 @@
     "target": 1796637600,
     "next_start": 1796638500,
     "current": {
-      "title": "Roadmap sync"
+      "title": "Roadmap sync",
+      "kind": "meeting"
     },
     "next": {
       "title": "Supplier review",
       "place": "Room Linde (7) [Video Room]",
       "where": "Room Linde",
       "join": "https://meet.example.com/x",
-      "address": null
+      "address": null,
+      "people": 1
     },
     "speaker": {
       "name": "Heinzel",
@@ -529,8 +631,9 @@
     "can": [
       "join",
       "onmyway",
-      "late",
+      "break",
       "extend",
+      "late",
       "ended",
       "decline",
       "gonext",
@@ -560,8 +663,17 @@
         "accept": false
       },
       {
-        "act": "late",
-        "word": "late",
+        "act": "break",
+        "word": "break",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "extend",
+        "word": "stay",
         "more": false,
         "primary": false,
         "enabled": true,
@@ -569,9 +681,9 @@
         "accept": false
       },
       {
-        "act": "extend",
-        "word": "stay",
-        "more": false,
+        "act": "late",
+        "word": "late",
+        "more": true,
         "primary": false,
         "enabled": true,
         "tells": true,
@@ -617,7 +729,44 @@
     "also": null,
     "follows": true,
     "level_after": null,
-    "ended_at": null
+    "ended_at": null,
+    "after": null,
+    "prices": [
+      {
+        "minutes": 5,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0
+      },
+      {
+        "minutes": 10,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0
+      },
+      {
+        "minutes": 15,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0
+      }
+    ],
+    "extended": 0,
+    "go_at": 1796638200,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
   },
   "in-meeting-next-overlaps": {
     "id": "2aab9d7322951c46",
@@ -626,14 +775,16 @@
     "target": 1796637600,
     "next_start": 1796637600,
     "current": {
-      "title": "Roadmap sync"
+      "title": "Roadmap sync",
+      "kind": "meeting"
     },
     "next": {
       "title": "Supplier review",
       "place": "Room Linde (7) [Video Room]",
       "where": "Room Linde",
       "join": "https://meet.example.com/x",
-      "address": null
+      "address": null,
+      "people": 1
     },
     "speaker": {
       "name": "Heinzel",
@@ -648,8 +799,9 @@
     "can": [
       "join",
       "onmyway",
-      "late",
+      "stay",
       "extend",
+      "late",
       "ended",
       "decline",
       "gonext",
@@ -679,18 +831,36 @@
         "accept": false
       },
       {
-        "act": "late",
-        "word": "late",
+        "act": "stay",
+        "word": "stay_here",
         "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "extend",
+        "word": "stay",
+        "more": true,
         "primary": false,
         "enabled": true,
         "tells": true,
         "accept": false
       },
       {
-        "act": "extend",
-        "word": "stay",
-        "more": false,
+        "act": "late",
+        "word": "late",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "late",
+        "word": "break_late",
+        "more": true,
         "primary": false,
         "enabled": true,
         "tells": true,
@@ -736,7 +906,44 @@
     "also": null,
     "follows": false,
     "level_after": null,
-    "ended_at": null
+    "ended_at": null,
+    "after": null,
+    "prices": [
+      {
+        "minutes": 5,
+        "costs": "waits",
+        "title": "Supplier review",
+        "takes": 5,
+        "people": 1,
+        "late": 1
+      },
+      {
+        "minutes": 10,
+        "costs": "waits",
+        "title": "Supplier review",
+        "takes": 10,
+        "people": 1,
+        "late": 1
+      },
+      {
+        "minutes": 15,
+        "costs": "waits",
+        "title": "Supplier review",
+        "takes": 15,
+        "people": 1,
+        "late": 1
+      }
+    ],
+    "extended": 0,
+    "go_at": 1796637300,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": 1796638800,
+    "then": null,
+    "away": false
   },
   "in-meeting-nothing-after": {
     "id": "2aab9d7322951c46",
@@ -745,7 +952,8 @@
     "target": 1796637600,
     "next_start": null,
     "current": {
-      "title": "Roadmap sync"
+      "title": "Roadmap sync",
+      "kind": "meeting"
     },
     "next": null,
     "speaker": {
@@ -808,7 +1016,51 @@
     "also": null,
     "follows": false,
     "level_after": null,
-    "ended_at": null
+    "ended_at": null,
+    "after": {
+      "kind": "last",
+      "title": null,
+      "start": null,
+      "end": null,
+      "join": null,
+      "tomorrow": null
+    },
+    "prices": [
+      {
+        "minutes": 5,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0
+      },
+      {
+        "minutes": 10,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0
+      },
+      {
+        "minutes": 15,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0
+      }
+    ],
+    "extended": 0,
+    "go_at": null,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
   },
   "in-meeting-next-in-16-minutes": {
     "id": "2aab9d7322951c46",
@@ -817,7 +1069,8 @@
     "target": 1796637600,
     "next_start": null,
     "current": {
-      "title": "Roadmap sync"
+      "title": "Roadmap sync",
+      "kind": "meeting"
     },
     "next": null,
     "speaker": {
@@ -880,7 +1133,51 @@
     "also": null,
     "follows": false,
     "level_after": null,
-    "ended_at": null
+    "ended_at": null,
+    "after": {
+      "kind": "later",
+      "title": "Supplier review",
+      "start": 1796638560,
+      "end": 1796639400,
+      "join": null,
+      "tomorrow": null
+    },
+    "prices": [
+      {
+        "minutes": 5,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0
+      },
+      {
+        "minutes": 10,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0
+      },
+      {
+        "minutes": 15,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0
+      }
+    ],
+    "extended": 0,
+    "go_at": null,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
   },
   "between-two-meetings": {
     "id": "2aab9d7322951c46",
@@ -894,7 +1191,8 @@
       "place": null,
       "where": "Video call",
       "join": "https://meet.example.com/x",
-      "address": null
+      "address": null,
+      "people": 1
     },
     "speaker": {
       "name": "Heinzel",
@@ -976,7 +1274,19 @@
     "also": null,
     "follows": false,
     "level_after": null,
-    "ended_at": 1796637600
+    "ended_at": 1796637600,
+    "after": null,
+    "prices": [],
+    "extended": 0,
+    "go_at": 1796638320,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
   },
   "ended-early": {
     "id": "2aab9d7322951c46",
@@ -990,7 +1300,8 @@
       "place": null,
       "where": "Video call",
       "join": "https://meet.example.com/x",
-      "address": null
+      "address": null,
+      "people": 1
     },
     "speaker": {
       "name": "Heinzel",
@@ -1072,7 +1383,19 @@
     "also": null,
     "follows": false,
     "level_after": null,
-    "ended_at": null
+    "ended_at": null,
+    "after": null,
+    "prices": [],
+    "extended": 0,
+    "go_at": 1796637480,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
   },
   "next-has-started": {
     "id": "f507185d58e88666",
@@ -1086,7 +1409,8 @@
       "place": "Room Linde (7) [Video Room]",
       "where": "Room Linde",
       "join": "https://meet.example.com/x",
-      "address": null
+      "address": null,
+      "people": 1
     },
     "speaker": {
       "name": "Heinzel",
@@ -1168,7 +1492,19 @@
     "also": null,
     "follows": false,
     "level_after": null,
-    "ended_at": null
+    "ended_at": null,
+    "after": null,
+    "prices": [],
+    "extended": 0,
+    "go_at": 1796637300,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
   },
   "on-my-way-link": {
     "id": "f507185d58e88666",
@@ -1182,7 +1518,8 @@
       "place": null,
       "where": "Video call",
       "join": "https://meet.example.com/x",
-      "address": null
+      "address": null,
+      "people": 1
     },
     "speaker": {
       "name": "Heinzel",
@@ -1265,7 +1602,19 @@
     "also": null,
     "follows": false,
     "level_after": null,
-    "ended_at": null
+    "ended_at": null,
+    "after": null,
+    "prices": [],
+    "extended": 0,
+    "go_at": 1796637480,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
   },
   "on-my-way-room": {
     "id": "f507185d58e88666",
@@ -1279,7 +1628,8 @@
       "place": "Room Linde (7) [Video Room]",
       "where": "Room Linde",
       "join": "https://meet.example.com/x",
-      "address": null
+      "address": null,
+      "people": 1
     },
     "speaker": {
       "name": "Heinzel",
@@ -1362,7 +1712,19 @@
     "also": null,
     "follows": false,
     "level_after": null,
-    "ended_at": null
+    "ended_at": null,
+    "after": null,
+    "prices": [],
+    "extended": 0,
+    "go_at": 1796637300,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
   },
   "on-my-way-address": {
     "id": "f507185d58e88666",
@@ -1376,7 +1738,8 @@
       "place": "1 Example Street, Exampleton",
       "where": "1 Example Street, Exampleton",
       "join": null,
-      "address": "1 Example Street, Exampleton"
+      "address": "1 Example Street, Exampleton",
+      "people": 1
     },
     "speaker": {
       "name": "Heinzel",
@@ -1467,7 +1830,19 @@
     "also": null,
     "follows": false,
     "level_after": null,
-    "ended_at": null
+    "ended_at": null,
+    "after": null,
+    "prices": [],
+    "extended": 0,
+    "go_at": 1796636400,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
   },
   "maybe": {
     "id": "f507185d58e88666",
@@ -1481,7 +1856,8 @@
       "place": null,
       "where": "Video call",
       "join": "https://meet.example.com/x",
-      "address": null
+      "address": null,
+      "people": 1
     },
     "speaker": {
       "name": "Heinzel",
@@ -1564,7 +1940,19 @@
     "also": null,
     "follows": false,
     "level_after": null,
-    "ended_at": null
+    "ended_at": null,
+    "after": null,
+    "prices": [],
+    "extended": 0,
+    "go_at": 1796637480,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
   },
   "unanswered": {
     "id": "f507185d58e88666",
@@ -1578,7 +1966,8 @@
       "place": null,
       "where": "Video call",
       "join": "https://meet.example.com/x",
-      "address": null
+      "address": null,
+      "people": 1
     },
     "speaker": {
       "name": "Heinzel",
@@ -1661,7 +2050,19 @@
     "also": null,
     "follows": false,
     "level_after": null,
-    "ended_at": null
+    "ended_at": null,
+    "after": null,
+    "prices": [],
+    "extended": 0,
+    "go_at": 1796637480,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
   },
   "unanswered-after-the-running-one": {
     "id": "2aab9d7322951c46",
@@ -1670,7 +2071,8 @@
     "target": 1796637600,
     "next_start": null,
     "current": {
-      "title": "Roadmap sync"
+      "title": "Roadmap sync",
+      "kind": "meeting"
     },
     "next": null,
     "speaker": {
@@ -1736,11 +2138,57 @@
       "where": "Video call",
       "join": "https://meet.example.com/x",
       "unanswered": true,
-      "maybe": false
+      "maybe": false,
+      "aside": false,
+      "own": false
     },
     "follows": false,
     "level_after": null,
-    "ended_at": null
+    "ended_at": null,
+    "after": {
+      "kind": "last",
+      "title": null,
+      "start": null,
+      "end": null,
+      "join": null,
+      "tomorrow": null
+    },
+    "prices": [
+      {
+        "minutes": 5,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0
+      },
+      {
+        "minutes": 10,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0
+      },
+      {
+        "minutes": 15,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0
+      }
+    ],
+    "extended": 0,
+    "go_at": null,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
   },
   "own-block": {
     "id": "38975a4f3c70c694",
@@ -1754,7 +2202,8 @@
       "place": null,
       "where": null,
       "join": null,
-      "address": null
+      "address": null,
+      "people": 0
     },
     "speaker": {
       "name": "Heinzel",
@@ -1806,7 +2255,19 @@
     "also": null,
     "follows": false,
     "level_after": null,
-    "ended_at": null
+    "ended_at": null,
+    "after": null,
+    "prices": [],
+    "extended": 0,
+    "go_at": 1796637300,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
   },
   "own-block-link": {
     "id": "38975a4f3c70c694",
@@ -1820,7 +2281,8 @@
       "place": null,
       "where": "Video call",
       "join": "https://meet.example.com/x",
-      "address": null
+      "address": null,
+      "people": 0
     },
     "speaker": {
       "name": "Heinzel",
@@ -1873,7 +2335,19 @@
     "also": null,
     "follows": false,
     "level_after": null,
-    "ended_at": null
+    "ended_at": null,
+    "after": null,
+    "prices": [],
+    "extended": 0,
+    "go_at": 1796637480,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
   },
   "own-block-address": {
     "id": "38975a4f3c70c694",
@@ -1887,7 +2361,8 @@
       "place": "1 Example Street, Exampleton",
       "where": "1 Example Street, Exampleton",
       "join": null,
-      "address": "1 Example Street, Exampleton"
+      "address": "1 Example Street, Exampleton",
+      "people": 0
     },
     "speaker": {
       "name": "Heinzel",
@@ -1939,6 +2414,18 @@
     "also": null,
     "follows": false,
     "level_after": null,
-    "ended_at": null
+    "ended_at": null,
+    "after": null,
+    "prices": [],
+    "extended": 0,
+    "go_at": 1796636400,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
   }
 }

@@ -120,7 +120,7 @@ const row = (region: HTMLElement) =>
 
 it("puts the running meeting's acts on its card, the next one's on the next card, in the server's order", async () => {
   const { unmount } = show("ended-extend");
-  expect(row(await screen.findByRole("region", { name: /^Ended/ }))).toEqual(["Meeting ended", "Extend…"]);
+  expect(row(await screen.findByRole("region", { name: /^Ended/ }))).toEqual(["End meeting", "Extend…"]);
   unmount();
   show("ended-follow-up");
   expect(row(await screen.findByRole("region", { name: /^Next/ }))).toEqual([
@@ -232,7 +232,7 @@ describe("the countdown's actions", () => {
         <MeetingCards variant="sidebar" />
       </QueryClientProvider>,
     );
-    await user.click(await screen.findByRole("button", { name: "Meeting ended" }));
+    await user.click(await screen.findByRole("button", { name: "End meeting" }));
     expect(await screen.findByText("The meeting changed meanwhile. Look again.")).toBeInTheDocument();
     const posted = calls.filter((call) => call.method === "POST");
     expect(posted).toHaveLength(1);
@@ -276,7 +276,9 @@ describe("the countdown's actions", () => {
     );
     await user.click(await screen.findByRole("button", { name: "Extend…" }));
     expect(calls.some((call) => call.method === "POST")).toBe(false);
-    await user.click(within(screen.getByRole("group", { name: "Extend by" })).getByRole("button", { name: "Extend" }));
+    await user.click(
+      within(screen.getByRole("group", { name: "How much longer?" })).getByRole("button", { name: "Extend" }),
+    );
     const posted = await waitFor(() => {
       const found = calls.filter((call) => call.method === "POST");
       expect(found).toHaveLength(1);

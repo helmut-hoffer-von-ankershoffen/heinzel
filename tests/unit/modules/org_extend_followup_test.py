@@ -43,7 +43,7 @@ RUNNING = meeting("x1", "Standup", -25, 5, guests=((ME, "accepted"), ("bo@exampl
 
 def extended(*events: Event, by: int = 10, running: Event = RUNNING) -> Extension:
     until = max(running.end, NOW) + timedelta(minutes=by)
-    return Extension(running=running, until=until, events=[running, *events])
+    return Extension(running=running, until=until, events=[running, *events], following=events[0] if events else None)
 
 
 def test_the_next_meetings_organizer_hears_how_late_you_will_be():
@@ -164,7 +164,7 @@ def test_a_failed_send_or_move_is_a_notice_and_never_raises():
     ]  # fmt: skip
 
 
-def test_a_person_not_in_slack_is_skipped_without_a_notice():
+def test_a_person_not_in_slack_is_said_in_a_notice():
     sent: list[tuple[str, str]] = []
     told: list[tuple[str, str]] = []
 
@@ -174,4 +174,4 @@ def test_a_person_not_in_slack_is_skipped_without_a_notice():
     carry_out(Plan(notice=LateNotice(to="zed@example.com", text="t")), nobody, None, lambda *a: told.append(a))
 
     assert sent == [("zed@example.com", "t")]
-    assert told == []
+    assert [title for title, _ in told] == ["Message not sent"]

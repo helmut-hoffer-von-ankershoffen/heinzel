@@ -21,11 +21,11 @@ import threading
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Literal
 
 from heinzel import Event, EventChange, NoticeKind, Notifications
 from heinzel.kernel import Kernel
 from heinzel.services.core._logging import get_logger, log_event
-from heinzel.services.core._meeting_events import meetings
 from heinzel.spec._text import clean_text
 
 WAIT = 15.0
@@ -43,6 +43,10 @@ class Extension:
     running: Event
     until: datetime
     events: list[Event]
+    item: str = ""
+    """The countdown object it was made on, whose display says which way the message went."""
+    following: Event | None = None
+    """The one meeting it makes the person late for, as the countdown has it; none: nobody is told."""
 
 
 @dataclass(frozen=True)
@@ -70,17 +74,6 @@ class Plan:
     notice_skipped: str | None = None
     moves: list[Move] = field(default_factory=list[Move])
     moves_skipped: list[str] = field(default_factory=list[str])
-
-
-def next_meeting(extension: Extension) -> Event | None:
-    """The person's next meeting: the first that starts after the running one started, other than it."""
-    running = extension.running
-    later = [
-        event
-        for event in meetings(extension.events)
-        if event.id != running.id and event.start > running.start and event.start < event.end
-    ]
-    return min(later, key=lambda event: (event.start, event.id), default=None)
 
 
 def late_minutes(extension: Extension, upcoming: Event) -> int:
@@ -120,7 +113,7 @@ def recipient(upcoming: Event, me: frozenset[str]) -> tuple[str | None, str]:
 
 def plan(extension: Extension, *, notify: bool, move: bool, me: frozenset[str]) -> Plan:
     """What `extension` leads to under the two switches; pure, no adapter is asked."""
-    upcoming = next_meeting(extension)
+    upcoming = extension.following
     notice: LateNotice | None = None
     skipped: str | None = None
     if notify:
@@ -166,6 +159,10 @@ def _moves(extension: Extension, upcoming: Event | None) -> tuple[list[Move], li
     return moves, why
 
 
+Way = Literal["slack", "mail", "none"]
+"""How the message reached the person: one way at most."""
+Mail = Callable[[LateNotice], bool]
+"""Send the message as a mail instead; whether it went out. Raises when it can't."""
 Send = Callable[[str, str], bool | None]
 """Send `text` to the person at an address; True sent, None nobody has that address. Raises when it can't."""
 Update = Callable[[str, EventChange], object]
@@ -174,35 +171,57 @@ Tell = Callable[[str, str], None]
 """Show the person a notice: its title and one line."""
 
 
-def carry_out(work: Plan, send: Send | None, update: Update | None, tell: Tell) -> None:
-    """Do what `work` says, logging each outcome; a failure is a notice too. Never raises."""
+def carry_out(work: Plan, send: Send | None, update: Update | None, tell: Tell, mail: Mail | None = None) -> Way:
+    """Do what `work` says, logging each outcome; a failure is a notice too. Never raises.
+
+    Returns:
+        Which way the message went. Slack first, and a mail only to someone Slack does not know: never both.
+    """
     if work.notice_skipped is not None:
         log_event(_EVENTS, "org.countdown.extend.slack", outcome="skipped", reason=work.notice_skipped)
-    if work.notice is not None:
-        _send(work.notice, send, tell)
+    way: Way = "none" if work.notice is None else _send(work.notice, send, tell, mail)
     for reason in work.moves_skipped:
         log_event(_EVENTS, "org.countdown.extend.calendar", outcome="skipped", reason=reason)
     for move in work.moves:
         _move(move, update, tell)
+    return way
 
 
-def _send(notice: LateNotice, send: Send | None, tell: Tell) -> None:
+def _send(notice: LateNotice, send: Send | None, tell: Tell, mail: Mail | None) -> Way:
     if send is None:
         log_event(
             _EVENTS, "org.countdown.extend.slack", outcome="skipped", reason="no Slack connector can message people"
         )
-        return
+        return _mail(notice, tell, mail)
     try:
         sent = send(notice.to, notice.text)
     except Exception as exc:  # noqa: BLE001 - a message never fails the extend
         problem = " ".join(clean_text(str(exc)).split())[:200] or type(exc).__name__
         log_event(_EVENTS, "org.countdown.extend.slack", level=logging.WARNING, outcome="failed", problem=problem)
+        # Slack may have it all the same: no mail beside it, so that nobody gets it twice.
         _tell(tell, "Slack message not sent", f"Your next meeting wasn't told you're late: {problem}")
-        return
+        return "none"
     if sent is None:
         log_event(_EVENTS, "org.countdown.extend.slack", outcome="skipped", reason="the person isn't found in Slack")
-        return
+        return _mail(notice, tell, mail)
     log_event(_EVENTS, "org.countdown.extend.slack", outcome="sent" if sent else "unconfirmed")
+    return "slack"
+
+
+def _mail(notice: LateNotice, tell: Tell, mail: Mail | None) -> Way:
+    """The message as a mail, to someone Slack does not reach."""
+    problem = "no mail connector can send"
+    if mail is not None:
+        try:
+            if mail(notice):
+                log_event(_EVENTS, "org.countdown.extend.mail", outcome="sent")
+                return "mail"
+            problem = "the mail wasn't confirmed"
+        except Exception as exc:  # noqa: BLE001 - a message never fails the extend
+            problem = " ".join(clean_text(str(exc)).split())[:200] or type(exc).__name__
+    log_event(_EVENTS, "org.countdown.extend.mail", level=logging.WARNING, outcome="failed", problem=problem)
+    _tell(tell, "Message not sent", f"Your next meeting wasn't told you're late: not found in Slack, and {problem}")
+    return "none"
 
 
 def _move(move: Move, update: Update | None, tell: Tell) -> None:

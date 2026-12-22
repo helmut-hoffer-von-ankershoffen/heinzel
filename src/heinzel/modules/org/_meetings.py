@@ -15,8 +15,9 @@ from pydantic import AwareDatetime, BaseModel, Field
 from heinzel import Event, Invitee
 from heinzel.kernel import clean_text
 from heinzel.modules.org._agenda import LOOKAHEAD_DAYS, Agenda, CalendarWeek
-from heinzel.services.core._attention import Object, Unread
+from heinzel.services.core._attention import Object, Saved, Unread
 from heinzel.services.core._attention_choices import Act, Choice, permitted
+from heinzel.services.core._attention_next import After, Price
 from heinzel.services.core._meeting_events import COUNTED_KINDS, is_meeting, titled
 from heinzel.services.core._meeting_place import meeting_place, near_places
 
@@ -28,7 +29,7 @@ BACK_TO_BACK = timedelta(seconds=60)
 """A meeting starting this soon after another ends, or sooner, follows it directly."""
 WINDOW_ONLY = frozenset({"mute", "skip"})
 """The countdown's switches: the line above the cards and the countdown window have them, a card does not."""
-RUNNING_ONLY = frozenset({"extend", "ended"})
+RUNNING_ONLY = frozenset({"extend", "ended", "focus"})
 """What concerns the running meeting; everything else of the row is about the next one."""
 _ANSWERS = ("accepted", "tentative", "pending", "declined")
 _YOU = "You"
@@ -95,6 +96,11 @@ class CountdownRef(BaseModel):
     muted: bool = Field(description="Whether sounds are off for it.")
     skip: bool = Field(description="Whether it shows no window and makes no sound.")
     going: bool = Field(default=False, description="Whether you are on your way: nothing presses any more.")
+    pause: bool = Field(default=False, description="Whether you take a short break until `go_at`.")
+    go_at: int | None = Field(default=None, description="When to set out for the next meeting, in epoch seconds.")
+    after: After | None = Field(default=None, description="What follows the running meeting.")
+    prices: list[Price] = Field(default_factory=list[Price], description="What each stay-longer costs.")
+    extended: int = Field(default=0, description="How often the running meeting was made longer already.")
 
 
 class MeetingCards(BaseModel):
@@ -122,6 +128,7 @@ class MeetingCards(BaseModel):
     countdown: CountdownRef | None = Field(
         default=None, description="The countdown object to act on; none when the countdown is off or finished."
     )
+    saved: Saved | None = Field(default=None, description="That a meeting was ended early; for half a minute.")
     problem: str | None = Field(default=None, description="Why there are no cards: no calendar, or it can't be read.")
     fix: str | None = Field(default=None, description="The command that connects a calendar, when none is.")
     unread: Unread | None = Field(
@@ -287,7 +294,13 @@ def read_meetings(
             muted=attention.muted,
             skip=attention.skip,
             going=attention.mode == "going",
+            pause=attention.pause,
+            go_at=attention.go_at,
+            after=attention.after,
+            prices=attention.prices,
+            extended=attention.extended,
         ),
+        saved=None if attention is None else attention.saved,
         problem=agenda.problem,
         fix=agenda.fix if agenda.problem is not None else None,
     )

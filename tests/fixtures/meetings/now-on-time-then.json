@@ -3,25 +3,72 @@
     "answerable": false,
     "asked": null,
     "countdown": {
+      "after": {
+        "end": 1796657100,
+        "join": null,
+        "kind": "focus",
+        "start": 1796655300,
+        "title": "Deep work",
+        "tomorrow": null
+      },
+      "extended": 0,
+      "go_at": null,
       "going": false,
       "id": "6b5f0b8034f41679",
       "muted": false,
+      "pause": false,
+      "prices": [
+        {
+          "costs": "focus",
+          "late": 0,
+          "minutes": 5,
+          "people": 0,
+          "takes": 10,
+          "title": "Deep work"
+        },
+        {
+          "costs": "focus",
+          "late": 0,
+          "minutes": 10,
+          "people": 0,
+          "takes": 15,
+          "title": "Deep work"
+        },
+        {
+          "costs": "focus",
+          "late": 0,
+          "minutes": 15,
+          "people": 0,
+          "takes": 20,
+          "title": "Deep work"
+        }
+      ],
       "rev": 0,
       "skip": false
     },
     "countdown_target": 1796655600,
     "first": {
       "can": [
+        "focus",
         "ended",
         "extend"
       ],
       "choices": [
         {
           "accept": false,
-          "act": "ended",
+          "act": "focus",
           "enabled": true,
           "more": false,
           "primary": true,
+          "tells": false,
+          "word": "focus"
+        },
+        {
+          "accept": false,
+          "act": "ended",
+          "enabled": true,
+          "more": false,
+          "primary": false,
           "tells": false,
           "word": "ended"
         },
@@ -129,6 +176,7 @@
     "fix": null,
     "now": "2026-12-07T14:52:00Z",
     "problem": null,
+    "saved": null,
     "then": {
       "can": [],
       "choices": [],
@@ -366,9 +414,19 @@
       "writable": null
     },
     "attention": {
+      "after": {
+        "end": 1796657100,
+        "join": null,
+        "kind": "focus",
+        "start": 1796655300,
+        "title": "Deep work",
+        "tomorrow": null
+      },
       "also": null,
       "answer": null,
+      "away": false,
       "can": [
+        "focus",
         "ended",
         "extend",
         "mute",
@@ -377,10 +435,19 @@
       "choices": [
         {
           "accept": false,
-          "act": "ended",
+          "act": "focus",
           "enabled": true,
           "more": false,
           "primary": true,
+          "tells": false,
+          "word": "focus"
+        },
+        {
+          "accept": false,
+          "act": "ended",
+          "enabled": true,
+          "more": false,
+          "primary": false,
           "tells": false,
           "word": "ended"
         },
@@ -413,11 +480,16 @@
         }
       ],
       "current": {
+        "kind": "meeting",
         "title": "Quarterly planning"
       },
       "done": null,
+      "either": null,
       "ended_at": null,
+      "extended": 0,
+      "followed": null,
       "follows": false,
+      "go_at": null,
       "id": "6b5f0b8034f41679",
       "level": "full",
       "level_after": null,
@@ -425,9 +497,39 @@
       "muted": false,
       "next": null,
       "next_start": null,
+      "nudge": false,
       "organizer": null,
+      "pause": false,
+      "prices": [
+        {
+          "costs": "focus",
+          "late": 0,
+          "minutes": 5,
+          "people": 0,
+          "takes": 10,
+          "title": "Deep work"
+        },
+        {
+          "costs": "focus",
+          "late": 0,
+          "minutes": 10,
+          "people": 0,
+          "takes": 15,
+          "title": "Deep work"
+        },
+        {
+          "costs": "focus",
+          "late": 0,
+          "minutes": 15,
+          "people": 0,
+          "takes": 20,
+          "title": "Deep work"
+        }
+      ],
       "quiet": false,
       "rev": 0,
+      "runs_until": null,
+      "saved": null,
       "skip": false,
       "speaker": {
         "hat": "#0f766e",
@@ -435,6 +537,7 @@
         "session": null
       },
       "target": 1796655600,
+      "then": null,
       "told": false
     },
     "now": "2026-12-07T14:52:00+00:00",

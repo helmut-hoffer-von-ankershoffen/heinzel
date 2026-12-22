@@ -148,9 +148,14 @@
       "where": "Main street 1, Springfield"
     },
     "countdown": {
+      "after": null,
+      "extended": 0,
+      "go_at": 1796649660,
       "going": false,
       "id": "6a31c47df58d7818",
       "muted": false,
+      "pause": false,
+      "prices": [],
       "rev": 0,
       "skip": false
     },
@@ -252,6 +257,7 @@
     "fix": null,
     "now": "2026-12-07T13:20:00Z",
     "problem": null,
+    "saved": null,
     "then": {
       "can": [],
       "choices": [],
@@ -492,8 +498,10 @@
       "writable": true
     },
     "attention": {
+      "after": null,
       "also": null,
       "answer": "pending",
+      "away": false,
       "can": [
         "accept",
         "tentative",
@@ -561,8 +569,12 @@
       ],
       "current": null,
       "done": null,
+      "either": null,
       "ended_at": null,
+      "extended": 0,
+      "followed": null,
       "follows": false,
+      "go_at": 1796649660,
       "id": "6a31c47df58d7818",
       "level": "silent",
       "level_after": null,
@@ -571,14 +583,20 @@
       "next": {
         "address": "Main street 1, Springfield",
         "join": "https://meet.example.com/abc",
+        "people": 4,
         "place": "Main street 1, Springfield",
         "title": "Supplier review",
         "where": "Main street 1, Springfield"
       },
       "next_start": 1796649960,
+      "nudge": false,
       "organizer": "Mira Chen",
+      "pause": false,
+      "prices": [],
       "quiet": true,
       "rev": 0,
+      "runs_until": null,
+      "saved": null,
       "skip": false,
       "speaker": {
         "hat": "#0f766e",
@@ -586,6 +604,7 @@
         "session": null
       },
       "target": 1796649960,
+      "then": null,
       "told": false
     },
     "now": "2026-12-07T13:20:00+00:00",

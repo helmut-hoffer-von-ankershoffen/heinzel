@@ -7,14 +7,16 @@
     "target": 1796637600,
     "next_start": 1796637600,
     "current": {
-      "title": "Roadmap sync"
+      "title": "Roadmap sync",
+      "kind": "meeting"
     },
     "next": {
       "title": "Supplier review",
       "place": "Room Linde",
       "where": "Room Linde",
       "join": "https://meet.example.com/x",
-      "address": "Room Linde"
+      "address": "Room Linde",
+      "people": 1
     },
     "speaker": {
       "name": "Mina",
@@ -29,8 +31,8 @@
     "can": [
       "join",
       "onmyway",
-      "late",
       "extend",
+      "late",
       "ended",
       "decline",
       "gonext",
@@ -60,8 +62,8 @@
         "accept": false
       },
       {
-        "act": "late",
-        "word": "late",
+        "act": "extend",
+        "word": "stay",
         "more": false,
         "primary": false,
         "enabled": true,
@@ -69,9 +71,18 @@
         "accept": false
       },
       {
-        "act": "extend",
-        "word": "stay",
-        "more": false,
+        "act": "late",
+        "word": "late",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "late",
+        "word": "break_late",
+        "more": true,
         "primary": false,
         "enabled": true,
         "tells": true,
@@ -117,6 +128,43 @@
     "also": null,
     "follows": false,
     "level_after": null,
-    "ended_at": null
+    "ended_at": null,
+    "after": null,
+    "prices": [
+      {
+        "minutes": 5,
+        "costs": "waits",
+        "title": "Supplier review",
+        "takes": 5,
+        "people": 1,
+        "late": 1
+      },
+      {
+        "minutes": 10,
+        "costs": "waits",
+        "title": "Supplier review",
+        "takes": 10,
+        "people": 1,
+        "late": 1
+      },
+      {
+        "minutes": 15,
+        "costs": "waits",
+        "title": "Supplier review",
+        "takes": 15,
+        "people": 1,
+        "late": 1
+      }
+    ],
+    "extended": 0,
+    "go_at": 1796637300,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
   }
 }

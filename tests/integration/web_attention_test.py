@@ -234,7 +234,14 @@ def test_the_read_names_the_meeting_running_now_for_its_whole_length(world):
     body = world.client.get(READ, headers=world.widget).json()
     assert body["object"] is None
     start, end = (int((BOUNDARY + timedelta(minutes=m)).timestamp()) for m in (-30, 52))
-    assert body["running"] == {"title": "Planning", "start": start, "end": end, "where": "Video call"}
+    assert body["running"] == {
+        "title": "Planning",
+        "start": start,
+        "end": end,
+        "where": "Video call",
+        "id": None,
+        "address": None,
+    }
     world.now = BOUNDARY + timedelta(minutes=53)
     assert world.client.get(READ, headers=world.widget).json()["running"] is None
 
@@ -276,7 +283,7 @@ def test_the_title_counts_to_the_next_real_meeting_past_a_colleagues_day_off(wor
     start, end = (
         int(datetime(2026, 12, 9, h, m, tzinfo=ZoneInfo("Europe/Berlin")).timestamp()) for h, m in ((9, 0), (11, 50))
     )
-    assert body["coming"] == {"title": "PRs", "start": start, "end": end, "where": None}
+    assert body["coming"] == {"title": "PRs", "start": start, "end": end, "where": None, "id": None, "address": None}
     assert start - int(world.now.timestamp()) == 4 * 60  # the Mac shows "4 min" (CountdownPanelTests.timeLeft)
 
 
@@ -677,7 +684,7 @@ def test_cant_attend_declines_only_after_approval(writable, settings):
 def test_stay_longer_tells_the_next_organiser_after_approval(writable):
     writable.events = [_meeting("current", -30, 0), _meeting("next", 0, 30)]
     item = writable.read()
-    assert item["can"] == ["join", "onmyway", "late", "extend", "ended", "decline", "gonext", "mute", "skip"]
+    assert item["can"] == ["join", "onmyway", "extend", "late", "ended", "decline", "gonext", "mute", "skip"]
     draft = _drafted(writable, item, "extend", minutes=10)
     assert draft["text"] == "current is running over. I'll join next about 10 min late."
     body = writable.act(item, "approve", draft=draft["id"]).json()
@@ -705,10 +712,7 @@ def test_staying_into_a_gap_does_not_claim_a_delay(writable):
     item = writable.read()
     assert (item["mode"], item["follows"], item["next_start"] - item["target"]) == ("meet-none", True, 300)
     draft = _drafted(writable, item, "extend", minutes=5)
-    assert (draft["subject"], draft["text"]) == (
-        "Joining at the last minute: next",
-        "current is running over. I'll join next at the last minute.",
-    )
+    assert (draft["subject"], draft["text"]) == ("", "Nobody is told, and nothing moves."), "it ends before next begins"
     assert _drafted(writable, item, "extend", minutes=10)["text"] == (
         "current is running over. I'll join next about 5 min late."
     )
@@ -735,7 +739,7 @@ def test_an_unanswered_invitation_mails_nobody_until_it_is_accepted(writable):
     assert (longer["target"] - item["target"], longer["told"], writable.mailed) == (300, False, [])
     writable.events = [_meeting("current", -30, 0), _meeting("next", 0, 30)]
     accepted = writable.read()
-    assert accepted["can"] == ["join", "onmyway", "late", "extend", "ended", "decline", "gonext", "mute", "skip"]
+    assert accepted["can"] == ["join", "onmyway", "extend", "late", "ended", "decline", "gonext", "mute", "skip"]
     writable.events = [invited]
     alone = writable.read()
     assert (alone["quiet"], alone["can"]) == (
@@ -920,7 +924,9 @@ def test_declining_the_next_meeting_from_inside_one_keeps_the_running_ones_end(w
 
 
 def test_the_other_meeting_at_the_same_time_can_be_joined(writable):
-    maybe = _meeting("other", 3, 30).model_copy(update={"response": "tentative"})
+    maybe = _meeting("other", 3, 30).model_copy(
+        update={"response": "tentative", "conference_url": "https://meet.example.com/y"}
+    )
     writable.events = [maybe, _meeting("next", 3, 30)]
     item = writable.read()
     assert (item["next"]["title"], item["also"]["title"]) == ("next", "other")

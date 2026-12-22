@@ -10,7 +10,7 @@
 "ATTENTION_LATE" = "Running late…";
 "ATTENTION_STAY" = "Stay longer…";
 "ATTENTION_EXTEND" = "Extend…";
-"ATTENTION_ENDED" = "Meeting ended";
+"ATTENTION_ENDED" = "End meeting";
 "ATTENTION_DECLINE" = "Can’t attend…";
 "ATTENTION_MUTE" = "Mute";
 "ATTENTION_HIDE" = "Hide";
@@ -23,3 +23,9 @@
 "ATTENTION_DECLINE_INVITATION" = "Decline…";
 "ATTENTION_ACCEPT_JOIN" = "Accept and join";
 "ATTENTION_ACCEPT_ONMYWAY" = "Accept, on my way";
+"ATTENTION_BREAK" = "Short break";
+"ATTENTION_BREAK_LATE" = "Break, 5 min late…";
+"ATTENTION_FOCUS" = "Start focus";
+"ATTENTION_STAY_HERE" = "Stay here";
+"ATTENTION_REJOIN" = "Join again";
+"ATTENTION_JOIN_STILL" = "Join late";

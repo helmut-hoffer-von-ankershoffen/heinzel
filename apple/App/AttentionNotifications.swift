@@ -2,7 +2,7 @@ import Foundation
 import UserNotifications
 
 /// The iPhone's local countdown notifications: without a relay they are what alerts, one per alerting step, scheduled
-/// ahead with the prototype's lines. Nothing for a meeting with nothing after it, once you are going, or when skipped.
+/// ahead with the prototype's lines. Nothing once you are going, or when skipped.
 struct AttentionNotice: Equatable, Sendable {
     enum Sound: Equatable, Sendable {
         case none
@@ -41,6 +41,10 @@ enum AttentionNotifications {
         [.join, .onmyway, .late, .extend], [.onmyway, .late, .extend], [.join, .onmyway, .extend], [.onmyway, .extend],
         [.join, .onmyway, .accept, .decline], [.onmyway, .accept, .decline],
         [.join, .late, .decline], [.late, .decline], [.gonext, .extend], [.ended, .extend],
+        [.join, .onmyway, .break, .extend], [.onmyway, .break, .extend], [.join, .onmyway, .stay], [.onmyway, .stay],
+        [.focus, .ended, .extend], [.join, .ended, .extend], [.ended, .join, .extend],
+        [.decline, .join, .onmyway, .late], [.decline, .onmyway, .late], [.decline, .join, .onmyway, .extend],
+        [.decline, .onmyway, .extend], [.decline, .join, .onmyway, .stay], [.decline, .onmyway, .stay],
     ]
 
     /// The acts behind a long press, per category; those in `inPlace` run without opening the app.
@@ -69,9 +73,10 @@ enum AttentionNotifications {
 
     static func plan(_ object: AttentionObject?, now: Date = .now,
                      time: (Date) -> String = { $0.formatted(date: .omitted, time: .shortened) }) -> [AttentionNotice] {
-        guard let object, object.done == nil, !object.skip, object.loudness != .silent,
-              object.mode != .going else { return [] }
-        var notices = steps(object, now: now, time: time)
+        guard let object, object.done == nil, !object.skip, object.mode != .going else { return [] }
+        let own = ownStart(object, now: now)
+        guard object.loudness != .silent else { return own }
+        var notices = steps(object, now: now, time: time) + own
         if object.gap > 0 {
             // It ends before the next one starts: no late step at the end, and the start's own steps already now,
             // since this app may not run again in between.
@@ -82,14 +87,25 @@ enum AttentionNotifications {
         return notices
     }
 
+    /// One soft line when a block of my own begins while a meeting runs.
+    private static func ownStart(_ object: AttentionObject, now: Date) -> [AttentionNotice] {
+        let block = object.nudge == true ? object.next.map { ($0.title, object.target) }
+            : object.also?.own == true ? object.also.map { ($0.title, $0.start) } : nil
+        guard let (title, start) = block, !object.muted, Double(start) > now.timeIntervalSince1970 else { return [] }
+        return [AttentionNotice(
+            identifier: "\(prefix)\(object.id).0.own", date: Date(timeIntervalSince1970: TimeInterval(start)),
+            title: object.speaker.name, body: "\(AttentionPresentation.short(title)) starts now.", sound: .tap,
+            category: nil, object: object.id)]
+    }
+
     private static func steps(_ object: AttentionObject, now: Date, suffix: String = "",
                               time: (Date) -> String) -> [AttentionNotice] {
         AttentionPresentation.alertOffsets.compactMap { offset in
             let date = Date(timeIntervalSince1970: TimeInterval(object.target + offset * 60))
-            guard date > now else { return nil }
+            guard date > now, !object.resting(at: date) else { return nil }
             let shown = AttentionPresentation(object, now: date, time: time)
-            // Nothing after the meeting: only the end itself is worth a notification; before a maybe, only its start.
-            if object.mode == .meetNone && shown.phoneSound != .sound { return nil }
+            // Nothing after the meeting: its end and, softly, 5 and 2 minutes before it; before a maybe, only its start.
+            if object.mode == .meetNone && shown.phoneSound != .sound && shown.phoneSound != .haptic { return nil }
             if object.loudness == .soft && offset != 0 { return nil }
             let sound: AttentionNotice.Sound = switch shown.phoneSound {
             case .silent, .muted: .none
@@ -166,7 +182,7 @@ extension AttentionNotifications {
         let ours = categories.map { name, acts in
             UNNotificationCategory(identifier: name, actions: acts.map { act in
                 let word = act == .extend && acts.contains(where: { [.onmyway, .gonext].contains($0) }) ? "stay"
-                    : act == .gonext ? "onmyway" : act.rawValue
+                    : act == .gonext ? "onmyway" : act == .stay ? "stay_here" : act.rawValue
                 return UNNotificationAction(identifier: actionIdentifier(act), title: AttentionWords.text(word) ?? act.rawValue,
                                             options: inPlace.contains(act) ? [] : [.foreground])
             }, intentIdentifiers: [])

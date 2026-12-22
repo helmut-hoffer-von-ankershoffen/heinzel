@@ -27,6 +27,7 @@ from heinzel.kernel import MaintenanceLocks
 from heinzel.modules.org._attention_drafts import Draft
 from heinzel.modules.org._reminder_service import Profile
 from heinzel.services.core._attention import Given, State
+from heinzel.services.core._attention_overlap import Picked
 
 KEEP = timedelta(days=1)
 """An object's record not served this long is dropped."""
@@ -50,6 +51,11 @@ class Record(BaseModel):
     anchor: str = ""
     """A digest of the meeting without its start time, and that start: what finds the record of a moved meeting."""
     start: int = 0
+    next_anchor: str = ""
+    next_start: int = 0
+    """The same of the meeting after it, so that one that moves or is cancelled is said."""
+    said: datetime | None = None
+    """Since when its move or cancellation is said."""
 
 
 class _More(BaseModel):
@@ -63,6 +69,7 @@ class _More(BaseModel):
 class _Facts(BaseModel):
     records: dict[str, _More] = Field(default_factory=dict[str, _More])
     answers: dict[str, Given] = Field(default_factory=dict[str, Given])
+    picks: dict[str, Picked] = Field(default_factory=dict[str, Picked])
 
 
 @dataclass
@@ -72,6 +79,8 @@ class Store:
     records: dict[str, Record]
     folder: Path
     answers: dict[str, Given] = field(default_factory=dict[str, Given])
+    picks: dict[str, Picked] = field(default_factory=dict[str, Picked])
+    """Which of several meetings at once the person goes to, by that meeting."""
 
 
 _RECORDS = TypeAdapter(dict[str, Record])
@@ -92,19 +101,22 @@ def _loaded(path: Path, more: Path, now: datetime) -> Store:
                 continue
             records[name] = record.model_copy(update={"state": state, "draft": held.draft or record.draft})
     fresh = {name: record for name, record in records.items() if now - record.touched <= KEEP}
-    return Store(records=fresh, folder=path.parent, answers=facts.answers)
+    picks = {name: held for name, held in facts.picks.items() if held.start > (now - KEEP).timestamp()}
+    return Store(records=fresh, folder=path.parent, answers=facts.answers, picks=picks)
 
 
 def _split(store: Store) -> tuple[bytes, bytes]:
     """The two files' bytes: what every hz reads, and the newer facts."""
     old: dict[str, dict[str, JsonValue]] = {}
-    facts = _Facts(answers=store.answers)
+    facts = _Facts(answers=store.answers, picks=store.picks)
     for name, record in store.records.items():
         shown: dict[str, JsonValue] = record.model_dump(mode="json", exclude_defaults=True, exclude={"state", "draft"})
         state: dict[str, JsonValue] = record.state.model_dump(mode="json", exclude_defaults=True)
         newer = {key: value for key, value in state.items() if key not in OLD_STATE}
         draft = record.draft
-        known = draft is None or (draft.act in OLD_ACTS and draft.effect != "answer" and not draft.who)
+        known = draft is None or (
+            draft.act in OLD_ACTS and draft.effect != "answer" and not draft.who and not draft.until
+        )
         shown["state"] = {key: value for key, value in state.items() if key in OLD_STATE}
         if draft is not None and known:
             shown["draft"] = draft.model_dump(mode="json", include=set(OLD_DRAFT))

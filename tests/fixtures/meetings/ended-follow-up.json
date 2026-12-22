@@ -3,9 +3,14 @@
     "answerable": false,
     "asked": null,
     "countdown": {
+      "after": null,
+      "extended": 0,
+      "go_at": 1796655600,
       "going": false,
       "id": "6b5f0b8034f41679",
       "muted": false,
+      "pause": false,
+      "prices": [],
       "rev": 0,
       "skip": false
     },
@@ -149,6 +154,7 @@
     "fix": null,
     "now": "2026-12-07T15:02:00Z",
     "problem": null,
+    "saved": null,
     "then": null,
     "timezone": "UTC",
     "unanswered": 0,
@@ -232,8 +238,10 @@
       "writable": null
     },
     "attention": {
+      "after": null,
       "also": null,
       "answer": "accepted",
+      "away": false,
       "can": [
         "join",
         "onmyway",
@@ -300,8 +308,12 @@
       ],
       "current": null,
       "done": null,
+      "either": null,
       "ended_at": 1796655600,
+      "extended": 0,
+      "followed": null,
       "follows": false,
+      "go_at": 1796655600,
       "id": "6b5f0b8034f41679",
       "level": "full",
       "level_after": null,
@@ -310,14 +322,20 @@
       "next": {
         "address": "Main street 1, Springfield",
         "join": "https://meet.example.com/abc",
+        "people": 4,
         "place": "Main street 1, Springfield",
         "title": "Design review",
         "where": "Main street 1, Springfield"
       },
       "next_start": 1796655900,
+      "nudge": false,
       "organizer": null,
+      "pause": false,
+      "prices": [],
       "quiet": false,
       "rev": 0,
+      "runs_until": null,
+      "saved": null,
       "skip": false,
       "speaker": {
         "hat": "#0f766e",
@@ -325,6 +343,7 @@
         "session": null
       },
       "target": 1796655900,
+      "then": null,
       "told": false
     },
     "now": "2026-12-07T15:02:00+00:00",

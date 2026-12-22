@@ -165,11 +165,13 @@ enum CountdownForm: String, CaseIterable {
     /// Only the acts that move you carry an icon, so five buttons stay calm.
     static func symbol(_ word: String) -> String? {
         switch word {
-        case "join", "accept_join": "video.fill"
+        case "join", "accept_join", "rejoin", "join_still": "video.fill"
         case "onmyway", "accept_onmyway": "figure.walk"
         case "start": "play.fill"
         case "directions": "map"
         case "accept": "checkmark"
+        case "break": "cup.and.saucer.fill"
+        case "focus": "moon.fill"
         default: nil
         }
     }
@@ -515,7 +517,7 @@ final class CountdownModel {
         guard let object, choice.enabled, let known = choice.known else { return }
         switch known {
         case .join:
-            if let url = object.next?.joinURL { wiring.open(url) }
+            if let url = object.next?.joinURL ?? object.after?.joinURL { wiring.open(url) }
             await send(choice)
         case .onmyway:
             await onMyWay(choice)
@@ -528,7 +530,7 @@ final class CountdownModel {
         case .mute: await toggleMute()
         case .skip: dismiss(); self.choice = .hide
         case .directions: openDirections()
-        case .arrived, .back, .accept, .tentative: await send(choice)
+        case .arrived, .back, .accept, .tentative, .break, .focus, .stay: await send(choice)
         case .approve: break
         }
     }

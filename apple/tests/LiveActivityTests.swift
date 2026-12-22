@@ -131,7 +131,7 @@ struct LiveActivityTests {
         // hz's row, in its order, with its filled button: what fits, the rest is in the app.
         let served = situations["in-meeting-next-after"]!
         let row = CountdownPresentation(served, now: at(-4))
-        precondition(titles(row) == ["Join", "On my way", "Running late…"] && row.buttons.map(\.primary) == [true, false, false])
+        precondition(titles(row) == ["Join", "On my way", "Stay longer…"] && row.buttons.map(\.primary) == [true, false, false])
         precondition(row.buttons.map(\.inPlace) == [false, true, false], "On my way runs from the Lock Screen")
         let asked = CountdownPresentation(situations["unanswered"]!, now: at(-4))
         precondition(titles(asked) == ["Accept", "Maybe", "Decline…"] && asked.shown.colour == .none)
@@ -142,11 +142,11 @@ struct LiveActivityTests {
         }
         precondition(shown(object(.free), 1).clock == .up(at(0)) && shown(object(.free), 1).shown.colour == .red)
         let alone = shown(object(.meetNone), -2)
-        precondition(titles(alone) == ["Meeting ended", "Extend…"] && alone.buttons.map(\.inPlace) == [true, false])
+        precondition(titles(alone) == ["End meeting", "Extend…"] && alone.buttons.map(\.inPlace) == [true, false])
         precondition(alone.shown.colour == .amber && alone.heinzelSize == 36)
         let follow = shown(object(.meetFollow, muted: true), -5)
         precondition(titles(follow) == ["On my way", "Stay longer…"] && follow.buttons[0].inPlace && follow.muted == true)
-        precondition(titles(shown(object(.meetFollow, can: ["ended", "extend"]), -5)) == ["Meeting ended", "Stay longer…"])
+        precondition(titles(shown(object(.meetFollow, can: ["ended", "extend"]), -5)) == ["End meeting", "Stay longer…"])
         let going = shown(object(.going), -11)
         precondition(going.buttons.isEmpty && going.waiting == "Join opens at 11:00" && going.clock == .at("11:00"))
         precondition(titles(shown(object(.going, can: ["join"]), -5)) == ["Join"]
@@ -234,8 +234,17 @@ struct LiveActivityTests {
         precondition(alone.map(\.date) == [-5, -2, -1, 0].map(at), "\(alone.map(\.body))")
         precondition(situations["in-meeting-next-in-15-minutes"]!.mode == .meetFollow, "`follows` tells it from `meet-none`")
         precondition(Set(both.map(\.identifier)).count == 9 && both.prefix(8).allSatisfy { !$0.body.contains("late") })
+        // A short break keeps the steps from the time to go on; a block of my own is one soft line.
+        var resting = object(.free)
+        (resting.pause, resting.goAt) = (true, target - 120)
+        precondition(AttentionNotifications.plan(resting, now: at(-10)).map(\.date) == [-2, -1, 0, 2].map(at))
+        var beside = object(.meetNone)
+        beside.also = .init(title: "Call the plumber", start: target - 240, own: true)
+        let soft = AttentionNotifications.plan(beside, now: at(-10)).filter { $0.body.contains("plumber") }
+        precondition(soft.map(\.date) == [at(-4)] && soft.map(\.sound) == [.tap] && soft[0].body == "Call the plumber starts now.")
         let ending = AttentionNotifications.plan(object(.meetNone), now: at(-10), time: { _ in "11:00" })
-        precondition(ending.map(\.date) == [at(0)] && ending.map(\.sound) == [.standard] && ending.map(\.body) == ["Time is up."])
+        precondition(ending.map(\.date) == [-5, -2, 0].map(at) && ending.map(\.sound) == [.tap, .tap, .standard]
+            && ending.map(\.body) == ["5 minutes left. Decide, and who does what.", "2 minutes. Wrap up.", "Time is up."])
         precondition(AttentionNotifications.plan(object(.meetNone, muted: true), now: at(-10)).allSatisfy { $0.sound == .none })
         precondition(AttentionNotifications.plan(object(.free, muted: true), now: at(-10)).allSatisfy { $0.sound == .none })
         for silent in [object(.going), object(.free, skip: true),

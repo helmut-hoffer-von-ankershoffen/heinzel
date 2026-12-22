@@ -17,6 +17,8 @@ enum AttentionAct: String, Codable, Sendable, CaseIterable {
     case arrived, back, tell, accept, tentative
     /// The device's own act: opens the way to the next meeting's address. Never sent to hz.
     case directions
+    /// A short break until it is time to go; the focus time that follows; staying in the running meeting to its own end.
+    case `break`, focus, stay
     /// Sends a draft the person was shown; never listed in `can`.
     case approve
 }
@@ -74,7 +76,7 @@ enum AttentionWords {
         case "late": String(localized: "ATTENTION_LATE", defaultValue: "Running late…")
         case "stay": String(localized: "ATTENTION_STAY", defaultValue: "Stay longer…")
         case "extend": String(localized: "ATTENTION_EXTEND", defaultValue: "Extend…")
-        case "ended": String(localized: "ATTENTION_ENDED", defaultValue: "Meeting ended")
+        case "ended": String(localized: "ATTENTION_ENDED", defaultValue: "End meeting")
         case "decline": String(localized: "ATTENTION_DECLINE", defaultValue: "Can’t attend…")
         case "mute": String(localized: "ATTENTION_MUTE", defaultValue: "Mute")
         case "hide": String(localized: "ATTENTION_HIDE", defaultValue: "Hide")
@@ -88,13 +90,23 @@ enum AttentionWords {
             String(localized: "ATTENTION_DECLINE_INVITATION", defaultValue: "Decline…")
         case "accept_join": String(localized: "ATTENTION_ACCEPT_JOIN", defaultValue: "Accept and join")
         case "accept_onmyway": String(localized: "ATTENTION_ACCEPT_ONMYWAY", defaultValue: "Accept, on my way")
+        case "break": String(localized: "ATTENTION_BREAK", defaultValue: "Short break")
+        case "break_late": String(localized: "ATTENTION_BREAK_LATE", defaultValue: "Break, 5 min late…")
+        case "focus": String(localized: "ATTENTION_FOCUS", defaultValue: "Start focus")
+        case "stay_here": String(localized: "ATTENTION_STAY_HERE", defaultValue: "Stay here")
+        case "rejoin": String(localized: "ATTENTION_REJOIN", defaultValue: "Join again")
+        case "join_still": String(localized: "ATTENTION_JOIN_STILL", defaultValue: "Join late")
         default: nil
         }
     }
 }
 
 struct AttentionObject: Codable, Equatable, Sendable {
-    struct Current: Codable, Equatable, Sendable { let title: String }
+    struct Current: Codable, Equatable, Sendable {
+        let title: String
+        /// meeting, own (a block of one's own) or focus (focus time started here); nil from an older hz.
+        var kind: String? = nil
+    }
 
     struct Next: Codable, Equatable, Sendable {
         let title: String
@@ -166,6 +178,17 @@ struct AttentionObject: Codable, Equatable, Sendable {
     var also: Also? = nil
     /// `level` once the running meeting is over; nil when it stays the same.
     var levelAfter: String? = nil
+    /// The running meeting's own end while the next one starts before it: `target` is then when to leave.
+    var runsUntil: Int? = nil
+    /// What follows the running meeting when no meeting starts right after it.
+    var after: After? = nil
+    /// A short break: silent until `goAt`; `level` is the one from then on, so the steps after it are planned.
+    var pause: Bool? = nil
+    var goAt: Int? = nil
+    /// A block of my own that begins while a meeting runs: one soft line at its start, though it is silent.
+    var nudge: Bool? = nil
+    /// Set while two accepted meetings start then and the person has not chosen: neither is named alone.
+    var either: [AttentionChoice]? = nil
 
     init(id: String, rev: Int, mode: AttentionMode, target: Int, nextStart: Int? = nil, current: Current? = nil,
          next: Next? = nil, speaker: Speaker, told: Bool, muted: Bool, skip: Bool, quiet: Bool? = nil, done: Done? = nil,
@@ -178,6 +201,17 @@ struct AttentionObject: Codable, Equatable, Sendable {
         self.levelAfter = levelAfter
     }
 
+    struct After: Codable, Equatable, Sendable {
+        /// `back` and `still`: another meeting is still on, with its link; the rest as hz names them.
+        let kind: String
+        var title: String? = nil
+        var start: Int? = nil
+        var end: Int? = nil
+        var join: String? = nil
+
+        var joinURL: URL? { Next(title: "", join: join).joinURL }
+    }
+
     struct Also: Codable, Equatable, Sendable {
         let title: String
         let start: Int
@@ -185,15 +219,17 @@ struct AttentionObject: Codable, Equatable, Sendable {
         var join: String? = nil
         var unanswered: Bool? = nil
         var maybe: Bool? = nil
+        /// A block of my own that begins during the meeting.
+        var own: Bool? = nil
 
-        enum CodingKeys: String, CodingKey { case title, start, placeLine = "where", join, unanswered, maybe }
+        enum CodingKeys: String, CodingKey { case title, start, placeLine = "where", join, unanswered, maybe, own }
 
         var joinURL: URL? { Next(title: title, join: join).joinURL }
     }
 
     enum CodingKeys: String, CodingKey {
         case id, rev, served = "mode", follows, levelAfter = "level_after", target, nextStart = "next_start", current, next, speaker, told, muted, skip, quiet, done, can
-        case level, answer, organizer, choices, also
+        case level, answer, organizer, choices, also, runsUntil = "runs_until", after, either, pause, goAt = "go_at", nudge
     }
 
     /// The row to draw: hz's, without what this app does not know.
@@ -231,10 +267,18 @@ struct AttentionObject: Codable, Equatable, Sendable {
     /// The object at `now` between two reads: the running meeting is over and the next one has not begun, so the clock
     /// runs to that start and nobody is late. hz says the same with its next answer.
     func at(_ now: Date) -> AttentionObject {
+        if resting(at: now) {
+            var quiet = self
+            quiet.level = AttentionLevel.silent.rawValue
+            return quiet
+        }
         guard done == nil, mode == .meetFollow, let nextStart, nextStart > target,
               now.timeIntervalSince1970 > Double(target) else { return self }
         return between
     }
+
+    /// On a short break that is not over yet.
+    func resting(at now: Date) -> Bool { pause == true && now.timeIntervalSince1970 < Double(goAt ?? 0) }
 
     /// Before the next meeting, the running one over.
     var between: AttentionObject {
@@ -390,7 +434,9 @@ struct AttentionPresentation: Equatable, Sendable {
         let live = object.done == nil && !over
         let counting = live && object.mode != .going
         let current = Self.short(object.current?.title ?? "(no title)")
-        let next = Self.short(object.next?.title ?? "(no title)")
+        let first = Self.short(object.next?.title ?? "(no title)")
+        let next = object.either == nil ? first : object.also.map { "\(first) or \(Self.short($0.title))" } ?? first
+        let leaving = object.mode == .meetFollow && object.runsUntil != nil && !object.told
         func clock(_ epoch: Int) -> String { time(Date(timeIntervalSince1970: TimeInterval(epoch))) }
         let start = object.nextStart ?? object.target
 
@@ -428,12 +474,18 @@ struct AttentionPresentation: Equatable, Sendable {
                         "\(-minutes) min late."][stage]
             }
         } else if object.mode == .meetNone {
-            line = ["\(current) ends at \(clock(object.target)).", "\(Self.plural(minutes)) left here.",
-                    "\(Self.plural(minutes)) left.", "One minute left.", "Time is up.",
+            line = ["\(current) ends at \(clock(object.target)).", "\(Self.plural(minutes)) left. Decide, and who does what.",
+                    "\(Self.plural(minutes)). Wrap up.", "One minute left.",
+                    object.current?.kind == "focus" ? "Focus time is over." : "Time is up.",
                     "\(-minutes) min over time."][stage]
+        } else if leaving {
+            line = ["Leave at \(clock(object.target)) for \(next).", "Leave in \(Self.plural(minutes)) for \(next).",
+                    "\(Self.plural(minutes)). Say goodbye, then \(next).", "One minute, then \(next).",
+                    "\(next) now. \(current) is still on.", "\(-minutes) min late for \(next)."][stage]
         } else {
             line = ["Ends at \(clock(object.target)), then \(next).",
-                    "\(Self.plural(minutes)) left here. \(next) is next.", "\(Self.plural(minutes)), then \(next).",
+                    "\(Self.plural(minutes)) left. Decide, and who does what. \(next) is next.",
+                    "\(Self.plural(minutes)). Wrap up, then \(next).",
                     "One minute, then \(next).",
                     object.gap > 0 ? "Time is up. \(next) in \(Self.plural(object.gap))."
                         : object.told ? "Time is up. They expect you now." : "\(next) now. \(current) is over time.",
@@ -460,9 +512,10 @@ struct AttentionPresentation: Equatable, Sendable {
                             "One minute. They are waiting.", "Now.", "\(-minutes) min late."][stage]
             }
         } else {
-            headline = ["Ends at \(clock(object.target)).", "\(Self.plural(minutes)) left here.",
-                        "\(Self.plural(minutes)) left.", "One minute left.",
-                        object.mode == .meetFollow && told && object.gap == 0
+            headline = [leaving ? "Leave at \(clock(object.target))." : "Ends at \(clock(object.target)).",
+                        leaving ? "Leave in \(Self.plural(minutes))." : "\(Self.plural(minutes)) left. Decide, and who does what.",
+                        "\(Self.plural(minutes)). \(leaving ? "Say goodbye." : "Wrap up.")", "One minute left.",
+                        leaving ? "Time to leave." : object.mode == .meetFollow && told && object.gap == 0
                             ? "Time is up. They expect you now." : "Time is up.",
                         object.mode == .meetFollow ? "\(-minutes) min late." : "\(-minutes) min over time."][stage]
         }
@@ -513,7 +566,7 @@ struct AttentionPresentation: Equatable, Sendable {
                 if minutes == -1 { mac = .ringOnce }
             case .meetNone:
                 if stage == 4 { phone = .sound }
-                else if macLocked && (stage == 1 || stage == 2) { phone = .haptic }
+                else if stage == 1 || stage == 2 { phone = .haptic }
             case .free:
                 if stage == 1 { (mac, phone) = (.chime, .sound) }
                 else if stage == 2 { (mac, phone) = (.chime, .soundAndHaptic) }

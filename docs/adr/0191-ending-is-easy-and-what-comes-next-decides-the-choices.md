@@ -1,0 +1,94 @@
+---
+status: proposed
+date: 2026-12-22
+implementation: partial
+decision-makers: owner (goal and behaviour), architect (shape)
+amends: 0185
+amends-0185: a stay-longer concerns only the next meeting the person goes to; anything but the plain case is shown first
+related: 0059, 0160, 0181, 0182
+---
+
+# 0191: Ending is easy, and what comes next decides the choices
+
+## Context and Problem Statement
+
+The owner's goal for the meeting display: end meetings in time, or earlier, and never miss the next one. He tends to
+make meetings longer and does not want to, but needs the possibility. What fits after a meeting differs: another
+meeting, focus time, the way home, lunch, nothing. The display knew only "a meeting follows" and "nothing follows".
+
+## Decision Drivers
+
+- Ending costs one click; staying longer costs a thought.
+- What follows is told by the calendar's own types, never guessed from a title.
+- One place decides, every client draws (ADR 0181, amendment of 0.9.99); an older app keeps working.
+- Honest: what hz does not know it does not claim.
+
+## Considered Options
+
+- **hz serves what follows, the acts, the price of each stay-longer and when to set out** (chosen)
+- **Each client works it out from the calendar**: five implementations of the same rules, as before.
+- **Block or limit stay-longer**: the owner needs the possibility.
+
+## Decision Outcome
+
+Chosen option: **hz serves what follows, the acts, the price of each stay-longer and when to set out**.
+
+- **What follows** (`after`): a meeting with others within 15 minutes hands over as before. Otherwise `focus`
+  (`focus_time`), `away` (`out_of_office`), `place` (another `working_location`), `own` (a block without guests),
+  `later` or `last`, with tomorrow's first meeting. A plain block of one's own is nobody's meeting: it is never handed
+  over to and never makes the end loud; one that begins during a meeting is one soft line. An appointment of one's own,
+  with an address or a link (a doctor, a train), is announced like a meeting.
+- **The row**: at most four in sight. Ending stands first (End meeting, Start focus, or going to the next one); Short
+  break is offered while at least 3 minutes are left before it is time to go; staying longer comes last and is never
+  the filled button. The rest is behind More.
+- **The price** (`prices`) of 5, 10 and 15 more minutes: nothing, a meeting that waits with its people, or minutes of
+  focus time, of one's own block or of time off. `extended` says how often it was made longer.
+- **Longer tells only who it concerns, after a preview**: a stay-longer writes to or moves (ADR 0185) one meeting at
+  most, the next one the person goes to and that has not begun, and only when it makes them late. Every line that goes
+  out and every time that moves is shown first; if it would be another one by the approval, it is shown again. The
+  switches of ADR 0185 are the owner's standing yes to the plain case: the one next meeting, someone else's, from a
+  fresh read. That goes out at once, and the display says for a minute what went to whom and which way (`followed`).
+  Several that begin together, one the person organizes, or one from an old read is shown first there too.
+- **One person gets one message** of a stay-longer: Slack where that switch is on and Slack knows them, else a mail,
+  never both. After a Slack that failed there is no mail either, since it may have arrived; a notice says so.
+- **When to set out** (`go_at`): 2 minutes before a call, 5 before a room, the way there plus 5 before an address. hz
+  cannot measure a way; a device that may use its location reports it (`travel`), else an address counts as 20 minutes
+  and no travel time is claimed.
+- **A short break** (`pause`) is silent until `go_at`; then the countdown to the start goes on as always. `level` says how
+  loud it is from then on, so that an iPhone plans those steps even if it does not run again.
+- **Focus time** is started, never counted down to; only its end, once started here, is one soft line.
+- **Meetings of 15 minutes or less** show their end in the last 5.
+- **Ended early** is said once, for half a minute (`saved`): minutes given back, and to how many people.
+- **A moved or cancelled** next meeting changes the display at once and is said for a minute (`notice`).
+- **Several accepted meetings at once** (`overlap` beside the countdown): a person is in one meeting, so hz names all that
+  overlap, asks once and remembers the answer per meeting, on every device. It never chooses, never drops one silently
+  and changes no calendar answer. A choice is about one start: choosing one of those that begin together sets the others
+  aside, "Stay here" sets aside those that begin then. A later start, also inside the chosen meeting, is announced in
+  full and asks again. So the end that counts is the earlier of the running meeting's own end (`runs_until`) and the next
+  start among those not set aside. Joining or setting out for one of two is the choice too.
+- **The order is a hint with its reason** (`why`): I organise it, I am required, the smaller group, the earlier start.
+  Without a reason no button is filled.
+- **When it asks** (`ask`): quietly before the day's first meeting and from 30 minutes before, in no meeting; from 10
+  minutes before until 10 after the start the pop-up shows them all, each with its Join (`either`). Partly overlapping
+  ones need no answer: without one the running meeting is left at the next start.
+- **The choice is a view on the calendar**: the chosen meeting cancelled, declined or moved by more than 15 minutes, and
+  the others count again at once, in full, with the reason (`notice.instead`). A read that misses a calendar proves
+  nothing. The choice is kept in `attention-more.json`, so an older hz still reads its own file.
+- **Stepping out and back**: after a short meeting inside a longer one, or when the chosen one ends first, `after` says
+  that the other still runs, with its Join; the longer one's own end counts again.
+- **A copied invitation** (the same call at the same time and length) is shown once. A chain is named with its end
+  (`then`), and a stay-longer with every meeting it makes late (`late`). Out of office declining stands first. Two hours
+  without a break are said once in the morning (`long_run`).
+
+### Consequences
+
+- Good: the easiest click is the one the owner wants to make.
+- Bad: the calendar is read up to two days ahead for the countdown, one read of the same kind as before.
+- Bad: a way by car is known only where a device shares its location.
+
+### Confirmation
+
+`tests/unit/modules/attention_next_test.py` holds one case per row of the table, the prices and the reminder times;
+`tests/unit/modules/attention_overlap_test.py` one per row of the table of overlapping meetings;
+`tests/integration/meeting_sequences_test.py` drives breaks, focus time, moves and cancellations through the served
+routes and records every push.

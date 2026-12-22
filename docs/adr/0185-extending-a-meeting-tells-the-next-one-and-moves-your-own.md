@@ -4,6 +4,7 @@ date: 2026-12-08
 implementation: built
 decision-makers: owner (behaviour and switches), architect (shape)
 amends: 0160
+amended-by: 0191
 amends-0160: besides the owner's own direct messages, hz may send one line it composed itself to one other person
 related: 0028, 0038, 0159, 0181
 ---
@@ -58,7 +59,7 @@ Chosen: option 1.
 
 ### Consequences
 
-- Good: the next meeting hears from the person in their own words of choice, without a draft to approve.
+- Good: the next meeting hears from the person in their own words of choice; since 0191 only in the plain case, else they see it first.
 - Good: an adapter without the method, or an older Core, changes nothing.
 - Bad: the Slack message comes from the person's Heinzel app (a bot), not from the person's own account.
 - Bad: existing Slack installs need a reinstall for the new scope before messages go out.

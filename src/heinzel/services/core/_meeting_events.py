@@ -73,6 +73,20 @@ def link_of(event: Event) -> str | None:
     return url if url and url.startswith("https://") else None
 
 
+def people(event: Event | None) -> int:
+    """How many others take part, as far as the calendar says: not the person, nobody who declined."""
+    if event is None or not has_others(event):
+        return 0
+    coming = [guest for guest in event.attendees if guest.response != "declined"]
+    me = event.response is not None or (event.organized_by_user and _lists_me(event))
+    return max(1, len(coming) - me)
+
+
+def _lists_me(event: Event) -> bool:
+    mine = ((event.organizer.email if event.organizer else None) or "").casefold()
+    return bool(mine) and any((guest.email or "").casefold() == mine for guest in event.attendees)
+
+
 def meetings(events: list[Event]) -> list[Event]:
     """The events that count as meetings, by start: no all-day, declined or cancelled ones, no focus time or tasks."""
     return sorted((event for event in events if is_meeting(event)), key=lambda event: (event.start, event.id))

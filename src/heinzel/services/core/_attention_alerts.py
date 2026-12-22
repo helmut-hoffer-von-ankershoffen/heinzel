@@ -15,12 +15,26 @@ def alerts(item: Object) -> list[CountdownAlert]:
     """The alerting steps of `item`, as `AttentionNotifications.plan` and `AttentionPresentation` of the apps have them.
 
     None for a muted, skipped, quiet or finished object, or once you are going.
-    With nothing after the meeting only its end alerts; before a meeting you said maybe to, only its start, softly.
-    A meeting that ends before the next one starts has no late step: nobody is late yet.
+    A meeting's end says so softly 5 and 2 minutes before, so that it can end in time, and rings at zero; the end of a
+    block of one's own, and the start of a meeting you said maybe to, are one soft step. A meeting that ends before the
+    next one starts has no late step: nobody is late yet. A longer way has a step of its own when it is time to leave,
+    and a break is silent until it is time to go.
     """
     if item.done is not None or item.skip or item.muted or item.situation not in {"free", "meet-none", "meet-follow"}:
         return []
-    return [*_over(item), *([] if item.quiet else _steps(item))]
+    return [*_over(item), *_own(item), *([] if item.quiet else _steps(item))]
+
+
+def _own(item: Object) -> list[CountdownAlert]:
+    """One soft line when a block of one's own begins while a meeting runs."""
+    if item.nudge:
+        title, start = (item.next.title if item.next else None), item.target
+    elif item.also is not None and item.also.own:
+        title, start = item.also.title, item.also.start
+    else:
+        return []
+    body = f"{_short(title)} starts now."
+    return [CountdownAlert(object=item.id, offset=0, due=start, title=item.speaker.name, body=body, sound="tap")]
 
 
 def _over(item: Object) -> list[CountdownAlert]:
@@ -37,10 +51,15 @@ def _over(item: Object) -> list[CountdownAlert]:
 
 
 def _steps(item: Object) -> list[CountdownAlert]:
-    # Nothing after the meeting: only its end is worth a push.
-    offsets: tuple[int, ...] = (0,) if item.situation == "meet-none" or item.level == "soft" else ALERT_OFFSETS
-    if _gap(item):
+    offsets: tuple[int, ...] = ALERT_OFFSETS
+    if item.level == "soft":
+        offsets = (0,)
+    elif item.situation == "meet-none":
+        offsets = (-5, -2, 0)
+    elif _gap(item):
         offsets = tuple(offset for offset in offsets if offset <= 0)
+    elif item.situation == "free" and (way := leaving(item)) is not None:
+        offsets = (way, *offsets)
     return [
         CountdownAlert(
             object=item.id,
@@ -51,11 +70,20 @@ def _steps(item: Object) -> list[CountdownAlert]:
             sound=_sound(item, offset),
         )
         for offset in offsets
+        if not item.pause or item.go_at is None or item.target + offset * 60 >= item.go_at
     ]
 
 
 def _minutes(count: int) -> str:
     return f"{count} minute{'' if count == 1 else 's'}"
+
+
+def leaving(item: Object) -> int | None:
+    """The step at which to leave for a meeting further away than the usual first step; None for a call or a room."""
+    if item.go_at is None or item.next_start is None or item.told:
+        return None
+    way = (item.go_at - item.next_start) // 60
+    return way if way < min(ALERT_OFFSETS) else None
 
 
 def _sound(item: Object, offset: int) -> Literal["standard", "tap"]:
@@ -79,31 +107,62 @@ def _short(title: str | None) -> str:
     return text if len(text) <= SHORT_TITLE else text[: SHORT_TITLE - 1].strip() + "…"
 
 
+def _following(item: Object) -> str:
+    """The next meeting's title; both when two start then and nobody chose."""
+    title = _short(item.next.title if item.next else None)
+    return title if item.either is None or item.also is None else f"{title} or {_short(item.also.title)}"
+
+
+def _leaving_early(offset: int, following: str, running: str) -> str:
+    """The steps before the next meeting starts while the running one goes on: when to leave it."""
+    return {
+        -5: f"Leave in 5 minutes for {following}.",
+        -2: f"2 minutes. Say goodbye, then {following}.",
+        -1: f"One minute, then {following}.",
+        0: f"{following} now. {running} is still on.",
+        2: f"2 min late for {following}.",
+    }[offset]
+
+
+def _ending(item: Object, offset: int) -> str:
+    if item.current is not None and item.current.kind == "focus":
+        return "Focus time is over."
+    return {-5: "5 minutes left. Decide, and who does what.", -2: "2 minutes. Wrap up."}.get(offset, "Time is up.")
+
+
+def _before(item: Object, offset: int, title: str) -> str:
+    if item.level == "soft":
+        return f"{title} starts now. You said maybe."
+    if offset == leaving(item):
+        return f"Time to leave for {title}."
+    return {
+        -5: f"{title} in 5 minutes.",
+        -2: "2 minutes. Time to get up.",
+        -1: "One minute. They are waiting.",
+        0: "Now.",
+        2: "2 min late.",
+    }[offset]
+
+
 def _spoken(item: Object, offset: int) -> str:
     """The line of the free or follow-up countdown at an alerting step (`-offset` minutes left)."""
     if item.situation == "meet-none":
-        return "Time is up."
+        return _ending(item, offset)
     if item.situation == "meet-follow" and item.level == "soft":
         return f"Time is up. {_short(item.next.title if item.next else None)} is next, you said maybe."
     current = _short(item.current.title if item.current else None)
-    following_title = _short(item.next.title if item.next else None)
+    following_title = _following(item)
     if item.situation == "free":
-        if item.level == "soft":
-            return f"{following_title} starts now. You said maybe."
-        return {
-            -5: f"{following_title} in 5 minutes.",
-            -2: "2 minutes. Time to get up.",
-            -1: "One minute. They are waiting.",
-            0: "Now.",
-            2: "2 min late.",
-        }[offset]
+        return _before(item, offset, following_title)
+    if item.runs_until is not None and not item.told:
+        return _leaving_early(offset, following_title, current)
     gap = _gap(item)
     up = "Time is up. They expect you now." if item.told else f"{following_title} now. {current} is over time."
     if gap:
         up = f"Time is up. {following_title} in {_minutes(gap)}."
     return {
-        -5: f"5 minutes left here. {following_title} is next.",
-        -2: f"2 minutes, then {following_title}.",
+        -5: f"5 minutes left. Decide, and who does what. {following_title} is next.",
+        -2: f"2 minutes. Wrap up, then {following_title}.",
         -1: f"One minute, then {following_title}.",
         0: up,
         2: f"2 min late for {following_title}.",

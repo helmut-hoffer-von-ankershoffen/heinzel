@@ -177,7 +177,7 @@ struct CountdownPresentation: Equatable {
 
     /// The acts the system runs from the Lock Screen in the app's process; the others need the app: a link, minutes to
     /// pick or a message to approve.
-    static let inPlace: Set<AttentionAct> = [.onmyway, .ended, .gonext, .arrived, .back, .accept, .tentative]
+    static let inPlace: Set<AttentionAct> = [.onmyway, .ended, .gonext, .arrived, .back, .accept, .tentative, .break, .focus, .stay]
     /// How many buttons of the row fit beside the sound on the narrowest iPhone.
     static let most = 3
 

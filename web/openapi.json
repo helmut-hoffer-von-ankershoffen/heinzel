@@ -1190,6 +1190,91 @@
         "title": "AdapterInfo",
         "type": "object"
       },
+      "After": {
+        "description": "What follows the running meeting.",
+        "properties": {
+          "end": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it ends, in epoch seconds.",
+            "title": "End"
+          },
+          "join": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a meeting that is still on: its https video link.",
+            "title": "Join"
+          },
+          "kind": {
+            "description": "meeting (right after), focus, away (out of office), place (another working location), own (a block without guests), later (something later today), last (nothing more today), back (the longer meeting you stepped out of is still on) or still (the one you did not choose is still on).",
+            "enum": [
+              "meeting",
+              "focus",
+              "away",
+              "place",
+              "own",
+              "later",
+              "last",
+              "back",
+              "still"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it starts, in epoch seconds; you are free until then.",
+            "title": "Start"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its title; null for the last one and for a private entry.",
+            "title": "Title"
+          },
+          "tomorrow": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Tomorrow"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "After the last one: tomorrow's first meeting."
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "After",
+        "type": "object"
+      },
       "Agenda": {
         "description": "The meeting you are in now and your next one, or why they can't be read.",
         "properties": {
@@ -4794,7 +4879,13 @@
                   "back",
                   "tell",
                   "accept",
-                  "tentative"
+                  "tentative",
+                  "break",
+                  "focus",
+                  "travel",
+                  "choose",
+                  "stay",
+                  "leave"
                 ],
                 "type": "string"
               },
@@ -4852,7 +4943,17 @@
               "maybe",
               "decline_invitation",
               "accept_join",
-              "accept_onmyway"
+              "accept_onmyway",
+              "break",
+              "break_late",
+              "focus",
+              "choose",
+              "choose_instead",
+              "stay_here",
+              "rejoin",
+              "join_still",
+              "join_late",
+              "leave"
             ],
             "title": "Word",
             "type": "string"
@@ -6693,6 +6794,35 @@
       "CountdownRef": {
         "description": "The meeting countdown's object a web action names (`attention-web-act`): its id, revision and switches.",
         "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/After"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What follows the running meeting."
+          },
+          "extended": {
+            "default": 0,
+            "description": "How often the running meeting was made longer already.",
+            "title": "Extended",
+            "type": "integer"
+          },
+          "go_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When to set out for the next meeting, in epoch seconds.",
+            "title": "Go At"
+          },
           "going": {
             "default": false,
             "description": "Whether you are on your way: nothing presses any more.",
@@ -6708,6 +6838,20 @@
             "description": "Whether sounds are off for it.",
             "title": "Muted",
             "type": "boolean"
+          },
+          "pause": {
+            "default": false,
+            "description": "Whether you take a short break until `go_at`.",
+            "title": "Pause",
+            "type": "boolean"
+          },
+          "prices": {
+            "description": "What each stay-longer costs.",
+            "items": {
+              "$ref": "#/components/schemas/Price"
+            },
+            "title": "Prices",
+            "type": "array"
           },
           "rev": {
             "description": "Its revision; an action names the one it saw.",
@@ -12116,7 +12260,13 @@
                 "back",
                 "tell",
                 "accept",
-                "tentative"
+                "tentative",
+                "break",
+                "focus",
+                "travel",
+                "choose",
+                "stay",
+                "leave"
               ],
               "type": "string"
             },
@@ -12277,6 +12427,17 @@
             ],
             "description": "Why there are no cards: no calendar, or it can't be read.",
             "title": "Problem"
+          },
+          "saved": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Saved"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "That a meeting was ended early; for half a minute."
           },
           "then": {
             "anyOf": [
@@ -16479,6 +16640,64 @@
         "title": "PrerequisiteReport",
         "type": "object"
       },
+      "Price": {
+        "description": "What a stay-longer costs, shown before it is chosen.",
+        "properties": {
+          "costs": {
+            "description": "Nothing, a meeting that waits, or minutes of focus time, your own block or your time off.",
+            "enum": [
+              "nothing",
+              "waits",
+              "focus",
+              "own",
+              "away"
+            ],
+            "title": "Costs",
+            "type": "string"
+          },
+          "late": {
+            "default": 0,
+            "description": "How many meetings become late, the ones after the first included.",
+            "title": "Late",
+            "type": "integer"
+          },
+          "minutes": {
+            "description": "How much longer.",
+            "title": "Minutes",
+            "type": "integer"
+          },
+          "people": {
+            "default": 0,
+            "description": "How many people wait.",
+            "title": "People",
+            "type": "integer"
+          },
+          "takes": {
+            "default": 0,
+            "description": "Minutes the others wait, or that are taken from it.",
+            "title": "Takes",
+            "type": "integer"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it costs, by title.",
+            "title": "Title"
+          }
+        },
+        "required": [
+          "minutes",
+          "costs"
+        ],
+        "title": "Price",
+        "type": "object"
+      },
       "ProcessActivity": {
         "additionalProperties": false,
         "description": "One long-lived hz process: its facts, its three windows and its sampler.",
@@ -18557,6 +18776,34 @@
           "precision"
         ],
         "title": "SamplerState",
+        "type": "object"
+      },
+      "Saved": {
+        "additionalProperties": false,
+        "description": "A meeting you ended early: said once, kindly.",
+        "properties": {
+          "at": {
+            "description": "When, in epoch seconds.",
+            "title": "At",
+            "type": "integer"
+          },
+          "minutes": {
+            "description": "How many minutes you gave back.",
+            "title": "Minutes",
+            "type": "integer"
+          },
+          "people": {
+            "description": "To how many people, you included.",
+            "title": "People",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "minutes",
+          "people",
+          "at"
+        ],
+        "title": "Saved",
         "type": "object"
       },
       "Scene": {
@@ -24442,6 +24689,26 @@
           }
         },
         "title": "TokenUsage",
+        "type": "object"
+      },
+      "Tomorrow": {
+        "properties": {
+          "start": {
+            "description": "When it starts, in epoch seconds.",
+            "title": "Start",
+            "type": "integer"
+          },
+          "title": {
+            "description": "Tomorrow's first meeting.",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "start"
+        ],
+        "title": "Tomorrow",
         "type": "object"
       },
       "Tool": {
