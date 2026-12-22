@@ -421,6 +421,46 @@ def test_publish_job_rechecks_identity_and_bytes_without_project_code(artifacts,
             exec(compile(script, "<publish-manifest-verifier>", "exec"), {})  # noqa: S102 - exercise the exact trusted workflow verifier
 
 
+@pytest.mark.parametrize(
+    ("version", "staged", "accepted"),
+    [
+        ("1.2.3rc1", (".whl",), True),
+        ("1.2.3rc1", (".whl", ".tar.gz"), False),  # a candidate's sdist never reaches PyPI
+        ("1.2.3rc1", (".tar.gz",), False),
+        ("1.2.3", (".whl", ".tar.gz"), True),
+        ("1.2.3", (".whl",), False),
+    ],
+)
+def test_the_publish_job_uploads_a_candidates_wheel_alone_and_a_finals_pair(
+    tmp_path, monkeypatch, version, staged, accepted
+):
+    files = {f"heinzel-{version}-py3-none-any.whl": b"wheel", f"heinzel-{version}.tar.gz": b"source"}
+    dist = tmp_path / "release-artifacts" / "dist"
+    dist.mkdir(parents=True)
+    for name, data in files.items():
+        if name.endswith(staged):
+            (dist / name).write_bytes(data)
+    manifest = {
+        "schema": 1,
+        "project": "heinzel",
+        "version": version,
+        "commit": COMMIT,
+        "files": {name: hashlib.sha256(data).hexdigest() for name, data in files.items()},
+    }
+    (dist.parent / "artifact-manifest.json").write_text(json.dumps(manifest))
+    monkeypatch.setenv("RELEASE_TAG", f"v{version}")
+    monkeypatch.setenv("SOURCE_COMMIT", COMMIT)
+    monkeypatch.chdir(tmp_path)
+    steps = workflow()["jobs"]["publish"]["steps"]
+    script = next(step["run"] for step in steps if "run" in step).split("\n", 1)[1].removesuffix("PY\n")
+    program = compile(script, "<publish-manifest-verifier>", "exec")
+    if accepted:
+        exec(program, {})  # noqa: S102 - exercise the exact trusted workflow verifier
+    else:
+        with pytest.raises(SystemExit, match="Unexpected or missing publishing artifacts"):
+            exec(program, {})  # noqa: S102 - exercise the exact trusted workflow verifier
+
+
 @pytest.fixture
 def promotion(artifacts, monkeypatch):
     directory = artifacts()
@@ -533,6 +573,20 @@ def test_promotes_only_the_original_signed_bytes_without_a_build(promotion):
     }
     assert len([call for call in calls if call[0] == "attestation"]) == 3
     assert all(call[0] in {"api", "attestation"} for call in calls)
+
+
+def test_a_candidates_sdist_is_verified_with_the_rest_and_kept_out_of_the_upload(promotion, monkeypatch):
+    directory, _, _, _, _, calls, _ = promotion
+    monkeypatch.setattr(release, "is_candidate", lambda tag: True)
+    release.promote(directory, "v1.2.3")
+    assert [path.name for path in (directory / "dist").iterdir()] == [f"heinzel-{VERSION}-py3-none-any.whl"]
+    assert (directory / f"heinzel-{VERSION}.tar.gz").is_file()
+    assert len([call for call in calls if call[0] == "attestation"]) == 3
+
+
+def test_only_a_final_uploads_its_source_distribution():
+    assert release.upload_names("v1.2.3rc4") == {"heinzel-1.2.3rc4-py3-none-any.whl"}
+    assert release.upload_names("v1.2.3") == {"heinzel-1.2.3-py3-none-any.whl", "heinzel-1.2.3.tar.gz"}
 
 
 @pytest.mark.parametrize(

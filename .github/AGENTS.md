@@ -157,8 +157,8 @@ Constraints per workflow:
   signs the candidate's tag, and PyPI holds less than 80% of its storage limit; the push job reads them back again. Finals keep the release pull request.
 - `edge.yml`: dark until `vars.RELEASE_CHANNELS` is set (ADR 0114); then publishes pre-releases `edge-v<version>`,
   never latest, never on PyPI.
-- `pypi.yml`: manual dispatch on a final version tag; verifies and promotes the exact signed official GitHub release
-  wheel and sdist without rebuilding, uploads only core with isolated trusted publishing in environment `pypi`.
+- `pypi.yml`: manual dispatch on a version tag; verifies and promotes the exact signed official GitHub release
+  wheel and sdist without rebuilding (a candidate `X.Y.ZrcN` uploads its wheel alone), uploads only core with isolated trusted publishing in environment `pypi`.
 - `release.yml`: manual dispatch for one optional plugin; never builds or tests core.
 - `source-review.yml`: dispatch on the protected ref `trusted/source-review` only (`make review PR=<n>`); paid, tool-free
   review of one PR's source; fails closed unless live head, base and protected ref equal the dispatch; core only.

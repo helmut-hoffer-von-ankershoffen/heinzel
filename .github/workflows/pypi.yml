@@ -94,9 +94,10 @@ jobs:
               or set(manifest.get("files", {})) != expected):
               raise SystemExit("Artifact identity differs from the authorized release")
           dist = root / "dist"
-          if {p.name for p in dist.iterdir()} != expected:
+          upload = {name for name in expected if "rc" not in version or name.endswith(".whl")}  # a candidate: its wheel alone
+          if {p.name for p in dist.iterdir()} != upload:
               raise SystemExit("Unexpected or missing publishing artifacts")
-          for name in sorted(expected):
+          for name in sorted(upload):
               path = dist / name
               if path.is_symlink() or not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != manifest["files"][name]:
                   raise SystemExit("Artifact digest verification failed")
