@@ -195,7 +195,8 @@ export function NotificationPanel({ onClose, navOpen }: { onClose: () => void; n
           <div className="flex flex-col items-center gap-2 px-3 py-8 text-center">
             {!notices.isLoading && <Gnome state="asleep" />}
             <p className="text-sm text-muted-foreground">
-              {notices.isLoading ? t("notify.loading") : t("notify.empty")}
+              {/* A read that failed is not "nothing": only an answered list may say so. */}
+              {notices.isLoading ? t("notify.loading") : t(notices.data ? "notify.empty" : "notify.readFailed")}
             </p>
           </div>
         )}

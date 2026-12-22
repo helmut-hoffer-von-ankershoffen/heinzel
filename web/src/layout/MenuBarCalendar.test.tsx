@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { expectAccessible, mockApi } from "@/test/render";
@@ -16,6 +16,7 @@ function installHost(): Posted[] {
 
 describe("Menu bar calendar surface", () => {
   afterEach(() => {
+    vi.useRealTimers();
     delete (window as unknown as { webkit?: unknown }).webkit;
     vi.restoreAllMocks();
   });
@@ -71,6 +72,31 @@ describe("Menu bar calendar surface", () => {
     const summary = await screen.findByRole("region", { name: "Calendar summary" });
     await waitFor(() => expect(within(summary).getByText(/Calendar unavailable/)).toBeInTheDocument());
     expect(within(summary).getByRole("button", { name: "Open calendar" })).toBeInTheDocument();
+  });
+
+  it("keeps the last meetings when one refresh fails, and says since when", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const now = Date.now();
+    const meeting = {
+      id: "1",
+      title: "Standup",
+      start: new Date(now - 600_000).toISOString(),
+      end: new Date(now + 1_200_000).toISOString(),
+    };
+    let up = true;
+    mockApi({
+      "/api/org/agenda": () =>
+        up ? { current: meeting, next: null, problem: null } : new Response("busy", { status: 503 }),
+      "/api/org/calendar": { events: [], problem: null },
+    });
+    render(<MenuBarSurface />);
+    const summary = await screen.findByRole("region", { name: "Calendar summary" });
+    expect(await within(summary).findByText("In Standup")).toBeInTheDocument();
+    up = false;
+    await act(() => vi.advanceTimersByTimeAsync(61_000)); // the agenda is read once a minute
+    expect(await within(summary).findByText(/^Offline · as of \d\d:\d\d$/)).toBeInTheDocument();
+    expect(within(summary).getByText("In Standup")).toBeInTheDocument();
+    expect(within(summary).queryByText(/Calendar unavailable/)).not.toBeInTheDocument();
   });
 
   it("posts nothing outside the native panel", async () => {

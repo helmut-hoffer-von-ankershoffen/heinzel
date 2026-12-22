@@ -79,6 +79,40 @@ describe("ChatPanel", () => {
     expect(panel.getByLabelText("Message Helmi")).toHaveValue("Hello right after Start");
     expect(panel.getByLabelText("Message Helmi")).toBe(composer);
   });
+
+  it("keeps the open chat and what is typed in it when a refresh of the list fails", async () => {
+    const helmi = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV";
+    let up = true;
+    const { calls } = mockApi({
+      ...base,
+      "/api/heinzel/sessions": () =>
+        up
+          ? {
+              sessions: [
+                { session_id: helmi, name: "Helmi", state: "awake", last_seq: 0, updated_at: "2026-11-14T09:00:00Z" },
+              ],
+            }
+          : new Response("busy", { status: 503 }),
+      "/api/heinzel/session": { session_id: helmi, heinzel_id: helmi, name: "Helmi", messages: [] },
+    });
+    const user = userEvent.setup();
+    renderAt("/doctor");
+    const panel = within(await screen.findByRole("complementary", { name: "Chat" }));
+    const composer = await panel.findByLabelText("Message Helmi");
+    await waitFor(() => expect(composer).toBeEnabled());
+    await user.type(composer, "Half a sentence");
+    up = false;
+    const lists = () => calls.filter((call) => new URL(call.url).pathname === "/api/heinzel/sessions").length;
+    const before = lists();
+    await user.click(screen.getByRole("button", { name: /^Refresh/ }));
+    await waitFor(() => expect(lists()).toBeGreaterThan(before));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(panel.queryByText("Your Heinzels could not be loaded.")).not.toBeInTheDocument();
+    expect(panel.getByLabelText("Message Helmi")).toBe(composer);
+    expect(composer).toHaveValue("Half a sentence");
+  });
 });
 
 describe("parseEvents", () => {

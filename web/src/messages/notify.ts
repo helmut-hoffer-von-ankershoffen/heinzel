@@ -97,6 +97,7 @@ export const notify = {
   "notify.today": "Today",
   "notify.earlier": "Earlier",
   "notify.empty": "Nothing yet. Check-ins, drafts and problems appear here.",
+  "notify.readFailed": "Your notifications could not be read. The next refresh tries again.",
   "notify.loading": "Loading…",
   "notify.shownBy": "Shown by {by}",
   "notify.by.web": "the app",

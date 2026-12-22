@@ -9,6 +9,7 @@ import { readDeadline, timedOut } from "@/api/deadline";
 import { keys } from "@/api/keys";
 import { token } from "@/api/token";
 import { type Effect, useEffectRunner } from "@/components/Contributions";
+import { NotFresh } from "@/components/common";
 import { PaneAction, PaneActions, PaneTitle } from "@/components/PaneActions";
 import { SettingsShortcut } from "@/components/SettingsShortcut";
 import { Button } from "@/components/ui/button";
@@ -354,7 +355,10 @@ export function InstalledView({
   };
   const ask = (call: SchemaOperationCall): Promise<unknown> => start(call, gesture.take(visibleRef.current));
   const Component = component.data;
-  if (entry.problem || component.error || data.error)
+  // One failed refresh never takes the page away: it stays with its last data, says since when, and asks again at the
+  // next refresh. Only a view that never had any data shows its fallback.
+  const stale = Boolean(data.error) && data.data !== undefined;
+  if (entry.problem || component.error || (data.error && !stale))
     return (
       <ViewPlaceholder
         failed
@@ -373,6 +377,7 @@ export function InstalledView({
   if (!Component) return <ViewPlaceholder title={entry.title} onRetry={() => void component.refetch()} />;
   return (
     <ViewBoundary key={entry.bundle} fallback={entry.fallback}>
+      {stale && ["page", "panel", "settings"].includes(entry.slot) && <NotFresh since={data.dataUpdatedAt} />}
       {/* Only the person's own press of a control in the view counts as asking for one write (ADR 0186). */}
       <div className="contents" {...gesture.handlers}>
         <Component

@@ -1,5 +1,6 @@
-import { render, screen } from "@testing-library/react";
-import { forwardRef, memo } from "react";
+import { act, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { forwardRef, memo, useState } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Providers, queryClient } from "@/app/providers";
@@ -89,6 +90,84 @@ describe("an installed view", () => {
     expect(screen.getByRole("status")).toHaveTextContent(`Opening ${entry.title}…`);
     expect(screen.queryByText(entry.fallback)).not.toBeInTheDocument();
     expect(await screen.findByText(entry.fallback)).toBeInTheDocument();
+  });
+});
+
+const Tasks = ({ data, loading }: { data: unknown; loading: boolean }) => {
+  const [open, setOpen] = useState(false);
+  return (
+    <section>
+      <p>{loading ? "Loading tasks" : `Tasks: ${String((data as { count: number } | undefined)?.count)}`}</p>
+      <button type="button" onClick={() => setOpen(true)}>
+        Details
+      </button>
+      {open && <p role="dialog">Details sheet</p>}
+    </section>
+  );
+};
+
+describe("a view whose data stops answering", () => {
+  const entry: ViewEntry = {
+    id: "example:tasks",
+    title: "Tasks",
+    fallback: "Tasks are unavailable; use the CLI.",
+    slot: "page",
+    order: 0,
+    refresh: 60,
+    abi: 1,
+    section: null,
+    route: "/plugins/example/tasks",
+    bundle: "/plugin-assets/example/tasks/index.js",
+    styles: [],
+    actions: {},
+    source: { path: "/example/tasks", method: "GET", query: {} },
+    problem: null,
+  };
+  let answer: () => Response;
+  const show = () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (request: Request) =>
+        new URL(request.url).pathname === "/api/example/tasks" ? answer() : new Response("{}", { status: 404 }),
+      ),
+    );
+    const client = queryClient();
+    client.setQueryData(["view-factory", entry.id, entry.bundle], () => Tasks);
+    render(
+      <Providers client={client}>
+        <MemoryRouter>
+          <InstalledView entry={entry} onClose={() => undefined} />
+        </MemoryRouter>
+      </Providers>,
+    );
+    const refresh = () => act(() => client.refetchQueries({ queryKey: ["view-data", entry.id] }));
+    return refresh;
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("keeps the page, its open sheet and its last data, and says since when it is not fresh", async () => {
+    answer = () => Response.json({ count: 3 });
+    const refresh = show();
+    expect(await screen.findByText("Tasks: 3")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Details" }));
+    answer = () => new Response("busy", { status: 503 });
+    await refresh();
+    expect(await screen.findByText(/^Not up to date · as of \d\d:\d\d$/)).toBeInTheDocument();
+    expect(screen.getByText("Tasks: 3")).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toHaveTextContent("Details sheet");
+    expect(screen.queryByText(entry.fallback)).not.toBeInTheDocument();
+    answer = () => Response.json({ count: 4 });
+    await refresh();
+    expect(await screen.findByText("Tasks: 4")).toBeInTheDocument();
+    expect(screen.queryByText(/^Not up to date/)).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("shows the fallback only when there never was any data", async () => {
+    answer = () => new Response("busy", { status: 503 });
+    show();
+    expect(await screen.findByText(entry.fallback)).toBeInTheDocument();
+    expect(screen.queryByText(/^Not up to date/)).not.toBeInTheDocument();
   });
 });
 

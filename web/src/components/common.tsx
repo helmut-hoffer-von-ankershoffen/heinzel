@@ -4,6 +4,7 @@ import { Activity, type ReactNode, useState } from "react";
 import { ApiError } from "@/api/client";
 import { RunCommandButton } from "@/components/CommandActions";
 import { t } from "@/i18n";
+import { clock } from "@/layout/agendaModel";
 import { nativeWorkspaces } from "@/layout/titlebar";
 import { ErrorScreen } from "./ErrorScreen";
 import { Gnome } from "./Gnome";
@@ -41,7 +42,7 @@ export function Loaded<T>({
   query,
   children,
 }: {
-  query: { data?: T; error: Error | null; isPending: boolean; refetch?: () => unknown };
+  query: { data?: T; error: Error | null; isPending: boolean; dataUpdatedAt?: number; refetch?: () => unknown };
   children: (data: T) => ReactNode;
 }) {
   const error = query.error && <QueryFailure error={query.error} retry={query.refetch} />;
@@ -54,6 +55,14 @@ export function Loaded<T>({
       </>
     );
   }
+  // Elsewhere one failed refresh keeps the page with its last data and says since when; a refused sign-in still leads.
+  if (error && query.data !== undefined && !(query.error instanceof ApiError && query.error.status === 401))
+    return (
+      <>
+        {query.dataUpdatedAt ? <NotFresh since={query.dataUpdatedAt} /> : null}
+        {children(query.data)}
+      </>
+    );
   if (error) return error;
   if (query.isPending || query.data === undefined) {
     return (
@@ -63,6 +72,20 @@ export function Loaded<T>({
     );
   }
   return <>{children(query.data)}</>;
+}
+
+/** Over the content's corner and without a height of its own, so nothing jumps when a refresh fails or works again. */
+export function NotFresh({ since }: { since: number }) {
+  return (
+    <div className="pointer-events-none sticky top-2 z-10 flex h-0 justify-end px-3">
+      <p
+        role="status"
+        className="h-fit rounded-full border border-border bg-popover px-2.5 py-1 text-xs text-muted-foreground shadow-sm"
+      >
+        {t("view.notFresh", { time: clock(since, null) })}
+      </p>
+    </div>
+  );
 }
 
 function QueryFailure({ error, retry }: { error: Error; retry?: () => unknown }) {

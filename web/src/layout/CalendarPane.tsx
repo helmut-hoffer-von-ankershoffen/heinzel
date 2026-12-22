@@ -34,7 +34,9 @@ export function useCalendarPane(now: number): CalendarPaneState {
   useEffect(() => {
     if (boundary.length) void agenda.refetch();
   }, [agenda.refetch, boundary.length]);
-  const model = glyphModel({ agenda: agenda.data, failed: agenda.isError, pending: agenda.isPending, now });
+  // One failed refresh keeps the last agenda (it says since when); only one that never answered is unavailable.
+  const failed = agenda.isError && !agenda.data;
+  const model = glyphModel({ agenda: agenda.data, failed, pending: agenda.isPending, now });
   // Each meeting with its place line, built once per read so a render keeps the same objects.
   const placed = useMemo(() => {
     const data = agenda.data;
@@ -49,7 +51,7 @@ export function useCalendarPane(now: number): CalendarPaneState {
       .sort((a, b) => Date.parse(b.start) - Date.parse(a.start))[0] ?? null;
   const next = placed.next;
   const upcoming = next && Date.parse(next.start) > now ? next : null;
-  const full = !agenda.isPending && !agenda.isError && !agenda.data?.problem;
+  const full = !agenda.isPending && !failed && !agenda.data?.problem;
   return { agenda, model, active, upcoming, zone: agenda.data?.timezone, full };
 }
 
@@ -67,7 +69,7 @@ export function CalendarPaneBody({
 }) {
   const { agenda, model, active, upcoming, zone } = pane;
   if (agenda.isPending) return <p className="p-3">Loading calendar…</p>;
-  if (agenda.isError) return <p className="p-3">Calendar unavailable. Try again later.</p>;
+  if (agenda.isError && !agenda.data) return <p className="p-3">{t("calendar.unavailable")}</p>;
   if (agenda.data?.problem)
     return (
       <div className="space-y-2 p-3">
@@ -76,16 +78,29 @@ export function CalendarPaneBody({
       </div>
     );
   return (
-    <CalendarSummary
-      model={model}
-      active={active}
-      upcoming={upcoming}
-      now={now}
-      heading={heading}
-      selection={selection}
-      zone={zone}
-      clock={(iso) => zoneTime(new Date(iso), zone ?? undefined)}
-    />
+    <>
+      <OfflineLine pane={pane} />
+      <CalendarSummary
+        model={model}
+        active={active}
+        upcoming={upcoming}
+        now={now}
+        heading={heading}
+        selection={selection}
+        zone={zone}
+        clock={(iso) => zoneTime(new Date(iso), zone ?? undefined)}
+      />
+    </>
+  );
+}
+
+/** Above what was read last, while the latest refresh failed: since when it is not fresh. */
+function OfflineLine({ pane: { agenda, zone } }: { pane: CalendarPaneState }) {
+  if (!agenda.isError || !agenda.data) return null;
+  return (
+    <p role="status" className="px-3 pt-3 text-sm text-muted-foreground">
+      {t("calendar.offline.asOf", { time: zoneTime(new Date(agenda.dataUpdatedAt), zone ?? undefined) })}
+    </p>
   );
 }
 
@@ -95,8 +110,11 @@ export function CalendarFooterBody({ pane, now }: { pane: CalendarPaneState; now
   if (isExpiredSignIn(pane.agenda.data?.problem)) return <p className="p-3">{t("calendar.signInExpiredShort")}</p>;
   if (!pane.full) return <CalendarPaneBody pane={pane} now={now} />;
   return (
-    <div className="p-3">
-      <MeetingCards variant="compact" />
-    </div>
+    <>
+      <OfflineLine pane={pane} />
+      <div className="p-3">
+        <MeetingCards variant="compact" />
+      </div>
+    </>
   );
 }
