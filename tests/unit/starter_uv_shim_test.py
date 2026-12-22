@@ -151,8 +151,16 @@ def test_interrupted_starter_command_terminates_its_process_group(starter, tmp_p
             process.kill()
             process.wait(timeout=scaled(5))
         if parent_ready.exists():
-            with contextlib.suppress(ProcessLookupError):
+            with contextlib.suppress(ProcessLookupError, PermissionError):  # macOS: EPERM once all have ended
                 os.killpg(int(parent_ready.read_text()), signal.SIGKILL)
+
+
+def test_a_group_of_only_dead_processes_counts_as_stopped(starter):
+    """macOS answers EPERM, not ESRCH, for a group whose members have all ended and wait to be collected."""
+    process = subprocess.Popen([sys.executable, "-c", ""], start_new_session=True, text=True)
+    os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOWAIT)  # ended, and left uncollected
+    starter._stop_process_group(process)
+    assert process.returncode == 0
 
 
 @pytest.mark.parametrize("returncode", [0, 23])
@@ -197,7 +205,7 @@ def test_completed_starter_command_reaps_background_descendants(starter, tmp_pat
             process.kill()
             process.wait(timeout=scaled(5))
         if child_ready.exists():
-            with contextlib.suppress(ProcessLookupError):
+            with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.killpg(int(child_ready.read_text()), signal.SIGKILL)
 
 

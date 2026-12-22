@@ -49,7 +49,8 @@ def _stop_process_group(process: subprocess.Popen[str], grace: float = 2.0) -> N
             process.wait()
         return
 
-    with contextlib.suppress(ProcessLookupError):
+    # macOS answers EPERM for a group whose members have all ended and wait to be collected: nothing is left to stop.
+    with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(process.pid, signal.SIGTERM)
     deadline = time.monotonic() + grace
     with contextlib.suppress(subprocess.TimeoutExpired):
