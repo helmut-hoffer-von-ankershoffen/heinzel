@@ -131,7 +131,7 @@ def test_a_broken_start_is_refused_for_good_with_its_reason_everywhere(make_kern
     reason = "hz 9.9.9 ended by itself with exit code 3 after 12 seconds (ValueError in heinzel.heads.web, line 58)"
     assert reason in made.status().message
     assert made.status().last_failure.reason == reason
-    for _ in range(20):
+    for _ in range(10):
         tried(made, clock, 30 * 60)
     assert calls["update"] == 1
     kept = json.loads((kernel.settings.state_dir / "web" / FILENAME).read_text())

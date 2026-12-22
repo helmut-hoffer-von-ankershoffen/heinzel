@@ -7,7 +7,9 @@ __lazy_modules__ = [
     "heinzel.modules.system.updater._schedule_policy",
 ]
 
+from dataclasses import replace
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from packaging.version import Version
 
@@ -16,14 +18,17 @@ from heinzel.kernel._logging import get_logger
 from heinzel.kernel._logging import step as log_step
 from heinzel.modules.system.updater._schedule_edge import CoreCheck, check_edge_core, with_young
 from heinzel.modules.system.updater._schedule_kernel import UpdateKernel
-from heinzel.modules.system.updater._schedule_plan import ACCEPTANCE_EVENT, TIMEOUT, Plan
+from heinzel.modules.system.updater._schedule_plan import ACCEPTANCE_EVENT, TIMEOUT, Plan, forget_refusal
 from heinzel.modules.system.updater._schedule_policy import (
     CORE_FALLBACKS,
     core_candidates,
     core_withdrawn,
     old_enough,
 )
-from heinzel.services.install._channels import CANDIDATE_CHANNELS
+from heinzel.services.install._channels import CANDIDATE_CHANNELS, shown_version
+
+if TYPE_CHECKING:
+    from contextlib import AbstractContextManager
 
 events = get_logger("web.auto_update")
 
@@ -34,6 +39,29 @@ class ScheduleCore:
     _kernel: UpdateKernel
     _version: str
     plan: Plan
+
+    if TYPE_CHECKING:
+
+        def _tool(self) -> str | None: ...
+        def _editing(self) -> AbstractContextManager[Plan]: ...
+
+    def _core_news(self, settings: Settings, now: datetime) -> CoreCheck:
+        """What `_check_core` found, without an hz that was refused: the plugins then go on for the running one.
+
+        It is held with the reason, until a newer one comes. One that a plugin updated by hand stood in the way of is
+        tried again once the installation is another.
+        """
+        found, plan = self._check_core(settings, now), self.plan
+        if found.core is None or found.core != plan.refused_core:
+            return found
+        if plan.refused_tool is not None and plan.refused_tool != self._tool():
+            with self._editing() as edited:
+                forget_refusal(edited)
+            return found
+        reason = (plan.refused_core_reason or f"hz {shown_version(found.core)} didn't start here").rstrip(".")
+        line = f"{reason}. It is not tried again by itself; a newer hz is, and plugins go on updating."
+        held, why = (found.core, line) if found.held is None else (found.held, found.reason)
+        return replace(found, core=None, commit=None, digest=None, held=held, reason=why)
 
     def _check_core(self, settings: Settings, now: datetime) -> CoreCheck:
         """A newer stable, accepted hz old enough to install, its tag's commit, and a newer one held back.

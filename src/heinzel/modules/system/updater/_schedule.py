@@ -409,7 +409,7 @@ class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleRetry):
         core_ok = plugins_ok = True
         errors: list[str] = []
         try:
-            core = self._check_core(settings, now)
+            core = self._core_news(settings, now)
         except Exception as exc:  # noqa: BLE001 - offline or rate-limited: keep what hz's last check found
             log_event(log, "update.auto.check", outcome="error", target="hz", error=str(exc))
             core = _schedule_edge.CoreCheck.of(self.plan)

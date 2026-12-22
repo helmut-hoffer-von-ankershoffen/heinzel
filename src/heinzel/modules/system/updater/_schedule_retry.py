@@ -47,6 +47,7 @@ from heinzel.modules.system.updater._schedule_plan import (
     download_failed,
     failed,
     failure_message,
+    refuse,
 )
 from heinzel.modules.system.updater._schedule_release import plan_news
 from heinzel.modules.system.updater._schedule_slow import record_trial, slow_start
@@ -104,8 +105,8 @@ def _retry_record(plan: Plan) -> tuple[object, ...]:
 def _record_rollback(plan: Plan, error: RestoredHandoverError, attempted: dict[str, Any]) -> None:
     """Preserve refusal of the attempted release, or bind evidence only to an unchanged plugin selection."""
     if error.refused:
-        plan.refused = {"core": attempted["core"], "plugins": attempted["plugins"]}
-        plan.refused_reason = plan.message = plan.failed_reason
+        refuse(plan, attempted, plan.failed_reason, None)
+        plan.message = plan.failed_reason
     elif (
         plan.core is None
         and plan.plugins
@@ -165,8 +166,7 @@ class ScheduleRetry(ScheduleBusy):
         why = trial_reason(*put_back) if put_back is not None and put_back[1].broken else None
         if getattr(result, "refused", False):
             with self._editing() as plan:
-                plan.refused = {"core": news["core"], "plugins": news["plugins"]}
-                plan.refused_reason = why or message
+                refuse(plan, news, why or message, self._tool() if put_back is None else None)
         self._fail(message, reason=why, tried=put_back)
 
     def _log_trial(self, tried: tuple[str, TrialStart] | None) -> None:

@@ -152,7 +152,8 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
   installation's continuity fingerprint (which binds the folder and the content in it) is the recorded one again,
   the standard app starts, and the daemon mutation completes with a handover to the same code, none left pending.
   One plain message says what happened. An update whose trial proved it broken (it ended by itself, or answered as
-  another version) is never tried again; a newer one is. **Slow is not broken** (amended 22 Dec): one that still runs at
+  another version) is never tried again, nor its hz with other plugins; a newer one is, and until then the plugins that
+  fit the running hz go on updating without it (amended 22 Dec). **Slow is not broken** (amended 22 Dec): one that still runs at
   the end, makes no progress, was stopped by something else or lacked room, memory or time is tried again after an hour, from the
   second time in a row on once the computer is less busy (at most 12 hours later), and from the third on once a day,
   which the message says. How it ended, its exit code, seconds, processor time and the load are in the log, the

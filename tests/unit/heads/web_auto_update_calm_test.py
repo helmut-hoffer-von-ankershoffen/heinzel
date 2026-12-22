@@ -16,8 +16,9 @@ from heinzel.modules.system._trial_start import TrialStart
 from heinzel.modules.system.updater import _schedule_edge, _schedule_slow
 from heinzel.modules.system.updater._schedule_calm import calm_hold, settle_calm
 from heinzel.modules.system.updater._schedule_clock import times_ahead
-from heinzel.modules.system.updater._schedule_plan import Plan, settle
+from heinzel.modules.system.updater._schedule_plan import Plan, refuse, settle
 from heinzel.modules.system.updater._trial import put_back_message
+from heinzel.modules.system.updater._trial_check import update_trial_checks
 from tests.unit.heads.web_auto_update_test import Result, updater
 from tests.unit.runtime.updater.oldest_enough_test import NAME, TIMES, UPLOADED, World
 
@@ -137,6 +138,7 @@ class Mac:
         """The new process: the same state folder, the version that was installed."""
         with self.made._editing() as plan:
             _schedule_edge.restarted(plan, self.version, self.made._kernel, self.clock.now)
+            settle(plan, self.version, self.clock.now)  # as at every start; `updater` names another version there
         self.made.stop()
         self.start()
 
@@ -444,3 +446,105 @@ def test_a_clock_moved_by_seconds_changes_no_wait():
     for clicks in range(30):  # Postpone, thirty times: the longest a window can move by hand
         plan.window_at, plan.postponements = now + (clicks + 1) * HOUR, clicks + 1
         assert times_ahead(plan, now) == []
+
+
+BROKEN = TrialStart(outcome="ended", exit_code=1, seconds=3)
+
+
+def refusing(mac, broken, tries):
+    """The update as `mac` does it, where the hz versions in `broken` don't start."""
+    works = mac.update
+
+    def update(news):
+        tries.append((mac.world.now, news["core"], news["plugins"].get(NAME)))
+        if news["core"] not in broken:
+            return works(news)
+        message = put_back_message(mac.version, None, (news["core"], BROKEN))
+        return AnnouncedUpdate(
+            updated=False, after=mac.version, restored=True, refused=True, message=message, trial=BROKEN
+        )
+
+    mac.update = update
+    mac.made._run_update = update
+
+
+def test_an_hz_that_does_not_start_holds_no_plugin_back_and_is_tried_once(make_kernel, tmp_path):
+    """It was tried again with each new plugin release, 12 times in four days, and no plugin was ever updated."""
+    mac = Mac(make_kernel, tmp_path, core={"1.1.0": datetime(2026, 12, 21, 20, tzinfo=UTC)})
+    mac.world.needs = {"0.3.70": ["heinzel>=1.1"]}  # fits only the hz that doesn't start here
+    tries = []
+    refusing(mac, {"1.1.0"}, tries)
+    mac.run(datetime(2026, 12, 25, 12, tzinfo=UTC))
+    assert [core for _, core, _ in tries].count("1.1.0") == 1
+    assert mac.version == "1.0.0"
+    assert mac.installed == "0.3.69"
+    times = [at for at, _, _ in mac.restarts]
+    assert len(times) >= 3
+    assert all(later - earlier >= 12 * HOUR for earlier, later in pairwise(times))
+    status = mac.made.status()
+    assert status.core is None
+    assert status.core_held == "1.1.0"
+    assert status.core_held_reason == (
+        "hz 1.1.0 ended by itself with exit code 1 after 3 seconds. It is not tried again by itself; a newer hz is, "
+        "and plugins go on updating."
+    )
+    assert status.core_held_reason in mac.made.check_schedule()["update_holds"]
+    [check] = update_trial_checks(tmp_path / "state")  # the doctor still says so after the plugins' updates
+    assert "hz 1.1.0 ended by itself" in check.detail
+    # A newer hz is a new chance, and takes the plugin along that needs it.
+    mac.core.uploads["1.1.1"] = datetime(2026, 12, 25, 12, tzinfo=UTC)
+    mac.run(datetime(2026, 12, 26, 12, tzinfo=UTC))
+    assert (mac.version, mac.installed) == ("1.1.1", "0.3.70")
+    assert mac.made.plan.refused_core is None
+    assert update_trial_checks(tmp_path / "state") == []
+
+
+def test_plugins_that_do_not_start_either_do_not_bring_the_refused_hz_back(make_kernel, tmp_path):
+    """Two refusals side by side: remembering only the last one tried the hz again and again in turns."""
+    mac = Mac(make_kernel, tmp_path, core={"1.1.0": datetime(2026, 12, 21, 20, tzinfo=UTC)})
+    tries = []
+    refusing(mac, {"1.1.0", None}, tries)
+    mac.run(datetime(2026, 12, 26, tzinfo=UTC))
+    assert [core for _, core, _ in tries].count("1.1.0") == 1
+    alone = [plugin for _, core, plugin in tries if core is None]
+    assert len(alone) == len(set(alone)) > 1  # each plugin release once
+    assert mac.restarts == []
+
+
+def test_an_hz_a_plugin_updated_by_hand_stands_in_the_way_of_gets_a_new_chance(make_kernel, tmp_path, monkeypatch):
+    tool = ["as it was"]
+    monkeypatch.setattr(Tool, "startup_fingerprint", lambda _self: tool[0], raising=False)
+    mac = Mac(make_kernel, tmp_path, core={"1.1.0": datetime(2026, 12, 22, 1, tzinfo=UTC)})
+    works, tries = mac.update, []
+
+    def update(news):
+        tries.append(news["core"])
+        if news["core"] and tool == ["as it was"]:
+            message = (
+                "heinzel-own, a plugin updated by hand, doesn't allow hz 1.1.0. Update it first; hz isn't updated."
+            )
+            return AnnouncedUpdate(updated=False, after="1.0.0", restored=False, refused=True, message=message)
+        return works(news)
+
+    mac.update = mac.made._run_update = update
+    mac.run(datetime(2026, 12, 22, 15, tzinfo=UTC))
+    assert tries == ["1.1.0"]
+    assert mac.made.status().core_held_reason.startswith(
+        "heinzel-own, a plugin updated by hand, doesn't allow hz 1.1.0"
+    )
+    tool[0] = "with the plugin updated"
+    mac.run(datetime(2026, 12, 23, tzinfo=UTC))
+    assert mac.version == "1.1.0"
+
+
+def test_a_refused_hz_survives_the_state_file_and_an_older_hz_that_writes_it():
+    plan = Plan()
+    refuse(plan, {"core": "1.1.0", "plugins": {NAME: "0.3.63"}}, "it ended", None)
+    again = Plan.from_json(plan.to_json(), fresh=True)
+    assert (again.refused_core, again.refused_core_reason, again.refused_tool) == ("1.1.0", "it ended", None)
+    refuse(again, {"core": None, "plugins": {NAME: "0.3.64"}}, "that too", None)
+    assert (again.refused_core, again.refused["plugins"]) == ("1.1.0", {NAME: "0.3.64"})
+    settle(again, "1.0.0", MORNING)
+    assert again.refused_core == "1.1.0"
+    settle(again, "1.1.0", MORNING)  # installed by hand after all
+    assert again.refused_core is None

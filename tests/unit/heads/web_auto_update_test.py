@@ -860,9 +860,14 @@ def test_an_update_that_did_not_start_is_put_back_and_never_tried_again(make_ker
     advance(made, clock, 5 * 60)
     advance(made, clock, 30)
     assert (calls, made.status().message) == ({"restart": 0, "update": 1}, message)
-    for _ in range(20):  # the same news is never applied again, however often it is announced
+    for _ in range(40):  # the same news is never applied again, however often it is announced
         advance(made, clock, 30 * 60)
-    assert calls["update"] == 1
+        advance(made, clock, 31)
+    # Its hz not with other plugins either; the plugin beside it goes alone, once, for it doesn't start here either.
+    assert [(news["core"], news["plugins"]) for news in made.applied] == [
+        ("9.9.9", {"heinzel-example": "2.0.0"}),
+        (None, {"heinzel-example": "2.0.0"}),
+    ]
     assert made.status().phase == "idle"
 
 

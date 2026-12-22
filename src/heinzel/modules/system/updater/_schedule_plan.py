@@ -89,6 +89,11 @@ class Plan:
     refused_reason: str | None = None
     """Why, in one short line. A refusal without one is from hz 0.9.99rc33 or older, which took a slow start on a busy
     computer for a broken one: it is forgotten once, so that news gets one more try under today's rule."""
+    refused_core: str | None = None
+    """The hz release that was refused last: not tried again with other plugins either, while those go on without it."""
+    refused_core_reason: str | None = None
+    refused_tool: str | None = None
+    """Only when a plugin updated by hand stood in its way: the tool as it was then. Another one is a new chance."""
     failed_on: str | None = None
     """The hz version that was running when `message` reported a failure; another version makes it history."""
     failed_target: str | None = None
@@ -189,6 +194,9 @@ class Plan:
             "restarting_to": self.restarting_to,
             "refused": self.refused,
             "refused_reason": self.refused_reason,
+            "refused_core": self.refused_core,
+            "refused_core_reason": self.refused_core_reason,
+            "refused_tool": self.refused_tool,
             "commit": self.commit,
             "failed_on": self.failed_on,
             "failed_target": self.failed_target,
@@ -275,6 +283,9 @@ class Plan:
             restarting_to=text("restarting_to"),
             refused=_news(values.get("refused")) if why else None,
             refused_reason=why,
+            refused_core=text("refused_core"),
+            refused_core_reason=text("refused_core_reason"),
+            refused_tool=text("refused_tool"),
             commit=text("commit"),
             failed_on=text("failed_on"),
             failed_target=text("failed_target"),
@@ -343,6 +354,20 @@ def found(plan: Plan, core: str | None, plugins: dict[str, str], now: datetime) 
         plan.window_at = max(now, plan.retry_at) if plan.retry_at else now
         plan.apply_at = None
         plan.postponements = 0
+
+
+def refuse(plan: Plan, news: dict[str, Any], why: str | None, tool: str | None) -> None:
+    """Never try `news` again, nor the hz in it with other plugins; `tool`: the installation, if that may change it."""
+    plan.refused, plan.refused_reason = {"core": news["core"], "plugins": news["plugins"]}, why
+    if news["core"] is not None:
+        plan.refused_core, plan.refused_core_reason, plan.refused_tool = news["core"], why, tool
+
+
+def forget_refusal(plan: Plan) -> None:
+    """The refused hz is history, with the report of its trial: a newer one runs, or what stood in its way is gone."""
+    if plan.trial is not None and plan.trial.get("version") == plan.refused_core:
+        plan.trial = None
+    plan.refused = plan.refused_reason = plan.refused_core = plan.refused_core_reason = plan.refused_tool = None
 
 
 def step(plan: Plan, now: datetime, *, busy: bool) -> bool:
@@ -445,8 +470,14 @@ def success_message(running: str) -> str:
 
 
 def done(plan: Plan, message: str) -> None:
-    """Forget what was pending after an update that worked, keeping the message that says so and what is followed."""
-    plan.__dict__.update(Plan(message=message, followed=list(plan.followed)).__dict__)
+    """Forget what was pending after an update that worked, keeping the message that says so and what is followed.
+
+    An hz that was refused stays so: only plugins were updated beside it (`settle` forgets it once hz is newer).
+    """
+    kept = {name: getattr(plan, name) for name in ("refused_core", "refused_core_reason", "refused_tool")}
+    if plan.trial is not None and plan.refused_core is not None and plan.trial.get("version") == plan.refused_core:
+        kept["trial"] = plan.trial  # the doctor still says why
+    plan.__dict__.update(Plan(message=message, followed=list(plan.followed), **kept).__dict__)
 
 
 def settle(plan: Plan, running: str, now: datetime) -> None:
@@ -464,6 +495,8 @@ def settle(plan: Plan, running: str, now: datetime) -> None:
     succeeded = _SUCCEEDED.fullmatch(plan.message or "")
     if succeeded and succeeded[1] != shown_version(running):
         plan.message = None
+    if plan.refused_core is not None and not_newer(plan.refused_core, running):
+        forget_refusal(plan)
     done_news = plan.core is not None and not_newer(plan.core, running)
     if done_news:
         plan.core, plan.commit, plan.digest = None, None, None

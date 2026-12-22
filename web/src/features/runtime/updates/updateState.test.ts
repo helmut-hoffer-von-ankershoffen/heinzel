@@ -503,8 +503,25 @@ it("says one last-checked time and what it covers: the older one when both answe
   expect(describe({ ...base, status: undefined, plan: undefined }).lastChecked).toBeNull();
 });
 
+it("says that a release which didn't start is not tried again while the plugins go on", () => {
+  const why =
+    "hz 0.9.29 ended by itself with exit code 1 after 3 seconds. It is not tried again by itself; a newer hz is, and plugins go on updating.";
+  const view = describe({
+    ...base,
+    status: newer,
+    plan: {
+      ...plan,
+      core_held: "0.9.29",
+      core_held_reason: why,
+      last_failure: { at: hoursAgo(8), reason: "hz 0.9.29 ended by itself with exit code 1 after 3 seconds" },
+    },
+  });
+  expect(view.waitingWhy).toBe(why);
+});
+
 it("says when a new hz comes while Stable pauses between two restarts", () => {
-  const line = "hz 0.9.29 installs from 2026-12-22 22:10 UTC: on Stable automatic updates restart hz at most every 12 hours.";
+  const line =
+    "hz 0.9.29 installs from 2026-12-22 22:10 UTC: on Stable automatic updates restart hz at most every 12 hours.";
   const next = new Date(now.getTime() + 3 * 3_600_000);
   const view = describe({
     ...base,
