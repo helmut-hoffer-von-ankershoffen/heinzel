@@ -1,16 +1,18 @@
 """Invitations through the served routes: what pops up, the answer, later, the list, and what is kept (ADR 0190)."""
 
 import json
+import logging
 from datetime import timedelta
 
 import pytest
 
+from heinzel import HeinzelError
 from heinzel.modules.org import _invitation_service
 from heinzel.modules.org._attention_service import FEATURE
 from heinzel.modules.org._attention_store import opened
 from heinzel.modules.org._invitation_service import InvitationReads
 from heinzel.testing import scaled
-from tests.integration.web_attention_test import BOUNDARY, READ, TOKEN, World, _meeting
+from tests.integration.web_attention_test import BOUNDARY, OUTSIDE, READ, TOKEN, World, _meeting
 
 pytestmark = pytest.mark.integration
 
@@ -91,13 +93,19 @@ def test_declining_needs_that_the_person_saw_it(fresh):
     assert fresh.declined == ["supplier"]
 
 
-def test_a_refused_answer_claims_nothing_and_keeps_the_card(fresh):
+@pytest.mark.parametrize("raises", [HeinzelError, RuntimeError])
+def test_a_refused_answer_claims_nothing_and_keeps_the_card(fresh, caplog, raises):
+    caplog.set_level(logging.DEBUG)
     fresh.events = [invited("supplier", 120, 150)]
     shown = look(fresh, 3)
-    fresh.refuse = "the calendar said no"
+    fresh.refuse, fresh.raises = OUTSIDE, raises
     answer = fresh.act({"id": shown["invitations"][0]["id"], "rev": 0}, "accept")
     assert answer.status_code == 502
-    assert "the calendar said no" in answer.json()["error"]
+    error = answer.json()["error"]
+    assert error.startswith(("Not done: your calendar refused it", "Not confirmed: your calendar broke off"))
+    logged = caplog.text + "".join(str(record.__dict__) for record in caplog.records)
+    assert raises.__name__ in logged
+    assert "Salary round" not in logged + error
     assert "answered" not in answer.json()
     assert look(fresh, 6)["id"] == shown["id"], "still open"
 

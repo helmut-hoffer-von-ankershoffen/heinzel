@@ -6,7 +6,7 @@ from datetime import timedelta
 
 import pytest
 
-from heinzel import Event, Participant
+from heinzel import Event, HeinzelError, Participant
 from heinzel.modules import org
 from heinzel.modules.org import _attention_consent, _extend_run
 from heinzel.modules.org._attention_consent import CHANGED, MOVED, ONE_UNREAD, UNREAD
@@ -14,7 +14,7 @@ from heinzel.modules.org._attention_service import FEATURE
 from heinzel.modules.org._steady import LastGood
 from heinzel.spec._calendar import Invitee
 from heinzel.testing import scaled
-from tests.integration.web_attention_test import BOUNDARY, TOKEN, World, _meeting
+from tests.integration.web_attention_test import BOUNDARY, OUTSIDE, TOKEN, World, _meeting
 
 pytestmark = pytest.mark.integration
 SESSION = {"Authorization": f"Bearer {TOKEN}"}
@@ -208,6 +208,28 @@ def test_nothing_of_it_reaches_the_log(world, caplog):
     said = caplog.text + "".join(str(record.__dict__) for record in caplog.records)
     for secret in ("Salary", "Jonas", "one@example.com", "two@example.com"):
         assert secret not in said
+
+
+@pytest.mark.parametrize("raises", [HeinzelError, RuntimeError])
+@pytest.mark.parametrize("act", ["late", "decline", "accept", "details"])
+def test_no_card_and_no_log_repeats_what_a_vendor_said(world, caplog, act, raises):
+    caplog.set_level(logging.DEBUG)
+    if act in {"accept", "details"}:
+        world.events = [_meeting("next", 3, 30).model_copy(update={"response": "pending"})]
+    world.refuse, world.raises = OUTSIDE, raises
+    if act in {"late", "decline"}:
+        answer = approve(world, *ask(world, act)).json()["error"]
+    elif act == "accept":
+        answer = world.act(world.read(), "accept").json()["error"]
+    else:
+        body = {"event": "next", "response": "declined", "confirmed": True}
+        answer = world.client.post("/api/stream/org/calendar-answer", headers=SESSION, json=body).text
+    who = "your mail" if act == "late" else "your calendar"
+    assert f"{who} {'broke off' if raises is RuntimeError else 'refused it or did not answer'}" in answer
+    logged = caplog.text + "".join(str(record.__dict__) for record in caplog.records)
+    assert raises.__name__ in logged
+    for secret in ("ada@example.com", "Salary round", "Room Birke"):
+        assert secret not in logged + answer
 
 
 # ------------------------------------------------------------------------------- what a stay-longer does beside a mail

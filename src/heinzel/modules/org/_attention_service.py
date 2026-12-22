@@ -19,6 +19,7 @@ __lazy_modules__ = [
     "heinzel.modules.org._attention_old",
     "heinzel.modules.org._attention_week",
     "heinzel.modules.org._extend_settings",
+    "heinzel.modules.org._outside_errors",
 ]
 
 import contextlib
@@ -75,6 +76,7 @@ from heinzel.modules.org._attention_week import note
 from heinzel.modules.org._extend_followup import Extension, Way
 from heinzel.modules.org._extend_preview import Longer, longer_by
 from heinzel.modules.org._extend_settings import meeting_settings
+from heinzel.modules.org._outside_errors import not_done
 from heinzel.modules.org._steady import LastGood, read_steady
 from heinzel.services.core._attention import (
     AttentionAnswer,
@@ -419,6 +421,8 @@ def answer_invitation(  # noqa: PLR0913, PLR0917 - which one, the answer and how
     done = False
     try:
         done = respond() == response
+    except Exception as exc:  # noqa: BLE001 - its own words may name the meeting or a guest
+        raise HeinzelError(not_done("your calendar", exc)) from None
     finally:
         with contextlib.suppress(HeinzelError), opened(clock()) as store:
             settle(store, meeting, done=done, now=clock())
@@ -658,10 +662,8 @@ def _carry(  # noqa: PLR0913, PLR0917 - the approved draft's parts and who speak
     if deliver is not None:
         try:
             done = deliver(draft)
-        except HeinzelError as exc:
-            error = f"Not done: {exc}"
         except Exception as exc:  # noqa: BLE001 - a write that broke off holds back no second one
-            error = f"Not confirmed: {type(exc).__name__}. Look whether it went out before you try again."
+            error = not_done("your mail" if draft.effect == "message" else "your calendar", exc)
         else:
             error = "Not confirmed: the adapter didn't confirm it was done."
     outcome = OUTCOME[draft.effect]
@@ -766,10 +768,7 @@ def _current(
     seen = _seen(item)
     record = store.records.get(item.id)
     if record is None:
-        name, start = anchor(day, now, item.id) or (
-            "",
-            0,
-        )
+        name, start = anchor(day, now, item.id) or ("", 0)
         store.records[item.id] = Record(state=State(id=item.id), seen=seen, touched=now, anchor=name, start=start)
         if inherited(store.records, item.id):
             return _current(found, store, now, writes, speaker)  # planned again, with what the person had set

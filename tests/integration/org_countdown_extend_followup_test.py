@@ -6,6 +6,8 @@ never changes that answer.
 """
 
 import json
+import logging
+import sys
 import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -46,8 +48,22 @@ ACT = "/api/org/attention-web-act"
 ME = "me@example.com"
 
 
+OUTSIDE = 'No user ada@example.com for "Salary round" in Room Birke'
+"""What a vendor's error may say: it belongs in no log, no notice and on no card."""
+
+
 class RefusedError(HeinzelError):
     """What the test connectors raise."""
+
+    def __init__(self) -> None:
+        super().__init__(OUTSIDE)
+
+
+class BrokenError(RuntimeError):
+    """The same from a connector that breaks."""
+
+    def __init__(self) -> None:
+        super().__init__(OUTSIDE)
 
 
 class Diary:
@@ -141,6 +157,7 @@ class Post:
 
     sent: ClassVar[list[tuple[list[str], str]]] = []
     held: ClassVar[MailDraft | None] = None
+    fails = False
 
     def messages(self, *_: object) -> list[MailMessage]:
         return []
@@ -153,6 +170,8 @@ class Post:
         return DraftedMail(id="draft-1", content=MailContent(message=message, text=draft.text))
 
     def send_draft(self, draft: str, seen: str) -> SentMail:
+        if Post.fails:
+            raise RefusedError
         assert Post.held is not None
         Post.sent.append((list(Post.held.to), Post.held.text))
         return SentMail(id="sent-1")
@@ -391,6 +410,46 @@ def test_a_chat_or_calendar_failure_doesnt_touch_the_extend(client, started, mon
     assert body["object"]["target"] == int((Diary.now + timedelta(minutes=13)).timestamp())
     assert Talk.sent == []
     assert Diary.moved == []
+
+
+@pytest.mark.parametrize("raised", [RefusedError, BrokenError])
+def test_no_log_and_no_notice_repeats_what_a_vendor_said(client, started, monkeypatch, caplog, raised):
+    caplog.set_level(logging.DEBUG)
+    monkeypatch.setattr(sys.modules[__name__], "RefusedError", raised)
+    notices: list[str] = []
+    monkeypatch.setattr(_extend_run, "teller", lambda _: lambda title, line: notices.append(f"{title}: {line}"))
+    switch(monkeypatch, slack=True, calendar=True)
+    monkeypatch.setattr(Talk, "fails", True)
+    monkeypatch.setattr(Diary, "fails", True)
+    monkeypatch.setattr(Post, "fails", True)
+
+    assert extend(client, started)["status"] == 200
+    monkeypatch.setattr(Talk, "fails", False)
+    monkeypatch.setattr(Talk, "unknown", {"ada@example.com"})
+    assert extend(client, started)["status"] == 200
+
+    assert [line.partition(":")[0] for line in notices] == [
+        "Slack message not sent",
+        "Calendar not updated",
+        "Message not sent",
+        "Calendar not updated",
+    ]
+    logged = caplog.text + "".join(str(record.__dict__) for record in caplog.records)
+    assert logged.count(f"problem={raised.__name__}") > 0 or f"'{raised.__name__}'" in logged
+    for secret in ("ada@example.com", "Salary round", "Room Birke"):
+        assert secret not in logged + "".join(notices)
+
+
+def test_a_follow_up_that_breaks_leaves_its_kind_in_the_log(client, started, monkeypatch, caplog):
+    def broken(*_: object, **__: object) -> None:
+        raise BrokenError
+
+    monkeypatch.setattr(_extend_run, "plan", broken)
+    switch(monkeypatch, slack=True, calendar=True)
+    assert extend(client, started)["status"] == 200
+    logged = caplog.text + "".join(str(record.__dict__) for record in caplog.records)
+    assert "BrokenError" in logged
+    assert "ada@example.com" not in logged
 
 
 SECRET = ("Layoff plan", "Bo Secret", "bo@example.com", "Room Birke")

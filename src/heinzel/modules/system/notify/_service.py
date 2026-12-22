@@ -526,8 +526,8 @@ class NotifyService(DeviceActionPort):
         if self.enabled(NoticeKind.CALENDAR) and self.calendar_valid is not None:
             try:
                 valid = self.calendar_valid(now)
-            except Exception:
-                logger.warning("calendar reminder validation failed", exc_info=True)
+            except Exception as exc:  # noqa: BLE001 - its words may hold a title: the log gets its kind only
+                logger.warning("calendar reminder validation failed: %s", type(exc).__name__)
         # Provider reads can block across expiry or a settings edit. Recheck after they return.
         permitted = self._calendar_permitted()
         instant = self._clock()

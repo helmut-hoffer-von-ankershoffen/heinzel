@@ -91,6 +91,9 @@ Chosen option: **hz serves what follows, the acts, the price of each stay-longer
   setting switches it off and deletes them.
 - **No message names the running meeting**, nor its guests or room, in Slack, mail or a preview: who gets it need not
   know of it. Only the meeting it is about, and the delay.
+- **An error from outside is never repeated.** What a mail, chat or calendar service says when it refuses may hold an
+  address, a title or its whole answer. The log and the notices of a stay-longer, an answer and a reminder get only the
+  kind of error; the card says in hz's own words who refused it and what to do.
 - **When to set out** (`go_at`): 2 minutes before a call, 5 before a room, the way there plus 5 before an address. hz
   cannot measure a way; a device that may use its location reports it (`travel`), else an address counts as 20 minutes
   and no travel time is claimed.

@@ -77,6 +77,10 @@ def _meeting(name: str, start: int, end: int, *, others: bool = True, mine: bool
     )
 
 
+OUTSIDE = 'No user ada@example.com for "Salary round" in Room Birke'
+"""What a vendor's error may say: it belongs in no log and on no card."""
+
+
 class World:
     """A web head with a fake calendar, a settable clock and one paired device holding both credentials."""
 
@@ -87,6 +91,7 @@ class World:
         self.declined: list[str] = []
         self.mailed: list[tuple[list[str], str, str]] = []
         self.refuse: str | None = None
+        self.raises: type[Exception] = HeinzelError
         self.drafted = None
         self.answered: str | None = None
         self.now = BOUNDARY - timedelta(minutes=4)
@@ -115,7 +120,7 @@ class World:
 
             def respond(self, event, response):
                 if world.refuse:
-                    raise HeinzelError(world.refuse)
+                    raise world.raises(world.refuse)
                 world.declined.append(event)
                 if world.slow is not None:
                     entered, leave = world.slow
@@ -155,7 +160,7 @@ class World:
 
             def send_draft(self, draft, seen):
                 if world.refuse:
-                    raise HeinzelError(world.refuse)
+                    raise world.raises(world.refuse)
                 assert (draft, seen) == ("draft-1", "m-1")
                 world.mailed.append((world.drafted.to, world.drafted.subject, world.drafted.text))
                 return SentMail(id="sent-1")
@@ -660,7 +665,7 @@ def test_a_refused_send_claims_nothing_and_keeps_the_draft(writable):
     assert answer.status_code == 502
     body = answer.json()
     assert body["sent"] is False
-    assert "lacks the write scope" in body["error"]
+    assert body["error"] == "Not done: your mail refused it or did not answer. Check its connection, then try again."
     assert (body["draft"], body["object"]) == (draft, item)
     assert writable.mailed == []
     writable.refuse = None

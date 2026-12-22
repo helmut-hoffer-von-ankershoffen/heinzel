@@ -239,7 +239,7 @@ def _answer(
     try:
         answer_invitation(lambda: read, provider, event.id, response, lambda: respond(event.id, response), seen)
     except HeinzelError as exc:
-        return _not_answered(shown, f"Not done: {exc}")
+        return _not_answered(shown, str(exc))
     with opened(clock()) as store:
         shown = _plan(found, store, around)[0]
     return AttentionAnswer(status=HTTPStatus.OK, body={**_body(shown), "answered": True})

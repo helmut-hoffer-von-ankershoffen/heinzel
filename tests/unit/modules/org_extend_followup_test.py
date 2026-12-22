@@ -1,5 +1,6 @@
 """What extending a running meeting also does for others: whom Slack tells and which occurrences move (ADR 0185)."""
 
+import logging
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -137,7 +138,12 @@ def test_only_the_occurrence_of_a_recurring_meeting_moves():
     assert [move.event for move in work.moves] == ["weekly_20261208T092500Z"]  # the occurrence's id, never the series
 
 
-def test_a_failed_send_or_move_is_a_notice_and_never_raises():
+OUTSIDE = 'No user ada@example.com for "Salary round"'
+"""What a vendor may answer: an address and a title, which belong in no log and no notice."""
+
+
+def test_a_failed_send_or_move_is_a_notice_and_never_raises(caplog):
+    caplog.set_level(logging.DEBUG)
     work = Plan(
         notice=LateNotice(to="ada@example.com", text="I'm running 3 min late for B."),
         moves=[Move(event="x1", change=EventChange(end=NOW), which="running")],
@@ -145,19 +151,21 @@ def test_a_failed_send_or_move_is_a_notice_and_never_raises():
     told: list[tuple[str, str]] = []
 
     def refuse(to: str, text: str) -> bool:
-        msg = "needs Slack app reinstall (scope users:read.email)"
-        raise HeinzelError(msg)
+        raise HeinzelError(OUTSIDE)
 
     def broken(event: str, change: EventChange) -> object:
-        raise RuntimeError
+        raise RuntimeError(OUTSIDE)
 
     carry_out(work, refuse, broken, lambda title, line: told.append((title, line)))
 
     assert told == [
-        ("Slack message not sent", ("Your next meeting wasn't told you're late: needs Slack app reinstall "
-         "(scope users:read.email)")),
-        ("Calendar not updated", "The end wasn't moved: RuntimeError"),
-    ]  # fmt: skip
+        ("Slack message not sent", "Your next meeting wasn't told you're late: Slack refused it or did not answer."),
+        ("Calendar not updated", "The end wasn't moved: your calendar broke off."),
+    ]
+    logged = caplog.text + "".join(str(record.__dict__) for record in caplog.records)
+    assert ("HeinzelError" in logged, "RuntimeError" in logged) == (True, True), "the kind, to look into it"
+    assert "ada@example.com" not in logged
+    assert "Salary round" not in logged
 
 
 def test_a_person_not_in_slack_is_said_in_a_notice():
