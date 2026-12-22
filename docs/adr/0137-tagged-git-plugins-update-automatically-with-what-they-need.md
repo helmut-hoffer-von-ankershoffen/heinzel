@@ -180,3 +180,16 @@ that can move with what it needs of other plugins. The next one follows once it 
   the whole update for it.
 - **hz itself** follows the same rule on `beta` and `edge` when a person set a minimum age, or while the newest release
   has no verdict; `stable` did already. Once a signed channel file is used, only the releases it names count.
+
+**Amendment, 22 Dec: `stable` stays calm.** Each automatic update restarts hz, so following a plugin with eight
+releases a day would restart it eight times a day. On `stable` plugins that come without a new hz wait until 12 hours
+have passed since the last automatic update that worked. Then they wait at most 12 more hours for a good moment: with
+an hz release that will be old enough by then, or once nobody has asked hz to do anything for 15 minutes (requests that
+change something count, an open page that only reads doesn't). hz checks again when the 12 hours are over, and what
+installs is the newest release of each plugin that is old enough then, so nothing is lost.
+
+- **Never held:** an update of hz itself, which takes the plugins along; all plugins when the installed version of one
+  that moves was withdrawn (yanked or deleted on PyPI; its GitHub Release gone or a draft); `beta` and `edge`; a person
+  who clicks Update or runs `hz system update`. If GitHub can't say whether a version was withdrawn, the update waits.
+- **What the status says:** from when plugin updates install, and that Update in the footer installs them now.
+- The time of the last update is kept in the state file, so a restart does not start or end the wait.

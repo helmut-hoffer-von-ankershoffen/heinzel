@@ -77,6 +77,8 @@ class PluginNews:
     """One plain line per plugin release held back: still too new for the age gate, or another plugin can't move."""
     followed: list[str] = field(default_factory=list[str])
     """Plugins pinned to a GitHub commit whose repository tags their releases: no longer updated by hand."""
+    withdrawn: list[str] = field(default_factory=list[str])
+    """Plugins in `releases` whose installed version is no longer published: yanked, or its release is gone."""
 
 
 class ReleaseSource:

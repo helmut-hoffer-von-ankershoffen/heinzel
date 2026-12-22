@@ -63,8 +63,9 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
   `auto_update_min_age_hours` old (default 6), a plugin once `auto_update_plugin_min_age_hours` old (default 24), so
   a broken or hijacked release can be withdrawn first; a release missing from PyPI or of unknown age counts as too
   new. The newest release that is old enough installs, and the next one when that is: a newer one that still waits
-  never holds an older one back, or whatever releases several times a day would never arrive (amended 22 Dec). Pre-releases, GitHub drafts and yanked releases never count. The commit that hz's tag names is recorded when
-  hz is announced. `hz system update` on the stable channel never moves onto a
+  never holds an older one back, or whatever releases several times a day would never arrive (amended 22 Dec). Plugins that come without a new hz
+  restart hz at most every 12 hours on the stable channel (ADR 0137, amended 22 Dec). Pre-releases, GitHub drafts and
+  yanked releases never count. The commit that hz's tag names is recorded when hz is announced. `hz system update` on the stable channel never moves onto a
   pre-release either, not even from one (this amends ADR 0006).
 - **hz installs itself only once its release is accepted.** The release train judges every published release with
   an acceptance run and uploads the verdict as the release asset `acceptance.json` (`project`, `version`,

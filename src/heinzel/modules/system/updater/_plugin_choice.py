@@ -42,6 +42,8 @@ class PluginChoice(PluginReleases):
         """Nothing is known yet."""
         self._older: dict[str, Callable[[OldEnough], Iterator[PluginRelease]]] = {}
         """For each plugin with news: its releases between the newest and the installed one, newest first."""
+        self._gone: dict[str, Callable[[], bool]] = {}
+        """For each plugin with news: whether its installed version was withdrawn, asked only when that matters."""
         self._needs: dict[tuple[str, str, str | None], list[str] | None] = {}
         """What each release needs, as its metadata says; that never changes, so it is read once."""
 
@@ -108,7 +110,9 @@ class PluginChoice(PluginReleases):
             due = [(name, release) for name, releases in young.items() for release in _next_and_newest(releases)]
             held += [text for name, release in due if (text := too_new(name, release)) is not None]
         held += [f"{n} {release.version} waits: {UNRELEASED}." for n, release in found.items() if _unreleased(release)]
-        return PluginNews({name: chosen[name] for name in order}, [*held, *why.values()], followed)
+        ask = getattr(old_enough, "ask_withdrawn", False)
+        withdrawn = [name for name in order if ask and name in self._gone and self._gone[name]()]
+        return PluginNews({name: chosen[name] for name in order}, [*held, *why.values()], followed, withdrawn)
 
     def _ready(
         self,

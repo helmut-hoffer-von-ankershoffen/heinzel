@@ -192,6 +192,8 @@ class AgeGate:
     """Whether this installation follows edge: `announceable` installs followed and first-party releases at once."""
     core: str | None = None
     """The hz the plugins install beside: the release announced with them, or the one that runs. None: not judged."""
+    ask_withdrawn: bool = False
+    """Whether to look if the installed version of a plugin that moves was withdrawn: that one doesn't wait."""
 
     def __call__(self, release: PluginRelease) -> bool:
         """Whether `release` is old enough to install now."""

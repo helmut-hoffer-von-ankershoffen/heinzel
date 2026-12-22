@@ -49,6 +49,8 @@ class CoreCheck:
     """On edge: the sha256 of the announced release's wheel, as GitHub names it."""
     reason: str | None = None
     """On edge: why `held` waits, in plain words."""
+    due: datetime | None = None
+    """On stable: when the first release that is still too new will be old enough."""
     seen: tuple[str, str] | None = None
     """On edge: edge's newest release and the digest its wheel had when this installation first saw it."""
 
@@ -93,13 +95,14 @@ class CoreCheck:
             plan.edge_seen, plan.edge_seen_digest = self.seen
 
 
-def restarted(plan: Plan, version: str, kernel: UpdateKernel) -> None:
+def restarted(plan: Plan, version: str, kernel: UpdateKernel, now: datetime) -> None:
     """Finish a Core upgrade even when the previous updater could not refresh the notifier."""
     from heinzel.kernel import NotifierHeadRefresh  # noqa: PLC0415 - old kernels import this file during replacement
 
     if plan.core == version and kernel.provides(NotifierHeadRefresh):
         kernel.resolve(NotifierHeadRefresh).refresh(None)
     done(plan, success_message(version))
+    plan.updated_at = now
 
 
 def done(plan: Plan, message: str) -> None:
@@ -188,7 +191,7 @@ def with_young(check: CoreCheck, young: list[PluginRelease], hours: int) -> Core
     reason = f"{_what(newest)} {newest} waits: it is under {hours} hours old; it installs itself from {_at(last)}."
     if following != newest:
         reason += f" Before it, {following} installs itself from {_at(first)}."
-    return replace(check, held=newest, reason=reason)
+    return replace(check, held=newest, reason=reason, due=first)
 
 
 def _untrusted(release: EdgeRelease, accepted: Callable[[str], str | None]) -> str | None:

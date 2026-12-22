@@ -1,0 +1,315 @@
+"""Stable stays calm: plugins alone restart hz at most every 12 hours, and at a good moment (`_schedule_calm`).
+
+The real scheduler, the real choice among releases and a restart of the server after each update; only PyPI, uv and the
+clock are stand-ins. The release times are those of a real plugin with eight releases in 25 hours.
+"""
+
+from datetime import UTC, datetime, timedelta
+from itertools import pairwise
+
+import pytest
+
+from heinzel import HeinzelError
+from heinzel.kernel import CorePin, Installation, PluginRelease, PluginReleases, ReleaseFacts, ReleaseSource
+from heinzel.modules.system._models import AnnouncedUpdate
+from heinzel.modules.system._trial_start import TrialStart
+from heinzel.modules.system.updater import _schedule_edge, _schedule_slow
+from heinzel.modules.system.updater._schedule_calm import calm_hold, settle_calm
+from heinzel.modules.system.updater._schedule_plan import Plan, settle
+from heinzel.modules.system.updater._trial import put_back_message
+from tests.unit.heads.web_auto_update_test import Result, updater
+from tests.unit.runtime.updater.oldest_enough_test import NAME, TIMES, UPLOADED, World
+
+pytestmark = pytest.mark.unit
+MORNING = datetime(2026, 12, 22, 9, tzinfo=UTC)
+HOUR = timedelta(hours=1)
+
+
+class Core(ReleaseSource):
+    """hz's own releases with their upload times; the newest published one is Latest, and each is accepted."""
+
+    def __init__(self, world, uploads):
+        self.world, self.uploads = world, uploads
+
+    def out(self):
+        return [version for version, at in self.uploads.items() if at <= self.world.now]
+
+    def latest_version(self, timeout):
+        return self.out()[-1] if self.out() else "1.0.0"
+
+    def accepted(self, version, timeout):
+        return True
+
+    def release_facts(self, version, timeout):
+        return ReleaseFacts(version, self.uploads[version], "c" * 40)
+
+
+class Tool(Installation):
+    """The uv tool: hz from PyPI, and the plugin as `World` has it."""
+
+    def __init__(self, world, prefix):
+        self.world, self.prefix = world, prefix
+
+    def core_pin(self):
+        return CorePin("index", "heinzel")
+
+    def plugin_pins(self):
+        return self.world.receipt.pins
+
+    def installed_versions(self, names):
+        return self.world.receipt.installed_versions(names)
+
+
+class Mac:
+    """A computer with hz: `run` lets time pass; an update that works starts a new server on the saved plan."""
+
+    def __init__(self, make_kernel, tmp_path, source="index", channel="stable", core=None):
+        self.make_kernel, self.tmp_path, self.channel = make_kernel, tmp_path, channel
+        self.world = World(source, core=None)
+        self.world.now = MORNING
+        self.core, self.version = Core(self.world, core or {}), "1.0.0"
+        self.restarts = []
+        self.start()
+
+    def start(self):
+        made, clock, _, kernel = updater(self.make_kernel, self.tmp_path, channel=self.channel, pin="index")
+        clock.now = self.world.now
+        kernel.bind(Installation, Tool(self.world, self.tmp_path))
+        kernel.bind(ReleaseSource, self.core)
+        kernel.bind(PluginReleases, WithCore(self.world.releases, self.core))
+        made._version, made._run_update, made._restart = self.version, self.update, self.restarted
+        made._next_check = clock.now
+        assert made.plan.restarting_to is None
+        self.made, self.clock = made, clock
+
+    def update(self, news):
+        self.world.receipt.versions = {NAME: news["plugins"].get(NAME, self.installed)}
+        self.version = news["core"] or self.version
+        return Result(updated=True, after=self.version)
+
+    def restarted(self):
+        self.restarts.append((self.world.now, self.version, self.installed))
+
+    @property
+    def installed(self):
+        return self.world.receipt.versions[NAME]
+
+    def run(self, until, use=None):
+        """Let time pass in steps of ten minutes; `use(now)` says whether someone uses hz then."""
+        while self.world.now < until:
+            for seconds in (0, 31):  # the second look ends a countdown
+                self.clock.now = self.world.now + timedelta(seconds=seconds)
+                self.world.publish()
+                if use is not None and use(self.world.now):
+                    self.made._activity.enter("POST /api/chat")
+                    self.made._activity.leave("POST /api/chat")
+                before = len(self.restarts)
+                self.made.tick()
+                if len(self.restarts) > before:
+                    self.settle()
+            self.world.now += timedelta(minutes=10)
+
+    def settle(self):
+        """The new process: the same state folder, the version that was installed."""
+        with self.made._editing() as plan:
+            _schedule_edge.restarted(plan, self.version, self.made._kernel, self.clock.now)
+        self.made.stop()
+        self.start()
+
+    def lines(self):
+        return self.made.status().plugins_held
+
+
+class WithCore(PluginReleases):
+    """PyPI as both sides ask it: the plugin through `World`, hz's own releases through `Core`."""
+
+    def __init__(self, plugins, core):
+        self.plugins, self.core = plugins, core
+
+    def announceable(self, timeout, old_enough):
+        return self.plugins.announceable(timeout, old_enough)
+
+    def tag_commit(self, name, version, timeout):
+        return self.plugins.tag_commit(name, version, timeout)
+
+    def release_requires(self, name, release, timeout):
+        return self.plugins.release_requires(name, release, timeout)
+
+    def release(self, name, version, timeout):
+        return PluginRelease(version, self.core.uploads[version])
+
+    def releases(self, name, timeout):
+        return [PluginRelease(version, self.core.uploads[version]) for version in reversed(self.core.out())]
+
+
+@pytest.mark.parametrize("source", ["index", "git"])
+def test_eight_releases_in_a_day_are_at_most_two_restarts_and_end_on_the_newest(make_kernel, tmp_path, source):
+    mac = Mac(make_kernel, tmp_path, source)
+    mac.run(datetime(2026, 12, 24, 12, tzinfo=UTC))
+    times = [at for at, _, _ in mac.restarts]
+    assert all(later - earlier >= 12 * HOUR for earlier, later in pairwise(times))
+    assert max(sum(start <= at < start + 24 * HOUR for at in times) for start in times) == 2
+    order = [version for _, _, version in mac.restarts]
+    assert order == ["0.3.63", "0.3.65", "0.3.69", "0.3.70"]
+    for at, _, version in mac.restarts:  # each time the newest that was a day old at that moment
+        old = [v for v in TIMES if UPLOADED[v] + 24 * HOUR <= at]
+        assert version == old[-1]
+
+
+@pytest.mark.parametrize("channel", ["edge", "beta"])
+def test_dev_and_beta_do_not_wait(make_kernel, tmp_path, channel):
+    mac = Mac(make_kernel, tmp_path, channel=channel)
+    mac.core.edge_release = mac.core.beta_release = lambda _timeout: (_ for _ in ()).throw(OSError())
+    mac.run(datetime(2026, 12, 24, tzinfo=UTC))
+    assert [version for _, _, version in mac.restarts] == [v for v in TIMES if v != "0.3.62"]
+    assert mac.lines() == []
+
+
+def test_the_message_says_from_when_they_install(make_kernel, tmp_path):
+    mac = Mac(make_kernel, tmp_path)
+    mac.run(datetime(2026, 12, 22, 21, 30, tzinfo=UTC))
+    [(first, _, version)] = mac.restarts
+    assert (version, mac.made.plan.plugins) == ("0.3.63", {NAME: "0.3.65"})
+    again = first + timedelta(seconds=31) + 12 * HOUR
+    line = (
+        f"Plugin updates install from {again:%Y-%m-%d %H:%M} UTC: on Stable they restart hz at most every 12 hours. "
+        "To update now, use Update in the footer."
+    )
+    status = mac.made.status()
+    assert (status.phase, status.next_window_at, status.plugins_held[0]) == ("waiting", again, line)
+    assert mac.made.check_schedule()["update_holds"][0] == line
+
+
+def test_a_new_hz_takes_the_plugins_along_without_waiting(make_kernel, tmp_path):
+    """The plugins were updated at 16:06; hz 1.1.0 is six hours old at 21:00."""
+    mac = Mac(make_kernel, tmp_path, core={"1.1.0": datetime(2026, 12, 22, 15, tzinfo=UTC)})
+    mac.run(datetime(2026, 12, 23, 3, tzinfo=UTC))
+    assert [(at.hour, core, plugin) for at, core, plugin in mac.restarts][-1] == (21, "1.1.0", "0.3.65")
+    assert len(mac.restarts) <= 2
+
+
+def test_plugins_wait_a_little_for_an_hz_that_is_about_to_be_old_enough(make_kernel, tmp_path):
+    mac = Mac(make_kernel, tmp_path, core={"1.1.0": datetime(2026, 12, 22, 12, tzinfo=UTC)})
+    mac.run(datetime(2026, 12, 22, 17, tzinfo=UTC))
+    assert mac.restarts == []
+    assert mac.lines()[0].startswith(
+        "Plugin updates install from 2026-12-22 18:00 UTC, with the next hz release, so that one restart is enough."
+    )
+    mac.run(datetime(2026, 12, 23, tzinfo=UTC))
+    assert [(at.hour, core) for at, core, _ in mac.restarts] == [(18, "1.1.0")]
+
+
+def test_plugins_do_not_wait_for_an_hz_that_comes_too_late(make_kernel, tmp_path):
+    now = datetime(2026, 12, 22, 17, tzinfo=UTC)
+    plan = Plan(plugins={NAME: "0.3.63"})
+    settle_calm(plan, now, stable=True, withdrawn=False, core_due=now + 12 * HOUR)
+    assert calm_hold(plan, now, None).until == now + 12 * HOUR
+    settle_calm(plan, now, stable=True, withdrawn=False, core_due=now + 13 * HOUR)
+    assert calm_hold(plan, now, None) is None
+
+
+def test_the_pause_holds_when_the_new_hz_they_came_with_goes_away(make_kernel, tmp_path):
+    """hz was withdrawn, or a person installed it: what is left are plugins alone, before any new check."""
+    now = datetime(2026, 12, 22, 17, tzinfo=UTC)
+    plan = Plan(core="1.1.0", plugins={NAME: "0.3.63"}, updated_at=now - HOUR, window_at=now)
+    settle_calm(plan, now, stable=True, withdrawn=False, core_due=None)
+    assert calm_hold(plan, now, None) is None
+    settle(plan, "1.1.0", now)
+    assert (plan.core, calm_hold(plan, now, None).until) == (None, now + 11 * HOUR)
+
+
+def test_an_hz_that_never_becomes_ready_holds_the_plugins_for_twelve_hours_only(make_kernel, tmp_path):
+    train = {f"1.1.{n}": datetime(2026, 12, 22, 11, tzinfo=UTC) + n * HOUR for n in range(60)}
+    mac = Mac(make_kernel, tmp_path, core=train)
+    mac.core.accepted = lambda *_: False
+    mac.run(datetime(2026, 12, 23, 6, tzinfo=UTC))
+    [(at, core, _)] = mac.restarts
+    assert core == "1.0.0"
+    # They wait from 16:10 until 04:10 at most. The hz of 05:00 comes too late, so at 04:00 nothing is left to wait for.
+    assert at == datetime(2026, 12, 23, 4, tzinfo=UTC)
+
+
+def test_they_wait_until_nobody_uses_hz_but_not_for_ever(make_kernel, tmp_path):
+    evening = datetime(2026, 12, 22, 19, tzinfo=UTC)
+    mac = Mac(make_kernel, tmp_path)
+    mac.run(datetime(2026, 12, 22, 18, tzinfo=UTC), use=lambda now: now < evening)
+    assert mac.restarts == []
+    assert "once nobody has used hz for 15 minutes" in mac.lines()[0]
+    assert "at the latest at 2026-12-23 04:10 UTC" in mac.lines()[0]
+    mac.run(datetime(2026, 12, 22, 21, tzinfo=UTC), use=lambda now: now < evening)
+    assert [at.strftime("%H:%M") for at, _, _ in mac.restarts] == ["19:10"]
+
+    busy = Mac(make_kernel, tmp_path / "busy")
+    busy.run(datetime(2026, 12, 23, 6, tzinfo=UTC), use=lambda _now: True)
+    assert [at.strftime("%d %H:%M") for at, _, _ in busy.restarts] == ["23 04:10"]
+
+
+@pytest.mark.parametrize("source", ["index", "git"])
+def test_a_plugin_whose_installed_version_was_withdrawn_does_not_wait(make_kernel, tmp_path, source):
+    mac = Mac(make_kernel, tmp_path, source)
+    mac.run(datetime(2026, 12, 22, 21, tzinfo=UTC))
+    assert (mac.installed, len(mac.restarts)) == ("0.3.63", 1)
+    mac.world.withdrawn = {"0.3.63"}
+    mac.run(datetime(2026, 12, 22, 22, tzinfo=UTC))
+    assert (mac.installed, len(mac.restarts)) == ("0.3.65", 2)
+
+
+def test_when_github_cannot_say_whether_it_was_withdrawn_the_plugin_waits(make_kernel, tmp_path):
+    """The check itself still answers: no error, and the same news."""
+    mac = Mac(make_kernel, tmp_path, "git")
+    mac.run(datetime(2026, 12, 22, 21, tzinfo=UTC))
+    asked, real = [], mac.world.releases._published
+
+    def away(base, name, version):
+        if version != mac.installed:
+            return real(base, name, version)
+        asked.append(version)
+        raise OSError
+
+    mac.world.releases._published = away
+    mac.run(datetime(2026, 12, 22, 22, tzinfo=UTC))
+    assert (mac.installed, len(mac.restarts), mac.made.plan.plugins) == ("0.3.63", 1, {NAME: "0.3.65"})
+    assert asked
+    assert mac.made.status().plugins_checked is True
+
+
+def test_a_failed_update_says_its_own_time_and_the_pause_survives_a_restart(make_kernel, tmp_path):
+    mac = Mac(make_kernel, tmp_path)
+
+    def fails(_news):
+        raise HeinzelError("it does not install")  # noqa: EM101, TRY003 - a stand-in
+
+    mac.made._run_update = fails
+    mac.run(datetime(2026, 12, 22, 17, tzinfo=UTC))
+    assert mac.restarts == []
+    assert mac.made.plan.updated_at is None  # only an update that worked starts the pause
+    assert not any("Plugin updates install" in line for line in mac.lines())
+    at = datetime(2026, 12, 22, 16, tzinfo=UTC)
+    plan = Plan(plugins={NAME: "0.3.63"}, updated_at=at, calm_from=at + 12 * HOUR, calm_core=at)
+    assert Plan.from_json(plan.to_json(), fresh=True) == plan
+    assert Plan.from_json({}).updated_at is None  # from an hz before this: the first update does not wait
+
+
+def test_a_slow_start_is_tried_again_and_starts_no_pause(make_kernel, tmp_path, monkeypatch):
+    """Nothing was updated, so nothing restarted: the hour after a slow start counts, not the twelve after an update."""
+    monkeypatch.setattr(_schedule_slow, "busy_computer", lambda: False)
+    mac = Mac(make_kernel, tmp_path)
+    slow = TrialStart(outcome="slow", seconds=600)
+    message = put_back_message("1.0.0", None, ("1.0.0", slow))
+    works, tries = mac.made._run_update, []
+
+    def first_slow(news):
+        tries.append(mac.world.now)
+        if len(tries) == 1:
+            return AnnouncedUpdate(
+                updated=False, after="1.0.0", restored=True, refused=False, message=message, trial=slow
+            )
+        return works(news)
+
+    mac.made._run_update = first_slow
+    mac.run(datetime(2026, 12, 22, 17, tzinfo=UTC))
+    assert (mac.restarts, mac.made.plan.slow_starts, mac.made.plan.updated_at) == ([], 1, None)
+    mac.run(datetime(2026, 12, 22, 19, tzinfo=UTC))
+    assert [version for _, _, version in mac.restarts] == ["0.3.63"]
+    assert HOUR <= tries[1] - tries[0] <= HOUR + timedelta(minutes=20)
+    assert mac.made.plan.updated_at is not None

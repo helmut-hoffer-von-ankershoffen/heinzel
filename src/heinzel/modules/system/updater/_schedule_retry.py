@@ -116,6 +116,10 @@ class ScheduleRetry(ScheduleBusy):
     _failed_checks: int = 0
     """Consecutive unanswered checks, capped once the retry reaches the usual cadence; this process only."""
 
+    def _look_when_it_opens(self, now: datetime) -> None:
+        """Check when plugin updates may install again, supplied by `ScheduleCalm`."""
+        raise NotImplementedError
+
     def _fail(  # noqa: PLR0913 - the message, then what the failure was about, all by keyword
         self,
         message: str,
@@ -186,6 +190,7 @@ class ScheduleRetry(ScheduleBusy):
 
     def _after_check(self, now: datetime, every: timedelta) -> None:
         """Ask again within minutes when the check at `now` wasn't answered; an answered one resets the count."""
+        self._look_when_it_opens(now)
         if self._looked is None or self._looked[0] != now:
             return  # nothing was asked: this process restarts into another hz
         if self._looked[1] and self._looked[2]:

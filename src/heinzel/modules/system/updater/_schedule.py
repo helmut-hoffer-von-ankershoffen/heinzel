@@ -54,6 +54,7 @@ from heinzel.kernel._logging import step as log_step
 from heinzel.modules.system._handover import RestoredHandoverError
 from heinzel.modules.system.updater import _github_kept, _schedule_edge, _schedule_kernel, _schedule_release
 from heinzel.modules.system.updater._download import DownloadFailedError
+from heinzel.modules.system.updater._schedule_calm import ScheduleCalm
 from heinzel.modules.system.updater._schedule_held import SchedulePluginNews
 from heinzel.modules.system.updater._schedule_plan import (
     ACCEPTANCE_EVENT,
@@ -79,7 +80,6 @@ from heinzel.modules.system.updater._schedule_plan import (
     Plan,
     PluginHold,
     UpdateFailure,
-    check_answer,
     done,
     failed,
     failure_message,
@@ -104,7 +104,7 @@ from heinzel.modules.system.updater._schedule_policy import (
 from heinzel.modules.system.updater._schedule_policy import core_candidates as _core_candidates
 from heinzel.modules.system.updater._schedule_policy import old_enough as _old_enough
 from heinzel.modules.system.updater._schedule_retry import ScheduleRetry
-from heinzel.modules.system.updater._schedule_slow import calmer_moment, tried_news
+from heinzel.modules.system.updater._schedule_slow import tried_news
 from heinzel.modules.system.updater._schedule_state import StateFiles
 from heinzel.modules.system.updater._schedule_state import locked as _locked
 from heinzel.modules.system.updater._schedule_state import try_lock as _try_lock
@@ -161,7 +161,7 @@ events = get_logger("web.auto_update")
 _now: Callable[[], datetime] = SYSTEM_CLOCK.now  # The isolated server fixture advances this clock across restarts.
 
 
-class Schedule(SchedulePluginNews, ScheduleRetry):
+class Schedule(ScheduleCalm, SchedulePluginNews, ScheduleRetry):
     """Run the web server update plan, retaining its countdown, deferral and restart outcome."""
 
     files: ClassVar[StateFiles]
@@ -224,7 +224,7 @@ class Schedule(SchedulePluginNews, ScheduleRetry):
         if self.plan.restarting_to is not None:
             with self._editing() as plan:
                 if plan.restarting_to == version:
-                    _schedule_edge.restarted(plan, version, self._kernel)
+                    _schedule_edge.restarted(plan, version, self._kernel, now)
                 elif plan.restarting_to is not None:
                     failed(plan, failure_message(version), now, version)
                     plan.failed_tool, plan.failed_gate = self._tool(), not self._gate_gone()
@@ -339,13 +339,11 @@ class Schedule(SchedulePluginNews, ScheduleRetry):
             self._next_check = now + every + self._between(timedelta(0), jitter)
             checking = self.check(now)  # False once this process restarts into an hz installed under it
             self._after_check(now, every)
-        waiting = [*self.waiting_for(), *calmer_moment(self.plan, now)]
-        if waiting != self._waited:  # what holds the countdown off, in the log once per change
-            self._waited = waiting
-            log_event(log, "update.auto.waiting", waits_for=", ".join(waiting) or "nothing")
+        waiting = self.waiting_for()
+        holds = self._holding(waiting, now)
         with self._editing() as plan:
             counting = plan.apply_at
-            due = step(plan, now, busy=bool(waiting))
+            due = step(plan, now, busy=bool(holds))
             if due:
                 plan.applying = True
             elif plan.apply_at != counting:
@@ -439,6 +437,7 @@ class Schedule(SchedulePluginNews, ScheduleRetry):
             core.record(plan, plugins, now)
             if news is not None:
                 _schedule_release.record_plugins(plan, news)
+                self._settle_calm(plan, now, settings, news, core.due)
             if (plan.core, plan.plugins) != before:
                 log_event(log, "update.auto.found", update=update_summary(plan) or "nothing newer")
         if settings.update_channel in CANDIDATE_CHANNELS and news is not None and self.plan.failed_handover:
@@ -666,7 +665,7 @@ class Schedule(SchedulePluginNews, ScheduleRetry):
         """
         reason = self.reason()
         with self._lock:
-            return check_answer(self.plan, reason, waiting=self._held or self._stop.is_set(), at=self._next_check)
+            return self._check_answer(reason, waiting=self._held or self._stop.is_set())
 
     def status(self) -> AutoUpdateStatus:
         """The plan as every window shows it."""
@@ -686,7 +685,7 @@ class Schedule(SchedulePluginNews, ScheduleRetry):
                 plugins=dict(plan.plugins),
                 seconds_left=left if phase == "countdown" else None,
                 apply_at=plan.apply_at if phase == "countdown" else None,
-                next_window_at=plan.window_at if phase == "waiting" else None,
+                next_window_at=self._opens_at(plan, now) if phase == "waiting" else None,
                 postponements=plan.postponements,
                 message=None if self.development is not None else self._with_reason(plan.message),
                 development=self.development,
@@ -698,7 +697,7 @@ class Schedule(SchedulePluginNews, ScheduleRetry):
                 checked_at=self._looked[0] if self._looked else None,
                 core_checked=self._looked[1] if self._looked else None,
                 plugins_checked=self._looked[2] if self._looked else None,
-                plugins_held=[] if self.development is not None else list(plan.held_plugins),
+                plugins_held=[] if self.development else [*self._calm_lines(plan, now), *plan.held_plugins],
                 core_held=None if self.development is not None else plan.core_held,
                 core_held_reason=None if self.development is not None else plan.core_held_reason,
                 blocked=None if self.development is not None else plan.blocked,

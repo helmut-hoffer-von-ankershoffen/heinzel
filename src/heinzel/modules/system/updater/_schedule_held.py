@@ -54,7 +54,8 @@ class SchedulePluginNews:
         if not self._kernel.provides(PluginReleases):
             return PluginNews({})
         edge = settings.update_channel == "edge"
-        gate = AgeGate(settings.auto_update_plugin_min_age_hours, now, edge=edge, core=core or self._version)
+        stable, hours = settings.update_channel == "stable", settings.auto_update_plugin_min_age_hours
+        gate = AgeGate(hours, now, edge=edge, core=core or self._version, ask_withdrawn=stable)
         return self._kernel.resolve(PluginReleases).announceable(TIMEOUT, gate)
 
     def _forget_installed_plugins(self, plan: Plan) -> None:

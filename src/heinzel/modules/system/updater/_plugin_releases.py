@@ -159,6 +159,7 @@ class PyPIPluginReleases(PluginChoice):
         indexed: dict[str, Requirement] = {}
         tagged: dict[str, tuple[str, str]] = {}
         self._older.clear()
+        self._gone.clear()
         self._pinned_out, self._unread = [], []
         pins = self._installation.plugin_pins()
         for pin in pins:
@@ -195,6 +196,7 @@ class PyPIPluginReleases(PluginChoice):
             if latest is not None:
                 newer[plugin] = latest
                 self._older[plugin] = partial(self._older_tags, choices[1:])
+                self._gone[plugin] = partial(self._release_gone, base, plugin, installed[plugin])
         return newer, sorted(followed)
 
     def pinned(self, timeout: float) -> PinnedPlugins:
@@ -366,6 +368,8 @@ class PyPIPluginReleases(PluginChoice):
                 continue
             newer[name] = allowed[0]
             self._older[name] = partial(_listed_older, allowed[1:])
+            still = {release.version for release in self._listed.get(name, [])}
+            self._gone[name] = partial(_unlisted, current, still)
         return newer
 
     def _older_tags(self, tags: list[Tag], old_enough: OldEnough) -> Iterator[PluginRelease]:
@@ -386,6 +390,16 @@ class PyPIPluginReleases(PluginChoice):
                 release = self._aged(tag, old_enough)
             if release is not None:
                 yield release
+
+    def _release_gone(self, base: str, name: str, version: str) -> bool:
+        """Whether the installed `version` was withdrawn: its GitHub Release is gone or a draft, as without its tag."""
+        try:
+            installed = Version(version)
+            if installed.is_prerelease or installed.local is not None:
+                return False  # it never was a release
+            return self._published(base, name, version) is None
+        except (OSError, ValueError):  # not known: the update only waits for its calm moment, the check goes on
+            return False
 
     def _aged(self, tag: Tag, old_enough: OldEnough) -> PluginRelease | None:
         """One tagged release with its age, asked now; its commit only when it is old enough. None: it never counts."""
@@ -623,6 +637,15 @@ class PyPIPluginReleases(PluginChoice):
 def _listed_older(releases: list[PluginRelease], _old_enough: OldEnough) -> Iterator[PluginRelease]:
     """What PyPI listed with the newest release already; nothing more is asked."""
     return iter(releases)
+
+
+def _unlisted(version: str, listed: set[str]) -> bool:
+    """Whether the installed `version` was withdrawn from PyPI: yanked or deleted, while other releases are there."""
+    try:
+        installed = Version(version)
+    except InvalidVersion:
+        return False
+    return bool(listed) and not (installed.is_prerelease or installed.local) and str(installed) not in listed
 
 
 def _uploads(files: object) -> list[datetime] | None:

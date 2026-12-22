@@ -131,6 +131,12 @@ class Plan:
     """After slow starts: until then the next try waits for a less busy computer."""
     trial: dict[str, Any] | None = None
     """How the trial start went that the last failure is about: `TrialStart` with its version and time."""
+    updated_at: datetime | None = None
+    """When the last automatic update worked, which restarted hz."""
+    calm_from: datetime | None = None
+    """On Stable: from when plugins alone may restart hz; None when they need not wait (`_schedule_calm`)."""
+    calm_core: datetime | None = None
+    """When an hz release that is still too new will be old enough: the plugins then go with it."""
     handover_retry_until: datetime | None = None
     """A recovery already enabled one early retry in this failure window. Further failures wait as usual."""
 
@@ -200,6 +206,9 @@ class Plan:
             "slow_starts": self.slow_starts,
             "calm_by": stamp(self.calm_by),
             "trial": self.trial,
+            "updated_at": stamp(self.updated_at),
+            "calm_from": stamp(self.calm_from),
+            "calm_core": stamp(self.calm_core),
         }
 
     @classmethod
@@ -276,6 +285,9 @@ class Plan:
             slow_starts=slow if type(slow) is int and slow >= 0 else 0,
             calm_by=when("calm_by"),
             trial=cast("dict[str, Any]", trial) if isinstance(trial, dict) else None,
+            updated_at=when("updated_at"),
+            calm_from=when("calm_from"),
+            calm_core=when("calm_core"),
             core_held=text("core_held"),
             core_held_reason=text("core_held_reason"),
             digest=text("digest"),
@@ -605,11 +617,14 @@ class Activity:
         """Nothing running yet."""
         self._lock = threading.Lock()
         self._running: dict[str, int] = {}
+        self.count = 0
+        """How many requests began so far: one more means that someone uses hz."""
 
     def enter(self, what: str = "a request") -> None:
         """One more request is running; `what` names it (`POST /api/...`) for the log."""
         with self._lock:
             self._running[what] = self._running.get(what, 0) + 1
+            self.count += 1
 
     def leave(self, what: str = "a request") -> None:
         """One request finished."""
@@ -632,9 +647,11 @@ class Activity:
             return sorted(self._running)
 
 
-def check_answer(plan: Plan, reason: str | None, *, waiting: bool, at: datetime) -> dict[str, JsonValue]:
+def check_answer(
+    plan: Plan, reason: str | None, calm: list[str], *, waiting: bool, at: datetime
+) -> dict[str, JsonValue]:
     """The next check, why there is none, and what is held, for `hz system update` (`Schedule.check_schedule`)."""
-    holds: list[JsonValue] = [*plan.held_plugins]
+    holds: list[JsonValue] = [*calm, *plan.held_plugins]
     if plan.core_held is not None:
         accepting = f"hz {shown_version(plan.core_held)} is not accepted yet: its release has not passed acceptance."
         holds.insert(0, plan.core_held_reason or accepting)
