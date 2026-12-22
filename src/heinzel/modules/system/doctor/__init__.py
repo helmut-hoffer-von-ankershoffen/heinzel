@@ -16,7 +16,7 @@ from rich.table import Table
 from rich.text import Text
 
 from heinzel import Check, HealthLet, HeinzelError, Kernel, Module, Settings, Status, WidgetViews, __version__
-from heinzel.kernel import Installation, Prompter, ReleaseCache
+from heinzel.kernel import Installation, Prompter, ReleaseCache, user_config_dir
 from heinzel.kernel._lifecycle_repair import LifecycleRepair
 from heinzel.kernel.install._tool_python import PythonNeed, managed_root
 from heinzel.kernel.install._uv_locate import find_uv
@@ -288,7 +288,7 @@ def core(kernel: Kernel) -> list[Check]:
     if (until := _github_limit.waits_until()) is not None:  # not a fault: hz waits, and says until when
         checks.append(Check(name="github limit", status=Status.UP, detail=_github_limit.sentence(until)))
     checks.append(activity_check(settings))
-    checks.extend(saved_state_checks(settings.state_dir))
+    checks.extend(saved_state_checks([settings.state_dir, settings.data_dir, user_config_dir()]))
     for name, directory in (("data_dir", settings.data_dir), ("cache_dir", settings.cache_dir)):
         existing = next((p for p in (directory, *directory.parents) if p.exists()), None)
         writable = existing is not None and os.access(existing, os.W_OK)

@@ -52,7 +52,7 @@ def test_the_doctor_names_the_command_for_a_closed_file(tmp_path):
     finally:
         closed.chmod(stat.S_IRUSR | stat.S_IWUSR)
     assert checks["saved files"].status is Status.DEGRADED
-    assert checks["saved files"].fix.startswith("Run: chmod u+rw ")
+    assert checks["saved files"].fix.startswith("Run: chmod u+rwx ")
     assert "notify/notices.json" in checks["saved files"].detail
     assert checks["damaged files kept"].status is Status.UP
     assert "x.json.damaged-20261201" in checks["damaged files kept"].detail
@@ -81,3 +81,41 @@ def test_a_file_set_aside_is_told_once_to_the_person(settings):
     assert len(notices) == 1
     assert copy.name in notices[0].body
     assert isinstance(settings, Settings)
+
+
+def _closed_check(roots, *, owner_is_other=False, monkeypatch=None):
+    return {check.name: check for check in saved_state_checks(roots)}
+
+
+@pytest.mark.parametrize(
+    "where",
+    ["state/ai/plugin-models/a/x.json", "data/heinzel/input-cursors.json", "config/receipts.json"],
+)
+def test_the_doctor_looks_at_state_data_and_config_and_at_any_depth(tmp_path, where):
+    roots = [tmp_path / name for name in ("state", "data", "config")]
+    for root in roots:
+        root.mkdir()
+    path = tmp_path / where
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("[]", encoding="utf-8")
+    path.chmod(0)
+    try:
+        check = _closed_check(roots)["saved files"]
+    finally:
+        path.chmod(stat.S_IRUSR | stat.S_IWUSR)
+    assert path.name in check.detail  # base: it looked into the state folder only, two levels deep
+    assert check.fix.startswith("Run: chmod ")
+
+
+def test_the_doctor_names_a_closed_folder(tmp_path):
+    root = tmp_path / "state"
+    folder = root / "clients"
+    folder.mkdir(parents=True)
+    (folder / "mcp-tokens.json").write_text("[]", encoding="utf-8")
+    folder.chmod(0)
+    try:
+        check = _closed_check([root])["saved files"]
+    finally:
+        folder.chmod(stat.S_IRWXU)
+    assert "clients" in check.detail
+    assert check.fix.startswith("Run: chmod u+rwx ")
