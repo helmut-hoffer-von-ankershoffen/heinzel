@@ -163,3 +163,34 @@ release from PyPI installs at once when PyPI's files are exactly files of the pu
 Its statement was never signature-checked, so it proved only write access to the repository, which the Release's own
 digests prove as well. Every other release, and every release on `stable`, waits `auto_update_plugin_min_age_hours` (24) as before. The check
 runs every minute on Dev (ADR 0114, amended 18 Dec).
+
+**Amendment, 22 Dec: the newest release that is old enough and fits, not only the newest one.** A plugin with eight
+releases in 25 hours stayed where it was on `stable` for four days, because the minimum age was measured for its newest
+release alone. Automatic updates now look from the newest release back to the installed one, on PyPI and at release
+tags, and take the first that is old enough, that hz allows (the hz installed with it, `Requires-Dist: heinzel`) and
+that can move with what it needs of other plugins. The next one follows once it is old enough. They never step back.
+
+- **Withdrawn while it waited:** a release that is yanked, or whose tag or GitHub Release is gone, a draft or a
+  pre-release, is passed over. Whoever replaces a faulty release has to withdraw it: a newer version alone says nothing
+  against the one before, for every quick release would look the same.
+- **Requests:** PyPI's one answer lists all releases. Of a tag that waits, GitHub is asked once for its Release and
+  again when it is due; at most 12 tags of a plugin are new at one check. What a release needs is read once.
+- **What the status says:** the release that comes next and the newest one, each with its time, and why the newest
+  release that is old enough but doesn't fit waits. A release hz doesn't allow is no longer left to uv, which undid
+  the whole update for it.
+- **hz itself** follows the same rule on `beta` and `dev` when a person set a minimum age, or while the newest release
+  has no verdict; `stable` did already. Once a signed channel file is used, only the releases it names count.
+
+**Amendment, 22 Dec: `stable` stays calm.** Each automatic update restarts hz, so following a plugin with eight
+releases a day would restart it eight times a day, and hz's own releases restarted it five times on 13 December. On
+`stable` what is new, hz and plugins together, waits until 12 hours have passed since the last automatic update that
+worked. hz checks again when they are over, and what installs is the newest release of each that is old enough then,
+so nothing is lost. A new hz goes at that moment and takes the plugins along. Plugins without one wait at most 12 more
+hours for a good moment: with an hz release that will be old enough by then, or once nobody has asked hz to do anything
+for 15 minutes (requests that change something count, an open page that only reads doesn't).
+
+- **Never held:** hz and all plugins when the installed version of what moves was withdrawn (yanked or deleted on PyPI;
+  a tagged plugin's GitHub Release gone or a draft); `beta` and `dev`; a person who clicks Update or runs
+  `hz system update`. If PyPI or GitHub can't say whether a version was withdrawn, the update waits.
+- **What the status says:** from when hz or plugin updates install, and that Update in the footer installs them now.
+- The time of the last update is kept in the state file, so a restart does not start or end the wait.

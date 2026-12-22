@@ -11,6 +11,8 @@ __lazy_modules__ = [
     "heinzel.modules.system.updater._announced",
     "heinzel.modules.system.updater._earlier_names",
     "heinzel.modules.system.updater._schedule_early",
+    "heinzel.modules.system.updater._trial",
+    "heinzel.modules.system.updater._trial_check",
 ]
 
 import logging
@@ -26,6 +28,7 @@ from rich.console import RenderableType
 from heinzel import HeinzelError, Homebrew, Kernel, ManualInstall, Module, Progress, __version__
 from heinzel.kernel import (
     KERNEL_SECTION,
+    Check,
     CoreMetadataVerifier,
     DaemonAttestation,
     DaemonInstallationLifecycle,
@@ -66,11 +69,13 @@ from heinzel.modules.system.config._service import ConfigService
 from heinzel.modules.system.plugin._follow import follow
 from heinzel.modules.system.plugin._probe import probe_github
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
-from heinzel.modules.system.updater._announced import Announcement, cutoffs, trial_start
+from heinzel.modules.system.updater._announced import Announcement, cutoffs
 from heinzel.modules.system.updater._earlier_names import retire_earlier_names
 from heinzel.modules.system.updater._plugin_releases import PyPIPluginReleases, plugin_releases
 from heinzel.modules.system.updater._schedule_early import core_min_age_hours
 from heinzel.modules.system.updater._schedule_plugins import ScheduledPlugins
+from heinzel.modules.system.updater._trial import ready_trial
+from heinzel.modules.system.updater._trial_check import update_trial_checks
 from heinzel.modules.system.updater._update import UpdateService
 from heinzel.services.install._channels import CANDIDATE_CHANNELS
 from heinzel.services.install._own_wheel import OwnWheel
@@ -560,7 +565,9 @@ def apply_announced(  # noqa: PLR0913, PLR0917 - the services and each part of t
         # time the check verified (rounded up to the second, uv's resolution); every other plugin keeps the 24 h one.
         exclude_newer_plugins=cutoffs(plugin_cutoffs, plugins) if settings.update_channel == "dev" else {},
     )
-    return service.apply_announced(announcement, folder=kernel.settings.state_dir / "auto-update", trial=trial_start)
+    kept = kernel.settings
+    trial = ready_trial((kept.state_dir, kept.data_dir))  # before anything is installed, with all its code loaded
+    return service.apply_announced(announcement, folder=kept.state_dir / "auto-update", trial=trial)
 
 
 @module.operation(private=True, read_only=False, heads={"auto-update"}, audience="everyday")
@@ -571,6 +578,12 @@ def recover_announced(service: UpdateService, kernel: Kernel) -> bool:
     and its pre-update continuity is verified before the recovery gate is removed.
     """
     return service.recover_announced(kernel.settings.state_dir / "auto-update")
+
+
+@module.health
+def update_health(kernel: Kernel) -> list[Check]:
+    """Why the last automatic update was put back, when the new hz didn't get through its trial start (ADR 0116)."""
+    return update_trial_checks(kernel.settings.state_dir)
 
 
 @module.operation(read_only=False, audience="everyday", render=render_channel, agents="approve")

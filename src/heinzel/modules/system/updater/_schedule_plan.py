@@ -37,12 +37,18 @@ FIRST_CHECK = (timedelta(minutes=1), timedelta(minutes=5))
 """The first check comes this long after start, at random within the range."""
 COUNTDOWN = timedelta(seconds=30)
 """The warning every window gets before an update applies."""
+MEETING = "a meeting countdown"
+"""What holds a restart off, by name, while a countdown is on screen or about to be."""
 POSTPONE = timedelta(hours=1)
 """How far one click on Postpone moves the apply time."""
 RETRY_AFTER_FAILURE = timedelta(hours=6)
 """The earliest next attempt after a failed one."""
 DOWNLOAD_RETRY = timedelta(minutes=5)
 """The next attempt after one that couldn't download the update; each in a row doubles it, up to six hours."""
+REST = timedelta(hours=12)
+"""On Stable: at least this long passes between an automatic update and the next one (`_schedule_calm`)."""
+NOT_THERE_RETRY = (timedelta(minutes=5), timedelta(minutes=10), timedelta(minutes=20), timedelta(hours=1))
+"""The next attempts while the package index doesn't list an announced release yet; the last one repeats."""
 TIMEOUT = 10.0
 """Seconds a release source may take per network operation."""
 STEP_SECONDS = 1.0
@@ -83,6 +89,14 @@ class Plan:
     """The commit the announced hz release's tag named when it was announced; checked once it is installed."""
     refused: dict[str, Any] | None = None
     """News that was installed but didn't start, and was put back: never applied again; newer news is."""
+    refused_reason: str | None = None
+    """Why, in one short line. A refusal without one is from hz 0.9.99rc33 or older, which took a slow start on a busy
+    computer for a broken one: it is forgotten once, so that news gets one more try under today's rule."""
+    refused_core: str | None = None
+    """The hz release that was refused last: not tried again with other plugins either, while those go on without it."""
+    refused_core_reason: str | None = None
+    refused_tool: str | None = None
+    """Only when a plugin updated by hand stood in its way: the tool as it was then. Another one is a new chance."""
     failed_on: str | None = None
     """The hz version that was running when `message` reported a failure; another version makes it history."""
     failed_target: str | None = None
@@ -97,9 +111,9 @@ class Plan:
     held_plugins: list[str] = field(default_factory=list[str])
     """One line per plugin release the last check held back: still too new, or another plugin can't move with it."""
     core_held: str | None = None
-    """A newer hz release the last check held back, because its release is not accepted (yet)."""
+    """A newer hz release the last check held back: not accepted (yet), or too new."""
     core_held_reason: str | None = None
-    """Why `core_held` waits, in plain words, when Dev or Beta holds it; None for stable's acceptance wait."""
+    """Why `core_held` waits, in plain words, and from when it installs; None for stable's acceptance wait."""
     digest: str | None = None
     """On Dev and Beta: the sha256 of the announced hz release's wheel as announced; asked again before installing."""
     seen_version: str | None = None
@@ -125,6 +139,20 @@ class Plan:
     """ID of the mutation-bound handover after a verified plugin rollback, awaiting a fresh daemon observation."""
     failed_downloads: int = 0
     """Attempts in a row that couldn't download the update; any other outcome ends the row."""
+    not_there: int = 0
+    """Attempts in a row that found an announced release not in the package index yet; other news starts afresh."""
+    slow_starts: int = 0
+    """Trial starts in a row that didn't get there, though nothing proved them broken (`_schedule_slow`)."""
+    calm_by: datetime | None = None
+    """After slow starts: until then the next try waits for a less busy computer."""
+    trial: dict[str, Any] | None = None
+    """How the trial start went that the last failure is about: `TrialStart` with its version and time."""
+    updated_at: datetime | None = None
+    """When the last automatic update worked, which restarted hz."""
+    calm_from: datetime | None = None
+    """On Stable: from when plugins alone may restart hz; None when they need not wait (`_schedule_calm`)."""
+    calm_core: datetime | None = None
+    """When an hz release that is still too new will be old enough: the plugins then go with it."""
     handover_retry_until: datetime | None = None
     """A recovery already enabled one early retry in this failure window. Further failures wait as usual."""
 
@@ -174,6 +202,10 @@ class Plan:
             "message": self.message,
             "restarting_to": self.restarting_to,
             "refused": self.refused,
+            "refused_reason": self.refused_reason,
+            "refused_core": self.refused_core,
+            "refused_core_reason": self.refused_core_reason,
+            "refused_tool": self.refused_tool,
             "commit": self.commit,
             "failed_on": self.failed_on,
             "failed_target": self.failed_target,
@@ -194,6 +226,13 @@ class Plan:
             "failed_handover": self.failed_handover,
             "failed_downloads": self.failed_downloads,
             "handover_retry_until": stamp(self.handover_retry_until),
+            "not_there": self.not_there,
+            "slow_starts": self.slow_starts,
+            "calm_by": stamp(self.calm_by),
+            "trial": self.trial,
+            "updated_at": stamp(self.updated_at),
+            "calm_from": stamp(self.calm_from),
+            "calm_core": stamp(self.calm_core),
         }
         return _earlier_channel.beside(saved) if self.earlier else saved
 
@@ -240,6 +279,8 @@ class Plan:
             else {}
         )
         count, downloads = values.get("postponements"), values.get("failed_downloads")
+        absent = values.get("not_there")
+        slow, trial, why = values.get("slow_starts"), values.get("trial"), text("refused_reason")
         return cls(
             core=text("core"),
             plugins=plugins,
@@ -250,7 +291,11 @@ class Plan:
             retry_at=when("retry_at"),
             message=text("message"),
             restarting_to=text("restarting_to"),
-            refused=_news(values.get("refused")),
+            refused=_news(values.get("refused")) if why else None,
+            refused_reason=why,
+            refused_core=text("refused_core"),
+            refused_core_reason=text("refused_core_reason"),
+            refused_tool=text("refused_tool"),
             commit=text("commit"),
             failed_on=text("failed_on"),
             failed_target=text("failed_target"),
@@ -266,6 +311,13 @@ class Plan:
             failed_handover=text("failed_handover"),
             failed_downloads=downloads if type(downloads) is int and downloads >= 0 else 0,
             handover_retry_until=when("handover_retry_until"),
+            not_there=absent if type(absent) is int and absent >= 0 else 0,
+            slow_starts=slow if type(slow) is int and slow >= 0 else 0,
+            calm_by=when("calm_by"),
+            trial=cast("dict[str, Any]", trial) if isinstance(trial, dict) else None,
+            updated_at=when("updated_at"),
+            calm_from=when("calm_from"),
+            calm_core=when("calm_core"),
             core_held=text("core_held"),
             core_held_reason=text("core_held_reason"),
             digest=text("digest"),
@@ -306,10 +358,27 @@ def found(plan: Plan, core: str | None, plugins: dict[str, str], now: datetime) 
         plan.window_at = plan.apply_at = None
         plan.postponements = 0
         return
+    if plan.not_there:  # the wait was for another release
+        plan.not_there = 0
+        plan.window_at = min(plan.window_at or now, now + NOT_THERE_RETRY[0])
     if first_news:
         plan.window_at = max(now, plan.retry_at) if plan.retry_at else now
         plan.apply_at = None
         plan.postponements = 0
+
+
+def refuse(plan: Plan, news: dict[str, Any], why: str | None, tool: str | None) -> None:
+    """Never try `news` again, nor the hz in it with other plugins; `tool`: the installation, if that may change it."""
+    plan.refused, plan.refused_reason = {"core": news["core"], "plugins": news["plugins"]}, why
+    if news["core"] is not None:
+        plan.refused_core, plan.refused_core_reason, plan.refused_tool = news["core"], why, tool
+
+
+def forget_refusal(plan: Plan) -> None:
+    """The refused hz is history, with the report of its trial: a newer one runs, or what stood in its way is gone."""
+    if plan.trial is not None and plan.trial.get("version") == plan.refused_core:
+        plan.trial = None
+    plan.refused = plan.refused_reason = plan.refused_core = plan.refused_core_reason = plan.refused_tool = None
 
 
 def step(plan: Plan, now: datetime, *, busy: bool) -> bool:
@@ -374,16 +443,32 @@ def failed(plan: Plan, message: str, now: datetime, running: str | None = None, 
     plan.window_at = plan.retry_at
     plan.message = message
     plan.failed_gate, plan.failed_tool, plan.failed_handover = False, None, None
-    plan.failed_downloads = 0
+    plan.failed_downloads = plan.slow_starts = plan.not_there = 0
+    plan.calm_by = plan.trial = None
 
 
 def download_failed(plan: Plan, reason: str, now: datetime, running: str) -> None:
     """As `failed`, for an update that couldn't be downloaded: nothing was installed, so it is tried again soon."""
-    downloads = plan.failed_downloads + 1
+    downloads, slow, calm, trial = plan.failed_downloads + 1, plan.slow_starts, plan.calm_by, plan.trial
     wait = min(DOWNLOAD_RETRY * 2 ** min(downloads - 1, 16), RETRY_AFTER_FAILURE)
     failed(plan, download_message(running, wait), now, running, reason)
     plan.retry_at = plan.window_at = now + wait
     plan.failed_downloads = downloads
+    plan.slow_starts, plan.calm_by, plan.trial = slow, calm, trial  # nothing was tried, so that row goes on
+
+
+def not_there_yet(plan: Plan, releases: list[str], now: datetime) -> timedelta:
+    """An announced release isn't in the package index yet: no failure, nothing was changed. Returns the wait."""
+    wait = NOT_THERE_RETRY[min(plan.not_there, len(NOT_THERE_RETRY) - 1)]
+    plan.not_there += 1
+    plan.applying, plan.apply_at, plan.window_at = False, None, now + wait
+    names = ", ".join(release.replace("==", " ") for release in releases)
+    again = f"{round(wait.total_seconds() / 60)} minutes" if wait < NOT_THERE_RETRY[-1] else "an hour"
+    plan.message = (
+        f"Just published: the package index doesn't have {names} everywhere yet. Nothing was changed; it is tried "
+        f"again in {again}."
+    )
+    return wait
 
 
 _SUCCESS = "hz is up to date: {version}, updated automatically."
@@ -396,8 +481,14 @@ def success_message(running: str) -> str:
 
 
 def done(plan: Plan, message: str) -> None:
-    """Forget what was pending after an update that worked, keeping the message that says so and what is followed."""
-    plan.__dict__.update(Plan(message=message, followed=list(plan.followed), earlier=plan.earlier).__dict__)
+    """Forget what was pending after an update that worked, keeping the message that says so and what is followed.
+
+    An hz that was refused stays so: only plugins were updated beside it (`settle` forgets it once hz is newer).
+    """
+    kept = {name: getattr(plan, name) for name in ("earlier", "refused_core", "refused_core_reason", "refused_tool")}
+    if plan.trial is not None and plan.refused_core is not None and plan.trial.get("version") == plan.refused_core:
+        kept["trial"] = plan.trial  # the doctor still says why
+    plan.__dict__.update(Plan(message=message, followed=list(plan.followed), **kept).__dict__)
 
 
 def settle(plan: Plan, running: str, now: datetime) -> None:
@@ -415,9 +506,12 @@ def settle(plan: Plan, running: str, now: datetime) -> None:
     succeeded = _SUCCEEDED.fullmatch(plan.message or "")
     if succeeded and succeeded[1] != shown_version(running):
         plan.message = None
+    if plan.refused_core is not None and not_newer(plan.refused_core, running):
+        forget_refusal(plan)
     done_news = plan.core is not None and not_newer(plan.core, running)
     if done_news:
         plan.core, plan.commit, plan.digest = None, None, None
+        plan.slow_starts, plan.calm_by, plan.trial = 0, None, None
         if not plan.plugins:
             plan.window_at = plan.apply_at = None
             plan.postponements = 0
@@ -526,18 +620,19 @@ class AutoUpdateStatus(BaseModel):
     )
     plugins_held: list[str] = Field(
         default_factory=list[str],
-        description="One line per plugin release held back: too new for `auto_update_plugin_min_age_hours` (with "
-        "when it is accepted), or because another plugin can't move with it.",
+        description="What waits of the plugins, one line each: the release that comes next and the newest one while "
+        "they are too new for `auto_update_plugin_min_age_hours` (with when they install), or a release that another "
+        "plugin or hz does not allow.",
     )
     core_held: str | None = Field(
         default=None,
-        description="A newer hz release automatic updates hold back because it is not accepted yet; installing it by "
-        "hand (`hz system update`) still works.",
+        description="A newer hz release automatic updates hold back because it is not accepted yet or too new; an "
+        "older one may install before it (`core`). Installing it by hand (`hz system update`) still works.",
     )
     core_held_reason: str | None = Field(
         default=None,
-        description="On Dev and Beta: why automatic updates hold `core_held` back, in plain words (not accepted "
-        "yet, too new, or the installed one is still being tried out); None on stable, where it is acceptance.",
+        description="Why automatic updates hold `core_held` back, in plain words, with when it installs if it is too "
+        "new; None on stable while it is not accepted.",
     )
     blocked: str | None = Field(
         default=None,
@@ -593,11 +688,14 @@ class Activity:
         """Nothing running yet."""
         self._lock = threading.Lock()
         self._running: dict[str, int] = {}
+        self.count = 0
+        """How many requests began so far: one more means that someone uses hz."""
 
     def enter(self, what: str = "a request") -> None:
         """One more request is running; `what` names it (`POST /api/...`) for the log."""
         with self._lock:
             self._running[what] = self._running.get(what, 0) + 1
+            self.count += 1
 
     def leave(self, what: str = "a request") -> None:
         """One request finished."""
@@ -620,9 +718,11 @@ class Activity:
             return sorted(self._running)
 
 
-def check_answer(plan: Plan, reason: str | None, *, waiting: bool, at: datetime) -> dict[str, JsonValue]:
+def check_answer(
+    plan: Plan, reason: str | None, calm: list[str], *, waiting: bool, at: datetime
+) -> dict[str, JsonValue]:
     """The next check, why there is none, and what is held, for `hz system update` (`Schedule.check_schedule`)."""
-    holds: list[JsonValue] = [*plan.held_plugins]
+    holds: list[JsonValue] = [*calm, *plan.held_plugins]
     if plan.core_held is not None:
         accepting = f"hz {shown_version(plan.core_held)} is not accepted yet: its release has not passed acceptance."
         holds.insert(0, plan.core_held_reason or accepting)

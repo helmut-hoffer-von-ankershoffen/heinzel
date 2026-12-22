@@ -394,8 +394,9 @@ export function describe(input: Inputs): View {
   if (waiting && plan) {
     const lookedAt = parse(plan.checked_at);
     const hours = input.minAgeHours;
-    if (failure && !ready) waitingWhy = `${t("updates.why.failed")} ${t("updates.why.failedNext")}`;
-    else if (plan.core_held === waiting && plan.core_held_reason) waitingWhy = plan.core_held_reason;
+    // The server's own words come first: after a release that didn't start they say so, and what goes on.
+    if (plan.core_held === waiting && plan.core_held_reason) waitingWhy = plan.core_held_reason;
+    else if (failure && !ready) waitingWhy = `${t("updates.why.failed")} ${t("updates.why.failedNext")}`;
     else if (plan.core_held === waiting) waitingWhy = `${t("updates.why.verdict")} ${t("updates.why.verdictNext")}`;
     else if (!looked || (lookedAt && lastOk && lookedAt.getTime() < lastOk.getTime()))
       waitingWhy = `${t("updates.why.unlooked")} ${t("updates.why.nothing")}`;

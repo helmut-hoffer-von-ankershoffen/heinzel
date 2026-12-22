@@ -470,8 +470,11 @@ def test_a_daemon_job_every_minute_never_holds_off_the_apps_own_restart(make_ker
     assert len(started) == 1
 
 
-def test_a_failed_app_update_is_tried_again_after_hours_and_never_a_fourth_time(make_kernel, tmp_path, monkeypatch):
-    """22 Dec 10:10: the app restarted and was the old one. Without a limit it would have done so again and again."""
+def test_a_failed_app_update_is_tried_again_after_hours_and_then_once_a_day(make_kernel, tmp_path, monkeypatch):
+    """22 Dec 10:10: the app restarted and was the old one. Without a limit it would have done so again and again.
+
+    It is not given up either: three tries that only took too long on a busy Mac left the app behind for good.
+    """
     _app_here(monkeypatch, "0.0.1", "native")
     monkeypatch.setattr(_updates.platform, "system", lambda: "Darwin")
     monkeypatch.setattr(Kernel, "fresh_settings", lambda self: self.settings)
@@ -489,7 +492,7 @@ def test_a_failed_app_update_is_tried_again_after_hours_and_never_a_fourth_time(
         return found["held"], found["failures"]
 
     assert desktop() == (False, 0)
-    for attempt, hours in ((1, 1), (2, 6)):
+    for attempt, hours in ((1, 1), (2, 6), (3, 24), (4, 24), (5, 24)):
         assert app.post(route, headers=AUTH).status_code == 202
         assert desktop() == (True, attempt)
         clock.now += hours * 3600 - 1
@@ -497,10 +500,8 @@ def test_a_failed_app_update_is_tried_again_after_hours_and_never_a_fourth_time(
         clock.now += 1
         assert desktop() == (False, attempt)
     assert app.post(route, headers=AUTH).status_code == 202
-    clock.now += 365 * 24 * 3600
-    assert desktop() == (True, 3)
-    assert app.post(route, headers=AUTH).status_code == 409
-    assert len(started) == 3
+    assert desktop() == (True, 6)
+    assert len(started) == 6
     assert app.post("/api/update-status/desktop", headers=AUTH).status_code == 202  # a person always can
 
 

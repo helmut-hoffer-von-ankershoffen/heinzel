@@ -4,6 +4,7 @@ __lazy_modules__ = [
     "heinzel.modules.system._models",
     "heinzel.modules.system.plugin._sources",
     "heinzel.modules.system.updater._announced",
+    "heinzel.modules.system.updater._there",
     "heinzel.modules.system.updater._update_agreed",
     "heinzel.modules.system.updater._update_report",
     "heinzel.modules.system.updater._update_rules",
@@ -38,6 +39,7 @@ from heinzel.modules.system.updater._announced import (
     plugin_commit,
     sync_tree,
 )
+from heinzel.modules.system.updater._there import cut_offs
 from heinzel.modules.system.updater._update_agreed import Held, attempt_constraints, guards
 from heinzel.modules.system.updater._update_report import NEEDS
 from heinzel.modules.system.updater._update_rules import (
@@ -50,7 +52,6 @@ from heinzel.modules.system.updater._update_rules import (
     index_preferred_release,
     install_message,
     is_conflict,
-    stamp,
     uv_reason,
     verify_core_selection,
     with_summary,
@@ -146,12 +147,7 @@ class UpdateInstall(UpdateSkip):
         moving = (["heinzel"] if announced.core else []) + list(announced.plugins)
         for name in moving:  # only what was announced is asked again and reinstalled; the rest stays as it is
             command += ["--refresh-package", name, "--reinstall-package", name]
-        if announced.exclude_newer is not None:
-            command += ["--exclude-newer", stamp(announced.exclude_newer)]
-        if announced.exclude_newer_core is not None:
-            command += ["--exclude-newer-package", f"heinzel={stamp(announced.exclude_newer_core)}"]
-        for name, moment in sorted(announced.exclude_newer_plugins.items()):
-            command += ["--exclude-newer-package", f"{name}={stamp(moment)}"]
+        command += cut_offs(announced)
         # uv records both in the receipt (`[tool.options]`); `added_options` names them so they are taken out again.
         self._installation.run(
             command,

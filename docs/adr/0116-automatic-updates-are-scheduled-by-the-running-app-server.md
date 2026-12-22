@@ -62,8 +62,10 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
   files to PyPI (a file added to an older release later makes it that new). hz counts once its release on PyPI is
   `auto_update_min_age_hours` old (default 6), a plugin once `auto_update_plugin_min_age_hours` old (default 24), so
   a broken or hijacked release can be withdrawn first; a release missing from PyPI or of unknown age counts as too
-  new. Pre-releases, GitHub drafts and yanked releases never count. The commit that hz's tag names is recorded when
-  hz is announced. `hz system update` on the stable channel never moves onto a
+  new. The newest release that is old enough installs, and the next one when that is: a newer one that still waits
+  never holds an older one back, or whatever releases several times a day would never arrive (amended 22 Dec). On the stable channel
+  automatic updates restart hz at most every 12 hours, hz and plugins together (ADR 0137, amended 22 Dec). Pre-releases, GitHub drafts and
+  yanked releases never count. The commit that hz's tag names is recorded when hz is announced. `hz system update` on the stable channel never moves onto a
   pre-release either, not even from one (this amends ADR 0006).
 - **hz installs itself only once its release is accepted.** The release train judges every published release with
   an acceptance run and uploads the verdict as the release asset `acceptance.json` (`project`, `version`,
@@ -107,7 +109,9 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
     git at the recorded commit.
   - It starts the newly installed hz as a trial: `hz ui --port 0` with its own token, on a throwaway copy of the
     configuration and empty state, data, cache and log folders, with update checks off, deleted afterwards, so the
-    live folders are never touched. It waits up to 90 seconds for `/api/lifecycle` to answer with the new version.
+    live folders are never touched. Where the configuration shares its folder with state and data (macOS by default),
+    only `*.toml`, `skills` and `workflows` are copied. It waits for `/api/lifecycle` to answer with the new version
+    while the trial makes progress (its processor time grows): at most 10 minutes, and 2 minutes without any.
   - Only then is the change recorded (continuity, ADR 0108), the daemon handed over, and the server restarts in
     place. If the restart itself fails, the new version stays installed, the old one keeps running, and every window
     says to restart hz ui to finish. Windows reconnect without signing in and reload once the version changed, but
@@ -138,7 +142,8 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
   swapped and the new app opens. Only an app hz has no record of and one with an interrupted install are quit before the
   installer runs, after the same download. An app this account may not replace is never quit, and `hz system doctor`
   says who must update it. The server counts each automatic attempt before it starts. One that asked the app to quit, or
-  died without a word, lets the next start after 1 hour, then after 6 hours, then none for that release. One that left
+  died without a word, lets the next start after 1 hour, then after 6 hours, then once a day (amended 22 Dec: it was
+  none for that release, also when a busy Mac only needed longer for the app to quit). One that left
   the app alone, as a failed download, is repeated every 6 hours without an end. The reason is in the updater's log, in
   `hz system update` and in `hz system doctor`, until the app follows.
 - **Rollback.** If uv fails, the metadata or the commit differ, or the trial start fails, nothing restarts. The tool
@@ -146,9 +151,23 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
   back into it, each an atomic rename. hz, every plugin and the receipt are byte for byte as they were, so the
   installation's continuity fingerprint (which binds the folder and the content in it) is the recorded one again,
   the standard app starts, and the daemon mutation completes with a handover to the same code, none left pending.
-  One plain message says what happened. An update whose trial failed is never tried again; a newer one is. Other
-  failures try again no sooner than 6 hours later. An update that couldn't be downloaded (no server answered, and uv
+  One plain message says what happened. An update whose trial proved it broken (it ended by itself, or answered as
+  another version) is never tried again, nor its hz with other plugins; a newer one is, and until then the plugins that
+  fit the running hz go on updating without it (amended 22 Dec). **Slow is not broken** (amended 22 Dec): one that still runs at
+  the end, makes no progress, was stopped by something else or lacked room, memory or time is tried again after an hour, from the
+  second time in a row on once the computer is less busy (at most 12 hours later), and from the third on once a day,
+  which the message says. How it ended, its exit code, seconds, processor time and the load are in the log, the
+  state file and `hz system doctor`, with the type of its error and the calls inside hz (`module:line`); nothing the
+  trial wrote is kept, for an error's words can hold anything. An error of the trial itself is no verdict: everything is
+  put back, always. A trial whose updater is gone ends by itself and takes its folders along. A refusal by hz 0.9.99rc33 or
+  older, which had 90 seconds and kept no reason, is forgotten once. Other failures try again no sooner than 6 hours later. An update that couldn't be downloaded (no server answered, and uv
   had not touched the tool folder) is tried again after 5 minutes, doubling with each one in a row up to 6 hours.
+  A remembered time that lies further ahead than it can counts as never (the last update, the next try, the last look,
+  the app's daily try): the clock that wrote it was ahead, and nothing may wait for that (amended 22 Dec).
+  Before anything is changed, uv is asked past its cache whether it finds every announced release (`uv pip compile`,
+  which reads no environment). PyPI keeps the page uv reads for up to 10 minutes, so a release can be announced before
+  it can be installed: then nothing is changed, that is no failure, and it is tried after 5, 10 and 20 minutes, then
+  every hour (amended 22 Dec).
   Meeting another installation change (its gate, or the update lock
   held past its wait) is not a failure: nothing was changed, no message is shown, and the update tries again 5
   minutes later. Only a change that has held the tool for 2 hours is reported as a failure, so a stale gate is named. **A copy left on disk is the truth:** if the process died after
@@ -186,7 +205,8 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
 ### Confirmation
 
 Unit tests of the scheduler fail when a countdown opens while busy, a postpone does not move the apply time by an
-hour, a failure other than a download retries sooner than 6 hours, a failed trial start restarts, a put-back replaces the tool folder or
+hour, a failure other than a download retries sooner than 6 hours, a failed trial start restarts, a slow one is
+refused, a put-back replaces the tool folder or
 leaves the continuity record unmatched or a handover pending, an interrupted put-back isn't finished, uv is asked for
 anything but exact versions for every installed distribution, `--refresh` or a missing `--exclude-newer` is passed,
 a plugin from git, a folder or a URL is refreshed, reinstalled or changed by an update or a put-back, or holds the

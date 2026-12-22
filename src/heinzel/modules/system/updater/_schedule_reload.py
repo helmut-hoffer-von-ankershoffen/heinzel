@@ -17,7 +17,7 @@ from packaging.version import Version
 
 from heinzel.kernel import Installation
 from heinzel.kernel._logging import log_event
-from heinzel.modules.system.updater._schedule_plan import RELOAD_RETRY, UpdateFailure
+from heinzel.modules.system.updater._schedule_plan import MEETING, RELOAD_RETRY, UpdateFailure
 from heinzel.modules.system.updater._schedule_retry import ScheduleRetry
 from heinzel.services.install import _replaced_files
 from heinzel.services.install._reinstall_advice import repair_command
@@ -26,7 +26,6 @@ from heinzel.services.install._start_check import Looks
 log = logging.getLogger("heinzel.heads.web._auto_update")
 """The logger the web head's updater always had: log names stay as they were before the plan moved here."""
 
-MEETING = "a meeting countdown"
 MEETING_AGAIN = 20
 """Seconds until a restart that waits only for a meeting countdown asks again; the calendar is read as often."""
 AFTER_THE_MEETING = "Heinzelmännchen was updated. It restarts after the meeting countdown; try again then."
@@ -51,16 +50,13 @@ class ScheduleReload(ScheduleRetry):
         """What work holds off a restart now, declared by `Schedule`."""
         raise NotImplementedError
 
-    def _held_off_by(self, *, asked: bool = True) -> list[str]:
-        """What holds off a restart now: work, or a meeting countdown; the calendar is read only when `asked`."""
-        waiting = self.waiting_for()
-        if waiting or not asked or self.meeting is None:
-            return waiting
-        return [MEETING] if self.meeting(1.0) else []
+    def _in_a_meeting(self) -> bool:
+        """Whether a meeting countdown is on screen or about to be; this reads the calendar."""
+        return self.meeting is not None and self.meeting(1.0)
 
     def _meeting_over(self) -> bool:
         """Wait until no meeting countdown is in the way of a restart that ends an installation; False when stopped."""
-        while self.meeting is not None and self.meeting(1.0):
+        while self._in_a_meeting():
             if self._stop.wait(MEETING_AGAIN):
                 return False
         return True
@@ -91,7 +87,7 @@ class ScheduleReload(ScheduleRetry):
             return False
         if self._reloading == installed or not self._looks.due(now):
             return True
-        waiting = self._held_off_by()
+        waiting = self.waiting_for() or ([MEETING] if self._in_a_meeting() else [])
         if self._stuck is None:
             _replaced_files.say(AFTER_THE_MEETING if waiting == [MEETING] else _replaced_files.UPDATING)
         if waiting:

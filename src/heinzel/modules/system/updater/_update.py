@@ -23,6 +23,8 @@ __lazy_modules__ = [
     "heinzel.modules.system.updater._download",
     "heinzel.modules.system.updater._plugin_releases",
     "heinzel.modules.system.updater._recovery_staging",
+    "heinzel.modules.system.updater._there",
+    "heinzel.modules.system.updater._trial",
     "heinzel.modules.system.updater._unreadable",
     "heinzel.modules.system.updater._update_heads",
     "heinzel.modules.system.updater._update_rules",
@@ -33,7 +35,6 @@ __lazy_modules__ = [
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
-from typing import Literal
 
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
@@ -59,6 +60,7 @@ from heinzel.modules.system._models import (
     UpdateResult,
 )
 from heinzel.modules.system._service import RELEASE_TIMEOUT, RELEASE_WHEELS
+from heinzel.modules.system._trial_start import TrialStart
 from heinzel.modules.system.updater._announced import (
     Announcement,
     ToolSnapshot,
@@ -68,9 +70,11 @@ from heinzel.modules.system.updater._announced import (
     installed_identity,
     plugin_commit,
 )
-from heinzel.modules.system.updater._download import DownloadFailedError, server_away
+from heinzel.modules.system.updater._download import DownloadFailedError, not_downloaded
 from heinzel.modules.system.updater._plugin_releases import COMMIT, PinnedPlugins
 from heinzel.modules.system.updater._recovery_staging import supervised_recovery
+from heinzel.modules.system.updater._there import index_releases, require_there
+from heinzel.modules.system.updater._trial import Tried, put_back_message, tried_start
 from heinzel.modules.system.updater._unreadable import KEEP_COMMAND, refusal, transient, unreadable
 from heinzel.modules.system.updater._update_channels import UpdateChannels
 from heinzel.modules.system.updater._update_heads import recorded_flavor
@@ -109,7 +113,7 @@ def wheel_requirement(pin: CorePin, version: str, digest: str) -> str:
 class UpdateService(UpdateChannels):
     """Updates the uv tool environment Heinzelmännchen runs in, keeping its plugins."""
 
-    _undownloaded: Exception | None = None
+    _undownloaded: DownloadFailedError | None = None
     """Why uv could not download the announced versions, when it had not touched the tool folder."""
 
     def apply_announced(
@@ -118,7 +122,7 @@ class UpdateService(UpdateChannels):
         *,
         current: str = __version__,
         folder: Path | None = None,
-        trial: Callable[[str], bool],
+        trial: Callable[[str], TrialStart | bool],
     ) -> AnnouncedUpdate:
         """Install exactly the announced versions, prove the new hz starts, or put everything back (ADR 0116).
 
@@ -149,7 +153,7 @@ class UpdateService(UpdateChannels):
             if answer.updated:
                 self._follow_plugins()
         if self._undownloaded is not None:  # raised only here: inside, it would leave the mutation pending
-            raise DownloadFailedError from self._undownloaded
+            raise self._undownloaded
         return answer
 
     def _without_released(self, announced: Announcement, current: str) -> Announcement | AnnouncedUpdate:
@@ -194,7 +198,7 @@ class UpdateService(UpdateChannels):
             scope.record_added(self._installation.added_constraint_entries(policy, transient), options)
 
     def _apply_announced(
-        self, announced: Announcement, *, current: str, folder: Path | None, trial: Callable[[str], bool]
+        self, announced: Announcement, *, current: str, folder: Path | None, trial: Callable[[str], TrialStart | bool]
     ) -> AnnouncedUpdate:
         """`apply_announced`, under the update lock.
 
@@ -263,10 +267,10 @@ class UpdateService(UpdateChannels):
                         generation = self._installation.restore_receipt_requirements(
                             expected=generation, original=original_receipt, names=selection.held_at_commit
                         )
-                except (HeinzelError, OSError) as exc:
-                    return self._put_back_failed(snapshot, (scope, plan), before, current, exc)
-                if not trial(target):
-                    return self._put_back(snapshot, (scope, plan), before, current, None, refused=target)
+                except Exception as exc:  # noqa: BLE001 - whatever failed, what it left is never what runs next
+                    return self._put_back(snapshot, (scope, plan), before, current, self._why(exc, before, announced))
+                if (tried := tried_start(trial, target)).trial.outcome != "started":
+                    return self._put_back(snapshot, (scope, plan), before, current, None, tried=tried)
                 result = UpdateResult(
                     before=current,
                     after=target,
@@ -288,6 +292,7 @@ class UpdateService(UpdateChannels):
             restored=False,
             refused=False,
             message=with_heads(f"Installed hz {target}.", heads),
+            trial=tried.trial,
             heads=heads,
         )
 
@@ -317,6 +322,8 @@ class UpdateService(UpdateChannels):
         if isinstance(rest, AnnouncedUpdate):
             return rest
         selection = self._announced_selection(rest.core or current, rest)
+        if not isinstance(selection, AnnouncedUpdate):
+            require_there(self._installation, rest, selection.core)
         return selection if isinstance(selection, AnnouncedUpdate) else (rest, selection)
 
     def _without_held(
@@ -465,18 +472,12 @@ class UpdateService(UpdateChannels):
             raise
         return expected, tuple(f"{name}=={version}" for name, version in held.items()), policy
 
-    def _put_back_failed(
-        self,
-        snapshot: ToolSnapshot,
-        lifecycle: tuple[DaemonMutationScope | None, DaemonHandoverPlan | None],
-        before: "Before",
-        current: str,
-        exc: Exception,
-    ) -> AnnouncedUpdate:
-        """`_put_back` after a failed install, noting one where uv reached no server and changed nothing."""
-        if server_away(exc) and self._is_still(before):  # compared first: the put-back renews the folder's identity
-            self._undownloaded = exc
-        return self._put_back(snapshot, lifecycle, before, current, f"{exc}", refused=False)
+    def _why(self, exc: Exception, before: "Before", announced: Announcement) -> str:
+        """Why the install failed, noting one where uv couldn't download it and changed nothing."""
+        away = not_downloaded(exc, index_releases(announced))
+        if away is not None and self._is_still(before):  # compared now: the put-back renews the folder's identity
+            self._undownloaded = away
+        return f"{exc}"
 
     def _put_back(  # noqa: PLR0913 - the copy, the mutation, what it was and why
         self,
@@ -486,7 +487,7 @@ class UpdateService(UpdateChannels):
         current: str,
         why: str | None,
         *,
-        refused: str | Literal[False],
+        tried: Tried | None = None,
     ) -> AnnouncedUpdate:
         """Put the tool folder back from `snapshot`; its continuity matches again and the mutation completes.
 
@@ -495,6 +496,7 @@ class UpdateService(UpdateChannels):
             RestoredHandoverError: If the rollback succeeded but the daemon handover is uncertain.
         """
         scope, plan = lifecycle
+        refused = tried is not None and tried.trial.broken
         generation = self._restore_copy(snapshot, before, current)
         if scope is not None and plan is not None:
             # The folder is as it was, byte for byte, but not inode for inode: the mutation completes with the
@@ -504,18 +506,13 @@ class UpdateService(UpdateChannels):
                 scope.request(plan)
             except PendingHandoverError as exc:
                 # The manager failure must not hide a failed startup trial or its refusal.
-                raise RestoredHandoverError(exc, why, refused=bool(refused)) from exc
-        if refused:
-            message = (
-                f"hz {refused} was installed but didn't start, so hz {current} and its plugins were put back as they "
-                "were and keep running. That update won't be tried again; a newer one will."
-            )
-        else:
-            message = (
-                f"The automatic update didn't install exactly the announced versions ({why}), so hz {current} and its "
-                "plugins were put back as they were and keep running. It will try again in 6 hours."
-            )
-        return AnnouncedUpdate(updated=False, after=current, restored=True, refused=bool(refused), message=message)
+                raise RestoredHandoverError(exc, why, refused=refused, tried=tried and tried[:2]) from exc
+        if tried is not None and tried.ends is not None:  # asked to end during the trial, this process now may
+            raise tried.ends
+        message, trial = put_back_message(current, why, tried and tried[:2]), tried and tried.trial
+        return AnnouncedUpdate(
+            updated=False, after=current, restored=True, refused=refused, message=message, trial=trial
+        )
 
     def update(  # noqa: PLR0913 - what a person can ask for, each a keyword
         self,

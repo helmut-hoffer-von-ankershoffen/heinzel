@@ -10,6 +10,7 @@ from dataclasses import replace
 from datetime import timedelta
 
 import pytest
+from packaging.version import Version
 
 from heinzel import Settings
 from heinzel.heads.web._auto_update import AutoUpdater
@@ -80,6 +81,73 @@ def test_an_accepted_release_candidate_installs_itself_on_dev_from_its_wheel_and
     assert calls["update"] == 1
     assert (made.applied[0]["core"], made.applied[0]["digest"]) == (RC, DIGEST)
     assert source.asked[-1] == f"wheel {RC}"  # the digest is asked again just before installing
+
+
+class Quick(DevSource):
+    """A release every hour, the newest first; `accepted` ones carry their own wheel's digest in the marker."""
+
+    def __init__(self, count, accepted):
+        self.train = {
+            f"9.9.10rc{n}": WheelRelease(
+                f"9.9.10rc{n}", f"https://example.invalid/{n}.whl", f"{n:064x}", START - timedelta(hours=count - n)
+            )
+            for n in range(1, count + 1)
+        }
+        super().__init__()
+        self.dev, self.passed = self.train[f"9.9.10rc{count}"], accepted
+
+    def older_release(self, channel, below, until, timeout):
+        found = [r for r in self.train.values() if Version(r.version) < Version(below) and r.published_at <= until]
+        return max(found, key=lambda r: Version(r.version), default=None)
+
+    def release_wheel(self, version, timeout):
+        return self.train[version]
+
+    def accepted_wheel(self, version, timeout):
+        self.asked.append(f"accepted {version}")
+        return self.train[version].sha256 if version in self.passed else None
+
+
+def test_releases_every_hour_never_keep_hz_where_it_is_when_a_person_set_a_wait(make_kernel, tmp_path):
+    source = Quick(9, {f"9.9.10rc{n}" for n in range(1, 10)})
+    made, clock, _, _ = on_dev(make_kernel, tmp_path, source, hours=6)
+    made.check(clock.now)
+    assert (made.plan.core, made.plan.digest, made.plan.core_held) == ("9.9.10rc3", f"{3:064x}", "9.9.10rc9")
+    assert "9.9.10rc9 waits: it is under 6 hours old" in made.status().core_held_reason
+    assert source.asked == ["dev", "accepted 9.9.10rc3"]  # none that is too new is asked for its verdict
+    clock.now += timedelta(hours=1)
+    made.check(clock.now)
+    assert made.plan.core == "9.9.10rc4"
+
+
+def test_a_newest_release_without_its_verdict_never_holds_an_accepted_one(make_kernel, tmp_path):
+    source = Quick(9, {"9.9.10rc7"})
+    made, clock, _, _ = on_dev(make_kernel, tmp_path, source)
+    made.check(clock.now)
+    assert (made.plan.core, made.plan.core_held) == ("9.9.10rc7", "9.9.10rc9")
+    assert "has not passed its acceptance tests yet" in made.status().core_held_reason
+    source.passed = {"9.9.10rc1"}
+    source.asked.clear()
+    made.check(clock.now)
+    assert made.plan.core is None
+    assert source.asked == ["dev", *(f"accepted 9.9.10rc{n}" for n in (9, 8, 7, 6))]  # at most three older ones
+
+
+def test_an_older_release_is_never_older_than_the_running_one_and_a_failed_look_back_changes_nothing(
+    make_kernel, tmp_path, monkeypatch
+):
+    source = Quick(3, {"9.9.10rc1"})
+    made, clock, _, _ = on_dev(make_kernel, tmp_path, source)
+    made._version = "9.9.10rc1"
+    made.check(clock.now)
+    assert (made.plan.core, made.plan.core_held) == (None, "9.9.10rc3")
+
+    def away(*_args):
+        raise OSError
+
+    monkeypatch.setattr(source, "older_release", away)
+    made.check(clock.now)
+    assert (made.plan.core, made.plan.core_held, made.status().core_checked) == (None, "9.9.10rc3", True)
 
 
 def test_a_stable_mac_never_sees_a_release_candidate(make_kernel, tmp_path):

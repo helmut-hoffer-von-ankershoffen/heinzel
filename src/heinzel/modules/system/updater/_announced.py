@@ -1,11 +1,9 @@
-"""What an automatic update needs around `uv tool install` (ADR 0116): a copy to go back to, and a trial start.
+"""What an automatic update needs around `uv tool install` (ADR 0116): a copy to go back to.
 
 The copy is of the whole uv tool environment, taken before anything is installed, on the same file system. Putting it
 back moves each entry of the copy into the tool folder. If uv recreated that directory, the old startup record no
 longer matches its identity. For a previously verified installation, the content fingerprint captured before the
 update proves the put-back restored its files, and continuity can be recorded for the new directory (ADR 0108).
-
-The trial start runs the newly installed `hz ui serve` on throwaway folders before anything restarts into it.
 """
 
 import contextlib
@@ -14,15 +12,8 @@ import json
 import os
 import re
 import shutil
-import signal
 import stat
-import subprocess
-import sys
-import tempfile
-import threading
-import urllib.parse
-import urllib.request
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -31,10 +22,8 @@ from typing import cast
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.version import Version
 
-from heinzel._adapter_system import SYSTEM_RUNNER
-from heinzel.kernel import HeinzelError, Installation, private_directory, private_read, private_write, user_config_dir
+from heinzel.kernel import HeinzelError, Installation, private_directory, private_read, private_write
 from heinzel.kernel._install_source import PLUGIN_CHANGE, source_record
-from heinzel.ports import ProcessRunner
 from heinzel.services.install import _replaced_files
 
 MOVED_ASIDE = ".everything-the-update-left-is-here"
@@ -441,112 +430,14 @@ def sync_tree(root: Path) -> None:
         sync_directory(Path(directory))
 
 
-TRIAL_SECONDS = 90.0
-"""How long the new version may take to answer before its start counts as failed."""
+def trial_start(version: str) -> bool:
+    """Whether the installed hz starts, for an older hz that still asks here while it finishes its own update.
 
-
-TRIAL_DIRECTORIES = {
-    "HZ_STATE_DIR": "state",
-    "HZ_DATA_DIR": "data",
-    "HZ_CACHE_DIR": "cache",
-    "HZ_LOG_DIR": "log",
-    "HZ_SYSTEM_DAEMON__UNIT_DIR": "units",
-}
-"""Where a trial start keeps what it writes: empty folders of its own, never the live ones."""
-
-
-def trial_environment(scratch: Path, environ: Mapping[str, str], config: Path) -> dict[str, str]:
-    """The environment of a trial start: a throwaway copy of the configuration, empty folders for everything else.
-
-    The trial reads the same settings and plugins as the restart would, but anything it writes (state, data, cache,
-    logs, the configuration) lands in `scratch`, which is deleted after it; it neither checks nor installs updates.
+    A plain yes or no: it doesn't know `TrialStart`, and would take any answer that isn't empty for a yes.
     """
-    env = {key: value for key, value in environ.items() if key != "HEINZEL_UI_RESUME"}
-    copy = scratch / "config"
-    if config.is_dir():
-        shutil.copytree(config, copy, symlinks=True, ignore_dangling_symlinks=True, dirs_exist_ok=True)
-    else:
-        copy.mkdir(parents=True)
-    env["HZ_CONFIG_HOME"] = str(copy)
-    for variable, name in TRIAL_DIRECTORIES.items():
-        (scratch / name).mkdir(parents=True, exist_ok=True)
-        env[variable] = str(scratch / name)
-    env["HZ_AUTO_UPDATE"] = "false"
-    env["HZ_UPDATE_CHECK"] = "false"
-    return env
+    from heinzel.modules.system.updater import _trial  # noqa: PLC0415 - today's hz asks there itself
 
-
-INTERRUPTIBLE = (
-    "import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])"
-)
-"""Starts a trial's command with SIGINT at its default, in the same process (it replaces itself with the command).
-
-A process started by a background shell job or under `nohup` ignores SIGINT, and every child inherits that. The trial
-is stopped with SIGINT, so a server that started with SIGINT ignored would stop the trial only after the wait and the
-kill. A function run between fork and exec would do the same, but is not safe in a process with threads.
-"""
-
-
-def interruptible(command: Sequence[str]) -> list[str]:
-    """`command`, started so that SIGINT stops it whatever this process inherited for that signal."""
-    return [sys.executable, "-I", "-S", "-c", INTERRUPTIBLE, *command]
-
-
-def trial_start(
-    version: str,
-    timeout: float = TRIAL_SECONDS,
-    command: Sequence[str] | None = None,
-    runner: ProcessRunner = SYSTEM_RUNNER,
-) -> bool:
-    """Whether the installed hz starts a web app server that answers with `version`, before this one restarts into it.
-
-    It runs `hz ui serve` as the restart would, on a free port with its own token, against a throwaway copy of the
-    configuration and empty folders (`trial_environment`), asks `/api/lifecycle` once, then stops it and deletes what
-    it wrote. Nothing of this server or its live folders is touched, so a failure changes nothing here.
-    """
-    command = list(command or [sys.executable, "-m", "heinzel", "ui", "serve", "--port", "0", "--no-browser"])
-    # The verdict is known once the server stopped. A child that still writes into the throwaway folders while they
-    # are deleted (ENOTEMPTY, seen live on 0.9.78) must not turn a finished trial into an error: that left the
-    # update's daemon mutation pending under the still running web server, which fenced the daemon for hours.
-    with tempfile.TemporaryDirectory(prefix="hz-trial-", ignore_cleanup_errors=True) as scratch:
-        try:
-            env = trial_environment(Path(scratch), os.environ, user_config_dir())
-            child = runner.spawn(interruptible(command), env=env, capture=True)
-        except OSError:
-            return False
-        lines: list[str] = []
-        reader = threading.Thread(target=lambda: lines.append(child.stdout.readline() if child.stdout else ""))
-        reader.daemon = True
-        reader.start()
-        try:
-            reader.join(timeout)
-            return _answers(lines[0] if lines else "", version)
-        finally:
-            child.send_signal(signal.SIGINT)
-            try:
-                child.wait(15)
-            except subprocess.TimeoutExpired:
-                child.kill()
-                child.wait(15)
-            if child.stdout is not None:
-                child.stdout.close()
-
-
-def _answers(line: str, version: str) -> bool:
-    """Whether the server whose session link is `line` answers `/api/lifecycle` with `version`."""
-    url = urllib.parse.urlsplit(line.strip())
-    token = urllib.parse.parse_qs(url.fragment).get("token", [""])[0]
-    if url.scheme != "http" or url.hostname != "127.0.0.1" or not token:
-        return False
-    request = urllib.request.Request(
-        f"http://127.0.0.1:{url.port}/api/lifecycle", headers={"Authorization": f"Bearer {token}"}
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=10) as response:  # noqa: S310 - checked above
-            answer: object = json.loads(response.read(64 * 1024))
-    except (OSError, ValueError):
-        return False
-    return isinstance(answer, dict) and cast("dict[str, object]", answer).get("version") == version
+    return _trial.trial_start(version).outcome == "started"
 
 
 def cutoffs(items: list[str], plugins: list[str]) -> dict[str, datetime]:

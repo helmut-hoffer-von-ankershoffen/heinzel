@@ -77,6 +77,8 @@ class PluginNews:
     """One plain line per plugin release held back: still too new for the age gate, or another plugin can't move."""
     followed: list[str] = field(default_factory=list[str])
     """Plugins pinned to a GitHub commit whose repository tags their releases: no longer updated by hand."""
+    withdrawn: list[str] = field(default_factory=list[str])
+    """Plugins in `releases` whose installed version is no longer published: yanked, or its release is gone."""
 
 
 class ReleaseSource:
@@ -102,6 +104,14 @@ class ReleaseSource:
             NotImplementedError: Always; subclasses ask their package source.
         """
         raise NotImplementedError
+
+    def older_release(self, channel: str, below: str, until: datetime, timeout: float) -> WheelRelease | None:
+        """The newest release on Beta or Dev below version `below` that was published by `until`; None without one.
+
+        Asked when the newest one has to wait, so that releases in quick succession never keep hz where it is.
+        """
+        del channel, below, until, timeout
+        return None
 
     def release_wheel(self, version: str, timeout: float) -> WheelRelease:
         """Release `version` as Dev and Beta install it: its wheel bound by its digest, asked again now.

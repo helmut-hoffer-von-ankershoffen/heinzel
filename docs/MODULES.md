@@ -264,6 +264,8 @@ Inspect, configure, diagnose and update Heinzelmännchen itself.
 | Uninstall the verified Heinzel tool offline, keeping your data and configuration. | `hz system uninstall` | — | — | — | yes |  |
 | Show the update channel, or say what switching changes and, with `--yes`, switch. | `hz system channel` | `system_channel` | `POST /system/channel` | `POST /api/system/channel` | yes |  |
 
+Health checks: reported by `hz system doctor`.
+
 ## `system.agent`
 
 Install the Heinzelmännchen skills for coding agents.

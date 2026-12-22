@@ -7,7 +7,7 @@ which tests replace.
 __lazy_modules__ = [
     "heinzel.modules.system.updater._announced",
     "heinzel.modules.system.updater._download",
-    "heinzel.modules.system.updater._plugin_releases",
+    "heinzel.modules.system.updater._plugin_closure",
     "heinzel.modules.system.updater._schedule_kernel",
     "heinzel.modules.system.updater._schedule_plan",
     "heinzel.modules.system.updater._schedule_policy",
@@ -33,7 +33,7 @@ from heinzel.kernel import (
 from heinzel.kernel._logging import log_event
 from heinzel.modules.system.updater._announced import plugin_requires
 from heinzel.modules.system.updater._download import DownloadFailedError, server_away
-from heinzel.modules.system.updater._plugin_releases import closure
+from heinzel.modules.system.updater._plugin_closure import closure
 from heinzel.modules.system.updater._schedule_kernel import UpdateKernel
 from heinzel.modules.system.updater._schedule_plan import (
     TIMEOUT,

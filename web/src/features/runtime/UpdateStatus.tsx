@@ -35,7 +35,7 @@ import { PluginRefresh } from "@/features/runtime/updates/PluginRefresh";
 import { PluginUnpin } from "@/features/runtime/updates/PluginUnpin";
 import { UpdateLogs } from "@/features/runtime/updates/UpdateLogs";
 import { UpdatePlanDetails } from "@/features/runtime/updates/UpdatePlanDetails";
-import { type Checked, describe, partSegments } from "@/features/runtime/updates/updateState";
+import { type Checked, describe, partSegments, whenText } from "@/features/runtime/updates/updateState";
 import { type Mode, target } from "@/features/runtime/updates/updateTarget";
 import { reloadHeld, saveOpenWork, workOnScreen } from "@/features/runtime/updates/work";
 import { t } from "@/i18n";
@@ -588,10 +588,7 @@ export function UpdateStatus() {
                   {desktop.waits_for}
                   {desktop.next_try_at &&
                     ` ${t("updates.desktopNextTry", {
-                      time: new Date(desktop.next_try_at).toLocaleTimeString([], {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      }),
+                      time: whenText(new Date(desktop.next_try_at), new Date()),
                     })}`}
                 </p>
               )}

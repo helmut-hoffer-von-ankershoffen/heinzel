@@ -396,3 +396,28 @@ def test_stable_is_found_without_pypi_below_any_number_of_builds(without_pypi, t
     assert without_pypi == [1, 2, 3, 4]
     assert releases.highest_version(5) == "0.9.98"
     assert len(without_pypi) == 8  # a person who asks again gets a fresh answer
+
+
+def test_an_older_release_comes_from_the_kept_list_and_only_when_it_is_old_enough(github, pypi, web, tmp_path):
+    found, asked = github
+    found[:] = [
+        listed("0.9.101.dev4") | {"published_at": "2026-12-22T14:00:00Z"},
+        listed("0.9.101.dev3") | {"published_at": "2026-12-22T12:00:00Z"},
+        listed("0.9.101", draft=True) | {"published_at": "2026-12-22T09:00:00Z"},
+        listed("0.9.100") | {"published_at": "2026-12-22T10:00:00Z"},
+        listed("0.9.98", flagged=False) | {"published_at": "2026-12-16T10:00:00Z"},
+        {"tag_name": "channels", "published_at": "2026-12-22T10:00:00Z", "assets": []},
+    ]
+    releases = GitHubReleases(DEFAULT_REPOSITORY, "dev", tmp_path)
+
+    def older(channel, below, hour):
+        until = datetime(2026, 12, 22, hour, tzinfo=UTC)
+        found = releases.older_release(channel, below, until, 5)
+        return None if found is None else (found.version, found.sha256)
+
+    assert older("dev", "0.9.101.dev4", 13) == ("0.9.101.dev3", digest("0.9.101.dev3"))
+    assert older("dev", "0.9.101.dev4", 11) == ("0.9.100", digest("0.9.100"))
+    assert older("beta", "0.9.101.dev4", 13) == ("0.9.100", digest("0.9.100"))  # never a build
+    assert older("beta", "0.9.100", 13) == ("0.9.98", digest("0.9.98"))
+    assert older("dev", "0.9.98", 13) is None
+    assert len([url for url in asked if "/releases?" in url]) == 1

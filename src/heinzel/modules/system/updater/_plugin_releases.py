@@ -8,6 +8,7 @@ local folder or a URL is left out; `hz system update` still refreshes it when an
 What one plugin needs of another is read from metadata, never by running it (`Requires-Dist`, or the project table of
 the tagged commit): a plugin moves only together with the plugins its new release needs newer, and is held back, in
 one line, when one of them can't move. That never holds hz or an unrelated plugin.
+Which of the releases installs is `_plugin_choice`'s.
 """
 
 __lazy_modules__ = [
@@ -20,14 +21,13 @@ __lazy_modules__ = [
 import contextlib
 import re
 import urllib.parse
-from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field, replace
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
 from datetime import datetime
+from functools import partial
 from typing import Any, cast
 
-from packaging.markers import UndefinedEnvironmentName
 from packaging.requirements import InvalidRequirement, Requirement
-from packaging.specifiers import SpecifierSet
 from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion, Version
 
@@ -35,7 +35,6 @@ from heinzel.kernel import (
     CorePin,
     Installation,
     Kernel,
-    PluginNews,
     PluginRelease,
     PluginReleases,
     ReleaseSource,
@@ -46,6 +45,7 @@ from heinzel.modules.system.plugin._sources import JsonGetter, PluginSource, git
 from heinzel.modules.system.updater import _adapter_tags, _github_kept, _named_plugins
 from heinzel.modules.system.updater._announced import plugin_requires
 from heinzel.modules.system.updater._download import raise_if_away
+from heinzel.modules.system.updater._plugin_choice import OldEnough, PluginChoice
 
 MAX_TAGS = 1000
 """At most this many release tags of one plugin are read; a repository with more is read only that far."""
@@ -60,11 +60,10 @@ FIRST_PARTY = frozenset(
 system submodule may not import."""
 PLUGINS_REPOSITORY = "repos/helmut-hoffer-von-ankershoffen/heinzel-plugins"
 """The GitHub API path of the first-party plugin repository, whose release workflow publishes to PyPI."""
-UNRELEASED = "its release tag has no published GitHub Release"
-"""Why a tagged plugin release waits: only a published GitHub Release dates a tag (ADR 0137)."""
 
-TAG_FALLBACKS = 3
-"""Limit extra GitHub lookups when the newest tag is too recent to install."""
+LOOKS = 12
+"""Older tags of one plugin GitHub is asked about at one check. What is learned of a tag that is too new is kept until
+it is old enough, so the next check goes on from there and a plugin with many releases a day costs little."""
 
 LS_REMOTE_SECONDS = 20
 """How long one anonymous `git ls-remote` of a plugin repository may take."""
@@ -96,7 +95,7 @@ class PinnedPlugins:
     GitHub Release, and not older than the installed version: an update moves them to the package index."""
 
 
-class PyPIPluginReleases(PluginReleases):
+class PyPIPluginReleases(PluginChoice):
     """Asks PyPI for each plugin from the package index and GitHub for each one pinned to a commit; stable only."""
 
     def __init__(
@@ -112,11 +111,15 @@ class PyPIPluginReleases(PluginReleases):
         `requires` reads what an installed plugin needs (its `Requires-Dist`); by default from the tool folder. `named`
         says what the signed channel file knows of our own plugins.
         """
+        super().__init__()
         self._installation = installation
         self._fetch = fetch
         self._github, self._named = github, named
         self._requires = requires or self._installed_requires
-        self._older: dict[str, list[Tag]] = {}
+        self._listed: dict[str, list[PluginRelease]] = {}
+        """What PyPI listed of each plugin asked about, at the last look."""
+        self._young: dict[tuple[str, str, str], PluginRelease] = {}
+        """Tagged releases that were too new when GitHub was asked; asked again once they are old enough."""
         self._unread: list[str] = []
         """One line for each plugin whose repository couldn't be read, at the last look."""
         self._followed: list[str] = []
@@ -156,6 +159,7 @@ class PyPIPluginReleases(PluginReleases):
         indexed: dict[str, Requirement] = {}
         tagged: dict[str, tuple[str, str]] = {}
         self._older.clear()
+        self._gone.clear()
         self._pinned_out, self._unread = [], []
         pins = self._installation.plugin_pins()
         for pin in pins:
@@ -179,7 +183,7 @@ class PyPIPluginReleases(PluginReleases):
             try:
                 tags = self._tags(base, plugin)
                 current = installed.get(plugin)
-                versions = sorted(tags, reverse=True)[: 1 + TAG_FALLBACKS]
+                versions = sorted(tags, reverse=True)
                 choices = [(base, plugin, str(v), tags[v]) for v in versions if current and _newer(str(v), current)]
                 latest = self._tagged(*choices[0]) if choices else None
             except LookupError:  # an unreadable repository holds only its plugin; network errors still fail the look
@@ -191,7 +195,8 @@ class PyPIPluginReleases(PluginReleases):
                 followed.append(plugin)
             if latest is not None:
                 newer[plugin] = latest
-                self._older[plugin] = choices[1:]
+                self._older[plugin] = partial(self._older_tags, choices[1:])
+                self._gone[plugin] = partial(self._release_gone, base, plugin, installed[plugin])
         return newer, sorted(followed)
 
     def pinned(self, timeout: float) -> PinnedPlugins:
@@ -349,26 +354,68 @@ class PyPIPluginReleases(PluginReleases):
             latest = _named_plugins.latest(named.get(name), name, current, timeout, self._latest, self._index_files)
             if current is None or latest is None or not _newer(latest.version, current):
                 continue
-            if not requirement.specifier.contains(latest.version):
+            allowed = [
+                release
+                for release in self._listed.get(name, [latest])
+                if _newer(release.version, current) and requirement.specifier.contains(release.version)
+            ]
+            if not allowed:
                 if (pinned := exact_version(requirement)) is not None:
                     self._pinned_out.append(
                         f"{name} {latest.version} waits: it is pinned to {pinned}; `hz system update` moves it and "
                         "then it follows the package index."
                     )
                 continue
-            newer[name] = latest
+            newer[name] = allowed[0]
+            self._older[name] = partial(_listed_older, allowed[1:])
+            still = {release.version for release in self._listed.get(name, [])}
+            self._gone[name] = partial(_unlisted, current, still)
         return newer
 
-    def _older_tag(self, name: str, old_enough: Callable[[PluginRelease], bool]) -> PluginRelease | None:
-        """Look back only when the age gate holds the newest tag of a frequently released plugin."""
-        for tag in self._older.get(name, []):
-            try:
+    def _older_tags(self, tags: list[Tag], old_enough: OldEnough) -> Iterator[PluginRelease]:
+        """The releases of `tags`, newest first, with their age: those old enough, and those that still have to wait.
+
+        One without a published GitHub Release is passed over, also one whose Release was withdrawn while it waited.
+
+        Yields:
+            Each release; after `LOOKS` new ones the next check goes on.
+        """
+        asked = 0
+        for tag in tags:
+            release = self._young.get(tag[:3])
+            if release is None or old_enough(release):
+                if asked == LOOKS:
+                    return
+                asked += 1
+                release = self._aged(tag, old_enough)
+            if release is not None:
+                yield release
+
+    def _release_gone(self, base: str, name: str, version: str) -> bool:
+        """Whether the installed `version` was withdrawn: its GitHub Release is gone or a draft, as without its tag."""
+        try:
+            installed = Version(version)
+            if installed.is_prerelease or installed.local is not None:
+                return False  # it never was a release
+            return self._published(base, name, version) is None
+        except (OSError, ValueError):  # not known: the update only waits for its calm moment, the check goes on
+            return False
+
+    def _aged(self, tag: Tag, old_enough: OldEnough) -> PluginRelease | None:
+        """One tagged release with its age, asked now; its commit only when it is old enough. None: it never counts."""
+        base, name, version, _ = tag
+        try:
+            published = self._published(base, name, version)
+            release = None if published is None else PluginRelease(version, published)
+            if release is not None and old_enough(release):
                 release = self._tagged(*tag)
-            except LookupError:
-                continue
-            if release is not None and release.uploaded_at is not None and old_enough(release):
-                return release
-        return None
+        except LookupError:
+            return None
+        if release is None or release.uploaded_at is None:
+            return None
+        if not old_enough(release):
+            self._young[base, name, version] = release
+        return release
 
     def _tags(self, base: str, name: str) -> dict[Version, dict[str, Any]]:
         """The stable release tags `<name>/vX.Y.Z` of a repository, by version, with the git object each names.
@@ -475,62 +522,6 @@ class PyPIPluginReleases(PluginReleases):
             return None if named is None else named[0]
         return None
 
-    def announceable(self, timeout: float, old_enough: Callable[[PluginRelease], bool]) -> PluginNews:
-        """The newer releases that are `old_enough` and can move with what they need; dependencies first.
-
-        A release whose plugin needs another plugin newer moves only with that plugin's own release, in the same
-        update; when that one can't move (too new, held, not released), it waits too, and so does a release that an
-        installed plugin doesn't allow. One line says so for each. A tagged release must say the version of its tag.
-        When `old_enough` also has `waiting(name, release)` (an `AgeGate`), a release still too new gets its line too,
-        with when automatic updates accept it.
-
-        Raises:
-            HeinzelError: If the installed versions can't be read safely (from `Installation`).
-        """
-        found = self.newer_releases(timeout)
-        followed = list(self._followed)
-        at_once = self._at_once(found, old_enough, timeout)
-        moving = {
-            name: replace(release, attested_until=at_once[name]) if at_once.get(name) is not None else release
-            for name, release in found.items()
-            if name in at_once or old_enough(release)
-        }
-        held: list[str] = [*self._pinned_out, *self._unread]  # a pin never moves by itself: say which update moves it
-        too_new: Callable[[str, PluginRelease], str | None] | None = getattr(old_enough, "waiting", None)
-        if too_new is not None:
-            held += [
-                line
-                for name, release in found.items()
-                if name not in at_once and (line := too_new(name, release)) is not None
-            ]
-        for name, release in found.items():
-            if release.commit is not None and release.uploaded_at is None:
-                held.append(f"{name} {release.version} waits: {UNRELEASED}.")
-                moving.pop(name, None)
-            elif name not in moving and (older := self._older_tag(name, old_enough)) is not None:
-                moving[name] = found[name] = older
-        needs: dict[str, list[str]] = {}
-        for name, release in list(moving.items()):
-            lines = self.release_requires(name, release, timeout)
-            if lines is None:
-                held.append(f"{name} {release.version} waits: its tag names a commit that doesn't say that version.")
-                del moving[name]
-            else:
-                needs[name] = lines
-        if not moving:
-            return PluginNews({}, held, followed)
-        names = [canonicalize_name(Requirement(pin.requirement).name) for pin in self._installation.plugin_pins()]
-        installed = self._installation.installed_versions(names)
-        requires = {name: self._requires(name) for name in installed}
-        order, waiting = closure(
-            installed,
-            requires,
-            {name: release.version for name, release in moving.items()},
-            needs,
-            {name: release.version for name, release in found.items()},
-        )
-        return PluginNews({name: moving[name] for name in order}, [*held, *waiting], followed)
-
     def _at_once(
         self, found: dict[str, PluginRelease], old_enough: Callable[[PluginRelease], bool], timeout: float
     ) -> dict[str, datetime | None]:
@@ -603,7 +594,7 @@ class PyPIPluginReleases(PluginReleases):
 
         The last one: a file added today to an older release is as new as today.
         """
-        found = self.releases(name, timeout)
+        found = self._listed[name] = self.releases(name, timeout)
         return found[0] if found else None
 
     def releases(self, name: str, timeout: float) -> list[PluginRelease]:
@@ -643,6 +634,20 @@ class PyPIPluginReleases(PluginReleases):
         return None if not uploads else PluginRelease(version, max(uploads))
 
 
+def _listed_older(releases: list[PluginRelease], _old_enough: OldEnough) -> Iterator[PluginRelease]:
+    """What PyPI listed with the newest release already; nothing more is asked."""
+    return iter(releases)
+
+
+def _unlisted(version: str, listed: set[str]) -> bool:
+    """Whether the installed `version` was withdrawn from PyPI: yanked or deleted, while other releases are there."""
+    try:
+        installed = Version(version)
+    except InvalidVersion:
+        return False
+    return bool(listed) and not (installed.is_prerelease or installed.local) and str(installed) not in listed
+
+
 def _uploads(files: object) -> list[datetime] | None:
     """When each file of a release was uploaded; None for a release with no files or a yanked one."""
     if not isinstance(files, list) or not files:
@@ -661,91 +666,6 @@ def _uploads(files: object) -> list[datetime] | None:
             except ValueError:
                 continue
     return times
-
-
-def closure(
-    installed: dict[str, str],
-    requires: dict[str, list[str]],
-    moving: dict[str, str],
-    needs: dict[str, list[str]],
-    known: dict[str, str],
-) -> tuple[list[str], list[str]]:
-    """Which of the `moving` plugin releases can move together, dependencies first, and a line for each that waits.
-
-    `installed` and `requires` are the plugins as they are; `moving` maps each candidate to its new version and `needs`
-    to what that version requires; `known` holds every newer release found, also those too new to move. A candidate
-    waits when it needs another plugin at a version that won't be there, or when a plugin that stays doesn't allow it.
-    Only plugins in the graph count: hz itself and other packages are left to uv.
-    """
-    graph = _Graph(installed, requires, dict(moving), needs, known)
-    held: list[str] = []
-    while (line := graph.one_waits()) is not None:
-        held.append(line)
-    order: list[str] = []
-    seen: set[str] = set()
-
-    def visit(name: str) -> None:
-        if name in seen:
-            return
-        seen.add(name)
-        for dependency in sorted(_edges(needs.get(name, []), set(graph.moving) - {name})):
-            visit(dependency)
-        order.append(name)
-
-    for name in sorted(graph.moving):
-        visit(name)
-    return order, held
-
-
-@dataclass
-class _Graph:
-    """The installed plugins and the releases that may still move, for `closure`."""
-
-    installed: dict[str, str]
-    requires: dict[str, list[str]]
-    moving: dict[str, str]
-    needs: dict[str, list[str]]
-    known: dict[str, str]
-
-    def one_waits(self) -> str | None:
-        """Take the first release that can't move out of `moving`, and say why; None when all of them can."""
-        plugins = set(self.installed) | set(self.moving)
-        for name in sorted(plugins):
-            lines = self.needs.get(name, []) if name in self.moving else self.requires.get(name, [])
-            for dependency, specifier in sorted(_edges(lines, plugins - {name}).items()):
-                version = self.moving.get(dependency) or self.installed.get(dependency)
-                if version is None or specifier.contains(version, prereleases=True):
-                    continue
-                if name in self.moving:
-                    why, new = self._why(dependency, specifier), self.moving.pop(name)
-                    return f"{name} {new} waits for {dependency}: it needs {dependency}{specifier}, {why}."
-                if dependency in self.moving:
-                    new = self.moving.pop(dependency)
-                    return f"{dependency} {new} waits: {name} {self.installed[name]} needs {dependency}{specifier}."
-        return None
-
-    def _why(self, dependency: str, specifier: SpecifierSet) -> str:
-        if dependency in self.moving:
-            return f"which would move to {self.moving[dependency]}"
-        if dependency in self.known and specifier.contains(self.known[dependency], prereleases=True):
-            return f"whose update to {self.known[dependency]} can't be installed yet"
-        return "and no release of it that does is known yet"
-
-
-def _edges(lines: Iterable[str], plugins: set[str]) -> dict[str, SpecifierSet]:
-    """What `lines` (`Requires-Dist`) require of `plugins`, by name; extras and other platforms left out."""
-    edges: dict[str, SpecifierSet] = {}
-    for line in lines:
-        try:
-            requirement = Requirement(line)
-            if requirement.marker is not None and not requirement.marker.evaluate({"extra": ""}):
-                continue
-        except (InvalidRequirement, UndefinedEnvironmentName):
-            continue
-        name = canonicalize_name(requirement.name)
-        if name in plugins:
-            edges[name] = edges.get(name, SpecifierSet()) & requirement.specifier
-    return edges
 
 
 def _base(repository: tuple[str, str]) -> str:
