@@ -941,3 +941,72 @@ def test_a_meeting_from_an_old_read_says_so_wherever_it_is_shown(two: World) -> 
     two.failing = {"team"}
     two.now = at(115)
     assert two.read()["current"]["title"].startswith("alone \u00b7 as of ")
+
+
+@pytest.mark.parametrize("calendars", [(), ("work", "team")], ids=["one calendar", "two calendars"])
+def test_a_read_that_began_first_and_fails_last_never_wipes_the_good_one(
+    make_kernel, monkeypatch: pytest.MonkeyPatch, settings, calendars: tuple[str, ...]
+) -> None:
+    monkeypatch.setenv("HZ_FEATURES", FEATURE)
+    world = World(make_kernel, monkeypatch, writes=True, calendars=calendars)
+    world.register()
+    world.events, world.held = [_meeting("current", -60, 0), _meeting("next", 10, 60)], {"next": "team"}
+    world.now = at(-20)
+    world.read()
+    world.now = at(-20) - timedelta(seconds=5)  # it began first, hung, and fails now
+    world.unreadable, world.failing = not calendars, set(calendars)
+    world.read()
+    assert _kept_file(settings).exists()
+    found = _rings(world, -19, 13)
+    _restart(world)
+    assert world.read()["mode"] == "free"
+    assert [line.partition(" (as of ")[0] for line in found] == [
+        "-5 5 minutes left here. next is next.",
+        "-2 2 minutes, then next.",
+        "-1 One minute, then next.",
+        "0 Time is up. next in 10 minutes.",
+        "-5 next in 5 minutes.",
+        "-2 2 minutes. Time to get up.",
+        "-1 One minute. They are waiting.",
+        "0 Now.",
+        "2 2 min late.",
+    ]
+
+
+def test_an_older_read_that_ends_last_never_replaces_the_newer_one(two: World) -> None:
+    two.now = at(-20)
+    two.events, two.held = [_meeting("next", 0, 60)], {"next": "team"}
+    two.read()
+    two.events, two.now = [], at(-20) - timedelta(seconds=5)
+    two.read()
+    two.failing, two.now = {"team"}, at(-9)
+    assert two.read()["next"]["title"] == "next"
+
+
+def test_guest_addresses_are_never_written_down_and_a_changed_list_is_not_written_to(day: World, settings) -> None:
+    folder = settings.state_dir / "calendar-reminders"
+    day.events = [_meeting("next", 0, 60, mine=True)]
+    day.now = at(-9)
+    draft = _drafted(day, day.read(), "late", minutes=5)
+    for path in folder.iterdir():
+        assert b"other@example.com" not in path.read_bytes(), path.name
+    whole = list(day.events)
+    more = [*whole[0].attendees, Invitee(email="new@example.com")]
+    day.events = [whole[0].model_copy(update={"attendees": more})]
+    assert day.act(day.read(), "approve", draft=draft["id"]).status_code == 409
+    assert day.mailed == []
+    day.events = whole
+    assert day.act(day.read(), "approve", draft=draft["id"]).json()["sent"] is True
+    assert day.mailed[0][0] == ["other@example.com"]
+
+
+def test_a_file_nobody_can_read_goes_with_the_next_read(two: World, settings) -> None:
+    _read_and_kept(two)
+    path = _kept_file(settings)
+    path.write_text(
+        '{"calendars": {"old": {"at": "2026-12-07T09:00:00Z", "guest": "ada@example.com"}}}', encoding="utf-8"
+    )
+    _restart(two)
+    two.failing = {"work", "team"}
+    two.client.get("/api/_web/attention", headers=two.widget)
+    assert not path.exists()

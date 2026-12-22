@@ -8,6 +8,7 @@ out of the store before the effect, so a retry or a second device never sends it
 and the answer says so. The answer says `sent` or `declined` only when the adapter confirmed it.
 """
 
+import hashlib
 import math
 import secrets
 from datetime import datetime
@@ -46,8 +47,12 @@ class Draft(BaseModel):
     event: str = Field(description="The provider's id of the meeting concerned; never served.")
     address: str | None = Field(default=None, description="The organiser's address for a message; never served.")
     guests: list[str] = Field(
-        default_factory=list[str], description="The guests' addresses, when you organise it yourself; never served."
+        default_factory=list[str],
+        exclude=True,
+        description="The guests' addresses, when you organise it yourself: read from the calendar when the message "
+        "goes out, never served and never written down.",
     )
+    who: str = Field(default="", description="A digest of those addresses: whom the person saw it go to.")
     to: str = Field(default="organiser", description="Who the preview names: a display name, never an address.")
     subject: str = ""
     text: str
@@ -79,6 +84,20 @@ def _guests(event: Event) -> list[str]:
     }
     found.pop(me.casefold(), None)
     return list(found.values()) if len(found) <= MAX_GUESTS else []
+
+
+def _digest(addresses: list[str]) -> str:
+    return (
+        hashlib.sha256("\0".join(sorted(map(str.casefold, addresses))).encode()).hexdigest()[:16] if addresses else ""
+    )
+
+
+def addressed(draft: Draft, event: Event | None) -> Draft | None:
+    """The approved draft with its guests' addresses; None when they are no longer the ones the person saw."""
+    if not draft.who:
+        return draft
+    guests = [] if event is None or event.id != draft.event else _guests(event)
+    return draft.model_copy(update={"guests": guests}) if _digest(guests) == draft.who else None
 
 
 def _addressee(event: Event) -> str:
@@ -190,6 +209,6 @@ def compose(act: str, minutes: int | None, item: Object, event: Event, now: date
             "event": event.id,
             "to": _addressee(event) if message else _named_organiser(event),
             "address": _organiser(event) if message else None,
-            "guests": _guests(event) if message else [],
+            "who": _digest(_guests(event)) if message else "",
         }
     )

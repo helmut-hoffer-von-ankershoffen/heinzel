@@ -35,6 +35,7 @@ from heinzel.modules.org._attention_drafts import (
     Draft,
     Writes,
     able,
+    addressed,
     answering,
     arrival,
     compose,
@@ -466,7 +467,8 @@ def _decide(  # noqa: PLR0913, PLR0917 - the request's parts and who speaks
     item, event = _current(found, store, now, writes, speaker)
     if item is None or item.id != request.id:
         return AttentionAnswer(status=HTTPStatus.NOT_FOUND, body={"error": "Not found"})
-    taken = store.records[item.id].draft if request.act == "approve" else None
+    kept = store.records[item.id].draft if request.act == "approve" else None
+    taken = None if kept is None else addressed(kept, event)
     answer = _answer_of(request, taken)
     allowed = _allowed(item, event, request, taken)
     held = "go"

@@ -100,7 +100,7 @@ def _split(store: Store) -> tuple[bytes, bytes]:
         state: dict[str, JsonValue] = record.state.model_dump(mode="json", exclude_defaults=True)
         newer = {key: value for key, value in state.items() if key not in OLD_STATE}
         draft = record.draft
-        known = draft is None or (draft.act in OLD_ACTS and draft.effect != "answer" and not draft.guests)
+        known = draft is None or (draft.act in OLD_ACTS and draft.effect != "answer" and not draft.who)
         shown["state"] = {key: value for key, value in state.items() if key in OLD_STATE}
         if draft is not None and known:
             shown["draft"] = draft.model_dump(mode="json", include=set(OLD_DRAFT))

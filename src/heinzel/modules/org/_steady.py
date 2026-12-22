@@ -13,7 +13,7 @@ import secrets
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
 
@@ -42,6 +42,9 @@ AFTER = timedelta(minutes=15)
 """A meeting is kept this long after its end."""
 WRITE_EVERY = timedelta(minutes=1)
 """An unchanged calendar is written again after this long, for the time it was read."""
+
+CLOCK_OFF = timedelta(minutes=5)
+"""A read this far in the future is one that began after this one, or a clock set back a little; more is damage."""
 
 type _Packed = dict[str, JsonValue]
 
@@ -106,6 +109,7 @@ class LastGood:
         self._folder = folder
         self._held: dict[str, _Read] | None = None
         self._written: dict[str, tuple[datetime, _Entry]] = {}
+        self._damaged = False
         self._lock = threading.Lock()
 
     def _path(self) -> Path | None:
@@ -116,9 +120,10 @@ class LastGood:
     def _all(self) -> dict[str, _Read]:
         if self._held is None:
             self._held = {}
-            path = self._path()
+            path, latest = self._path(), datetime.now(UTC) + CLOCK_OFF
             found: object = None
-            if path is not None:
+            if path is not None and path.exists():
+                self._damaged = True  # until all of it was understood: the next write drops the rest
                 with contextlib.suppress(OSError, ValueError, RecursionError):
                     found = json.loads(path.read_bytes())
             entries = cast("dict[str, object]", found) if isinstance(found, dict) else {}
@@ -126,14 +131,20 @@ class LastGood:
                 with contextlib.suppress(Exception):  # a damaged entry is nothing kept, whatever is wrong with it
                     entry = _Entry.model_validate(raw)
                     copies: list[Copy] = [(None, entry.primary, _unpacked(event)) for event in entry.events]
-                    self._held[name] = _Read(entry.at, copies)
-                    self._written[name] = entry.at, entry
+                    if entry.at <= latest:
+                        self._held[name] = _Read(entry.at, copies)
+                        self._written[name] = entry.at, entry
+            if isinstance(found, dict) and len(self._held) == len(entries):
+                self._damaged = False
         return self._held
 
     def keep(self, adapter: str, calendar: str, copies: list[Copy], now: datetime) -> None:
-        """Remember what one calendar holds for the next day."""
+        """Remember what one calendar holds for the next day, unless a read that began later already said."""
         with self._lock:
-            self._all()[_name(adapter, calendar)] = _Read(now, copies)
+            held, name = self._all(), _name(adapter, calendar)
+            before = held.get(name)
+            if before is None or not now < before.at <= now + CLOCK_OFF:
+                held[name] = _Read(now, copies)
 
     def of(self, adapter: str, calendar: str, now: datetime) -> tuple[datetime, list[Copy]] | None:
         """When it was read last and what it held then that is not long over; None when it was never read."""
@@ -151,7 +162,10 @@ class LastGood:
         return min(read.at for read in held), [copy for read in held for copy in _still(read, None, now)]
 
     def tidy(self, now: datetime, only: set[tuple[str, str]] | None = None) -> None:
-        """Write what is kept, without calendars other than `only` and anything older than `GOOD_FOR`."""
+        """Write what is kept, without calendars other than `only` and anything older than `GOOD_FOR`.
+
+        `now` may lie before a good read: when this one began earlier and took longer.
+        """
         with self._lock:
             held = self._all()
             if only is not None:
@@ -160,7 +174,7 @@ class LastGood:
                     del held[name]
             entries: dict[str, _Entry] = {}
             for name, read in held.items():
-                if not timedelta(0) <= now - read.at < GOOD_FOR:
+                if now - read.at >= GOOD_FOR:
                     held[name] = _Read(read.at, [])
                     continue
                 with contextlib.suppress(Exception):  # an event that can't be written costs the file, never the read
@@ -168,7 +182,11 @@ class LastGood:
                     entries[name] = _Entry(at=read.at, primary=any(copy[1] for copy in read.copies), events=packed)
             before = {name: (entry.primary, entry.events) for name, (_, entry) in self._written.items()}
             same = before == {name: (entry.primary, entry.events) for name, entry in entries.items()}
-            if same and all(entry.at - self._written[name][0] < WRITE_EVERY for name, entry in entries.items()):
+            if (
+                same
+                and not self._damaged
+                and all(entry.at - self._written[name][0] < WRITE_EVERY for name, entry in entries.items())
+            ):
                 return
             self._write(entries)
 
@@ -188,6 +206,7 @@ class LastGood:
     def _write(self, entries: dict[str, _Entry]) -> None:
         path = self._path()
         self._written = {name: (entry.at, entry) for name, entry in entries.items()}
+        self._damaged = False
         if path is None:
             return
         with contextlib.suppress(OSError):  # the next read tries again; the memory still has it
