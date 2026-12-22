@@ -4,6 +4,9 @@ Under `/api/_web/`, a path no module's operation can take (module names have no 
 OpenAPI schema, behind the API's middleware like every call. Whoever pairs with a session, or says which paired device
 it is already, ties the two: removing the device ends that session too, so it can't pair itself again (`_sign_ins`).
 
+A device is its record, not its key. The sign-in the Mac app shares through iCloud gets a new key every two weeks; what
+the devices that use it registered and have open goes on.
+
 A pairing that ended unused ends like one the person removed, with everything the device held, and is said once: every
 use is refused the moment the 30 days are over, and `ending_unused` takes the record away with the rest.
 """
@@ -20,6 +23,7 @@ from starlette.background import BackgroundTask
 
 from heinzel.heads import _kit
 from heinzel.heads.web._sign_ins import SignIns
+from heinzel.heads.web._widget_fence_routes import paired_token
 from heinzel.kernel import NoticeKind, Notifications
 from heinzel.modules.system.client import DeviceAccess, McpToken, Removal
 
@@ -83,8 +87,10 @@ def _for_session(app: FastAPI, access: DeviceAccess, sessions: SignIns) -> None:
         # Only the token `hz ui serve` opened this tab with may pair.
         if (session := _session(request)) is None:
             return _refused("pair with the link `hz ui serve` opened, not with a device token.")
-        device, token = access.devices.pair(body.name)
-        if not _for_others(request, body.name):
+        if _for_others(request, body.name):
+            device, token = access.devices.pair_shared(body.name)
+        else:
+            device, token = access.devices.pair(body.name)
             sessions.holds(session, device.id)  # whoever pairs with a session ends with the device, that session too
         return JSONResponse({"id": device.id, "name": device.name, "token": token})
 
@@ -119,8 +125,13 @@ def _for_device(app: FastAPI, access: DeviceAccess, unpaired: Callable[[bool], o
         return JSONResponse({"id": this(request), "tokens": _names(plan.tokens), "unknown": _names(plan.unknown)})
 
     @app.delete("/_web/device", include_in_schema=False)
-    async def forget(request: Request) -> JSONResponse:
-        gone = access.remove(device).devices if (device := this(request)) not in {"", "all"} else []
+    async def forget(request: Request, whole: bool = False) -> JSONResponse:
+        # The Mac app renews the shared sign-in by making a new key and deleting the old one: that removes nothing.
+        # Whoever means the device itself says `whole`; then it goes, in the middle of a renewal too.
+        device = this(request)
+        if device and not whole and access.devices.let_go(paired_token(request)):
+            return JSONResponse({"revoked": []})
+        gone = access.remove(device).devices if device not in {"", "all"} else []
         # After the answer: the relay may be slow, and nothing is sent to an unpaired device meanwhile anyway.
         ends = BackgroundTask(lambda: unpaired(access.devices.nobody())) if gone else None
         return JSONResponse({"revoked": [d.id for d in gone]}, background=ends)

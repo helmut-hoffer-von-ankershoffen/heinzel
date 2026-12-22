@@ -214,3 +214,30 @@ def test_a_pusher_finds_the_paired_devices_beside_it(tmp_path):
     assert pusher.paired(phone.id, phone.created)
     Devices(tmp_path / "web").revoke(phone.id)
     assert not pusher.paired(phone.id, phone.created)
+
+
+@pytest.mark.parametrize("where", ["web", "daemon"])
+def test_a_renewed_sign_in_keeps_its_pushes_also_for_a_phone_that_was_away_for_a_week(world, where):
+    shared, old = world.paired.pair_shared("iCloud sign-in")
+    world.register(sender=shared.id)
+    assert world.push() == 1
+    world.clock.now += timedelta(days=14)  # the phone is offline from here
+    world.paired.pair_shared("iCloud sign-in")
+    assert world.paired.let_go(old)
+    service = world.process() if where == "daemon" else world.service
+    assert world.push(service) == 1
+    world.clock.now += timedelta(days=7)
+    assert world.push(service) == 1
+    assert [d.name for d in service.pusher.devices()] == ["iPhone"]
+    assert world.relay.deleted == []
+
+
+def test_a_removal_during_the_renewal_ends_the_pushes_and_a_later_sign_in_brings_none_back(world):
+    shared, old = world.paired.pair_shared("iCloud sign-in")
+    world.register(sender=shared.id)
+    world.paired.pair_shared("iCloud sign-in")
+    world.paired.revoke(shared.id)
+    assert not world.paired.let_go(old)
+    world.paired.pair_shared("iCloud sign-in")
+    assert world.push() == 0
+    assert world.service.pusher.devices() == []

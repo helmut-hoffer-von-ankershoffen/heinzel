@@ -181,8 +181,12 @@ with went on working, in the native apps for good.
   pages share one. It also ends with the devices of the page that made it.
 - **The one exception** is the sign-in this Mac's app shares through iCloud: it is not the app's own device, so the app's
   session stays. Only a request that comes to a loopback name and through no proxy may ask for that one.
+- **A new key is no removal.** The Mac app renews that shared sign-in every two weeks: it asks for a new one, then deletes
+  the old. The record stays and gets the new key, so the pushes, shells, streams and access tokens of the devices that
+  use it go on; the delete with the old key only ends that key. A delete that means the device says `?whole=true`, and
+  with `hz ui serve --revoke` it ends at once with both keys, in the middle of a renewal too.
 - **A restart** hands on which devices hold which link, through the same pipe as the token. A link from an older hz comes
   without that list; it ends with the first device that is removed.
 - **Using the session counts as using the device**, so an app that never shows its device token does not go unused.
-- **Confirmation**: `tests/integration/web_removed_device_test.py`, `tests/unit/heads/web_sign_ins_test.py` and
-  `web/src/pwa/pwa.test.ts`.
+- **Confirmation**: `tests/integration/web_removed_device_test.py`, `tests/integration/web_renewed_device_test.py`,
+  `tests/unit/heads/web_sign_ins_test.py` and `web/src/pwa/pwa.test.ts`.

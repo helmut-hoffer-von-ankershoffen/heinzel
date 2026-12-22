@@ -193,7 +193,8 @@ export async function forgetDevice(fetcher: typeof fetch = (request) => globalTh
   if (!device) return;
   try {
     const answer = await fetcher(
-      new Request(`${window.location.origin}/api/_web/device`, {
+      // The device itself, not only this key: one shared through iCloud may just be getting a new one.
+      new Request(`${window.location.origin}/api/_web/device?whole=true`, {
         method: "DELETE",
         headers: { Authorization: `Bearer ${device}` },
       }),

@@ -31,7 +31,7 @@ from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 
@@ -52,6 +52,7 @@ PRIVATE_FILE = 0o600
 HEX_64_PATTERN = r"^[0-9a-f]{64}$"
 HEX_32_PATTERN = r"^[0-9a-f]{32}$"
 DEVICES_FILENAME = "devices.json"
+MAX_EARLIER = 2
 
 
 class Device(BaseModel):
@@ -64,6 +65,15 @@ class Device(BaseModel):
     sha256: str = Field(pattern=HEX_64_PATTERN, description="SHA-256 of the token; the token itself is never stored.")
     widget: "WidgetCredential | None" = None
     widget_fence: "WidgetFence | None" = None
+    earlier: list[Annotated[str, Field(pattern=HEX_64_PATTERN)]] = Field(
+        default_factory=list,
+        max_length=MAX_EARLIER,
+        description="SHA-256 of the keys it had before its last renewal, until whoever renewed it lets them go.",
+    )
+
+    def opened_by(self, sha256: str) -> bool:
+        """Whether this is the digest of a key of this device."""
+        return any(hmac.compare_digest(key, sha256) for key in (self.sha256, *self.earlier))
 
     @model_validator(mode="after")
     def validate_fence(self) -> "Device":
@@ -193,12 +203,51 @@ class Devices:
             self._write(folder, [*(other for other in previous if other not in dropped), device])
         return device, token
 
+    def pair_shared(self, name: str) -> tuple[Device, str]:
+        """A key for the one device that stands for all that share the sign-in `name`.
+
+        The first time it pairs. After that the same device gets a new key, so what those devices registered and have
+        open goes on. The key before it counts until `let_go` or the next renewal: they learn of the new one later.
+        """
+        token = PREFIX + secrets.token_urlsafe(32)
+        with self._locked() as folder:
+            now, devices = self._clock(), self._read(folder)
+            shared = [d for d in devices if d.name == name and now - d.last_used <= UNUSED_FOR]
+            if shared:
+                old = max(shared, key=lambda device: device.created)
+                if self._fence_marker(folder, old):  # the widget's fence stands beside the key
+                    self._fence_marker(folder, old.model_copy(update={"sha256": digest(token)}), create=True)
+                new = old.model_copy(
+                    update={
+                        "sha256": digest(token),
+                        "last_used": now,
+                        "earlier": [old.sha256, *old.earlier][:MAX_EARLIER],
+                    }
+                )
+                self._write(folder, [new if d.id == old.id else d for d in devices])
+                return new, token
+        return self.pair(name)
+
+    def let_go(self, token: str) -> bool:
+        """End the keys a device had before its last renewal, when `token` is one of them; False when it is none.
+
+        Whoever renewed it does this with the old key, as `DELETE` always meant for it. It is no removal.
+        """
+        presented = digest(token)
+        with self._locked() as folder:
+            devices = self._read(folder)
+            found = next((d for d in devices if any(hmac.compare_digest(key, presented) for key in d.earlier)), None)
+            if found is not None:
+                renewed = found.model_copy(update={"earlier": []})
+                self._write(folder, [renewed if d.id == found.id else d for d in devices])
+        return found is not None
+
     def check(self, token: str) -> Device | None:
         """The device whose token this is, or None; notes when it was used, to the hour."""
         if not token.startswith(PREFIX):
             return None
         presented = digest(token)
-        found = next((d for d in self.paired() if hmac.compare_digest(d.sha256, presented)), None)
+        found = next((d for d in self.paired() if d.opened_by(presented)), None)
         if found is None:
             return None
         age = self._clock() - found.last_used
@@ -207,7 +256,7 @@ class Devices:
         try:
             with self._locked() as folder:
                 devices = self._read(folder)
-                found = next((d for d in devices if hmac.compare_digest(d.sha256, presented)), None)
+                found = next((d for d in devices if d.opened_by(presented)), None)
                 if found is None:
                     return None
                 now = self._clock()
@@ -336,9 +385,7 @@ class Devices:
             (
                 d
                 for d in devices
-                if d.id == device_id
-                and hmac.compare_digest(d.sha256, presented)
-                and self._clock() - d.last_used <= UNUSED_FOR
+                if d.id == device_id and d.opened_by(presented) and self._clock() - d.last_used <= UNUSED_FOR
             ),
             None,
         )
