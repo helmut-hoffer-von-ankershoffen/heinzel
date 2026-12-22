@@ -41,6 +41,7 @@ import { useCalendarZone } from "@/layout/agenda";
 import { isDurableSession, useComposerFocus } from "@/lib/chatIntent";
 import { dayStarts } from "@/lib/dayTime";
 import { ownZone } from "@/lib/ownZone";
+import { stayAtEnd } from "@/lib/stayAtEnd";
 import { cn } from "@/lib/utils";
 import { AnsweredInChat } from "@/notifications/ChatChannelSettings";
 import { typed } from "@/sound/store";
@@ -250,6 +251,12 @@ function DurableSessionView({
   const searchTarget = useRef<HTMLDivElement>(null);
   const newest = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const listEnd = useRef<ReturnType<typeof stayAtEnd> | null>(null);
+  useEffect(() => {
+    if (!list.current || !newest.current || typeof ResizeObserver === "undefined") return;
+    listEnd.current = stayAtEnd(list.current, newest.current);
+    return () => listEnd.current?.stop();
+  }, []);
   // A review link to a panel of the Heinzel's page (terms, recurring turns, notices, sources) lands on that page, with
   // this chat beside it; reviews decided in the chat itself (`agent-chat`, `approval-chat`) stay here. Only the
   // arrival counts: a review link left in the address never pulls the person back from where they went next.
@@ -354,8 +361,10 @@ function DurableSessionView({
   // A turn of this conversation is on its way: the message was handed over and the reply is awaited.
   const sending = busy && pending !== null;
   useEffect(() => {
-    if ((newestKey || sending) && !searchJump && historyCursors.length === 1 && !query.isPlaceholderData)
+    if ((newestKey || sending) && !searchJump && historyCursors.length === 1 && !query.isPlaceholderData) {
       revealNewest(list.current, newest.current);
+      listEnd.current?.shown();
+    }
   }, [newestKey, sending, searchJump, historyCursors.length, query.isPlaceholderData]);
   const activity = useQuery({
     queryKey: ["heinzel", "tool-activity", sessionId, activityLimit],

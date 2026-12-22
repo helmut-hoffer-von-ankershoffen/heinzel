@@ -101,7 +101,8 @@ export function WorkspacePanels({ panels, active, onSelect, flowing = false }: P
             flowing && panel.id !== "browser"
               ? panel.scrollable || panel.id === "page"
                 ? "shrink-0"
-                : "h-[min(36rem,75dvh)] shrink-0 overflow-hidden"
+                : // Shrinks to the room above the footer (a phone in landscape); below 10rem the workspace scrolls instead.
+                  "h-[min(36rem,75dvh)] min-h-40 shrink overflow-hidden"
               : "min-h-0 flex-1 overflow-hidden",
             panel.id !== selected && "hidden",
           )}
