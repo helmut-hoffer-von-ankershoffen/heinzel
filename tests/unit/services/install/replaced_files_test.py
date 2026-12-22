@@ -1,5 +1,6 @@
 """A running hz has all of itself in memory before its files are replaced (bead oom2g)."""
 
+import shutil
 import sys
 import threading
 from pathlib import Path
@@ -82,19 +83,22 @@ def test_an_old_hz_that_comes_back_beneath_its_own_process_finds_it_loaded(tmp_p
 # A process whose files another one replaced ---------------------------------------------------------------------------
 
 LATE = "a name the files of the new version have"
+ANOTHER = _replaced_files.Files((0, 0, 0, 0), ("heinzel-0.0.1.dist-info",))
+"""What this process started from, when now other files are there."""
 
 
 @pytest.fixture
 def swapped(monkeypatch):
     """Another process has just put another hz beneath this one, which has not loaded everything."""
-    monkeypatch.setattr(_replaced_files, "_started_with", (0, 0, 0, 0))
+    monkeypatch.setattr(_replaced_files, "_started_with", ANOTHER)
     monkeypatch.setattr(_replaced_files, "_loaded", False)
     monkeypatch.setattr(_replaced_files, "_noticed", threading.Event())
+    monkeypatch.setattr(_replaced_files, "_words", _replaced_files.UPDATED)
 
 
 @pytest.mark.parametrize("error", [ImportError, ModuleNotFoundError, AttributeError, TypeError])
-def test_old_code_that_meets_new_files_says_that_hz_restarts(swapped, error):
-    with pytest.raises(HeinzelError, match="was updated and is restarting") as raised, _replaced_files.answering():
+def test_old_code_that_meets_new_files_says_that_hz_was_updated(swapped, error):
+    with pytest.raises(HeinzelError, match="was updated while this ran") as raised, _replaced_files.answering():
         raise error(LATE)
     assert isinstance(raised.value.__cause__, error)  # the log and a traceback keep the reason
     assert _replaced_files.noticed()
@@ -103,7 +107,7 @@ def test_old_code_that_meets_new_files_says_that_hz_restarts(swapped, error):
 @pytest.mark.parametrize("state", ["the files it started with", "all of hz in memory", "an error of another kind"])
 def test_every_other_error_stays_what_it_is(swapped, monkeypatch, state):
     if state == "the files it started with":
-        monkeypatch.setattr(_replaced_files, "_started_with", _replaced_files._files())
+        monkeypatch.setattr(_replaced_files, "_started_with", _replaced_files.files())
     monkeypatch.setattr(_replaced_files, "_loaded", state == "all of hz in memory")
     error = ValueError if state == "an error of another kind" else ImportError
     with pytest.raises(error), _replaced_files.answering():
@@ -111,22 +115,54 @@ def test_every_other_error_stays_what_it_is(swapped, monkeypatch, state):
     assert not _replaced_files.noticed()
 
 
-def test_another_a_missing_and_the_same_hz_are_told_apart(tmp_path, monkeypatch):
+@pytest.fixture
+def tool(tmp_path, monkeypatch):
+    """The package of this hz in a tool folder, as version 1.0; a function that puts a version there."""
     package = tmp_path / "heinzel"
-    package.mkdir()
-    (package / "__init__.py").write_text("")
+
+    def put(*installed, package_there=True):
+        shutil.rmtree(package, ignore_errors=True)
+        for old in tmp_path.glob("*.dist-info"):
+            old.rmdir()
+        for version in installed:
+            (tmp_path / f"heinzel-{version}.dist-info").mkdir()
+        if package_there:
+            package.mkdir()
+            (package / "__init__.py").write_text("")
+
+    put("1.0")
     monkeypatch.setattr(_replaced_files, "PACKAGE", package)
-    monkeypatch.setattr(_replaced_files, "_started_with", _replaced_files._files())
-    assert not _replaced_files.replaced()
-    package.rename(tmp_path / "old")
-    assert _replaced_files.replaced()  # uv is at it
-    package.mkdir()
-    (package / "__init__.py").write_text("")
-    (tmp_path / "heinzel-99.0.dist-info").mkdir()
-    assert _replaced_files.replaced()
-    # `hz system plugin add` installs the tool again with the hz it has: nothing is missing, and no restart follows.
-    (tmp_path / f"heinzel-{heinzel.__version__}.dist-info").mkdir()
-    assert not _replaced_files.replaced()
+    monkeypatch.setattr(_replaced_files, "_started_with", _replaced_files.files())
+    return put
+
+
+@pytest.mark.parametrize(
+    ("now", "changed", "replaced"),
+    [
+        (None, False, False),
+        ({"installed": ["2.0"]}, True, True),
+        ({"installed": ["1.0", "2.0"]}, True, True),  # halfway
+        ({"installed": ["2.0"], "package_there": False}, True, True),  # halfway
+        ({"installed": [], "package_there": False}, True, True),  # uv is at it, or uninstalled
+        ({"installed": ["1.0"], "package_there": False}, True, True),
+        ({"installed": ["1.0"]}, True, False),  # `hz system plugin add` installs the same hz again
+    ],
+)
+def test_another_a_half_installed_and_the_same_hz_are_told_apart(tool, now, changed, replaced):
+    if now is not None:
+        tool(*now.pop("installed"), **now)
+    assert (_replaced_files.changed(), _replaced_files.replaced()) == (changed, replaced)
+
+
+def test_a_checkout_never_counts_as_replaced(tool, monkeypatch):
+    """Its files change with every edit and `git checkout`, and a bug there has to look like one."""
+    tool()
+    monkeypatch.setattr(_replaced_files, "_started_with", _replaced_files.files())
+    tool()
+    assert (_replaced_files.changed(), _replaced_files.replaced()) == (False, False)
+    monkeypatch.setattr(_replaced_files, "_loaded", False)
+    with pytest.raises(AttributeError), _replaced_files.answering():
+        raise AttributeError(LATE)
 
 
 def test_an_operation_that_needs_a_missing_file_answers_on_every_head(swapped, make_kernel):
@@ -141,11 +177,11 @@ def test_an_operation_that_needs_a_missing_file_answers_on_every_head(swapped, m
 
     kernel = make_kernel(probe=module)
     operation = next(let for _, let in kernel.lets(OperationLet) if let.name == "first-use")
-    with pytest.raises(HeinzelError, match="is restarting"):
+    with pytest.raises(HeinzelError, match="was updated while"):
         kernel.invoke(operation)
     answer = TestClient(build(kernel), base_url="http://127.0.0.1").get("/probe/first-use")
     assert answer.status_code == 503
-    assert answer.json() == {"error": _replaced_files.RESTARTING}
+    assert answer.json() == {"error": _replaced_files.UPDATED}
 
 
 def test_a_route_of_the_web_app_answers_too_and_other_import_errors_stay_bugs(swapped, monkeypatch):
@@ -157,6 +193,6 @@ def test_a_route_of_the_web_app_answers_too_and_other_import_errors_stay_bugs(sw
         raise ImportError(LATE)
 
     client = TestClient(app, raise_server_exceptions=False)
-    assert (client.get("/").status_code, client.get("/").json()) == (503, {"error": _replaced_files.RESTARTING})
-    monkeypatch.setattr(_replaced_files, "_started_with", _replaced_files._files())
+    assert (client.get("/").status_code, client.get("/").json()) == (503, {"error": _replaced_files.UPDATED})
+    monkeypatch.setattr(_replaced_files, "_started_with", _replaced_files.files())
     assert client.get("/").status_code == 500

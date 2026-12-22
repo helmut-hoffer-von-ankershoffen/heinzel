@@ -103,13 +103,14 @@ from heinzel.modules.system.updater._schedule_policy import (
 )
 from heinzel.modules.system.updater._schedule_policy import core_candidates as _core_candidates
 from heinzel.modules.system.updater._schedule_policy import old_enough as _old_enough
-from heinzel.modules.system.updater._schedule_retry import ScheduleRetry
+from heinzel.modules.system.updater._schedule_reload import ScheduleReload
 from heinzel.modules.system.updater._schedule_state import StateFiles
 from heinzel.modules.system.updater._schedule_state import locked as _locked
 from heinzel.modules.system.updater._schedule_state import try_lock as _try_lock
 from heinzel.modules.system.updater._schedule_state import unlock as _unlock
-from heinzel.services.install import _chosen_wheel
+from heinzel.services.install import _chosen_wheel, _replaced_files
 from heinzel.services.install._channels import CANDIDATE_CHANNELS
+from heinzel.services.install._start_check import Looks
 
 UpdateKernel = _schedule_kernel.UpdateKernel
 
@@ -160,7 +161,7 @@ events = get_logger("web.auto_update")
 _now: Callable[[], datetime] = SYSTEM_CLOCK.now  # The isolated server fixture advances this clock across restarts.
 
 
-class Schedule(SchedulePluginNews, ScheduleRetry):
+class Schedule(SchedulePluginNews, ScheduleReload):
     """Run the web server update plan, retaining its countdown, deferral and restart outcome."""
 
     files: ClassVar[StateFiles]
@@ -213,8 +214,8 @@ class Schedule(SchedulePluginNews, ScheduleRetry):
         """What held the countdown off at the last look, so the log says it once per change."""
         self._applying: IO[str] | None = None
         """Held from the start of an apply until this process ends, so no other `hz ui serve` applies meanwhile."""
-        self._reloading: str | None = None
-        """The installed hz this process asked to restart into; asked once, the restart replaces the process."""
+        self._looks = Looks()
+        """When a restart into another installed hz that did not work is tried again."""
         self.plan = self._read(fresh=True) or Plan()
         now = self._clock()
         self._next_check = now + self._between(*FIRST_CHECK)
@@ -302,6 +303,8 @@ class Schedule(SchedulePluginNews, ScheduleRetry):
         if self.development is not None:
             log_event(log, "update.auto.off", reason=self.development)
             return
+        if self._restart is not None:
+            _replaced_files.say(_replaced_files.UPDATING)  # from here on this process restarts itself
         threading.Thread(target=self._run, name="hz-auto-update", daemon=True).start()
 
     def stop(self) -> None:
@@ -342,7 +345,7 @@ class Schedule(SchedulePluginNews, ScheduleRetry):
             self._next_check = now + every + self._between(timedelta(0), jitter)
             checking = self.check(now)  # False once this process restarts into an hz installed under it
             self._after_check(now, every)
-        waiting = self.waiting_for()
+        waiting = self._held_off_by(asked=self.plan.opens(now))
         if waiting != self._waited:  # what holds the countdown off, in the log once per change
             self._waited = waiting
             log_event(log, "update.auto.waiting", waits_for=", ".join(waiting) or "nothing")
@@ -393,7 +396,7 @@ class Schedule(SchedulePluginNews, ScheduleRetry):
             return
         if getattr(result, "needs", None):
             log_event(log, "update.auto.repair", outcome="ok", detail=getattr(result, "message", ""))
-        if getattr(result, "restart_required", False) and self._restart is not None:
+        if getattr(result, "restart_required", False) and self._restart is not None and self._meeting_over():
             try:
                 self._restart()
             except Exception as exc:  # noqa: BLE001 - the plugins are installed; the next start loads them
@@ -546,7 +549,8 @@ class Schedule(SchedulePluginNews, ScheduleRetry):
         with self._editing() as plan:
             plan.restarting_to = after
         try:
-            self._restart()  # the apply lock stays held until this process is replaced
+            if self._meeting_over():  # one may have come up while it installed; False: this server ends anyway
+                self._restart()  # the apply lock stays held until this process is replaced
         except Exception as exc:  # noqa: BLE001 - the windows must stop showing "applying" and say what to do
             log_event(log, "update.auto.restart", level=logging.WARNING, outcome="error", version=after, error=str(exc))
             self._fail(
@@ -573,48 +577,6 @@ class Schedule(SchedulePluginNews, ScheduleRetry):
                 plan.apply_at = None
                 plan.window_at = self._clock() + POSTPONE
             return False
-        return True
-
-    def _installed_elsewhere(self) -> str | None:
-        """The hz version installed now when it isn't the one this process runs; None when it is, or can't be read.
-
-        `hz system update`, the footer of another window, another `hz ui serve` on this state folder or the desktop
-        app may have installed a release since this process started. Doubt counts as none: no restart on a guess.
-        """
-        try:
-            installed = self._kernel.resolve(Installation).installed_core_version()
-            return installed if Version(installed) != Version(self._version) else None
-        except Exception:  # noqa: BLE001 - unreadable metadata keeps this process; the next check asks again
-            log_event(log, "update.auto.installed_version", level=logging.DEBUG, outcome="unreadable", exc_info=True)
-            return None
-
-    def _load_installed(self, now: datetime) -> bool:
-        """Restart into the hz installed under this process, once idle; True while the installed one differs.
-
-        This process can't apply news then: `system.apply-announced` refuses an outdated process ("reload before
-        updating"), and that failure would hold every server on this state folder off for six hours, while the
-        footer keeps saying an update is available. The process that starts runs what is installed and asks for
-        news itself.
-        """
-        installed = self._installed_elsewhere()
-        if installed is None or self._restart is None:
-            return False
-        if self._reloading == installed:
-            return True
-        if waiting := self.waiting_for():
-            self._next_check = now + RELOAD_RETRY
-            log_event(log, "update.auto.reload", outcome="waiting", installed=installed, waiting=", ".join(waiting))
-            return True
-        log_event(log, "update.auto.reload", outcome="restarting", installed=installed, running=self._version)
-        self._reloading = installed
-        try:
-            self._restart()
-        except Exception as exc:  # noqa: BLE001 - this process keeps running; the next look tries again
-            self._reloading = None
-            self._next_check = now + RELOAD_RETRY
-            log_event(
-                log, "update.auto.reload", level=logging.WARNING, outcome="error", installed=installed, error=str(exc)
-            )
         return True
 
     def _tag_moved(self, news: dict[str, Any]) -> str | None:
@@ -688,11 +650,13 @@ class Schedule(SchedulePluginNews, ScheduleRetry):
                 apply_at=plan.apply_at if phase == "countdown" else None,
                 next_window_at=plan.window_at if phase == "waiting" else None,
                 postponements=plan.postponements,
-                message=None if self.development is not None else self._with_reason(plan.message),
+                message=None if self.development is not None else self._stuck_or(self._with_reason(plan.message)),
                 development=self.development,
                 held=self.development or (reason if reason == CHECKS_OFF else None),
                 error=None if self.development is not None else self._error,
-                last_failure=None if self.development else UpdateFailure.of(plan.failed_at, plan.failed_reason),
+                last_failure=None
+                if self.development
+                else self._stuck or UpdateFailure.of(plan.failed_at, plan.failed_reason),
                 by_hand=[] if self.development is not None else self.by_hand(),
                 holds=[] if self.development is not None else self.holds(),
                 checked_at=self._looked[0] if self._looked else None,
@@ -730,6 +694,7 @@ class Schedule(SchedulePluginNews, ScheduleRetry):
 
     def dismiss(self) -> AutoUpdateStatus:
         """The message was read, in one window for all of them."""
+        self._stuck_read = True
         with self._editing() as plan:
             plan.message = None
         return self.status()

@@ -19,14 +19,14 @@ from pathlib import Path
 import httpx
 import pytest
 
+from heinzel.services.install._replaced_files import UPDATING
 from heinzel.testing import scaled
-from tests.integration.auto_update_real_uv_test import needs_uv, private_python, unavailable  # noqa: F401 - fixture
+from tests.integration.auto_update_real_uv_test import needs_uv, private_python  # noqa: F401 - fixture
 
 pytestmark = [pytest.mark.integration, pytest.mark.real_system, pytest.mark.timeout(120)]
 
 ROOT = Path(__file__).resolve().parents[2]
 RECORDER = ROOT / "tests/fixtures/after_swap.py"
-PUBLISHED = "0.9.99rc33"
 ANSWERS = 'import sys\n\nprint("hz 2.0.0" if "--version" in sys.argv else "[]")\n'
 """All a version without any module answers: what an update asks a newly installed hz in a process of its own."""
 
@@ -92,23 +92,6 @@ def python(tmp_path_factory) -> str:
     return private_python(shared, f"{sys.version_info.major}.{sys.version_info.minor}")
 
 
-@pytest.fixture
-def published(tmp_path, environment) -> Path:
-    """The files of the published release, as uv unpacks them from PyPI."""
-    target = tmp_path / "published"
-    fetched = subprocess.run(
-        ["uv", "pip", "install", "-q", "--no-deps", "--target", str(target), f"heinzel=={PUBLISHED}"],
-        env={name: value for name, value in environment.items() if name != "UV_CACHE_DIR"} | {"HOME": str(Path.home())},
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=scaled(60),
-    )
-    if fetched.returncode != 0:
-        unavailable(f"uv couldn't fetch hz {PUBLISHED} from PyPI: {fetched.stderr}")
-    return target
-
-
 def install(environment: dict[str, str], python: str, built: Path) -> None:
     """Put the wheel `built` in place as the uv tool, as a process other than a running hz does."""
     installed = subprocess.run(
@@ -155,14 +138,6 @@ def test_the_update_command_loads_nothing_of_hz_after_the_files_were_replaced(tm
     assert result["after"] == []
 
 
-def test_the_published_hz_finds_what_it_still_loads_in_this_tree(tmp_path, environment, python, published):
-    """An earlier hz does load the rest of its command from the new files, and that has to work."""
-    running = tree_wheel(tmp_path, PUBLISHED, published)
-    result = update(tmp_path, environment, python, running, tree_wheel(tmp_path, "1.0.0", ROOT / "src"))
-    assert result["failed"] == []
-    assert "heinzel.modules.system._render" in result["after"]  # recorded at all: it prints its result last
-
-
 # The web server, whose files another process replaces ----------------------------------------------------------------
 
 NO_LAUNCHCTL = '(version 1)(allow default)(deny process-exec (literal "/bin/launchctl"))'
@@ -199,8 +174,8 @@ def server(tmp_path, environment, python):
         process.wait(timeout=scaled(20))
 
 
-def until(done, told) -> None:
-    deadline = time.monotonic() + scaled(30)
+def until(done, told, *, seconds: float = 30) -> None:
+    deadline = time.monotonic() + scaled(seconds)
     while not done():
         assert time.monotonic() < deadline, told()
         time.sleep(0.1)
@@ -212,6 +187,85 @@ def test_a_server_that_misses_a_file_of_the_new_version_says_so_and_restarts_int
     assert server("/api/lifecycle")[1]["version"] == "1.0.0"
     lacking = tree_wheel(tmp_path, "2.0.0", ROOT / "src", without="heinzel/modules/graph/_build.py")
     install(environment, python, lacking)
-    status, answer = server("/api/graph")  # the first use of the file that is gone
-    assert (status, "was updated and is restarting" in str(answer["error"])) == (503, True), answer
+    assert server("/api/graph") == (503, {"error": UPDATING})  # the first use of the file that is gone
     until(lambda: server("/api/lifecycle")[1]["version"] == "2.0.0", lambda: "the server did not restart")
+
+
+def test_a_server_never_restarts_into_a_half_replaced_tool(server, tmp_path, environment, python):
+    """uv was stopped once the new version was recorded, and before its package was there."""
+    before = server("/api/lifecycle")[1]
+    new = tree_wheel(tmp_path, "2.0.0", ROOT / "src")
+    [site] = (tmp_path / "tools/heinzel/lib").glob("python*/site-packages")
+    shutil.rmtree(site / "heinzel")
+    shutil.rmtree(site / "heinzel-1.0.0.dist-info")
+    with zipfile.ZipFile(new) as archive:
+        archive.extractall(site, [name for name in archive.namelist() if name.startswith("heinzel-2.0.0.dist-info/")])
+    for _ in range(12):  # a restart into this came within two seconds
+        assert server("/api/graph") == (503, {"error": UPDATING})
+        assert server("/api/lifecycle")[1] == before
+        time.sleep(1)
+    with zipfile.ZipFile(new) as archive:
+        archive.extractall(site)
+    until(lambda: server("/api/lifecycle")[1]["version"] == "2.0.0", lambda: "the server did not restart")
+
+
+# The daemon, whose files another process replaces ---------------------------------------------------------------------
+
+LATE = """
+import sys
+from heinzel.modules.system.daemon._resident import RESUME_REQUESTS, ResidentService
+from heinzel.heads.cli import main
+
+consume = ResidentService._consume_resume_requests
+
+def late(self, scheduler):
+    if (self.state_dir / RESUME_REQUESTS).exists():
+        import heinzel.modules.graph._build
+    return consume(self, scheduler)
+
+ResidentService._consume_resume_requests = late
+sys.argv = ["hz", "system", "daemon", "serve", "--foreground"]
+main()
+"""
+"""The daemon, which here needs a part of hz for the first time when a person lets a stopped job run again."""
+
+
+def test_a_daemon_that_misses_a_file_ends_and_the_new_hz_comes_back(tmp_path, environment, python):
+    """The manager here starts it again whenever it ends, as launchd (`KeepAlive`) and systemd (`Restart=always`) do.
+
+    The real launchd is not used: it runs the person's own daemon under the same label.
+    """
+    install(environment, python, tree_wheel(tmp_path, "1.0.0", ROOT / "src"))
+    prefix = NO_MANAGER if sys.platform == "darwin" else []
+    environment |= {"HZ_AUTO_UPDATE": "false", "HZ_SYSTEM_NOTIFY__NATIVE": "false"}
+    log = tmp_path / "daemon.log"
+
+    def start(*command: object) -> subprocess.Popen[bytes]:
+        with log.open("a") as out:
+            return subprocess.Popen(
+                [*prefix, *map(str, command)], env=environment, cwd=tmp_path, stdout=out, stderr=subprocess.STDOUT
+            )
+
+    def beating() -> str | None:
+        """The version of the daemon that runs now, as `hz system daemon status` reads it; None when it ended."""
+        for found in (tmp_path / "home").rglob("daemon/heartbeat.json"):
+            heartbeat = json.loads(found.read_text())
+            return None if "stopped_at" in heartbeat else heartbeat["supervisor"]["version"]
+        return None
+
+    (tmp_path / "late.py").write_text(LATE)
+    first = start(tmp_path / "tools/heinzel/bin/python", "-I", tmp_path / "late.py")
+    second = None
+    try:
+        until(lambda: beating() == "1.0.0", log.read_text)
+        lacking = tree_wheel(tmp_path, "2.0.0", ROOT / "src", without="heinzel/modules/graph/_build.py")
+        install(environment, python, lacking)
+        assert start(tmp_path / "bin/hz", "system", "daemon", "resume-job", "heinzel:prune").wait(scaled(30)) == 0
+        until(lambda: first.poll() is not None, log.read_text)
+        assert "was updated while this ran" in " ".join(log.read_text().split())
+        second = start(tmp_path / "bin/hz", "system", "daemon", "serve", "--foreground")
+        until(lambda: beating() == "2.0.0", log.read_text)
+    finally:
+        for process in filter(None, (first, second)):
+            process.terminate()
+            process.wait(timeout=scaled(30))

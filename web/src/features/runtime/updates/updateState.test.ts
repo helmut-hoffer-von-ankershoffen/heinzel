@@ -674,6 +674,18 @@ it("keeps telling the last failed update after its message was read, until one w
   expect(describe({ ...base, plan: { ...plan, last_failure: null } }).kind).toBe("current");
 });
 
+it("names the command for an update that did not finish, with automatic updates off too", () => {
+  // Half of another version is installed: the server stays on this one, and only a person can repair it.
+  const words =
+    "An update of Heinzelmännchen did not finish. Run this in a terminal: uvx --from heinzel@latest hz-install";
+  const stuck = { ...plan, message: words, last_failure: { at: at("09:15"), reason: words } };
+  const off = { enabled: false, phase: "off" as const, reason: "Automatic updates are off." };
+  for (const now of [stuck, { ...stuck, ...off }, { ...stuck, ...off, message: null }]) {
+    const view = describe({ ...base, status: { ...status, installed: "0.9.30" }, plan: now });
+    expect(view.rows.filter((row) => `${row.text} ${row.detail ?? ""}`.includes(words))).toHaveLength(1);
+  }
+});
+
 it("says a recorded failure as a past event once nothing waits to install (an owner's Mac, bead c6dbr)", () => {
   // The server still holds a failure, its retry time is over, its message is gone, and this version is the newest.
   const failure = { at: hoursAgo(9), reason: "uv failed: a file exited 2" };

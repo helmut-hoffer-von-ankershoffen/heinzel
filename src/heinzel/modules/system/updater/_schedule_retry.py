@@ -26,7 +26,7 @@ import subprocess
 import sys
 import threading
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from heinzel._adapter_system import SYSTEM_RUNNER
@@ -35,16 +35,9 @@ from heinzel.kernel._logging import get_logger, log_event
 from heinzel.modules.system._handover import RestoredHandoverError
 from heinzel.modules.system.updater._busy import gate_present
 from heinzel.modules.system.updater._schedule_busy import ScheduleBusy
-from heinzel.modules.system.updater._schedule_plan import (
-    RELOAD_RETRY,
-    Plan,
-    download_failed,
-    failed,
-    failure_message,
-)
+from heinzel.modules.system.updater._schedule_plan import Plan, download_failed, failed, failure_message
 from heinzel.modules.system.updater._schedule_release import plan_news
 from heinzel.modules.system.updater._schedule_state import unlock as _unlock
-from heinzel.services.install import _replaced_files
 
 log = logging.getLogger("heinzel.heads.web._auto_update")
 """The logger the web head's updater always had: log names stay as they were before the plan moved here."""
@@ -115,7 +108,6 @@ class ScheduleRetry(ScheduleBusy):
     _looked: tuple[datetime, bool, bool] | None
     plan: Plan
 
-    _reload_at: datetime = datetime.min.replace(tzinfo=UTC)
     _failed_checks: int = 0
     """Consecutive unanswered checks, capped once the retry reaches the usual cadence; this process only."""
 
@@ -140,21 +132,6 @@ class ScheduleRetry(ScheduleBusy):
         log_event(events, "update.auto.failed", level=logging.WARNING, outcome="error", reason=self.plan.failed_reason)
         _unlock(self._applying)
         self._applying = None
-
-    def _load_installed(self, now: datetime) -> bool:
-        """Restart into the hz installed under this process, declared by `Schedule`."""
-        raise NotImplementedError
-
-    def _files_replaced(self, now: datetime) -> bool:
-        """Whether this process restarts because something failed on the files another update replaced.
-
-        At the next step instead of the next check, and with automatic updates off too: nothing is installed. When
-        work holds the restart off, or it fails, it is asked again after `RELOAD_RETRY`.
-        """
-        if not _replaced_files.noticed() or now < self._reload_at:
-            return False
-        self._reload_at = now + RELOAD_RETRY
-        return self._load_installed(now)
 
     def _with_reason(self, message: str | None) -> str | None:
         """The plan's failure message with why it failed, when this process saw the failure; the stored words stay."""

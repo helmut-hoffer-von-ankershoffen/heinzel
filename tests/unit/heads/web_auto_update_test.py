@@ -17,6 +17,7 @@ from heinzel import Settings
 from heinzel.heads import web
 from heinzel.heads.web import _auto_update as routes
 from heinzel.heads.web._auto_update import Activity, AutoUpdater
+from heinzel.heads.web._meeting_hold import MeetingHold
 from heinzel.kernel import (
     CorePin,
     Installation,
@@ -37,6 +38,7 @@ from heinzel.modules.system.updater._schedule import Plan
 from heinzel.modules.system.updater._schedule_plugins import ScheduledPlugins
 from heinzel.services.install import _replaced_files
 from heinzel.services.install._receipt_pins import RELEASE_WHEEL_PREFIX
+from heinzel.services.install._replaced_files import RestartingError
 from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
@@ -1888,15 +1890,18 @@ def test_the_restart_into_the_installed_hz_waits_for_work_and_retries_a_failed_r
     assert calls["update"] == 0
 
 
-@pytest.mark.parametrize("enabled", [True, False])
-def test_a_server_that_failed_on_replaced_files_restarts_at_once(make_kernel, tmp_path, monkeypatch, enabled):
-    """Not at the next check, half an hour away, and with automatic updates off too: nothing is installed."""
-    made, clock, calls, kernel = updater(make_kernel, tmp_path)
-    monkeypatch.setattr(made, "reason", lambda: None if enabled else "off")
+@pytest.fixture
+def replaced(make_kernel, tmp_path, monkeypatch):
+    """A server with automatic updates off, whose files another process just replaced by 9.9.9; one that has failed
+    on them. It comes with the background thread's own loop, a step each second."""
+    made, clock, calls, kernel = updater(make_kernel, tmp_path, on=False)
     installed_under(kernel, tmp_path, "9.9.9")
+    another = _replaced_files.Files(None, ("heinzel-1.0.0.dist-info",))
+    monkeypatch.setattr(_replaced_files, "_started_with", another)
+    monkeypatch.setattr(_replaced_files, "_noticed", threading.Event())
+    monkeypatch.setattr(_replaced_files, "_words", _replaced_files.UPDATING)
 
     def run(seconds):
-        """The background thread's own loop, a step each second."""
         steps = iter(range(seconds + 1))
 
         def wait(_seconds):
@@ -1906,15 +1911,145 @@ def test_a_server_that_failed_on_replaced_files_restarts_at_once(make_kernel, tm
         monkeypatch.setattr(made, "_stop", SimpleNamespace(wait=wait, is_set=lambda: False))
         made._run()
 
-    run(2)
-    assert calls["restart"] == 0
-    monkeypatch.setattr(_replaced_files, "noticed", lambda: True)
-    made._activity.enter()
-    run(2)
-    assert calls["restart"] == 0  # work comes first
-    made._activity.leave()
-    run(60)
-    assert calls == {"restart": 1, "update": 0}
+    return SimpleNamespace(made=made, calls=calls, kernel=kernel, run=run, answer=lambda: str(RestartingError()))
+
+
+def test_a_server_that_failed_on_replaced_files_restarts_at_once(replaced):
+    """Not at the next check, half an hour away, and with automatic updates off too: nothing is installed."""
+    replaced.run(2)
+    assert replaced.calls["restart"] == 0
+    _replaced_files._noticed.set()
+    replaced.made._activity.enter()
+    replaced.run(2)
+    assert replaced.calls["restart"] == 0  # work comes first
+    replaced.made._activity.leave()
+    replaced.run(60)
+    assert replaced.calls == {"restart": 1, "update": 0}
+
+
+def test_a_server_stays_while_the_installed_hz_does_not_start_and_says_what_to_run(replaced, caplog):
+    tries = []
+
+    def refused():
+        tries.append(1)
+        raise RestartingError
+
+    replaced.made._restart = refused
+    _replaced_files._noticed.set()
+    replaced.run(9 * 60)
+    assert len(tries) == 13 + 7  # every five seconds for a minute, then every minute
+    assert replaced.answer() == "Heinzelmännchen is being updated. Try again in a moment."
+    assert replaced.made.status().message is None
+    replaced.run(2 * 60)
+    status = replaced.made.status()
+    assert status.message == status.last_failure.reason == replaced.answer()
+    assert "did not finish. Run this in a terminal: uvx --from heinzel@latest hz-install" in status.message
+    assert [r.levelname for r in caplog.records if getattr(r, "outcome", "") == "stuck"] == ["ERROR"]  # once
+    replaced.made.dismiss()
+    assert replaced.made.status().message is None  # read in every window; Settings goes on saying it
+    assert "Run this" in replaced.made.status().last_failure.reason
+
+    replaced.made._restart = lambda: replaced.calls.update(restart=1)  # repaired: it restarts by itself
+    replaced.run(60)
+    assert replaced.calls == {"restart": 1, "update": 0}
+
+
+def test_an_unreadable_installation_counts_as_one_that_does_not_start(replaced, tmp_path):
+    installed_under(replaced.kernel, tmp_path, auto.HeinzelError("no metadata"))  # uv was stopped halfway
+    _replaced_files._noticed.set()
+    replaced.run(11 * 60)
+    assert replaced.calls["restart"] == 0
+    assert "Run this in a terminal" in replaced.made.status().last_failure.reason
+
+
+def test_the_earlier_files_coming_back_end_it_without_a_restart(replaced, tmp_path, monkeypatch):
+    installed_under(replaced.kernel, tmp_path, auto.HeinzelError("no metadata"))
+    _replaced_files._noticed.set()
+    replaced.run(11 * 60)
+    installed_under(replaced.kernel, tmp_path, "1.0.0")
+    monkeypatch.setattr(_replaced_files, "_started_with", _replaced_files.files())
+    replaced.run(60)
+    assert replaced.made.status().last_failure is None
+    assert (replaced.calls["restart"], _replaced_files.noticed()) == (0, False)
+
+
+def test_no_restart_in_front_of_a_meeting_countdown(replaced):
+    asked = []
+    replaced.made.meeting = lambda wait: asked.append(wait) or True
+    replaced.run(120)
+    assert asked == []  # nothing waits for a restart: the calendar is not read for it
+    _replaced_files._noticed.set()
+    replaced.run(300)
+    assert replaced.calls["restart"] == 0
+    assert len(asked) <= 6
+    assert "restarts after the meeting countdown" in replaced.answer()
+    replaced.made.meeting = lambda _wait: False
+    replaced.run(60)
+    assert replaced.calls["restart"] == 1
+
+
+def test_an_automatic_update_which_ends_in_a_restart_waits_for_a_meeting_countdown_too(make_kernel, tmp_path):
+    made, clock, calls, _ = updater(make_kernel, tmp_path)
+    made.meeting = lambda _wait: True
+    advance(made, clock, 5 * 60)
+    assert made.status().phase == "waiting"
+    made.meeting = lambda _wait: False
+    advance(made, clock, 1)
+    assert made.status().phase == "countdown"
+    made.meeting = lambda _wait: True  # one came up meanwhile
+    advance(made, clock, 60)
+    assert (made.status().phase, calls["update"]) == ("waiting", 0)
+
+
+def test_the_calendar_is_read_only_when_a_countdown_could_open(make_kernel, tmp_path):
+    made, clock, _, _ = updater(make_kernel, tmp_path)
+    asked = []
+    made.meeting = lambda wait: asked.append(wait) or False
+    advance(made, clock, 5 * 60)
+    assert asked
+    made.postpone()  # it waits, for hours maybe
+    asked.clear()
+    advance(made, clock, 5 * 60)
+    assert (made.status().phase, asked) == ("waiting", [])
+
+
+def test_a_server_that_cannot_restart_itself_says_nothing_about_a_stuck_update(replaced):
+    replaced.made._restart = None
+    _replaced_files._noticed.set()
+    replaced.run(11 * 60)
+    assert replaced.made.status().last_failure is None
+
+
+def test_an_update_that_took_until_a_meeting_countdown_restarts_after_it(make_kernel, tmp_path, monkeypatch):
+    made, clock, calls, _ = updater(make_kernel, tmp_path)
+    seen = []
+
+    def meeting(_wait):
+        """None as the countdown opens and runs; one from the moment the update has installed, for two looks."""
+        if calls["update"]:
+            seen.append(calls["restart"])
+        return 0 < len(seen) <= 2
+
+    made.meeting = meeting
+    monkeypatch.setattr(made, "_stop", SimpleNamespace(wait=lambda _seconds: False, is_set=lambda: False))
+    advance(made, clock, 5 * 60)
+    advance(made, clock, 30)
+    assert (seen[:3], calls) == ([0, 0, 0], {"restart": 1, "update": 1})
+
+
+def test_a_server_that_ends_during_a_meeting_countdown_does_not_restart(make_kernel, tmp_path, monkeypatch):
+    made, clock, calls, _ = updater(make_kernel, tmp_path)
+    made.meeting = lambda _wait: calls["update"] > 0
+    monkeypatch.setattr(made, "_stop", SimpleNamespace(wait=lambda _seconds: True, is_set=lambda: True))
+    advance(made, clock, 5 * 60)
+    advance(made, clock, 30)
+    assert calls == {"restart": 0, "update": 1}
+
+
+def test_the_web_app_gives_its_updater_the_hold_of_the_mac_apps_update(make_kernel, tmp_path):
+    settings = Settings(state_dir=tmp_path / "state", cache_dir=tmp_path / "cache")
+    app = web.build(make_kernel(builtins=True, settings_=settings), port=8000, token=TOKEN, static=None)
+    assert isinstance(app.state.auto_update.meeting, MeetingHold)
 
 
 def test_an_install_under_the_server_during_the_countdown_restarts_instead_of_applying(make_kernel, tmp_path):

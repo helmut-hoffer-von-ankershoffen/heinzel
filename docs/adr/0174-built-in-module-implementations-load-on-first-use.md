@@ -57,9 +57,15 @@ the names stay where they were, and Python resolves them on first use.
 6. The process that replaces hz's files loads every built-in module right before (`services.install._replaced_files`),
    about a second of work: from then on it takes nothing from the disk, whatever the new version has or lacks.
 7. A server, a daemon or an MCP process whose files another process replaced answers what it can no longer load with
-   "Heinzelmännchen was updated and is restarting" (HTTP 503). The web server then restarts within seconds, or once
-   its work is done, and the daemon ends and is started again by launchd or systemd. An MCP process over stdio stays until its
-   client starts it again.
+   one sentence instead of an import error: the web server "is being updated" (HTTP 503), the others "was updated while
+   this ran". A checkout never counts as replaced, so a bug there looks like one.
+8. Before a server or the daemon ends in favour of the installed hz, that one starts once in a process of its own
+   (`services.install._start_check`): it loads what a server loads and finds every file it was installed with. While it
+   doesn't, the process stays and looks again, a server after ten minutes with the command that repairs the
+   installation in the log and in Settings.
+9. No restart that nobody asked for happens in front of a meeting countdown: the web server's own, the one at the end
+   of an automatic update and the one an open window asks for wait for the hold of the Mac app's update.
+   A person who asks for a restart gets it.
 
 ### Consequences
 

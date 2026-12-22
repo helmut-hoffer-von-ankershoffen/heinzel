@@ -133,6 +133,10 @@ class Plan:
         """Whether anything newer is waiting to be installed."""
         return self.core is not None or bool(self.plugins)
 
+    def opens(self, now: datetime) -> bool:
+        """Whether the countdown runs, or may start at `now` if nothing holds it off."""
+        return self.pending and (self.apply_at is not None or self.window_at is None or now >= self.window_at)
+
     def expired(self, running: str, now: datetime) -> bool:
         """Whether the failure kept is history: its version is older than `running`, or its retry time passed."""
         old = self.failed_on is not None and _older(self.failed_on, running)

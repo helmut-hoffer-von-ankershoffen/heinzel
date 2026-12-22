@@ -354,6 +354,7 @@ def add_updates(  # noqa: PLR0913 - the server's parts and its two busy checks, 
             else None
         )
         desktop = _desktop_status(app_waits)
+        installed = _installed_core(installation) if restartable else None
         return UpdateStatus(
             current=__version__,
             latest=cache.latest if enabled else None,
@@ -365,8 +366,8 @@ def add_updates(  # noqa: PLR0913 - the server's parts and its two busy checks, 
             check_failed=enabled and cache.error is not None,
             check_error=" ".join(cache.error.split())[:300] if enabled and cache.error else None,
             reason=reason,
-            installed=_installed_core(installation) if restartable else None,
-            idle=not busy(),
+            installed=installed,
+            idle=not busy() and not (installed is not None and meeting(1.0)),  # idle, a window restarts this server
             app_idle=not app_busy() and not (desktop is not None and desktop.behind and meeting(1.0)),
             desktop=desktop,
         )

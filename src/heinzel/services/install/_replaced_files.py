@@ -5,8 +5,8 @@ are missing, a module is gone, and a command that did its work ends with an impo
 the files loads all of hz first (`load_everything`), and from then on needs nothing of it from the disk.
 
 A server, a daemon or an MCP process can't know that another process is about to do so, and loading everything would
-cost each of them 100 MB for good. They answer what they can no longer do with `RestartingError` (`answering`), and the
-web server's updater then restarts it at once (`noticed`).
+cost each of them 100 MB for good. They answer what they can no longer do with `RestartingError` (`answering`). The
+web server's updater then restarts it (`noticed`), once the new hz starts (`_start_check`).
 """
 
 import importlib
@@ -16,6 +16,7 @@ import threading
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import NamedTuple
 
 from heinzel.services.core._logging import get_logger, log_event
 from heinzel.spec._errors import HeinzelError
@@ -26,36 +27,63 @@ PACKAGE = Path(__file__).resolve().parents[2]
 """The folder of the hz this process runs."""
 NOT_RUNNING = ("heinzel.testing", "heinzel._testing", "heinzel.conformance", "heinzel.__main__")
 """The start of the names of what no running hz uses: the test harness, which needs pytest, and the program's entry."""
-RESTARTING = "Heinzelmännchen was updated and is restarting. Try again in a moment; if this stays, restart it yourself."
+UPDATED = "Heinzelmännchen was updated while this ran. Start it again."
+"""What a process says that nobody restarts: a command, or an agent's connection."""
+UPDATING = "Heinzelmännchen is being updated. Try again in a moment."
+"""What the web server says, which restarts itself."""
 _once = threading.Lock()
 _loaded = False
 _noticed = threading.Event()
+_words = UPDATED
 
 
 class RestartingError(HeinzelError):
     """What was asked needs a part of hz that this process had not loaded before an update replaced its files."""
 
     def __init__(self) -> None:
-        """Say that it restarts."""
-        super().__init__(RESTARTING)
+        """Say what happens next, as this process last put it (`say`)."""
+        super().__init__(_words)
 
 
-def _files() -> tuple[int, int, int, int] | None:
-    """What tells this hz's files from those of another installation; None while there are none."""
+class Files(NamedTuple):
+    """What tells one installation of hz from another."""
+
+    package: tuple[int, int, int, int] | None
+    """The package's own file; None while there is none."""
+    installed: tuple[str, ...]
+    """The versions beside it that are recorded as installed: none for a checkout, two halfway through an update."""
+
+
+def files() -> Files:
+    """The installation this process loads from, as it is now."""
     try:
         found = (PACKAGE / "__init__.py").stat()
+        package = found.st_dev, found.st_ino, found.st_mtime_ns, found.st_size
     except OSError:
-        return None
-    return found.st_dev, found.st_ino, found.st_mtime_ns, found.st_size
+        package = None
+    return Files(package, tuple(sorted(path.name for path in PACKAGE.parent.glob("heinzel-*.dist-info"))))
 
 
-_started_with = _files()
+_started_with = files()
+
+
+def changed() -> bool:
+    """Whether the installation is no longer the one this process started from; never for a checkout."""
+    return bool(_started_with.installed) and files() != _started_with
 
 
 def replaced() -> bool:
-    """Whether this process now loads from another version's files, or from none; an installation again is neither."""
-    running = getattr(sys.modules["heinzel"], "__version__", "")
-    return _files() != _started_with and not (PACKAGE.parent / f"heinzel-{running}.dist-info").is_dir()
+    """Whether this process now loads from another version's files, or from none.
+
+    The same version installed again is neither: `hz system plugin add` does that, and nothing is missing then.
+    """
+    now = files()
+    return changed() and (now.package is None or now.installed != _started_with.installed)
+
+
+def notice() -> None:
+    """Something this process should do needs the files it started from, which were replaced."""
+    _noticed.set()
 
 
 def noticed() -> bool:
@@ -63,9 +91,20 @@ def noticed() -> bool:
     return _noticed.is_set()
 
 
+def say(words: str) -> None:
+    """Answer with `words` from here on what this process can't do because its files were replaced."""
+    global _words  # noqa: PLW0603 - once per process
+    _words = words
+
+
+def forget() -> None:
+    """The files this process started from are back: nothing is missing any more."""
+    _noticed.clear()
+
+
 @contextmanager
 def answering() -> Generator[None]:
-    """Say that hz restarts when the block fails because its files were replaced.
+    """Say that hz is being updated when the block fails because its files were replaced.
 
     Old code that meets new files fails at the import, at a name the loaded module lacks or at a changed signature.
 
@@ -80,8 +119,8 @@ def answering() -> Generator[None]:
     except (ImportError, AttributeError, TypeError) as exc:
         if _loaded or not replaced():
             raise
-        _noticed.set()
-        log_event(log, "update.files_replaced", level=logging.WARNING, outcome="restarting", exc_info=True)
+        notice()
+        log_event(log, "update.files_replaced", level=logging.WARNING, outcome="missing", exc_info=True)
         raise RestartingError from exc
 
 
@@ -129,8 +168,13 @@ __all__ = [
     "RestartingError",
     "answering",
     "built_in_modules",
+    "changed",
+    "files",
+    "forget",
     "load_everything",
+    "notice",
     "noticed",
     "replaced",
     "runs_from",
+    "say",
 ]

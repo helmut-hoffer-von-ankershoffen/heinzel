@@ -304,6 +304,17 @@ def test_the_status_says_when_server_work_holds_an_automatic_restart(make_kernel
     assert app.get("/api/update-status", headers=AUTH).json()["idle"] is True
 
 
+def test_a_meeting_countdown_holds_the_restart_a_window_asks_for_by_itself(make_kernel, tmp_path, monkeypatch):
+    """An idle server that runs an older hz than is installed is restarted by the open window (`autoLoad.ts`)."""
+    on_screen = [True]
+    monkeypatch.setattr(web, "meeting_hold", lambda _kernel: lambda _wait: on_screen[0])
+    app = client(make_kernel, tmp_path, installation=Upgraded(tmp_path, "999.0.0"))
+    held = app.get("/api/update-status", headers=AUTH).json()
+    assert (held["installed"], held["idle"]) == ("999.0.0", False)
+    on_screen[0] = False
+    assert app.get("/api/update-status", headers=AUTH).json()["idle"] is True
+
+
 @pytest.mark.parametrize("step", ["applying", "restarting_to"])
 def test_an_automatic_update_in_progress_holds_an_automatic_restart(make_kernel, tmp_path, step):
     app = client(make_kernel, tmp_path, installation=Upgraded(tmp_path, "999.0.0"))

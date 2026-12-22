@@ -5,6 +5,7 @@ Every collaborator resolves through the `heinzel.heads.web` facade at call time,
 `web.sys` and the other names keep steering a server started through `web.serve`.
 """
 
+import logging
 import socket
 import sys
 import threading
@@ -16,8 +17,10 @@ from typing import TYPE_CHECKING, Protocol, cast
 from heinzel.heads.web._resume import accept, offer
 from heinzel.heads.web._self_heal import heal_command, healing
 from heinzel.heads.web._shutdown import Stopping, restart_deadline
-from heinzel.kernel import installation_mutation_pending
+from heinzel.kernel import HeinzelError, installation_mutation_pending
+from heinzel.kernel._logging import log_event
 from heinzel.services.core._activity import sampling
+from heinzel.services.install import _replaced_files, _start_check
 
 if TYPE_CHECKING:
     from heinzel.heads.web._auto_update import AutoUpdater
@@ -27,6 +30,8 @@ else:
     from heinzel.kernel import _kernel
 
     HeadKernel = getattr(_kernel, "HeadKernel", _kernel.Kernel)
+
+log = logging.getLogger(__name__)
 
 
 def _head() -> ModuleType:
@@ -87,6 +92,29 @@ SUCCESSOR = Path(__file__).with_name("_resume.py")
 """What reads the handover pipe in the hz now on disk; a version before 0.9.99, installed or put back, has none."""
 
 
+def restart_after_answering(restart: Callable[[], None]) -> Callable[[], None]:
+    """`restart` for the control socket, whose client waits two seconds: a busy Mac starts the new hz slower to ask it.
+
+    Only where the installed files changed is there something to ask. If that hz doesn't start, this server stays, and
+    its updater goes on trying.
+    """
+
+    def ask_then_restart() -> None:
+        try:
+            restart()
+        except HeinzelError as exc:
+            _replaced_files.notice()
+            log_event(log, "web.restart", level=logging.WARNING, outcome="stays", error=str(exc))
+
+    def request() -> None:
+        if _replaced_files.changed():
+            threading.Thread(target=ask_then_restart, name="hz-restart", daemon=True).start()
+        else:
+            restart()
+
+    return request
+
+
 class _Handover:
     """What a restart gives the successor, and the one replacement of this process by it."""
 
@@ -120,6 +148,7 @@ class _Handover:
             self._replace()
 
     def _replace(self) -> None:
+        _start_check.hold_until_it_starts()
         web = _head()
         executable = web.sys.executable
         command = [executable, "-m", "heinzel", *web.sys.argv[1:]]
@@ -204,6 +233,7 @@ def serve(  # noqa: PLR0913 - the options of `hz ui serve`, one lifecycle
     )
 
     def restart() -> None:
+        _start_check.require()  # whoever asked: never into an hz that doesn't start
         handover.prepare(stopping)
         server.should_exit = True
 
@@ -245,7 +275,7 @@ def serve(  # noqa: PLR0913 - the options of `hz ui serve`, one lifecycle
         lifecycle.instance,
         lifecycle.version,
         url,
-        restart_server,
+        restart_after_answering(restart_server),
         lambda: setattr(server, "should_exit", True),
         register_bridge=bridge.register,
         check_schedule=lambda: app.state.auto_update.check_schedule(),  # noqa: PLW0108 - read when asked, not here
