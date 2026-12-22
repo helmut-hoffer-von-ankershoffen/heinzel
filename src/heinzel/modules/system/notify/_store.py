@@ -96,17 +96,22 @@ CLOCK_SKEW = timedelta(minutes=15)
 not replay a reminder (a test pins six), a clock that was an hour or a day ahead must not silence them."""
 
 
+KEY_GRACE = timedelta(days=1)
+"""How long the key of an expired reminder is kept: longer than any clock that was ahead for a moment."""
+
+
 def _advance_expiry(state: _State, now: datetime) -> datetime:
     instant = now.astimezone(UTC)
     mark = state.expiring_watermark
     if mark is not None and mark - instant > CLOCK_SKEW:
         # The clock was ahead once (set by hand, or before the network time came): every reminder up to that time
-        # would count as expired. Back to now; the keys still prevent a second reminder.
+        # would count as expired. Back to now; the keys, kept for a day beyond their expiry, prevent a second reminder.
         log_event(_EVENTS, "notify.store.clock_back", level=logging.WARNING, ahead=str(mark - instant))
         mark = instant
     watermark = max(instant, mark or instant)
     state.expiring_watermark = watermark
-    state.expiring_keys = {key: expiry for key, expiry in state.expiring_keys.items() if expiry > watermark}
+    # A key outlives its reminder by KEY_GRACE: a clock that was ahead and is right again does not tell it twice.
+    state.expiring_keys = {key: expiry for key, expiry in state.expiring_keys.items() if expiry > watermark - KEY_GRACE}
     for index, notice in enumerate(state.notices):
         if notice.expires is not None and notice.expires <= watermark and notice.delivered_by is None:
             state.notices[index] = notice.model_copy(update={"popup": False, "held": "expired"})

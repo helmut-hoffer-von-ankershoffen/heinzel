@@ -159,13 +159,48 @@ def test_expiring_receipts_compact_without_replaying_on_clock_rollback(make, set
         NoticeKind.CALENDAR, "Meeting", "Next", key="new", expires=clock.now + timedelta(minutes=5), **args
     )
     state = json.loads((settings.state_dir / "notify" / "notices.json").read_text())
-    assert len(state["expiring_keys"]) == 1
+    assert (
+        len(state["expiring_keys"]) == 2
+    )  # an expired key is kept for a day: a clock that was ahead may be right again
     clock.now = start
     assert make(calendar=True, working_hours=False).emit_once(
         NoticeKind.CALENDAR, "Meeting", "Soon", key="old", expires=start + timedelta(minutes=5), **args
     )
     assert len(service.recent()) == 2
     assert next(notice for notice in service.recent() if notice.key == "old").held == "expired"
+
+
+def test_expired_receipts_are_compacted_after_a_day(make, settings, clock):
+    service = make(calendar=True, working_hours=False)
+    args = {"route": "/", "command": "hz org agenda"}
+    assert service.emit_once(
+        NoticeKind.CALENDAR, "Meeting", "Soon", key="old", expires=clock.now + timedelta(minutes=5), **args
+    )
+    clock.now += timedelta(days=2)
+    assert service.emit_once(
+        NoticeKind.CALENDAR, "Meeting", "Next", key="new", expires=clock.now + timedelta(minutes=5), **args
+    )
+    state = json.loads((settings.state_dir / "notify" / "notices.json").read_text())
+    assert len(state["expiring_keys"]) == 1
+
+
+def test_a_reminder_is_not_told_twice_when_the_clock_was_ahead_for_a_moment_and_is_right_again(make, settings, clock):
+    service = make(calendar=True, working_hours=False)
+    start = clock.now
+    args = {"route": "/", "command": "hz org agenda"}
+    assert service.emit_once(
+        NoticeKind.CALENDAR, "Meeting", "Soon", key="old", expires=start + timedelta(minutes=30), **args
+    )
+    clock.now = start + timedelta(minutes=45)  # the clock is ahead: the first reminder looks expired
+    assert service.emit_once(
+        NoticeKind.CALENDAR, "Meeting", "Next", key="next", expires=clock.now + timedelta(minutes=30), **args
+    )
+    clock.now = start + timedelta(minutes=1)  # right again, and the planner asks about the first one once more
+    told_again = service.emit_once(
+        NoticeKind.CALENDAR, "Meeting", "Soon", key="old", expires=start + timedelta(minutes=30), **args
+    )
+    assert told_again  # the answer is "recorded", but it is the earlier notice: no second one
+    assert [n.key for n in service.recent()].count("old") == 1
 
 
 def test_missing_expiring_receipts_set_the_file_aside_and_notices_go_on(make, settings, clock):
