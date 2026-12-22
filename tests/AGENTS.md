@@ -13,5 +13,8 @@
   `fixtures/heinzel-dummy` is a minimal plugin with a submodule for e2e lifecycle tests.
 - `make_kernel(builtins=True, example=module, example__sub=submodule, config=..., settings_=...)` builds a kernel from
   test modules (`__` becomes `.`). Every test gets its own `HZ_*` directories.
+- A function that decides about signing, publishing, installing, updating, approving or access needs a case in
+  `unit/gates/`: what it must refuse when the answer is missing, odd, cancelled, older or can't be read
+  (`tests/_fail_closed.py`). `names_test.py` finds the ones without. An answer hz remembers goes into `kept_test.py`.
 - Tests run in CI's terminal (80 columns, no colour; `heinzel.testing.pin_terminal`), so width- or colour-dependent
   output fails locally too.
