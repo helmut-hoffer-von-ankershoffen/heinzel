@@ -1,7 +1,7 @@
 """The web head's terminal: the user's login shell in a pseudo-terminal, over a WebSocket at `/api/terminal`.
 
 A browser can't put headers on a WebSocket, so the session token arrives as the first message, `{"token": ...}`,
-within a few seconds, and is compared in constant time; before that the connection must pass the same checks as
+within a few seconds; before that the connection must pass the same checks as
 every API request (a loopback Host on our port, our own Origin, no cross-site `Sec-Fetch-Site`). A browser always
 sends an Origin with a WebSocket, so one without it is refused too. After that, binary frames are keystrokes and
 text frames are JSON control messages, `{"resize": [cols, rows]}`; the shell's output comes back as binary frames.
@@ -17,7 +17,6 @@ POSIX only: on Windows the socket closes with a reason the app shows.
 
 import asyncio
 import contextlib
-import hmac
 import json
 import os
 import shutil
@@ -131,7 +130,6 @@ def environment() -> dict[str, str]:
 def add_route(  # noqa: PLR0913 - the app plus explicit terminal authentication, origin and shutdown policy
     app: FastAPI,
     *,
-    token: str,
     port: int | None,
     allowed_origins: frozenset[str] | Callable[[], frozenset[str]] = frozenset(),
     accept: Callable[[str], str | None],
@@ -146,7 +144,6 @@ def add_route(  # noqa: PLR0913 - the app plus explicit terminal authentication,
     async def terminal(websocket: WebSocket) -> None:
         await session(
             websocket,
-            token=token,
             port=port,
             allowed_origins=allowed_origins,
             accept=accept,
@@ -160,10 +157,9 @@ def add_route(  # noqa: PLR0913 - the app plus explicit terminal authentication,
 async def session(  # noqa: PLR0913 - the socket plus explicit terminal authentication, origin and shutdown policy
     websocket: WebSocket,
     *,
-    token: str,
     port: int | None,
     allowed_origins: frozenset[str] | Callable[[], frozenset[str]] = frozenset(),
-    accept: Callable[[str], str | None] | None = None,
+    accept: Callable[[str], str | None],
     still: Callable[[str], bool] | None = None,
     stopping: Stopping | None = None,
     sessions: OriginSessions | None = None,
@@ -171,9 +167,9 @@ async def session(  # noqa: PLR0913 - the socket plus explicit terminal authenti
 ) -> None:
     """Serve one terminal on `websocket` until either side closes it, its device is removed, or the server stops.
 
-    `accept` admits another token besides the session's and names its owner: the web head's paired devices (ADR 0046),
-    so the installed app's terminal works after it reopens without a new link. `still` says whether that owner may
-    stay, asked again while the terminal is open. `stopping` closes the terminal when the server stops.
+    `accept` names whose token was given, or None: a sign-in link's session, or a paired device (ADR 0046), so the
+    installed app's terminal works after it reopens without a new link. `still` says whether that owner may stay, asked
+    again while the terminal is open. `stopping` closes the terminal when the server stops.
     """
     headers = websocket.headers
     origin = headers.get("origin")
@@ -189,8 +185,8 @@ async def session(  # noqa: PLR0913 - the socket plus explicit terminal authenti
         await websocket.close(code=POLICY_VIOLATION, reason="Refused: open the terminal from the hz ui app.")
         return
     await websocket.accept()
-    authenticated, device = await _authenticated(websocket, token, accept)
-    if not authenticated:
+    owner = await _owner(websocket, accept)
+    if owner is None:
         await websocket.close(code=POLICY_VIOLATION, reason="Refused: the session token is missing or wrong.")
         return
     active_origins = allowed_origins() if callable(allowed_origins) else allowed_origins
@@ -211,7 +207,7 @@ async def session(  # noqa: PLR0913 - the socket plus explicit terminal authenti
         await websocket.close(code=TRY_AGAIN_LATER, reason=f"{SHELLS} terminals are open; close one and try again.")
         return
     origin = _external_origin(headers.get("host", ""), origin, active_origins)
-    terminal = _Terminal(websocket, origin=origin, device=device, still=still)
+    terminal = _Terminal(websocket, origin=origin, owner=owner, still=still)
     _open.add(terminal)
     if origin is not None and register_origin is not None:
         if not register_origin(origin, lambda: sessions.add(terminal) if sessions is not None else None):
@@ -238,21 +234,14 @@ def _external_origin(host: str, origin: str | None, allowed_origins: frozenset[s
     return origin if name not in _kit.LOOPBACK else None
 
 
-async def _authenticated(
-    websocket: WebSocket, token: str, accept: Callable[[str], str | None] | None
-) -> tuple[bool, str | None]:
-    """Whether the first message holds a token that opens a terminal, and the paired device it belongs to, if any."""
+async def _owner(websocket: WebSocket, accept: Callable[[str], str | None]) -> str | None:
+    """Whose token the first message holds; None when it opens no terminal."""
     try:
         first = await asyncio.wait_for(websocket.receive_text(), TOKEN_SECONDS)
         given = json.loads(first).get("token", "")
     except (TimeoutError, WebSocketDisconnect, ValueError, AttributeError, KeyError, RuntimeError):
-        return False, None
-    if not isinstance(given, str):
-        return False, None
-    if hmac.compare_digest(given.encode(), token.encode()):
-        return True, None
-    device = accept(given) if accept is not None else None
-    return device is not None, device
+        return None
+    return accept(given) if isinstance(given, str) and given else None
 
 
 class _Terminal:
@@ -263,13 +252,13 @@ class _Terminal:
         websocket: WebSocket,
         *,
         origin: str | None = None,
-        device: str | None = None,
+        owner: str | None = None,
         still: Callable[[str], bool] | None = None,
     ) -> None:
         self.websocket = websocket
         self.origin = origin
-        self.device, self.still = device, still
-        """The paired device that opened it, if one did, and whether a device is still paired."""
+        self.owner, self.still = owner, still
+        """Whose token opened it, and whether that one may still be here."""
         self.loop = asyncio.get_running_loop()
         self.output: asyncio.Queue[bytes | str] = asyncio.Queue(maxsize=OUTPUT_CHUNKS)
         self.paused = False
@@ -289,10 +278,10 @@ class _Terminal:
             self.loop.call_soon_threadsafe(self._schedule_revocation, reason)
 
     async def _close_when_removed(self) -> None:
-        """Close this terminal once the paired device that opened it is removed."""
-        device, still = self.device, self.still
-        if device is not None and still is not None:
-            await removed(lambda: still(device))
+        """Close this terminal once the device that opened it is removed."""
+        owner, still = self.owner, self.still
+        if owner is not None and still is not None:
+            await removed(lambda: still(owner))
             self._schedule_revocation(REMOVED)
 
     def _schedule_revocation(self, reason: str) -> None:

@@ -87,20 +87,20 @@ class DeviceStreams:
     """The ASGI middleware that ends a paired device's open responses, whichever route sends them."""
 
     def __init__(self, app: ASGIApp, *, still: Callable[[str], bool]) -> None:
-        """Serve `app`; `still` says whether a device id is paired."""
+        """Serve `app`; `still` says whether a device, or a sign-in link's session, may still be here."""
         self.app = app
         self._still = still
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        """Pass everything on; watch an HTTP response whose request a device authenticated."""
+        """Pass everything on; watch an HTTP response whose request a device or a session authenticated."""
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
         state = scope.setdefault("state", {})  # the API's token check writes the device into it
 
         def owner() -> Allowed:
-            device = state.get("device")
-            return (lambda: self._still(device)) if isinstance(device, str) else (lambda: True)
+            who = state.get("device") or state.get("session")
+            return (lambda: self._still(who)) if isinstance(who, str) else (lambda: True)
 
         await while_allowed(self.app, scope, receive, send, owner)
 

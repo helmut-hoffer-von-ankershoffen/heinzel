@@ -6,6 +6,7 @@ import json
 import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
 
 import anyio
 import pytest
@@ -13,6 +14,7 @@ from starlette.testclient import TestClient
 
 from heinzel import HeinzelError, Kernel, Module, Notifications
 from heinzel.heads import web
+from heinzel.heads.web._sign_ins import SignIns
 from heinzel.modules.system.client import Devices, McpTokens
 from heinzel.testing import scaled
 from heinzel.testing.transports import CliHarness, WebHarness
@@ -126,6 +128,124 @@ def test_a_removed_devices_event_stream_ends_at_once(world, method, path):
             assert not ended["kept"].is_set()
         finally:
             finish()
+
+
+def bearer(token: str) -> dict[str, str]:
+    return {"origin": ORIGIN, "authorization": f"Bearer {token}"}
+
+
+def signed_in(client: TestClient, name: str, *, link: str | None = None) -> tuple[str, str, str]:
+    """A page opened with a link of its own that pairs, as the app does: its session, device id and device token."""
+    session = link or client.post("/api/_web/link", headers=bearer(TOKEN)).json()["token"]
+    paired = client.post("/api/_web/device", headers=bearer(session), json={"name": name}).json()
+    return session, paired["id"], paired["token"]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="the terminal needs a POSIX pseudo-terminal")
+def test_the_sign_in_of_a_removed_device_stops_at_once_with_what_runs_on_it(world):
+    app, _, elsewhere, _ = world
+    client = TestClient(app)
+    lost, device, _ = signed_in(client, "Lost phone")
+    kept, _, _ = signed_in(client, "Kept phone")
+    info = "/api/system/info"
+    assert client.get(info, headers=bearer(lost)).status_code == 200
+    with shell(app, lost) as gone, shell(app, kept) as stays, shell(app, TOKEN) as mine:
+        assert all(answers(each, 1) for each in (gone, stays, mine))
+        elsewhere.revoke(device)
+        assert client.get(info, headers=bearer(lost)).status_code == 401
+        assert client.post("/api/_web/device", headers=bearer(lost), json={"name": "again"}).status_code == 401
+        assert closing(gone).get("code") == 1008
+        assert all(answers(each, 2) for each in (stays, mine))
+    for token in (kept, TOKEN):
+        assert client.get(info, headers=bearer(token)).status_code == 200
+
+
+@pytest.mark.skipif(os.name != "posix", reason="the terminal needs a POSIX pseudo-terminal")
+def test_an_app_that_kept_the_links_own_session_has_nothing_left_and_can_not_pair_again(world):
+    """A phone's app keeps the session it was opened with and calls with it first."""
+    app, _, elsewhere, _ = world
+    client = TestClient(app)
+    phone = client.post("/api/_web/device", headers=bearer(TOKEN), json={"name": "Lost iPhone"}).json()
+    with shell(app, TOKEN) as page:
+        assert answers(page, 1)
+        elsewhere.revoke(phone["id"])
+        assert closing(page).get("code") == 1008
+    assert client.get("/api/system/info", headers=bearer(TOKEN)).status_code == 401
+    with shell(app, TOKEN) as again:
+        assert closing(again).get("code") == 1008
+    assert client.post("/api/_web/device", headers=bearer(TOKEN), json={"name": "Lost iPhone"}).status_code == 401
+    assert elsewhere.paired() == []
+
+
+def test_a_stream_opened_before_the_page_paired_ends_with_it(world):
+    """The page follows its notices while it still pairs, with the session."""
+    app, _, elsewhere, finish = world
+    ended = threading.Event()
+    with TestClient(app) as client:
+
+        def read() -> None:
+            client.get("/api/system/notify/stream", headers=bearer(TOKEN))
+            ended.set()
+
+        threading.Thread(target=read, daemon=True).start()
+        try:
+            assert not ended.wait(scaled(1))
+            phone = client.post("/api/_web/device", headers=bearer(TOKEN), json={"name": "Browser"}).json()
+            assert not ended.wait(scaled(1.5))
+            elsewhere.revoke(phone["id"])
+            assert ended.wait(AT_ONCE)
+        finally:
+            finish()
+
+
+def test_an_app_that_only_ever_calls_with_its_session_stays_paired(tmp_path):
+    now = [datetime(2026, 12, 1, tzinfo=UTC)]
+    devices = Devices(tmp_path / "web", clock=lambda: now[0])
+
+    def seconds() -> float:
+        return now[0].timestamp()
+
+    links = SignIns(TOKEN, devices, clock=seconds)
+    phone, _ = devices.pair("Phone")
+    session = links.accept(TOKEN)
+    assert session is not None
+    links.holds(session, phone.id)
+    for _ in range(4):
+        now[0] += timedelta(days=20)
+        assert links.accept(TOKEN) == session
+    now[0] += timedelta(days=31)
+    assert links.accept(TOKEN) is None
+
+
+def test_a_page_that_is_paired_already_says_so_for_a_new_link(world):
+    app, _, elsewhere, _ = world
+    client = TestClient(app)
+    _, device, token = signed_in(client, "Phone")
+    again = client.post("/api/_web/link", headers=bearer(TOKEN)).json()["token"]
+    assert client.put("/api/_web/device", headers=bearer(again), json={"token": "hzd_wrong"}).status_code == 403
+    assert client.put("/api/_web/device", headers=bearer(token), json={"token": token}).status_code == 403
+    assert client.put("/api/_web/device", headers=bearer(again), json={"token": token}).json()["id"] == device
+    elsewhere.revoke(device)
+    assert client.get("/api/system/info", headers=bearer(again)).status_code == 401
+
+
+def test_only_the_mac_app_itself_makes_a_sign_in_for_other_devices(world):
+    """Its own session goes on when that shared one is removed; whoever comes through a proxy pairs for itself."""
+    app, _, elsewhere, _ = world
+    client, info = TestClient(app), "/api/system/info"
+    shared = client.post("/api/_web/device", headers=bearer(TOKEN), json={"name": "iCloud sign-in"}).json()
+    elsewhere.revoke(shared["id"])
+    assert client.get(info, headers=bearer(TOKEN)).status_code == 200
+    far = bearer(TOKEN) | {"x-forwarded-for": "100.64.0.7"}
+    claimed = client.post("/api/_web/device", headers=far, json={"name": "iCloud sign-in"}).json()
+    elsewhere.revoke(claimed["id"])
+    assert client.get(info, headers=bearer(TOKEN)).status_code == 401
+
+
+def test_a_device_token_makes_no_link(world):
+    app, devices, _, _ = world
+    _, token = devices.pair("Phone")
+    assert TestClient(app).post("/api/_web/link", headers=bearer(token)).status_code == 403
 
 
 @pytest.fixture

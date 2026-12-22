@@ -3,6 +3,7 @@
 Concrete dependencies live here; public policy callbacks are supplied by the factory.
 """
 
+import secrets
 import sys
 from collections.abc import Awaitable, Callable
 from pathlib import Path, PurePosixPath
@@ -23,6 +24,7 @@ from heinzel.heads.web._compress import ViewCompression, view_sources
 from heinzel.heads.web._ranges import FILMS, film_response
 from heinzel.heads.web._removed import DeviceStreams
 from heinzel.heads.web._shutdown import Stopping
+from heinzel.heads.web._sign_ins import KEY_LENGTH, SignIns
 from heinzel.kernel import DaemonLifecycleWait, LocalWebRuntime, Notifications, Progress
 
 if TYPE_CHECKING:
@@ -247,6 +249,7 @@ def build(  # noqa: PLR0913 - all but the kernel by keyword
     stopping: Stopping | None = None,
     mcp_tokens: web.McpTokens | None = None,
     bridge_token: "BridgeSlot | str | Callable[[], str | None] | None" = None,
+    sign_ins: SignIns | None = None,
 ) -> FastAPI:
     """The app `hz ui serve` serves: the built web app at `/` and the web head's API, behind the token, at `/api`.
 
@@ -262,6 +265,7 @@ def build(  # noqa: PLR0913 - all but the kernel by keyword
         bridge_token: What the desktop app's browser socket must present (ADR 0162); None refuses every such socket;
             a callable reads the token a desktop app registered by `hz ui attach`; a `BridgeSlot` also refuses another
             token while a desktop is connected.
+        sign_ins: The sign-in links the server takes, with who holds them; `token` alone by default.
 
     Raises:
         HeinzelError: If `static` holds no built app.
@@ -276,19 +280,23 @@ def build(  # noqa: PLR0913 - all but the kernel by keyword
     paired = devices or web.devices_for_user()
     stopping = stopping or web.Stopping()
 
-    def accept(presented: str) -> str | None:
-        return device.id if (device := paired.check(presented)) else None
+    sessions = sign_ins or SignIns(token, paired)
 
-    app.add_middleware(DeviceStreams, still=paired.still_paired)  # what a removed device has open ends
+    def accept(presented: str) -> str | None:
+        return device.id if (device := paired.check(presented)) else sessions.accept(presented)
+
+    def still(owner: str) -> bool:
+        return sessions.still(owner) if len(owner) == KEY_LENGTH else paired.still_paired(owner)
+
+    app.add_middleware(DeviceStreams, still=still)  # what a removed device has open ends, its sign-in link's too
     app.add_middleware(ViewCompression, sources=view_sources(kernel))  # outermost: sees the final answer
 
     _terminal.add_route(
         app,
-        token=token,
         port=port,
         allowed_origins=lambda: runtime.loaded_origins,
         accept=accept,
-        still=paired.still_paired,
+        still=still,
         stopping=stopping,
         sessions=terminal_sessions,
         register_origin=runtime.register_if_origin_allowed,
@@ -304,14 +312,14 @@ def build(  # noqa: PLR0913 - all but the kernel by keyword
     endpoints = web.api_app(
         kernel,
         port=port,
-        token=token,
+        token=secrets.token_urlsafe(32),  # matches nothing: `accept` knows every bearer, also when one stops counting
         restart=restart,
         accept=accept,
     )
     app.state.lifecycle = endpoints.state.lifecycle
     web.add_recent_clients(endpoints)
     endpoints.state.chatgpt_sign_in.add_callback(app)
-    web.add_widget(app, endpoints, paired, kernel)
+    web.add_widget(app, endpoints, paired, kernel, sessions)
     if kernel.provides(Notifications):  # an action key stands only while its paired device does (ADR 0181)
         kernel.resolve(Notifications).trust_paired(paired.still_paired)
     web.add_attention(app, paired, kernel)

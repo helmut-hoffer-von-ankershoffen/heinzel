@@ -2,8 +2,9 @@
 
 A process's first environment stays readable for its whole life to every program of the same user (`ps eww` on macOS,
 `/proc/<pid>/environ` on Linux); removing a variable at start doesn't change that. So `HEINZEL_UI_RESUME` names only
-two inherited descriptors, `<socket fd>:pipe-<fd>`, and the pipe carries the session token and the browser-bridge
-token. Whoever reads the pipe empties it, and only the successor inherits it.
+two inherited descriptors, `<socket fd>:pipe-<fd>`, and the pipe carries the session token, the browser-bridge token
+and which devices hold which sign-in link (`_sign_ins`), so removing a device counts after the restart too. Whoever
+reads the pipe empties it, and only the successor inherits it.
 
 The older form, `<socket fd>:<token>` with the bridge token in `HEINZEL_UI_BROWSER_BRIDGE`, is still read, so an update
 can restart a service whose running version (before 0.9.99) still writes it. Its tokens stay visible until the next
@@ -14,7 +15,12 @@ import json
 import os
 import re
 import stat
-from typing import cast
+from typing import TYPE_CHECKING, cast
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from heinzel.heads.web._sign_ins import Handed
 
 _PIPE = re.compile(r"(\d{1,9}):pipe-(\d{1,9})")
 _MAX_BYTES = 4096
@@ -22,14 +28,22 @@ _MAX_BYTES = 4096
 _STANDARD_STREAMS = 2
 
 
-def offer(listener: int, token: str, bridge: str | None) -> tuple[str, int]:
+def offer(listener: int, token: str, bridge: str | None, links: "Sequence[Handed]" = ()) -> tuple[str, int]:
     """Put the tokens into a new pipe: the value of `HEINZEL_UI_RESUME`, and the inheritable descriptor it names.
+
+    As many of `links` go with them as fit, the newest first: a page whose link does not falls back to its own device
+    token. An older hz reads the tokens and leaves the rest.
 
     Raises:
         ValueError: If the tokens are longer than a handover may be.
         OSError: If no pipe can be made.
     """
-    payload = json.dumps({"token": token, "bridge": bridge}).encode()
+    kept = list(links)
+    while True:
+        payload = json.dumps({"token": token, "bridge": bridge, "links": kept}).encode()
+        if len(payload) <= _MAX_BYTES or not kept:
+            break
+        del kept[0]
     if len(payload) > _MAX_BYTES:
         msg = "The restart handover is too large."
         raise ValueError(msg)
@@ -45,8 +59,12 @@ def offer(listener: int, token: str, bridge: str | None) -> tuple[str, int]:
     return f"{listener}:pipe-{reader}", reader
 
 
-def accept(resume: str | None, bridge: str | None) -> tuple[str | None, str | None]:
+def accept(
+    resume: str | None, bridge: str | None, links: "list[Handed] | None" = None
+) -> tuple[str | None, str | None]:
     """The handed-over `<socket fd>:<token>` and bridge token, from the pipe or from an older version's variables.
+
+    The sign-in links that came with them are added to `links`; none when an older version handed over.
 
     A pipe that isn't one, or holds something else, hands over no token, only `<socket fd>:`: the server then starts
     a fresh session on that socket, which would otherwise keep its own port busy.
@@ -54,15 +72,17 @@ def accept(resume: str | None, bridge: str | None) -> tuple[str | None, str | No
     named = _PIPE.fullmatch(resume or "")
     if named is None:
         return resume, bridge
-    token, handed = _drain(int(named[2]))
+    token, handed, held = _drain(int(named[2]))
+    if links is not None:
+        links += held
     return f"{named[1]}:{token or ''}", handed
 
 
-def _drain(reader: int) -> tuple[str | None, str | None]:
-    """Read the tokens and close the pipe; a descriptor that isn't an inherited pipe is left alone."""
+def _drain(reader: int) -> "tuple[str | None, str | None, list[Handed]]":
+    """Read the tokens and links and close the pipe; a descriptor that isn't an inherited pipe is left alone."""
     try:
         if reader <= _STANDARD_STREAMS or not stat.S_ISFIFO(os.fstat(reader).st_mode):
-            return None, None
+            return None, None, []
         try:
             os.set_blocking(reader, False)  # it was filled before this process began: never wait for more
             content = os.read(reader, _MAX_BYTES)
@@ -70,9 +90,27 @@ def _drain(reader: int) -> tuple[str | None, str | None]:
             os.close(reader)
         value: object = json.loads(content)
     except (OSError, ValueError):
-        return None, None
+        return None, None, []
     if not isinstance(value, dict):
-        return None, None
+        return None, None, []
     fields = cast("dict[str, object]", value)
     token, bridge = fields.get("token"), fields.get("bridge")
-    return token if isinstance(token, str) else None, bridge if isinstance(bridge, str) else None
+    return (
+        token if isinstance(token, str) else None,
+        bridge if isinstance(bridge, str) else None,
+        _links(fields.get("links")),
+    )
+
+
+def _links(value: object) -> "list[Handed]":
+    """The links as they were handed on; anything else in their place is none."""
+    if not isinstance(value, list):
+        return []
+    found: list[Handed] = []
+    for entry in cast("list[object]", value):
+        match entry:
+            case [str() as key, [*devices]] if all(isinstance(device, str) for device in devices):
+                found.append((key, tuple(cast("list[str]", devices))))
+            case _:
+                continue
+    return found

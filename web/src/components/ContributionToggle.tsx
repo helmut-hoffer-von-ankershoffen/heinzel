@@ -3,6 +3,7 @@
 import { Check, ChevronRight, Copy, ExternalLink, RefreshCw, RotateCw, Share2 } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { problem, type SchemaOperationCall } from "@/api/client";
+import { linkToken } from "@/api/device";
 import { token } from "@/api/token";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { t } from "@/i18n";
@@ -99,8 +100,8 @@ function approvedOrigin(control: ContributionToggleControl): string | null {
   }
 }
 
-function authenticatedUrl(origin: string | null): string | null {
-  const bearer = token();
+function authenticatedUrl(origin: string | null, own: string | null): string | null {
+  const bearer = own ?? token();
   if (!origin || !bearer || /\s/.test(bearer)) return null;
   const link = new URL(origin);
   link.hash = new URLSearchParams({ token: bearer }).toString();
@@ -179,7 +180,19 @@ export function ContributionToggle({ control, refresh, applySettings, actions, p
   const shown = gesture === "on" ? true : gesture === "off" ? false : chosen;
   const url = control.checked && !pending ? publicUrl(control.url) : null;
   const origin = url ? approvedOrigin(control) : null;
-  const displayUrl = authenticatedUrl(origin) ?? url;
+  // The link gets a token of its own, asked for as soon as there is a link to show: Copy and Share act on the press.
+  const [linkOwn, setLinkOwn] = useState<string | null>(null);
+  useEffect(() => {
+    if (!origin) return;
+    let shown = true;
+    void linkToken().then((made) => {
+      if (shown) setLinkOwn(made);
+    });
+    return () => {
+      shown = false;
+    };
+  }, [origin]);
+  const displayUrl = authenticatedUrl(origin, linkOwn) ?? url;
   const appLink = workspaceAppLink(origin);
   const copied = displayUrl !== null && copiedLink?.url === control.url && copiedLink?.kind === "workspace";
   const appCopied = appLink !== null && copiedLink?.url === control.url && copiedLink?.kind === "app";
@@ -311,7 +324,7 @@ export function ContributionToggle({ control, refresh, applySettings, actions, p
       : actionable(control.enable.call) && (!!failure || !!control.problem || stalled));
 
   const share = async () => {
-    const value = authenticatedUrl(approvedOrigin(control)) ?? publicUrl(control.url);
+    const value = authenticatedUrl(approvedOrigin(control), linkOwn) ?? publicUrl(control.url);
     if (!control.checked || !value || !navigator.share) return;
     setError(null);
     try {
@@ -411,7 +424,9 @@ export function ContributionToggle({ control, refresh, applySettings, actions, p
       {url && (typeof navigator.share !== "function" || shareFailed) && (
         <PaneAction
           icon={copied ? Check : Copy}
-          onClick={() => void copy(authenticatedUrl(approvedOrigin(control)) ?? publicUrl(control.url), "workspace")}
+          onClick={() =>
+            void copy(authenticatedUrl(approvedOrigin(control), linkOwn) ?? publicUrl(control.url), "workspace")
+          }
         >
           {t("contrib.toggle.copyUrl")}
         </PaneAction>

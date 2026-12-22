@@ -24,6 +24,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 
 from heinzel.heads.web._pairing import add_pairing
+from heinzel.heads.web._sign_ins import SignIns
 from heinzel.heads.web._widget_fence_routes import add_widget_fence, paired_token
 from heinzel.kernel import CallIdentity, CurrentUser, HeinzelError, Notifications, OperationLet
 
@@ -132,9 +133,11 @@ def _end_pushes(kernel: "_head_view.HeadKernel", *, last: bool) -> None:
         kernel.resolve(Notifications).device_unpaired(last=last)
 
 
-def add_widget(app: FastAPI, endpoints: FastAPI, devices: Devices, kernel: "_head_view.HeadKernel") -> None:
+def add_widget(
+    app: FastAPI, endpoints: FastAPI, devices: Devices, kernel: "_head_view.HeadKernel", sessions: SignIns
+) -> None:
     """Install device-only issuance and a separately authenticated snapshot route."""
-    add_pairing(endpoints, devices, lambda last: _end_pushes(kernel, last=last))
+    add_pairing(endpoints, devices, sessions, lambda last: _end_pushes(kernel, last=last))
     user = kernel.resolve(CurrentUser)
     add_widget_fence(endpoints, devices, user)
 

@@ -222,6 +222,14 @@ class Devices:
         except (OSError, HeinzelError):
             return found if found is not None and self._clock() - found.last_used <= UNUSED_FOR else None
 
+    def used(self, device_id: str) -> None:
+        """Note that a device was used although it didn't show its token: its page calls with a session of its own."""
+        with self._locked() as folder:
+            devices, now = self._read(folder), self._clock()
+            aged = [d for d in devices if d.id == device_id and TOUCH_EVERY < now - d.last_used <= UNUSED_FOR]
+            if aged:
+                self._write(folder, [d.model_copy(update={"last_used": now}) if d in aged else d for d in devices])
+
     def widget_issue(self, device_id: str, owner: str, token: str | None = None) -> tuple[str, str, datetime] | None:
         """Replace this device's widget credential; never issue to an unpaired device."""
         with self._locked() as folder:

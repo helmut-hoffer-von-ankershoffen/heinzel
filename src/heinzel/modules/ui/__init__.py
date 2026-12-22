@@ -30,7 +30,7 @@ def _persistent_web(kernel: Kernel) -> PersistentWeb:
             (settings.state_dir / "ui/service.json").lstat()
         except FileNotFoundError:
             return None
-        return kernel.resolve(WebService).open_local()
+        return kernel.resolve(WebService).open_local(new=True)
 
     def attach(port: int, bridge: str | None) -> str:
         return kernel.resolve(WebService).attach(port, bridge=bridge)

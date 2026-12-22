@@ -169,3 +169,20 @@ page stays.
   measurements) and `web/e2e/sw-activation-bound.mjs` through `tests/e2e/sw_activation_bound_test.py` (a new build whose
   cleanup never answers, in WebKit and Chromium: a navigation during the update is answered; the worker before this
   change stalls it).
+
+**Removing a device removes all of it.** Its device token was refused at once, but the session token its page was opened
+with went on working, in the native apps for good.
+
+- **A session belongs to the devices whose pages hold it.** Whoever pairs with a session (`POST /api/_web/device`), or
+  says which paired device it is already (`PUT`), ties the two. Once one of these devices is removed the session is
+  refused, so the page can't pair itself again, and what was opened with it ends within seconds (`_removed.py`). Other
+  pages that shared the link go on with their own device token; this Mac's app and `hz ui open` ask for the new link.
+- **A link that is handed on has a token of its own** (`hz ui open`, "Copy sign-in link": `POST /api/_web/link`), so few
+  pages share one. It also ends with the devices of the page that made it.
+- **The one exception** is the sign-in this Mac's app shares through iCloud: it is not the app's own device, so the app's
+  session stays. Only a request that comes to a loopback name and through no proxy may ask for that one.
+- **A restart** hands on which devices hold which link, through the same pipe as the token. A link from an older hz comes
+  without that list; it ends with the first device that is removed.
+- **Using the session counts as using the device**, so an app that never shows its device token does not go unused.
+- **Confirmation**: `tests/integration/web_removed_device_test.py`, `tests/unit/heads/web_sign_ins_test.py` and
+  `web/src/pwa/pwa.test.ts`.

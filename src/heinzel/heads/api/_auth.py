@@ -20,6 +20,7 @@ from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 
 from heinzel.heads._exposure import API_PRIVATE
+from heinzel.heads._kit import SessionKey
 from heinzel.kernel import CurrentUser, HeinzelError
 from heinzel.kernel._identity import LOCAL_PERMISSIONS, CallIdentity, Principal
 
@@ -186,11 +187,12 @@ def authorized(request: Request, header: str, bearer: bytes, accept: Callable[[s
         request.state.auth = "session"
         return True
     scheme, _, presented = header.partition(" ")
-    if accept is not None and scheme == "Bearer" and presented and (device := accept(presented)) is not None:
-        request.state.auth = "device"
-        request.state.device = device
-        return True
-    return False
+    owner = accept(presented) if accept is not None and scheme == "Bearer" and presented else None
+    if isinstance(owner, SessionKey):  # one of the web head's sign-in links
+        request.state.auth, request.state.session = "session", str(owner)
+    elif owner is not None:
+        request.state.auth, request.state.device = "device", owner
+    return owner is not None
 
 
 # Historical private entry points retain the implementation object identity.
