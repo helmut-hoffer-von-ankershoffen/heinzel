@@ -22,7 +22,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field
 
-from heinzel import ActionGate, AgentRunner, CurrentUser, HeinzelError, Module, Settings
+from heinzel import ActionGate, AgentRunner, CurrentUser, HeinzelError, Kernel, Module, Settings
 from heinzel.kernel import CheckInChatContextSource, Effort, McpChatSessions
 from heinzel.modules.system.runner._models import RunnerSettings
 from heinzel.modules.system.runner.chat._models import (
@@ -41,8 +41,10 @@ module = Module("chat", "Chat with the agent runner about where you are; it acts
 module.settings(ChatSettings)
 
 
-def _chat_store(settings: Settings, chat: ChatSettings, runner: RunnerSettings, current: CurrentUser) -> ChatStore:
-    return ChatStore(settings, chat, runner, current)
+def _chat_store(
+    settings: Settings, chat: ChatSettings, runner: RunnerSettings, current: CurrentUser, kernel: Kernel
+) -> ChatStore:
+    return ChatStore(settings, chat, runner, current, kernel)
 
 
 def _mcp_chats(store: ChatStore) -> McpChatSessions:

@@ -324,7 +324,7 @@ def test_a_declined_action_never_runs(service, store, seen):
     service.send(Recorder(store, propose=[call()]), chat.id, "Tag weekly", None)  # type: ignore[arg-type]
     declined = service.decline(chat.id, "a1")
     assert declined.actions[0].status == "declined"
-    assert declined.messages[-1].text == "Declined `hz notes tag --name weekly --weight 2`."
+    assert declined.messages[-1].text == "Declined `notes.tag name=weekly weight=2`."
     with pytest.raises(HeinzelError, match="declined already"):
         service.confirm(chat.id, "a1")
     assert seen == []
@@ -491,7 +491,7 @@ def test_what_the_person_reads_is_built_from_what_runs_and_only_parameters_run(s
     )
     store.propose(forged)
     shown = store.load(chat.id).actions[0].command
-    assert shown == "hz notes count --times 3 --kernel 'not the kernel'"
+    assert shown == "notes.count times=3 kernel='not the kernel'"
     service.confirm(chat.id, "a1")
     assert seen == [{"kernel": "Kernel", "times": 3}]  # the injected kernel, never the forged argument
 

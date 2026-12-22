@@ -8,7 +8,6 @@ __lazy_modules__ = [
 ]
 
 import inspect
-import json
 import shlex
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -47,6 +46,7 @@ from heinzel.kernel import (
     LayerLet,
     OperationCall,
     Widget,
+    command_words,
     operation_path,
     plugin_icons,
     public_parameters,
@@ -67,6 +67,7 @@ from heinzel.modules.system.ui._models import (
     WidgetEntry,
 )
 from heinzel.modules.system.ui._pages import own_page, page_problem
+from heinzel.services.session._tool_presentation import runnable_command
 
 HEAD = "web"
 """The head the app calls operations through; a source or an operation effect must be exposed there."""
@@ -615,17 +616,13 @@ class UiService:
                     raise Unusable(msg)
                 query[name] = argument
         path = operation_path(self._kernel, record, operation)
-        words = ["hz", *path]
-        for name, value in arguments.items():
-            text = value if isinstance(value, str) else json.dumps(value)
-            words += [f"--{name.replace('_', '-')}", shlex.quote(text)]
         summary = next(iter((inspect.getdoc(operation.func) or operation.summary).splitlines()), operation.name)
         return OperationCall(
             method="GET" if operation.read_only else "POST",
             path="/" + "/".join(path),
             query=query,
             body=arguments if body else None,
-            command=" ".join(words),
+            command=runnable_command(command_words(path), list(parameters.values()), arguments),
             summary=summary,
             read_only=operation.read_only,
             confirm=effect.confirm,

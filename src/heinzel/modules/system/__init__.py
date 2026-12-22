@@ -454,7 +454,11 @@ def render_kept(report: KeptReport) -> RenderableType:
 def keep(
     service: UpdateService,
     plugin: Annotated[
-        str | None, Field(description="The plugin from git to keep as installed; without it, lists the kept ones.")
+        str | None,
+        Field(
+            description="The plugin from git to keep as installed; without it, lists the kept ones.",
+            json_schema_extra={"positional": True},
+        ),
     ] = None,
     *,
     undo: Annotated[bool, Field(description="Let the plugin update again.")] = False,

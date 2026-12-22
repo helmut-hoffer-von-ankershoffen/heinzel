@@ -96,7 +96,7 @@ agent runner (Claude Code by default) is missing.
 hz system doctor                              # everything healthy? each problem with the command that fixes it
 hz heinzel drafts                            # every draft, newest first
 hz team show                                  # the team, its checkout and members
-hz ui                                         # the same in a browser, on localhost, for this session only
+hz ui open                                    # the same in a browser, on localhost
 hz system update                              # update hz and every plugin in place, after showing the plan
 ```
 

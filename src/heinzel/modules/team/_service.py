@@ -240,7 +240,7 @@ class TeamService:
                 continue
             # Logins are unique without case and map to distinct handles; only the creator's chosen handle can clash.
             if (handle := suggest_handle(login)) == creator.handle:
-                msg = f"{login} would get your handle {handle}; pick another: hz team new --handle {handle}-2"
+                msg = f"{login} would get your handle {handle}; pick another: hz team new NAME --handle {handle}-2"
                 raise HeinzelError(msg)
             drafted.append(Member(handle=handle, github=login, roles=["engineer"], since=today))
         return drafted
@@ -527,7 +527,7 @@ class TeamService:
         """
         checkout = self._configured()
         manifest, roster = self._team_files(checkout)
-        me = person or self._me(None, "hz team draft --person <your login or work e-mail>")
+        me = person or self._me(None, "pass your login or work e-mail as `person`")
         today = self._today()
         # The rest of the roster is who you confirmed reports to you; you aren't your own report.
         on_roster = [

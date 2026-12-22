@@ -160,7 +160,7 @@ class Input(_Strict):
     stage: Literal["draft"] | None = Field(
         default=None,
         description="For a contract's output: `draft` reads its newest local draft. Required, since nothing is "
-        "published yet; published truth comes with `hz inbox`.",
+        "published yet; published truth comes with approvals (ADR 0020).",
     )
     recheck: Duration | None = Field(
         default=None,
@@ -248,7 +248,7 @@ class Input(_Strict):
             raise at(
                 ("stage",),
                 f"{self.read}: nothing is published yet, so set `stage: draft` to read its newest draft; "
-                "published truth comes with `hz inbox`",
+                "published truth comes with approvals (ADR 0020)",
             )
         return self
 
@@ -269,7 +269,7 @@ class Output(_Strict):
     """What the agent drafts; in 0.2 the draft is saved locally and nothing is published automatically."""
 
     deferred_keys: ClassVar[dict[str, str]] = {
-        "target": "drafts are saved locally until approvals and `hz inbox` exist (ADR 0020)",
+        "target": "drafts are saved locally until approvals exist (ADR 0020)",
         "facets": "output facets come with fingerprints and memo keys",
     }
 
@@ -282,7 +282,7 @@ class Publish(_Strict):
     """A write the draft is meant for, through a publish operation; recorded, never run automatically in 0.2."""
 
     deferred_keys: ClassVar[dict[str, str]] = {
-        "auto_approve": "approval policies come with `hz inbox` (ADR 0020)",
+        "auto_approve": "approval policies come with approvals (ADR 0020)",
         "target": "the publish operation's own arguments say where it writes",
     }
 
@@ -327,7 +327,7 @@ class Hz(_Strict):
                 ("owner", "maintainers"),
                 "owners and maintainers come with the team state repository and people (ADR 0024)",
             ),
-            (("tags",), "tags come with `hz heinzel list --tag`"),
+            (("tags",), "tags come with a filter in `hz heinzel list`"),
             (("freshness", "on", "idempotency"), "memo keys and input wakes come with fingerprints (ADR 0020)"),
             (("tools",), "the agent gets no hz tools in this version; inputs are fetched before it starts (ADR 0029)"),
             (("concurrency",), "concurrency comes with leases in the team state repository (ADR 0020)"),
