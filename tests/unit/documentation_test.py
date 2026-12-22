@@ -5,15 +5,17 @@ import inspect
 import re
 import tomllib
 from pathlib import Path
-from typing import Annotated, get_args, get_origin
+from typing import Annotated, Any, get_args, get_origin
 from urllib.parse import quote
 
 import pytest
 from pydantic import BaseModel, Field
 from pydantic.fields import FieldInfo
+from typer.main import get_command
 
 from heinzel import OperationLet, SettingsLet
 from heinzel.heads._exposure import exposed
+from heinzel.heads.cli import build
 from heinzel.kernel import discover
 from heinzel.modules.system.agent._service import parse_frontmatter
 
@@ -252,6 +254,58 @@ def test_adr_amendment_reasons_and_pull_requests_are_well_formed():
         if "implemented-by" in meta:
             assert re.fullmatch(r"\d+(, \d+)*", meta["implemented-by"]), f"{adr.name}: implemented-by is PR numbers"
             assert meta["status"] != "rejected"
+
+
+# What coding agents are told to do, here and in every plugin; agent-skills/ is what people's own agents load.
+AGENT_DOCUMENTS = [p for p in MARKDOWN if p.name in {"AGENTS.md", "SKILL.md"} or ".claude" in p.parts]
+FENCE = re.compile(r"^[ \t]*```.*?^[ \t]*```", re.DOTALL | re.MULTILINE)
+HZ = re.compile(r"(?:^|[\s;|&(])hz((?:[ \t]+[^\s;|&()]+)+)")
+
+
+def hz_calls(text: str) -> list[str]:
+    """The arguments of every `hz ...` call a document shows as code: in backticks or in a fenced block."""
+    fenced = "\n".join(re.sub(r"(?m)#.*$", "", block) for block in FENCE.findall(text))
+    spans = [re.sub(r"\s+", " ", span) for span in re.findall(r"`([^`]+)`", FENCE.sub("", text))]
+    return [call.strip() for source in [fenced, *spans] for call in HZ.findall(source)]
+
+
+def hz_problem(call: str, root: Any) -> str | None:
+    """Why `hz <call>` does not exist, or None; a placeholder such as `<module>` ends the check of the command."""
+    command, words = root, call.split()
+    while words and hasattr(command, "commands") and re.fullmatch(r"[a-z][a-z0-9-]*", words[0]):
+        if words[0] not in command.commands:
+            return f"hz {call}: no command {words[0]}"
+        command = command.commands[words.pop(0)]
+    if words and hasattr(command, "commands") and not words[0].startswith("-"):
+        return None
+    options = {o for parameter in command.params for o in (*parameter.opts, *parameter.secondary_opts)}
+    named = [re.split(r"[=|]", word)[0] for word in words if re.match(r"--[a-z]", word)]
+    unknown = [option for option in named if option not in options | {"--help"}]
+    return f"hz {call}: no option {unknown[0]}" if unknown else None
+
+
+def test_agent_documents_name_only_hz_commands_that_exist(make_kernel):
+    """An agent types what its instructions say; a wrong command or option costs a try in every session."""
+    root = get_command(build(make_kernel(builtins=True)))
+    problems = [
+        f"{document.relative_to(REPO)}: {problem}"
+        for document in AGENT_DOCUMENTS
+        for call in hz_calls(document.read_text(encoding="utf-8"))
+        if (problem := hz_problem(call, root))
+    ]
+    assert problems == []
+
+
+def test_finds_hz_commands_that_do_not_exist(make_kernel):
+    text = (
+        "`hz system nope`, `uv run hz system\ninfo --json`, `hz <module> --help`, `HZ_EXPERT=1 hz --help`\n"
+        "```sh\nhz system update --gone # hz not a call\nhz system info | jq .x\n```\n"
+    )
+    root = get_command(build(make_kernel(builtins=True)))
+    assert [problem for call in hz_calls(text) if (problem := hz_problem(call, root))] == [
+        "hz system update --gone: no option --gone",
+        "hz system nope: no command nope",
+    ]
 
 
 def test_every_parameter_setting_and_module_is_described(make_kernel):

@@ -2,7 +2,7 @@
 name: architect
 description: Guards Heinzelmännchen's intent and architecture. Use before starting a structural change (new module, new kind of let, new head, new dependency, changed public API) and when reviewing one, to check it against INTENT.md and the ADRs.
 tools: Read, Grep, Glob, Bash
-model: fable
+model: opus
 effort: high
 ---
 
