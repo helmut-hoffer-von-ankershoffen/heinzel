@@ -43,18 +43,16 @@ from heinzel.kernel import (
     DaemonAttestation,
     Installation,
     OperationLet,
-    PluginRelease,
-    PluginReleases,
     ReleaseCache,
     ReleaseSource,
     Settings,
 )
 from heinzel.kernel._logging import get_logger, log_event
-from heinzel.kernel._logging import step as log_step
 from heinzel.modules.system._handover import RestoredHandoverError
 from heinzel.modules.system.updater import _github_kept, _schedule_edge, _schedule_kernel, _schedule_release
 from heinzel.modules.system.updater._download import DownloadFailedError
 from heinzel.modules.system.updater._schedule_calm import ScheduleCalm
+from heinzel.modules.system.updater._schedule_core import ScheduleCore
 from heinzel.modules.system.updater._schedule_held import SchedulePluginNews
 from heinzel.modules.system.updater._schedule_plan import (
     ACCEPTANCE_EVENT,
@@ -91,7 +89,6 @@ from heinzel.modules.system.updater._schedule_plan import (
 from heinzel.modules.system.updater._schedule_plan import plan_phase as _phase
 from heinzel.modules.system.updater._schedule_policy import (
     CHECKS_OFF,
-    CORE_FALLBACKS,
     DEVELOPMENT,
     DEVELOPMENT_VARIABLES,
     PINNED,
@@ -101,8 +98,6 @@ from heinzel.modules.system.updater._schedule_policy import (
     error_reason,
     update_summary,
 )
-from heinzel.modules.system.updater._schedule_policy import core_candidates as _core_candidates
-from heinzel.modules.system.updater._schedule_policy import old_enough as _old_enough
 from heinzel.modules.system.updater._schedule_retry import ScheduleRetry
 from heinzel.modules.system.updater._schedule_slow import tried_news
 from heinzel.modules.system.updater._schedule_state import StateFiles
@@ -161,7 +156,7 @@ events = get_logger("web.auto_update")
 _now: Callable[[], datetime] = SYSTEM_CLOCK.now  # The isolated server fixture advances this clock across restarts.
 
 
-class Schedule(ScheduleCalm, SchedulePluginNews, ScheduleRetry):
+class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleRetry):
     """Run the web server update plan, retaining its countdown, deferral and restart outcome."""
 
     files: ClassVar[StateFiles]
@@ -437,72 +432,13 @@ class Schedule(ScheduleCalm, SchedulePluginNews, ScheduleRetry):
             core.record(plan, plugins, now)
             if news is not None:
                 _schedule_release.record_plugins(plan, news)
-                self._settle_calm(plan, now, settings, news, core.due)
+            self._settle_calm(plan, now, settings, news, core)
             if (plan.core, plan.plugins) != before:
                 log_event(log, "update.auto.found", update=update_summary(plan) or "nothing newer")
         if settings.update_channel in CANDIDATE_CHANNELS and news is not None and self.plan.failed_handover:
             self._clear_repaired(now, fresh_plugins=True)
         self._recheck_blocked(now)
         return True
-
-    def _check_core(self, settings: Settings, now: datetime) -> _schedule_edge.CoreCheck:
-        """A newer stable, accepted hz old enough to install, its tag's commit, and a newer one held back.
-
-        The commit is the one its tag names, for an installation from a tag; the held one is a release that is
-        not accepted (yet).
-
-        Acceptance is the release train's verdict on the published wheel, uploaded with the release; a release
-        without it never installs itself, however old. `hz system update` doesn't ask.
-
-        While the newest release is too new or not accepted, the newest older one between the running hz and it that
-        is both counts: releases a few hours apart would otherwise keep every installation on its version for good.
-        """
-        if settings.update_channel in CANDIDATE_CHANNELS:
-            return _schedule_edge.check_edge_core(self._kernel, settings, now, self._version, self.plan, events)
-        source = self._kernel.resolve(ReleaseSource)
-        latest = source.latest_version(TIMEOUT)
-        ReleaseCache(self._kernel.settings.cache_dir).remember(latest, now)
-        version = Version(latest)
-        if version.is_prerelease or version.is_devrelease or version <= Version(self._version):
-            return _schedule_edge.CoreCheck()
-        index = self._kernel.resolve(PluginReleases) if self._kernel.provides(PluginReleases) else None
-        if index is None:
-            return _schedule_edge.CoreCheck()
-        held: str | None = None
-        young: list[PluginRelease] = []
-        asked, hours = 0, settings.auto_update_min_age_hours
-        for candidate in _core_candidates(index, version, Version(self._version)):
-            if not _old_enough(candidate.uploaded_at, hours, now):
-                young.append(candidate)
-                continue
-            verdict, commit = self._core_verdict(source, candidate.version)
-            if verdict == "accepted":
-                return _schedule_edge.with_young(_schedule_edge.CoreCheck(candidate.version, commit), young, hours)
-            if verdict == "held" and held is None:
-                held = candidate.version
-            asked += 1
-            if asked >= CORE_FALLBACKS:
-                break
-        return _schedule_edge.with_young(_schedule_edge.CoreCheck(held=held), young, hours)
-
-    def _core_verdict(self, source: ReleaseSource, version: str) -> tuple[str, str | None]:
-        """Whether hz `version` may install itself ("accepted"), waits for acceptance ("held") or never ("pre-release").
-
-        With "accepted", the commit its tag names for an installation from a tag, else None.
-        """
-        with log_step(events, ACCEPTANCE_EVENT, operation="auto_update", step="acceptance", version=version) as s:
-            if not source.accepted(version, TIMEOUT):
-                s.skip("not accepted")
-                return "held", None
-        if not self._from_tag():
-            return "accepted", None  # from PyPI: its release there is what counts, GitHub isn't asked again
-        facts = source.release_facts(version, TIMEOUT)
-        return ("pre-release", None) if facts.prerelease else ("accepted", facts.commit)
-
-    def _from_tag(self) -> bool:
-        """Whether hz is installed from a release tag (else from PyPI)."""
-        pin = self._kernel.resolve(Installation).core_pin()
-        return pin is not None and pin.kind == "release" and pin.git is not None
 
     def apply(self) -> None:
         """Install exactly the announced versions (`system.apply_announced`), then restart in place.

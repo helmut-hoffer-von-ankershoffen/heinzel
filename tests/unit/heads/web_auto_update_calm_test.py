@@ -1,4 +1,4 @@
-"""Stable stays calm: plugins alone restart hz at most every 12 hours, and at a good moment (`_schedule_calm`).
+"""Stable stays calm: automatic updates restart hz at most every 12 hours, hz and plugins together (`_schedule_calm`).
 
 The real scheduler, the real choice among releases and a restart of the server after each update; only PyPI, uv and the
 clock are stand-ins. The release times are those of a real plugin with eight releases in 25 hours.
@@ -24,6 +24,26 @@ from tests.unit.runtime.updater.oldest_enough_test import NAME, TIMES, UPLOADED,
 pytestmark = pytest.mark.unit
 MORNING = datetime(2026, 12, 22, 9, tzinfo=UTC)
 HOUR = timedelta(hours=1)
+HZ = {
+    "0.9.83": "2026-12-11T13:17:34",
+    "0.9.84": "2026-12-12T14:36:56",
+    "0.9.85": "2026-12-12T18:44:44",
+    "0.9.86": "2026-12-13T02:38:55",
+    "0.9.87": "2026-12-13T04:52:28",
+    "0.9.88": "2026-12-13T08:39:24",
+    "0.9.89": "2026-12-13T13:09:41",
+    "0.9.90": "2026-12-14T02:29:20",
+    "0.9.91": "2026-12-14T08:03:08",
+    "0.9.92": "2026-12-14T13:06:47",
+    "0.9.93": "2026-12-14T22:27:23",
+    "0.9.94": "2026-12-15T05:23:54",
+    "0.9.95": "2026-12-15T10:19:06",
+    "0.9.96": "2026-12-15T13:24:21",
+    "0.9.97": "2026-12-15T17:12:47",
+    "0.9.98": "2026-12-16T07:17:28",
+}
+"""hz's own stable releases in those days, as PyPI has them."""
+HZ_UPLOADED = {version: datetime.fromisoformat(f"{at}+00:00") for version, at in HZ.items()}
 
 
 class Core(ReleaseSource):
@@ -64,11 +84,14 @@ class Tool(Installation):
 class Mac:
     """A computer with hz: `run` lets time pass; an update that works starts a new server on the saved plan."""
 
-    def __init__(self, make_kernel, tmp_path, source="index", channel="stable", core=None):
+    def __init__(  # noqa: PLR0913 - one option per condition
+        self, make_kernel, tmp_path, source="index", channel="stable", core=None, *, version="1.0.0", now=MORNING
+    ):
         self.make_kernel, self.tmp_path, self.channel = make_kernel, tmp_path, channel
         self.world = World(source, core=None)
-        self.world.now = MORNING
-        self.core, self.version = Core(self.world, core or {}), "1.0.0"
+        self.world.now = now
+        uploads = {"1.0.0": datetime(2026, 12, 1, tzinfo=UTC)} | (core or {}) if version == "1.0.0" else core
+        self.core, self.version = Core(self.world, uploads), version
         self.restarts = []
         self.start()
 
@@ -173,20 +196,71 @@ def test_the_message_says_from_when_they_install(make_kernel, tmp_path):
     assert (version, mac.made.plan.plugins) == ("0.3.63", {NAME: "0.3.65"})
     again = first + timedelta(seconds=31) + 12 * HOUR
     line = (
-        f"Plugin updates install from {again:%Y-%m-%d %H:%M} UTC: on Stable they restart hz at most every 12 hours. "
-        "To update now, use Update in the footer."
+        f"Plugin updates install from {again:%Y-%m-%d %H:%M} UTC: on Stable automatic updates restart hz at most "
+        "every 12 hours. To update now, use Update in the footer."
     )
     status = mac.made.status()
     assert (status.phase, status.next_window_at, status.plugins_held[0]) == ("waiting", again, line)
     assert mac.made.check_schedule()["update_holds"][0] == line
 
 
-def test_a_new_hz_takes_the_plugins_along_without_waiting(make_kernel, tmp_path):
-    """The plugins were updated at 16:06; hz 1.1.0 is six hours old at 21:00."""
-    mac = Mac(make_kernel, tmp_path, core={"1.1.0": datetime(2026, 12, 22, 15, tzinfo=UTC)})
+def test_a_new_hz_waits_for_the_same_pause_and_takes_the_plugins_along(make_kernel, tmp_path):
+    """The plugins were updated at 16:10; hz 1.1.0 came out after that and is six hours old at 23:00."""
+    mac = Mac(make_kernel, tmp_path, core={"1.1.0": datetime(2026, 12, 22, 17, tzinfo=UTC)})
+    mac.run(datetime(2026, 12, 22, 23, 40, tzinfo=UTC))
+    assert [version for _, version, _ in mac.restarts] == ["1.0.0"]
+    status = mac.made.status()
+    assert (status.phase, status.core, status.next_window_at) == (
+        "waiting",
+        "1.1.0",
+        datetime(2026, 12, 23, 4, 10, 31, tzinfo=UTC),
+    )
+    line = (
+        "hz 1.1.0 and plugin updates install from 2026-12-23 04:10 UTC: on Stable automatic updates restart hz at most "
+        "every 12 hours. To update now, use Update in the footer."
+    )
+    assert status.plugins_held[0] == line
+    assert mac.made.check_schedule()["update_holds"][0] == line  # what `hz system update --check` prints
+    mac.run(datetime(2026, 12, 23, 6, tzinfo=UTC), use=lambda _now: True)  # a new hz waits for no quiet moment
+    [(first, _, _), (second, core, plugin)] = mac.restarts
+    assert (core, plugin) == ("1.1.0", "0.3.65")
+    assert 12 * HOUR <= second - first <= 12 * HOUR + timedelta(minutes=10)
+
+
+def test_hzs_own_quick_releases_restart_stable_at_most_twice_a_day(make_kernel, tmp_path):
+    """They restarted it 5, 3 and 5 times on 13, 14 and 15 December."""
+    start = datetime(2026, 12, 12, 9, tzinfo=UTC)
+    mac = Mac(make_kernel, tmp_path, core=HZ_UPLOADED, version="0.9.83", now=start)
+    mac.run(datetime(2026, 12, 17, 12, tzinfo=UTC))
+    times = [at for at, _, _ in mac.restarts]
+    assert all(later - earlier >= 12 * HOUR for earlier, later in pairwise(times))
+    assert max(sum(first <= at < first + 24 * HOUR for at in times) for first in times) <= 2
+    for at, version, _ in mac.restarts:  # each time the newest that was six hours old at that moment
+        assert version == [v for v, uploaded in HZ_UPLOADED.items() if uploaded + 6 * HOUR <= at][-1]
+    assert mac.version == "0.9.98"
+
+
+def test_an_hz_whose_installed_version_was_withdrawn_does_not_wait(make_kernel, tmp_path):
+    uploads = {"1.1.0": datetime(2026, 12, 22, 9, tzinfo=UTC), "1.1.1": datetime(2026, 12, 22, 12, tzinfo=UTC)}
+    mac = Mac(make_kernel, tmp_path, core=uploads)
+    mac.run(datetime(2026, 12, 22, 19, tzinfo=UTC))
+    assert (mac.version, len(mac.restarts)) == ("1.1.0", 1)
+    del mac.core.uploads["1.1.0"]  # yanked: the running one is a faulty release
+    mac.run(datetime(2026, 12, 22, 20, tzinfo=UTC))
+    assert (mac.version, len(mac.restarts)) == ("1.1.1", 2)
+
+
+def test_the_pause_holds_hz_also_while_the_plugins_cannot_be_asked(make_kernel, tmp_path):
+    mac = Mac(make_kernel, tmp_path, core={"1.1.0": datetime(2026, 12, 22, 17, tzinfo=UTC)})
+    mac.run(datetime(2026, 12, 22, 17, tzinfo=UTC))
+
+    def away(*_args):
+        raise OSError
+
+    mac.world.releases.announceable = away
     mac.run(datetime(2026, 12, 23, 3, tzinfo=UTC))
-    assert [(at.hour, core, plugin) for at, core, plugin in mac.restarts][-1] == (21, "1.1.0", "0.3.65")
-    assert len(mac.restarts) <= 2
+    assert [version for _, version, _ in mac.restarts] == ["1.0.0"]
+    assert mac.made.plan.core == "1.1.0"
 
 
 def test_plugins_wait_a_little_for_an_hz_that_is_about_to_be_old_enough(make_kernel, tmp_path):
@@ -214,7 +288,7 @@ def test_the_pause_holds_when_the_new_hz_they_came_with_goes_away(make_kernel, t
     now = datetime(2026, 12, 22, 17, tzinfo=UTC)
     plan = Plan(core="1.1.0", plugins={NAME: "0.3.63"}, updated_at=now - HOUR, window_at=now)
     settle_calm(plan, now, stable=True, withdrawn=False, core_due=None)
-    assert calm_hold(plan, now, None) is None
+    assert calm_hold(plan, now, None).until == now + 11 * HOUR
     settle(plan, "1.1.0", now)
     assert (plan.core, calm_hold(plan, now, None).until) == (None, now + 11 * HOUR)
 

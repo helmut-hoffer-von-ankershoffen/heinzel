@@ -1,12 +1,15 @@
-"""Stable stays calm: updates of plugins alone restart hz at most every 12 hours, at a good moment (ADR 0137).
+"""Stable stays calm: automatic updates restart hz at most every 12 hours, hz and plugins together (ADR 0137).
 
-Each automatic update restarts hz. A plugin that releases eight times a day would do that eight times, a day late. So on
-Stable plugins that come without a new hz wait until `REST` has passed since the last automatic update. Then the best
-moment is taken, for at most `PATIENCE`: together with an hz release that is about to be old enough, or when nobody has
-used hz for a while. What installs is what is newest and old enough at that moment, so nothing is lost by waiting.
+Each automatic update restarts hz. A plugin that releases eight times a day would do that eight times, and so would hz
+itself: its five releases of 13 December restarted Stable five times. So on Stable what is new waits until `REST` has
+passed since the last automatic update. What installs then is what is newest and old enough at that moment, so nothing
+is lost by waiting.
 
-None of this holds an update of hz itself, which takes the plugins along, a plugin whose installed version was
-withdrawn, Beta and Dev, or a person who clicks Update.
+A new hz goes as soon as the pause is over, and takes the plugins along. Plugins without one wait for the best moment
+after it, for at most `PATIENCE`: together with an hz release that is about to be old enough, or when nobody has used hz
+for a while.
+
+None of this holds an update of what was withdrawn, hz or a plugin, Beta and Dev, or a person who clicks Update.
 """
 
 __lazy_modules__ = [
@@ -22,15 +25,17 @@ from pydantic import JsonValue
 
 from heinzel.kernel import PluginNews, Settings
 from heinzel.kernel._logging import log_event
+from heinzel.modules.system.updater._schedule_edge import CoreCheck
 from heinzel.modules.system.updater._schedule_plan import REST, Activity, Plan, check_answer
 from heinzel.modules.system.updater._schedule_slow import calmer_moment
 from heinzel.services.core._remembered import remembered
+from heinzel.services.install._channels import shown_version
 
 log = logging.getLogger("heinzel.heads.web._auto_update")
 """The logger the web head's updater always had: log names stay as they were before the plan moved here."""
 
 PATIENCE = timedelta(hours=12)
-"""How much longer they wait, at most, for a good moment."""
+"""How much longer plugins without a new hz wait, at most, for a good moment."""
 AWAY = timedelta(minutes=15)
 """Nobody has asked hz to do anything for this long: nobody is there."""
 BY_HAND = "To update now, use Update in the footer."
@@ -50,13 +55,12 @@ def _at(moment: datetime) -> str:
 
 
 def settle_calm(plan: Plan, now: datetime, *, stable: bool, withdrawn: bool, core_due: datetime | None) -> None:
-    """After a check: from when the plugins in `plan` may install, if they have to wait for a calm moment at all.
+    """After a check: from when what is pending in `plan` may install, if it has to wait at all.
 
-    `core_due` is when an hz release that is still too new will be old enough. The start stays while the plugins wait,
-    also when newer releases replace them, so quick releases never move it. It is kept beside a new hz as well, which
-    goes at once (`calm_hold`): should that be withdrawn or installed by hand, the plugins still wait.
+    `core_due` is when an hz release that is still too new will be old enough. The start stays while something waits,
+    also when newer releases replace it, so quick releases never move it.
     """
-    if not stable or withdrawn or not plan.plugins:
+    if not stable or withdrawn or not plan.pending:
         plan.calm_from = plan.calm_core = None
         return
     start = remembered(plan.calm_from, now, REST) or now
@@ -66,17 +70,21 @@ def settle_calm(plan: Plan, now: datetime, *, stable: bool, withdrawn: bool, cor
 
 
 def calm_hold(plan: Plan, now: datetime, used_at: datetime | None) -> Hold | None:
-    """Why the plugins in `plan` wait at `now`; None when they may install. `used_at`: when hz was last used."""
+    """Why what is pending in `plan` waits at `now`; None when it may install. `used_at`: when hz was last used."""
     start, used_at = remembered(plan.calm_from, now, REST), remembered(used_at, now)
-    if start is None or plan.core is not None or not plan.plugins or plan.blocked is not None:
+    if start is None or not plan.pending or plan.blocked is not None:
         return None
-    latest = start + PATIENCE
     if now < start:
-        return Hold(
-            "the pause between restarts",
-            f"Plugin updates install from {_at(start)}: on Stable they restart hz at most every 12 hours. {BY_HAND}",
-            start,
-        )
+        what = f"hz {shown_version(plan.core)} installs" if plan.core else "Plugin updates install"
+        if plan.core and plan.plugins:
+            what = f"hz {shown_version(plan.core)} and plugin updates install"
+        line = f"{what} from {_at(start)}: on Stable automatic updates restart hz at most every 12 hours. {BY_HAND}"
+        return Hold("the pause between restarts", line, start)
+    return None if plan.core is not None else _better_moment(plan, now, start + PATIENCE, used_at)
+
+
+def _better_moment(plan: Plan, now: datetime, latest: datetime, used_at: datetime | None) -> Hold | None:
+    """Why plugins without a new hz wait a little longer, until `latest` at most."""
     if now >= latest:
         return None
     if plan.calm_core is not None and now < plan.calm_core <= latest:
@@ -109,12 +117,11 @@ class ScheduleCalm:
     """When someone last asked hz to do something, as far as this process saw."""
 
     @staticmethod
-    def _settle_calm(
-        plan: Plan, now: datetime, settings: Settings, news: PluginNews, core_due: datetime | None
-    ) -> None:
-        """After a check that asked about the plugins: from when they may install."""
+    def _settle_calm(plan: Plan, now: datetime, settings: Settings, news: PluginNews | None, core: CoreCheck) -> None:
+        """After a check: from when what it found may install; without `news` the plugins could not be asked."""
+        withdrawn = core.withdrawn or (news is not None and bool(news.withdrawn))
         stable = settings.update_channel == "stable"
-        settle_calm(plan, now, stable=stable, withdrawn=bool(news.withdrawn), core_due=core_due)
+        settle_calm(plan, now, stable=stable, withdrawn=withdrawn, core_due=core.due)
 
     def _holding(self, waiting: list[str], now: datetime) -> list[str]:
         """All that holds the countdown off now, `waiting` first, by name; in the log once per change."""
@@ -125,12 +132,12 @@ class ScheduleCalm:
         return holds
 
     def _check_answer(self, reason: str | None, *, waiting: bool) -> dict[str, JsonValue]:
-        """What `Schedule.check_schedule` answers, with why plugin updates wait."""
+        """What `Schedule.check_schedule` answers, with why updates wait."""
         calm = self._calm_lines(self.plan, self._clock())
         return check_answer(self.plan, reason, calm, waiting=waiting, at=self._next_check)
 
     def _calm(self, now: datetime) -> Hold | None:
-        """Why plugin updates wait now for a calm moment."""
+        """Why updates wait now for a calm moment."""
         if (count := self._activity.count) != self._seen_requests or self._activity.busy:
             self._seen_requests, self._used_at = count, now
         return calm_hold(self.plan, now, self._used_at)

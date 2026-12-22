@@ -176,6 +176,17 @@ def core_candidates(index: PluginReleases, latest: Version, running: Version) ->
             yield release
 
 
+def core_withdrawn(index: PluginReleases, running: Version) -> bool:
+    """Whether the `running` hz was withdrawn from PyPI: yanked or deleted, while other releases are there."""
+    if running.is_prerelease or running.local is not None:
+        return False  # it never was a release of Stable
+    try:
+        published = {Version(release.version) for release in index.releases("heinzel", TIMEOUT)}
+    except (OSError, ValueError):  # not known: the update only waits for its time
+        return False
+    return bool(published) and running not in published
+
+
 @dataclass(frozen=True, slots=True)
 class AgeGate:
     """The minimum age automatic updates wait for before they install a plugin release (`old_enough` of one check).

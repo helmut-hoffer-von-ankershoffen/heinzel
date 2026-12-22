@@ -51,6 +51,8 @@ class CoreCheck:
     """On edge: why `held` waits, in plain words."""
     due: datetime | None = None
     """On stable: when the first release that is still too new will be old enough."""
+    withdrawn: bool = False
+    """On stable: whether the running hz is no longer published, so what replaces it doesn't wait for a calm moment."""
     seen: tuple[str, str] | None = None
     """On edge: edge's newest release and the digest its wheel had when this installation first saw it."""
 
