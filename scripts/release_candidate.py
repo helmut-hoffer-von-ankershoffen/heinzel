@@ -286,7 +286,11 @@ def dispatch_pull(
 
 
 def select_release() -> bool:
-    """Recognize a canonical non-draft candidate without executing any focused code."""
+    """Recognize a canonical non-draft candidate without executing any focused code.
+
+    Raises:
+        CandidateError: The candidate has neither an exact open release PR nor, under a plain number, its own tag.
+    """
     event, repository, ref, payload = context()
     if not release_version(event, repository, ref, payload):
         return False
@@ -305,8 +309,33 @@ def select_release() -> bool:
         def get(path: str) -> Any:  # noqa: ANN401 - the GitHub JSON response is validated at the source boundary
             return json.loads(command(["gh", "api", f"repos/{REPOSITORY}/{path}"]))
 
-        dispatch_pull(os.environ["GITHUB_SHA"], ref, get)
+        try:
+            dispatch_pull(os.environ["GITHUB_SHA"], ref, get)
+        except CandidateError:
+            if not plain_candidate(ref, os.environ["GITHUB_SHA"]):
+                raise
     return True
+
+
+def plain_candidate(ref: str, head: str) -> bool:
+    """Whether a dispatch on `ref` tests a candidate cut under its plain number X.Y.Z: it has no release PR.
+
+    The tag must name exactly `head`, and `scripts/release_stage.py` must call it a candidate. An rc is always no.
+
+    Raises:
+        CandidateError: The facts about the tag contradict each other.
+    """
+    tag = ref.removeprefix("release/")
+    stages = sibling("release_stage")
+    if not stages.PLAIN.fullmatch(tag):
+        return False
+    read = sibling("release_chain").get
+    try:
+        if stages.tag_commit(read, tag) != head:
+            return False
+        return bool(stages.from_github(read, tag) == stages.CANDIDATE)
+    except stages.StageError as exc:
+        raise CandidateError(str(exc)) from exc
 
 
 def github_read(path: str) -> Any:  # noqa: ANN401 - the GitHub JSON response is validated by each reader

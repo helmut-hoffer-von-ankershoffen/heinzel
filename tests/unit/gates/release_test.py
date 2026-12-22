@@ -245,10 +245,23 @@ def pr_content():
     return Case({RELEASE_HEAD: {"parents": [{"sha": test.BASE}]}, COMPARE: test.content()})
 
 
+TAG = "git/ref/tags/v0.9.54"
+MAIN = {
+    TAG: {"ref": "refs/tags/v0.9.54", "object": {"type": "commit", "sha": BASE}},
+    "git/ref/heads/main": {"ref": "refs/heads/main", "object": {"type": "commit", "sha": TIP}},
+    "branches/main": {"name": "main", "protected": True},
+    f"commits/{BASE}": {"parents": []},
+    f"compare/{BASE}...{TIP}": {"status": "ahead"},
+    f"compare/{HEAD}...{TIP}": {"status": "ahead"},
+    f"compare/{BASE}...{HEAD}": {"status": "ahead"},
+}
+"""main: first the released commit BASE, then HEAD, whose code ran, then TIP."""
+
+
 def tail_origin():
     origin = release_chain_test.run_row(event="workflow_dispatch", run_id=5)
-    origin.update(path=".github/workflows/release-tail.yml", display_title="Release tail v0.9.54")
-    return Case({"actions/runs/5": origin})
+    origin.update(path=".github/workflows/release-tail.yml", display_title="Release tail v0.9.54", head_sha=HEAD)
+    return Case({"actions/runs/5": origin, **MAIN})
 
 
 def merge_evidence():
@@ -464,8 +477,15 @@ CHAIN = [
         parts=[
             ("actions/runs/5", key)
             for key in ("path", "event", "head_branch", "status", "display_title", "run_attempt", "head_repository")
-        ],
-        sources=[("actions/runs/5",)],
+        ]
+        + [(TAG, "ref"), (TAG, "object", "sha"), ("branches/main", "protected")]
+        + [(path, "status") for path in MAIN if path.startswith("compare/")],
+        sources=[("actions/runs/5",), (TAG,), ("branches/main",)],
+        also={
+            "code that is not in main": ((f"compare/{HEAD}...{TIP}", "status"), "diverged"),
+            "code older than the release": ((f"compare/{BASE}...{HEAD}", "status"), "behind"),
+            "a tag that is called main": (("git/ref/heads/main", "ref"), "refs/tags/main"),
+        },
     ),
     Gate(
         function=chain.newest_accepted,
@@ -817,8 +837,18 @@ def genuine_release():
 
 
 def ask_source(release, world):
+    """A release from main."""
     world.patch.setattr(pypi, "verify_checkout", lambda *_: TIP)
+    world.patch.setattr(pypi, "verify_source_rule", lambda *_: False)
     return pypi.verify_source(world.tmp, "v1.2.3", release)
+
+
+def ask_promoted_source(evidence, world):
+    """A release whose tag is the head of its release branch: a promotion made it one."""
+    world.patch.setattr(pypi, "verify_checkout", lambda *_: TIP)
+    world.patch.setattr(pypi, "verify_source_rule", lambda *_: give(evidence["rule"]))
+    world.patch.setattr(pypi, "verify_promotion", lambda *_: give(evidence["promotion"]))
+    return pypi.verify_source(world.tmp, "v1.2.3", evidence["release"])
 
 
 def ask_remote_tag(answer, world):
@@ -886,6 +916,19 @@ PYPI = [
             f"published_at: {odd}": "GitHub answers a time, or null for what is not published"
             for odd in ("an empty text", "a truncated answer")
         },
+    ),
+    Gate(
+        function=pypi.verify_source,
+        ask=ask_promoted_source,
+        good=lambda: Case(rule=True, promotion=7, release=genuine_release() | {"assets": [{"name": "promotion.json"}]}),
+        parts=[*(("release", key) for key in ("tag_name", "draft", "prerelease", "html_url")), ("release", "assets")],
+        also={
+            "still a candidate": (("release", "prerelease"), True),
+            "no record of a promotion": (("release", "assets"), []),
+            "no run wrote the record": (("promotion",), pypi.ReleaseError("no")),
+            "the source rule refuses": (("rule",), pypi.ReleaseError("no")),
+        },
+        refusal=pypi.ReleaseError,
     ),
     Gate(
         function=pypi.verify_remote_tag,
@@ -1126,6 +1169,7 @@ OTHERS = [
 
 RED = "a script of a release job: a crash ends it red, and each handler that would catch one refuses (`SWALLOWING`)"
 SWALLOWING = {
+    "dev_build.py:main": "exit 1: nothing is built or deleted after it",
     "focused_gate.py:coverage_notes": "a note is left out; the measurement itself is judged elsewhere",
     "focused_gate.py:main": "says that nothing was judged and raises again",
     "main_batch.py:admit": "the whole suite runs",
@@ -1133,6 +1177,7 @@ SWALLOWING = {
     "main_batch.py:intent_remaining": "no time is left to wait: the whole suite runs",
     "merge_gate.py:whole_total": "raises UnavailableError: no verdict, red",
     "pypi_release.py:_console_scripts": "raises ReleaseError",
+    "pypi_release.py:verify_promotion": "raises ReleaseError: nothing is uploaded",
     "release_base.py:has_receipt": "no receipt",
     "release_base.py:main": "exit 70: no base",
     "release_candidate.py:focused_base": "raises CandidateError",
@@ -1149,7 +1194,12 @@ SWALLOWING = {
     "release_cut.py:pypi_gap": "counts as missing",
     "release_cut.py:ready": "counts as missing",
     "release_cut.py:ruleset_gaps": "counts as missing",
+    "release_feed.py:main": "exit 1: no channel file is written",
     "release_latest.py:main": "exit 1",
+    "release_promote.py:judge": "counts as a missing proof",
+    "release_performance.py:main": "exit 1: not measured",
+    "release_promote.py:main": "exit 1",
+    "release_promote.py:standing": "no promotion was made: every proof is judged again",
     "release_rerun.py:main": "exit 1: no rerun",
     "release_retag.py:main": "exit 1",
     "release_signing_policy.py:release_source": "raises PolicyError: nothing is signed",
@@ -1171,7 +1221,9 @@ def test_no_release_script_swallows_a_crash_unnoticed():
     wide = {"Exception", "BaseException", "TypeError", "AttributeError", "KeyError", "LookupError", "UNREADABLE"}
     found = set()
     for path in sorted((ROOT / "scripts").glob("*.py")):
-        if not path.name.startswith(("release_", "pypi_", "main_batch", "merge_gate", "sonar_", "focused_gate")):
+        if not path.name.startswith(
+            ("release_", "pypi_", "main_batch", "merge_gate", "sonar_", "focused_gate", "dev_build")
+        ):
             continue
         for function in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if not isinstance(function, ast.FunctionDef):

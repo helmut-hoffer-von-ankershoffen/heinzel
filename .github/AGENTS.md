@@ -154,11 +154,36 @@ Constraints per workflow:
   only). A dry run until `release_cut.py ready` reads back `RELEASE_CHANNELS=edge`, rulesets B1/B2 on the exact
   `release/` branch, B3' and B4b on `refs/tags/v*rc*`, B4a on `refs/tags/v*`, environment `release` on `main` only,
   tag `v*rc*` on `macos-developer-id` (every tag pattern it admits key-created) and a stamped tree whose signing policy
-  signs the candidate's tag, and PyPI holds less than 80% of its storage limit; the push job reads them back again. Finals keep the release pull request.
-- `edge.yml`: dark until `vars.RELEASE_CHANNELS` is set (ADR 0114); then publishes pre-releases `edge-v<version>`,
-  never latest, never on PyPI.
+  signs the candidate's tag, and for an rc PyPI holds less than 80% of its storage limit; the push job reads them back
+  again. Finals keep the release pull request.
+  While `RELEASE_CHANNELS` names `beta`, it cuts `vX.Y.Z` instead, the next number nobody used, and asks the `v*rc*`
+  rules of every `v*` tag: such a candidate is published once as a pre-release, stays off PyPI, and its files become
+  the release unchanged. Whether a version is a build, a candidate or a release is answered by
+  `scripts/release_stage.py` alone (release branch and release record), never by "rc" in its name.
+- `promote.yml` (core only, by a release operator): makes a candidate on Beta the Stable release with the very same files
+  (`scripts/release_promote.py`): every proof about exactly this version, then the record `promotion.json`, the
+  pre-release flag and Latest, then `pypi.yml` at the tag with the same wheel. A missing proof refuses by name. A dry run
+  unless `apply` is set; dispatch it again to resume. It builds and signs nothing.
+- `stable-update.yml` (core only): on a clean macOS VM installs today's Stable, updates to one candidate by
+  `hz system update` on Beta, proves the versions of command line, service, Mac app and plugin, goes back and proves
+  them again (`scripts/acceptance/stable_update.py`); beside it measures start, quiet CPU and memory of both versions
+  on one Mac (`scripts/release_performance.py`). Its results, `stable-update.json` and `performance.json` on the
+  candidate's release, are proofs of `promote.yml`. A dry run unless `apply` is set; no secret, and it refuses any Mac that is not thrown away.
+- `accept-build.yml` (core only): the small acceptance of one build `X.Y.Z.devN`: Stable updates in place to its
+  published wheel on Linux and macOS (`make test-upgrade`), then the build gets an `acceptance.json` with scope `build`,
+  so hz and the channel file take it for Dev. `dev-build.yml` dispatches it.
+- `channel-file.yml` (core only): signs and replaces `channels.json` on the release `channels`, which names the newest
+  Beta and Dev (`docs/CHANNEL_FILE.md`, `scripts/release_feed.py`). Dark until the repository variable `CHANNEL_FILE` is
+  `on`; then it runs daily, and a failure is urgent: after 7 days without a new file, Beta and Dev stop updating. Only
+  its sign job may name environment `release-channel`, the only holder of `HEINZEL_CHANNEL_KEY`.
+- `dev-build.yml` (core only; `scripts/dev_build.py`): dark until `RELEASE_CHANNELS` names `dev`. Builds main's head as
+  `X.Y.Z.devN` when it is tested, something that ships changed and the last build is an hour old: the wheel alone, as a
+  GitHub pre-release, never Latest, never on PyPI, without a Mac app. Pushes the tag with `RELEASE_DEPLOY_KEY`, starts
+  `accept-build.yml`, and deletes builds (exact shape only) beyond the newest 10 that are 3 days old. The deleting has
+  its own switch, `DEV_CLEANUP=on`. `publish.yml` ignores these tags.
 - `pypi.yml`: manual dispatch on a version tag; verifies and promotes the exact signed official GitHub release
-  wheel and sdist without rebuilding (a candidate `X.Y.ZrcN` uploads its wheel alone), uploads only core with isolated trusted publishing in environment `pypi`.
+  wheel and sdist without rebuilding (a candidate `X.Y.ZrcN` and a promoted candidate upload their wheel
+  alone), uploads only core with isolated trusted publishing in environment `pypi`.
 - `release.yml`: manual dispatch for one optional plugin; never builds or tests core.
 - `source-review.yml`: dispatch on the protected ref `trusted/source-review` only (`make review PR=<n>`); paid, tool-free
   review of one PR's source; fails closed unless live head, base and protected ref equal the dispatch; core only.

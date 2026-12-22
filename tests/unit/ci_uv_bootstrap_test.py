@@ -15,7 +15,7 @@ from heinzel.testing import scaled
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
 ACTION = ROOT / ".github/actions/setup-uv"
-SURFACES = ("ci", "acceptance", "edge", "pypi", "publish", "prepare-release", "release-tag")
+SURFACES = ("ci", "acceptance", "dev-build", "pypi", "publish", "prepare-release", "release-tag")
 PLATFORMS = {
     "aarch64-apple-darwin",
     "x86_64-apple-darwin",

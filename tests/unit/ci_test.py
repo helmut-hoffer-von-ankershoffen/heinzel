@@ -202,6 +202,7 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         'picked="$(uv run': "reads the newest accepted release for the dry run's tail checks",
     },
     "release-tail.yml": {
+        "gh workflow run channel-file.yml": "starts the signed channel file, which has the key, as a run of its own",
         '[[ "$VERSION" =~': "refuses a tail off main, of no X.Y.Z, or of a release that is not published",
         'runs="$(gh run list': "dispatches a failed tail again, up to three runs a version",
         'if curl -fsS -o /dev/null "https://pypi.org': "dispatches PyPI on the tag unless the version is there",
@@ -210,7 +211,9 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
             "one tail step of the release chain, reading GitHub first"
         ),
         "python3 -I scripts/release_control.py": "the release hold gate, before the stage writes anything (ADR 0172)",
-        "gh workflow run release-ios.yml": "starts the iOS TestFlight run on the published release, apart from Latest",
+        'stage="$(python3 -I scripts/release_stage.py github': (
+            "asks the one stage function: what the tail does with a candidate, and iOS TestFlight for a release only"
+        ),
         "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_status.py": (
             "writes the audit record release-record.json and attaches it to the release"
         ),
@@ -250,7 +253,9 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
             "promotes the release candidate's macOS apps by sha256 and tree instead of building them again"
         ),
         'test "v$(uv version --short)" = "$TAG"': "refuses a tag that doesn't match the project version",
-        "shopt -s extglob": "refuses a candidate tail job on a tag that is no vX.Y.ZrcN, before the hold gate",
+        '[[ "$GITHUB_REF" == "refs/tags/$TAG" && "$STAGE" == candidate ]]': (
+            "refuses the candidate tail job on any run but a candidate's own tag run, before the hold gate"
+        ),
         'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"': (
             "binds the checkout to the run's commit, then the one release source check before tooling (ADR 0114)"
         ),
@@ -277,18 +282,21 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         "tar -xzf notifier.tar.gz": "unpacks Heinzel Notifier into the package before the wheel is built",
         "unzip -l ": "asserts that the released wheel ships Heinzel Notifier",
     },
-    "edge.yml": {
-        'commit="$(git rev-parse HEAD)"': "plans the edge release from the commit and the releases so far",
+    "dev-build.yml": {
+        "python3 -I scripts/release_control.py gate tag": "the release hold gate before a build is decided",
+        'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"': "decides whether main's head is built",
         "tar -czf notifier.tar.gz": "preserves the notifier executable bits and signature across runners",
         "tar -xzf notifier.tar.gz": "restores the notifier built without publishing credentials",
         "uv run --no-build --frozen --script scripts/check_confidentiality.py": "scans the tree with the term list",
-        "uv run --no-build --frozen --script scripts/release_channel.py": "stamps and describes the edge release",
-        "uv build --package heinzel": "builds only the core project",
-        'test -f "dist/heinzel-': "asserts the wheel's version and payload",
-        "uv export ": "exports the release's CycloneDX bill of materials",
-        'cliff="$(sed': "writes the release notes and the channel pointer with the locked git-cliff",
+        'cliff="$(sed': "writes the notes with the locked git-cliff",
+        "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/dev_build.py": (
+            "stamps the version in the build checkout, and deletes builds nobody needs"
+        ),
+        "uv build --package heinzel": "builds only the core project's wheel",
+        'test "$(ls dist)" =': "asserts the wheel's version and payload",
+        '[[ "$VERSION" =~ ^(0|[1-9][0-9]*)': "pushes exactly the build's tag with the deploy key",
         'cp "$BUNDLE"': "attaches the provenance attestation and creates the pre-release",
-        "gh release view edge-channel": "moves the pointer the opt-in path reads",
+        "gh workflow run accept-build.yml": "starts the small acceptance of the build",
     },
     "pypi.yml": {
         'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"': (
@@ -322,6 +330,34 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         "uv run --no-build --frozen --script scripts/source_review.py": "the guard and the tool-free review",
         ': "source-review final identity"': "rechecks the pull request and the protected ref on a fresh runner",
     },
+    "channel-file.yml": {
+        "mkdir work": "reads the newest Beta and Dev from the published releases and the file online now",
+        'test -n "$CHANNEL_KEY"': "signs the content with the environment's key, which no make target may see",
+        "gh release view channels": "replaces the signed file at its fixed address",
+    },
+    "accept-build.yml": {
+        'stage="$(python3 -I scripts/release_stage.py github': "names the build and verifies its wheel's provenance",
+        'name="heinzel-$VERSION-py3-none-any.whl"': "takes exactly the published wheel instead of building one",
+        "jq -n --arg version": "writes the acceptance of the build onto its release",
+        "gh workflow run channel-file.yml": "starts the signed channel file, which has the key, as a run of its own",
+    },
+    "stable-update.yml": {
+        'stage="$(python3 -I scripts/release_stage.py github': "names the candidate, Stable and the exact wheel",
+        "python3 -I scripts/acceptance/stable_update.py": "updates a clean Mac by hz's own updater, and goes back",
+        "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_performance.py": (
+            "measures the published candidate beside Stable on the same Mac"
+        ),
+    },
+    "promote.yml": {
+        "gh workflow run channel-file.yml": "starts the signed channel file, which has the key, as a run of its own",
+        "python3 -I scripts/release_control.py gate": "the release hold gates before Latest moves and before PyPI",
+        "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_promote.py": (
+            "judges the proofs of one candidate, then makes the same files the Stable release"
+        ),
+        'commit="$(python3 -I scripts/release_stage.py commit "v$VERSION")"': (
+            "posts release/pypi and tells the plugins repository, as the tail does for a final"
+        ),
+    },
     "candidate.yml": {
         "python3 -I scripts/release_control.py gate tag": "the release hold gate before a cut or its push",
         "git fetch --quiet --force --tags origin": "chooses the tested base and numbers the candidate by the tags",
@@ -330,9 +366,10 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
             "uv run --no-project --frozen --no-build --python 3.15 "
             'python -I scripts/release_cut.py --root "$RUNNER_TEMP/stamp"'
         ): ("reads back the owner settings that switch the push on"),
-        '[[ "$TAG" =~ ^v(0|[1-9][0-9]*)': (
-            "checks the stamp and the settings again, then pushes the branch and the tag atomically with the key"
+        "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_cut.py shape": (
+            "checks the tag, the stamp and the settings again, without the key"
         ),
+        'test -n "$TAG"\ntest "$TAG" = "$CHECKED"': "pushes the checked branch and tag atomically with the key",
     },
     "release-tag.yml": {
         'tag="v$(uv version --short)"': "tags a merged release commit",

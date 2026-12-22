@@ -91,11 +91,11 @@ from heinzel.spec import _json
 from heinzel.spec._lets import OperationLet
 from heinzel.spec._playbook_declarations import PlaybookLet
 from tests._fail_closed import ROOT, Gate, holes, inner, script
-from tests.unit.gates import always_yes, consent_test, install_test, release_test, stores_test
+from tests.unit.gates import always_yes, consent_test, install_test, promote_test, release_test, stores_test
 
 pytestmark = pytest.mark.unit
 
-TABLES = (release_test, install_test, consent_test, stores_test)
+TABLES = (release_test, promote_test, install_test, consent_test, stores_test)
 FIRST = frozenset(
     [
         "accept",
@@ -223,7 +223,7 @@ OTHER: dict[str, tuple[Callable[..., Any], ...]] = {
         script("ship").gate,
         script("ship").refuse_if_stopped,
         script("ship").require_changes,
-        script("release_channel").releasable,
+        script("dev_build").releasable,
     ),
     "a declaration, checked when a plugin is written": (
         Module._refuse_click_with_module_requires,

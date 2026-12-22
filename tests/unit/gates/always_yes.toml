@@ -26,7 +26,7 @@ fails = "Failed: DID NOT RAISE ReleaseError"
 
 ["scripts/pypi_release.py:verify_source_rule"]
 test = "integration/pypi_release_test.py::test_a_stamp_on_a_base_older_than_the_floor_is_refused"
-fails = "Failed: DID NOT RAISE ReleaseError"
+fails = "AssertionError: Regex pattern did not match."
 
 ["scripts/release_chain.py:verify_scope"]
 test = "unit/release_chain_test.py::test_scope_refuses_anything_else"

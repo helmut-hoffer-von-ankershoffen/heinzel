@@ -78,6 +78,11 @@ RECEIPT_SCHEMA = 2  # the sharded acceptance reduction (scripts/acceptance/reduc
 RECEIPTS = {"Linux": "acceptance-result-Linux", "macOS": "acceptance-result-macOS"}
 VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:rc([1-9][0-9]*))?")
 """An exact version: the final X.Y.Z or its release candidate X.Y.ZrcN (N from 1, no leading zero)."""
+VERDICT_JOB = "Verdict, marker, Latest"
+ACCEPT_BUILD, ACCEPT_BUILD_JOB = "accept-build.yml", "Write its acceptance.json"
+"""The jobs that write an accepted marker: of the tail, and of a build's small acceptance."""
+BUILD = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.dev[1-9][0-9]*")
+"""A build for the channel Dev: never a release, never Latest, never in the chain."""
 FINAL = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 """A final version: the only kind that is ever Latest, stable or the base the next release counts from."""
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -113,6 +118,7 @@ PAGE = 100
 POLL = 20
 COMPOSE_GRACE = 300  # seconds a successful compose run gets for its app release to become readable
 COMMAND_TIMEOUT = 300  # seconds for one gh, git or curl call
+RELEASE_PAGES = 3
 READ_RETRY_PAUSES = (5, 20, 60)  # seconds between tries of a GitHub read answered with a server error
 SERVER_ERROR = re.compile(r"HTTP 50[0234]\b|Server Error", re.IGNORECASE)
 RUN_OUTPUT = "GITHUB_OUTPUT"
@@ -263,6 +269,27 @@ def is_rc(version: str) -> bool:
     return not FINAL.fullmatch(version)
 
 
+def is_candidate(read: Callable[[str], Any], version: str) -> bool:
+    """Whether the published `version` is a candidate: every rc, and a plain number built on its release branch.
+
+    `scripts/release_stage.py` decides. It is asked only for a public pre-release, which no final is, so a final and a
+    release that is not public yet need no further reads.
+
+    Raises:
+        ChainError: `version` is malformed, or it is flagged as a pre-release and is no candidate.
+    """
+    if is_rc(version):
+        return True
+    release = release_of(read, version)
+    if not release or release.get("prerelease") is not True:
+        return False
+    stages = load_script("release_stage")
+    try:
+        return bool(stages.from_github(read, f"v{version}") == stages.CANDIDATE)
+    except stages.StageError as exc:
+        raise ChainError(str(exc)) from exc
+
+
 def vkey(version: str) -> tuple[int, int, int, int, int]:
     """Sort key of an exact version, in the order of PEP 440 (`packaging.version.Version`): X.Y.ZrcN < X.Y.Z.
 
@@ -301,15 +328,20 @@ def bump_kind(current: str, wanted: str) -> str:
 
 
 def releases(read: Callable[[str], Any]) -> list[dict[str, Any]]:
-    """The newest Core releases (one page is enough: the chain only looks at the last few).
+    """The newest Core releases, without the builds X.Y.Z.devN: dozens of them may lie above the last release.
 
     Raises:
         ChainError: The listing is unreadable.
     """
-    found = read(f"releases?per_page={PAGE}")
-    if not isinstance(found, list):
-        msg = "cannot read the Core releases"
-        raise ChainError(msg)
+    found: list[dict[str, Any]] = []
+    for page in range(1, RELEASE_PAGES + 1):
+        rows = read(f"releases?per_page={PAGE}" + (f"&page={page}" if page > 1 else ""))
+        if not isinstance(rows, list):
+            msg = "cannot read the Core releases"
+            raise ChainError(msg)
+        found += [row for row in rows if not BUILD.fullmatch(str(row.get("tag_name")).removeprefix("v"))]
+        if len(rows) < PAGE:
+            break
     return found
 
 
@@ -1811,7 +1843,7 @@ def snapshot(
     """
     wheel = published_core_wheel(read, version)
     app = read_app(version)
-    if is_rc(version):  # the plugins' compose publishes an rc app as a pre-release, never Latest
+    if is_candidate(read, version):  # the plugins' compose publishes its app as a pre-release, never Latest
         if app and app.get("draft") is False and app.get("prerelease") is not True:
             msg = f"app-v{version} is a release candidate published without the pre-release flag"
             raise ChainError(msg)
@@ -1824,8 +1856,11 @@ def snapshot(
     profile = validate_profile(
         fetch(f"https://github.com/{PLUGINS}/releases/download/app-v{version}/standard.json"), version, wheel, app
     )
-    commit = (read(f"commits/v{version}") or {}).get("sha", "")
-    return {"version": version, "commit": str(commit), "wheel_sha256": wheel, "profile_sha256": profile}
+    try:
+        commit = load_script("release_stage").tag_commit(read, f"v{version}")
+    except ValueError as exc:
+        raise ChainError(str(exc)) from exc
+    return {"version": version, "commit": commit, "wheel_sha256": wheel, "profile_sha256": profile}
 
 
 def published_core_wheel(read: Callable[[str], Any], version: str) -> str:
@@ -1839,7 +1874,8 @@ def published_core_wheel(read: Callable[[str], Any], version: str) -> str:
         msg = "Core publication proof needs an exact X.Y.Z or X.Y.ZrcN version"
         raise ChainError(msg)
     release = release_of(read, version)
-    if is_rc(version):
+    candidate = is_candidate(read, version)
+    if candidate:
         if release and release.get("draft") is False and release.get("prerelease") is not True:
             msg = f"v{version} is a release candidate published without the pre-release flag; it could become Latest"
             raise ChainError(msg)
@@ -1853,14 +1889,29 @@ def published_core_wheel(read: Callable[[str], Any], version: str) -> str:
     if not wheel or not asset_digest(release, "artifact-manifest.json"):
         msg = f"v{version} has no wheel or producer manifest with a provider digest yet"
         raise Wait(msg)
+    check_pypi(version, wheel, absent=candidate and not is_rc(version))
+    return wheel
+
+
+def check_pypi(version: str, wheel: str, *, absent: bool) -> None:
+    """PyPI serves exactly `wheel`; or nothing at all (`absent`), for a candidate under its plain number.
+
+    Raises:
+        Wait: The wheel is not there yet.
+        ChainError: PyPI serves another wheel, or serves what must not be there before its promotion.
+    """
     pypi = pypi_wheel_digest(version)
+    if absent:
+        if pypi is not None:
+            msg = f"PyPI has heinzel {version}, which is still a candidate: a plain number goes there by its promotion"
+            raise ChainError(msg)
+        return
     if pypi is None:
         msg = f"PyPI has no heinzel {version} wheel yet"
         raise Wait(msg)
     if pypi != wheel:
         msg = f"the PyPI wheel {pypi[:12]} differs from the GitHub wheel {wheel[:12]}"
         raise ChainError(msg)
-    return wheel
 
 
 def get_app(version: str) -> dict[str, Any] | None:
@@ -1912,14 +1963,23 @@ def sharded(result: dict[str, Any]) -> bool:
     return isinstance(shards, dict) and len(shards) > 1 and isinstance(roots, dict) and set(roots) == set(shards)
 
 
-def receipt_ok(result: dict[str, Any], snap: dict[str, str], run_id: str, attempt: str, os_name: str) -> str | None:
+def receipt_ok(  # noqa: PLR0913 - the receipt, what it must prove, and its run
+    result: dict[str, Any],
+    snap: dict[str, str],
+    run_id: str,
+    attempt: str,
+    os_name: str,
+    *,
+    candidate: bool | None = None,
+) -> str | None:
     """None when the receipt proves the snapshot on `os_name` in run `run_id`, attempt `attempt`; else why not.
 
     A final needs the public path's proof. A release candidate needs the candidate proof of exactly its own release
-    assets, the vX.Y.ZrcN wheel and the app-vX.Y.ZrcN profile: the public path selects only finals.
+    assets, the vX.Y.ZrcN wheel and the app-vX.Y.ZrcN profile: the public path selects only finals. `candidate` says
+    so for a plain number (`is_candidate`); without it the version's shape decides.
     """
     version = snap["version"]
-    rc = is_rc(version)
+    rc = is_rc(version) if candidate is None else candidate
     ci, published = result.get("ci", {}), result.get("candidate_release" if rc else "published", {})
     checks = {
         "verdict": result.get("verdict") in (RC_ACCEPTED if rc else ACCEPTED),
@@ -1947,7 +2007,9 @@ def receipt_ok(result: dict[str, Any], snap: dict[str, str], run_id: str, attemp
     return f"{os_name}: {result.get('verdict')} ({', '.join(failed)}){why}"
 
 
-def judge(folder: Path, snap: dict[str, str], run_id: str, attempt: str) -> tuple[bool, list[str]]:
+def judge(
+    folder: Path, snap: dict[str, str], run_id: str, attempt: str, *, candidate: bool | None = None
+) -> tuple[bool, list[str]]:
     """Both receipts, one per OS, from this run's first attempt: accepted only if both prove the snapshot.
 
     Raises:
@@ -1967,7 +2029,7 @@ def judge(folder: Path, snap: dict[str, str], run_id: str, attempt: str) -> tupl
             msg = f"{os_name}: no readable receipt; no verdict, no marker: dispatch Release again"
             raise ChainError(msg) from exc
     for os_name, result in results.items():
-        why = receipt_ok(result, snap, run_id, attempt, os_name)
+        why = receipt_ok(result, snap, run_id, attempt, os_name, candidate=candidate)
         good &= why is None
         lines.append(why or f"{os_name}: {result.get('verdict')}")
     return good, lines
@@ -2018,6 +2080,11 @@ def marker_of(release: dict[str, Any]) -> dict[str, Any] | None:
         raise ChainError(msg)
     wheel = asset_digest(release, f"heinzel-{str(tag)[1:]}-py3-none-any.whl")
     profile = found.get("profile_sha256")
+    build = BUILD.fullmatch(str(tag)[1:]) is not None
+    if build and profile is None:
+        profile = "0" * 64  # a build has no app of its own: accept-build.yml proves its wheel alone
+    if build != (found.get("scope") == "build"):
+        profile = None  # a build's small acceptance says nothing about any other version, nor the other way round
     if (
         found.get("schema") != 1
         or type(found.get("accepted")) is not bool
@@ -2032,18 +2099,60 @@ def marker_of(release: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def trusted_tail_run(read: Callable[[str], Any], version: str, run_id: int) -> bool:
-    """Whether `run_id` is the completed first attempt of the hosted tail of `version`, dispatched on main here."""
+    """Whether `run_id` is the completed first attempt of the hosted tail of `version`, by code of main here.
+
+    `ran_on_main` in scripts/release_stage.py is the rule: main's own commit, not older than what was released.
+    """
     origin = read(f"actions/runs/{run_id}")
-    return isinstance(origin, dict) and (
-        origin.get("id") == run_id
-        and origin.get("path") == f".github/workflows/{TAIL}"
-        and origin.get("event") == "workflow_dispatch"
-        and origin.get("head_branch") == "main"
-        and origin.get("status") == "completed"
-        and origin.get("display_title") == f"Release tail v{version}"
-        and origin.get("run_attempt") == 1
-        and all((origin.get(key) or {}).get("full_name") == REPOSITORY for key in ("repository", "head_repository"))
-    )
+    if (
+        not isinstance(origin, dict)
+        or origin.get("id") != run_id
+        or origin.get("status") != "completed"
+        or origin.get("run_attempt") != 1
+    ):
+        return False
+    return by_code_of_main(read, origin, TAIL, f"Release tail v{version}", version)
+
+
+def by_code_of_main(read: Callable[[str], Any], run: dict[str, Any], workflow: str, title: str, version: str) -> bool:
+    """`ran_on_main` for a run about the published `version`; anything unreadable is a no."""
+    stages = load_script("release_stage")
+    try:
+        since = stages.base_on_main(read, stages.tag_commit(read, f"v{version}"))
+        return bool(stages.ran_on_main(read, run, f".github/workflows/{workflow}", title, since))
+    except stages.StageError:
+        return False
+
+
+def accepting_run(read: Callable[[str], Any], version: str, marker: dict[str, Any]) -> int:
+    """The run that accepted `version`: its marker names one of main's own runs, whose accepting job succeeded.
+
+    A build is accepted by accept-build.yml, everything else by its release tail. The marker lies on the release, so
+    whoever may write releases can write one; the run behind it nobody can make up.
+
+    Raises:
+        ChainError: The marker does not accept, or names no such run.
+    """
+    run_id = marker.get("acceptance_run")
+    if marker.get("accepted") is not True:
+        msg = f"NOT ACCEPTED in run {run_id}"
+        raise ChainError(msg)
+    build = BUILD.fullmatch(version) is not None
+    run = read(f"actions/runs/{run_id}") if type(run_id) is int else None
+    if build:
+        trusted = isinstance(run, dict) and by_code_of_main(
+            read, run, ACCEPT_BUILD, f"Accept build v{version}", version
+        )
+    else:
+        trusted = type(run_id) is int and trusted_tail_run(read, version, run_id)
+    if not trusted:
+        msg = f"the acceptance of v{version} names no trusted run of main"
+        raise ChainError(msg)
+    job = ACCEPT_BUILD_JOB if build else VERDICT_JOB
+    if not load_script("release_stage").jobs_passed(read, run_id, (job,)):
+        msg = f"the job {job!r} of run {run_id} did not accept v{version}"
+        raise ChainError(msg)
+    return int(run_id)  # type: ignore[arg-type]
 
 
 def newest_accepted(read: Callable[[str], Any]) -> tuple[str, int, list[str]]:
@@ -2329,7 +2438,7 @@ def supersedable_rejection(
     if type(run_id) is not int or run_id < 1 or run_id >= int(data["acceptance_run"]):
         msg = f"the rejecting run {run_id} is not older than run {data['acceptance_run']}; it stays"
         raise ChainError(msg)
-    if not is_rc(version) and vkey(latest_final_version(read)) > vkey(version):
+    if not is_candidate(read, version) and vkey(latest_final_version(read)) > vkey(version):
         msg = f"a newer final is Latest; the rejected v{version} stays rejected"
         raise ChainError(msg)
     return run_id, raw, digest
@@ -2364,7 +2473,7 @@ def promote(read: Callable[[str], Any], version: str, snap: dict[str, str], *, d
         ChainError: It is not final, has no marker, the wheel changed, a newer release is Latest, or GitHub did not
             take it.
     """
-    if is_rc(version):
+    if is_candidate(read, version):
         msg = f"v{version} is a release candidate; a release candidate is never Latest"
         raise ChainError(msg)
     release = release_of(read, version)
@@ -2503,17 +2612,17 @@ CANDIDATE_CHANNEL = "edge"
 
 
 def candidates_cut_on_branches(channels: str) -> bool:
-    """Whether RELEASE_CHANNELS names `edge`, so candidates are cut by candidate.yml and no longer by a release PR.
+    """Whether RELEASE_CHANNELS names `edge` or `beta`: candidates are cut by candidate.yml, no longer by a release PR.
 
     scripts/release_cut.py `ready` requires the same value (the last owner switch, V1); retiring candidate release PRs
     belongs to the step of the tag rulesets (settings note, B3').
     """
-    return CANDIDATE_CHANNEL in re.split(r"[,\s]+", channels.strip())
+    return not {CANDIDATE_CHANNEL, "beta"}.isdisjoint(re.split(r"[,\s]+", channels.strip()))
 
 
-def load_cut_module() -> Any:  # noqa: ANN401 - the reviewed cut script, loaded by path
-    """scripts/release_cut.py, whose `ready` reads the same tag rulesets back."""
-    spec = importlib.util.spec_from_file_location("_release_chain_cut", Path(__file__).with_name("release_cut.py"))
+def load_script(name: str) -> Any:  # noqa: ANN401 - a reviewed sibling script, loaded by path
+    """`scripts/NAME.py` of this checkout."""
+    spec = importlib.util.spec_from_file_location(f"_release_chain_{name}", Path(__file__).with_name(f"{name}.py"))
     assert spec  # noqa: S101 - the file is part of this checkout
     assert spec.loader  # noqa: S101
     module = importlib.util.module_from_spec(spec)
@@ -2531,7 +2640,7 @@ def rc_tag_rules_in_force(read: Callable[[str], Any]) -> bool:
     Raises:
         Exception: The rulesets cannot be read (the caller fails closed).
     """
-    cut = load_cut_module()
+    cut = load_script("release_cut")  # its `ready` reads the same tag rulesets back
     for one in cut.active_rulesets(read).values():
         refs = one["conditions"]["ref_name"]
         if one.get("target") != "tag":
@@ -2841,14 +2950,15 @@ def latest_stays_final(version: str, read: Callable[[str], Any], read_plugins: C
     Raises:
         ChainError: Either Latest is not a final (fail closed, no marker).
     """
-    if not is_rc(version):
+    if not is_candidate(read, version):
         return
     for name, prefix, answer in (
         ("Core", "v", read("releases/latest")),
         ("app", "app-v", read_plugins("releases/latest")),
     ):
         tag = answer.get("tag_name") if isinstance(answer, dict) else None
-        if not isinstance(tag, str) or not tag.startswith(prefix) or not FINAL.fullmatch(tag.removeprefix(prefix)):
+        found = tag.removeprefix(prefix) if isinstance(tag, str) and tag.startswith(prefix) else ""
+        if not FINAL.fullmatch(found) or found == version:
             msg = (
                 f"the {name} Latest release is {tag!r}, not a final {prefix}X.Y.Z: stable users would get a "
                 f"pre-release; no marker for v{version} until Latest is a final again"
@@ -2858,8 +2968,8 @@ def latest_stays_final(version: str, read: Callable[[str], Any], read_plugins: C
 
 
 def latest_unless_rc(version: str, snap: dict[str, str], *, dry: bool = False) -> None:
-    """After an accepted marker: a final goes Latest; a release candidate never does (edge may take it)."""
-    if is_rc(version):
+    """After an accepted marker: a final goes Latest; a release candidate never does (its channel may take it)."""
+    if is_candidate(get, version):
         say(f"{'dry ' if dry else 'ok  '} v{version} is a release candidate: marker only, never Latest")
         return
     if dry:
@@ -2875,7 +2985,7 @@ def cmd_verdict(args: argparse.Namespace) -> int:
         ChainError: An older tail is pending, published bytes changed, or fresh acceptance rejects an existing marker.
     """
     snap = {"version": args.version, "wheel_sha256": args.wheel_sha256, "profile_sha256": args.profile_sha256}
-    good, lines = judge(args.receipts, snap, args.run_id, args.attempt)
+    good, lines = judge(args.receipts, snap, args.run_id, args.attempt, candidate=is_candidate(get, args.version))
     for line in lines:
         say("  " + line)
     say(f"{'ACCEPTED' if good else 'NOT ACCEPTED'} {args.version} (run {args.run_id})")
