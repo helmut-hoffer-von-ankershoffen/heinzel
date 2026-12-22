@@ -8,6 +8,7 @@ __lazy_modules__ = [
 import hashlib
 import logging
 import shutil
+from datetime import UTC, datetime
 from importlib.resources import as_file, files
 from pathlib import Path
 
@@ -106,13 +107,10 @@ class AgentService:
                 base = skill_dir.expanduser()
                 for skill in skills:
                     target = base / skill.name
-                    if target.is_symlink():
-                        target.unlink()
-                    elif target.exists():
-                        shutil.rmtree(target)
+                    kept = _clear(target, skill.path)
                     shutil.copytree(skill.path, target)
-                    (target / MARKER).write_text(f"{skill.name}\n", encoding="utf-8")
-                    installed.append(InstalledSkill(name=skill.name, target=target))
+                    (target / MARKER).write_text(f"{skill.name}\n{skill_digest(target)}\n", encoding="utf-8")
+                    installed.append(InstalledSkill(name=skill.name, target=target, kept=kept))
                     advance(1)
         return installed
 
@@ -123,8 +121,7 @@ class AgentService:
             for skill in self.skills():
                 target = skill_dir.expanduser() / skill.name
                 if target.is_dir() and not target.is_symlink() and _is_ours(target, skill.path):
-                    shutil.rmtree(target)
-                    removed.append(InstalledSkill(name=skill.name, target=target))
+                    removed.append(InstalledSkill(name=skill.name, target=target, kept=_clear(target, skill.path)))
                 elif target.exists():
                     _log.info("agent.uninstall.kept %s: not made by hz", target)
         return removed
@@ -143,6 +140,27 @@ def skill_digest(folder: Path) -> str | None:
             name = path.relative_to(folder).as_posix()
             whole.update(name.encode() + b"\0" + hashlib.sha256(path.read_bytes()).digest())
     return whole.hexdigest()
+
+
+def _clear(target: Path, shipped: Path) -> Path | None:
+    """Make room for a skill: a copy exactly as hz made it goes; anything else (edited, or replaced) is moved.
+
+    It goes to `<skills folder>-kept/NAME-DATE`, beside the skills folder, so no coding agent reads it as a skill.
+    """
+    if target.is_symlink():
+        target.unlink()
+        return None
+    if not target.exists():
+        return None
+    mark = target / MARKER
+    made = set(mark.read_text(encoding="utf-8").split()) if mark.is_file() and not mark.is_symlink() else set[str]()
+    if skill_digest(target) in {skill_digest(shipped), *EARLIER.get(shipped.name, frozenset()), *made}:
+        shutil.rmtree(target)
+        return None
+    folder = target.parent.with_name(f"{target.parent.name}-kept")
+    folder.mkdir(parents=True, exist_ok=True)
+    kept = folder / f"{target.name}-{datetime.now(UTC):%Y%m%d-%H%M%S-%f}"
+    return Path(shutil.move(target, kept))
 
 
 def _is_ours(target: Path, shipped: Path) -> bool:

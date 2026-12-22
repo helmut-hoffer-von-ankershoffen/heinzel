@@ -2438,7 +2438,7 @@ Module `system.agent`. Read-only. Result: `list[Skill] {name: string, descriptio
 
 Copy Heinzelmännchen's skills into each configured agent skill directory.
 
-Module `system.agent`. Changes state. Result: `list[InstalledSkill] {name: string, target: string}`.
+Module `system.agent`. Changes state. Result: `list[InstalledSkill] {name: string, target: string, kept: string \| null}`.
 
 ```json
 {
@@ -2459,7 +2459,7 @@ Module `system.agent`. Changes state. Result: `list[InstalledSkill] {name: strin
 
 Remove Heinzelmännchen's skills from each configured agent skill directory.
 
-Module `system.agent`. Changes state. Result: `list[InstalledSkill] {name: string, target: string}`.
+Module `system.agent`. Changes state. Result: `list[InstalledSkill] {name: string, target: string, kept: string \| null}`.
 
 ```json
 {

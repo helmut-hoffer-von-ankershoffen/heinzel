@@ -11102,6 +11102,19 @@
       "InstalledSkill": {
         "description": "A skill copied into an agent's skill directory.",
         "properties": {
+          "kept": {
+            "anyOf": [
+              {
+                "format": "path",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where your own version of the folder was moved, if it was not as hz made it.",
+            "title": "Kept"
+          },
           "name": {
             "description": "Skill name.",
             "title": "Name",

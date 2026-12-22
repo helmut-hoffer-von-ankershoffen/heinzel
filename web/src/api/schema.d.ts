@@ -11491,6 +11491,11 @@ export interface components {
          */
         InstalledSkill: {
             /**
+             * Kept
+             * @description Where your own version of the folder was moved, if it was not as hz made it.
+             */
+            kept?: string | null;
+            /**
              * Name
              * @description Skill name.
              */
