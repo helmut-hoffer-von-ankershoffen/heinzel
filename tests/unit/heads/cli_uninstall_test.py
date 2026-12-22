@@ -150,7 +150,7 @@ def test_the_yes_option_skips_the_question_at_a_terminal(host, monkeypatch):
 
 
 def test_a_script_is_never_asked(host, capsys):
-    assert _uninstall.main(["--yes"]) == 0
+    assert _uninstall.main([]) == 0
 
     captured = capsys.readouterr()
     assert host.calls == 1
@@ -167,7 +167,7 @@ def test_json_removal_prints_exactly_the_result_reads_no_plan_and_never_asks(hos
     monkeypatch.setattr(_uninstall, "plan", unread)
     error = at_terminal(monkeypatch, "n\n")
 
-    assert _uninstall.main([*arguments, "--yes"]) == 0
+    assert _uninstall.main(arguments) == 0
 
     assert host.calls == 1
     assert "Uninstall Heinzel now?" not in error.getvalue()
@@ -178,7 +178,7 @@ def test_json_removal_prints_exactly_the_result_reads_no_plan_and_never_asks(hos
 def test_after_removal_the_leftover_desktop_app_is_named_with_a_way_forward(host, monkeypatch, capsys):
     monkeypatch.setattr(_uninstall, "plan", lambda: _uninstall.Plan(PLAN.kept, APP))
 
-    assert _uninstall.main(["--yes"]) == 0
+    assert _uninstall.main([]) == 0
 
     assert f"The desktop app is still at {APP} and no longer works. Move it to the Trash" in capsys.readouterr().out
 
@@ -190,7 +190,7 @@ def test_an_unreadable_plan_does_not_block_the_removal(host, monkeypatch, capsys
 
     monkeypatch.setattr(_uninstall, "plan", broken)
 
-    assert _uninstall.main(["--yes"]) == 0
+    assert _uninstall.main([]) == 0
 
     out = capsys.readouterr().out
     assert host.calls == 1
@@ -225,13 +225,21 @@ def test_plan_reads_the_configured_folders_and_existing_configuration_only(tmp_p
     assert sorted(home.rglob("*")) == before
 
 
-@pytest.mark.parametrize("arguments", [[], ["--json"], ["--format", "json"]])
-def test_without_a_terminal_and_without_yes_nothing_is_removed(host, capsys, arguments):
-    assert _uninstall.main(arguments) == 1
+@pytest.mark.parametrize("arguments", [[], ["--json"]])
+def test_a_script_without_yes_is_told_that_a_later_release_requires_it(host, capsys, arguments):
+    assert _uninstall.main(arguments) == 0
 
     captured = capsys.readouterr()
-    assert (host.calls, host.boots, captured.out) == (0, [], "")
-    assert captured.err.endswith("Without a terminal, run `hz system uninstall --yes`.\n")
+    assert host.calls == 1
+    assert _uninstall.YES_NOTICE in captured.err
+    assert _uninstall.YES_NOTICE not in captured.out
+
+
+@pytest.mark.parametrize("arguments", [["--yes"], ["--json", "--yes"]])
+def test_a_script_with_yes_gets_no_notice(host, capsys, arguments):
+    assert _uninstall.main(arguments) == 0
+
+    assert _uninstall.YES_NOTICE not in capsys.readouterr().err
 
 
 def test_help_names_the_preview_and_the_confirmation(capsys):

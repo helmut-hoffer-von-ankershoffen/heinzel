@@ -279,8 +279,8 @@ never starts a listener.
 For a verified standard installation, run `hz system uninstall`. At a terminal it first lists what it removes and
 what stays, with the folders of your data, state, logs, cache and configuration, and asks before it stops anything;
 `--yes` skips the question. `hz system uninstall --dry-run` shows the same list and changes nothing. Scripts, agents and
-`--json` or `--format json` calls can't be asked: with `--yes` they print only the observed result on stdout, without it
-nothing is removed.
+`--json` or `--format json` calls are never asked and print only the observed result on stdout. Add `--yes` to
+scripts now: without it they get a notice on stderr, and from 0.10 they are refused.
 
 The desktop app is not removed and stops working without the tool: run `hz app uninstall` first. Agent skills go with
 `hz system agent uninstall`, also before the tool. Afterwards the summary names each folder that was kept.
