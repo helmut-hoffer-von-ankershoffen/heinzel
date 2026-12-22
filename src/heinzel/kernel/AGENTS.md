@@ -12,6 +12,8 @@ purpose and ADR; read it before editing.
 - Modules get the read-only `CapabilityView`; `Capabilities` is kernel-internal. `Kernel.handle_for` gives the
   compiling module's jobs read handles only (ADR 0028).
 - Adapters pass every string they return through `clean_text`; `redact_emails` keeps addresses out of prompts.
+- Frame text from outside for a model with `framed` (`spec/_untrusted.py`), never by hand: it takes the frame's own
+  markers out of the text. `untrusted_frame_test.py` lists the places.
 - `jsonable` refuses values with no JSON form; don't stringify them.
 - Only `boot()` ties configuration, discovery and the kernel together.
 - Themes and soundscapes are data plugins ship: pass values through the grammar and file checks in `_themes.py` and
