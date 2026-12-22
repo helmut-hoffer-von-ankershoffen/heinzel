@@ -118,6 +118,7 @@ does not inherit it.
 | --- | --- | --- | --- |
 | `extend_notify_slack` | `HZ_ORG_COUNTDOWN__EXTEND_NOTIFY_SLACK` | `False` | If extending makes you late, Slack-message your next meeting's organizer (yours: its first accepted guest); needs the Slack app reinstalled from its current manifest, which reads people's email. Never read from a project's hz.toml. |
 | `extend_updates_calendar` | `HZ_ORG_COUNTDOWN__EXTEND_UPDATES_CALENDAR` | `False` | Move the end of a meeting you organize, and the start of your next one if you organize it, to the new end; only that occurrence, and its guests get the calendar's usual update. Never read from a project's hz.toml. |
+| `hide_titles` | `HZ_ORG_COUNTDOWN__HIDE_TITLES` | `False` | For when you share your screen or show it on a second display: hz can't know about either. On a mirrored display they are hidden anyway. Never read from a project's hz.toml. |
 
 ## `[report]`
 

@@ -285,7 +285,8 @@ def attention(kernel: Kernel, view: CapabilityView, last: LastGood) -> Attention
     """The meeting countdown to show now, if any."""
     if not countdown_enabled():
         last.forget()
-    return serve_read(lambda: kernel.call(attention_events), _writes(kernel, view), _speaker(kernel))
+    read = serve_read(lambda: kernel.call(attention_events), _writes(kernel, view), _speaker(kernel))
+    return read.model_copy(update={"hide_titles": meeting_settings()[0].hide_titles})
 
 
 @module.operation(name="attention-act", read_only=False, private=True, heads=set(), agents="never")

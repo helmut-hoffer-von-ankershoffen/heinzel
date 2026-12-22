@@ -92,3 +92,26 @@ def test_the_flag_gates_the_macs_connection(make_kernel, monkeypatch, on: bool) 
     widget = {"Authorization": f"Bearer {issued['token']}", "X-Hz-Workspace-Id": issued["workspace_id"]}
     answer = client.get("/api/_web/attention", headers=widget)
     assert (answer.status_code, answer.json().get("object")) == ((200, None) if on else (404, None))
+
+
+@pytest.mark.parametrize("where", ["nowhere", "own", "project"])
+def test_the_pop_up_hears_whether_to_hide_titles(make_kernel, monkeypatch, tmp_path: Path, where: str) -> None:
+    """Off by default, read again with every look, and never from a project's file (ADR 0191)."""
+    monkeypatch.setenv("HZ_FEATURES", FEATURE)
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    project = tmp_path / "project"
+    project.mkdir()
+    monkeypatch.chdir(project)
+    if where == "project":
+        (project / "hz.toml").write_text("[org.countdown]\nhide_titles = true\n", encoding="utf-8")
+    kernel = make_kernel(builtins=True, config=Config(files=(), data={}))
+    client = WebHarness(kernel, token=TOKEN, port=8000).client()
+    session = {"Authorization": f"Bearer {TOKEN}"}
+    paired = client.post("/api/_web/device", headers=session, json={"name": "Mac"}).json()
+    issued = client.post("/api/_web/widget-credential", headers={"Authorization": f"Bearer {paired['token']}"}).json()
+    widget = {"Authorization": f"Bearer {issued['token']}", "X-Hz-Workspace-Id": issued["workspace_id"]}
+
+    assert client.get("/api/_web/attention", headers=widget).json()["hide_titles"] is False
+    if where == "own":
+        monkeypatch.setenv("HZ_ORG_COUNTDOWN__HIDE_TITLES", "true")
+    assert client.get("/api/_web/attention", headers=widget).json()["hide_titles"] is (where == "own")

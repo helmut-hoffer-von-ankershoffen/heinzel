@@ -487,6 +487,7 @@
       ],
       "current": {
         "kind": "meeting",
+        "private": false,
         "title": "Quarterly planning"
       },
       "done": null,

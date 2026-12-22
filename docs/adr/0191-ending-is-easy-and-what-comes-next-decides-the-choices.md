@@ -52,6 +52,18 @@ Chosen option: **hz serves what follows, the acts, the price of each stay-longer
 - **One person gets one message** of a stay-longer: Slack where that switch is on and Slack knows them, else a mail,
   never both. After a Slack that failed there is no mail either, since it may have arrived; a notice says so. Which way is
   decided once, at the click; without a connected Slack it is the mail, with its preview.
+- **A window that opens by itself may have an audience.** A private meeting has no title, place or people in the Mac
+  pop-up until a click opened it. While a display is mirrored (a projector, AirPlay) nothing in it has, only "Next
+  meeting in 4 min" and its buttons. macOS has no public way to know that an app records or shares the screen, and
+  whether `sharingType = .none` still keeps a window out of a ScreenCaptureKit picture is not proven here, so the pop-up
+  claims neither. For that there is a setting, "Hide titles in the pop-up" (`org.countdown.hide_titles`, off), and the
+  same as a switch behind More for the running meeting, which ends with it. A second display that is not mirrored
+  (a projector as an extended desktop) cannot be told from a desk monitor either; the setting's help says so.
+- **Without titles nobody can tell two meetings apart.** While more than one could be meant there is no Join and no
+  "I'll go", only "Show": the titles for a minute, or until the next step. Such a click is the person's decision, before
+  a mirrored display too. There a message is shown, and can be sent, only after "Show". A notification of the countdown,
+  which stands on a locked screen, calls a private meeting "Private meeting", and the menu bar icon's VoiceOver text
+  names no meeting.
 - **No message names the running meeting**, nor its guests or room, in Slack, mail or a preview: who gets it need not
   know of it. Only the meeting it is about, and the delay.
 - **When to set out** (`go_at`): 2 minutes before a call, 5 before a room, the way there plus 5 before an address. hz

@@ -13405,6 +13405,12 @@ export interface components {
              */
             people: number;
             /**
+             * Private
+             * @description Whether the calendar marks it private: a window shows no title of it.
+             * @default false
+             */
+            private: boolean;
+            /**
              * Rev
              * @description Its revision, which an act names too.
              * @default 0

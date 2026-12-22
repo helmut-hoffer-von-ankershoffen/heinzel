@@ -57,6 +57,9 @@ class Option(_Record):
     id: str = Field(description="What an act on this meeting names.")
     rev: int = Field(default=0, description="Its revision, which an act names too.")
     title: str = Field(description="Its title.")
+    private: bool = Field(
+        default=False, description="Whether the calendar marks it private: a window shows no title of it."
+    )
     start: int = Field(description="When it starts, in epoch seconds.")
     end: int = Field(description="When it ends, in epoch seconds.")
     where: str | None = Field(default=None, description="Where it is as one short line; null when unknown.")
@@ -389,6 +392,7 @@ def _options(
             Option(
                 id=start_key(event, day.provider),
                 title=title_of(event),
+                private=event.private,
                 start=int(event.start.timestamp()),
                 end=int(event.end.timestamp()),
                 where=where(event),

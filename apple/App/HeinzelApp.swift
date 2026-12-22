@@ -646,8 +646,7 @@ private struct MacStatusLabel: View {
     @AppStorage(MenuBarFeatureSpec.key("countdown")) private var showTime = true
     var body: some View {
         // A template image: macOS draws it for light, dark and tinted menu bars. The status stays in its label.
-        MenuBarCountdownLabel(countdown: showTime ? menu.countdown.menuBarText : nil, status: menu.status.label,
-                              meeting: MenuBarSectionsPage.shared.spoken)
+        MenuBarCountdownLabel(countdown: showTime ? menu.countdown.menuBarText : nil, status: menu.status.label)
             .task {
                 MacAppStartup.run(menu: menu, service: service, openWorkspace: {
                     openWindow(id: "workspace")

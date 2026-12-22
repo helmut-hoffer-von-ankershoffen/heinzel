@@ -487,6 +487,7 @@
         "join": "https://meet.example.com/abc",
         "people": 4,
         "place": "Main street 1, Springfield",
+        "private": false,
         "title": "Quarterly planning",
         "where": "Main street 1, Springfield"
       },

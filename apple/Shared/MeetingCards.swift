@@ -191,14 +191,17 @@ struct MeetingCards: Decodable, Equatable, Sendable {
         return count == 1 ? "1 minute" : "\(count) minutes"
     }
 
+    /// Spoken aloud, a private meeting has no title.
+    private static func title(_ event: MeetingEvent) -> String { event.isPrivate ? "Private meeting" : event.title }
+
     /// The state in words, for VoiceOver on the status item. Nil when there is nothing to say.
     func spoken(now: Date) -> String? {
         if let asked, first?.kind != "now" {
             let word = asked.event.response == "tentative" ? "Maybe" : "Not answered"
-            return "\(word): \(asked.event.title) in \(Self.minutes(asked.event.start.timeIntervalSince(now)))"
+            return "\(word): \(Self.title(asked.event)) in \(Self.minutes(asked.event.start.timeIntervalSince(now)))"
         }
         guard let first else { return nil }
-        let title = first.event.title
+        let title = Self.title(first.event)
         switch first.kind {
         case "now":
             let left = Self.minutes(first.event.end.timeIntervalSince(now))

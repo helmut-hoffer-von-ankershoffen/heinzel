@@ -9,6 +9,8 @@ ALERT_OFFSETS = (-5, -2, -1, 0, 2)
 """Minutes from the target at which a step alerts, as the apps schedule them."""
 SHORT_TITLE = 40
 """A title as a line shows it."""
+PRIVATE_TITLE = "Private meeting"
+"""What a notification calls a meeting the calendar marks private: it stands on a locked screen."""
 
 
 def alerts(item: Object) -> list[CountdownAlert]:
@@ -22,7 +24,18 @@ def alerts(item: Object) -> list[CountdownAlert]:
     """
     if item.done is not None or item.skip or item.muted or item.situation not in {"free", "meet-none", "meet-follow"}:
         return []
+    item = _veiled(item)
     return [*_over(item), *_own(item), *([] if item.quiet else _steps(item))]
+
+
+def _veiled(item: Object) -> Object:
+    """The countdown without the titles of private meetings."""
+    hidden = {
+        name: part.model_copy(update={"title": PRIVATE_TITLE})
+        for name in ("current", "next", "also")
+        if (part := getattr(item, name)) is not None and part.private
+    }
+    return item.model_copy(update=hidden) if hidden else item
 
 
 def _own(item: Object) -> list[CountdownAlert]:

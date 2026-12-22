@@ -10,6 +10,7 @@
       "current": null,
       "next": {
         "title": "Roadmap sync",
+        "private": false,
         "place": null,
         "where": "Video call",
         "join": "https://meet.example.com/Roadmap-sync",
@@ -95,6 +96,7 @@
       ],
       "also": {
         "title": "Budget round",
+        "private": false,
         "start": 1796637600,
         "where": "Video call",
         "join": "https://meet.example.com/Budget-round",
@@ -144,6 +146,7 @@
     "running": null,
     "coming": null,
     "asked": null,
+    "hide_titles": false,
     "unread": null,
     "overlap": {
       "kind": "same",
@@ -156,6 +159,7 @@
           "id": "077d30aae9281a8e",
           "rev": 0,
           "title": "Roadmap sync",
+          "private": false,
           "start": 1796637600,
           "end": 1796639400,
           "where": "Video call",
@@ -193,6 +197,7 @@
           "id": "073b0b4a3bb15cc5",
           "rev": 0,
           "title": "Budget round",
+          "private": false,
           "start": 1796637600,
           "end": 1796641200,
           "where": "Video call",
@@ -241,10 +246,12 @@
       "next_start": 1796637600,
       "current": {
         "title": "Roadmap sync",
+        "private": false,
         "kind": "meeting"
       },
       "next": {
         "title": "Roadmap sync",
+        "private": false,
         "place": null,
         "where": "Video call",
         "join": "https://meet.example.com/Roadmap-sync",
@@ -360,6 +367,7 @@
       ],
       "also": {
         "title": "Budget round",
+        "private": false,
         "start": 1796637600,
         "where": "Video call",
         "join": "https://meet.example.com/Budget-round",
@@ -452,6 +460,7 @@
     "running": null,
     "coming": null,
     "asked": null,
+    "hide_titles": false,
     "unread": null,
     "overlap": {
       "kind": "same",
@@ -464,6 +473,7 @@
           "id": "077d30aae9281a8e",
           "rev": 0,
           "title": "Roadmap sync",
+          "private": false,
           "start": 1796637600,
           "end": 1796639400,
           "where": "Video call",
@@ -501,6 +511,7 @@
           "id": "073b0b4a3bb15cc5",
           "rev": 0,
           "title": "Budget round",
+          "private": false,
           "start": 1796637600,
           "end": 1796641200,
           "where": "Video call",
@@ -550,6 +561,7 @@
       "current": null,
       "next": {
         "title": "Roadmap sync",
+        "private": false,
         "place": null,
         "where": "Video call",
         "join": "https://meet.example.com/Roadmap-sync",
@@ -635,6 +647,7 @@
       ],
       "also": {
         "title": "Budget round",
+        "private": false,
         "start": 1796637600,
         "where": "Video call",
         "join": "https://meet.example.com/Budget-round",
@@ -662,6 +675,7 @@
     "running": null,
     "coming": null,
     "asked": null,
+    "hide_titles": false,
     "unread": null,
     "overlap": {
       "kind": "same",
@@ -674,6 +688,7 @@
           "id": "077d30aae9281a8e",
           "rev": 0,
           "title": "Roadmap sync",
+          "private": false,
           "start": 1796637600,
           "end": 1796639400,
           "where": "Video call",
@@ -692,6 +707,7 @@
           "id": "073b0b4a3bb15cc5",
           "rev": 0,
           "title": "Budget round",
+          "private": false,
           "start": 1796637600,
           "end": 1796641200,
           "where": "Video call",
@@ -758,10 +774,12 @@
       "next_start": 1796637600,
       "current": {
         "title": "Roadmap sync",
+        "private": false,
         "kind": "meeting"
       },
       "next": {
         "title": "Roadmap sync",
+        "private": false,
         "place": null,
         "where": "Video call",
         "join": "https://meet.example.com/Roadmap-sync",
@@ -877,6 +895,7 @@
       ],
       "also": {
         "title": "Budget round",
+        "private": false,
         "start": 1796637600,
         "where": "Video call",
         "join": "https://meet.example.com/Budget-round",
@@ -929,6 +948,7 @@
     "running": null,
     "coming": null,
     "asked": null,
+    "hide_titles": false,
     "unread": null,
     "overlap": {
       "kind": "same",
@@ -941,6 +961,7 @@
           "id": "077d30aae9281a8e",
           "rev": 0,
           "title": "Roadmap sync",
+          "private": false,
           "start": 1796637600,
           "end": 1796639400,
           "where": "Video call",
@@ -959,6 +980,7 @@
           "id": "073b0b4a3bb15cc5",
           "rev": 0,
           "title": "Budget round",
+          "private": false,
           "start": 1796637600,
           "end": 1796641200,
           "where": "Video call",
@@ -1026,6 +1048,7 @@
       "current": null,
       "next": {
         "title": "Roadmap sync",
+        "private": false,
         "place": null,
         "where": "Video call",
         "join": "https://meet.example.com/Roadmap-sync",
@@ -1111,6 +1134,7 @@
       ],
       "also": {
         "title": "Budget round",
+        "private": false,
         "start": 1796637600,
         "where": "Video call",
         "join": "https://meet.example.com/Budget-round",
@@ -1138,6 +1162,7 @@
     "running": null,
     "coming": null,
     "asked": null,
+    "hide_titles": false,
     "unread": null,
     "overlap": {
       "kind": "same",
@@ -1150,6 +1175,7 @@
           "id": "077d30aae9281a8e",
           "rev": 0,
           "title": "Roadmap sync",
+          "private": false,
           "start": 1796637600,
           "end": 1796639400,
           "where": "Video call",
@@ -1168,6 +1194,7 @@
           "id": "073b0b4a3bb15cc5",
           "rev": 0,
           "title": "Budget round",
+          "private": false,
           "start": 1796637600,
           "end": 1796641200,
           "where": "Video call",

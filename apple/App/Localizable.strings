@@ -23,6 +23,10 @@
 "ATTENTION_DECLINE_INVITATION" = "Decline…";
 "ATTENTION_ACCEPT_JOIN" = "Accept and join";
 "ATTENTION_ACCEPT_ONMYWAY" = "Accept, on my way";
+"ATTENTION_VEIL_NEXT" = "Next meeting";
+"ATTENTION_VEIL_THIS" = "This meeting";
+"ATTENTION_VEIL_OTHER" = "Another meeting";
+"ATTENTION_VEIL_PRIVATE" = "Private meeting";
 "ATTENTION_CHOOSE" = "I’ll go";
 "ATTENTION_CHOOSE_INSTEAD" = "I’ll go to this one instead";
 "ATTENTION_JOIN_LATE" = "Tell them I join late…";

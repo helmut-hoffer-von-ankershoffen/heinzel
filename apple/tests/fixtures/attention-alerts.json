@@ -256,10 +256,12 @@
       "next_start": 1796638500,
       "current": {
         "title": "Roadmap sync",
+        "private": false,
         "kind": "meeting"
       },
       "next": {
         "title": "Supplier review",
+        "private": false,
         "place": "Room Linde (7) [Video Room]",
         "where": "Room Linde",
         "join": "https://meet.example.com/x",
@@ -457,6 +459,7 @@
       "current": null,
       "next": {
         "title": "Supplier review",
+        "private": false,
         "place": null,
         "where": "Video call",
         "join": "https://meet.example.com/x",
@@ -578,6 +581,7 @@
       "current": null,
       "next": {
         "title": "Supplier review",
+        "private": false,
         "place": null,
         "where": "Video call",
         "join": "https://meet.example.com/x",
@@ -691,6 +695,7 @@
       "current": null,
       "next": {
         "title": "Supplier review",
+        "private": false,
         "place": "Room Linde (7) [Video Room]",
         "where": "Room Linde",
         "join": "https://meet.example.com/x",
@@ -803,6 +808,7 @@
       "next_start": null,
       "current": {
         "title": "Roadmap sync",
+        "private": false,
         "kind": "meeting"
       },
       "next": null,
@@ -865,6 +871,7 @@
       ],
       "also": {
         "title": "Supplier review",
+        "private": false,
         "start": 1796637600,
         "where": null,
         "join": null,
@@ -942,6 +949,75 @@
         "title": "Heinzel",
         "body": "Time is up.",
         "sound": "standard"
+      }
+    ]
+  },
+  {
+    "object": {
+      "id": "a1b2c3d4e5f60718",
+      "rev": 1,
+      "mode": "meet-follow",
+      "target": 1796637600,
+      "next_start": 1796637600,
+      "current": {
+        "title": "Roadmap sync",
+        "private": true
+      },
+      "next": {
+        "title": "Quarterly supplier review with the whole procurement team",
+        "place": null,
+        "join": null,
+        "private": true
+      },
+      "speaker": {
+        "name": "Mina",
+        "hat": "#0f766e"
+      },
+      "told": false,
+      "muted": false,
+      "skip": false,
+      "quiet": false,
+      "done": null,
+      "can": [
+        "mute",
+        "skip"
+      ]
+    },
+    "alerts": [
+      {
+        "identifier": "heinzel.attention.a1b2c3d4e5f60718.-5",
+        "due": 1796637300,
+        "title": "Mina",
+        "body": "5 minutes left. Decide, and who does what. Private meeting is next.",
+        "sound": "tap"
+      },
+      {
+        "identifier": "heinzel.attention.a1b2c3d4e5f60718.-2",
+        "due": 1796637480,
+        "title": "Mina",
+        "body": "2 minutes. Wrap up, then Private meeting.",
+        "sound": "tap"
+      },
+      {
+        "identifier": "heinzel.attention.a1b2c3d4e5f60718.-1",
+        "due": 1796637540,
+        "title": "Mina",
+        "body": "One minute, then Private meeting.",
+        "sound": "tap"
+      },
+      {
+        "identifier": "heinzel.attention.a1b2c3d4e5f60718.0",
+        "due": 1796637600,
+        "title": "Mina",
+        "body": "Private meeting now. Private meeting is over time.",
+        "sound": "standard"
+      },
+      {
+        "identifier": "heinzel.attention.a1b2c3d4e5f60718.2",
+        "due": 1796637720,
+        "title": "Mina",
+        "body": "2 min late for Private meeting.",
+        "sound": "tap"
       }
     ]
   }

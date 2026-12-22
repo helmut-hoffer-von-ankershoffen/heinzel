@@ -20,6 +20,9 @@ class _Record(BaseModel):
 
 class Current(_Record):
     title: str = Field(description="The running meeting's title.")
+    private: bool = Field(
+        default=False, description="Whether the calendar marks it private: a window shows no title of it."
+    )
     kind: Literal["meeting", "own", "focus"] = Field(
         default="meeting", description="A meeting with others, a block of your own, or focus time you started."
     )
@@ -68,6 +71,9 @@ class Saved(_Record):
 
 class Next(_Record):
     title: str = Field(description="The next meeting's title.")
+    private: bool = Field(
+        default=False, description="Whether the calendar marks it private: a window shows no title of it."
+    )
     place: str | None = Field(default=None, description="Where it is, if the calendar says.")
     where: str | None = Field(
         default=None,
@@ -87,6 +93,9 @@ class Also(_Record):
     """One more meeting at the same time, or one not settled after the running one: one quiet line."""
 
     title: str = Field(description="Its title.")
+    private: bool = Field(
+        default=False, description="Whether the calendar marks it private: a window shows no title of it."
+    )
     start: int = Field(description="When it starts, in epoch seconds.")
     where: str | None = Field(default=None, description="Where it is as one short line; null when unknown.")
     join: str | None = Field(default=None, description="Its https video link, if any.")
@@ -294,6 +303,10 @@ class AttentionRead(BaseModel):
     asked: Asked | None = Field(
         default=None,
         description="A meeting you have not answered or said maybe to, starting no later than `coming`; null if none.",
+    )
+    hide_titles: bool = Field(
+        default=False,
+        description="Whether the Mac's pop-up shows no titles, places or people, by the person's setting.",
     )
     unread: Unread | None = Field(
         default=None, description="Since when a calendar can't be read: a screen with nothing to show says so."

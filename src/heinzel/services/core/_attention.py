@@ -522,7 +522,9 @@ def _object(  # noqa: PLR0913, PLR0917 - the boundary, its state and what the ob
         mode=mode,
         target=int(target.timestamp()),
         next_start=None if upcoming is None else int(upcoming.start.timestamp()),
-        current=None if current is None else Current(title=title_of(current), kind=_kind(current)),
+        current=None
+        if current is None
+        else Current(title=title_of(current), kind=_kind(current), private=current.private),
         next=None if upcoming is None else _next(upcoming, where),
         speaker=speaker,
         told=held.told,
@@ -633,6 +635,7 @@ def _asks(event: Event | None) -> str | None:
 def _also(event: Event, where: _Where, *, either: bool = False) -> Also:
     return Also(
         title=title_of(event),
+        private=event.private,
         start=int(event.start.timestamp()),
         where=where.of(event),
         join=link_of(event),
@@ -646,6 +649,7 @@ def _also(event: Event, where: _Where, *, either: bool = False) -> Also:
 def _next(event: Event, where: _Where) -> Next:
     return Next(
         title=title_of(event),
+        private=event.private,
         place=line(event.location or "") or None,
         where=where.of(event),
         join=link_of(event),

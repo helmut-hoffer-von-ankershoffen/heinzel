@@ -14561,6 +14561,12 @@
             "title": "People",
             "type": "integer"
           },
+          "private": {
+            "default": false,
+            "description": "Whether the calendar marks it private: a window shows no title of it.",
+            "title": "Private",
+            "type": "boolean"
+          },
           "rev": {
             "default": 0,
             "description": "Its revision, which an act names too.",

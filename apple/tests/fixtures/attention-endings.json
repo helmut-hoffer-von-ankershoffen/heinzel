@@ -7,10 +7,12 @@
     "next_start": 1796637600,
     "current": {
       "title": "Roadmap sync",
+      "private": false,
       "kind": "meeting"
     },
     "next": {
       "title": "Supplier review",
+      "private": false,
       "place": null,
       "where": "Video call",
       "join": "https://meet.example.com/x",
@@ -174,10 +176,12 @@
     "next_start": 1796638200,
     "current": {
       "title": "Roadmap sync",
+      "private": false,
       "kind": "meeting"
     },
     "next": {
       "title": "Supplier review",
+      "private": false,
       "place": "Room Linde (7) [Video Room]",
       "where": "Room Linde",
       "join": "https://meet.example.com/x",
@@ -342,10 +346,12 @@
     "next_start": 1796637480,
     "current": {
       "title": "Roadmap sync",
+      "private": false,
       "kind": "meeting"
     },
     "next": {
       "title": "Supplier review",
+      "private": false,
       "place": null,
       "where": "Video call",
       "join": "https://meet.example.com/x",
@@ -519,6 +525,7 @@
     "next_start": null,
     "current": {
       "title": "Roadmap sync",
+      "private": false,
       "kind": "meeting"
     },
     "next": null,
@@ -636,6 +643,7 @@
     "next_start": null,
     "current": {
       "title": "Roadmap sync",
+      "private": false,
       "kind": "meeting"
     },
     "next": null,
@@ -763,6 +771,7 @@
     "next_start": null,
     "current": {
       "title": "Roadmap sync",
+      "private": false,
       "kind": "meeting"
     },
     "next": null,
@@ -880,6 +889,7 @@
     "next_start": null,
     "current": {
       "title": "Roadmap sync",
+      "private": false,
       "kind": "meeting"
     },
     "next": null,
@@ -997,6 +1007,7 @@
     "next_start": null,
     "current": {
       "title": "Roadmap sync",
+      "private": false,
       "kind": "meeting"
     },
     "next": null,
@@ -1114,6 +1125,7 @@
     "next_start": null,
     "current": {
       "title": "Roadmap sync",
+      "private": false,
       "kind": "meeting"
     },
     "next": null,
@@ -1231,6 +1243,7 @@
     "next_start": null,
     "current": {
       "title": "Roadmap sync",
+      "private": false,
       "kind": "meeting"
     },
     "next": null,
@@ -1348,10 +1361,12 @@
     "next_start": 1796638200,
     "current": {
       "title": "Roadmap sync",
+      "private": false,
       "kind": "meeting"
     },
     "next": {
       "title": "Supplier review",
+      "private": false,
       "place": "Room Linde (7) [Video Room]",
       "where": "Room Linde",
       "join": "https://meet.example.com/x",
@@ -1516,6 +1531,7 @@
     "next_start": null,
     "current": {
       "title": "Roadmap sync",
+      "private": false,
       "kind": "meeting"
     },
     "next": null,
@@ -1633,6 +1649,7 @@
     "next_start": null,
     "current": {
       "title": "Roadmap sync",
+      "private": false,
       "kind": "meeting"
     },
     "next": null,
@@ -1750,6 +1767,7 @@
     "next_start": null,
     "current": {
       "title": "Roadmap sync",
+      "private": false,
       "kind": "meeting"
     },
     "next": null,
@@ -1871,6 +1889,7 @@
     "current": null,
     "next": {
       "title": "Supplier review",
+      "private": false,
       "place": "Room Linde (7) [Video Room]",
       "where": "Room Linde",
       "join": "https://meet.example.com/x",
@@ -1980,6 +1999,7 @@
     "current": null,
     "next": {
       "title": "Supplier review",
+      "private": false,
       "place": "Room Linde (7) [Video Room]",
       "where": "Room Linde",
       "join": "https://meet.example.com/x",
@@ -2088,6 +2108,7 @@
     "next_start": null,
     "current": {
       "title": "Roadmap sync",
+      "private": false,
       "kind": "meeting"
     },
     "next": null,
@@ -2145,6 +2166,7 @@
     "next_start": null,
     "current": {
       "title": "Roadmap sync",
+      "private": false,
       "kind": "meeting"
     },
     "next": null,
@@ -2203,6 +2225,7 @@
     "current": null,
     "next": {
       "title": "Supplier review",
+      "private": false,
       "place": "Room Linde (7) [Video Room]",
       "where": "Room Linde",
       "join": "https://meet.example.com/x",
@@ -2315,6 +2338,7 @@
     "next_start": null,
     "current": {
       "title": "Roadmap sync",
+      "private": false,
       "kind": "meeting"
     },
     "next": null,
@@ -2432,10 +2456,12 @@
     "next_start": 1796637600,
     "current": {
       "title": "Roadmap sync",
+      "private": false,
       "kind": "meeting"
     },
     "next": {
       "title": "Supplier review",
+      "private": false,
       "place": null,
       "where": "Video call",
       "join": "https://meet.example.com/x",
@@ -2599,10 +2625,12 @@
     "next_start": 1796637600,
     "current": {
       "title": "Roadmap sync",
+      "private": false,
       "kind": "meeting"
     },
     "next": {
       "title": "Supplier review",
+      "private": false,
       "place": null,
       "where": "Video call",
       "join": "https://meet.example.com/x",
@@ -2766,6 +2794,7 @@
     "next_start": null,
     "current": {
       "title": "Deep work",
+      "private": false,
       "kind": "focus"
     },
     "next": null,
@@ -2883,6 +2912,7 @@
     "next_start": null,
     "current": {
       "title": "Lunch",
+      "private": false,
       "kind": "own"
     },
     "next": null,
@@ -3001,6 +3031,7 @@
     "current": null,
     "next": {
       "title": "Supplier review",
+      "private": false,
       "place": "1 Example Street, Exampleton",
       "where": "1 Example Street, Exampleton",
       "join": null,

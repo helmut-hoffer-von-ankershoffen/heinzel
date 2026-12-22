@@ -73,7 +73,9 @@ enum AttentionNotifications {
 
     static func plan(_ object: AttentionObject?, now: Date = .now,
                      time: (Date) -> String = { $0.formatted(date: .omitted, time: .shortened) }) -> [AttentionNotice] {
-        guard let object, object.done == nil, !object.skip, object.mode != .going else { return [] }
+        // A notification stands on a locked screen: a private meeting has no title there.
+        guard let object = object?.veiled(.alone, opened: false),
+              object.done == nil, !object.skip, object.mode != .going else { return [] }
         let own = ownStart(object, now: now)
         guard object.loudness != .silent else { return own }
         var notices = steps(object, now: now, time: time) + own

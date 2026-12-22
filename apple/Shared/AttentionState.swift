@@ -127,13 +127,16 @@ enum AttentionWords {
 
 struct AttentionObject: Codable, Equatable, Sendable {
     struct Current: Codable, Equatable, Sendable {
-        let title: String
+        var title: String
+        /// The calendar marks it private; see `veiled`.
+        var `private`: Bool? = nil
         /// meeting, own (a block of one's own) or focus (focus time started here); nil from an older hz.
         var kind: String? = nil
     }
 
     struct Next: Codable, Equatable, Sendable {
-        let title: String
+        var title: String
+        var `private`: Bool? = nil
         /// The location in full, as the calendar has it: the tooltip and the accessibility label.
         var place: String? = nil
         /// Where it is as one short line, from hz's one formatter (`where`); nil from an hz before .79.
@@ -142,10 +145,13 @@ struct AttentionObject: Codable, Equatable, Sendable {
         /// `place` when it is somewhere to travel to (directions, "On my way"); nil from an hz before "On my way".
         var address: String? = nil
 
-        enum CodingKeys: String, CodingKey { case title, place, placeLine = "where", join, address }
+        enum CodingKeys: String, CodingKey { case title, `private`, place, placeLine = "where", join, address }
 
         /// The line under the title: hz's short line; from an older hz its full place, or "Video call" for a link.
-        var shownPlace: String? { placeLine ?? place ?? (joinURL != nil ? "Video call" : nil) }
+        var shownPlace: String? {
+            let line = placeLine ?? place ?? (joinURL != nil ? "Video call" : nil)
+            return line?.isEmpty == true ? nil : line  // veiled
+        }
 
         /// Only a plain https address is ever offered as a link to join.
         var joinURL: URL? {
@@ -213,6 +219,8 @@ struct AttentionObject: Codable, Equatable, Sendable {
     var nudge: Bool? = nil
     /// For a minute after a stay-longer that needed no preview: what goes to whom, and what moves.
     var followed: String? = nil
+    /// How often the running meeting was made longer.
+    var extended: Int? = nil
     /// What each stay-longer costs.
     var prices: [Price]? = nil
     /// Set while two accepted meetings start then and the person has not chosen: neither is named alone.
@@ -263,7 +271,8 @@ struct AttentionObject: Codable, Equatable, Sendable {
     }
 
     struct Also: Codable, Equatable, Sendable {
-        let title: String
+        var title: String
+        var `private`: Bool? = nil
         let start: Int
         var placeLine: String? = nil
         var join: String? = nil
@@ -271,15 +280,17 @@ struct AttentionObject: Codable, Equatable, Sendable {
         var maybe: Bool? = nil
         /// A block of my own that begins during the meeting.
         var own: Bool? = nil
+        /// The person goes to another one: this one is not meant by a button that names no meeting.
+        var aside: Bool? = nil
 
-        enum CodingKeys: String, CodingKey { case title, start, placeLine = "where", join, unanswered, maybe, own }
+        enum CodingKeys: String, CodingKey { case title, `private`, start, placeLine = "where", join, unanswered, maybe, own, aside }
 
         var joinURL: URL? { Next(title: title, join: join).joinURL }
     }
 
     enum CodingKeys: String, CodingKey {
         case id, rev, served = "mode", follows, levelAfter = "level_after", target, nextStart = "next_start", current, next, speaker, told, muted, skip, quiet, done, can
-        case level, answer, organizer, choices, also, runsUntil = "runs_until", after, followed, prices, either, pause, goAt = "go_at", nudge
+        case level, answer, organizer, choices, also, runsUntil = "runs_until", after, followed, extended, prices, either, pause, goAt = "go_at", nudge
     }
 
     /// The row to draw: hz's, without what this app does not know.
@@ -346,12 +357,73 @@ struct AttentionObject: Codable, Equatable, Sendable {
     func allows(_ act: AttentionAct) -> Bool { can.contains(act.rawValue) }
 }
 
+/// Who may be looking at a window: only the person, or an audience too.
+enum AttentionAudience: Sendable {
+    case alone, shared
+
+    /// Whether a meeting has no title there: before an audience none has, alone a private one until a click opened it.
+    func hides(_ isPrivate: Bool?, opened: Bool) -> Bool { self == .shared || (isPrivate == true && !opened) }
+}
+
+/// What a window that opens by itself may say while others could see it. A private meeting has no title in it until the
+/// person opened it with a click; before an audience nothing has a title, a place or people, and a click changes nothing.
+extension AttentionObject {
+    static let nextMeeting = String(localized: "ATTENTION_VEIL_NEXT", defaultValue: "Next meeting")
+    static let thisMeeting = String(localized: "ATTENTION_VEIL_THIS", defaultValue: "This meeting")
+    static let otherMeeting = String(localized: "ATTENTION_VEIL_OTHER", defaultValue: "Another meeting")
+    static let privateMeeting = String(localized: "ATTENTION_VEIL_PRIVATE", defaultValue: "Private meeting")
+
+    func veiled(_ audience: AttentionAudience, opened: Bool) -> AttentionObject {
+        func hides(_ isPrivate: Bool?) -> Bool { audience.hides(isPrivate, opened: opened) }
+        func name(_ neutral: String) -> String { audience == .shared ? neutral : Self.privateMeeting }
+        var veiled = self
+        if hides(current?.private) { veiled.current?.title = name(Self.thisMeeting) }
+        if hides(next?.private) {
+            veiled.next?.title = name(Self.nextMeeting)
+            veiled.next?.place = nil
+            veiled.next?.placeLine = ""
+            veiled.organizer = nil
+        }
+        if hides(also?.private) {
+            veiled.also?.title = name(Self.otherMeeting)
+            veiled.also?.placeLine = nil
+        }
+        if audience == .shared {
+            veiled.after?.title = nil
+        }
+        if veiled != self {
+            // What went to others and what longer costs name meetings too.
+            veiled.followed = followed.map { _ in "The next meeting was told." }
+            veiled.prices = prices?.map { price in
+                var price = price
+                price.title = price.title.map { _ in name(Self.nextMeeting) }
+                price.people = 0
+                return price
+            }
+        }
+        return veiled
+    }
+}
+
+extension AttentionOverlap {
+    func veiled(_ audience: AttentionAudience, opened: Bool) -> AttentionOverlap {
+        var veiled = self
+        for index in options.indices where audience.hides(options[index].private, opened: opened) {
+            veiled.options[index].title = audience == .shared ? AttentionObject.otherMeeting : AttentionObject.privateMeeting
+            veiled.options[index].placeLine = nil
+            (veiled.options[index].people, veiled.options[index].role, veiled.options[index].why) = (0, nil, nil)
+        }
+        return veiled
+    }
+}
+
 /// Accepted meetings at one time: which one does the person go to? hz decides whether it asks, the order and the acts.
 struct AttentionOverlap: Codable, Equatable, Sendable {
     struct Option: Codable, Equatable, Sendable, Identifiable {
         let id: String
         var rev: Int = 0
-        let title: String
+        var title: String
+        var `private`: Bool? = nil
         let start: Int
         let end: Int
         var placeLine: String? = nil
@@ -372,7 +444,7 @@ struct AttentionOverlap: Codable, Equatable, Sendable {
         var choices: [AttentionChoice] = []
 
         enum CodingKeys: String, CodingKey {
-            case id, rev, title, start, end, placeLine = "where", join, role, people, minutes, why, chosen, aside, leaveAt = "leave_at", late, choices
+            case id, rev, title, `private`, start, end, placeLine = "where", join, role, people, minutes, why, chosen, aside, leaveAt = "leave_at", late, choices
         }
 
         var joinURL: URL? { AttentionObject.Next(title: title, join: join).joinURL }
@@ -451,12 +523,18 @@ struct AttentionResponse: Codable, Equatable, Sendable {
     var asked: AttentionRunning? = nil
     /// Accepted meetings at one time, to choose from or chosen; nil from an hz before the choice.
     var overlap: AttentionOverlap? = nil
+    /// The person's setting "Hide titles in the pop-up"; nil in the answer to an act and from an older hz.
+    var hideTitles: Bool? = nil
     var draft: AttentionDraft? = nil
     /// Answers to `approve`: true only once the adapter confirmed the message or the decline.
     var sent: Bool? = nil
     var declined: Bool? = nil
     /// Why an approved draft was not carried out.
     var error: String? = nil
+
+    enum CodingKeys: String, CodingKey {
+        case v, object, running, coming, asked, overlap, hideTitles = "hide_titles", draft, sent, declined, error
+    }
 
     /// Whether this answer says `draft` was carried out. Nothing else may be shown as sent.
     func confirms(_ draft: AttentionDraft) -> Bool {
@@ -537,7 +615,7 @@ struct AttentionPresentation: Equatable, Sendable {
         let counting = live && object.mode != .going
         let current = Self.short(object.current?.title ?? "(no title)")
         let first = Self.short(object.next?.title ?? "(no title)")
-        let next = object.either == nil ? first : object.also.map { "\(first) or \(Self.short($0.title))" } ?? first
+        let next = object.either == nil || first == AttentionObject.nextMeeting ? first : object.also.map { "\(first) or \(Self.short($0.title))" } ?? first
         let leaving = object.mode == .meetFollow && object.runsUntil != nil && !object.told
         func clock(_ epoch: Int) -> String { time(Date(timeIntervalSince1970: TimeInterval(epoch))) }
         let start = object.nextStart ?? object.target
@@ -625,7 +703,7 @@ struct AttentionPresentation: Equatable, Sendable {
         switch object.mode {
         case .meetNone: detail = object.also == nil ? "\(current) · nothing after" : current
         case .meetFollow:
-            detail = "Next: \(next) · \(clock(start))"
+            detail = (next == AttentionObject.nextMeeting ? "" : "Next: ") + "\(next) · \(clock(start))"
                 + (told ? " · told: you join \(clock(object.target))" : "")
         case .free:
             detail = "\(next) · \(clock(start))" + (told ? " · told" : "")
