@@ -252,6 +252,19 @@ APPROVALS = [
         refusal=HeinzelError,
     ),
     Gate(
+        function=_cookies.CookieImport._consent,
+        ask=ask_cookies,
+        good=lambda: Case(answer={"allowed": True, "grant": "g"}),
+        parts=[("answer", "allowed"), ("answer", "grant")],
+        also={
+            "an empty answer": (("answer",), {}),
+            "the person says no": (("answer",), {"allowed": False, "grant": "g"}),
+            "no desktop app": (("answer",), HeinzelError("no app")),
+        },
+        refusal=HeinzelError,
+        fine={"answer.grant: a truncated answer": "any text: the desktop app checks its own grant at the hand-over"},
+    ),
+    Gate(
         function=_cookies.require_person,
         ask=ask_person,
         good=lambda: Case(caller=SimpleNamespace(kind="person", id="cli"), who=identity()),
