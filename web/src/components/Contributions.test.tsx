@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { assertActionStructure } from "@/components/PaneActions";
@@ -792,13 +792,40 @@ describe("Graphic widget rows", () => {
       const mark = () => Number.parseFloat((card.querySelector("[data-now]") as HTMLElement).style.left);
       expect(mark()).toBeCloseTo(50);
       expect(widgetText(widget)).toContain("Berlin: 12:00");
-      vi.setSystemTime(new Date("2026-12-22T11:05:01Z")); // no new reading, only time passing
-      await waitFor(() => expect(within(card).getAllByText("12:05")).toHaveLength(2), { timeout: 5000 });
+      vi.setSystemTime(new Date("2026-12-22T11:05:01Z")); // no new reading: the page is seen again (`useMinute`)
+      act(() => void document.dispatchEvent(new Event("visibilitychange")));
+      expect(within(card).getAllByText("12:05")).toHaveLength(2);
       expect(within(card).getByText("Wed 00:05")).toBeInTheDocument();
       expect(mark()).toBeCloseTo((725 / 1440) * 100);
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("keeps the last reading's time in a zone this browser doesn't know, and the rest of Today", async () => {
+    const strip = {
+      summary: "Works 09:00 to 17:00",
+      now_minute: 720,
+      segments: merged.widget.rows[2]?.timeline?.segments,
+    };
+    const row = { label: "Mars", value: "11:56", clock_zone: "Mars/Base", tone: "neutral", timeline: strip };
+    const widget = { ...merged.widget, value: "11:57", clock_zone: "Mars/Base", rows: [row] } as typeof merged.widget;
+    const list = {
+      ...merged,
+      id: "clock:zones",
+      widget: {
+        kind: "list",
+        title: "World clock",
+        items: [{ text: "Mars", live: { kind: "clock", zone: "Mars/Base" } }],
+      },
+    };
+    mockApi({ ...answers, "/api/system/ui/widgets": [{ ...merged, widget }, list] });
+    renderAt("/");
+    const card = (await screen.findByText("11:57")).closest("li") as HTMLElement;
+    expect(within(card).getByText("11:56")).toBeInTheDocument();
+    expect((card.querySelector("[data-now]") as HTMLElement).style.left).toBe("50%");
+    expect(await screen.findByText("World clock")).toBeInTheDocument();
+    expect(widgetText(widget)).toContain("Mars: 11:56");
   });
 
   it("stacks the rows: each row's text on one line and its strip below it, outside that line", async () => {

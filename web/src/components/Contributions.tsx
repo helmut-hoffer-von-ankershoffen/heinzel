@@ -95,12 +95,13 @@ import { Button } from "@/components/ui/button";
 import { useViewChoice, ViewSwitcher } from "@/components/WidgetViews";
 import { restartAndApply } from "@/features/runtime/lifecycle/controller";
 import { type MessageKey, t } from "@/i18n";
+import { useMinute } from "@/lib/minute";
 import { contributionPath } from "@/lib/navigation";
 import { openLink } from "@/lib/openLink";
 import { appCallFor } from "@/lib/operationCalls";
 import { requestOperation } from "@/lib/operationRun";
 import { cn } from "@/lib/utils";
-import { zoneClock, zoneTime } from "@/lib/zoneTime";
+import { knownZone, zoneClock, zoneTime } from "@/lib/zoneTime";
 
 export type Icon = NonNullable<SchemaStatusItem["icon"]>;
 export type Effect = NonNullable<SchemaStatusItem["effect"]>;
@@ -887,15 +888,16 @@ export function HeaderActions({ menu }: { menu?: HeaderMenu } = {}) {
 /** The time now in `zone` as the app's own clock says; on another day than in `here`, its weekday before it. */
 function clockNow(now: Date, zone: string, here?: string | null): string {
   const day = (of: string) => now.toLocaleDateString("en-GB", { weekday: "short", timeZone: of });
-  return `${here && day(zone) !== day(here) ? `${day(zone)} ` : ""}${zoneTime(now, zone)}`;
+  return `${here && knownZone(here) && day(zone) !== day(here) ? `${day(zone)} ` : ""}${zoneTime(now, zone)}`;
 }
 
-/** A graphic's figure: a time ticks here (`clock_zone`), since the server's is as old as the last reading. */
+/** A graphic's figure: a time ticks here (`clock_zone`), since the server's is as old as the last reading; in a
+ *  zone this browser doesn't know, the server's stays. */
 function Figure({ value, zone, here }: Readonly<{ value: string; zone?: string | null; here?: string | null }>) {
-  return zone ? <ClockFigure zone={zone} here={here} /> : value;
+  return zone && knownZone(zone) ? <ClockFigure zone={zone} here={here} /> : value;
 }
 function ClockFigure({ zone, here }: Readonly<{ zone: string; here?: string | null }>) {
-  return clockNow(useNow(), zone, here);
+  return clockNow(useMinute(), zone, here);
 }
 
 /** The text of a widget, for "Ask <Name>" and the footer. */
@@ -914,7 +916,7 @@ export function widgetText(widget: Widget): string {
     case "graphic": {
       const now = new Date();
       const figure = (one: { value: string; clock_zone?: string | null }) =>
-        one.clock_zone ? clockNow(now, one.clock_zone, widget.clock_zone) : one.value;
+        one.clock_zone && knownZone(one.clock_zone) ? clockNow(now, one.clock_zone, widget.clock_zone) : one.value;
       const lines = [widget.caption, widget.detail].filter(Boolean).join("; ");
       const rows = (widget.rows ?? []).map(
         (row) =>
@@ -949,7 +951,7 @@ function NowMark({ minute }: Readonly<{ minute: number }>) {
   );
 }
 function ClockMark({ zone }: Readonly<{ zone: string }>) {
-  const [hours = 0, minutes = 0] = zoneTime(useNow(), zone).split(":").map(Number);
+  const [hours = 0, minutes = 0] = zoneTime(useMinute(), zone).split(":").map(Number);
   return <NowMark minute={hours * 60 + minutes} />;
 }
 
@@ -975,7 +977,8 @@ function TimelineStrip({ timeline, here }: Readonly<{ timeline: TimelineData; he
           />
         ))}
       </span>
-      {timeline.now_minute != null && (here ? <ClockMark zone={here} /> : <NowMark minute={timeline.now_minute} />)}
+      {timeline.now_minute != null &&
+        (here && knownZone(here) ? <ClockMark zone={here} /> : <NowMark minute={timeline.now_minute} />)}
     </span>
   );
 }
