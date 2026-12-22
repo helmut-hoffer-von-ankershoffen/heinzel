@@ -603,3 +603,49 @@ def test_an_address_at_a_cut_is_redacted_before_the_cut():
     cut = transcript([ChatMessage(role="assistant", text=text, at=now())])
     assert "alice" not in cut
     assert "[email]" in cut
+
+
+def _aged(store: ChatStore, chat_id: str, seconds_ago: float) -> None:
+    moment = time.time() - seconds_ago
+    os.utime(store.root / chat_id / "session.json", (moment, moment))
+
+
+def test_a_chat_with_an_action_that_waits_is_never_removed_for_the_count(settings):
+    store = ChatStore(settings, ChatSettings(keep_sessions=3), RunnerSettings())
+    waiting = store.create(None)
+    store.propose(replace(call(), session=waiting.id))  # type: ignore[arg-type]
+    _aged(store, waiting.id, 10_000)
+    for _ in range(50):  # `hz chat` opened fifty times without a word; each one makes its own clean-up
+        store.create(None)
+    assert len(store.load(waiting.id).pending) == 1
+    assert len(store.sessions()) == 3
+
+
+def test_empty_chats_go_before_an_older_chat_with_something_in_it(settings):
+    store = ChatStore(settings, ChatSettings(keep_sessions=2), RunnerSettings())
+    talked = store.create(None)
+    talked.messages = [ChatMessage(role="user", text="what is open today?", at=now())]
+    store.save(talked)
+    _aged(store, talked.id, 10_000)
+    for _ in range(5):
+        store.create(None)
+    assert talked.id in {s.id for s in store.sessions()}
+    assert len(store.sessions()) == 2
+
+
+def test_the_chat_just_made_is_never_the_one_removed(settings):
+    store = ChatStore(settings, ChatSettings(keep_sessions=1), RunnerSettings())
+    first = store.create(None)
+    first.messages = [ChatMessage(role="user", text="hello", at=now())]
+    store.save(first)
+    second = store.create(None)  # over the count, and empty: the older chat with a message goes, not this one
+    assert [s.id for s in store.sessions()] == [second.id]
+
+
+def test_a_chat_with_an_action_that_waits_is_not_removed_for_its_age_either(settings):
+    store = ChatStore(settings, ChatSettings(keep_days=1), RunnerSettings())
+    waiting = store.create(None)
+    store.propose(replace(call(), session=waiting.id))  # type: ignore[arg-type]
+    _aged(store, waiting.id, 3 * 86400)
+    assert store.prune() == []
+    assert store.load(waiting.id).id == waiting.id

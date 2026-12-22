@@ -176,7 +176,7 @@ class ChatStore(McpChatSessions):
             personal_owner_id=owner_id,
         )
         self.save(chat)
-        self.prune()
+        self.prune(protect=session)
         return chat
 
     def load(self, session: str) -> ChatSession:
@@ -660,8 +660,11 @@ class ChatStore(McpChatSessions):
                 raise HeinzelError(msg)
             shutil.rmtree(self.directory(session))
 
-    def prune(self) -> list[str]:  # noqa: C901 - retention and owner isolation share the cleanup boundary
-        """Remove sessions unchanged for longer than `keep_days`, and the oldest beyond `keep_sessions`.
+    def prune(self, *, protect: str | None = None) -> list[str]:  # noqa: C901 - retention and owner isolation
+        """Remove sessions unchanged for longer than `keep_days`, and beyond `keep_sessions` the empty ones first.
+
+        A session with an action that still waits for an answer is never removed here, and neither is `protect`
+        (the one just made). Over the count, empty sessions go first, the oldest of them, then the oldest of the rest.
 
         Returns:
             The ids removed.
@@ -669,7 +672,7 @@ class ChatStore(McpChatSessions):
         if not self.root.is_dir():
             return []
         cutoff = now() - timedelta(days=self._chat.keep_days)
-        found: list[tuple[float, Path]] = []
+        found: list[tuple[float, Path, str]] = []  # (modified, folder, "waiting" | "empty" | "used")
         for path in self.root.iterdir():
             marker = path / SESSION
             if path.is_dir() and marker.is_file():
@@ -679,19 +682,30 @@ class ChatStore(McpChatSessions):
                     continue
                 if chat.personal_session_id is not None:
                     continue  # A personal agent's continuous chat is not subject to generic chat retention.
-                found.append((marker.stat().st_mtime, path))
+                kind = "waiting" if chat.pending else "used" if chat.messages else "empty"
+                found.append((marker.stat().st_mtime, path, kind))
             elif path.is_dir() and not path.name.startswith("."):
                 with contextlib.suppress(OSError):
                     if datetime.fromtimestamp(path.stat().st_mtime, UTC) < cutoff:
                         shutil.rmtree(path)  # a session that never got its file
         found.sort(reverse=True)
+        excess = len(found) - self._chat.keep_sessions
+        beyond = [  # empty ones first, each kind oldest first
+            item
+            for kind in ("empty", "used")
+            for item in reversed(found)
+            if item[2] == kind and item[1].name != protect
+        ]
+        doomed = {path for _, path, _ in beyond[: max(excess, 0)]}
         removed: list[str] = []
-        for index, (modified, path) in enumerate(found):
-            if index >= self._chat.keep_sessions or datetime.fromtimestamp(modified, UTC) < cutoff:
-                with contextlib.suppress(OSError), self.held(path) as holding:
-                    if holding:  # one that is answering or confirming right now stays, until the next prune
-                        shutil.rmtree(path)
-                        removed.append(path.name)
+        for modified, path, kind in found:
+            old = datetime.fromtimestamp(modified, UTC) < cutoff
+            if kind == "waiting" or path.name == protect or not (path in doomed or old):
+                continue
+            with contextlib.suppress(OSError), self.held(path) as holding:
+                if holding:  # one that is answering or confirming right now stays, until the next prune
+                    shutil.rmtree(path)
+                    removed.append(path.name)
         return removed
 
 
