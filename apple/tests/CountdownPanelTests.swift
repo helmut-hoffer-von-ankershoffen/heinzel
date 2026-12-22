@@ -35,6 +35,10 @@ final class Host: @unchecked Sendable {
     var overlap: AttentionOverlap?
     var mirrored = false
     var hideTitles: Bool?
+    var invitation: AttentionInvitations?
+    var refuses = false
+    var inCall = false
+    var callChecks = 0
     var other: AttentionObject?
     /// hz is unreachable: every request fails in transport.
     var reachable = true
@@ -97,6 +101,15 @@ final class Host: @unchecked Sendable {
                                              skip: mute ? object.skip : on, can: object.can)
             }
         }
+        if let body = request.httpBody, invitation != nil {
+            let act = try JSONSerialization.jsonObject(with: body) as! [String: Any]
+            let failed = refuses && act["act"] as? String != "later"
+            if !failed { invitation = nil }
+            let data = try JSONEncoder().encode(AttentionResponse(
+                v: 1, invitation: invitation, answered: failed || act["act"] as? String == "later" ? nil : true,
+                error: failed ? "Not done: the calendar refused." : nil))
+            return (data, HTTPURLResponse(url: request.url!, statusCode: failed ? 502 : 200, httpVersion: nil, headerFields: nil)!)
+        }
         let act = request.httpBody == nil ? "" : acts.last?["act"] as? String ?? ""
         let approving = act == "approve"
         let status = approving ? approval.status : actStatus
@@ -105,7 +118,7 @@ final class Host: @unchecked Sendable {
         // hz answers a message about one of several meetings with that meeting, not with the countdown.
         let about = asks && acts.last?["id"] as? String != object?.id ? other ?? object : object
         let data = try JSONEncoder().encode(AttentionResponse(
-            v: 1, object: about, running: running, coming: coming, asked: asked, overlap: overlap, hideTitles: hideTitles, draft: asks ? draft : nil, sent: approving ? approval.sent : nil,
+            v: 1, object: about, running: running, coming: coming, asked: asked, overlap: overlap, hideTitles: hideTitles, invitation: request.httpBody == nil ? invitation : nil, draft: asks ? draft : nil, sent: approving ? approval.sent : nil,
             error: status == 502 ? "Not done: invented refusal." : nil))
         return (data, HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
     }
@@ -164,6 +177,7 @@ struct CountdownPanelTests {
                 return host.look
             },
             mirrored: { host.mirrored },
+            inCall: { host.callChecks += 1; return host.inCall },
             travel: {
                 host.travelAsked.append($0)
                 return host.travelMinutes
@@ -192,6 +206,7 @@ struct CountdownPanelTests {
         await rows()
         await whichOne()
         await veils()
+        await invites()
         answers()
         gap()
         await onMyWay()
@@ -1005,6 +1020,128 @@ struct CountdownPanelTests {
         precondition(written(own).allSatisfy { !$0.contains("Supplier") })
     }
 
+    static func invite(_ id: String = "e1", _ changes: (inout AttentionInvitation) -> Void = { _ in }) -> AttentionInvitation {
+        var item = AttentionInvitation(
+            id: id, kind: "new", title: "Supplier review", start: Fixture.target + 7200, end: Fixture.target + 9000,
+            who: "Ada Example", placeLine: "Room Linde",
+            day: .init(kind: "overlaps", title: "Roadmap sync", start: Fixture.target + 7200, end: Fixture.target + 9000))
+        changes(&item)
+        return item
+    }
+
+    @MainActor
+    static func invited(_ items: [AttentionInvitation], shows: String = "one") async -> CountdownModel {
+        let shown = model(nil, at: -4)
+        host.look = CountdownLook(name: "Helmi", age: "grown", build: "regular", beard: nil, hat: "teal", shirt: "blue", accessories: [])
+        host.invitation = AttentionInvitations(id: "c1", shows: shows, invitations: items, overlaps: 1)
+        await shown.refresh()
+        shown.tick()
+        return shown
+    }
+
+    /// Lets the tasks a tick or a click started run to their end.
+    @MainActor
+    static func settle() async { for _ in 0..<50 { await Task.yield() } }
+
+    /// Invitations: silent, one at a time, an Undo of five seconds, and never beside a countdown or before an audience.
+    @MainActor
+    static func invites() async {
+        let card = await invited([invite()])
+        precondition(card.windowShown && card.form == .grown && card.presentation == nil, "no sound and no colour: there is no countdown")
+        precondition(card.invited!.invitations[0].dayLine { _ in "13:00" } == "Overlaps Roadmap sync, 13:00 to 13:00.")
+        card.answer(.accept, card.invitation!)
+        time.at(-4 + 4.0 / 60)
+        card.tick()
+        await settle()
+        precondition(host.acts.isEmpty && card.pendingAnswer != nil, "not before five seconds")
+        card.undoAnswer()
+        time.at(-3.8)
+        card.tick()
+        await settle()
+        precondition(host.acts.isEmpty && card.pendingAnswer == nil, "undone")
+        card.answer(.tentative, card.invitation!)
+        time.at(-3.7)
+        card.tick()
+        await settle()
+        precondition(host.acts.count == 1 && host.acts[0]["act"] as? String == "tentative" && host.acts[0]["id"] as? String == "e1")
+        precondition(card.answered?.words == "Your calendar says maybe: Supplier review." && card.invited == nil, "\(card.answered?.words ?? "nothing")")
+
+        let refused = await invited([invite()])
+        host.refuses = true
+        refused.answer(.decline, refused.invitation!)
+        precondition(refused.declining != nil && host.acts.isEmpty, "first what it sends")
+        refused.answer(.decline, refused.invitation!)
+        await settle()
+        precondition(host.acts.last?["confirmed"] as? Bool == true && refused.answered?.words == "Not done: the calendar refused.")
+        precondition(refused.invited != nil, "still open")
+        host.refuses = false
+
+        // The preview stays with the invitation it was opened for, whatever hz puts first.
+        let several = [invite("e1"), invite("e2") { $0.title = "Budget round" }, invite("e3")]
+        let turned = await invited(several, shows: "several")
+        turned.answer(.decline, turned.invitation!)
+        host.invitation = AttentionInvitations(id: "c1", shows: "several", invitations: [several[1], several[0], several[2]], overlaps: 1)
+        await turned.refresh()
+        precondition(turned.invitation!.id == "e1" && turned.declining?.id == "e1" && host.acts.isEmpty, "still the one that was pressed")
+        turned.answer(.decline, turned.invitation!)
+        await settle()
+        precondition(host.acts.map { $0["id"] as? String } == ["e1"] && host.acts[0]["start"] as? Int == several[0].start)
+        // Gone, moved or cancelled meanwhile: nothing is sent, and the card says so, also when no other one is left.
+        for left in [[several[1]], [invite("e1") { $0.was = $0.start }], []] as [[AttentionInvitation]] {
+            let changed = await invited(several, shows: "several")
+            changed.answer(.decline, changed.invitation!)
+            var after = left
+            if after.first?.was != nil {
+                after = [AttentionInvitation(id: "e1", kind: "changed", title: "Supplier review", start: several[0].start + 900,
+                                             end: several[0].end + 900, day: several[0].day)]
+            }
+            host.invitation = after.isEmpty ? nil : AttentionInvitations(id: "c2", shows: "one", invitations: after)
+            await changed.refresh()
+            precondition(changed.declining == nil && changed.windowShown && changed.answered?.words == CountdownModel.changed)
+            if let next = changed.invitation { changed.answer(.decline, several[0]); precondition(changed.declining == nil, next.id) }
+            await settle()
+            precondition(host.acts.isEmpty, "nothing was sent")
+            time.at(-4 + 5.0 / 60)
+            changed.tick()
+            precondition(changed.windowShown != after.isEmpty, "said for a moment")
+        }
+
+        let alone = await invited([invite()])
+        time.at(-4 + 31.0 / 60)
+        alone.tick()
+        await settle()
+        precondition(host.acts.map { $0["act"] as? String } == ["later"] && alone.invited == nil, "folded after half a minute")
+
+        let busy = await invited([invite()])
+        host.mirrored = true
+        busy.tick()
+        precondition(busy.invited == nil && !busy.windowShown, "before an audience it waits")
+        host.mirrored = false
+        busy.tick()
+        // A call of any app, also one no calendar knows: asked before the card shows, and only while one waits.
+        host.inCall = true
+        busy.tick()
+        precondition(busy.invited == nil && !busy.windowShown, "in a call too")
+        let called = await invited([invite()])
+        precondition(called.invited == nil && !called.windowShown, "not even for a moment")
+        host.inCall = false
+        called.tick()
+        precondition(called.invited != nil, "after the call")
+        host.invitation = nil
+        await called.refresh()
+        let asked = host.callChecks
+        called.tick()
+        precondition(host.callChecks == asked, "nothing to show, nothing asked")
+        busy.tick()
+        host.object = Fixture.object(.free)
+        await busy.refresh()
+        precondition(busy.invited == nil && busy.windowShown, "the countdown wins")
+        host.object = nil
+        let morning = await invited([invite(), invite("e2"), invite("e3")], shows: "morning")
+        precondition(morning.invited!.heading == "Open for today and tomorrow: 3, 1 with an overlap")
+        host.invitation = nil
+    }
+
     /// Two meetings at one time: both are named with their own acts, hz is told which one, and nothing goes out unseen.
     @MainActor
     static func whichOne() async {
@@ -1321,6 +1458,16 @@ struct CountdownPanelTests {
         try write("mac-shared-late-shown", veiled)
         host.mirrored = false
         host.draft = nil
+        for (name, items, act) in [("invite", [invite()], AttentionAct?.none), ("invite-undo", [invite()], .accept), ("invite-decline", [invite()], .decline),
+                                   ("invite-moved", [invite { $0.was = Fixture.target + 3600; $0.repeats = true }, invite("e2"), invite("e3")], nil)] {
+            let shown = await invited(items, shows: items.count > 1 ? "several" : "one")
+            shown.art = CountdownArt(script: artwork ?? "")
+            if let act { shown.answer(act, shown.invitation!) }
+            precondition(shown.look?.name == "Helmi" && (artwork == nil || shown.head != nil), "\(name): the Heinzel is there")
+            try write("mac-\(name)", shown)
+        }
+        try write("mac-invite-dark", await invited([invite()]), appearance: .darkAqua)
+        host.invitation = nil
         let menu = model(situations["in-meeting-next-after"], at: -4)
         menu.art = CountdownArt(script: artwork ?? "")
         host.look = CountdownLook(name: "Helmi", age: "grown", build: "regular", beard: nil, hat: "teal", shirt: "blue",

@@ -2,12 +2,12 @@
 
 What hz does for others when you extend a running meeting (ADR 0185), and whether the pop-up shows titles (ADR 0191).
 
-All are off until you turn them on, and only your own files can: a project's hz.toml never decides that hz
+Only the week's line is on until you turn it off, and only your own files can: a project's hz.toml never decides that hz
 messages people or changes meetings in your name. What they do runs in the background after the countdown's extend
 and never holds it up or fails it.
 """
 
-from typing import ClassVar
+from typing import ClassVar, Literal
 
 from pydantic import Field
 
@@ -20,7 +20,7 @@ class MeetingSettings(ModuleSettings):
     section_title: ClassVar[str | None] = "Meeting countdown"
 
     ignored_in_project: ClassVar[frozenset[str]] = frozenset(
-        {"extend_notify_slack", "extend_updates_calendar", "hide_titles"}
+        {"extend_notify_slack", "extend_updates_calendar", "hide_titles", "week_line", "invitations"}
     )
 
     extend_notify_slack: bool = Field(
@@ -42,6 +42,20 @@ class MeetingSettings(ModuleSettings):
         title="Hide titles in the pop-up",
         description="For when you share your screen or show it on a second display: hz can't know about either. On a "
         "mirrored display they are hidden anyway.",
+        json_schema_extra={"x-live": True},  # read again with every look at the countdown
+    )
+    invitations: Literal["pop-up", "menu", "off"] = Field(
+        default="pop-up",
+        title="Invitations",
+        description="Where new invitations show, with Accept, Maybe and Decline: as a small silent card on your Mac "
+        "when you are free, only in the calendar and its menu, or not at all.",
+        json_schema_extra={"x-live": True},  # read again with every look at the countdown
+    )
+    week_line: bool = Field(
+        default=True,
+        title="Show how your week's meetings ended",
+        description="One quiet line in your calendar, for you alone: how many meetings ended in time, as far as your "
+        "clicks tell. Kept on this computer for a week, without titles or people; off deletes it.",
         json_schema_extra={"x-live": True},  # read again with every look at the countdown
     )
 

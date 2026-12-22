@@ -3,6 +3,7 @@
 __lazy_modules__ = [
     "heinzel.modules.org._attention_service",
     "heinzel.modules.org._attention_store",
+    "heinzel.modules.org._extend_settings",
 ]
 
 from datetime import datetime
@@ -12,6 +13,8 @@ from heinzel.modules.org._agenda import CalendarWeek
 from heinzel.modules.org._attention_drafts import Writes
 from heinzel.modules.org._attention_service import countdown_enabled, serve_read
 from heinzel.modules.org._attention_store import opened
+from heinzel.modules.org._attention_week import WeekLine, week_line
+from heinzel.modules.org._extend_settings import meeting_settings
 from heinzel.modules.org._meetings import MeetingCards, Now, read_meetings
 from heinzel.modules.org._meetings_cache import Reads
 from heinzel.services.core._attention import AttentionRead, CalendarEvents, Known, anchor_of, aside_of, counted
@@ -20,11 +23,12 @@ from heinzel.services.core._attention_overlap import undecided
 
 def cards(reads: Reads, now: Now, writes: Writes) -> MeetingCards:
     """The meeting cards of one round of reads, with the countdown as it stands now."""
-    found, read, aside = reads.events, AttentionRead(), frozenset[str]()
+    found, read, aside, line = reads.events, AttentionRead(), frozenset[str](), None
     if found is not None:
         try:
             read = serve_read(lambda: found, writes, reads.speaker, keep=False)
             aside = _set_aside(found, now.at)[0]
+            line = _week(now.at)
         except HeinzelError:
             read = AttentionRead()
     agenda = reads.agenda
@@ -34,8 +38,17 @@ def cards(reads: Reads, now: Now, writes: Writes) -> MeetingCards:
         "overlap": read.overlap,
         "long_run": read.long_run,
         "notice": read.notice,
+        "week": line,
     }
     return read_meetings(agenda, week, read.object, now.at, now.me, aside=aside).model_copy(update=beside)
+
+
+def _week(now: datetime) -> WeekLine | None:
+    """How the week went so far; none while the countdown or this line is switched off."""
+    if not countdown_enabled() or not meeting_settings()[0].week_line:
+        return None
+    with opened(now, keep=False) as store:
+        return week_line(store.week, now)
 
 
 def _set_aside(found: CalendarEvents, now: datetime) -> tuple[frozenset[str], frozenset[str]]:

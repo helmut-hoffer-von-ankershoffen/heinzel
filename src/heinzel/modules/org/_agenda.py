@@ -292,7 +292,11 @@ def _on_local_days(event: Event, zone: tzinfo | None) -> Event:
 
 def _labeled(merged: list[tuple[str | None, Event]]) -> list[CalendarWeekEvent]:
     return [
-        CalendarWeekEvent.model_validate(event.model_dump() | ({} if source is None else {"calendar_id": source}))
+        CalendarWeekEvent.model_validate(
+            event.model_dump()
+            | {"ical_uid": event.ical_uid, "original_start": event.original_start}  # never dumped, so never served
+            | ({} if source is None else {"calendar_id": source})
+        )
         for source, event in merged
     ]
 

@@ -334,3 +334,28 @@ describe("the countdown's actions", () => {
     expect(within(next).getByRole("button", { name: "Join" })).toBeInTheDocument();
   });
 });
+
+describe("the week in one line", () => {
+  const week = { meetings: 17, in_time: 14, unknown: 2, given: 35, joined: 6, on_time: 5 };
+  const line =
+    "This week: 14 of 17 meetings ended in time, 35 min given back, 2 unknown. In time for 5 of 6 you joined through hz.";
+
+  it("stands under the cards of the menu and the sidebar, not in the small ones", async () => {
+    const { unmount } = show("now-on-time-then", "sidebar", { week });
+    expect(await screen.findByText(line)).toBeInTheDocument();
+    unmount();
+    show("now-on-time-then", "tile", { week });
+    await screen.findByRole("region", { name: /^Now/ });
+    expect(screen.queryByText(/This week/)).not.toBeInTheDocument();
+  });
+
+  it("says nothing it does not know, and nothing when hz has nothing to say", async () => {
+    const quiet = { meetings: 3, in_time: 3, unknown: 0, given: 0, joined: 0, on_time: 0 };
+    const { unmount } = show("now-on-time-then", "window", { week: quiet });
+    expect(await screen.findByText("This week: 3 of 3 meetings ended in time.")).toBeInTheDocument();
+    unmount();
+    show("now-on-time-then", "window", { week: null });
+    await screen.findByRole("region", { name: /^Now/ });
+    expect(screen.queryByText(/This week/)).not.toBeInTheDocument();
+  });
+});

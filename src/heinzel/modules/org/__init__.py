@@ -78,6 +78,9 @@ from heinzel.modules.org._contract_check import (
 from heinzel.modules.org._extend_followup import Extension, LateNotice, in_background, sender
 from heinzel.modules.org._extend_run import Ways, follow
 from heinzel.modules.org._extend_settings import meeting_settings
+from heinzel.modules.org._invitation_service import AHEAD as INVITED_AHEAD
+from heinzel.modules.org._invitation_service import Around, InvitationReads, invited, pops_up, waiting
+from heinzel.modules.org._invitation_service import answer as answer_invited
 from heinzel.modules.org._meeting_beside import cards, marked
 from heinzel.modules.org._meetings import MeetingCards, Now
 from heinzel.modules.org._meetings_cache import Loaders, MeetingsCache
@@ -132,6 +135,7 @@ module.service(CalendarChoice)
 module.service(SyncService)
 module.service(MeetingsCache)
 module.service(LastGood)
+module.service(InvitationReads)
 
 CalendarOffset = Annotated[int, Field(ge=-52, le=52, description="Weeks before or after this week.")]
 CALENDAR_QUERY_LIMIT = 32_768
@@ -259,6 +263,24 @@ def attention_events(  # noqa: PLR0913, PLR0917 - the injected lets
     return found.model_copy(update={"me": settings.email or ""})
 
 
+@module.operation(
+    name="invitation-events",
+    private=True,
+    heads=set(),
+    requires=["calendar:read"],
+    optional=True,
+    health_feature="attention_countdown",
+)
+def invitation_events(calendar: Calendar, view: CapabilityView, choice: CalendarChoice) -> CalendarEvents:
+    """The events of the next days, for the invitations among them."""
+    return read_events(calendar, view, choice, ahead=INVITED_AHEAD)
+
+
+def _invited(kernel: Kernel, view: CapabilityView, *, counting: bool = False) -> tuple[CalendarEvents | None, Around]:
+    """The invitations' last read, and what decides what shows."""
+    return invited(kernel, view, lambda: kernel.call(invitation_events), counting=counting)
+
+
 MAIL_WRITE = Requirement.parse("mail:write")
 
 
@@ -286,7 +308,10 @@ def attention(kernel: Kernel, view: CapabilityView, last: LastGood) -> Attention
     if not countdown_enabled():
         last.forget()
     read = serve_read(lambda: kernel.call(attention_events), _writes(kernel, view), _speaker(kernel))
-    return read.model_copy(update={"hide_titles": meeting_settings()[0].hide_titles})
+    shown = meeting_settings()[0]
+    counting = read.object is not None or (read.overlap is not None and read.overlap.ask == "now")
+    asks = pops_up(*_invited(kernel, view, counting=counting)) if shown.invitations == "pop-up" else None
+    return read.model_copy(update={"hide_titles": shown.hide_titles, "invitation": asks})
 
 
 @module.operation(name="attention-act", read_only=False, private=True, heads=set(), agents="never")
@@ -300,6 +325,9 @@ def attention_act(
 
 
 def _answer(kernel: Kernel, view: CapabilityView, body: str, via: Via) -> AttentionAnswer:
+    def respond(event: str, response: Literal["accepted", "tentative", "declined"]) -> str | None:
+        return kernel.call(attention_respond, event=event, response=response).response
+
     def deliver(draft: Draft) -> bool:
         if draft.effect in {"decline", "answer"}:
             response = "declined" if draft.effect == "decline" else draft.text
@@ -311,6 +339,11 @@ def _answer(kernel: Kernel, view: CapabilityView, body: str, via: Via) -> Attent
         sent = kernel.call(attention_send, to=draft.addresses, subject=draft.subject, text=draft.text)
         return bool(sent)
 
+    found, around = _invited(kernel, view)
+    if (said := answer_invited(found, body, around, lambda: kernel.call(attention_events), respond)) is not None:
+        if "answered" in said.body:
+            _told(kernel, calendar=True)
+        return said
     extended = _follow_up(kernel, view)
     answer = serve_act(
         lambda: kernel.call(attention_events), body, _writes(kernel, view), deliver, _speaker(kernel), via, extended
@@ -511,7 +544,8 @@ def meetings(  # noqa: PLR0913, PLR0917 - the injected lets
         speaker=lambda: _speaker(kernel),
     )
     reads = cache.reads(key, loaders)
-    return cards(reads, Now(now, settings.email), _writes(kernel, view))
+    shown = cards(reads, Now(now, settings.email), _writes(kernel, view))
+    return shown.model_copy(update={"invitations": waiting(*_invited(kernel, view))})
 
 
 @module.operation(

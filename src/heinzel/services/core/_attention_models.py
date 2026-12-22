@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue
 from heinzel.services.core._attention_choices import Act, Choice, Level, Mode
 from heinzel.services.core._attention_next import After, Price
 from heinzel.services.core._attention_overlap import Chain, LongRun, Overlap
+from heinzel.services.core._invitations import Card
 from heinzel.spec._calendar import Event
 from heinzel.spec._org import CalendarSpeaker
 
@@ -303,6 +304,9 @@ class AttentionRead(BaseModel):
     asked: Asked | None = Field(
         default=None,
         description="A meeting you have not answered or said maybe to, starting no later than `coming`; null if none.",
+    )
+    invitation: Card | None = Field(
+        default=None, description="Invitations to show now, small and silent; never while a countdown is shown."
     )
     hide_titles: bool = Field(
         default=False,
