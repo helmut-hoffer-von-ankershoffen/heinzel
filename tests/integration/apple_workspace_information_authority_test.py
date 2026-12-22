@@ -21,6 +21,7 @@ def test_open_information_drops_facts_when_document_authority_changes(tmp_path: 
         [
             "xcrun",
             "swiftc",
+            "-whole-module-optimization",  # one compiler process: less CPU time than one for each file
             "-swift-version",
             "6",
             "-parse-as-library",
