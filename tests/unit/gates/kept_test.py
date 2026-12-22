@@ -210,6 +210,17 @@ KEPT = [
         failures=lambda: {**lost(), "an answer that is no document": []},
     ),
     Kept(
+        function=_release_index.Lookup.confirm,
+        ask=ask_confirmed,
+        good=RELEASE,
+        wanted=lambda found: found[0] is True,
+        failures=lambda: {
+            **lost(),
+            "still held for acceptance": RELEASE | {"prerelease": True},
+            "an answer without the flag": {"tag_name": "v0.9.100"},
+        },
+    ),
+    Kept(
         function=_service.release_time,
         ask=ask_time,
         good=RELEASE,

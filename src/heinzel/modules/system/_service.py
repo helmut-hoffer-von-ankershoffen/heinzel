@@ -198,7 +198,7 @@ class GitHubReleases(SignedSource):
             version=version,
             published_at=datetime.fromisoformat(published) if isinstance(published, str) else None,
             commit=str(ref["sha"]) if ref.get("type") == "commit" else None,
-            prerelease=bool(release.get("prerelease")) or bool(release.get("draft")),
+            prerelease=_release_index.flagged(release) or release.get("draft") is not False,
         )
 
     @override
@@ -441,7 +441,7 @@ def _edge_release(
         ValueError: If the highest one has no wheel of the official repository with a digest.
     """
     found = {
-        Offer(version, bool(release.get("prerelease")), _wheel_digest(release, version)): release
+        Offer(version, _release_index.flagged(release), _wheel_digest(release, version)): release
         for release in (cast("dict[str, object]", item) for item in releases if isinstance(item, dict))
         if (version := _tagged_version(release)) is not None
     }
@@ -497,7 +497,7 @@ def _stable(tag: object, *, prerelease: bool) -> Version:
 
 def _tagged_version(release: dict[str, object]) -> Version | None:
     """The version a published release's tag names; None for a draft and for a tag that is no version."""
-    if release.get("draft"):
+    if release.get("draft") is not False:
         return None
     try:
         return Version(clean(str(release.get("tag_name", ""))).removeprefix("v"))
@@ -513,9 +513,9 @@ def _published_version(item: object, *, prereleases: bool) -> Version | None:
     version = _tagged_version(release)
     if version is None:
         return None
-    if (release.get("prerelease") or version.is_prerelease) and not prereleases:
+    if (_release_index.flagged(release) or version.is_prerelease) and not prereleases:
         return None
-    if release.get("prerelease") and not version.is_prerelease:
+    if _release_index.flagged(release) and not version.is_prerelease:
         return None  # a final version still held for acceptance (ADR 0114): not released yet, whoever asks
     return version
 
