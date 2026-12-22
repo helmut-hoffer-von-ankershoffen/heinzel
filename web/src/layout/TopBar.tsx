@@ -4,7 +4,7 @@ import { Calendar, Check, ChevronDown, Ellipsis, Globe, Link2, Menu, RefreshCw, 
 import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState } from "react";
 import { matchPath, useLocation } from "react-router";
 import { timedOut } from "@/api/deadline";
-import { usePlayful } from "@/api/queries";
+import { useHeinzelSessions, usePlayful } from "@/api/queries";
 import { AnchoredPopover } from "@/components/AnchoredPopover";
 import { HeaderActions, HeaderShortcut } from "@/components/Contributions";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
@@ -37,6 +37,8 @@ const screens: { path: string; title: MessageKey; command: string }[] = [
 function useScreen(): { title: string; command: string } {
   const { pathname } = useLocation();
   const views = useViews();
+  const heinzel = matchPath("/heinzel/:id", pathname);
+  const heinzels = useHeinzelSessions(heinzel !== null);
   const contract = matchPath("/contracts/:name", pathname);
   if (contract?.params.name) {
     const name = decodeURIComponent(contract.params.name);
@@ -47,8 +49,11 @@ function useScreen(): { title: string; command: string } {
   // A plugin's page is named by its own declaration.
   const page = views.data?.find((view) => view.slot === "page" && view.route === pathname);
   if (page) return { title: page.title, command: "hz --help" };
-  const heinzel = matchPath("/heinzel/:id", pathname);
-  return { title: heinzel || !views.data ? "" : t("notFound.title"), command: "hz --help" };
+  if (heinzel) {
+    const name = heinzels.data?.sessions?.find((session) => session.session_id === heinzel.params.id)?.name;
+    return { title: name ?? t("nav.heinzelmaennchen"), command: "hz heinzel sessions" };
+  }
+  return { title: views.data ? t("notFound.title") : "", command: "hz --help" };
 }
 
 type Props = {
@@ -315,8 +320,8 @@ export function TopBar({
               aria-label={refreshName(t("top.refresh"), fetching, refreshFailed)}
               title={tooltip}
               aria-busy={fetching}
-              // On a phone the page's title needs the room; Refresh is in the title's menu too.
-              className="max-[479px]:hidden"
+              // On a phone the page's title needs the room; Refresh is in the title's menu too, once there is a title.
+              className={cn(title && "max-[479px]:hidden")}
             >
               <RefreshCw aria-hidden className={refreshIcon(fetching, refreshFailed)} />
             </Button>
