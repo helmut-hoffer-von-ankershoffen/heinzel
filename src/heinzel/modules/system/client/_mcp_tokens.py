@@ -22,6 +22,7 @@ from typing import Literal
 from pydantic import AwareDatetime, BaseModel, Field, TypeAdapter, ValidationError
 
 from heinzel.kernel import HeinzelError
+from heinzel.services.core._durable_state import StateUnreadableError, load
 
 PREFIX = "hzmcp_"
 """MCP tokens start with this, so they are told apart from other tokens at a glance (and in a secret scan)."""
@@ -77,6 +78,10 @@ class McpTokens:
         except (OSError, ValidationError):
             return []
 
+    def _tokens_for_change(self) -> list[McpToken]:
+        """Every token for a change that writes the list back: a file that can't be read refuses the change."""
+        return load(self.path, "The MCP token list", _TOKENS.validate_json, list)
+
     def active(self) -> list[McpToken]:
         """The tokens that have not expired."""
         now = self._clock()
@@ -100,7 +105,7 @@ class McpTokens:
             id=secrets.token_hex(4), actor=actor, scope=scope, created=now, expires=now + lifetime, sha256=digest(token)
         )
         with self._locked():
-            existing = self.tokens()
+            existing = self._tokens_for_change()
             if len(existing) >= MAX_TOKENS:
                 msg = f"{MAX_TOKENS} MCP tokens exist already; revoke one with `hz system serve mcp-token revoke ID`"
                 raise HeinzelError(msg)
@@ -132,7 +137,7 @@ class McpTokens:
     def revoke(self, which: str) -> list[McpToken]:
         """Remove the token `which` (an id), or every one with `all`; the ones removed."""
         with self._locked():
-            existing = self.tokens()
+            existing = self._tokens_for_change()
             gone = [token for token in existing if which in {"all", token.id}]
             if gone:
                 self._write([token for token in existing if token not in gone])
@@ -142,8 +147,9 @@ class McpTokens:
         try:
             with self._locked():
                 now = self._clock()
-                self._write([t.model_copy(update={"last_used": now}) if t.id == which else t for t in self.tokens()])
-        except OSError:
+                found = self._tokens_for_change()
+                self._write([t.model_copy(update={"last_used": now}) if t.id == which else t for t in found])
+        except (OSError, StateUnreadableError):
             return  # only the hint of when it was used is lost
 
     def _write(self, tokens: list[McpToken]) -> None:

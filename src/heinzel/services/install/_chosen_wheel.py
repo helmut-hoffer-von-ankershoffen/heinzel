@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
+from heinzel.services.core._durable_state import load
 from heinzel.services.core._private_control import private_write
 from heinzel.services.install import _receipt_pins
 from heinzel.services.install._channels import CANDIDATE_CHANNELS
@@ -32,14 +33,21 @@ class _Notes:
     own: tuple[str, ...] = ()
 
 
-def _read(state: Path) -> _Notes:
-    try:
-        data = cast("dict[str, object]", json.loads((state / NOTE).read_text(encoding="utf-8")))
-        chosen, own = data.get("chosen"), data.get("own")
-    except (OSError, ValueError, AttributeError):  # no note, or one nobody can read
-        return _Notes()
+def _parse(text: str) -> _Notes:
+    data = cast("dict[str, object]", json.loads(text))
+    chosen, own = data.get("chosen"), data.get("own")
     listed = cast("list[object]", own) if isinstance(own, list) else []
     return _Notes(chosen if isinstance(chosen, str) else None, tuple(item for item in listed if isinstance(item, str)))
+
+
+def _read(state: Path, *, for_change: bool = False) -> _Notes:
+    """The notes; before a change that is written back, an unreadable note refuses it (`StateUnreadableError`)."""
+    if for_change:
+        return load(state / NOTE, "The note of the chosen release wheel", _parse, _Notes)
+    try:
+        return _parse((state / NOTE).read_text(encoding="utf-8"))
+    except (OSError, ValueError, AttributeError):  # no note, or one nobody can read
+        return _Notes()
 
 
 def _write(state: Path, notes: _Notes) -> None:
@@ -60,7 +68,7 @@ def note_chosen(state: Path, source: str) -> None:
         OSError: If the note can't be written.
     """
     if (url := release_wheel(source)) is not None:
-        _write(state, _Notes(url, tuple(item for item in _read(state).own if item != url)))
+        _write(state, _Notes(url, tuple(item for item in _read(state, for_change=True).own if item != url)))
 
 
 def note_own(state: Path, source: str) -> None:
@@ -71,7 +79,7 @@ def note_own(state: Path, source: str) -> None:
         OSError: If the note can't be written.
     """
     if (url := release_wheel(source)) is not None:
-        notes = _read(state)
+        notes = _read(state, for_change=True)
         own = (*(item for item in notes.own if item != url), url)[-OWN_KEPT:]
         _write(state, _Notes(None if notes.chosen == url else notes.chosen, own))
 

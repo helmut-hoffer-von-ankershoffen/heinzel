@@ -27,6 +27,7 @@ from heinzel.kernel import AgentWriteLog, ByArguments, Caller, OperationLet, dec
 from heinzel.kernel.ai._agent_writes import AgentWrites as Policy
 from heinzel.kernel.ai._agent_writes import WriteOutcome, arguments_digest, reaches_people, target_of
 from heinzel.modules.system.write._models import AgentWrite, AgentWrites, CallerActivity, PluginWrite, PluginWrites
+from heinzel.services.core._durable_state import load
 
 PRIVATE_DIR = 0o700
 PRIVATE_FILE = 0o600
@@ -36,6 +37,24 @@ MAX_LINE = 2000
 TRIM_BYTES = 2 * KEEP * 300
 """The journal's size at which it is cut back; an entry is about 300 bytes."""
 SALT_BYTES = 16
+
+
+def _parse_allowances(text: str) -> dict[str, list[str]]:
+    """The allowances a file holds.
+
+    Raises:
+        ValueError: If the file is no table of lists (damaged).
+    """
+    data: object = json.loads(text)
+    if not isinstance(data, dict):
+        msg = "not a table"
+        raise ValueError(msg)  # noqa: TRY004 - read as damage by `load`
+    document = cast("dict[object, object]", data)
+    return {
+        plugin: [name for name in cast("list[object]", names) if isinstance(name, str)]
+        for plugin, names in document.items()
+        if isinstance(plugin, str) and isinstance(names, list)
+    }
 
 
 def _key(module: str, operation: OperationLet) -> str:
@@ -169,21 +188,17 @@ class WriteLog(AgentWriteLog):
 
     # --- plugins' direct writes ---
 
-    def _allowances(self) -> dict[str, list[str]]:
+    def _allowances(self, *, for_change: bool = False) -> dict[str, list[str]]:
+        """What each plugin is allowed; unreadable counts as nothing allowed, the strict side.
+
+        When the list is about to be changed and written back, a file that can't be read refuses the change instead.
+        """
+        if for_change:
+            return load(self._allowed, "The list of plugins allowed to write", _parse_allowances, dict)
         try:
-            data = json.loads(self._allowed.read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            return {}
+            return _parse_allowances(self._allowed.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return {}  # unreadable: nothing is allowed, the strict side
-        if not isinstance(data, dict):
-            return {}
-        document = cast("dict[object, object]", data)
-        return {
-            plugin: [name for name in cast("list[object]", names) if isinstance(name, str)]
-            for plugin, names in document.items()
-            if isinstance(plugin, str) and isinstance(names, list)
-        }
 
     def acknowledged(self, distribution: str, module: str, operation: str) -> bool:
         """Whether the owner allowed this plugin operation to run directly, with the marker it has now."""
@@ -232,7 +247,7 @@ class WriteLog(AgentWriteLog):
         """
         name = canonicalize_name(plugin if plugin.startswith("heinzel-") else f"heinzel-{plugin}")
         asking = [_key(module, operation) for found, module, operation in self._asking() if found == name]
-        allowed = self._allowances()
+        allowed = self._allowances(for_change=True)
         if revoke:
             allowed.pop(name, None)
         elif not asking:

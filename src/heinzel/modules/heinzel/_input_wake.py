@@ -11,6 +11,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._notices",
 ]
 
+import functools
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, cast
@@ -20,6 +21,7 @@ from pydantic import JsonValue
 from heinzel import CatchUp, HeinzelError, JobInactive, JobLet
 from heinzel.modules.heinzel._input_cursor import InputCursors, InputWake, Row
 from heinzel.modules.heinzel._notices import tell
+from heinzel.services.core._durable_state import StateUnreadableError, refused_once
 
 if TYPE_CHECKING:
     from heinzel.modules.heinzel._contracts import Contract
@@ -52,6 +54,22 @@ def rows(answer: object) -> list[Row]:
         if isinstance(key, str) and isinstance(updated_at, datetime) and updated_at.tzinfo is not None:
             found.append(Row(key, updated_at, str(state or "")))
     return found
+
+
+def unless_refused(
+    cursors: InputCursors, wake: Callable[[], JsonValue | JobInactive]
+) -> Callable[[], JsonValue | JobInactive]:
+    """`wake`, but a refusal to read the cursors is no crash: said once, and the next run looks again."""
+
+    @functools.wraps(wake)
+    def guarded() -> JsonValue | JobInactive:
+        try:
+            return wake()
+        except StateUnreadableError as refused:
+            refused_once(refused, cursors.path)
+            return JobInactive(reason="the input cursors can't be read now; looking again next time")
+
+    return guarded
 
 
 def input_job(
@@ -102,7 +120,7 @@ def input_job(
     wake.__doc__ = f"Wake the workflow contract {contract.qualified} when its watched input moved."
     return JobLet(
         name=name,
-        func=wake,
+        func=unless_refused(cursors, wake),
         summary=f"{hz.title}: input wake",
         schedule="*/5 * * * *",
         timeout=timeout,

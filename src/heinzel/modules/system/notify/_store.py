@@ -22,6 +22,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, TypeAdapter, V
 
 from heinzel import CapabilityState, HeinzelError, Notice, ResolveWhen
 from heinzel.kernel._logging import get_logger, log_event
+from heinzel.services.core._durable_state import keep_damaged
 
 _EVENTS = get_logger("system.notify")
 MAX_NOTICES = 200
@@ -215,7 +216,7 @@ class Store:
         self._durable = directory / "durable-notices"
         self._expiring = directory / "expiring-notices"
 
-    def _read_state(self, *, strict: bool = False) -> _State:
+    def _read_state(self, *, strict: bool = False, for_change: bool = True) -> _State:
         expiring = self._expiring.exists()
         strict = strict or expiring
         if expiring and not self._durable.exists():
@@ -224,9 +225,14 @@ class Store:
         try:
             return _decode_state(self.path.read_text(encoding="utf-8"), strict=strict, expiring=expiring)
         except (OSError, ValueError) as exc:
-            return self._damaged_state(strict, exc)
+            return self._damaged_state(strict, exc, for_change=for_change)
 
-    def _damaged_state(self, strict: bool, exc: Exception) -> _State:
+    def _damaged_state(self, strict: bool, exc: Exception, *, for_change: bool = False) -> _State:
+        if for_change and not strict and not isinstance(exc, FileNotFoundError):
+            if isinstance(exc, OSError):  # not readable now: a change would save the few notices left over the rest
+                msg = "The notice list can't be read now; nothing was changed. Try again."
+                raise OSError(msg) from exc
+            keep_damaged(self.path, "The notice list")  # half a file: kept beside the new one
         if strict:
             msg = (
                 "The durable notification store is unavailable or lost replay keys; restore it before recording notices"
@@ -270,7 +276,7 @@ class Store:
 
     def read(self) -> list[Notice]:
         """Every notice kept, oldest first; a missing or damaged file is no notices (and is logged)."""
-        return self._read_state().notices
+        return self._read_state(for_change=False).notices
 
     def _write_state(self, now: datetime, state: _State, *, durable: bool = False) -> None:
         state.notices = [notice for notice in state.notices if now - notice.at <= MAX_AGE][-MAX_NOTICES:]

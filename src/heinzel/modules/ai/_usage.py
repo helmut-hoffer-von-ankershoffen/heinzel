@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field, ValidationError
 from heinzel import Config, ModuleSettings, Settings, UsageEntry, UsageLog
 from heinzel.kernel._logging import log_event
 from heinzel.modules.ai.access._models import Bindings
+from heinzel.services.core._durable_state import StateUnreadableError, read_text, refused_once
 
 logger = logging.getLogger(__name__)
 
@@ -124,13 +125,16 @@ class UsageLedger(UsageLog):
                 file.write(line)  # one short line per write: appends don't interleave
             if self.path.stat().st_size > LIMIT:
                 self._prune()
+        except StateUnreadableError as refused:  # the cut waits for the next record; said once
+            refused_once(refused, self.path)
         except Exception as exc:  # noqa: BLE001 - recording never fails the run it records
             log_event(logger, "ai.usage.record_failed", level=logging.WARNING, error=type(exc).__name__)
 
     def _prune(self) -> None:
         cutoff = datetime.now(UTC) - KEEP
         # The newest lines within KEEP, and never more than half the limit, so a busy ledger isn't rewritten each run.
-        kept = [e.model_dump_json() for e in self.entries() if e.at >= cutoff]
+        text = read_text(self.path, "The AI cost file")  # unreadable: no cut now, the file only grows until it is
+        kept = [e.model_dump_json() for e in self._parsed(text or "") if e.at >= cutoff]
         while kept and sum(len(line) + 1 for line in kept) > LIMIT // 2:
             kept = kept[len(kept) // 4 or 1 :]
         handle, temporary = tempfile.mkstemp(dir=self.path.parent, prefix=".usage-", suffix=".jsonl")  # 0600
@@ -145,11 +149,15 @@ class UsageLedger(UsageLog):
     def entries(self, since: datetime | None = None) -> list[UsageEntry]:
         """The entries since `since` (all when none); unreadable lines are skipped."""
         try:
-            lines = self.path.read_text(encoding="utf-8").splitlines()
+            text = self.path.read_text(encoding="utf-8")
         except OSError:
             return []
+        return self._parsed(text, since)
+
+    @staticmethod
+    def _parsed(text: str, since: datetime | None = None) -> list[UsageEntry]:
         found: list[UsageEntry] = []
-        for line in lines:
+        for line in text.splitlines():
             with contextlib.suppress(ValidationError, ValueError):
                 entry = UsageEntry.model_validate_json(line)
                 if since is None or entry.at >= since:
