@@ -55,7 +55,10 @@ function detail(soundscape: SchemaSoundscapeView): string | null {
  * Claude FM and the plugins' soundscapes, the configured one checked, as a group of radios. Picking one plays it at
  * once (switching from what plays). The native album hands over to the player when picked.
  */
-export function SoundChoices({ list, onActivate }: Readonly<{ list: SchemaSoundList; onActivate?: () => void }>) {
+export function SoundChoices({
+  list,
+  onActivate,
+}: Readonly<{ list: SchemaSoundList; onActivate?: (player: boolean) => void }>) {
   const choose = useSetSound();
   const sound = useSound();
   const themes = useThemes().data?.themes ?? [];
@@ -99,7 +102,7 @@ export function SoundChoices({ list, onActivate }: Readonly<{ list: SchemaSoundL
                 if (sound.albumSelected && soundscape.name === list.effective) play(soundscape.name);
                 else if (!checked || list.follow_theme) choose.pick(soundscape.name);
                 else if (!sound.playing) play(soundscape.name);
-                onActivate?.();
+                onActivate?.(isProgramme(soundscape));
               }}
               className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-ui hover:bg-accent aria-busy:opacity-50"
             >
@@ -122,7 +125,7 @@ export function SoundChoices({ list, onActivate }: Readonly<{ list: SchemaSoundL
             setMinimized(false);
             selectAlbum();
             void albumAction("play");
-            onActivate?.();
+            onActivate?.(true);
           }}
           className="h-auto w-full justify-start gap-2 rounded-lg px-2.5 py-1.5 text-left text-ui font-normal hover:bg-accent"
         >
@@ -323,10 +326,11 @@ export function SoundButton({ compact = false, closeNavigation }: { compact?: bo
   else if (sound.albumSelected)
     label = `${label} · ${playing ? "Playing" : "Paused"}${playing && (album?.muted || (album?.volume ?? album?.gain) === 0) ? " · Muted" : ""}`;
   const size = compact ? "size-7" : "size-9";
-  const finishSelection = () => {
+  const finishSelection = (player: boolean) => {
     setOpen(false);
     // A player docked in the phone drawer shows there: the drawer stays open, so a pick shows its player at once.
-    if (closeNavigation && !phone) closeNavigation();
+    // A layered soundscape has no player to show (o6gxe).
+    if (closeNavigation && !(phone && player)) closeNavigation();
     else opener.current?.focus();
   };
   return (

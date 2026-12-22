@@ -19,6 +19,7 @@ from heinzel.kernel.install._uv_locate import find_uv
 from heinzel.modules.system.doctor import _activity, _compute
 from heinzel.modules.system.doctor import _repair_walk as fixing
 from heinzel.modules.system.doctor._self_heal import Healer, HealReport
+from heinzel.services.core._settings import unknown_update_channel
 from heinzel.spec._activity import WINDOWS, ActivityReport
 
 MINIMUM_PYTHON = (3, 15)
@@ -275,6 +276,7 @@ def core(kernel: Kernel) -> list[Check]:
         for key in kernel.config.project_keys(section, type(model).ignored_in_project)
     )
     checks.extend(continuity_checks(kernel))
+    checks.extend(channel_checks(kernel))
     checks.append(release_check(settings))
     checks.append(activity_check(settings))
     for name, directory in (("data_dir", settings.data_dir), ("cache_dir", settings.cache_dir)):
@@ -354,6 +356,26 @@ def _below(running: tuple[int, ...], python: str) -> bool:
     except ValueError:
         return False
     return running < wanted
+
+
+def channel_checks(kernel: Kernel) -> list[Check]:
+    """`update channel`, only when the stored one is unknown to this hz, which then follows Stable."""
+    try:
+        origin = unknown_update_channel(kernel.config.reread())
+    except (HeinzelError, OSError, ValueError):  # a half-written file: the booted settings count
+        return []
+    if origin is None:
+        return []
+    return [
+        Check(
+            name="update channel",
+            status=Status.DEGRADED,
+            detail=f"{origin} names an update channel hz {__version__} does not know, so updates follow Stable",
+            fix="Choose a channel: hz system config set hz.update_channel stable"
+            if origin == "hz.update_channel"
+            else f"Change {origin} on this computer",
+        )
+    ]
 
 
 def release_check(settings: Settings) -> Check:

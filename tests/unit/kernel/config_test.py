@@ -210,8 +210,36 @@ def test_fresh_settings_keep_the_booted_ones_when_there_is_no_file_or_it_is_brok
     kernel = Kernel(booted, config=Config._read((ConfigFile("user", path),)))
     path.write_text("[hz\nbroken")
     assert kernel.fresh_settings() is booted  # half-written edit
-    path.write_text('[hz]\nupdate_channel = "not-a-channel"\n')
+    path.write_text('[hz]\nui_port = "not-a-port"\n')
     assert kernel.fresh_settings() is booted  # invalid value
+
+
+@pytest.mark.parametrize("stored", ['"beta-of-tomorrow"', '""', "3", '["edge"]', '"Stable "'])
+@pytest.mark.parametrize("origin", ["file", "environment"])
+def test_an_unknown_stored_channel_loads_as_stable_and_keeps_every_other_setting(tmp_path, monkeypatch, stored, origin):
+    from heinzel import Kernel
+    from heinzel.services.core._settings import unknown_update_channel
+
+    monkeypatch.delenv("HZ_UPDATE_CHANNEL", raising=False)
+    path = tmp_path / "hz.toml"
+    path.write_text(f"[hz]\nui_port = 4711\nupdate_channel = {stored if origin == 'file' else '"edge"'}\n")
+    if origin == "environment":
+        monkeypatch.setenv("HZ_UPDATE_CHANNEL", stored.strip('"'))
+    config = Config._read((ConfigFile("user", path),))
+    settings = config.settings(Settings, "hz")
+    assert (settings.update_channel, settings.ui_port) == ("stable", 4711)
+    assert Kernel(config=config).fresh_settings().update_channel == "stable"
+    assert unknown_update_channel(config) == ("hz.update_channel" if origin == "file" else "HZ_UPDATE_CHANNEL")
+
+
+@pytest.mark.parametrize("stored", [None, "stable", "edge", "main", "release"])
+def test_a_known_or_absent_channel_is_not_reported(tmp_path, monkeypatch, stored):
+    from heinzel.services.core._settings import unknown_update_channel
+
+    monkeypatch.delenv("HZ_UPDATE_CHANNEL", raising=False)
+    path = tmp_path / "hz.toml"
+    path.write_text("[hz]\n" + (f'update_channel = "{stored}"\n' if stored else ""))
+    assert unknown_update_channel(Config._read((ConfigFile("user", path),))) is None
 
 
 def test_a_deleted_working_directory_reads_the_configuration_from_home(tmp_path, monkeypatch):

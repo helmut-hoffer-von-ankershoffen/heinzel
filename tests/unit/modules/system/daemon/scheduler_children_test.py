@@ -225,10 +225,12 @@ def test_a_real_child_that_grows_between_two_looks_is_killed_soon():
     started = time.monotonic()
     try:
         with Wakeups(lambda: None) as wakeups:
-            wakeups.wait(scaled(60), scheduler.wants_step, poll=True)
-        scheduler.step()
+            # The first look may see it half grown, still under the limit: as the service does, look again.
+            while not scheduler.states["org:resident"].last_error and time.monotonic() - started < scaled(30):
+                wakeups.wait(scaled(10), scheduler.wants_step, poll=True)
+                scheduler.step()
         assert time.monotonic() - started < scaled(30)
-        assert "above 200" in scheduler.states["org:resident"].last_error
+        assert "above 200" in (scheduler.states["org:resident"].last_error or "")
     finally:
         scheduler.drain(sleep=time.sleep, seconds=0)
 

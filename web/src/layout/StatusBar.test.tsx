@@ -290,7 +290,7 @@ describe("Footer items are icons with a state and a pane", () => {
     const bar = (await screen.findByRole("contentinfo")) as HTMLElement;
     const button = await within(bar).findByRole("button", { name: "Thing ok, OK" });
     expect(screen.queryByRole("region", { name: "Thing ok" })).not.toBeInTheDocument();
-    fireEvent.mouseEnter(button.parentElement as HTMLElement);
+    fireEvent.pointerMove(button.parentElement as HTMLElement, { pointerType: "mouse" });
     const pane = await screen.findByRole("region", { name: "Thing ok" });
     expect(within(pane).getByText("Jobs: 3")).toBeInTheDocument();
     expect(within(pane).getByRole("button", { name: "Logs" })).toBeInTheDocument();

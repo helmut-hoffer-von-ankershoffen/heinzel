@@ -183,6 +183,15 @@ async function assertContained(page, locator, name) {
       { polling: "raf", timeout: 5000 },
     );
     await settled.dispose();
+  } catch (error) {
+    // The bare timeout says neither where the element was nor what was visible.
+    const last = await locator
+      .evaluate((element) => {
+        const { offsetLeft, offsetTop, width, height } = visualViewport;
+        return { box: element.getBoundingClientRect(), viewport: { offsetLeft, offsetTop, width, height } };
+      })
+      .catch(() => "element gone");
+    throw new Error(`${name}: not settled inside the visible viewport ${JSON.stringify(last)}`, { cause: error });
   } finally {
     await sample.dispose();
   }
@@ -203,6 +212,124 @@ async function assertContained(page, locator, name) {
     `${name}: outside visible viewport ${JSON.stringify({ box, visible })}`,
   );
   return box;
+}
+
+/** The app's own scroll to a panel must end with all of it above the footer: the person has not scrolled yet. */
+async function assertShownAtRest(page, locator, name) {
+  const measure = (element) => {
+    const { top, bottom } = element.getBoundingClientRect();
+    const scroller = document.querySelector(".workspace-scroll").getBoundingClientRect();
+    return { top, bottom, visibleTop: scroller.top, visibleBottom: scroller.bottom };
+  };
+  const steady = { key: "", frames: 0 };
+  const deadline = Date.now() + 5000;
+  let box;
+  do {
+    box = await locator.evaluate(measure);
+    const key = JSON.stringify(box);
+    steady.frames = key === steady.key ? steady.frames + 1 : 0;
+    steady.key = key;
+    if (steady.frames >= 5 && box.top >= box.visibleTop - 1 && box.bottom <= box.visibleBottom + 1) return;
+    await page.waitForTimeout(50);
+  } while (Date.now() < deadline);
+  assert.fail(`${name}: not all in view after the app scrolled to it ${JSON.stringify(box)}`);
+}
+
+/**
+ * Focus the composer and send a resize in the middle of the app's next smooth scroll: the app then brings the field
+ * alone into view, which drops the rest of that scroll. Filling the composer did the same on slow hosted Linux.
+ * With `keyboard` the visual viewport really shrinks at that moment, too.
+ */
+async function interruptNextScroll(page, { keyboard }) {
+  await installVisualKeyboard(page);
+  await page.waitForFunction(() => document.querySelector(".workspace-scroll").scrollTop === 0);
+  await page.evaluate((keyboard) => {
+    window.__scrollInterruptedAt = undefined;
+    const scroller = document.querySelector(".workspace-scroll");
+    const focus = () => {
+      const composer = document.querySelector('[aria-label="Chat"] textarea');
+      if (!composer || scroller.scrollTop < 1) return;
+      scroller.removeEventListener("scroll", focus);
+      window.__scrollInterruptedAt = scroller.scrollTop;
+      composer.focus({ preventScroll: true });
+      if (keyboard) window.__openVisualKeyboard();
+      else window.dispatchEvent(new Event("resize"));
+    };
+    scroller.addEventListener("scroll", focus);
+  }, keyboard);
+}
+
+/** Shrink only the visual viewport, as Safari's on-screen keyboard does. */
+async function installVisualKeyboard(page) {
+  await page.evaluate(() => {
+    window.__openVisualKeyboard = () => {
+      window.originalVisualViewport = Object.getOwnPropertyDescriptor(window, "visualViewport");
+      const viewport = Object.assign(new EventTarget(), {
+        width: innerWidth,
+        height: Math.max(240, innerHeight - 250),
+        offsetLeft: 0,
+        offsetTop: 0,
+        scale: 1,
+      });
+      Object.defineProperty(window, "visualViewport", { configurable: true, value: viewport });
+      window.dispatchEvent(new Event("resize"));
+    };
+  });
+}
+
+async function openVisualKeyboard(page) {
+  await installVisualKeyboard(page);
+  await page.evaluate(() => window.__openVisualKeyboard());
+}
+
+async function closeVisualKeyboard(page) {
+  await page.evaluate(() => {
+    Object.defineProperty(window, "visualViewport", window.originalVisualViewport);
+    visualViewport.dispatchEvent(new Event("resize"));
+  });
+}
+
+/** The keyboard must not cover the newest message, nor move someone who is reading further up. */
+async function assertChatKeepsPlace(page, name) {
+  const list = page.locator('[aria-label="Chat"] .overflow-y-auto:has(> [data-newest])');
+  // The fixture's conversation is short: stand-in height above the newest message makes the real list scroll.
+  await list.evaluate((element) => {
+    const earlier = document.createElement("div");
+    earlier.id = "mobile-earlier-messages";
+    earlier.style.height = "2000px";
+    element.prepend(earlier);
+  });
+  const place = async () => {
+    await page.waitForTimeout(150); // several frames: a scroll event and the list's resize observer
+    return list.evaluate((element) => ({
+      top: element.scrollTop,
+      height: element.clientHeight,
+      hidden:
+        element.querySelector("[data-newest]").getBoundingClientRect().bottom - element.getBoundingClientRect().bottom,
+    }));
+  };
+  for (const where of ["newest", "further up"]) {
+    await list.evaluate((element, up) => {
+      const newest = element.querySelector("[data-newest]").getBoundingClientRect().bottom;
+      element.scrollTop += newest - element.getBoundingClientRect().bottom + (up ? -900 : 0);
+    }, where !== "newest");
+    const before = await place();
+    await openVisualKeyboard(page);
+    const open = await place();
+    await closeVisualKeyboard(page);
+    const closed = await place();
+    const facts = JSON.stringify({ before, open, closed });
+    assert.ok(before.top > 0, `${name}: the conversation must scroll ${facts}`);
+    if (name.endsWith("portrait")) assert.ok(open.height < before.height, `${name}: the list must shrink ${facts}`);
+    if (where === "newest") {
+      assert.ok(open.hidden <= 1, `${name}: the keyboard hides the newest message ${facts}`);
+      assert.ok(closed.hidden <= 1, `${name}: closing the keyboard hides the newest message ${facts}`);
+    } else {
+      assert.ok(Math.abs(open.top - before.top) <= 1, `${name}: the keyboard moves a reader ${facts}`);
+      assert.ok(Math.abs(closed.top - before.top) <= 1, `${name}: closing the keyboard moves a reader ${facts}`);
+    }
+  }
+  await page.evaluate(() => document.getElementById("mobile-earlier-messages")?.remove());
 }
 
 async function dismissFooterPane(page) {
@@ -1087,6 +1214,9 @@ try {
     await showPage(page);
     await page.getByRole("button", { name: "Open a terminal", exact: true }).click();
     const terminal = page.getByRole("region", { name: "Terminal", exact: true });
+    await terminal.waitFor();
+    const below = (await page.locator('[data-placement="below"]').count()) > 0;
+    if (below) await assertShownAtRest(page, terminal, `${spec.name}: opened terminal`);
     await assertContained(page, terminal, `${spec.name}: terminal`);
     await terminal.evaluate((element) => {
       window.mobileTerminal = element;
@@ -1154,12 +1284,34 @@ try {
     await terminal.getByRole("button", { name: "Close the terminal", exact: true }).click();
     await page.getByRole("button", { name: "Close the chat", exact: true }).first().click();
     await showPage(page);
-    await page.getByRole("button", { name: "Chat with your Heinzelmännchen", exact: true }).click();
+    const openChat = page.getByRole("button", { name: "Chat with your Heinzelmännchen", exact: true });
+    if (below) {
+      await interruptNextScroll(page, { keyboard: true });
+      await openChat.click();
+      await page.waitForFunction(() => window.__scrollInterruptedAt !== undefined);
+      await assertShownAtRest(
+        page,
+        heinzelComposer,
+        `${spec.name}: composer after the keyboard opened during a scroll`,
+      );
+      await closeVisualKeyboard(page);
+      await page.getByRole("button", { name: "Close the chat", exact: true }).first().click();
+      await showPage(page);
+      await interruptNextScroll(page, { keyboard: false });
+      await openChat.click();
+      await page.waitForFunction(() => window.__scrollInterruptedAt !== undefined);
+      const openedChat = page.getByRole("tabpanel", { name: "Chat" });
+      await assertShownAtRest(page, openedChat, `${spec.name}: chat after an interrupted scroll`);
+      await page.getByRole("button", { name: "Close the chat", exact: true }).first().click();
+      await showPage(page);
+    }
+    await openChat.click();
     const composer = heinzelComposer;
     await composer.waitFor();
     await composer.fill("");
     // Opening the chat scrolls the workspace to it, smoothly: measure where the composer comes to rest.
     await scrollSettled(composer);
+    if (below) await assertShownAtRest(page, page.getByRole("tabpanel", { name: "Chat" }), `${spec.name}: opened chat`);
     const composerBox = await composer.boundingBox();
     assert.ok(composerBox, `${spec.name}: composer has no box`);
     assert.ok(
@@ -1271,23 +1423,10 @@ try {
     });
     // Unlike setViewportSize, this keyboard probe shrinks only visualViewport, as Safari's keyboard does.
     await page.setViewportSize({ width: spec.width, height: spec.height });
-    await page.evaluate(() => {
-      window.originalVisualViewport = Object.getOwnPropertyDescriptor(window, "visualViewport");
-      const viewport = Object.assign(new EventTarget(), {
-        width: innerWidth,
-        height: Math.max(240, innerHeight - 250),
-        offsetLeft: 0,
-        offsetTop: 0,
-        scale: 1,
-      });
-      Object.defineProperty(window, "visualViewport", { configurable: true, value: viewport });
-      window.dispatchEvent(new Event("resize"));
-    });
+    await openVisualKeyboard(page);
     await assertContained(page, composer, `${spec.name}: visual-only keyboard composer`);
-    await page.evaluate(() => {
-      Object.defineProperty(window, "visualViewport", window.originalVisualViewport);
-      visualViewport.dispatchEvent(new Event("resize"));
-    });
+    await closeVisualKeyboard(page);
+    await assertChatKeepsPlace(page, spec.name);
     await heinzelComposer.fill("Keep my notes current.");
     // The composer is one row that fits the phone: the message field and Send side by side.
     await assertContained(page, page.getByLabel(/^Message /), `${spec.name}: Heinzel composer`);
