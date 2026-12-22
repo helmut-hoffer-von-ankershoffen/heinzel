@@ -500,6 +500,23 @@ def tag_env():
 
 CUTS = [
     Gate(
+        function=control.gate,
+        ask=ask_hold,
+        good=hold_evidence,
+        parts=[(STATUSES, 0, "state"), (STATUSES, 0, "context")],
+        sources=[(STATUSES,)],
+        also={
+            "a hold without a description": ((STATUSES,), [{"context": "release/hold", "state": "pending"}]),
+            "a hold with an empty description": (
+                (STATUSES,),
+                [{"context": "release/hold", "state": "pending", "description": ""}],
+            ),
+            "the variable still holds": (("actions/variables/RELEASE_HOLD",), {"value": "tag"}),
+        },
+        refusal=control.ControlError,
+        refused=lambda code: code == control.HELD,
+    ),
+    Gate(
         function=control.authorize,
         ask=lambda e, _: (
             control.authorize(e["action"], e["actor"], e["operators"], e["reason"], e["bead"]) or "allowed"
